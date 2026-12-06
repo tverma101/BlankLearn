@@ -32,6 +32,10 @@ npm test
 npm run build
 ```
 
+## Project status
+
+This checkout is a paused pre-publication checkpoint. See `docs/PAUSED_STATE.md` for exact verification/resume state and `docs/REVIEW_ROUND_1.md` for the consolidated first adversarial review.
+
 ## API
 
 - `GET /api/health`
