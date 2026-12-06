@@ -1,11 +1,16 @@
 import type { BlankMetadata } from '../core/types';
-import { buildBlankLookup, placeholderTokens, PLACEHOLDER_SOURCE } from './placeholder';
+import { buildBlankLookup, PLACEHOLDER_SOURCE } from './placeholder';
 
 export type ExpectedByBlankId = Readonly<Record<string, string>>;
 
-/** Anki cloze content cannot safely contain braces; strip them defensively. */
+/** Escape only the answer sequences Anki would parse as cloze syntax. */
 export function sanitizeClozeAnswer(value: string): string {
-  return value.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
+  return value
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/::/g, ':&#58;')
+    .replace(/\{(?=\{)/g, '&#123;')
+    .replace(/\}(?=\}|$)/g, '&#125;');
 }
 
 /**
@@ -22,15 +27,15 @@ export function buildAnkiClozeText(
   expectedByBlankId: ExpectedByBlankId = {}
 ): string {
   const lookup = buildBlankLookup(clozeMarkdown, blanks);
-  const tokens = placeholderTokens(clozeMarkdown);
-  const ordinalByToken = new Map(tokens.map((token, i) => [token.token, i + 1]));
+  const numberByBlankId = new Map(blanks.map((blank, i) => [blank.blankId, i + 1]));
   const pattern = new RegExp(PLACEHOLDER_SOURCE, 'g');
-  let fallback = 0;
+  let fallback = blanks.length;
 
   return clozeMarkdown.replace(pattern, (token) => {
     const meta = lookup.get(token);
-    const n = ordinalByToken.get(token) ?? meta?.blankId ?? ++fallback;
-    const expected = meta ? expectedByBlankId[meta.blankId] : undefined;
+    if (!meta) return token;
+    const n = numberByBlankId.get(meta.blankId) ?? ++fallback;
+    const expected = expectedByBlankId[meta.blankId];
     const content = expected ? sanitizeClozeAnswer(expected) : '';
     return `{{c${n}::${content || '____'}}}`;
   });

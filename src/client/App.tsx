@@ -62,6 +62,8 @@ export default function App() {
   const [revealedHints, setRevealedHints] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<'generating' | 'grading' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorOperation, setErrorOperation] = useState<'generate' | 'grade' | null>(null);
+  const [editingSource, setEditingSource] = useState(false);
   const [notice, setNotice] = useState<string | null>(
     initialSession?.exercise ? 'Restored your last exercise from this browser.' : null
   );
@@ -71,6 +73,7 @@ export default function App() {
 
   const generateAbort = useRef<AbortController | null>(null);
   const gradeAbort = useRef<AbortController | null>(null);
+  const requestEpoch = useRef(0);
   const scoreRef = useRef<HTMLElement | null>(null);
   const focusedExerciseId = useRef<string | null>(initialSession?.exercise?.exerciseId ?? null);
   const justGraded = useRef(false);
@@ -174,7 +177,7 @@ export default function App() {
 
   const handleEnterNext = useCallback((current: HTMLInputElement) => {
     const inputs = Array.from(
-      document.querySelectorAll<HTMLInputElement>('.cloze-document .blank-input:not(:disabled)')
+      document.querySelectorAll<HTMLInputElement>('.cloze-document .blank-input:not([data-locked="true"])')
     );
     const index = inputs.indexOf(current);
     const next = inputs[index + 1] ?? inputs[0];
@@ -191,10 +194,17 @@ export default function App() {
     });
   }, []);
 
-  const loadSample = useCallback(() => {
+  const invalidateInFlight = useCallback(() => {
+    requestEpoch.current += 1;
     generateAbort.current?.abort();
     gradeAbort.current?.abort();
-    setSource(SAMPLE_MARKDOWN);
+    generateAbort.current = null;
+    gradeAbort.current = null;
+  }, []);
+
+  const resetExercise = useCallback(() => {
+    invalidateInFlight();
+    setBusy(null);
     setExercise(null);
     setGenerationInput(null);
     setAnswers({});
@@ -202,73 +212,73 @@ export default function App() {
     setRetryIds([]);
     setRevealedHints(new Set());
     setError(null);
+    setErrorOperation(null);
+    setEditingSource(false);
     setExportStatus(null);
+    setNotice(null);
+  }, [invalidateInFlight]);
+
+  const loadSample = useCallback(() => {
+    resetExercise();
+    setSource(SAMPLE_MARKDOWN);
     setNotice('Sample loaded — choose a difficulty, then generate blanks.');
-    setBusy(null);
-  }, []);
+  }, [resetExercise]);
 
   const clearFeedback = useCallback(() => {
     setSource('');
     setError(null);
-    setNotice(null);
-  }, []);
-
-  const resetExercise = useCallback(() => {
-    setExercise(null);
-    setGenerationInput(null);
-    setAnswers({});
-    setGrade(null);
-    setRetryIds([]);
-    setRevealedHints(new Set());
-    setError(null);
-    setExportStatus(null);
+    setErrorOperation(null);
     setNotice(null);
   }, []);
 
   const clearAll = useCallback(() => {
     clearSavedSession();
-    generateAbort.current?.abort();
-    gradeAbort.current?.abort();
     setSource('');
     setDifficulty(DEFAULT_DIFFICULTY);
     resetExercise();
-    setBusy(null);
   }, [resetExercise]);
 
   const handleGenerate = useCallback(async () => {
     const trimmed = source.trim();
     if (!trimmed) {
+      setErrorOperation('generate');
       setError('Paste some Markdown or LaTeX feedback first, or load the sample.');
       return;
     }
     if (byteLength(source) > MAX_SOURCE_BYTES) {
+      setErrorOperation('generate');
       setError('That feedback is over 100 KB. Try a shorter passage.');
       return;
     }
-    generateAbort.current?.abort();
-    gradeAbort.current?.abort();
+    invalidateInFlight();
+    const epoch = requestEpoch.current;
     const controller = new AbortController();
     generateAbort.current = controller;
     // Keep the exact object that is sent — /api/grade replays it server-side.
     const input: GenerationInput = { sourceMarkdown: source, difficulty };
     setBusy('generating');
     setError(null);
+    setErrorOperation(null);
     setExportStatus(null);
     try {
       const generated = await generateCloze(input, controller.signal);
+      if (epoch !== requestEpoch.current) return;
       setGenerationInput(input);
       setExercise(generated);
       setAnswers(Object.fromEntries(generated.blanks.map((b) => [b.blankId, ''])));
       setGrade(null);
       setRetryIds([]);
       setRevealedHints(new Set());
+      setEditingSource(false);
       setNotice(
         generated.blanks.length > 0
           ? `${generated.blanks.length} ${generated.blanks.length === 1 ? 'blank' : 'blanks'} ready. Type your answers in the document.`
           : 'No blanks were selected at this difficulty — try a higher difficulty or richer feedback.'
       );
     } catch (err) {
+      if (epoch !== requestEpoch.current) return;
       if (err instanceof DOMException && err.name === 'AbortError') return;
+      setErrorOperation('generate');
       setError(err instanceof ApiError ? err.message : 'Could not generate blanks. Please try again.');
     } finally {
       if (generateAbort.current === controller) {
@@ -276,15 +286,17 @@ export default function App() {
         generateAbort.current = null;
       }
     }
-  }, [source, difficulty]);
+  }, [source, difficulty, invalidateInFlight]);
 
   const handleGrade = useCallback(async () => {
     if (!exercise || !generationInput || busy) return;
-    gradeAbort.current?.abort();
+    invalidateInFlight();
+    const epoch = requestEpoch.current;
     const controller = new AbortController();
     gradeAbort.current = controller;
     setBusy('grading');
     setError(null);
+    setErrorOperation(null);
     try {
       const result = await gradeAnswers(
         {
@@ -294,12 +306,15 @@ export default function App() {
         },
         controller.signal
       );
+      if (epoch !== requestEpoch.current) return;
       justGraded.current = true;
       setGrade(result);
       setRetryIds([]);
       setExportStatus(null);
     } catch (err) {
+      if (epoch !== requestEpoch.current) return;
       if (err instanceof DOMException && err.name === 'AbortError') return;
+      setErrorOperation('grade');
       setError(err instanceof ApiError ? err.message : 'Could not check your answers. Please try again.');
     } finally {
       if (gradeAbort.current === controller) {
@@ -307,7 +322,12 @@ export default function App() {
         gradeAbort.current = null;
       }
     }
-  }, [exercise, generationInput, answers, busy]);
+  }, [exercise, generationInput, answers, busy, invalidateInFlight]);
+
+  const retryFailedOperation = useCallback(async () => {
+    if (errorOperation === 'grade') await handleGrade();
+    else await handleGenerate();
+  }, [errorOperation, handleGrade, handleGenerate]);
 
   const handleRetryIncorrect = useCallback(() => {
     if (!grade) return;
@@ -326,13 +346,17 @@ export default function App() {
   }, [grade]);
 
   const handleRetryAll = useCallback(() => {
+    invalidateInFlight();
+    setBusy(null);
     setGrade(null);
     setRetryIds([]);
+    setError(null);
+    setErrorOperation(null);
     setAnswers((prev) => Object.fromEntries(Object.keys(prev).map((id) => [id, ''])));
     setNotice('Answers cleared. Fill every blank again when ready.');
     const first = exerciseRef.current?.blanks[0];
     if (first) requestAnimationFrame(() => focusBlankById(first.blankId));
-  }, []);
+  }, [invalidateInFlight]);
 
   const handleFillBlank = useCallback((blankId: string, value: string) => {
     setAnswers((prev) => ({ ...prev, [blankId]: value }));
@@ -357,6 +381,7 @@ export default function App() {
   const hasExercise = Boolean(exercise);
   const isGenerating = busy === 'generating';
   const isGrading = busy === 'grading';
+  const sourceEditorOpen = !hasExercise || editingSource;
 
   return (
     <div className="app-shell">
@@ -369,7 +394,7 @@ export default function App() {
             B<span>L</span>
           </span>
           <div>
-            <p className="brand-name">BlankLearn</p>
+            <h1 className="brand-name">BlankLearn</h1>
             <p className="brand-tag">Turn tutor feedback into recall practice</p>
           </div>
         </div>
@@ -388,33 +413,52 @@ export default function App() {
                 {words} {words === 1 ? 'word' : 'words'}
               </span>
             </div>
-            <label className="field-label" htmlFor="feedback-input">
-              Paste Markdown or LaTeX tutor feedback
-            </label>
-            <textarea
-              id="feedback-input"
-              className="feedback-input"
-              value={source}
-              onChange={(event) => {
-                setSource(event.target.value);
-                if (notice) setNotice(null);
-              }}
-              placeholder={'# Respiration feedback\n\n**Glycolysis** splits glucose…'}
-              rows={10}
-              aria-describedby="feedback-hint"
-              spellCheck={false}
-            />
-            <p id="feedback-hint" className="field-hint">
-              Markdown, lists, tables and inline LaTeX math are preserved.
-            </p>
-            <div className="btn-row">
-              <button type="button" className="btn btn-secondary" onClick={loadSample}>
-                Load biology sample
+            {hasExercise && (
+              <button
+                type="button"
+                className="btn btn-secondary source-edit-toggle"
+                onClick={() => setEditingSource((open) => !open)}
+                aria-expanded={sourceEditorOpen}
+                aria-controls="feedback-editor-panel"
+              >
+                {sourceEditorOpen ? 'Hide feedback' : 'Edit feedback'}
               </button>
-              <button type="button" className="btn btn-ghost" onClick={clearFeedback} disabled={!source}>
-                Clear text
-              </button>
-            </div>
+            )}
+            {sourceEditorOpen ? (
+              <div id="feedback-editor-panel">
+                <label className="field-label" htmlFor="feedback-input">
+                  Paste Markdown or LaTeX tutor feedback
+                </label>
+                <textarea
+                  id="feedback-input"
+                  className="feedback-input"
+                  value={source}
+                  onChange={(event) => {
+                    setSource(event.target.value);
+                    if (notice) setNotice(null);
+                  }}
+                  placeholder={'# Respiration feedback\n\n**Glycolysis** splits glucose…'}
+                  rows={10}
+                  aria-describedby="feedback-hint"
+                  spellCheck={false}
+                />
+                <p id="feedback-hint" className="field-hint">
+                  Markdown, lists, tables and inline LaTeX math are preserved.
+                </p>
+                <div className="btn-row">
+                  <button type="button" className="btn btn-secondary" onClick={loadSample}>
+                    Load biology sample
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={clearFeedback} disabled={!source}>
+                    Clear text
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div id="feedback-editor-panel" className="source-mask">
+                <p>Source hidden while studying so answers stay out of sight.</p>
+              </div>
+            )}
           </section>
 
           <section aria-labelledby="difficulty-heading">
@@ -538,10 +582,11 @@ export default function App() {
             </section>
           )}
 
-          {hasExercise && (
+          {exercise && (
             <WordBank
               blanks={blanks}
               gradeByBlankId={gradeByBlankId}
+              hintLevel={exercise.difficulty.hintLevel}
               revealedHints={revealedHints}
               onToggleHint={toggleHint}
               onFocusBlank={focusBlankById}
@@ -558,10 +603,23 @@ export default function App() {
                 <span> {error}</span>
               </div>
               <div className="alert-actions">
-                <button type="button" className="btn btn-secondary" onClick={() => void handleGenerate()} disabled={isGenerating}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => void retryFailedOperation()}
+                  disabled={busy !== null}
+                >
                   Try again
                 </button>
-                <button type="button" className="btn btn-ghost" onClick={() => setError(null)} aria-label="Dismiss error">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setError(null);
+                    setErrorOperation(null);
+                  }}
+                  aria-label="Dismiss error"
+                >
                   Dismiss
                 </button>
               </div>
@@ -688,6 +746,7 @@ export default function App() {
                   blanks={blanks}
                   answers={answers}
                   gradeByBlankId={gradeByBlankId}
+                  hintLevel={exercise.difficulty.hintLevel}
                   onAnswerChange={handleAnswerChange}
                   onEnterNext={handleEnterNext}
                 />

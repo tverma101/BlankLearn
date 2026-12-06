@@ -96,7 +96,7 @@ body {
   box-shadow: 0 8px 24px rgba(245, 181, 68, 0.25);
 }
 .brand-mark span { color: #fff7e6; }
-.brand-name { margin: 0; font-size: 1.25rem; font-weight: 800; letter-spacing: -0.02em; }
+.brand-name { margin: 0; font-size: 1.25rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
 .brand-tag { margin: 2px 0 0; color: var(--muted); font-size: 0.85rem; }
 .api-status {
   display: inline-flex; align-items: center; gap: 8px;
@@ -148,6 +148,14 @@ body {
 .field-label { display: block; font-size: 0.85rem; font-weight: 600; color: var(--text); margin-bottom: 8px; }
 .field-hint { color: var(--muted); font-size: 0.82rem; line-height: 1.45; margin: 8px 0 0; }
 .resolved-hint { color: #a7f3d0; font-size: 0.82rem; line-height: 1.45; margin: 10px 0 0; }
+.source-edit-toggle { width: 100%; margin-bottom: 12px; }
+.source-mask {
+  padding: 14px;
+  border: 1px dashed #46566b;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.source-mask p { margin: 0; color: var(--muted); font-size: 0.84rem; line-height: 1.45; }
 
 .feedback-input {
   width: 100%;
@@ -402,7 +410,8 @@ body {
   gap: 5px;
   margin: 0 3px;
   vertical-align: baseline;
-  white-space: nowrap;
+  white-space: normal;
+  max-width: 100%;
 }
 .blank-number {
   display: inline-grid; place-items: center;
@@ -423,11 +432,11 @@ body {
   border-radius: 8px 8px 3px 3px;
   padding: 2px 9px 3px;
   min-width: 76px;
-  max-width: 100%;
+  max-width: calc(100vw - 7rem);
   text-align: center;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
-.blank-input::placeholder { color: #a68a4a; font-weight: 500; font-size: 0.82em; }
+.blank-input::placeholder { color: #6f5518; font-weight: 500; font-size: 0.82em; }
 .blank-input:focus {
   background: #ffffff;
   border-bottom-color: #0f766e;
@@ -437,7 +446,7 @@ body {
 .blank-input.is-correct { background: var(--correct-bg); color: var(--correct-ink); border-bottom: 3px solid var(--correct-border); }
 .blank-input.is-incorrect { background: var(--incorrect-bg); color: var(--incorrect-ink); border-bottom: 3px solid var(--incorrect-border); }
 .blank-input.is-unanswered { background: #fef3c7; color: #78350f; border-bottom: 3px solid #d97706; }
-.blank-input:disabled { cursor: default; opacity: 1; }
+.blank-input[readonly] { cursor: default; opacity: 1; }
 .blank-wrap.is-correct .blank-number { background: var(--correct-border); color: #fff; }
 .blank-wrap.is-incorrect .blank-number, .blank-wrap.is-unanswered .blank-number { background: var(--incorrect-border); color: #fff; }
 .blank-mark { color: var(--correct-border); font-weight: 900; flex: none; }

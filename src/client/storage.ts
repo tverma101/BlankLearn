@@ -1,3 +1,4 @@
+import { ALGORITHM_VERSION } from '../core/constants';
 import type {
   GenerateResponse,
   GenerationInput,
@@ -38,6 +39,7 @@ function isValidExercise(value: unknown): value is GenerateResponse {
   if (!isRecord(value)) return false;
   return (
     typeof value.clozeMarkdown === 'string' &&
+    typeof value.algorithmVersion === 'string' &&
     Array.isArray(value.blanks) &&
     value.blanks.every((b) => isRecord(b) && typeof b.blankId === 'string')
   );
@@ -69,7 +71,8 @@ export function parsePersistedSession(raw: string | null): PersistedSession | nu
   const generationInput = isValidGenerationInput(parsed.generationInput) ? parsed.generationInput : null;
   // An exercise without its exact generation input cannot be graded — drop it,
   // but keep the pasted feedback so nothing the learner typed is lost.
-  const exercise = generationInput && isValidExercise(parsed.exercise) ? parsed.exercise : null;
+  const storedExercise = generationInput && isValidExercise(parsed.exercise) ? parsed.exercise : null;
+  const exercise = storedExercise?.algorithmVersion === ALGORITHM_VERSION ? storedExercise : null;
   const grade = exercise && isValidGrade(parsed.grade) ? parsed.grade : null;
 
   const answers: Record<string, string> = {};

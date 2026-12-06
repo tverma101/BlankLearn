@@ -1,8 +1,9 @@
-import type { BlankMetadata, GradeResult } from '../../core/types';
+import type { BlankMetadata, GradeResult, HintLevel } from '../../core/types';
 
 type WordBankProps = {
   blanks: readonly BlankMetadata[];
   gradeByBlankId: ReadonlyMap<string, GradeResult>;
+  hintLevel: HintLevel;
   revealedHints: ReadonlySet<string>;
   onToggleHint: (blankId: string) => void;
   onFocusBlank: (blankId: string) => void;
@@ -10,11 +11,14 @@ type WordBankProps = {
   onFillBlank?: (blankId: string, value: string) => void;
 };
 
-function hintText(blank: BlankMetadata, revealed: boolean): string {
+function hintText(blank: BlankMetadata, revealed: boolean, hintLevel: HintLevel): string {
+  if (hintLevel === 'none') return '';
   const length = blank.hint.length || blank.displayLength;
   const parts: string[] = [];
   if (length > 0) parts.push(`${length} ${length === 1 ? 'character' : 'characters'}`);
-  if (revealed && blank.hint.firstLetter) parts.push(`starts with “${blank.hint.firstLetter}”`);
+  if (hintLevel === 'first-and-length' && revealed && blank.hint.firstLetter) {
+    parts.push(`starts with “${blank.hint.firstLetter}”`);
+  }
   return parts.join(' · ');
 }
 
@@ -27,6 +31,7 @@ function hintText(blank: BlankMetadata, revealed: boolean): string {
 export default function WordBank({
   blanks,
   gradeByBlankId,
+  hintLevel,
   revealedHints,
   onToggleHint,
   onFocusBlank,
@@ -67,7 +72,7 @@ export default function WordBank({
           const number = i + 1;
           const result = gradeByBlankId.get(blank.blankId);
           const revealed = revealedHints.has(blank.blankId);
-          const hasFirstLetter = Boolean(blank.hint.firstLetter);
+          const hasFirstLetter = hintLevel === 'first-and-length' && Boolean(blank.hint.firstLetter);
           return (
             <li key={blank.blankId} className={`wordbank-item is-${result?.status ?? 'pending'}`}>
               <button
@@ -81,7 +86,7 @@ export default function WordBank({
                 </span>
                 <span className="wordbank-meta">
                   {result ? (result.status === 'correct' ? 'Correct' : result.status === 'incorrect' ? 'Incorrect' : 'Unanswered') : `Blank ${number}`}
-                  {hintText(blank, revealed) && <span className="wordbank-hint"> · {hintText(blank, revealed)}</span>}
+                  {hintText(blank, revealed, hintLevel) && <span className="wordbank-hint"> · {hintText(blank, revealed, hintLevel)}</span>}
                 </span>
               </button>
               {hasFirstLetter && (

@@ -3,7 +3,7 @@ import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown'
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import type { BlankMetadata, GradeResult } from '../../core/types';
+import type { BlankMetadata, GradeResult, HintLevel } from '../../core/types';
 import { buildBlankLookup, transformChildren, type BlankToken } from '../placeholder';
 import BlankInput, { visualStateFor } from './BlankInput';
 
@@ -13,6 +13,7 @@ type ClozeDocumentProps = {
   answers: Readonly<Record<string, string>>;
   /** Effective per-blank grade result (retrying blanks already excluded). */
   gradeByBlankId: ReadonlyMap<string, GradeResult>;
+  hintLevel: HintLevel;
   onAnswerChange: (blankId: string, value: string) => void;
   onEnterNext?: (current: HTMLInputElement) => void;
 };
@@ -29,6 +30,7 @@ export default function ClozeDocument({
   blanks,
   answers,
   gradeByBlankId,
+  hintLevel,
   onAnswerChange,
   onEnterNext
 }: ClozeDocumentProps) {
@@ -64,7 +66,8 @@ export default function ClozeDocument({
           value={currentAnswers[blankId] ?? ''}
           state={state}
           expected={result && state !== 'correct' ? result.expected : undefined}
-          disabled={locked}
+          locked={locked}
+          hintLevel={hintLevel}
           onChange={onChange}
           onEnterNext={onEnter}
         />
@@ -106,7 +109,7 @@ export default function ClozeDocument({
       )
     };
     return ComponentsMap;
-  }, [lookup, numberByBlankId]);
+  }, [lookup, numberByBlankId, hintLevel]);
 
   return (
     <div className="cloze-document">

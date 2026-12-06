@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react';
-import type { BlankMetadata, GradeStatus } from '../../core/types';
+import type { BlankMetadata, GradeStatus, HintLevel } from '../../core/types';
 
 export type BlankVisualState = 'idle' | 'correct' | 'incorrect' | 'unanswered';
 
@@ -18,7 +18,8 @@ type BlankInputProps = {
   value: string;
   state: BlankVisualState;
   expected?: string;
-  disabled?: boolean;
+  locked?: boolean;
+  hintLevel: HintLevel;
   onChange: (blankId: string, value: string) => void;
   onEnterNext?: (current: HTMLInputElement) => void;
 };
@@ -30,20 +31,22 @@ export default function BlankInput({
   value,
   state,
   expected,
-  disabled = false,
+  locked = false,
+  hintLevel,
   onChange,
   onEnterNext
 }: BlankInputProps) {
-  const hintLength = metadata?.hint.length ?? metadata?.displayLength ?? 0;
+  const hintLength = hintLevel === 'none' ? 0 : metadata?.hint.length ?? metadata?.displayLength ?? 0;
   const chars = Math.max(hintLength || value.length || 6, 4);
-  const widthCh = Math.min(Math.max(chars + 1, 7), 30);
+  const widthCh = hintLevel === 'none' ? 12 : Math.min(Math.max(chars + 1, 7), 30);
   const inputId = `blank-${blankId}`;
   const describedBy = expected ? `${inputId}-feedback` : undefined;
   const statusWord =
     state === 'correct' ? 'correct' : state === 'incorrect' ? 'incorrect' : state === 'unanswered' ? 'not answered' : undefined;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
+    const composing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+    if (event.key === 'Enter' && !composing) {
       event.preventDefault();
       onEnterNext?.(event.currentTarget);
     }
@@ -64,7 +67,8 @@ export default function BlankInput({
         className={`blank-input is-${state}`}
         type="text"
         value={value}
-        disabled={disabled}
+        readOnly={locked}
+        data-locked={locked ? 'true' : undefined}
         onChange={(event) => onChange(blankId, event.target.value)}
         onKeyDown={handleKeyDown}
         onClick={(event) => event.stopPropagation()}

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import { loadSession, saveSession } from '../../src/client/storage';
-import { GENERATION_INPUT, makeGenerateResponse } from './fixtures';
+import type { GenerateResponse } from '../../src/core/types';
+import { GENERATION_INPUT, makeGenerateResponse, makeGradeResponse } from './fixtures';
 
 type RecordedCall = { url: string; method: string; body: any };
 
@@ -17,8 +18,11 @@ function fakeResponse(body: unknown, status = 200): Response {
 
 const EXPECTED: Record<string, string> = { BL000001: 'mitochondria', BL000002: 'glucose' };
 
-function installFetch(options: { failGenerate?: boolean } = {}) {
+function installFetch(
+  options: { failGenerate?: boolean; failGradeTimes?: number; generateResponse?: GenerateResponse } = {}
+) {
   const calls: RecordedCall[] = [];
+  let failedGrades = 0;
   const fetchMock = vi.fn(async (input: unknown, init?: { method?: string; body?: string }) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
@@ -33,9 +37,16 @@ function installFetch(options: { failGenerate?: boolean } = {}) {
           400
         );
       }
-      return fakeResponse(makeGenerateResponse());
+      return fakeResponse(options.generateResponse ?? makeGenerateResponse());
     }
     if (url === '/api/grade') {
+      if (options.failGradeTimes && failedGrades < options.failGradeTimes) {
+        failedGrades += 1;
+        return fakeResponse(
+          { type: 'about:blank', title: 'Grading failed', status: 422, code: 'GRADING_FAILED', detail: 'Grading is temporarily unavailable.' },
+          422
+        );
+      }
       const results = (body.answers as Array<{ blankId: string; value: string }>).map((answer) => {
         const expected = EXPECTED[answer.blankId] ?? '';
         const submitted = answer.value.trim();
@@ -70,6 +81,51 @@ function installFetch(options: { failGenerate?: boolean } = {}) {
   return { calls, fetchMock };
 }
 
+type PendingRequest = { body: any; resolve: (response: Response) => void };
+
+function installControlledFetch() {
+  const pending = { generate: [] as PendingRequest[], grade: [] as PendingRequest[] };
+  const fetchMock = vi.fn((input: unknown, init?: { method?: string; body?: string }) => {
+    const url = String(input);
+    const body = init?.body ? JSON.parse(init.body) : undefined;
+    if (url === '/api/health') {
+      return Promise.resolve(fakeResponse({ status: 'ok', algorithmVersion: 'test' }));
+    }
+    if (url === '/api/generate') {
+      return new Promise<Response>((resolve) => {
+        pending.generate.push({ body, resolve });
+      });
+    }
+    if (url === '/api/grade') {
+      return new Promise<Response>((resolve) => {
+        pending.grade.push({ body, resolve });
+      });
+    }
+    return Promise.resolve(fakeResponse({ title: 'Not found', status: 404, code: 'NOT_FOUND' }, 404));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return { pending, fetchMock };
+}
+
+function seedExerciseSession() {
+  saveSession({
+    sourceMarkdown: GENERATION_INPUT.sourceMarkdown,
+    difficulty: 70,
+    generationInput: GENERATION_INPUT,
+    exercise: makeGenerateResponse(),
+    answers: { BL000001: 'mitochondria', BL000002: '' },
+    grade: null,
+    retryBlankIds: []
+  });
+}
+
+async function resolvePending(request: PendingRequest | undefined, response: Response) {
+  await act(async () => {
+    request?.resolve(response);
+    await Promise.resolve();
+  });
+}
+
 beforeEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
@@ -82,11 +138,13 @@ describe('BlankLearn App flow', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
 
     render(<App />);
+    expect(screen.getByRole('heading', { level: 1, name: 'BlankLearn' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Paste feedback. Retrieve it from memory.' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Load biology sample' }));
     const textarea = screen.getByLabelText('Paste Markdown or LaTeX tutor feedback') as HTMLTextAreaElement;
     expect(textarea.value).toContain('Cellular respiration');
+    const sourceText = textarea.value;
 
     fireEvent.change(screen.getByLabelText(/Blank density/), { target: { value: '70' } });
     expect(screen.getByText('70 · Demanding')).toBeTruthy();
@@ -96,8 +154,10 @@ describe('BlankLearn App flow', () => {
     const blank2 = (await screen.findByLabelText('Blank 2')) as HTMLInputElement;
 
     const generateCall = calls.find((c) => c.url === '/api/generate');
-    expect(generateCall?.body).toEqual({ sourceMarkdown: textarea.value, difficulty: 70 });
+    expect(generateCall?.body).toEqual({ sourceMarkdown: sourceText, difficulty: 70 });
     expect(document.querySelector('.cloze-document')?.textContent).not.toContain('⟦BL');
+    expect(screen.queryByLabelText('Paste Markdown or LaTeX tutor feedback')).toBeNull();
+    expect(screen.getByText(/Source hidden while studying/)).toBeTruthy();
 
     fireEvent.change(blank1, { target: { value: 'mitochondria' } });
     fireEvent.change(blank2, { target: { value: 'oxygen' } });
@@ -108,36 +168,42 @@ describe('BlankLearn App flow', () => {
     expect(await screen.findByRole('heading', { name: '1 of 2 correct' })).toBeTruthy();
     const gradedBlank1 = screen.getByLabelText('Blank 1, correct') as HTMLInputElement;
     const gradedBlank2 = screen.getByLabelText('Blank 2, incorrect') as HTMLInputElement;
-    expect(gradedBlank1.disabled).toBe(true);
+    expect(gradedBlank1.disabled).toBe(false);
+    expect(gradedBlank1.readOnly).toBe(true);
     expect(gradedBlank2.disabled).toBe(false);
+    expect(gradedBlank2.readOnly).toBe(false);
     expect(gradedBlank2.getAttribute('aria-invalid')).toBe('true');
     expect(document.querySelector('[data-blank-id="BL000002"] .blank-expected')?.textContent).toContain('glucose');
 
+    gradedBlank1.focus();
+    expect(document.activeElement).toBe(gradedBlank1);
+    gradedBlank2.focus();
+    fireEvent.keyDown(gradedBlank2, { key: 'Enter' });
+    expect(document.activeElement).toBe(gradedBlank2);
+
     const gradeCall = calls.find((c) => c.url === '/api/grade');
-    expect(gradeCall?.body.generationInput).toEqual({ sourceMarkdown: textarea.value, difficulty: 70 });
+    expect(gradeCall?.body.generationInput).toEqual({ sourceMarkdown: sourceText, difficulty: 70 });
     expect(gradeCall?.body.exerciseId).toBe('exercise-test-1');
     expect(gradeCall?.body.answers).toEqual([
       { blankId: 'BL000001', value: 'mitochondria' },
       { blankId: 'BL000002', value: 'oxygen' }
     ]);
 
-    // Word-bank chip and metadata hint are available after grading.
     expect(screen.getByRole('button', { name: /Place .*glucose.* in blank 2/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal first-letter hint for blank 1' }));
-    expect(screen.getByText(/starts with/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /first-letter hint/ })).toBeNull();
+    expect(screen.queryByText(/12 characters/)).toBeNull();
+    expect(screen.queryByText(/7 characters/)).toBeNull();
 
-    // Persisted for a refresh, with the exact grading input intact.
     const saved = loadSession();
     expect(saved?.exercise?.exerciseId).toBe('exercise-test-1');
-    expect(saved?.generationInput).toEqual({ sourceMarkdown: textarea.value, difficulty: 70 });
+    expect(saved?.generationInput).toEqual({ sourceMarkdown: sourceText, difficulty: 70 });
     expect(saved?.grade?.score.correct).toBe(1);
 
-    // Retry incorrect: missed blank clears and unlocks; correct stays locked.
     fireEvent.click(screen.getAllByRole('button', { name: /Retry incorrect/ })[0]);
     await waitFor(() => {
       const retryBlank = screen.getByLabelText('Blank 2') as HTMLInputElement;
       expect(retryBlank.value).toBe('');
-      expect(retryBlank.disabled).toBe(false);
+      expect(retryBlank.readOnly).toBe(false);
     });
     expect((screen.getByLabelText('Blank 1, correct') as HTMLInputElement).value).toBe('mitochondria');
     expect(screen.getByText(/Retrying 1 missed blank/)).toBeTruthy();
@@ -146,14 +212,14 @@ describe('BlankLearn App flow', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Check again' })[0]);
     expect(await screen.findByRole('heading', { name: '2 of 2 correct' })).toBeTruthy();
 
-    // Anki copy now carries graded answers.
     fireEvent.click(screen.getByRole('button', { name: 'Copy Anki cloze' }));
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(writeText.mock.calls[0][0]).toContain('{{c1::mitochondria}}');
     expect(writeText.mock.calls[0][0]).toContain('{{c2::glucose}}');
 
-    // Editing the feedback afterwards flags the exercise as stale, not silently mismatched.
-    fireEvent.change(textarea, { target: { value: `${textarea.value}\nExtra line.` } });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit feedback' }));
+    const editingTextarea = screen.getByLabelText('Paste Markdown or LaTeX tutor feedback') as HTMLTextAreaElement;
+    fireEvent.change(editingTextarea, { target: { value: `${editingTextarea.value}\nExtra line.` } });
     expect(screen.getByText(/Feedback edited/)).toBeTruthy();
   });
 
@@ -170,21 +236,35 @@ describe('BlankLearn App flow', () => {
     expect(screen.queryByLabelText('Blank 1')).toBeNull();
   });
 
+  it('retries a failed grading operation as grading, without regenerating or erasing answers', async () => {
+    const { calls } = installFetch({ failGradeTimes: 1 });
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Load biology sample' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate blanks' }));
+    fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
+    fireEvent.change(screen.getByLabelText('Blank 2'), { target: { value: 'glucose' } });
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]);
+    expect((await screen.findByRole('alert')).textContent).toContain('Grading is temporarily unavailable.');
+    expect(calls.filter((call) => call.url === '/api/grade')).toHaveLength(1);
+    expect(calls.filter((call) => call.url === '/api/generate')).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: '2 of 2 correct' })).toBeTruthy();
+    expect(calls.filter((call) => call.url === '/api/grade')).toHaveLength(2);
+    expect(calls.filter((call) => call.url === '/api/generate')).toHaveLength(1);
+    expect((screen.getByLabelText('Blank 1, correct') as HTMLInputElement).value).toBe('mitochondria');
+    expect((screen.getByLabelText('Blank 2, correct') as HTMLInputElement).value).toBe('glucose');
+  });
+
   it('restores a saved exercise and clears everything on Clear all', async () => {
     const { calls } = installFetch();
-    saveSession({
-      sourceMarkdown: GENERATION_INPUT.sourceMarkdown,
-      difficulty: 70,
-      generationInput: GENERATION_INPUT,
-      exercise: makeGenerateResponse(),
-      answers: { BL000001: 'mitochondria', BL000002: '' },
-      grade: null,
-      retryBlankIds: []
-    });
+    seedExerciseSession();
 
     render(<App />);
     expect(await screen.findByText(/Restored your last exercise/)).toBeTruthy();
     expect((await screen.findByLabelText('Blank 1')) as HTMLInputElement).toMatchObject({ value: 'mitochondria' });
+    expect(screen.queryByLabelText('Paste Markdown or LaTeX tutor feedback')).toBeNull();
     expect(calls.some((c) => c.url === '/api/generate')).toBe(false);
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
@@ -193,5 +273,41 @@ describe('BlankLearn App flow', () => {
     });
     expect((screen.getByLabelText('Paste Markdown or LaTeX tutor feedback') as HTMLTextAreaElement).value).toBe('');
     await waitFor(() => expect(loadSession()).toBeNull());
+  });
+
+  it('New exercise invalidates an in-flight generation response', async () => {
+    const { pending } = installControlledFetch();
+    seedExerciseSession();
+    render(<App />);
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Regenerate blanks' }));
+    await waitFor(() => expect(pending.generate).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'New exercise' }));
+    expect(screen.getByRole('heading', { name: 'Paste feedback. Retrieve it from memory.' })).toBeTruthy();
+
+    await resolvePending(pending.generate[0], fakeResponse(makeGenerateResponse()));
+    await waitFor(() => {
+      expect(screen.queryByLabelText('Blank 1')).toBeNull();
+      expect(screen.getByRole('heading', { name: 'Paste feedback. Retrieve it from memory.' })).toBeTruthy();
+    });
+  });
+
+  it('New exercise invalidates an in-flight grading response', async () => {
+    const { pending } = installControlledFetch();
+    seedExerciseSession();
+    render(<App />);
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]);
+    await waitFor(() => expect(pending.grade).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'New exercise' }));
+    expect(screen.getByRole('heading', { name: 'Paste feedback. Retrieve it from memory.' })).toBeTruthy();
+
+    await resolvePending(pending.grade[0], fakeResponse(makeGradeResponse()));
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: '1 of 2 correct' })).toBeNull();
+      expect(screen.getByRole('heading', { name: 'Paste feedback. Retrieve it from memory.' })).toBeTruthy();
+    });
   });
 });

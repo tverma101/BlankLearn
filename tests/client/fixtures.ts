@@ -1,3 +1,4 @@
+import { resolveDifficulty } from '../../src/core/select';
 import type {
   BlankMetadata,
   GenerateResponse,
@@ -27,18 +28,11 @@ export function makeGenerateResponse(overrides: Partial<GenerateResponse> = {}):
   return {
     exerciseId: 'exercise-test-1',
     algorithmVersion: 'blanklearn-cloze-v1',
-    difficulty: {
-      slider: 70,
-      blanksPer100Words: 18,
-      phraseMaxWords: 2,
-      includeMathExpressions: false,
-      hintLevel: 'first-and-length',
-      minCandidateScore: 0.4
-    },
+    difficulty: resolveDifficulty(70),
     clozeMarkdown: '# Cells\n\nThe ⟦BL000001⟧ makes ⟦BL000002⟧ energy.',
     blanks: [
-      makeBlank('BL000001', { displayLength: 12, hint: { length: 12, firstLetter: 'm' } }),
-      makeBlank('BL000002', { displayLength: 7, hint: { length: 7, firstLetter: 'g' } })
+      makeBlank('BL000001', { displayLength: 12, hint: { length: 12 } }),
+      makeBlank('BL000002', { displayLength: 7, hint: { length: 7 } })
     ],
     warnings: [],
     stats: { wordCount: 7, candidateCount: 4, selectedCount: 2, protectedSpanCount: 0 },

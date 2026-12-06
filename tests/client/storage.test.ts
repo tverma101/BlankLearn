@@ -88,6 +88,18 @@ describe('session persistence', () => {
     expect(parsed?.retryBlankIds).toEqual([]);
   });
 
+  it('drops exercises saved under a different cloze algorithm while keeping the source', () => {
+    const session = validSession();
+    const raw = serializeSession({
+      ...session,
+      exercise: { ...session.exercise!, algorithmVersion: 'blanklearn-cloze-v0' }
+    });
+    const parsed = parsePersistedSession(raw);
+    expect(parsed?.sourceMarkdown).toBe(GENERATION_INPUT.sourceMarkdown);
+    expect(parsed?.exercise).toBeNull();
+    expect(parsed?.grade).toBeNull();
+  });
+
   it('saves and loads through a Storage-like object under the versioned key', () => {
     const storage = new MemoryStorage();
     saveSession(validSession(), storage);

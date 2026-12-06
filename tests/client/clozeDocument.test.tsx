@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import ClozeDocument from '../../src/client/components/ClozeDocument';
+import type { HintLevel } from '../../src/core/types';
 import { makeBlank } from './fixtures';
 
 const blanks = [
@@ -9,13 +10,14 @@ const blanks = [
   makeBlank('b2', { displayLength: 7, hint: { length: 7 } })
 ];
 
-function setup(markdown: string) {
+function setup(markdown: string, hintLevel: HintLevel = 'first-and-length') {
   return render(
     <ClozeDocument
       clozeMarkdown={markdown}
       blanks={blanks}
       answers={{ 'blank-1': 'mitochondria', b2: '' }}
       gradeByBlankId={new Map()}
+      hintLevel={hintLevel}
       onAnswerChange={vi.fn()}
     />
   );
@@ -102,14 +104,56 @@ describe('ClozeDocument', () => {
             ]
           ])
         }
+        hintLevel="first-and-length"
         onAnswerChange={vi.fn()}
       />
     );
     const correct = screen.getByLabelText('Blank 1, correct') as HTMLInputElement;
     const incorrect = screen.getByLabelText('Blank 2, incorrect') as HTMLInputElement;
-    expect(correct.disabled).toBe(true);
+    expect(correct.disabled).toBe(false);
+    expect(correct.readOnly).toBe(true);
     expect(incorrect.disabled).toBe(false);
+    expect(incorrect.readOnly).toBe(false);
     expect(incorrect.getAttribute('aria-invalid')).toBe('true');
+    correct.focus();
+    expect(document.activeElement).toBe(correct);
     expect(document.body.textContent).toContain('glucose');
+  });
+
+  it('uses uniform input widths when hints are none', () => {
+    setup('The ⟦BL000001⟧ and ⟦BL000002⟧.', 'none');
+    const first = screen.getByLabelText('Blank 1') as HTMLInputElement;
+    const second = screen.getByLabelText('Blank 2') as HTMLInputElement;
+    expect(first.style.width).toBe('12ch');
+    expect(second.style.width).toBe('12ch');
+  });
+
+  it('keeps proportional input widths when length hints are enabled', () => {
+    setup('The ⟦BL000001⟧ and ⟦BL000002⟧.', 'length');
+    const first = screen.getByLabelText('Blank 1') as HTMLInputElement;
+    const second = screen.getByLabelText('Blank 2') as HTMLInputElement;
+    expect(first.style.width).toBe('13ch');
+    expect(second.style.width).toBe('8ch');
+  });
+
+  it('ignores Enter while IME composition is active', () => {
+    const onEnterNext = vi.fn();
+    render(
+      <ClozeDocument
+        clozeMarkdown={'The ⟦BL000001⟧ and ⟦BL000002⟧.'}
+        blanks={blanks}
+        answers={{}}
+        gradeByBlankId={new Map()}
+        hintLevel="first-and-length"
+        onAnswerChange={vi.fn()}
+        onEnterNext={onEnterNext}
+      />
+    );
+    const input = screen.getByLabelText('Blank 1');
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(onEnterNext).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onEnterNext).toHaveBeenCalledTimes(1);
   });
 });
