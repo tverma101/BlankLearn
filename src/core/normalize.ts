@@ -1,0 +1,570 @@
+import type { NormalizationProfile } from './types.js';
+
+/**
+ * Canonical answer normalization for BlankLearn grading.
+ *
+ * `normalizeAnswer` is a pure, deterministic string canonicalization. Typo
+ * tolerance is deliberately NOT baked into the normalized string (there is no
+ * dictionary to canonicalize a typo toward); it is a matching predicate used
+ * by `answersMatch` / the grader on top of normalized forms.
+ */
+
+export type ResolvedNormalizationProfile = {
+  caseFold: boolean;
+  stripDiacritics: boolean;
+  stripTrailingPunctuation: boolean;
+  numericEquivalence: boolean;
+  unitSpacingEquivalence: boolean;
+  chemistryEquivalence: boolean;
+  typoTolerance: 'none' | 'conservative';
+};
+
+/**
+ * Defaults applied when a profile field is omitted:
+ * - case folding, trailing-punctuation stripping, numeric equivalence, unit
+ *   spacing, and chemistry equivalence are ON, so plain grading treats
+ *   `1,000` = `1000` = `1.0`, `300°C` = `300 °C`, and `H₂O` = `H2O`.
+ * - diacritic stripping is OFF (accents can be meaningful) unless opted in.
+ * - typo tolerance is 'none' unless explicitly configured as 'conservative'.
+ */
+export const DEFAULT_NORMALIZATION_PROFILE: ResolvedNormalizationProfile = {
+  caseFold: true,
+  stripDiacritics: false,
+  stripTrailingPunctuation: true,
+  numericEquivalence: true,
+  unitSpacingEquivalence: true,
+  chemistryEquivalence: true,
+  typoTolerance: 'none',
+};
+
+export function resolveNormalizationProfile(
+  profile?: NormalizationProfile | null,
+): ResolvedNormalizationProfile {
+  return {
+    caseFold: profile?.caseFold ?? DEFAULT_NORMALIZATION_PROFILE.caseFold,
+    stripDiacritics:
+      profile?.stripDiacritics ?? DEFAULT_NORMALIZATION_PROFILE.stripDiacritics,
+    stripTrailingPunctuation:
+      profile?.stripTrailingPunctuation ??
+      DEFAULT_NORMALIZATION_PROFILE.stripTrailingPunctuation,
+    numericEquivalence:
+      profile?.numericEquivalence ??
+      DEFAULT_NORMALIZATION_PROFILE.numericEquivalence,
+    unitSpacingEquivalence:
+      profile?.unitSpacingEquivalence ??
+      DEFAULT_NORMALIZATION_PROFILE.unitSpacingEquivalence,
+    chemistryEquivalence:
+      profile?.chemistryEquivalence ??
+      DEFAULT_NORMALIZATION_PROFILE.chemistryEquivalence,
+    typoTolerance:
+      profile?.typoTolerance === 'conservative' ? 'conservative' : 'none',
+  };
+}
+
+// --- Unicode sub/superscripts -------------------------------------------------
+// Verified against Unicode compatibility decompositions (NFKC). When
+// chemistry equivalence is enabled these flatten to plain ASCII
+// (`H₂O` -> `H2O`, `x²` -> `x2`, `NAD⁺` -> `NAD+`). When it is disabled they
+// become explicit markers (`h_2o`, `x^2`) so subscript/superscript position
+// stays distinct from plain text instead of being destroyed by NFKC.
+
+const SUBSCRIPT_CHARS: Record<string, string> = {
+  '\u2080': '0', '\u2081': '1', '\u2082': '2', '\u2083': '3', '\u2084': '4',
+  '\u2085': '5', '\u2086': '6', '\u2087': '7', '\u2088': '8', '\u2089': '9',
+  '\u208A': '+', '\u208B': '-', '\u208C': '=', '\u208D': '(', '\u208E': ')',
+  '\u2090': 'a', '\u2091': 'e', '\u2092': 'o', '\u2093': 'x', '\u2095': 'h',
+  '\u2096': 'k', '\u2097': 'l', '\u2098': 'm', '\u2099': 'n', '\u209A': 'p',
+  '\u209B': 's', '\u209C': 't', '\u1D62': 'i', '\u1D63': 'r',
+};
+
+const SUPERSCRIPT_CHARS: Record<string, string> = {
+  '\u2070': '0', '\u00B9': '1', '\u00B2': '2', '\u00B3': '3', '\u2074': '4',
+  '\u2075': '5', '\u2076': '6', '\u2077': '7', '\u2078': '8', '\u2079': '9',
+  '\u207A': '+', '\u207B': '-', '\u207C': '=', '\u207D': '(', '\u207E': ')',
+  '\u2071': 'i', '\u207F': 'n',
+  '\u1D43': 'a', '\u1D47': 'b', '\u1D9C': 'c', '\u1D48': 'd', '\u1D49': 'e',
+  '\u1DA0': 'f', '\u1D4D': 'g', '\u02B0': 'h', '\u02B2': 'j', '\u1D4F': 'k',
+  '\u02E1': 'l', '\u1D50': 'm', '\u1D52': 'o', '\u1D56': 'p', '\u02B3': 'r',
+  '\u02E2': 's', '\u1D57': 't', '\u1D5B': 'v', '\u02B7': 'w', '\u02E3': 'x',
+  '\u02B8': 'y', '\u1DBB': 'z',
+};
+
+function convertSuperSubscripts(text: string, chemistryEquivalence: boolean): string {
+  let out = '';
+  let run: 'sub' | 'sup' | '' = '';
+  for (const ch of text) {
+    const sub = SUBSCRIPT_CHARS[ch];
+    if (sub !== undefined) {
+      if (chemistryEquivalence) {
+        out += sub;
+        run = '';
+      } else {
+        if (run !== 'sub') {
+          out += '_';
+          run = 'sub';
+        }
+        out += sub;
+      }
+      continue;
+    }
+    const sup = SUPERSCRIPT_CHARS[ch];
+    if (sup !== undefined) {
+      if (chemistryEquivalence) {
+        out += sup;
+        run = '';
+      } else {
+        if (run !== 'sup') {
+          out += '^';
+          run = 'sup';
+        }
+        out += sup;
+      }
+      continue;
+    }
+    run = '';
+    out += ch;
+  }
+  return out;
+}
+
+function convertHtmlSubSup(text: string, chemistryEquivalence: boolean): string {
+  return text
+    .replace(/<sub\b[^>]*>([\s\S]*?)<\/sub>/gi, (_m, content: string) =>
+      chemistryEquivalence ? content : `_${content}`,
+    )
+    .replace(/<sup\b[^>]*>([\s\S]*?)<\/sup>/gi, (_m, content: string) =>
+      chemistryEquivalence ? content : `^${content}`,
+    );
+}
+
+// --- Simple LaTeX wrappers ----------------------------------------------------
+
+const TEXT_COMMANDS = new Set([
+  'text',
+  'mathrm',
+  'mathbf',
+  'textbf',
+  'textit',
+  'operatorname',
+  'textnormal',
+  'mbox',
+  'ce',
+]);
+
+const GREEK_COMMANDS: Record<string, string> = {
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε',
+  varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'ϑ',
+  iota: 'ι', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ',
+  omicron: 'ο', pi: 'π', rho: 'ρ', varrho: 'ρ', sigma: 'σ', tau: 'τ',
+  upsilon: 'υ', phi: 'φ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
+  Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π',
+  Sigma: 'Σ', Upsilon: 'Υ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω',
+};
+
+const GREEK_COMMAND_RE = new RegExp(
+  `\\\\(${Object.keys(GREEK_COMMANDS)
+    .sort((a, b) => b.length - a.length)
+    .join('|')})\\b`,
+  'g',
+);
+
+/** Unwrap `\text{...}` / `\mathrm{...}` / `\ce{...}` style commands, keeping the inner text. */
+function unwrapTextCommands(text: string): string {
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === '\\') {
+      const match = /^\\([A-Za-z]+)/.exec(text.slice(i));
+      if (match && TEXT_COMMANDS.has(match[1] as string)) {
+        let j = i + match[0].length;
+        while (j < text.length && /\s/.test(text[j] as string)) j += 1;
+        if (text[j] === '{') {
+          let depth = 0;
+          let k = j;
+          for (; k < text.length; k += 1) {
+            const c = text[k] as string;
+            if (c === '\\') {
+              k += 1;
+              continue;
+            }
+            if (c === '{') depth += 1;
+            else if (c === '}') {
+              depth -= 1;
+              if (depth === 0) break;
+            }
+          }
+          if (depth === 0 && k < text.length) {
+            out += text.slice(j + 1, k);
+            i = k + 1;
+            continue;
+          }
+        }
+      }
+    }
+    out += text[i];
+    i += 1;
+  }
+  return out;
+}
+
+function stripOuterMathDelimiters(text: string): string {
+  let t = text.trim();
+  for (;;) {
+    if (t.length > 4 && t.startsWith('$$') && t.endsWith('$$')) {
+      t = t.slice(2, -2).trim();
+      continue;
+    }
+    if (t.length >= 3 && t.startsWith('$') && t.endsWith('$')) {
+      t = t.slice(1, -1).trim();
+      continue;
+    }
+    if (t.length > 4 && t.startsWith('\\(') && t.endsWith('\\)')) {
+      t = t.slice(2, -2).trim();
+      continue;
+    }
+    if (t.length > 4 && t.startsWith('\\[') && t.endsWith('\\]')) {
+      t = t.slice(2, -2).trim();
+      continue;
+    }
+    return t;
+  }
+}
+
+function processLatex(text: string, chemistryEquivalence: boolean): string {
+  let t = stripOuterMathDelimiters(text);
+
+  if (chemistryEquivalence) {
+    // Students rarely type math delimiters; drop them wherever they appear.
+    t = t.replace(/\$/g, '');
+    t = t.replace(/\\[()\[\]]/g, '');
+  } else {
+    t = t
+      .replace(/\\\(([\s\S]*?)\\\)/g, '$1')
+      .replace(/\\\[([\s\S]*?)\\\]/g, '$1');
+  }
+
+  t = t.replace(/\\left\b|\\right\b/g, '');
+
+  for (let n = 0; n < 3; n += 1) {
+    const unwrapped = unwrapTextCommands(t);
+    if (unwrapped === t) break;
+    t = unwrapped;
+  }
+
+  if (chemistryEquivalence) {
+    t = t.replace(
+      /\\d?frac\{([^{}]*)\}\{([^{}]*)\}/g,
+      (_m, num: string, den: string) => `${num}/${den}`,
+    );
+    t = t.replace(GREEK_COMMAND_RE, (_m, name: string) =>
+      GREEK_COMMANDS[name] ?? name,
+    );
+  }
+
+  // Escaped punctuation such as \% or \$ denotes the literal character.
+  t = t.replace(/\\([%$#&_,;: ])/g, '$1');
+
+  // LaTeX sub/superscripts: flatten under chemistry equivalence, otherwise
+  // keep an explicit _ / ^ marker (group form `_{23}` == single form `_2_3`
+  // is intentionally not unified beyond the group itself collapsing).
+  t = t.replace(/_\{([^{}]*)\}/g, (_m, content: string) =>
+    chemistryEquivalence ? content : `_${content}`,
+  );
+  t = t.replace(/\^\{([^{}]*)\}/g, (_m, content: string) =>
+    chemistryEquivalence ? content : `^${content}`,
+  );
+  t = t.replace(/_([A-Za-z0-9])/g, (_m, content: string) =>
+    chemistryEquivalence ? content : `_${content}`,
+  );
+  t = t.replace(/\^([A-Za-z0-9+\-])/g, (_m, content: string) =>
+    chemistryEquivalence ? content : `^${content}`,
+  );
+
+  // Remaining braces are grouping only.
+  t = t.replace(/[{}]/g, '');
+  return t;
+}
+
+// --- Case folding / diacritics -------------------------------------------------
+
+const CASE_FOLD_SPECIALS: Record<string, string> = {
+  '\u00DF': 'ss', // ß -> ss (full case folding)
+  '\u1E9E': 'ss', // ẞ -> ss
+  '\u03C2': '\u03C3', // final sigma ς -> σ
+  '\u0130': 'i\u0307', // İ -> i + combining dot above
+};
+
+function caseFold(text: string): string {
+  let out = '';
+  for (const ch of text) {
+    out += CASE_FOLD_SPECIALS[ch] ?? ch;
+  }
+  // toLowerCase is context-sensitive for word-final Sigma (Σ -> ς); fold the
+  // result again so both sigma forms share one canonical code point.
+  return out.toLowerCase().replace(/\u03C2/g, '\u03C3');
+}
+
+function stripDiacriticMarks(text: string): string {
+  // NFD + drop combining marks. Letters that do not decompose (ø, æ, ł, đ)
+  // are intentionally preserved; this is diacritic stripping, not transliteration.
+  return text.normalize('NFD').replace(/\p{Mn}/gu, '').normalize('NFC');
+}
+
+// --- Edge punctuation ----------------------------------------------------------
+
+function isStrippableEdgePunctuation(ch: string): boolean {
+  if (ch === '%' || ch === '°') return false;
+  return /\p{P}/u.test(ch) || ch === '`' || ch === '~' || ch === '^';
+}
+
+const LEADING_STRIP_CHARS = new Set([
+  '"', "'", '\u2018', '\u2019', '\u201C', '\u201D', '\u00AB', '\u2039',
+  '(', '[', '{',
+]);
+
+function stripTrailingPunctuation(text: string): string {
+  let t = text;
+  for (let iter = 0; iter < 64; iter += 1) {
+    const before = t;
+    t = t.replace(/\s+$/u, '');
+    const chars = [...t];
+    const last = chars[chars.length - 1];
+    if (last !== undefined && chars.length > 1 && isStrippableEdgePunctuation(last)) {
+      t = chars.slice(0, -1).join('');
+    }
+    if (t === before) break;
+  }
+  return t;
+}
+
+function stripLeadingQuotesBrackets(text: string): string {
+  let t = text;
+  for (let iter = 0; iter < 64; iter += 1) {
+    const trimmed = t.replace(/^\s+/u, '');
+    const chars = [...trimmed];
+    const first = chars[0];
+    if (first !== undefined && chars.length > 1 && LEADING_STRIP_CHARS.has(first)) {
+      t = chars.slice(1).join('');
+      continue;
+    }
+    return trimmed;
+  }
+  return t;
+}
+
+// --- Numeric equivalence --------------------------------------------------------
+
+const NUMBER_TOKEN_RE =
+  /(?<![\p{L}\p{N}_,.])(?:[+-]?(?:\d{1,3}(?:[,_]\d{3})+|\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?![\d]|[.,]\d|_\d)/gu;
+
+/**
+ * Canonical decimal string for a matched number token, computed with string
+ * arithmetic (no floating point): `1,000`, `1000`, `1.0`, `1e3` -> `1000`;
+ * `+007` -> `7`; `-0.0` -> `0`; `.5` -> `0.5`; `1.50` -> `1.5`.
+ */
+function canonicalDecimal(raw: string): string {
+  let text = raw.replace(/[,_]/g, '');
+  let negative = false;
+  if (text.startsWith('+')) {
+    text = text.slice(1);
+  } else if (text.startsWith('-')) {
+    negative = true;
+    text = text.slice(1);
+  }
+
+  let exponent = 0;
+  const eIndex = text.search(/[eE]/);
+  if (eIndex >= 0) {
+    exponent = Number.parseInt(text.slice(eIndex + 1), 10);
+    text = text.slice(0, eIndex);
+    if (!Number.isFinite(exponent) || Math.abs(exponent) > 999) {
+      return String(Number(raw.replace(/[,_]/g, '')));
+    }
+  }
+
+  const dot = text.indexOf('.');
+  const intPart = dot >= 0 ? text.slice(0, dot) : text;
+  const fracPart = dot >= 0 ? text.slice(dot + 1) : '';
+  const concat = intPart + fracPart;
+  let decimalPos = intPart.length + exponent;
+
+  const digits = concat.replace(/^0+/, '');
+  if (digits === '') return '0';
+  decimalPos -= concat.length - digits.length;
+  if (Math.abs(decimalPos) > 999) {
+    return String(Number(raw.replace(/[,_]/g, '')));
+  }
+
+  let result: string;
+  if (decimalPos <= 0) {
+    result = `0.${'0'.repeat(-decimalPos)}${digits}`;
+  } else if (decimalPos >= digits.length) {
+    result = digits + '0'.repeat(decimalPos - digits.length);
+  } else {
+    result = `${digits.slice(0, decimalPos)}.${digits.slice(decimalPos)}`;
+  }
+  if (result.includes('.')) {
+    result = result.replace(/0+$/, '').replace(/\.$/, '');
+  }
+  return negative ? `-${result}` : result;
+}
+
+// --- Unit spacing ---------------------------------------------------------------
+// Insert a single space between a standalone number and a directly attached
+// unit (`300°C` -> `300 °c`, `100cm` -> `100 cm`, `50%` -> `50 %`). Numbers
+// preceded by a letter are excluded, so chemistry formulas (`H2O`, `CO2`)
+// are untouched. Scientific-notation exponents are part of the number token,
+// so `1e3` is never split.
+
+const UNIT_BOUNDARY_RE =
+  /(?<![\p{L}\p{N}_,.])([+-]?(?:\d{1,3}(?:[,_]\d{3})+|\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?=[\p{L}°%])/gu;
+
+// --- Public normalization -------------------------------------------------------
+
+export function normalizeAnswer(
+  value: string,
+  profile?: NormalizationProfile,
+): string {
+  const opts = resolveNormalizationProfile(profile);
+  const raw: unknown = value;
+  let s = typeof raw === 'string' ? raw : raw == null ? '' : String(raw);
+
+  // Sub/superscript handling must precede NFKC, which would otherwise
+  // silently flatten them even when chemistry equivalence is disabled.
+  s = convertSuperSubscripts(s, opts.chemistryEquivalence);
+  s = convertHtmlSubSup(s, opts.chemistryEquivalence);
+  s = processLatex(s, opts.chemistryEquivalence);
+
+  s = s.normalize('NFKC');
+  // Zero-width space is never meaningful in a typed answer. ZWJ is kept:
+  // it is load-bearing in emoji sequences.
+  s = s.replace(/\u200B/g, '');
+
+  if (opts.stripDiacritics) {
+    s = stripDiacriticMarks(s);
+  } else {
+    s = s.normalize('NFC');
+  }
+
+  if (opts.caseFold) {
+    s = caseFold(s);
+  }
+
+  s = s.replace(/\s+/gu, ' ').trim();
+
+  if (opts.stripTrailingPunctuation) {
+    s = stripLeadingQuotesBrackets(s);
+    s = stripTrailingPunctuation(s);
+    s = s.replace(/\s+/gu, ' ').trim();
+  }
+
+  if (opts.numericEquivalence) {
+    s = s.replace(/\u2212/g, '-');
+    s = s.replace(NUMBER_TOKEN_RE, (token) => canonicalDecimal(token));
+  }
+
+  if (opts.unitSpacingEquivalence) {
+    s = s.replace(UNIT_BOUNDARY_RE, '$1 ');
+    s = s.replace(/\s+/gu, ' ').trim();
+  }
+
+  return s;
+}
+
+// --- Typo-tolerant matching (conservative) --------------------------------------
+
+/** Minimum expected-token length for any typo tolerance. Short answers are exact-only. */
+export const MIN_TYPO_TOLERANCE_TOKEN_LENGTH = 8;
+/** Minimum expected-token length for an edit distance of 2. */
+export const LONG_TOKEN_TYPO_TOLERANCE_LENGTH = 12;
+
+/** Levenshtein distance over Unicode code points. */
+export function editDistance(a: string, b: string): number {
+  const aa = [...a];
+  const bb = [...b];
+  if (aa.length === 0) return bb.length;
+  if (bb.length === 0) return aa.length;
+
+  let prev: number[] = Array.from({ length: bb.length + 1 }, (_v, i) => i);
+  let curr: number[] = new Array<number>(bb.length + 1).fill(0);
+
+  for (let i = 1; i <= aa.length; i += 1) {
+    curr[0] = i;
+    for (let j = 1; j <= bb.length; j += 1) {
+      const cost = aa[i - 1] === bb[j - 1] ? 0 : 1;
+      curr[j] = Math.min(
+        (curr[j - 1] as number) + 1,
+        (prev[j] as number) + 1,
+        (prev[j - 1] as number) + cost,
+      );
+    }
+    [prev, curr] = [curr, prev];
+  }
+  return prev[bb.length] as number;
+}
+
+/**
+ * Conservative typo test on already-normalized strings.
+ *
+ * Rules (all must hold, per whitespace-separated token):
+ * - token counts are equal;
+ * - both tokens are letters only (no digits, symbols, or internal punctuation);
+ * - expected token has at least 8 code points (short answers never tolerate typos);
+ * - first letters are identical;
+ * - edit distance is at most 1, or at most 2 for expected tokens of 12+ code points.
+ */
+export function isConservativeTypoMatch(
+  normalizedExpected: string,
+  normalizedSubmitted: string,
+): boolean {
+  if (normalizedExpected === normalizedSubmitted) return true;
+
+  const expectedTokens = normalizedExpected.split(' ').filter((t) => t !== '');
+  const submittedTokens = normalizedSubmitted.split(' ').filter((t) => t !== '');
+  if (expectedTokens.length === 0 || expectedTokens.length !== submittedTokens.length) {
+    return false;
+  }
+
+  for (let i = 0; i < expectedTokens.length; i += 1) {
+    const expected = expectedTokens[i] as string;
+    const submitted = submittedTokens[i] as string;
+    if (expected === submitted) continue;
+
+    if (!/^\p{L}+$/u.test(expected) || !/^\p{L}+$/u.test(submitted)) return false;
+
+    const expectedChars = [...expected];
+    const submittedChars = [...submitted];
+    if (expectedChars.length < MIN_TYPO_TOLERANCE_TOKEN_LENGTH) return false;
+    if (expectedChars[0] !== submittedChars[0]) return false;
+
+    const distance = editDistance(expected, submitted);
+    const maxDistance =
+      expectedChars.length >= LONG_TOKEN_TYPO_TOLERANCE_LENGTH ? 2 : 1;
+    if (distance > maxDistance) return false;
+  }
+  return true;
+}
+
+/**
+ * Full answer equivalence: normalize both sides, compare exactly, and only
+ * when the profile opts in with `typoTolerance: 'conservative'` fall back to
+ * the conservative typo test. An empty submission never matches.
+ */
+export function answersMatch(
+  expected: string,
+  submitted: string,
+  profile?: NormalizationProfile,
+): boolean {
+  const opts = resolveNormalizationProfile(profile);
+  const normalizedSubmitted = normalizeAnswer(submitted, profile);
+  if (normalizedSubmitted === '') return false;
+
+  const normalizedExpected = normalizeAnswer(expected, profile);
+  if (normalizedExpected === normalizedSubmitted) return true;
+
+  if (opts.typoTolerance !== 'conservative') return false;
+  return isConservativeTypoMatch(normalizedExpected, normalizedSubmitted);
+}
+
+/** Alias for `answersMatch`. */
+export const isAnswerCorrect = answersMatch;

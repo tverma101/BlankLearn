@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import {
+  loadSession,
+  parsePersistedSession,
+  saveSession,
+  serializeSession,
+  STORAGE_KEY,
+  type PersistedSession
+} from '../../src/client/storage';
+import { GENERATION_INPUT, makeGenerateResponse, makeGradeResponse } from './fixtures';
+
+function validSession(): Omit<PersistedSession, 'version'> {
+  return {
+    sourceMarkdown: GENERATION_INPUT.sourceMarkdown,
+    difficulty: 70,
+    generationInput: GENERATION_INPUT,
+    exercise: makeGenerateResponse(),
+    answers: { BL000001: 'mitochondria', BL000002: '' },
+    grade: makeGradeResponse(),
+    retryBlankIds: ['BL000002']
+  };
+}
+
+class MemoryStorage {
+  private map = new Map<string, string>();
+  getItem(key: string) {
+    return this.map.get(key) ?? null;
+  }
+  setItem(key: string, value: string) {
+    this.map.set(key, value);
+  }
+  removeItem(key: string) {
+    this.map.delete(key);
+  }
+}
+
+describe('session persistence', () => {
+  it('round-trips a full session including the exact generationInput', () => {
+    const parsed = parsePersistedSession(serializeSession(validSession()));
+    expect(parsed?.exercise?.exerciseId).toBe('exercise-test-1');
+    expect(parsed?.generationInput).toEqual(GENERATION_INPUT);
+    expect(parsed?.grade?.score.correct).toBe(1);
+    expect(parsed?.retryBlankIds).toEqual(['BL000002']);
+  });
+
+  it('keeps pasted feedback but drops an exercise that has no grading input', () => {
+    const raw = JSON.stringify({
+      version: 1,
+      sourceMarkdown: 'keep me',
+      difficulty: 30,
+      generationInput: null,
+      exercise: makeGenerateResponse(),
+      answers: {},
+      grade: null,
+      retryBlankIds: []
+    });
+    const parsed = parsePersistedSession(raw);
+    expect(parsed?.sourceMarkdown).toBe('keep me');
+    expect(parsed?.exercise).toBeNull();
+  });
+
+  it('rejects garbage, wrong versions and empty sessions', () => {
+    expect(parsePersistedSession('not json')).toBeNull();
+    expect(parsePersistedSession(null)).toBeNull();
+    expect(parsePersistedSession(JSON.stringify({ version: 99, sourceMarkdown: 'x' }))).toBeNull();
+    expect(
+      parsePersistedSession(
+        JSON.stringify({ version: 1, sourceMarkdown: '', difficulty: 45, generationInput: null, exercise: null })
+      )
+    ).toBeNull();
+  });
+
+  it('clamps difficulty and drops malformed grades/answers', () => {
+    const raw = JSON.stringify({
+      version: 1,
+      sourceMarkdown: 'text',
+      difficulty: 140,
+      generationInput: GENERATION_INPUT,
+      exercise: makeGenerateResponse(),
+      answers: { BL000001: 42, BL000002: 'ok' },
+      grade: { nope: true },
+      retryBlankIds: 'oops'
+    });
+    const parsed = parsePersistedSession(raw);
+    expect(parsed?.difficulty).toBe(100);
+    expect(parsed?.answers).toEqual({ BL000002: 'ok' });
+    expect(parsed?.grade).toBeNull();
+    expect(parsed?.retryBlankIds).toEqual([]);
+  });
+
+  it('saves and loads through a Storage-like object under the versioned key', () => {
+    const storage = new MemoryStorage();
+    saveSession(validSession(), storage);
+    expect(storage.getItem(STORAGE_KEY)).toContain('exercise-test-1');
+    expect(loadSession(storage)?.answers.BL000001).toBe('mitochondria');
+  });
+});

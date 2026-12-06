@@ -1,0 +1,20 @@
+# BlankLearn agent notes
+
+## Commands
+- Install: `npm install`
+- Typecheck: `npm run typecheck`
+- Tests: `npm test`
+- Build: `npm run build`
+- Dev: `npm run dev` (Fastify on :4242, Vite on :5173)
+
+## Architecture
+- `src/core/` is framework-independent deterministic cloze logic. No DOM, Fastify, React, wall-clock randomness, or LLM calls.
+- `src/server/` is the thin Fastify API layer. Validate input, call core, shape errors.
+- `src/client/` is the React UX. It must use the server API for generation/grading rather than embedding answer keys in generated exercises.
+- Relative imports in core/server files need `.js` extensions because the production server compiles with NodeNext.
+
+## Product invariants
+- Never corrupt Markdown, code, or math spans.
+- Never include correct answers in generate responses.
+- Identical input and config must produce identical output.
+- No giant ML model or hosted AI dependency.

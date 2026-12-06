@@ -1,0 +1,122 @@
+import { useMemo, useRef, type ComponentProps, type ElementType, type JSX } from 'react';
+import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import type { BlankMetadata, GradeResult } from '../../core/types';
+import { buildBlankLookup, transformChildren, type BlankToken } from '../placeholder';
+import BlankInput, { visualStateFor } from './BlankInput';
+
+type ClozeDocumentProps = {
+  clozeMarkdown: string;
+  blanks: readonly BlankMetadata[];
+  answers: Readonly<Record<string, string>>;
+  /** Effective per-blank grade result (retrying blanks already excluded). */
+  gradeByBlankId: ReadonlyMap<string, GradeResult>;
+  onAnswerChange: (blankId: string, value: string) => void;
+  onEnterNext?: (current: HTMLInputElement) => void;
+};
+
+/**
+ * Renders clozeMarkdown with react-markdown (raw HTML skipped) and swaps each
+ * `⟦BLnnnnnn⟧` text token for an inline <BlankInput>. Text-bearing elements
+ * (paragraphs, headings, list items, emphasis, links, table cells…) are
+ * overridden to run the recursive placeholder transform over their children;
+ * code and KaTeX subtrees are never transformed.
+ */
+export default function ClozeDocument({
+  clozeMarkdown,
+  blanks,
+  answers,
+  gradeByBlankId,
+  onAnswerChange,
+  onEnterNext
+}: ClozeDocumentProps) {
+  const lookup = useMemo(() => buildBlankLookup(clozeMarkdown, blanks), [clozeMarkdown, blanks]);
+  const numberByBlankId = useMemo(() => {
+    const map = new Map<string, number>();
+    blanks.forEach((blank, i) => map.set(blank.blankId, i + 1));
+    return map;
+  }, [blanks]);
+
+  // The react-markdown component map must stay referentially stable while the
+  // learner types — recreating it per keystroke would remount every input and
+  // lose focus/caret. Dynamic values are therefore read through a latest ref.
+  const dynamicRef = useRef({ answers, gradeByBlankId, onAnswerChange, onEnterNext });
+  dynamicRef.current = { answers, gradeByBlankId, onAnswerChange, onEnterNext };
+
+  const components = useMemo<Components>(() => {
+    const renderBlank = (part: BlankToken) => {
+      const { answers: currentAnswers, gradeByBlankId: currentGrade, onAnswerChange: onChange, onEnterNext: onEnter } =
+        dynamicRef.current;
+      const meta = lookup.get(part.token);
+      const blankId = meta?.blankId ?? part.code;
+      const result = currentGrade.get(blankId);
+      const state = visualStateFor(result?.status);
+      const locked = state === 'correct';
+      return (
+        <BlankInput
+          key={`blank-${blankId}-${part.token}`}
+          blankId={blankId}
+          number={numberByBlankId.get(blankId) ?? part.index}
+          metadata={meta}
+          value={currentAnswers[blankId] ?? ''}
+          state={state}
+          expected={result && state !== 'correct' ? result.expected : undefined}
+          disabled={locked}
+          onChange={onChange}
+          onEnterNext={onEnter}
+        />
+      );
+    };
+
+    const textComponent = <T extends keyof JSX.IntrinsicElements>(tag: T) => {
+      const Tag = tag as ElementType;
+      return function TextComponent({ node: _node, children, ...props }: ComponentProps<T> & ExtraProps) {
+        return <Tag {...props}>{transformChildren(children, renderBlank)}</Tag>;
+      };
+    };
+
+    const ComponentsMap: Components = {
+      p: textComponent('p'),
+      h1: textComponent('h1'),
+      h2: textComponent('h2'),
+      h3: textComponent('h3'),
+      h4: textComponent('h4'),
+      h5: textComponent('h5'),
+      h6: textComponent('h6'),
+      li: textComponent('li'),
+      td: textComponent('td'),
+      th: textComponent('th'),
+      strong: textComponent('strong'),
+      em: textComponent('em'),
+      a: textComponent('a'),
+      blockquote: textComponent('blockquote'),
+      del: textComponent('del'),
+      // Note: `span` is intentionally NOT overridden — rehype-katex emits
+      // many spans, and plain Markdown/LaTeX never needs span-level blanks.
+      // Code and math are protected territory: render verbatim, no transform.
+      code: ({ node: _node, children, ...props }) => <code {...props}>{children}</code>,
+      pre: ({ node: _node, children, ...props }) => <pre {...props}>{children}</pre>,
+      table: ({ node: _node, children, ...props }) => (
+        <div className="table-scroll">
+          <table {...props}>{children}</table>
+        </div>
+      )
+    };
+    return ComponentsMap;
+  }, [lookup, numberByBlankId]);
+
+  return (
+    <div className="cloze-document">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[rehypeKatex]}
+        components={components}
+        skipHtml
+      >
+        {clozeMarkdown}
+      </ReactMarkdown>
+    </div>
+  );
+}

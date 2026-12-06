@@ -1,0 +1,386 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ generateClozeInternal: vi.fn() }));
+
+vi.mock('../../src/core/generate.js', () => ({
+  generateClozeInternal: mocks.generateClozeInternal,
+}));
+
+import {
+  GradeValidationError,
+  gradeAnswers,
+} from '../../src/core/grade.js';
+import type { GradeValidationErrorCode } from '../../src/core/grade.js';
+import type {
+  GenerationInput,
+  GradeRequest,
+  InternalBlank,
+} from '../../src/core/types.js';
+
+function makeBlank(
+  blankId: string,
+  answer: string,
+  acceptedAnswers: string[] = [],
+): InternalBlank {
+  return {
+    blankId,
+    candidateId: `cand-${blankId}`,
+    blockId: 'block-1',
+    range: { start: 0, end: answer.length },
+    displayLength: answer.length,
+    hint: { length: answer.length },
+    answer,
+    normalizedAnswer: answer,
+    acceptedAnswers,
+    score: 1,
+    kind: 'word',
+    source: 'auto',
+  };
+}
+
+function makeEngine(blanks: InternalBlank[], exerciseId = 'ex-1') {
+  return {
+    exerciseId,
+    algorithmVersion: 'test-v1',
+    difficulty: {
+      slider: 50,
+      blanksPer100Words: 10,
+      phraseMaxWords: 2,
+      includeMathExpressions: true,
+      hintLevel: 'length' as const,
+      minCandidateScore: 0,
+    },
+    clozeMarkdown: blanks
+      .map((b, i) => `\u27E6BL${String(i + 1).padStart(6, '0')}\u27E7`)
+      .join(' '),
+    blanks,
+    warnings: [{ code: 'ADJACENT_BLANKS' as const, message: 'adjacent' }],
+    stats: {
+      wordCount: 42,
+      candidateCount: blanks.length,
+      selectedCount: blanks.length,
+      protectedSpanCount: 0,
+    },
+  };
+}
+
+function defaultBlanks(): InternalBlank[] {
+  return [
+    makeBlank('BL000001', 'photosynthesis'),
+    makeBlank('BL000002', 'H\u2082O'),
+    makeBlank('BL000003', '1,000'),
+  ];
+}
+
+const generationInput: GenerationInput = {
+  sourceMarkdown: 'Plants use photosynthesis and H2O ... 1,000 times',
+  difficulty: 50,
+};
+
+function requestWith(
+  answers: GradeRequest['answers'],
+  overrides: Partial<GradeRequest> = {},
+): GradeRequest {
+  return { generationInput, answers, ...overrides };
+}
+
+function expectGradeError(fn: () => unknown, code: GradeValidationErrorCode) {
+  try {
+    fn();
+  } catch (error) {
+    expect(error).toBeInstanceOf(GradeValidationError);
+    expect((error as GradeValidationError).code).toBe(code);
+    return;
+  }
+  throw new Error(`expected GradeValidationError with code ${code}`);
+}
+
+beforeEach(() => {
+  mocks.generateClozeInternal.mockReset();
+  mocks.generateClozeInternal.mockImplementation(() => makeEngine(defaultBlanks()));
+});
+
+describe('gradeAnswers: replay and scoring', () => {
+  it('replays generation from the exact generationInput', () => {
+    gradeAnswers(requestWith([{ blankId: 'BL000001', value: 'photosynthesis' }]));
+    expect(mocks.generateClozeInternal).toHaveBeenCalledTimes(1);
+    expect(mocks.generateClozeInternal).toHaveBeenCalledWith(generationInput);
+  });
+
+  it('grades normalized submissions (case, chemistry, numbers) as correct', () => {
+    const response = gradeAnswers(
+      requestWith([
+        { blankId: 'BL000001', value: '  Photosynthesis ' },
+        { blankId: 'BL000002', value: 'H2O' },
+        { blankId: 'BL000003', value: '1000.0' },
+      ]),
+    );
+    expect(response.exerciseId).toBe('ex-1');
+    expect(response.score).toEqual({
+      correct: 3,
+      incorrect: 0,
+      unanswered: 0,
+      total: 3,
+      ratio: 1,
+    });
+    expect(response.results.map((r) => r.status)).toEqual([
+      'correct',
+      'correct',
+      'correct',
+    ]);
+    // Post-submission, expected answers are revealed in each result.
+    expect(response.results[1]?.expected).toBe('H\u2082O');
+    expect(response.results[1]?.normalizedExpected).toBe('h2o');
+    expect(response.results[1]?.normalizedSubmitted).toBe('h2o');
+    expect(response.results.every((r) => r.matchedAlias === null)).toBe(true);
+  });
+
+  it('equates spaced units with attached units', () => {
+    mocks.generateClozeInternal.mockReturnValue(
+      makeEngine([makeBlank('BL000001', '300\u00B0C')]),
+    );
+    const response = gradeAnswers(
+      requestWith([{ blankId: 'BL000001', value: '300 \u00B0C' }]),
+    );
+    expect(response.results[0]?.status).toBe('correct');
+    expect(response.results[0]?.normalizedExpected).toBe('300 °c');
+  });
+
+  it('returns results in engine blank order regardless of answer order', () => {
+    const response = gradeAnswers(
+      requestWith([
+        { blankId: 'BL000003', value: '1000' },
+        { blankId: 'BL000001', value: 'photosynthesis' },
+      ]),
+    );
+    expect(response.results.map((r) => r.blankId)).toEqual([
+      'BL000001',
+      'BL000002',
+      'BL000003',
+    ]);
+  });
+
+  it('passes through engine warnings', () => {
+    const response = gradeAnswers(requestWith([]));
+    expect(response.warnings).toEqual([
+      { code: 'ADJACENT_BLANKS', message: 'adjacent' },
+    ]);
+  });
+});
+
+describe('gradeAnswers: incorrect and unanswered', () => {
+  it('marks wrong answers incorrect and missing answers unanswered', () => {
+    const response = gradeAnswers(
+      requestWith([
+        { blankId: 'BL000001', value: 'respiration' },
+        { blankId: 'BL000002', value: '   ' },
+        // BL000003 omitted entirely
+      ]),
+    );
+    expect(response.score).toEqual({
+      correct: 0,
+      incorrect: 1,
+      unanswered: 2,
+      total: 3,
+      ratio: 0,
+    });
+    expect(response.results[0]).toMatchObject({
+      status: 'incorrect',
+      submitted: 'respiration',
+      normalizedSubmitted: 'respiration',
+      expected: 'photosynthesis',
+      matchedAlias: null,
+    });
+    expect(response.results[1]).toMatchObject({
+      status: 'unanswered',
+      submitted: '   ',
+      normalizedSubmitted: '',
+    });
+    expect(response.results[2]).toMatchObject({
+      status: 'unanswered',
+      submitted: null,
+      normalizedSubmitted: null,
+      expected: '1,000',
+      normalizedExpected: '1000',
+    });
+  });
+
+  it('grades an empty submission list as all unanswered', () => {
+    const response = gradeAnswers(requestWith([]));
+    expect(response.score).toEqual({
+      correct: 0,
+      incorrect: 0,
+      unanswered: 3,
+      total: 3,
+      ratio: 0,
+    });
+  });
+
+  it('handles an exercise with no blanks without NaN ratio', () => {
+    mocks.generateClozeInternal.mockReturnValue(makeEngine([]));
+    const response = gradeAnswers(requestWith([]));
+    expect(response.score).toEqual({
+      correct: 0,
+      incorrect: 0,
+      unanswered: 0,
+      total: 0,
+      ratio: 0,
+    });
+    expect(response.results).toEqual([]);
+  });
+});
+
+describe('gradeAnswers: aliases', () => {
+  beforeEach(() => {
+    mocks.generateClozeInternal.mockReturnValue(
+      makeEngine([
+        makeBlank('BL000001', 'ATP', ['adenosine triphosphate', 'atp']),
+      ]),
+    );
+  });
+
+  it('accepts an accepted-answer alias and reports it', () => {
+    const response = gradeAnswers(
+      requestWith([{ blankId: 'BL000001', value: 'Adenosine Triphosphate' }]),
+    );
+    expect(response.results[0]?.status).toBe('correct');
+    expect(response.results[0]?.matchedAlias).toBe('adenosine triphosphate');
+  });
+
+  it('prefers the primary answer over an equivalent alias', () => {
+    const response = gradeAnswers(
+      requestWith([{ blankId: 'BL000001', value: 'atp' }]),
+    );
+    expect(response.results[0]?.status).toBe('correct');
+    expect(response.results[0]?.matchedAlias).toBeNull();
+  });
+});
+
+describe('gradeAnswers: normalization profile from generationInput', () => {
+  it('does not tolerate typos unless the profile opts in', () => {
+    const strict = gradeAnswers(
+      requestWith([{ blankId: 'BL000001', value: 'photosyntesis' }]),
+    );
+    expect(strict.results[0]?.status).toBe('incorrect');
+
+    const lenient = gradeAnswers({
+      generationInput: {
+        ...generationInput,
+        normalization: { typoTolerance: 'conservative' },
+      },
+      answers: [{ blankId: 'BL000001', value: 'photosyntesis' }],
+    });
+    expect(lenient.results[0]?.status).toBe('correct');
+    expect(lenient.results[0]?.matchedAlias).toBeNull();
+  });
+
+  it('still rejects short-answer typos under conservative tolerance', () => {
+    mocks.generateClozeInternal.mockReturnValue(
+      makeEngine([makeBlank('BL000001', 'water')]),
+    );
+    const response = gradeAnswers({
+      generationInput: {
+        ...generationInput,
+        normalization: { typoTolerance: 'conservative' },
+      },
+      answers: [{ blankId: 'BL000001', value: 'watr' }],
+    });
+    expect(response.results[0]?.status).toBe('incorrect');
+  });
+
+  it('strips diacritics only when the profile enables it', () => {
+    mocks.generateClozeInternal.mockReturnValue(
+      makeEngine([makeBlank('BL000001', 'caf\u00E9')]),
+    );
+    const strict = gradeAnswers(
+      requestWith([{ blankId: 'BL000001', value: 'cafe' }]),
+    );
+    expect(strict.results[0]?.status).toBe('incorrect');
+
+    const lenient = gradeAnswers({
+      generationInput: {
+        ...generationInput,
+        normalization: { stripDiacritics: true },
+      },
+      answers: [{ blankId: 'BL000001', value: 'cafe' }],
+    });
+    expect(lenient.results[0]?.status).toBe('correct');
+    expect(lenient.results[0]?.normalizedExpected).toBe('cafe');
+  });
+});
+
+describe('gradeAnswers: validation errors', () => {
+  it('accepts a matching exerciseId', () => {
+    const response = gradeAnswers(
+      requestWith([{ blankId: 'BL000001', value: 'photosynthesis' }], {
+        exerciseId: 'ex-1',
+      }),
+    );
+    expect(response.exerciseId).toBe('ex-1');
+    expect(response.score.correct).toBe(1);
+  });
+
+  it('throws EXERCISE_ID_MISMATCH on a mismatched exerciseId', () => {
+    expectGradeError(
+      () =>
+        gradeAnswers(
+          requestWith([{ blankId: 'BL000001', value: 'photosynthesis' }], {
+            exerciseId: 'some-other-exercise',
+          }),
+        ),
+      'EXERCISE_ID_MISMATCH',
+    );
+  });
+
+  it('throws DUPLICATE_BLANK_ID on repeated blank ids', () => {
+    expectGradeError(
+      () =>
+        gradeAnswers(
+          requestWith([
+            { blankId: 'BL000001', value: 'photosynthesis' },
+            { blankId: 'BL000001', value: 'respiration' },
+          ]),
+        ),
+      'DUPLICATE_BLANK_ID',
+    );
+  });
+
+  it('throws UNKNOWN_BLANK_ID on a blank id not in the exercise', () => {
+    expectGradeError(
+      () =>
+        gradeAnswers(
+          requestWith([
+            { blankId: 'BL000001', value: 'photosynthesis' },
+            { blankId: 'BL000099', value: 'ghost' },
+          ]),
+        ),
+      'UNKNOWN_BLANK_ID',
+    );
+  });
+
+  it('reports duplicates before unknown ids when both are present', () => {
+    expectGradeError(
+      () =>
+        gradeAnswers(
+          requestWith([
+            { blankId: 'BL000099', value: 'ghost' },
+            { blankId: 'BL000001', value: 'a' },
+            { blankId: 'BL000001', value: 'b' },
+          ]),
+        ),
+      'DUPLICATE_BLANK_ID',
+    );
+  });
+
+  it('throws INVALID_GRADE_REQUEST before replaying when answers is not an array', () => {
+    expectGradeError(
+      () =>
+        gradeAnswers({
+          generationInput,
+          answers: 'not-an-array',
+        } as unknown as GradeRequest),
+      'INVALID_GRADE_REQUEST',
+    );
+    expect(mocks.generateClozeInternal).not.toHaveBeenCalled();
+  });
+});
