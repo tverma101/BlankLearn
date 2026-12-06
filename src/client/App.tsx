@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   BlankMetadata,
   GenerateResponse,
@@ -8,20 +8,58 @@ import type {
 import { ApiError, fetchHealth, generateCloze, gradeAnswers } from './api';
 import ClozeDocument from './components/ClozeDocument';
 import ScorePanel from './components/ScorePanel';
-import WordBank from './components/WordBank';
 import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
 import { SAMPLE_MARKDOWN } from './sample';
 import { clearSavedSession, loadSession, saveSession } from './storage';
+import {
+  loadRecent,
+  recentIdFor,
+  recordRecentScore,
+  saveRecent,
+  titleFromMarkdown,
+  upsertRecent,
+  type RecentQuiz
+} from './recent';
 
 const MAX_SOURCE_BYTES = 100 * 1024;
 const DEFAULT_DIFFICULTY = 45;
+/** Pasting fewer words than this into the empty box just fills it, without generating. */
+const AUTO_GENERATE_MIN_WORDS = 12;
+const MOD_KEY =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
 
-export function describeDifficulty(value: number): { label: string; description: string } {
-  if (value < 20) return { label: 'Gentle', description: 'Fewer blanks on key terms, with fuller hints.' };
-  if (value < 45) return { label: 'Steady', description: 'A calm density of blanks for first recall.' };
-  if (value < 70) return { label: 'Focused', description: 'More blanks, including short phrases.' };
-  if (value < 90) return { label: 'Demanding', description: 'Dense blanks and shorter hints. Math may be blanked.' };
-  return { label: 'Expert', description: 'Maximum density the passage supports, minimal hints.' };
+export function describeDifficulty(value: number): { label: string } {
+  if (value < 20) return { label: 'Gentle' };
+  if (value < 45) return { label: 'Steady' };
+  if (value < 70) return { label: 'Focused' };
+  if (value < 90) return { label: 'Demanding' };
+  return { label: 'Expert' };
+}
+
+const SAMPLE_ID = recentIdFor(SAMPLE_MARKDOWN);
+const NOTES_FILE_ACCEPT = '.md,.markdown,.txt,text/plain,text/markdown';
+
+/** Read a dropped or picked notes file as text, or explain why it can't be used. */
+export async function readNotesFile(file: File): Promise<{ text: string } | { error: string }> {
+  if (!/\.(md|markdown|txt)$/i.test(file.name)) {
+    return { error: `${file.name} isn't a .md or .txt file. Paste its text instead.` };
+  }
+  if (file.size > MAX_SOURCE_BYTES) {
+    return { error: `${file.name} is ${Math.ceil(file.size / 1024)} KB; the limit is 100 KB.` };
+  }
+  const raw = await file.text();
+  if (raw.includes('\u0000')) return { error: `${file.name} doesn't look like a text file.` };
+  const text = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  if (!text.trim()) return { error: `${file.name} is empty.` };
+  return { text };
+}
+
+function formatRecentDate(updatedAt: number, now = Date.now()): string {
+  const day = 24 * 60 * 60 * 1000;
+  const startOfToday = new Date(now).setHours(0, 0, 0, 0);
+  if (updatedAt >= startOfToday) return 'Today';
+  if (updatedAt >= startOfToday - day) return 'Yesterday';
+  return new Date(updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 function wordCount(text: string): number {
@@ -48,6 +86,58 @@ function focusFirstRetry(retryIds: readonly string[]) {
   }
 }
 
+type Theme = 'dark' | 'light';
+const THEME_KEY = 'blanklearn:theme';
+
+function readTheme(): Theme {
+  try {
+    return globalThis.localStorage?.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
+function useTheme(): [Theme, () => void] {
+  const [theme, setTheme] = useState<Theme>(readTheme);
+  useEffect(() => {
+    if (typeof document !== 'undefined') document.documentElement.dataset.theme = theme;
+    try {
+      globalThis.localStorage?.setItem(THEME_KEY, theme);
+    } catch {
+      // Storage can be unavailable (private mode); the theme still applies for this visit.
+    }
+  }, [theme]);
+  const toggle = useCallback(() => setTheme((t) => (t === 'dark' ? 'light' : 'dark')), []);
+  return [theme, toggle];
+}
+
+const RAIL_KEY = 'blanklearn:rail';
+
+/** Sidebar open/closed, remembered across visits. Open by default. */
+function useRailOpen(): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState<boolean>(() => {
+    try {
+      return globalThis.localStorage?.getItem(RAIL_KEY) !== 'closed';
+    } catch {
+      return true;
+    }
+  });
+  const update = useCallback((next: boolean) => {
+    setOpen(next);
+    try {
+      if (next) globalThis.localStorage?.removeItem(RAIL_KEY);
+      else globalThis.localStorage?.setItem(RAIL_KEY, 'closed');
+    } catch {
+      // Storage can be unavailable; the choice still applies for this visit.
+    }
+  }, []);
+  return [open, update];
+}
+
+function Chip({ children }: { children: ReactNode }) {
+  return <span className="chip">{children}</span>;
+}
+
 export default function App() {
   const [initialSession] = useState(() => loadSession());
   const [source, setSource] = useState(initialSession?.sourceMarkdown ?? '');
@@ -59,10 +149,9 @@ export default function App() {
   const [answers, setAnswers] = useState<Record<string, string>>(initialSession?.answers ?? {});
   const [grade, setGrade] = useState<GradeResponse | null>(initialSession?.grade ?? null);
   const [retryIds, setRetryIds] = useState<string[]>(initialSession?.retryBlankIds ?? []);
-  const [revealedHints, setRevealedHints] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<'generating' | 'grading' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [errorOperation, setErrorOperation] = useState<'generate' | 'grade' | null>(null);
+  const [errorOperation, setErrorOperation] = useState<'generate' | 'grade' | 'upload' | null>(null);
   const [editingSource, setEditingSource] = useState(false);
   const [notice, setNotice] = useState<string | null>(
     initialSession?.exercise ? 'Restored your last exercise from this browser.' : null
@@ -70,6 +159,33 @@ export default function App() {
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [showRestored] = useState(Boolean(initialSession?.exercise));
+  const [theme, toggleTheme] = useTheme();
+  const [railOpen, setRailOpenState] = useRailOpen();
+  const railToggleFocus = useRef(false);
+  const openRailButton = useRef<HTMLButtonElement>(null);
+  const closeRailButton = useRef<HTMLButtonElement>(null);
+  const setRailOpen = (open: boolean) => {
+    railToggleFocus.current = true;
+    setRailOpenState(open);
+  };
+  useEffect(() => {
+    // The clicked toggle unmounts, so hand focus to its counterpart.
+    if (!railToggleFocus.current) return;
+    railToggleFocus.current = false;
+    (railOpen ? closeRailButton : openRailButton).current?.focus();
+  }, [railOpen]);
+  const [recent, setRecent] = useState<RecentQuiz[]>(() => loadRecent());
+  const [dragging, setDragging] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const fileInput = useRef<HTMLInputElement | null>(null);
+
+  const updateRecent = useCallback((change: (list: RecentQuiz[]) => RecentQuiz[]) => {
+    setRecent((prev) => {
+      const next = change(prev);
+      saveRecent(next);
+      return next;
+    });
+  }, []);
 
   const generateAbort = useRef<AbortController | null>(null);
   const gradeAbort = useRef<AbortController | null>(null);
@@ -136,7 +252,6 @@ export default function App() {
   const answeredCount = blanks.filter((b) => (answers[b.blankId] ?? '').trim() !== '').length;
   const words = wordCount(source);
   const diff = describeDifficulty(difficulty);
-  const missedCount = grade ? grade.score.incorrect + grade.score.unanswered : 0;
   const feedbackEdited = Boolean(
     exercise &&
       generationInput &&
@@ -185,15 +300,6 @@ export default function App() {
     next?.select?.();
   }, []);
 
-  const toggleHint = useCallback((blankId: string) => {
-    setRevealedHints((prev) => {
-      const next = new Set(prev);
-      if (next.has(blankId)) next.delete(blankId);
-      else next.add(blankId);
-      return next;
-    });
-  }, []);
-
   const invalidateInFlight = useCallback(() => {
     requestEpoch.current += 1;
     generateAbort.current?.abort();
@@ -210,7 +316,6 @@ export default function App() {
     setAnswers({});
     setGrade(null);
     setRetryIds([]);
-    setRevealedHints(new Set());
     setError(null);
     setErrorOperation(null);
     setEditingSource(false);
@@ -218,11 +323,6 @@ export default function App() {
     setNotice(null);
   }, [invalidateInFlight]);
 
-  const loadSample = useCallback(() => {
-    resetExercise();
-    setSource(SAMPLE_MARKDOWN);
-    setNotice('Sample loaded — choose a difficulty, then generate blanks.');
-  }, [resetExercise]);
 
   const clearFeedback = useCallback(() => {
     setSource('');
@@ -231,23 +331,24 @@ export default function App() {
     setNotice(null);
   }, []);
 
-  const clearAll = useCallback(() => {
+  const clearHistory = useCallback(() => {
     clearSavedSession();
+    updateRecent(() => []);
     setSource('');
     setDifficulty(DEFAULT_DIFFICULTY);
     resetExercise();
-  }, [resetExercise]);
+  }, [resetExercise, updateRecent]);
 
-  const handleGenerate = useCallback(async () => {
-    const trimmed = source.trim();
+  const handleGenerate = useCallback(async (text: string = source, level: number = difficulty) => {
+    const trimmed = text.trim();
     if (!trimmed) {
       setErrorOperation('generate');
-      setError('Paste some Markdown or LaTeX feedback first, or load the sample.');
+      setError('Paste some notes first, or try the sample.');
       return;
     }
-    if (byteLength(source) > MAX_SOURCE_BYTES) {
+    if (byteLength(text) > MAX_SOURCE_BYTES) {
       setErrorOperation('generate');
-      setError('That feedback is over 100 KB. Try a shorter passage.');
+      setError('Those notes are over 100 KB. Try a shorter passage.');
       return;
     }
     invalidateInFlight();
@@ -255,7 +356,7 @@ export default function App() {
     const controller = new AbortController();
     generateAbort.current = controller;
     // Keep the exact object that is sent — /api/grade replays it server-side.
-    const input: GenerationInput = { sourceMarkdown: source, difficulty };
+    const input: GenerationInput = { sourceMarkdown: text, difficulty: level };
     setBusy('generating');
     setError(null);
     setErrorOperation(null);
@@ -268,13 +369,13 @@ export default function App() {
       setAnswers(Object.fromEntries(generated.blanks.map((b) => [b.blankId, ''])));
       setGrade(null);
       setRetryIds([]);
-      setRevealedHints(new Set());
-      setEditingSource(false);
-      setNotice(
-        generated.blanks.length > 0
-          ? `${generated.blanks.length} ${generated.blanks.length === 1 ? 'blank' : 'blanks'} ready. Type your answers in the document.`
-          : 'No blanks were selected at this difficulty — try a higher difficulty or richer feedback.'
-      );
+        setEditingSource(false);
+      setNotice(null);
+      if (recentIdFor(text) !== SAMPLE_ID) {
+        updateRecent((list) =>
+          upsertRecent(list, { sourceMarkdown: text, difficulty: level, blankCount: generated.blanks.length }, Date.now())
+        );
+      }
     } catch (err) {
       if (epoch !== requestEpoch.current) return;
       if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -286,7 +387,31 @@ export default function App() {
         generateAbort.current = null;
       }
     }
-  }, [source, difficulty, invalidateInFlight]);
+  }, [source, difficulty, invalidateInFlight, updateRecent]);
+
+  const startQuiz = useCallback(
+    (text: string, level: number = difficulty) => {
+      resetExercise();
+      setSource(text);
+      setDifficulty(level);
+      void handleGenerate(text, level);
+    },
+    [difficulty, resetExercise, handleGenerate]
+  );
+
+  const handleNotesFile = useCallback(
+    async (file: File | undefined) => {
+      if (!file) return;
+      const result = await readNotesFile(file);
+      if ('error' in result) {
+        setErrorOperation('upload');
+        setError(result.error);
+        return;
+      }
+      startQuiz(result.text);
+    },
+    [startQuiz]
+  );
 
   const handleGrade = useCallback(async () => {
     if (!exercise || !generationInput || busy) return;
@@ -309,6 +434,14 @@ export default function App() {
       if (epoch !== requestEpoch.current) return;
       justGraded.current = true;
       setGrade(result);
+      updateRecent((list) =>
+        recordRecentScore(
+          list,
+          generationInput.sourceMarkdown,
+          { correct: result.score.correct, total: result.score.total },
+          Date.now()
+        )
+      );
       setRetryIds([]);
       setExportStatus(null);
     } catch (err) {
@@ -322,7 +455,7 @@ export default function App() {
         gradeAbort.current = null;
       }
     }
-  }, [exercise, generationInput, answers, busy, invalidateInFlight]);
+  }, [exercise, generationInput, answers, busy, invalidateInFlight, updateRecent]);
 
   const retryFailedOperation = useCallback(async () => {
     if (errorOperation === 'grade') await handleGrade();
@@ -358,11 +491,6 @@ export default function App() {
     if (first) requestAnimationFrame(() => focusBlankById(first.blankId));
   }, [invalidateInFlight]);
 
-  const handleFillBlank = useCallback((blankId: string, value: string) => {
-    setAnswers((prev) => ({ ...prev, [blankId]: value }));
-    requestAnimationFrame(() => focusBlankById(blankId));
-  }, []);
-
   const handleCopyAnki = useCallback(async () => {
     if (!exercise) return;
     const text = buildAnkiClozeText(exercise.clozeMarkdown, exercise.blanks, expectedByBlankId);
@@ -377,225 +505,263 @@ export default function App() {
     setExportStatus(ok ? 'Downloaded blanklearn-anki.txt — import it into Anki.' : 'Download was blocked by the browser.');
   }, [exercise, expectedByBlankId]);
 
+
   // --- render ---------------------------------------------------------------
   const hasExercise = Boolean(exercise);
   const isGenerating = busy === 'generating';
   const isGrading = busy === 'grading';
-  const sourceEditorOpen = !hasExercise || editingSource;
+  const answeredPct = blanks.length ? (answeredCount / blanks.length) * 100 : 0;
+  const crumb = !hasExercise ? 'New quiz' : grade ? 'Results' : 'Practice';
+  const otherRecent = recent.filter((r) => r.id !== SAMPLE_ID);
+  const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current quiz';
+
+  const optionsToggle = (
+    <button
+      type="button"
+      className="btn btn-link"
+      onClick={() => setOptionsOpen((open) => !open)}
+      aria-expanded={optionsOpen}
+      aria-controls="quiz-options"
+    >
+      Difficulty: {diff.label}
+    </button>
+  );
+
+  const optionsPanel = optionsOpen && (
+    <section id="quiz-options" className="options-panel" aria-label="Quiz options">
+      <label className="chip" htmlFor="difficulty-slider">
+        Difficulty
+      </label>
+      <input
+        id="difficulty-slider"
+        className="difficulty-slider"
+        type="range"
+        min={0}
+        max={100}
+        step={1}
+        value={difficulty}
+        onChange={(event) => setDifficulty(Number(event.target.value))}
+        aria-valuetext={`${diff.label}, ${difficulty} of 100`}
+        style={{ ['--fill' as string]: `${difficulty}%` }}
+      />
+      <span className="difficulty-value">{diff.label}</span>
+    </section>
+  );
+
+  const notesTextarea = (
+    <textarea
+      id="feedback-input"
+      className={hasExercise ? 'feedback-input' : 'dropzone-input'}
+      value={source}
+      autoFocus={!hasExercise}
+      onChange={(event) => {
+        setSource(event.target.value);
+        if (notice) setNotice(null);
+      }}
+      onPaste={(event) => {
+        // Paste is the main entry point: pasting into an empty box generates immediately.
+        if (source.trim() || isGenerating) return;
+        // Normalise newlines the way the textarea would, so the exercise isn't flagged as edited.
+        const pasted = event.clipboardData.getData('text').replace(/\r\n?/g, '\n');
+        if (wordCount(pasted) < AUTO_GENERATE_MIN_WORDS) return;
+        event.preventDefault();
+        setSource(pasted);
+        void handleGenerate(pasted);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          void handleGenerate();
+        }
+      }}
+      placeholder={hasExercise ? undefined : 'Paste notes here'}
+      rows={hasExercise ? 8 : 5}
+      aria-describedby="feedback-hint"
+      spellCheck={false}
+    />
+  );
+
+  const dropzone = (
+    <section
+      className={`dropzone${dragging ? ' is-dragging' : ''}`}
+      aria-label="Add notes"
+      onDragOver={(event) => {
+        if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return;
+        event.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(event) => {
+        const file = event.dataTransfer?.files?.[0];
+        if (!file) return;
+        event.preventDefault();
+        setDragging(false);
+        void handleNotesFile(file);
+      }}
+    >
+      <label className="sr-only" htmlFor="feedback-input">
+        Your notes
+      </label>
+      {notesTextarea}
+      <div className="dropzone-foot">
+        <p id="feedback-hint" className="meta">
+          {source.trim() ? (
+            <>
+              {words} {words === 1 ? 'word' : 'words'} · <kbd>{MOD_KEY}</kbd>
+              <kbd>Enter</kbd> to start
+            </>
+          ) : (
+            <>
+              <kbd>{MOD_KEY}</kbd>
+              <kbd>V</kbd> to paste, or drop a .md or .txt file
+            </>
+          )}
+        </p>
+        <div className="btn-row">
+          {source.trim() && (
+            <button type="button" className="btn btn-primary" onClick={() => void handleGenerate()}>
+              Create quiz
+            </button>
+          )}
+          <button type="button" className="btn btn-link is-strong" onClick={() => fileInput.current?.click()}>
+            Choose file
+          </button>
+          {optionsToggle}
+          {source && (
+            <button type="button" className="btn btn-link" onClick={clearFeedback}>
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
+      <input
+        ref={fileInput}
+        type="file"
+        className="sr-only"
+        tabIndex={-1}
+        accept={NOTES_FILE_ACCEPT}
+        aria-label="Notes file"
+        onChange={(event) => {
+          void handleNotesFile(event.target.files?.[0]);
+          event.target.value = '';
+        }}
+      />
+    </section>
+  );
+
+  const editor = (
+    <section className="card editor-card" id="feedback-editor-panel" aria-label="Notes editor">
+      <header className="card-head">
+        <label className="field-label" htmlFor="feedback-input">
+          Your notes
+        </label>
+        <span className="meta">
+          {words} {words === 1 ? 'word' : 'words'}
+        </span>
+      </header>
+      {notesTextarea}
+      <footer className="card-foot">
+        <p id="feedback-hint" className="meta">
+          <kbd>{MOD_KEY}</kbd>
+          <kbd>Enter</kbd> to regenerate
+        </p>
+      </footer>
+    </section>
+  );
 
   return (
-    <div className="app-shell">
+    <div className="frame">
       <a className="skip-link" href="#document-panel">
         Skip to exercise
       </a>
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            B<span>L</span>
-          </span>
-          <div>
-            <h1 className="brand-name">BlankLearn</h1>
-            <p className="brand-tag">Turn tutor feedback into recall practice</p>
-          </div>
-        </div>
-        <p className={`api-status ${apiOnline === null ? 'is-unknown' : apiOnline ? 'is-online' : 'is-offline'}`}>
-          <span className="api-dot" aria-hidden="true" />
-          {apiOnline === null ? 'Checking service…' : apiOnline ? 'Study service connected' : 'Service offline — run npm run dev'}
-        </p>
-      </header>
-
-      <div className="layout">
-        <aside className="panel controls" aria-label="Exercise setup">
-          <section aria-labelledby="feedback-heading">
-            <div className="section-head">
-              <h2 id="feedback-heading">1 · Your feedback</h2>
-              <span className="word-count" aria-label={`${words} words`}>
-                {words} {words === 1 ? 'word' : 'words'}
+      <div className={`stage${railOpen ? '' : ' is-rail-closed'}`}>
+        {/* ── Rail: brand and navigation only ─────────────────────────── */}
+        <aside className="rail" id="rail" aria-label="Navigation" hidden={!railOpen}>
+          <div className="rail-top">
+            <div className="wordmark">
+              <span className="wordmark-tile" aria-hidden="true">
+                <span className="wordmark-blank" />
               </span>
-            </div>
-            {hasExercise && (
+              <h1 className="wordmark-name">
+                <span>Blank</span>
+                <span>Learn</span>
+              </h1>
               <button
                 type="button"
-                className="btn btn-secondary source-edit-toggle"
-                onClick={() => setEditingSource((open) => !open)}
-                aria-expanded={sourceEditorOpen}
-                aria-controls="feedback-editor-panel"
+                ref={closeRailButton}
+                className="rail-toggle"
+                onClick={() => setRailOpen(false)}
+                aria-label="Close sidebar"
+                aria-controls="rail"
+                aria-expanded="true"
+                title="Close sidebar"
               >
-                {sourceEditorOpen ? 'Hide feedback' : 'Edit feedback'}
+                <span aria-hidden="true">«</span>
               </button>
-            )}
-            {sourceEditorOpen ? (
-              <div id="feedback-editor-panel">
-                <label className="field-label" htmlFor="feedback-input">
-                  Paste Markdown or LaTeX tutor feedback
-                </label>
-                <textarea
-                  id="feedback-input"
-                  className="feedback-input"
-                  value={source}
-                  onChange={(event) => {
-                    setSource(event.target.value);
-                    if (notice) setNotice(null);
-                  }}
-                  placeholder={'# Respiration feedback\n\n**Glycolysis** splits glucose…'}
-                  rows={10}
-                  aria-describedby="feedback-hint"
-                  spellCheck={false}
-                />
-                <p id="feedback-hint" className="field-hint">
-                  Markdown, lists, tables and inline LaTeX math are preserved.
-                </p>
-                <div className="btn-row">
-                  <button type="button" className="btn btn-secondary" onClick={loadSample}>
-                    Load biology sample
-                  </button>
-                  <button type="button" className="btn btn-ghost" onClick={clearFeedback} disabled={!source}>
-                    Clear text
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div id="feedback-editor-panel" className="source-mask">
-                <p>Source hidden while studying so answers stay out of sight.</p>
-              </div>
-            )}
-          </section>
-
-          <section aria-labelledby="difficulty-heading">
-            <div className="section-head">
-              <h2 id="difficulty-heading">2 · Difficulty</h2>
-              <span className="difficulty-badge" aria-live="polite">
-                {difficulty} · {diff.label}
-              </span>
             </div>
-            <label className="field-label" htmlFor="difficulty-slider">
-              Blank density and challenge
-            </label>
-            <input
-              id="difficulty-slider"
-              className="difficulty-slider"
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={difficulty}
-              onChange={(event) => setDifficulty(Number(event.target.value))}
-              aria-valuetext={`${difficulty} out of 100, ${diff.label}`}
-            />
-            <div className="slider-labels" aria-hidden="true">
-              <span>Gentle</span>
-              <span>Expert</span>
-            </div>
-            <p className="field-hint">{diff.description}</p>
-            {exercise && (
-              <p className="resolved-hint">
-                This exercise: {exercise.difficulty.blanksPer100Words} blanks / 100 words · hints:{' '}
-                {exercise.difficulty.hintLevel.replace(/-/g, ' ')}
-                {exercise.difficulty.includeMathExpressions ? ' · math included' : ''}
-              </p>
-            )}
-          </section>
+          </div>
 
-          <section aria-labelledby="generate-heading">
-            <h2 id="generate-heading" className="sr-only">
-              Generate blanks
-            </h2>
+          <nav className="rail-nav" aria-label="Main">
             <button
               type="button"
-              className="btn btn-primary btn-block"
-              onClick={() => void handleGenerate()}
-              disabled={isGenerating || !source.trim()}
-              aria-describedby="generate-note"
+              className={`nav-item${hasExercise ? '' : ' is-active'}`}
+              aria-current={hasExercise ? undefined : 'page'}
+              onClick={resetExercise}
             >
-              {isGenerating ? 'Generating blanks…' : hasExercise ? 'Regenerate blanks' : 'Generate blanks'}
+              New quiz
             </button>
-            <p id="generate-note" className="field-hint">
-              {hasExercise
-                ? 'Regenerating replays your current text and difficulty exactly.'
-                : 'Answers stay on the server until you check — they are never in the exercise.'}
-            </p>
-            <div className="btn-row">
-              <button type="button" className="btn btn-ghost" onClick={resetExercise} disabled={!hasExercise}>
-                New exercise
-              </button>
-              <button type="button" className="btn btn-ghost danger" onClick={clearAll}>
-                Clear all
-              </button>
-            </div>
-          </section>
-
-          {hasExercise && blanks.length > 0 && (
-            <section aria-labelledby="check-heading">
-              <h2 id="check-heading">3 · Check yourself</h2>
-              <p className="progress-label" aria-live="polite">
-                {answeredCount} of {blanks.length} answered
-              </p>
-              <div
-                className="answer-progress"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={blanks.length}
-                aria-valuenow={answeredCount}
-                aria-label={`${answeredCount} of ${blanks.length} blanks answered`}
-              >
-                <div
-                  className="answer-progress-fill"
-                  style={{ width: `${blanks.length ? (answeredCount / blanks.length) * 100 : 0}%` }}
-                />
-              </div>
-              <button
-                type="button"
-                className="btn btn-primary btn-block"
-                onClick={() => void handleGrade()}
-                disabled={isGrading || isGenerating}
-              >
-                {isGrading ? 'Checking…' : grade ? 'Check again' : 'Check answers'}
-              </button>
-              <div className="btn-row">
-                {missedCount > 0 && retryIds.length === 0 && (
-                  <button type="button" className="btn btn-secondary" onClick={handleRetryIncorrect}>
-                    Retry incorrect ({missedCount})
-                  </button>
+            {hasExercise && (
+              <a className="nav-item is-active" href="#document-panel" aria-current="page">
+                <span className="nav-item-title">{quizTitle}</span>
+                {blanks.length > 0 && (
+                  <span className="meta">
+                    {answeredCount}/{blanks.length}
+                  </span>
                 )}
-                <button type="button" className="btn btn-ghost" onClick={handleRetryAll}>
-                  Reset answers
-                </button>
-              </div>
-              <div className="export-actions">
-                <button type="button" className="btn btn-secondary" onClick={() => void handleCopyAnki()}>
-                  Copy Anki cloze
-                </button>
-                <button type="button" className="btn btn-ghost" onClick={handleDownloadAnki}>
-                  Download .txt
-                </button>
-              </div>
-              <p className="field-hint">
-                {grade
-                  ? 'Export now includes the graded answers.'
-                  : 'Anki export fills answers in only after you check.'}
-              </p>
-              {exportStatus && (
-                <p className="export-status" role="status">
-                  {exportStatus}
-                </p>
-              )}
-            </section>
-          )}
+              </a>
+            )}
+          </nav>
 
-          {exercise && (
-            <WordBank
-              blanks={blanks}
-              gradeByBlankId={gradeByBlankId}
-              hintLevel={exercise.difficulty.hintLevel}
-              revealedHints={revealedHints}
-              onToggleHint={toggleHint}
-              onFocusBlank={focusBlankById}
-              onFillBlank={handleFillBlank}
-            />
-          )}
+          <div className="rail-foot">
+            {apiOnline === false && (
+              <p className="api-status is-offline" role="status">
+                <span className="api-dot" aria-hidden="true" />
+                Service offline: run npm run dev
+              </p>
+            )}
+            <button
+              type="button"
+              className="theme-toggle"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            >
+              <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
+            </button>
+          </div>
         </aside>
 
-        <main className="main-column" id="document-panel">
+        {/* ── Main: exercise document ─────────────────────────────────── */}
+        <main className="main" id="document-panel">
+          {!railOpen && <h1 className="sr-only">BlankLearn</h1>}
+          <p className="crumb">
+            {!railOpen && (
+              <button
+                type="button"
+                ref={openRailButton}
+                className="rail-toggle"
+                onClick={() => setRailOpen(true)}
+                aria-label="Open sidebar"
+                aria-controls="rail"
+                aria-expanded="false"
+                title="Open sidebar"
+              >
+                <span aria-hidden="true">»</span>
+              </button>
+            )}
+            <span aria-hidden="true">//</span> {crumb}
+          </p>
+
           {error && (
             <div className="alert alert-error" role="alert">
               <div>
@@ -603,17 +769,19 @@ export default function App() {
                 <span> {error}</span>
               </div>
               <div className="alert-actions">
+                {errorOperation !== 'upload' && (
+                  <button
+                    type="button"
+                    className="btn btn-paper"
+                    onClick={() => void retryFailedOperation()}
+                    disabled={busy !== null}
+                  >
+                    Try again
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="btn btn-secondary"
-                  onClick={() => void retryFailedOperation()}
-                  disabled={busy !== null}
-                >
-                  Try again
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
+                  className="btn btn-outline"
                   onClick={() => {
                     setError(null);
                     setErrorOperation(null);
@@ -628,7 +796,7 @@ export default function App() {
 
           {notice && !error && (
             <p className="notice" role="status">
-              {notice}
+              <span>{notice}</span>
               {showRestored && notice.startsWith('Restored') && (
                 <button type="button" className="notice-dismiss" onClick={() => setNotice(null)} aria-label="Dismiss restored message">
                   ×
@@ -637,49 +805,75 @@ export default function App() {
             </p>
           )}
 
-          {grade && hasExercise && (
-            <ScorePanel
-              ref={scoreRef}
-              grade={grade}
-              retryingCount={retryIds.length}
-              onRetryIncorrect={handleRetryIncorrect}
-              onRetryAll={handleRetryAll}
-            />
-          )}
-
           {!hasExercise && !isGenerating && (
-            <section className="empty-state" aria-labelledby="empty-heading">
-              <div className="empty-art" aria-hidden="true">
-                <span className="empty-line wide" />
-                <span className="empty-line" />
-                <span className="empty-blank" /> <span className="empty-line short" />
-                <span className="empty-line" /> <span className="empty-blank short" />
-                <span className="empty-line wide" />
+            <>
+              <h2 id="empty-heading" className="hero-title">
+                paste your notes. <em>get quizzed.</em>
+              </h2>
+              <p className="hero-sub">key terms get blanked. fill them in from memory, then check.</p>
+              {dropzone}
+              {optionsPanel}
+              {otherRecent.length > 0 && (
+                <section className="pickup" aria-labelledby="pickup-heading">
+                  <div className="pickup-headrow">
+                    <h2 id="pickup-heading" className="pickup-head">
+                      pick up
+                    </h2>
+                    <button type="button" className="btn btn-link pickup-clear" onClick={clearHistory}>
+                      Clear history
+                    </button>
+                  </div>
+                  <div className="rule" aria-hidden="true" />
+                  <ul className="lead-list">
+                    {otherRecent.map((item) => {
+                      const pct =
+                        item.score && item.score.total > 0
+                          ? Math.round((item.score.correct / item.score.total) * 100)
+                          : null;
+                      return (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            className="lead"
+                            onClick={() => startQuiz(item.sourceMarkdown, item.difficulty)}
+                          >
+                            <span className="lead-title">{item.title}</span>
+                            <span className="lead-dots" aria-hidden="true" />
+                            <span className="lead-meta">
+                              {formatRecentDate(item.updatedAt)} · {item.blankCount}{' '}
+                              {item.blankCount === 1 ? 'blank' : 'blanks'} · {describeDifficulty(item.difficulty).label}
+                            </span>
+                            <span className={`lead-badge ${pct === null ? 'is-new' : pct >= 80 ? 'is-ok' : 'is-mid'}`}>
+                              {pct === null ? 'Not checked' : `${pct}%`}
+                            </span>
+                            <span className="lead-go" aria-hidden="true">
+                              resume
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
+              <div className="cta-bar">
+                <p className="cta-text">
+                  new here? try the sample <span className="cta-detail">(biology · {wordCount(SAMPLE_MARKDOWN)} words)</span>
+                </p>
+                <button type="button" className="btn cta-btn" onClick={() => startQuiz(SAMPLE_MARKDOWN)}>
+                  Start sample
+                </button>
               </div>
-              <h2 id="empty-heading">Paste feedback. Retrieve it from memory.</h2>
-              <p>
-                BlankLearn blanks the terms that matter — directly inside your tutor&apos;s Markdown, math and lists
-                intact — then grades your typed answers on the server.
-              </p>
-              <ol className="steps">
-                <li>
-                  <strong>1</strong> Paste feedback
-                </li>
-                <li>
-                  <strong>2</strong> Pick a difficulty
-                </li>
-                <li>
-                  <strong>3</strong> Type, check, retry misses
-                </li>
-              </ol>
-              <button type="button" className="btn btn-primary" onClick={loadSample}>
-                Try the biology sample
-              </button>
-            </section>
+              {otherRecent.length === 0 && source && (
+                <button type="button" className="btn btn-link pickup-clear" onClick={clearHistory}>
+                  Clear history
+                </button>
+              )}
+            </>
           )}
 
           {isGenerating && (
-            <section className="document-card is-loading" aria-busy="true" aria-labelledby="loading-heading">
+            <section className="card sheet is-loading" aria-busy="true" aria-labelledby="loading-heading">
               <h2 id="loading-heading" className="sr-only">
                 Generating blanks
               </h2>
@@ -687,96 +881,147 @@ export default function App() {
               <div className="skeleton" />
               <div className="skeleton" />
               <div className="skeleton short" />
-              <p className="loading-label" role="status">
-                Blanking key terms while preserving your Markdown and math…
-              </p>
             </section>
           )}
 
           {exercise && !isGenerating && (
-            <section className="document-card" aria-labelledby="exercise-heading">
-              <div className="document-head">
+            <>
+              <header className="page-head">
                 <div>
-                  <h2 id="exercise-heading" className="document-title">
+                  <h2 id="exercise-heading" className="page-title">
                     Your exercise
                   </h2>
-                  <p className="document-meta">
-                    {blanks.length} {blanks.length === 1 ? 'blank' : 'blanks'} · {exercise.stats.wordCount} words ·{' '}
-                    {exercise.difficulty.slider}/100 {describeDifficulty(exercise.difficulty.slider).label}
-                    {retryIds.length > 0 ? ` · retrying ${retryIds.length}` : ''}
-                  </p>
+                  <div className="page-tools">
+                    <button
+                      type="button"
+                      className="btn btn-link"
+                      onClick={() => setEditingSource((open) => !open)}
+                      aria-expanded={editingSource}
+                      aria-controls="feedback-editor-panel"
+                    >
+                      {editingSource ? 'Hide notes' : 'Edit notes'}
+                    </button>
+                    {optionsToggle}
+                  </div>
                 </div>
-                <p className="document-tip">
-                  Type in the numbered blanks. <kbd>Enter</kbd> moves to the next one.
-                </p>
-              </div>
+                {blanks.length > 0 && (
+                  <div className="progress">
+                    <p className="display-num">
+                      {answeredCount}
+                      <span className="display-den">/{blanks.length}</span>
+                    </p>
+                    <div
+                      className="meter"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={blanks.length}
+                      aria-valuenow={answeredCount}
+                      aria-label={`${answeredCount} of ${blanks.length} blanks answered`}
+                    >
+                      <div className="meter-fill" style={{ width: `${answeredPct}%` }} />
+                    </div>
+                    <p className="tile-sub" aria-live="polite">
+                      {answeredCount} of {blanks.length} answered
+                    </p>
+                  </div>
+                )}
+              </header>
 
-              {feedbackEdited && (
-                <p className="stale-note" role="status">
-                  Feedback edited — this exercise still uses the previous text and difficulty. Regenerate when ready;
-                  checking still grades against the exercise you see.
-                </p>
-              )}
-
-              {exercise.warnings.length > 0 && (
-                <div className="warnings" aria-label="Generation warnings">
-                  <strong>Good to know</strong>
-                  <ul>
-                    {exercise.warnings.map((warning, i) => (
-                      <li key={`${warning.code}-${i}`}>{warning.message}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {blanks.length === 0 ? (
-                <div className="no-blanks">
-                  <h3>No blanks at this difficulty</h3>
-                  <p>
-                    The passage and settings produced no safe blanks. Raise the difficulty, or add more substantive
-                    feedback, then regenerate.
-                  </p>
-                  <button type="button" className="btn btn-primary" onClick={() => void handleGenerate()}>
-                    Regenerate
-                  </button>
-                </div>
-              ) : (
-                <ClozeDocument
-                  clozeMarkdown={exercise.clozeMarkdown}
-                  blanks={blanks}
-                  answers={answers}
-                  gradeByBlankId={gradeByBlankId}
-                  hintLevel={exercise.difficulty.hintLevel}
-                  onAnswerChange={handleAnswerChange}
-                  onEnterNext={handleEnterNext}
+              {grade && (
+                <ScorePanel
+                  ref={scoreRef}
+                  grade={grade}
+                  retryingCount={retryIds.length}
+                  onRetryIncorrect={handleRetryIncorrect}
                 />
               )}
 
-              <div className="document-foot">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => void handleGrade()}
-                  disabled={isGrading || blanks.length === 0}
-                >
-                  {isGrading ? 'Checking…' : grade ? 'Check again' : 'Check answers'}
-                </button>
-                {missedCount > 0 && retryIds.length === 0 && (
-                  <button type="button" className="btn btn-secondary" onClick={handleRetryIncorrect}>
-                    Retry incorrect ({missedCount})
-                  </button>
-                )}
-                <span className="document-foot-note">
-                  {grade ? 'Expected answers are shown on incorrect blanks.' : 'Check when every blank has an attempt — unanswered counts as missed.'}
-                </span>
-              </div>
-            </section>
-          )}
+              {optionsPanel}
+              {editingSource && editor}
 
-          <p className="footer-note">
-            Local-first practice: your exercise is saved only in this browser. Answers are graded by replaying your
-            exact generation on the server — never trusted from the page.
-          </p>
+              <section className="card sheet" aria-label="Cloze document">
+                {feedbackEdited && (
+                  <div className="stale-note" role="status">
+                    <p>
+                      Notes or difficulty changed. This quiz still uses the previous version until you regenerate;
+                      checking grades the quiz you see.
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => void handleGenerate()}
+                      disabled={isGenerating}
+                    >
+                      Regenerate
+                    </button>
+                  </div>
+                )}
+
+                {exercise.warnings.length > 0 && (
+                  <div className="warnings" aria-label="Generation warnings">
+                    <Chip>Good to know</Chip>
+                    <ul>
+                      {exercise.warnings.map((warning, i) => (
+                        <li key={`${warning.code}-${i}`}>{warning.message}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {blanks.length === 0 ? (
+                  <div className="no-blanks">
+                    <h3 className="card-title">No blanks at this difficulty</h3>
+                    <p>Raise the difficulty or add more detailed notes, then regenerate.</p>
+                  </div>
+                ) : (
+                  <ClozeDocument
+                    clozeMarkdown={exercise.clozeMarkdown}
+                    blanks={blanks}
+                    answers={answers}
+                    gradeByBlankId={gradeByBlankId}
+                    hintLevel={exercise.difficulty.hintLevel}
+                    onAnswerChange={handleAnswerChange}
+                    onEnterNext={handleEnterNext}
+                  />
+                )}
+
+                {blanks.length > 0 && (
+                  <footer className="card-foot sheet-foot">
+                    <div className="btn-row">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => void handleGrade()}
+                        disabled={isGrading || isGenerating}
+                      >
+                        {isGrading ? 'Checking…' : grade ? 'Check again' : 'Check answers'}
+                      </button>
+                      <button type="button" className="btn btn-link" onClick={handleRetryAll}>
+                        Reset answers
+                      </button>
+                      <button type="button" className="btn btn-link" onClick={() => void handleCopyAnki()}>
+                        Copy Anki cloze
+                      </button>
+                      <button type="button" className="btn btn-link" onClick={handleDownloadAnki}>
+                        Download .txt
+                      </button>
+                    </div>
+                    {exportStatus ? (
+                      <p className="meta export-status" role="status">
+                        {exportStatus}
+                      </p>
+                    ) : (
+                      !grade && (
+                        <p className="meta">
+                          <kbd>Enter</kbd> moves to the next blank
+                        </p>
+                      )
+                    )}
+                  </footer>
+                )}
+              </section>
+            </>
+          )}
         </main>
       </div>
     </div>

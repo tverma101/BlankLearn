@@ -136,6 +136,17 @@ describe('ClozeDocument', () => {
     expect(second.style.width).toBe('8ch');
   });
 
+  it('shows the first letter inside the blank only at the first-and-length hint level', () => {
+    setup('The ⟦BL000001⟧ and ⟦BL000002⟧.', 'first-and-length');
+    expect((screen.getByLabelText('Blank 1') as HTMLInputElement).placeholder).toBe('m…');
+    expect((screen.getByLabelText('Blank 2') as HTMLInputElement).placeholder).toBe('');
+  });
+
+  it('shows no placeholder when first letters are not part of the hint level', () => {
+    setup('The ⟦BL000001⟧ and ⟦BL000002⟧.', 'length');
+    expect((screen.getByLabelText('Blank 1') as HTMLInputElement).placeholder).toBe('');
+  });
+
   it('ignores Enter while IME composition is active', () => {
     const onEnterNext = vi.fn();
     render(

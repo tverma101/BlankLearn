@@ -14,11 +14,10 @@ type ScorePanelProps = {
   grade: GradeResponse;
   retryingCount: number;
   onRetryIncorrect: () => void;
-  onRetryAll: () => void;
 };
 
 const ScorePanel = forwardRef<HTMLElement, ScorePanelProps>(function ScorePanel(
-  { grade, retryingCount, onRetryIncorrect, onRetryAll },
+  { grade, retryingCount, onRetryIncorrect },
   ref
 ) {
   const { correct, incorrect, unanswered, total, ratio } = grade.score;
@@ -44,7 +43,7 @@ const ScorePanel = forwardRef<HTMLElement, ScorePanelProps>(function ScorePanel(
           </p>
           {retryingCount > 0 && (
             <p className="score-retry-note" role="status">
-              Retrying {retryingCount} missed {retryingCount === 1 ? 'blank' : 'blanks'} — correct answers are locked in.
+              Retrying {retryingCount} missed {retryingCount === 1 ? 'blank' : 'blanks'} · correct answers stay locked.
             </p>
           )}
         </div>
@@ -59,15 +58,10 @@ const ScorePanel = forwardRef<HTMLElement, ScorePanelProps>(function ScorePanel(
       >
         <div className="score-bar-fill" style={{ width: `${Math.min(100, Math.max(0, ratio * 100))}%` }} />
       </div>
-      {(missed > 0 || retryingCount > 0) && (
+      {missed > 0 && retryingCount === 0 && (
         <div className="score-actions">
-          {missed > 0 && retryingCount === 0 && (
-            <button type="button" className="btn btn-primary" onClick={onRetryIncorrect}>
-              Retry incorrect ({missed})
-            </button>
-          )}
-          <button type="button" className="btn btn-ghost-light" onClick={onRetryAll}>
-            Reset answers
+          <button type="button" className="btn btn-paper" onClick={onRetryIncorrect}>
+            Retry incorrect ({missed})
           </button>
         </div>
       )}

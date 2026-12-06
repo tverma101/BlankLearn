@@ -1,0 +1,152 @@
+/**
+ * Recent quizzes shown on the first screen ("Or pick up").
+ *
+ * Interim slice of the library (docs/issues/PRD-2): only the source text and
+ * difficulty are kept, because generation is deterministic — reopening a
+ * recent quiz regenerates the identical exercise. Answers are not stored here.
+ */
+
+export const RECENT_KEY = 'blanklearn:recent:v1';
+export const MAX_RECENT = 5;
+const MAX_TITLE_CHARS = 60;
+
+export type RecentQuiz = {
+  id: string;
+  title: string;
+  sourceMarkdown: string;
+  difficulty: number;
+  blankCount: number;
+  /** Epoch milliseconds of the last generate or grade. */
+  updatedAt: number;
+  /** Last checked score, or null when never checked. */
+  score: { correct: number; total: number } | null;
+};
+
+type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+function defaultStorage(): StorageLike | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Stable FNV-1a hash of the source text, so the same notes map to one entry. */
+export function recentIdFor(sourceMarkdown: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < sourceMarkdown.length; i += 1) {
+    hash ^= sourceMarkdown.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function clip(text: string): string {
+  if (text.length <= MAX_TITLE_CHARS) return text;
+  return `${text.slice(0, MAX_TITLE_CHARS - 1).trimEnd()}…`;
+}
+
+/** Plain-text title: the first heading, else the first few words. */
+export function titleFromMarkdown(sourceMarkdown: string): string {
+  const lines = sourceMarkdown.split('\n').map((line) => line.trim());
+  const heading = lines.find((line) => /^#{1,6}\s+\S/.test(line));
+  const raw = heading ?? lines.find(Boolean) ?? '';
+  const plain = raw
+    .replace(/^#{1,6}\s+/, '')
+    .replace(/\\text\{([^}]*)\}/g, '$1')
+    .replace(/[*_`$>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!plain) return 'Untitled notes';
+  if (heading) return clip(plain);
+  const words = plain.split(' ');
+  return clip(words.length > 6 ? `${words.slice(0, 6).join(' ')}…` : plain);
+}
+
+function isRecent(value: unknown): value is RecentQuiz {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  const score = v.score as Record<string, unknown> | null | undefined;
+  return (
+    typeof v.id === 'string' &&
+    typeof v.title === 'string' &&
+    typeof v.sourceMarkdown === 'string' &&
+    v.sourceMarkdown.trim() !== '' &&
+    typeof v.difficulty === 'number' &&
+    Number.isFinite(v.difficulty) &&
+    typeof v.blankCount === 'number' &&
+    typeof v.updatedAt === 'number' &&
+    (score === null ||
+      (Boolean(score) && typeof score?.correct === 'number' && typeof score?.total === 'number'))
+  );
+}
+
+/** Parse stored recents, skipping any entry that fails validation. */
+export function parseRecent(raw: string | null): RecentQuiz[] {
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  return parsed
+    .filter(isRecent)
+    .map((r) => ({ ...r, difficulty: Math.min(100, Math.max(0, Math.round(r.difficulty))) }))
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, MAX_RECENT);
+}
+
+export function loadRecent(storage: StorageLike | null = defaultStorage()): RecentQuiz[] {
+  try {
+    return parseRecent(storage?.getItem(RECENT_KEY) ?? null);
+  } catch {
+    return [];
+  }
+}
+
+export function saveRecent(list: readonly RecentQuiz[], storage: StorageLike | null = defaultStorage()): void {
+  try {
+    if (list.length === 0) storage?.removeItem(RECENT_KEY);
+    else storage?.setItem(RECENT_KEY, JSON.stringify(list.slice(0, MAX_RECENT)));
+  } catch {
+    // Quota or private mode: recents are a convenience, so failing quietly is fine.
+  }
+}
+
+/** Insert or refresh the entry for this source text and move it to the front. */
+export function upsertRecent(
+  list: readonly RecentQuiz[],
+  entry: { sourceMarkdown: string; difficulty: number; blankCount: number },
+  now: number
+): RecentQuiz[] {
+  const id = recentIdFor(entry.sourceMarkdown);
+  const previous = list.find((r) => r.id === id);
+  const next: RecentQuiz = {
+    id,
+    title: titleFromMarkdown(entry.sourceMarkdown),
+    sourceMarkdown: entry.sourceMarkdown,
+    difficulty: entry.difficulty,
+    blankCount: entry.blankCount,
+    updatedAt: now,
+    // A new difficulty is a different quiz, so an old score no longer applies.
+    score: previous && previous.difficulty === entry.difficulty ? previous.score : null
+  };
+  return [next, ...list.filter((r) => r.id !== id)].slice(0, MAX_RECENT);
+}
+
+/** Record the latest checked score for the quiz built from this source text. */
+export function recordRecentScore(
+  list: readonly RecentQuiz[],
+  sourceMarkdown: string,
+  score: { correct: number; total: number },
+  now: number
+): RecentQuiz[] {
+  const id = recentIdFor(sourceMarkdown);
+  const found = list.find((r) => r.id === id);
+  if (!found) return [...list];
+  const updated = { ...found, score, updatedAt: now };
+  return [updated, ...list.filter((r) => r.id !== id)];
+}
