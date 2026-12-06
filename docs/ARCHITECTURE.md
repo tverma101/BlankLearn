@@ -13,7 +13,7 @@ BlankLearn turns raw Markdown tutor feedback into in-place cloze practice. The r
 - `POST /api/generate` -> public exercise: deterministic `exerciseId`, `clozeMarkdown` containing placeholders, blank metadata, warnings, stats. Never include answer text.
 - `POST /api/grade` -> accepts the exact generation input plus typed answers, replays deterministic generation server-side, and grades without trusting client-provided answers.
 
-Placeholder format is `⟦BL000001⟧` inside `clozeMarkdown`; the client replaces those text fragments with inputs while rendering Markdown. Candidate selection must avoid spans that cross Markdown inline boundaries or protected math/code spans.
+Placeholder format is `⟦BL000001⟧` inside `clozeMarkdown`; the client replaces those text fragments with inputs while rendering Markdown. Numbering is deterministic but skips placeholder-shaped literals already present in the user source, so literal text cannot become a false input. Candidate selection must avoid spans that cross Markdown inline boundaries or protected math/code spans. Visible link labels are protected because blanking only the label could leave the answer visible in the link destination.
 
 ## Difficulty
 
