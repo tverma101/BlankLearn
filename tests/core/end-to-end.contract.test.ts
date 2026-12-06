@@ -58,4 +58,28 @@ describe('public end-to-end cloze contract', () => {
     expect(hard.difficulty.slider).toBe(85);
     expect(easy.difficulty.slider).toBe(15);
   });
+  it('never leaves a link answer visible in its destination', () => {
+    const source = '[photosynthesis](https://example.com/photosynthesis) is important for plants.';
+    const generated = generateCloze(inputFor(source, 70));
+
+    expect(generated.clozeMarkdown).not.toContain('[⟦BL000001⟧](https://example.com/photosynthesis)');
+    expect(generated.clozeMarkdown).toContain('[photosynthesis](https://example.com/photosynthesis)');
+    expect(generated.blanks.every((blank) => {
+      const answer = source.slice(blank.range.start, blank.range.end);
+      return answer !== 'photosynthesis' || !generated.clozeMarkdown.includes('photosynthesis');
+    })).toBe(true);
+  });
+
+  it('allocates placeholders around literal sentinel-shaped user text', () => {
+    const source = 'A literal ⟦BL000001⟧ appears before **photosynthesis**.';
+    const generated = generateCloze(inputFor(source, 70));
+
+    expect(generated.blanks.length).toBeGreaterThan(0);
+    expect(generated.blanks[0]?.blankId).not.toBe('BL000001');
+    const token = `⟦${generated.blanks[0]?.blankId}⟧`;
+    expect(generated.clozeMarkdown).toContain('A literal ⟦BL000001⟧');
+    expect(generated.clozeMarkdown).toContain(token);
+    expect(generated.clozeMarkdown).not.toContain('**⟦BL000001⟧**');
+  });
+
 });

@@ -46,6 +46,14 @@ describe('ClozeDocument', () => {
     expect(container.querySelectorAll('input')).toHaveLength(2);
   });
 
+  it('leaves sentinel-shaped literal user text untouched when it matches no blank', () => {
+    const { container } = setup('A literal ⟦BL000099⟧ stays text before ⟦BL000001⟧.');
+    expect(container.textContent).toContain('⟦BL000099⟧');
+    expect(screen.queryByLabelText('Blank 99')).toBeNull();
+    expect(screen.getByLabelText('Blank 1')).toBeTruthy();
+    expect(container.querySelectorAll('input')).toHaveLength(1);
+  });
+
   it('renders LaTeX math via KaTeX without turning tokens inside it into inputs', () => {
     const { container } = setup('Fuel $\\text{ATP}$ drives the ⟦BL000001⟧ pump.');
     expect(container.querySelector('.katex')).not.toBeNull();

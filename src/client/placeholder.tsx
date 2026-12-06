@@ -70,7 +70,9 @@ function digitsOfBlankId(blankId: string): string | null {
  * therefore defensive, in order:
  *   1. `blankId` exactly equals the token code (`BL000001`)
  *   2. `blankId` ends in the same number (`blank-1`, `b1`, …)
- *   3. ordinal fallback: nth token in the Markdown ↔ nth blank in the array
+ *   3. ordinal fallback only for non-numeric foreign blank ids; numeric-id
+ *      exercises never use it, so literal user text shaped like a placeholder
+ *      cannot accidentally become an input.
  * Answers are always keyed by the metadata `blankId` verbatim, so grading
  * replays against the server's own identifiers.
  */
@@ -80,10 +82,11 @@ export function buildBlankLookup(
 ): Map<string, BlankMetadata> {
   const lookup = new Map<string, BlankMetadata>();
   const tokens = placeholderTokens(clozeMarkdown);
+  const hasNumericIds = blanks.some((blank) => digitsOfBlankId(blank.blankId) !== null);
   tokens.forEach((token, ordinal) => {
     const exact = blanks.find((b) => b.blankId === token.code);
     const byNumber = exact ?? blanks.find((b) => digitsOfBlankId(b.blankId) === token.digits);
-    const meta = byNumber ?? blanks[ordinal];
+    const meta = byNumber ?? (hasNumericIds ? undefined : blanks[ordinal]);
     if (meta) lookup.set(token.token, meta);
   });
   return lookup;

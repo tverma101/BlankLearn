@@ -783,6 +783,26 @@ function buildExplicitCandidate(
 /* Blank construction and replacement                                  */
 /* ------------------------------------------------------------------ */
 
+function reservedPlaceholderNumbers(source: string): Set<number> {
+  const reserved = new Set<number>();
+  for (const match of source.matchAll(/⟦BL(\d{6})⟧/g)) {
+    const n = Number.parseInt(match[1] ?? '', 10);
+    if (Number.isFinite(n)) reserved.add(n);
+  }
+  return reserved;
+}
+
+function allocatePlaceholderNumbers(count: number, source: string): number[] {
+  const reserved = reservedPlaceholderNumbers(source);
+  const allocated: number[] = [];
+  let next = 1;
+  while (allocated.length < count) {
+    if (!reserved.has(next)) allocated.push(next);
+    next += 1;
+  }
+  return allocated;
+}
+
 function buildInternalBlanks(args: {
   source: string;
   finalSelection: PreparedCandidate[];
@@ -792,7 +812,9 @@ function buildInternalBlanks(args: {
   hintLevel: HintLevel;
 }): InternalBlank[] {
   const sorted = [...args.finalSelection].sort(comparePreparedDocOrder);
+  const placeholderNumbers = allocatePlaceholderNumbers(sorted.length, args.source);
   return sorted.map((prepared, index) => {
+    const placeholderNumber = placeholderNumbers[index] ?? index + 1;
     const slice = args.source.slice(prepared.range.start, prepared.range.end);
     const surface = typeof prepared.candidate.surface === 'string' ? prepared.candidate.surface : slice;
     const answer = slice.length > 0 ? slice : surface;
@@ -812,7 +834,7 @@ function buildInternalBlanks(args: {
       if (first) hint.firstLetter = first;
     }
     return {
-      blankId: `BL${String(index + 1).padStart(6, '0')}`,
+      blankId: `BL${String(placeholderNumber).padStart(6, '0')}`,
       candidateId: prepared.candidateId,
       blockId: prepared.blockId,
       range: { ...prepared.range },

@@ -62,6 +62,13 @@ describe('buildBlankLookup', () => {
     expect(lookup.get('⟦BL000001⟧')?.blankId).toBe('alpha');
     expect(lookup.get('⟦BL000002⟧')?.blankId).toBe('beta');
   });
+
+  it('does not ordinal-map unmatched literal tokens when blank ids are numeric', () => {
+    const blanks = [makeBlank('BL000002')];
+    const lookup = buildBlankLookup('literal ⟦BL000001⟧ real ⟦BL000002⟧', blanks);
+    expect(lookup.get('⟦BL000001⟧')).toBeUndefined();
+    expect(lookup.get('⟦BL000002⟧')?.blankId).toBe('BL000002');
+  });
 });
 
 describe('transformChildren', () => {

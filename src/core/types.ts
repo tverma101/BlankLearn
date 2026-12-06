@@ -96,6 +96,7 @@ export type ProtectedSpanKind =
   | 'inline-math'
   | 'display-math'
   | 'link-destination'
+  | 'link-text'
   | 'html'
   | 'url';
 

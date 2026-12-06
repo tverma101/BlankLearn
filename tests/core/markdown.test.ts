@@ -44,6 +44,7 @@ describe('parseMarkdownDocument', () => {
     expect(parsed.blocks.filter((b) => b.type === 'list-item')).toHaveLength(2);
     expect(parsed.blocks.some((b) => b.type === 'table-cell')).toBe(true);
     expect(parsed.protectedSpans.some((s) => s.kind === 'link-destination' && s.raw === 'https://example.com/path')).toBe(true);
+    expect(parsed.protectedSpans.some((s) => s.kind === 'link-text' && s.raw === 'a link')).toBe(true);
   });
 
   it('supports setext headings', () => {

@@ -50,7 +50,8 @@ export default function ClozeDocument({
       const { answers: currentAnswers, gradeByBlankId: currentGrade, onAnswerChange: onChange, onEnterNext: onEnter } =
         dynamicRef.current;
       const meta = lookup.get(part.token);
-      const blankId = meta?.blankId ?? part.code;
+      if (!meta) return part.token;
+      const blankId = meta.blankId;
       const result = currentGrade.get(blankId);
       const state = visualStateFor(result?.status);
       const locked = state === 'correct';

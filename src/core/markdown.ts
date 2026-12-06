@@ -178,6 +178,28 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
     });
   }
 
+  /** Locate the visible label inside a bracketed Markdown link, excluding the brackets. */
+  function findLinkLabelRange(raw: string, rawStart: number): SourceRange | null {
+    if (!raw.startsWith('[')) return null;
+    let depth = 0;
+    for (let i = 0; i < raw.length; i += 1) {
+      const ch = raw[i] as string;
+      if (ch === '\\') {
+        i += 1;
+        continue;
+      }
+      if (ch === '[') {
+        depth += 1;
+      } else if (ch === ']') {
+        depth -= 1;
+        if (depth === 0) {
+          return i > 1 ? { start: rawStart + 1, end: rawStart + i } : null;
+        }
+      }
+    }
+    return null;
+  }
+
   function handleLink(node: MdNode, ctx: WalkCtx, range: SourceRange): void {
     const raw = source.slice(range.start, range.end);
     const onlyChild = node.children && node.children.length === 1 ? node.children[0] : undefined;
@@ -189,6 +211,10 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
     }
     const dest = findDestinationRange(raw, range.start, node.url);
     if (dest) addProtected('link-destination', dest, ctx.blockId);
+    // Visible link text is protected as well as the destination. Blanking only
+    // the label would leave the same term visible in many URLs, leaking the answer.
+    const label = findLinkLabelRange(raw, range.start);
+    if (label) addProtected('link-text', label, ctx.blockId);
     walkChildren(node, { ...ctx, inLink: true });
   }
 
@@ -349,6 +375,11 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
         return;
       }
       case 'linkReference': {
+        if (range) {
+          const raw = source.slice(range.start, range.end);
+          const label = findLinkLabelRange(raw, range.start);
+          if (label) addProtected('link-text', label, ctx.blockId);
+        }
         walkChildren(node, { ...ctx, inLink: true });
         return;
       }
