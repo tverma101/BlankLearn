@@ -34,7 +34,12 @@ npm run build
 
 ## Project status
 
-This checkout is a paused pre-publication checkpoint. See `docs/PAUSED_STATE.md` for exact verification/resume state and `docs/REVIEW_ROUND_1.md` for the consolidated first adversarial review.
+Early and local-first. The cloze notes mode works end to end; flashcards,
+practice tests, learn rounds and spaced review are planned in
+[`docs/ROADMAP.md`](docs/ROADMAP.md), with one GitHub issue per item
+(full write-ups in [`docs/issues/`](docs/issues/README.md)). Known open
+findings from the first review are in `docs/REVIEW_ROUND_1.md` and tracked as
+REV-1. Run it locally only; it is not hardened for a public deployment yet.
 
 ## API
 
