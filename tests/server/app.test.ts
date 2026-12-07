@@ -15,7 +15,7 @@ import type {
 // contract from src/core/index.ts so API behavior is tested deterministically
 // and independently of cloze-selection details.
 vi.mock('../../src/core/index.js', () => ({
-  ALGORITHM_VERSION: 'blanklearn-cloze-v9',
+  ALGORITHM_VERSION: 'blanklearn-cloze-v21',
   PLACEHOLDER_PATTERN: /⟦BL(\d{6})⟧/g,
   analyzeCandidates: vi.fn(),
   generateCloze: vi.fn(),
@@ -49,7 +49,7 @@ function fakeGenerate(input: GenerationInput): GenerateResponse {
       : input.sourceMarkdown;
   return {
     exerciseId: 'ex-test-001',
-    algorithmVersion: 'blanklearn-cloze-v9',
+    algorithmVersion: 'blanklearn-cloze-v21',
     difficulty: {
       slider: input.difficulty,
       blanksPer100Words: 10,
@@ -99,7 +99,7 @@ function fakeAnalyze(input: AnalyzeRequest): AnalyzeResponse {
         ]
       : [];
   return {
-    algorithmVersion: 'blanklearn-cloze-v9',
+    algorithmVersion: 'blanklearn-cloze-v21',
     candidates: [
       {
         candidateId: 'cand-1',
@@ -176,7 +176,7 @@ describe('GET /api/health', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
       status: 'ok',
-      algorithmVersion: 'blanklearn-cloze-v9'
+      algorithmVersion: 'blanklearn-cloze-v21'
     });
   });
 });
