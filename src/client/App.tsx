@@ -11,6 +11,7 @@ import { addBlank, carryAnswers, findInSource, hasOverrides, removeBlank } from 
 import { addCards, notesFromCards, plainTerm, type CardPair, type SetBackup } from './cardIO';
 import ImportPanel from './components/ImportPanel';
 import FocusTimer from './components/FocusTimer';
+import NavIcon, { type IconName } from './components/NavIcon';
 import type { AskRequest } from './components/Assistant';
 import { summarizeActivity } from './activity';
 import { loadSettings, saveSettings, type Settings as SettingsValue } from './settings';
@@ -197,6 +198,21 @@ function useRailOpen(): [boolean, (open: boolean) => void] {
   return [open, update];
 }
 
+/** Whether a CSS media query matches, following changes (false where there's no matchMedia). */
+function useMediaQuery(query: string): boolean {
+  const read = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
+  const [matches, setMatches] = useState(read);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const list = window.matchMedia(query);
+    const onChange = () => setMatches(list.matches);
+    onChange();
+    list.addEventListener?.('change', onChange);
+    return () => list.removeEventListener?.('change', onChange);
+  }, [query]);
+  return matches;
+}
+
 function Chip({ children }: { children: ReactNode }) {
   return <span className="chip">{children}</span>;
 }
@@ -229,6 +245,8 @@ export default function App() {
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [showRestored] = useState(Boolean(initialSession?.exercise));
   const [theme, toggleTheme] = useTheme();
+  const wideScreen = useMediaQuery('(min-width: 1440px)');
+  const phoneScreen = useMediaQuery('(max-width: 900px)');
   const [railOpen, setRailOpenState] = useRailOpen();
   const railToggleFocus = useRef(false);
   const openRailButton = useRef<HTMLButtonElement>(null);
@@ -1124,14 +1142,28 @@ export default function App() {
   const shownSets = query
     ? recent.filter((item) => item.title.toLowerCase().includes(query) || item.sourceMarkdown.toLowerCase().includes(query))
     : recent;
-  const navButton = (target: View, label: ReactNode, active = view === target, onClick = () => goTo(target)) => (
+  // Icons only below 1440px unless the learner chose otherwise, and always in the phone top bar.
+  // Labels stay as accessible names and tooltips.
+  const iconRail = phoneScreen || settings.nav === 'icons' || (settings.nav === 'auto' && !wideScreen);
+  const navButton = (
+    target: View,
+    icon: IconName,
+    label: ReactNode,
+    tip: string,
+    extra: ReactNode = null,
+    active = view === target,
+    onClick = () => goTo(target)
+  ) => (
     <button
       type="button"
       className={`nav-item${active ? ' is-active' : ''}`}
       aria-current={active ? 'page' : undefined}
       onClick={onClick}
+      title={iconRail ? tip : undefined}
     >
-      {label}
+      <NavIcon name={icon} />
+      <span className="nav-label">{label}</span>
+      {extra}
     </button>
   );
 
@@ -1140,7 +1172,7 @@ export default function App() {
       <a className="skip-link" href="#document-panel">
         Skip to content
       </a>
-      <div className={`stage${railOpen ? '' : ' is-rail-closed'}${askOpen ? ' has-dock' : ''}`}>
+      <div className={`stage${railOpen ? '' : ' is-rail-closed'}${iconRail ? ' is-icon-rail' : ''}${askOpen ? ' has-dock' : ''}`}>
         {/* ── Rail: brand and navigation only ─────────────────────────── */}
         <aside className="rail" id="rail" aria-label="Navigation" hidden={!railOpen}>
           <div className="rail-top">
@@ -1168,29 +1200,37 @@ export default function App() {
           </div>
 
           <nav className="rail-nav" aria-label="Main">
-            {navButton('home', 'New quiz', homeActive)}
+            {navButton('home', 'new', 'New quiz', 'New quiz', null, homeActive)}
             {navButton(
               'create',
-              <span>
+              'create',
+              <>
                 Create<span className="nav-extra"> with AI</span>
-              </span>,
+              </>,
+              'Create with AI',
+              null,
               view === 'create',
               () => openCreate(null)
             )}
-            {navButton('dashboard', 'Dashboard')}
+            {navButton('dashboard', 'dashboard', 'Dashboard', 'Dashboard')}
             {navButton(
               'library',
-              <>
-                <span>Library</span>
-                {recent.length > 0 && <span className="meta">{recent.length}</span>}
-              </>
+              'library',
+              'Library',
+              recent.length ? `Library (${recent.length} sets)` : 'Library',
+              recent.length > 0 && <span className="meta nav-count">{recent.length}</span>
             )}
             {navButton(
               'review',
-              <>
-                <span>Review</span>
-                {totalDue > 0 && <span className="meta nav-due">{totalDue} due</span>}
-              </>,
+              'review',
+              'Review',
+              totalDue > 0 ? `Review (${totalDue} due)` : 'Review',
+              totalDue > 0 && (
+                <span className="meta nav-due">
+                  {totalDue}
+                  <span className="nav-due-word"> due</span>
+                </span>
+              ),
               reviewOpen,
               openReview
             )}
@@ -1202,7 +1242,8 @@ export default function App() {
               onClick={() => setAskOpen((open) => !open)}
               title={`Ask AI (${MOD_KEY}J)`}
             >
-              <span>Ask AI</span>
+              <NavIcon name="ask" />
+              <span className="nav-label">Ask AI</span>
               <span className="meta nav-kbd" aria-hidden="true">
                 {MOD_KEY}J
               </span>
@@ -1217,10 +1258,12 @@ export default function App() {
                   className={`nav-item nav-item-set${showSet ? ' is-active' : ''}`}
                   aria-current={showSet ? 'page' : undefined}
                   onClick={() => goTo('set')}
+                  title={iconRail ? quizTitle : undefined}
                 >
-                  <span className="nav-item-title">{quizTitle}</span>
+                  <NavIcon name="set" />
+                  <span className="nav-label nav-item-title">{quizTitle}</span>
                   {blanks.length > 0 && (
-                    <span className="meta">
+                    <span className="meta nav-count">
                       {answeredCount}/{blanks.length}
                     </span>
                   )}
@@ -1245,10 +1288,8 @@ export default function App() {
               onClick={() => openSettings('general')}
               title="Settings"
             >
-              <span className="foot-label">Settings</span>
-              <span className="foot-icon" aria-hidden="true">
-                ⚙
-              </span>
+              <NavIcon name="settings" />
+              <span className="nav-label">Settings</span>
             </button>
             <button
               type="button"
@@ -1492,7 +1533,7 @@ export default function App() {
                 onOpenSet={(id) => openRoute({ view: 'set', setId: id, mode: 'notes' })}
                 onReview={openReview}
                 onNewSet={() => goTo('home')}
-                onSettings={() => openSettings('general')}
+                onSettings={() => openSettings('study')}
               />
             )}
 
@@ -1503,7 +1544,7 @@ export default function App() {
                 ai={settings.ai}
                 onAiChange={(ai) => updateSettings({ ...settings, ai })}
                 onManage={() => openSettings('ai')}
-                onPrivacy={() => openSettings('privacy')}
+                onPrivacy={() => openSettings('about')}
                 onCreateSet={(cards, title) => void importSet(cards, title)}
                 onAddCards={addCardsAndStudy}
                 onCreateNotes={createNotesSet}

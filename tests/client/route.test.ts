@@ -14,6 +14,16 @@ describe('hash routes', () => {
     for (const route of routes) expect(parseRoute(routeHash(route))).toEqual(route);
   });
 
+  it('gives each settings section an address, with old and unknown ones landing safely', () => {
+    for (const section of ['study', 'data', 'ai', 'about'] as const) {
+      expect(parseRoute(routeHash({ view: 'settings', section }))).toEqual({ view: 'settings', section });
+    }
+    expect(routeHash({ view: 'settings', section: 'general' })).toBe('#/settings');
+    expect(parseRoute('#/settings/general')).toEqual({ view: 'settings', section: 'general' });
+    expect(parseRoute('#/settings/privacy')).toEqual({ view: 'settings', section: 'about' });
+    expect(parseRoute('#/settings/nope')).toEqual({ view: 'settings', section: 'general' });
+  });
+
   it('gives notes the short set address', () => {
     expect(routeHash({ view: 'set', setId: 'be613332', mode: 'notes' })).toBe('#/set/be613332');
     expect(routeHash({ view: 'set', setId: 'be613332', mode: 'test' })).toBe('#/set/be613332/test');

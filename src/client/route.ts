@@ -8,8 +8,9 @@
  *   #/dashboard             streak, daily goal and every set's standing
  *   #/create                make cards, notes or questions with the learner's own AI
  *                           (#/chat, its old address, lands here too)
- *   #/settings              study preferences
- *   #/settings/<section>    data, ai or privacy
+ *   #/settings              general: theme and menu style
+ *   #/settings/<section>    study, data, ai or about (#/settings/privacy, an
+ *                           older address, lands on about; unknown sections on general)
  *   #/set/<id>              a set's notes
  *   #/set/<id>/<mode>       a set's flashcards, learn, test or match
  *
@@ -28,8 +29,8 @@ export type Route =
   | { view: 'settings'; section?: SettingsSection }
   | { view: 'set'; setId: string; mode: Mode };
 
-export type SettingsSection = 'general' | 'data' | 'ai' | 'privacy';
-export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['general', 'data', 'ai', 'privacy'];
+export type SettingsSection = 'general' | 'study' | 'data' | 'ai' | 'about';
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['general', 'study', 'data', 'ai', 'about'];
 
 const TOP_VIEWS = ['library', 'review', 'dashboard', 'create', 'settings'] as const;
 const SET_MODES: readonly Mode[] = ['notes', 'flashcards', 'learn', 'test', 'match'];
@@ -40,8 +41,8 @@ export function parseRoute(hash: string): Route {
   if (top && parts.length === 1) return { view: top };
   if (parts[0] === 'chat' && parts.length === 1) return { view: 'create' };
   if (parts[0] === 'settings' && parts.length === 2) {
-    const section = SETTINGS_SECTIONS.find((s) => s === parts[1]);
-    if (section) return { view: 'settings', section };
+    const section = parts[1] === 'privacy' ? 'about' : SETTINGS_SECTIONS.find((s) => s === parts[1]);
+    return { view: 'settings', section: section ?? 'general' };
   }
   if (parts[0] === 'set' && parts[1] && /^[0-9a-f]{8}$/.test(parts[1]) && parts.length <= 3) {
     const mode = (parts[2] ?? 'notes') as Mode;

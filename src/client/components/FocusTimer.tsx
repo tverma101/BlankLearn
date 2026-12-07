@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import NavIcon from './NavIcon';
 
 const FOCUS_MIN = 25;
 const BREAK_MIN = 5;
@@ -39,7 +40,8 @@ export default function FocusTimer({ now = systemNow }: { now?: () => number }) 
       {phase ? (
         <>
           <span className="focus-time" aria-live="off">
-            {phase.kind} {clock(phase.endsAt - now())}
+            <span className="timer-kind">{phase.kind} </span>
+            {clock(phase.endsAt - now())}
           </span>
           <button type="button" className="btn btn-link" onClick={() => setPhase(null)}>
             Stop
@@ -61,8 +63,9 @@ export default function FocusTimer({ now = systemNow }: { now?: () => number }) 
               break over
             </span>
           )}
-          <button type="button" className="btn btn-link" onClick={() => start('focus')} title="Study for 25 minutes, then take a 5 minute break">
-            Focus {FOCUS_MIN}m
+          <button type="button" className="btn btn-link timer-start" onClick={() => start('focus')} title="Study for 25 minutes, then take a 5 minute break">
+            <NavIcon name="timer" />
+            <span className="timer-text">Focus {FOCUS_MIN}m</span>
           </button>
         </>
       )}

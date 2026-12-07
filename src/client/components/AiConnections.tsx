@@ -96,12 +96,120 @@ export function AddConnection({ ai, onChange, label = 'Add' }: { ai: AiSettings;
 
 type Status = { state: 'idle' | 'busy' | 'ok' | 'bad'; text?: string };
 
+/**
+ * Every model the provider listed, plus any typed in by name, as one
+ * searchable list: tick a model to put it in the model picker. Lists can run
+ * to hundreds, so the box scrolls and the ones turned on come first.
+ */
+function ModelList({
+  connection,
+  busy,
+  onLoad,
+  onTest,
+  onToggle,
+  onDefault
+}: {
+  connection: AiConnection;
+  busy: boolean;
+  onLoad: () => void;
+  onTest: () => void;
+  onToggle: (model: string, on: boolean) => void;
+  onDefault: (model: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [onlyOn, setOnlyOn] = useState(false);
+  const searchId = useId();
+  const picked = new Set(connection.picked);
+  const ids = [...connection.picked, ...connection.models.map((m) => m.id).filter((id) => !picked.has(id))];
+  const q = query.trim();
+  const rows = ids.filter((id) => (!onlyOn || picked.has(id)) && (!q || id.toLowerCase().includes(q.toLowerCase())));
+  const canAdd = q !== '' && !ids.includes(q);
+  const add = () => {
+    if (!canAdd) return;
+    onToggle(q, true);
+    setQuery('');
+  };
+
+  return (
+    <div className="conn-models">
+      <div className="model-tools">
+        <label className="sr-only" htmlFor={searchId}>
+          Search {connection.name} models
+        </label>
+        <input
+          id={searchId}
+          className="text-input"
+          type="search"
+          value={query}
+          placeholder={connection.models.length ? `Search ${connection.models.length} models…` : 'Type a model name…'}
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              add();
+            }
+          }}
+        />
+        <label className="model-only">
+          <input type="checkbox" checked={onlyOn} onChange={(event) => setOnlyOn(event.target.checked)} /> on only
+        </label>
+        <button type="button" className="btn btn-link" onClick={onLoad} disabled={busy}>
+          {connection.models.length ? 'Refresh list' : 'Load list'}
+        </button>
+        <button type="button" className="btn btn-link" onClick={onTest} disabled={busy}>
+          Test
+        </button>
+      </div>
+      <p className="meta model-count" aria-live="polite">
+        {connection.picked.length} on
+        {connection.models.length > 0 && ` · ${connection.models.length} from ${connection.name}`}
+        {(q || onlyOn) && ` · showing ${rows.length}`}
+      </p>
+      <ul className="model-list" aria-label={`${connection.name} models`}>
+        {canAdd && (
+          <li className="model-row is-add">
+            <button type="button" className="btn btn-link is-strong" onClick={add}>
+              Add “{q}”
+            </button>
+            <span className="meta">by name</span>
+          </li>
+        )}
+        {rows.map((id) => {
+          const on = picked.has(id);
+          const isDefault = id === connection.defaultModel;
+          const detail = describeModel(modelInfo(connection, id));
+          return (
+            <li key={id} className={`model-row${on ? ' is-on' : ''}`}>
+              <label className="model-row-main" title={on && connection.picked.length === 1 ? 'The last model stays on' : undefined}>
+                <input type="checkbox" checked={on} disabled={on && connection.picked.length === 1} onChange={(event) => onToggle(id, event.target.checked)} />
+                <span className="model-id">{id}</span>
+              </label>
+              {detail && <span className="meta model-desc">{detail}</span>}
+              {on &&
+                (isDefault ? (
+                  <span className="model-default">default</span>
+                ) : (
+                  <button type="button" className="btn btn-link model-make-default" aria-label={`Make ${id} the default`} onClick={() => onDefault(id)}>
+                    make default
+                  </button>
+                ))}
+            </li>
+          );
+        })}
+        {rows.length === 0 && !canAdd && (
+          <li className="model-row is-empty meta">{q ? 'No model matches.' : 'Load the list, or type a model name above.'}</li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
 /** One connection: address, key, models and a connection test. */
 function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connection: AiConnection; onChange: (ai: AiSettings) => void }) {
   const info = providerInfo(connection.type);
   const [status, setStatus] = useState<Status>({ state: 'idle' });
-  const [adding, setAdding] = useState('');
-  const listId = useId();
   const key = useApiKey(connection.id);
   const change = (fn: (c: AiConnection) => AiConnection) => onChange(updateConnection(ai, connection.id, fn));
   const isActive = ai.active?.connectionId === connection.id;
@@ -111,7 +219,7 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
     try {
       const models = await listModels(connection.type, getApiKey(connection.id), connection.baseUrl);
       change((c) => ({ ...c, models, fetchedAt: Date.now() }));
-      setStatus({ state: 'ok', text: `${models.length} ${models.length === 1 ? 'model' : 'models'} found. Search them in “Add model”.` });
+      setStatus({ state: 'ok', text: `${models.length} ${models.length === 1 ? 'model' : 'models'} found. Tick the ones you want in the model picker.` });
     } catch (err) {
       setStatus({ state: 'bad', text: err instanceof AiError ? err.message : 'Loading models failed.' });
     }
@@ -136,12 +244,6 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
     } catch (err) {
       setStatus({ state: 'bad', text: err instanceof AiError ? err.message : 'The test failed.' });
     }
-  };
-
-  const addModel = () => {
-    if (!adding.trim()) return;
-    change((c) => pickModel(c, adding));
-    setAdding('');
   };
 
   return (
@@ -199,70 +301,19 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
       </div>
       <div className="conn-row is-top">
         <span className="conn-label">Models</span>
-        <div className="conn-models">
-          <ul className="model-chips" aria-label={`${connection.name} models in the picker`}>
-            {connection.picked.map((m) => {
-              const detail = describeModel(modelInfo(connection, m));
-              return (
-                <li key={m} className={`model-chip${m === connection.defaultModel ? ' is-default' : ''}`} title={detail || undefined}>
-                  <button
-                    type="button"
-                    className="model-chip-name"
-                    aria-pressed={m === connection.defaultModel}
-                    title={m === connection.defaultModel ? 'Default model' : 'Make this the default model'}
-                    onClick={() => {
-                      const next = { ...connection, defaultModel: m };
-                      onChange({
-                        ...updateConnection(ai, connection.id, () => next),
-                        active: isActive ? { connectionId: connection.id, model: m } : ai.active
-                      });
-                    }}
-                  >
-                    {m === connection.defaultModel && <span aria-hidden="true">★ </span>}
-                    {m}
-                  </button>
-                  {connection.picked.length > 1 && (
-                    <button type="button" className="model-chip-x" aria-label={`Remove ${m}`} onClick={() => change((c) => unpickModel(c, m))}>
-                      ×
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          <form
-            className="conn-add-model"
-            onSubmit={(event) => {
-              event.preventDefault();
-              addModel();
-            }}
-          >
-            <input
-              className="text-input"
-              list={listId}
-              value={adding}
-              aria-label={`Add a ${connection.name} model`}
-              placeholder={connection.models.length ? `Search ${connection.models.length} models…` : 'Model name, e.g. ' + info.defaultModel}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(event) => setAdding(event.target.value)}
-            />
-            <datalist id={listId}>
-              {connection.models.map((m) => (
-                <option key={m.id} value={m.id} label={describeModel(m) || undefined} />
-              ))}
-            </datalist>
-            <button type="submit" className="btn btn-link" disabled={!adding.trim()}>
-              Add model
-            </button>
-            <button type="button" className="btn btn-link" onClick={() => void loadModels()} disabled={status.state === 'busy'}>
-              {connection.models.length ? 'Refresh list' : 'Load list'}
-            </button>
-            <button type="button" className="btn btn-link" onClick={() => void test()} disabled={status.state === 'busy'}>
-              Test
-            </button>
-          </form>
-        </div>
+        <ModelList
+          connection={connection}
+          busy={status.state === 'busy'}
+          onLoad={() => void loadModels()}
+          onTest={() => void test()}
+          onToggle={(m, on) => change((c) => (on ? pickModel(c, m) : unpickModel(c, m)))}
+          onDefault={(m) =>
+            onChange({
+              ...updateConnection(ai, connection.id, (c) => ({ ...c, defaultModel: m })),
+              active: isActive ? { connectionId: connection.id, model: m } : ai.active
+            })
+          }
+        />
       </div>
       {status.state !== 'idle' && (
         <p className={status.state === 'bad' ? 'field-error' : status.state === 'ok' ? 'meta ai-test-ok' : 'meta'} role="status">

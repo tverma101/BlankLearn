@@ -10,17 +10,23 @@ export type { AiSettings } from './ai/connections';
 export const SETTINGS_KEY = 'blanklearn:settings:v1';
 export const DEFAULT_GOAL = 20;
 
+/** The sidebar: labels on wide screens and icons below 1440px (auto), or always one or the other. */
+export type NavStyle = 'auto' | 'labels' | 'icons';
+export const NAV_STYLES: readonly NavStyle[] = ['auto', 'labels', 'icons'];
+
 export type Settings = {
   /** Answers checked per day that count as "goal met". */
   dailyGoal: number;
   /** The first-visit note about where work is saved was dismissed. */
   welcomeDismissed: boolean;
+  nav: NavStyle;
   ai: AiSettings;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
   dailyGoal: DEFAULT_GOAL,
   welcomeDismissed: false,
+  nav: 'auto',
   ai: EMPTY_AI
 };
 
@@ -39,6 +45,7 @@ export function parseSettings(raw: string | null): Settings {
   return {
     dailyGoal: Math.min(500, Math.max(1, goal)),
     welcomeDismissed: value.welcomeDismissed === true,
+    nav: NAV_STYLES.find((n) => n === value.nav) ?? 'auto',
     ai: parseAiSettings(value.ai)
   };
 }

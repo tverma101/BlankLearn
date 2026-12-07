@@ -139,7 +139,7 @@ describe('home and library', () => {
 describe('settings', () => {
   it('saves the daily goal, and the dashboard uses it', async () => {
     installFetch();
-    history.replaceState(null, '', '/#/settings');
+    history.replaceState(null, '', '/#/settings/study');
     render(<App />);
     fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '35' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -153,22 +153,59 @@ describe('settings', () => {
     history.replaceState(null, '', '/#/settings/ai');
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'OpenAI' }));
-    expect(screen.getByRole('button', { name: 'AI connections' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'AI connections' }).getAttribute('aria-current')).toBe('page');
     fireEvent.change(screen.getByLabelText('OpenAI API key'), { target: { value: KEY } });
     fireEvent.click(screen.getByRole('button', { name: 'Use key' }));
     fireEvent.click(screen.getByRole('button', { name: 'Load list' }));
     expect(await screen.findByText(/2 models found/)).toBeTruthy();
     const list = calls.find((c) => c.url === 'https://api.openai.com/v1/models');
     expect((list?.init?.headers as Record<string, string>).authorization).toBe(`Bearer ${KEY}`);
-    fireEvent.change(screen.getByLabelText('Add a OpenAI model'), { target: { value: 'gpt-5' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add model' }));
+    // The fetched models are a list: tick one to turn it on, or add one by name.
+    const models = within(screen.getByRole('list', { name: 'OpenAI models' }));
+    expect(models.getAllByRole('checkbox').map((b) => (b as HTMLInputElement).checked)).toEqual([true, false]);
+    fireEvent.click(models.getByRole('checkbox', { name: 'gpt-5' }));
+    fireEvent.change(screen.getByLabelText('Search OpenAI models'), { target: { value: 'my-tuned-model' } });
+    expect(models.queryAllByRole('checkbox')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Add “my-tuned-model”' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make gpt-5 the default' }));
     const saved = JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}');
-    expect(saved.ai.connections[0].picked).toEqual(['gpt-5-mini', 'gpt-5']);
+    expect(saved.ai.connections[0].picked).toEqual(['gpt-5-mini', 'gpt-5', 'my-tuned-model']);
+    expect(saved.ai.connections[0].defaultModel).toBe('gpt-5');
+    expect(saved.ai.active.model).toBe('gpt-5');
     expect(saved.ai.connections[0].models.map((m: { id: string }) => m.id)).toEqual(['gpt-5', 'gpt-5-mini']);
     expect(JSON.stringify(saved)).not.toContain(KEY);
     // Sections have their own addresses.
-    fireEvent.click(screen.getByRole('button', { name: 'Privacy' }));
-    expect(location.hash).toBe('#/settings/privacy');
+    fireEvent.click(screen.getByRole('link', { name: 'About & privacy' }));
+    expect(location.hash).toBe('#/settings/about');
+  });
+
+  it('falls back to General for unknown sections, keeps the old privacy address, and follows Back', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/nope');
+    render(<App />);
+    expect((await screen.findByRole('link', { name: 'General' })).getAttribute('aria-current')).toBe('page');
+    expect(location.hash).toBe('#/settings');
+    fireEvent.click(screen.getByRole('link', { name: 'Your data' }));
+    expect(location.hash).toBe('#/settings/data');
+    expect(screen.getByRole('button', { name: 'Download backup' })).toBeTruthy();
+    history.replaceState(null, '', '/#/settings/privacy');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(await screen.findByRole('link', { name: 'Source code' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'About & privacy' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('chooses how the sidebar looks', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings');
+    render(<App />);
+    const stage = () => document.querySelector('.stage');
+    // jsdom has no media queries, so Auto counts as a narrow screen: icons only.
+    await screen.findByRole('radiogroup', { name: 'Sidebar' });
+    expect(stage()?.classList.contains('is-icon-rail')).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: 'Labels' }));
+    expect(stage()?.classList.contains('is-icon-rail')).toBe(false);
+    expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').nav).toBe('labels');
+    expect(nav().getByRole('button', { name: /Library/ }).getAttribute('title')).toBeNull();
   });
 });
 
