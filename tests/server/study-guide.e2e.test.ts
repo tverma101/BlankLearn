@@ -783,6 +783,72 @@ describe('study-guide generation end to end', () => {
     }
   });
 
+  it('refuses include selectors that name a shadowed phrase head', async () => {
+    const cases = [
+      { source: 'The red blood cell swells in pure water.', fragment: 'red blood' },
+      {
+        source: 'Sodium dependent glucose transporters move sugars.',
+        fragment: 'dependent glucose',
+      },
+      {
+        source: 'Gibbs free energy combines enthalpy and entropy.',
+        fragment: 'free energy',
+      },
+    ];
+
+    for (const { source, fragment } of cases) {
+      const analyzed = await app.inject({
+        method: 'POST',
+        url: '/api/analyze',
+        payload: { sourceMarkdown: source },
+      });
+      expect(analyzed.statusCode).toBe(200);
+      const candidates = (analyzed.json() as AnalyzeResponse).candidates;
+      const candidate = candidates.find(
+        (entry) =>
+          entry.surface === fragment &&
+          entry.ineligibleReasons?.includes('phrase-shadow') === true,
+      );
+      expect(candidate, `missing shadowed candidate ${fragment}`).toBeDefined();
+      const forms = [
+        { label: 'text', selector: { text: fragment } },
+        { label: 'range', selector: { range: candidate!.range } },
+        { label: 'candidateId', selector: { candidateId: candidate!.candidateId } },
+      ];
+
+      for (const difficulty of [45, 70, 85]) {
+        for (const { label, selector } of forms) {
+          const response = await app.inject({
+            method: 'POST',
+            url: '/api/generate',
+            payload: { sourceMarkdown: source, difficulty, overrides: { include: [selector] } },
+          });
+          if (response.statusCode === 422) {
+            expect(response.json(), `${fragment} ${label} @${difficulty}`).toMatchObject({
+              code: 'OVERRIDE_FRAGMENT',
+            });
+            expect(
+              (response.json() as { blanks?: unknown }).blanks,
+              `${fragment} ${label} @${difficulty}`,
+            ).toBeUndefined();
+            continue;
+          }
+          // A shadowed head may legitimately upgrade to its containing term,
+          // but it must never be silently ignored or emitted on its own.
+          expect(response.statusCode, `${fragment} ${label} @${difficulty}`).toBe(200);
+          const texts = (response.json() as GenerateResponse).blanks.map((blank) =>
+            source.slice(blank.range.start, blank.range.end),
+          );
+          expect(texts, `${fragment} ${label} @${difficulty}`).not.toContain(fragment);
+          expect(
+            texts.some((text) => text !== fragment && text.includes(fragment)),
+            `${fragment} ${label} @${difficulty}`,
+          ).toBe(true);
+        }
+      }
+    }
+  });
+
   it('keeps whole terms containing function words includable', async () => {
     const source = exampleSource('thermodynamics-study-guide.md');
     const analyzed = await app.inject({
