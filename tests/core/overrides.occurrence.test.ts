@@ -237,4 +237,23 @@ describe('occurrence-based manual overrides', () => {
       }
     }
   });
+
+  it('refuses an include that names a predicate clause', () => {
+    // A verb-headed span is not an includable term, even when its object is
+    // a valid automatic blank.
+    const source = 'Ames test detects mutations.';
+    for (const difficulty of [70, 85]) {
+      expect(
+        refusalCode(() =>
+          generateCloze({
+            sourceMarkdown: source,
+            difficulty,
+            options: { targetBlankCount: 0 },
+            overrides: { include: [{ text: 'detects mutations' }] },
+          }),
+        ),
+        `detects mutations @${difficulty}`,
+      ).toBe('OVERRIDE_FRAGMENT');
+    }
+  });
 });

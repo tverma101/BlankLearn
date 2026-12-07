@@ -349,13 +349,23 @@ describe('automatic blank quality', () => {
       ['Ames test detects mutations.', 'mutations'],
       ['Krebs cycle produces glucose.', 'glucose'],
       ['Krebs cycle stores energy.', 'energy'],
+      ['The Krebs cycle produces ATP.', 'Krebs cycle'],
+      // Intransitive and copula predicates leave no object; the named subject
+      // is the content blank, and the bare verb must never be exposed.
+      ['Krebs cycle increases with exercise.', 'Krebs cycle'],
+      ['Krebs cycle works well.', 'Krebs cycle'],
+      ['Krebs cycle occurs in the mitochondrial matrix.', 'Krebs cycle'],
+      ['Krebs cycle remains active during fasting.', 'Krebs cycle'],
+      ['Ames test works.', 'Ames test'],
     ];
     for (const [source, expected] of cases) {
       for (const difficulty of [70, 85]) {
         const texts = blankTexts(source, difficulty);
         expect(texts, `${source} @${difficulty}`).toContain(expected);
         expect(
-          texts.filter((text) => /\b(?:produces|detects|stores)\b/u.test(text)),
+          texts.filter((text) =>
+            /\b(?:produces|detects|stores|increases|works|occurs|remains)\b/u.test(text),
+          ),
           `${source} @${difficulty}`,
         ).toEqual([]);
       }

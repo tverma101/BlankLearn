@@ -44,7 +44,10 @@ that knows every policy:
   name compound (`Krebs cycle produces`, `Ames test detects`) do not make the
   next noun a base predicate; the phrase proof also consumes the
   clause-predicate verdict, so a pair such as `produces ATP` cannot re-enter as
-  a term through the per-token fallback. The word proof consumes the
+  a term through the per-token fallback. The name-compound subject is a
+  fallback content blank when the predicate takes no object (`Krebs cycle
+  occurs`, `Krebs cycle works well`, `Ames test works`); with a nominal object
+  the object is quizzed instead (`Ames test detects mutations`). The word proof consumes the
   finite-verb verdict too, so a bare predicate can never be a standalone
   blank.
 - `substantive.ts` owns whether a candidate is study content: a heading or a
