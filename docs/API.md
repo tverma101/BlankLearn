@@ -14,7 +14,7 @@ Accepts Markdown source and optional generation configuration. Returns scored ca
 
 ### `POST /api/generate`
 
-Accepts `sourceMarkdown`, `difficulty` (0–100), optional generation/normalization settings, and include/exclude overrides. Returns:
+Accepts `sourceMarkdown`, `difficulty` (0–100), optional generation/normalization settings, and include/exclude overrides. Automatic blanks are unique per answer by default; pass `options.allowRepeatAnswers: true` to opt into repeated surfaces. A long paragraph is capped in 60-word chunks so large single-paragraph notes still produce a proportional exercise. A manual include inside an illustrative example or a structural table header is rejected with `MANUAL_OVERRIDE_REJECTED`; a forced blank whose answer remains visible is rejected with `ANSWER_VISIBLE`. Returns:
 
 - deterministic `exerciseId`
 - `clozeMarkdown` with stable blank placeholders
@@ -54,6 +54,16 @@ text, and an added card whose term already exists is skipped.
 - `POST /api/learn/answer` `{ sourceMarkdown, mastery, cardId, type, response, override? }`
   → `{ correct, close, expected, context, state }`. `override` is "I was right".
 
+## Manual overrides
+
+`overrides.include` and `overrides.exclude` accept a `candidateId`, a verbatim `text` plus optional `occurrence`, or an exact `range`. An include may also carry `acceptedAnswers`; those aliases stay attached to the included blank through canonicalization, target selection, and backfill, and grading reports the matched alias.
+
+- **Text selectors resolve against the source, not only the candidate catalogue.** A phrase that appears verbatim in prose but was never extracted is still a valid selector. An include becomes an explicit candidate at that occurrence; an exclude removes every candidate overlapping the containing phrase.
+- **Excludes remove the containing phrase.** Excluding `protein` from `the protein quality control system` excludes the whole phrase rather than leaving `quality control system` exposed.
+- **Includes must name a complete noun phrase.** Any selector that is a proper prefix, tail or interior slice of a longer nominal run is upgraded to the complete term when that term is an eligible candidate, or rejected with `OVERRIDE_FRAGMENT` (HTTP 422). A bare function word - preposition, coordinator, subordinator, determiner, pronoun, auxiliary/modal, or single-word adverb - is never includable, even when a candidate exists for it; whole terms that merely contain a function word (`part of the universe`) remain valid. The same error refuses a selector that crosses a predicate or clause boundary (`open together`, `sodium pump exports`), so a verb form or clause is never emitted as a blank. This applies to one-word heads and to multiword prefixes such as `Ribosomal protein`, `Hypoxia inducible` and `Sodium dependent`. A lowercase noun-ending phrase that is not a fragment of a proven term still resolves verbatim, so uncatalogued terms such as `protein quality control` remain includable. Proven multiword terms keep their existing shadow behavior: including a proven head is rejected and reported with `MANUAL_OVERRIDE_REJECTED`.
+- **Ranges must exist in prose.** A range outside the source is `OVERRIDE_NOT_FOUND`; a range that crosses protected or inline Markdown structure is `PROTECTED_OVERRIDE`. A range that lies in one prose span but spans a predicate is rejected with `OVERRIDE_FRAGMENT` rather than silently ignored. Valid ranges still become explicit candidates, or upgrade to a complete term.
+- **Unknown selectors are still errors.** A text selector with no occurrence in prose is `OVERRIDE_NOT_FOUND`; a selector covering protected Markdown is `PROTECTED_OVERRIDE`; the same candidate in both lists is `OVERRIDE_CONFLICT`.
+
 ## Error model
 
-Errors use `application/problem+json`-style objects. Validation failures are `400`; oversized input is `413`; unsupported media type is `415`; semantic generation/override failures are `422`.
+Errors use `application/problem+json`-style objects. Validation failures are `400`; oversized input is `413`; unsupported media type is `415`; semantic generation/override failures are `422`. `OVERRIDE_FRAGMENT` means an include named a sub-span of a longer phrase or a span crossing a predicate/clause boundary, and no complete noun term was available to upgrade it. `OVERRIDE_NOT_FOUND` includes a range outside the source. `PROTECTED_OVERRIDE` includes a range crossing protected or inline Markdown structure. These invalid-selector cases fail with `422` instead of returning a 200 with an ignored-override warning. When generation selects no usable blanks, the `422` carries the most specific engine warning in `detail` and the full warning list, including `NO_USABLE_BLANKS`, instead of a bare message.

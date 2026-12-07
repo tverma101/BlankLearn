@@ -14,13 +14,30 @@ import {
   generateCloze,
   gradeAnswers
 } from '../core/index.js';
+import { normalizeSurface } from '../core/candidate-utils.js';
+import { tokenizeNode } from '../core/candidates.js';
+import { parseMarkdownDocument } from '../core/markdown.js';
+import {
+  enumerateNominalRuns,
+  isBareFunctionWord,
+  isClausePredicateAt,
+  isModifierToken,
+  isStopword,
+  isSupportingDeterminer,
+  isThirdPersonLike
+} from '../core/term-proof.js';
+import {
+  contentWordRunAt,
+  isFragmentRange,
+  isSingleWordSurface
+} from '../core/overrides.js';
+import { rangesOverlap, validSourceRange } from '../core/ranges.js';
 import type {
   AnalyzeResponse,
   Candidate,
   CandidateSelector,
   GenerateResponse,
   GenerationInput,
-  GradeResponse,
   ManualOverrides,
   NormalizationProfile,
   ProtectedSpan,
@@ -91,77 +108,6 @@ function publicGenerateResponse(result: GenerateResponse): GenerateResponse {
   };
 }
 
-function publicAnalyzeResponse(result: AnalyzeResponse): AnalyzeResponse {
-  return {
-    algorithmVersion: result.algorithmVersion,
-    candidates: result.candidates.map((candidate) => ({
-      candidateId: candidate.candidateId,
-      surface: candidate.surface,
-      normalizedSurface: candidate.normalizedSurface,
-      kind: candidate.kind,
-      range: candidate.range,
-      blockId: candidate.blockId,
-      score: candidate.score,
-      reasons: candidate.reasons,
-      eligible: candidate.eligible,
-      ineligibleReasons: candidate.ineligibleReasons,
-      occurrence: candidate.occurrence
-    })),
-    protectedSpans: result.protectedSpans.map((span) => ({
-      kind: span.kind,
-      raw: span.raw,
-      range: span.range,
-      ...(span.blockId !== undefined ? { blockId: span.blockId } : {})
-    })),
-    warnings: result.warnings,
-    stats: result.stats
-  };
-}
-
-function publicGradeResponse(result: GradeResponse): GradeResponse {
-  return {
-    exerciseId: result.exerciseId,
-    score: result.score,
-    results: result.results.map((gradeResult) => ({
-      blankId: gradeResult.blankId,
-      status: gradeResult.status,
-      submitted: gradeResult.submitted,
-      normalizedSubmitted: gradeResult.normalizedSubmitted,
-      expected: gradeResult.expected,
-      normalizedExpected: gradeResult.normalizedExpected,
-      matchedAlias: gradeResult.matchedAlias
-    })),
-    warnings: result.warnings
-  };
-}
-
-function rangesOverlap(left: SourceRange, right: SourceRange): boolean {
-  return left.start < right.end && right.start < left.end;
-}
-
-/** Mirrors the core selector text normalization in generate.ts. */
-function normalizeSelectorText(
-  text: string,
-  profile: NormalizationProfile | undefined
-): string {
-  let out = text.trim().replace(/\s+/g, ' ');
-  if (profile?.stripDiacritics) {
-    out = [...out.normalize('NFD')]
-      .filter((ch) => {
-        const code = ch.codePointAt(0) ?? 0;
-        return code < 0x0300 || code > 0x036f;
-      })
-      .join('');
-  }
-  if (profile?.caseFold !== false) {
-    out = out.toLowerCase();
-  }
-  if (profile?.stripTrailingPunctuation) {
-    out = out.replace(/[.,;:!?]+$/, '');
-  }
-  return out;
-}
-
 /**
  * Candidates matching a candidateId/text selector, in document order.
  * Returns null for range selectors, which are resolved separately.
@@ -180,16 +126,118 @@ function selectorMatches(
     const found = candidates.find((candidate) => candidate.candidateId === selector.candidateId);
     return found ? [found] : [];
   }
-  const normalizedText = normalizeSelectorText(selector.text, profile);
+  const normalizedText = normalizeSurface(selector.text, profile);
   return candidates
     .filter(
       (candidate) =>
         candidate.surface === selector.text ||
         (candidate.normalizedSurface.length > 0 &&
           candidate.normalizedSurface === normalizedText) ||
-        normalizeSelectorText(candidate.surface, profile) === normalizedText
+        normalizeSurface(candidate.surface, profile) === normalizedText
     )
     .sort((a, b) => a.range.start - b.range.start || a.range.end - b.range.end);
+}
+
+function sourceOccurrences(source: string, text: string): SourceRange[] {
+  const hits: SourceRange[] = [];
+  if (text.length === 0) return hits;
+  let from = 0;
+  for (;;) {
+    const idx = source.indexOf(text, from);
+    if (idx < 0) break;
+    hits.push({ start: idx, end: idx + text.length });
+    from = idx + Math.max(1, text.length);
+  }
+  return hits;
+}
+
+function isSingleWordText(text: string): boolean {
+  return text.trim().split(/\s+/).length === 1;
+}
+
+/**
+ * The complete nominal run containing `range`, if the selector sits inside a
+ * longer phrase. The run is the same unit the extractor shadows: an include
+ * may name the whole thing, never a prefix, tail or interior slice. Runs are
+ * split at predicates, so `activation energy` after `Enzymes lower` is its
+ * own window rather than a fragment of the clause.
+ */
+function nominalRunAt(
+  parsed: ReturnType<typeof parseMarkdownDocument>,
+  range: SourceRange
+): SourceRange | null {
+  for (const node of parsed.textNodes) {
+    if (range.start < node.range.start || range.end > node.range.end) {
+      continue;
+    }
+    const toks = tokenizeNode(node);
+    for (const window of enumerateNominalRuns(node, toks)) {
+      const first = toks[window.from];
+      const last = toks[window.to];
+      if (!first || !last) {
+        continue;
+      }
+      if (range.start >= first.start && range.end <= last.end) {
+        return { start: first.start, end: last.end };
+      }
+    }
+  }
+  return null;
+}
+
+/** A plural agent noun (`transporters`) can close a compound term even when
+ * the finite-verb proof sees a following base predicate. This is not a
+ * general noun test; it only keeps a complete uncatalogued term such as
+ * `sodium dependent glucose transporters` includable. */
+function hasAgentNounStem(word: string): boolean {
+  return word.endsWith('s') && !word.endsWith('ss') && /(?:er|or)$/u.test(word.slice(0, -1));
+}
+
+/** True when a range contains a clause predicate. Attributive verb forms
+ * (`unfolded protein response`) and nominal gerunds (`membrane trafficking`)
+ * are not predicates, so uncatalogued noun phrases remain includable. */
+function rangeHasPredicate(
+  parsed: ReturnType<typeof parseMarkdownDocument>,
+  range: SourceRange
+): boolean {
+  for (const node of parsed.textNodes) {
+    if (range.start < node.range.start || range.end > node.range.end) {
+      continue;
+    }
+    const toks = tokenizeNode(node);
+    const inside = toks
+      .map((tok, index) => ({ tok, index }))
+      .filter(({ tok }) => tok.start >= range.start && tok.end <= range.end);
+    const first = inside[0];
+    const second = inside[1];
+    const last = inside[inside.length - 1];
+    // A sentence-initial imperative plus its determiner/object or an adverb
+    // (`Open the`, `Open together`) is a clause, not a term. Noun phrases
+    // that begin a sentence (`Protein quality control`, `Membrane
+    // trafficking`) do not match this shape.
+    if (first?.tok.sentenceStart) {
+      if (second && isSupportingDeterminer(toks, second.index)) return true;
+      if (inside.length > 1 && last && isStopword(last.tok)) return true;
+    }
+    for (const { tok, index } of inside) {
+      if (last && tok === last.tok && hasAgentNounStem(tok.normalized)) {
+        continue;
+      }
+      if (isClausePredicateAt(toks, index)) return true;
+    }
+    return false;
+  }
+  return false;
+}
+
+function hasContainingPhrase(candidate: Candidate, candidates: Candidate[]): boolean {
+  return candidates.some(
+    (entry) =>
+      entry.kind === 'phrase' &&
+      entry.range.start <= candidate.range.start &&
+      entry.range.end >= candidate.range.end &&
+      (entry.range.start < candidate.range.start || entry.range.end > candidate.range.end)
+  );
 }
 
 function describeSelector(selector: CandidateSelector): string {
@@ -202,6 +250,22 @@ function describeSelector(selector: CandidateSelector): string {
       : `text "${selector.text}"`;
   }
   return `range ${selector.range.start}-${selector.range.end}`;
+}
+
+/**
+ * Rewrite an include to a candidateId without losing its accepted answers.
+ * Canonicalization is an internal routing detail: the aliases belong to the
+ * user's selector and must survive an upgrade to a complete term.
+ */
+function canonicalIncludeSelector(
+  selector: CandidateSelector,
+  candidateId: string
+): CandidateSelector & { acceptedAnswers?: string[] } {
+  const accepted = (selector as { acceptedAnswers?: unknown }).acceptedAnswers;
+  return {
+    candidateId,
+    ...(Array.isArray(accepted) ? { acceptedAnswers: accepted as string[] } : {})
+  };
 }
 
 /** A candidate is protected unless it is atomic math on a math span. */
@@ -234,20 +298,213 @@ function candidateOverlapsProtectedSpan(
 function validateOverrides(
   overrides: ManualOverrides | undefined,
   analysis: AnalyzeResponse,
-  profile: NormalizationProfile | undefined
-): void {
+  profile: NormalizationProfile | undefined,
+  source: string
+): ManualOverrides | undefined {
   if (!overrides?.include?.length && !overrides?.exclude?.length) {
-    return;
+    return overrides;
   }
+
+  const includeSelectors = overrides.include ?? [];
+  const upgradedSelectors = new Map<
+    number,
+    CandidateSelector & { acceptedAnswers?: string[] }
+  >();
 
   const candidates = analysis.candidates ?? [];
   const protectedSpans = analysis.protectedSpans ?? [];
+  const parsed = parseMarkdownDocument(source);
+  const illustrativeSpans = overrides?.include?.some((selector) => 'text' in selector)
+    ? parsed.illustrativeSpans
+    : [];
+
+  const fragmentError = (selector: CandidateSelector): ProblemError =>
+    new ProblemError(
+      'OVERRIDE_FRAGMENT',
+      `Manual include selector is part of a longer phrase: ${describeSelector(selector)}. Include the complete term or a range.`
+    );
+
+  const nonNominalError = (selector: CandidateSelector): ProblemError =>
+    new ProblemError(
+      'OVERRIDE_FRAGMENT',
+      `Manual include selector is not a complete noun phrase: ${describeSelector(selector)}. Include a complete term or a range.`
+    );
+
+  const outsideSourceError = (selector: CandidateSelector): ProblemError =>
+    new ProblemError(
+      'OVERRIDE_NOT_FOUND',
+      `Manual override range is outside the source: ${describeSelector(selector)}.`
+    );
+
+  /** Validate a range against the source and Markdown structure before the
+   * core is allowed to synthesize an explicit candidate from it. */
+  const requireProseRange = (range: SourceRange, selector: CandidateSelector): void => {
+    if (
+      !parsed.textNodes.some(
+        (node) => range.start >= node.range.start && range.end <= node.range.end
+      )
+    ) {
+      throw new ProblemError(
+        'PROTECTED_OVERRIDE',
+        `Manual override range crosses Markdown structure and cannot be blanked: ${describeSelector(selector)}.`
+      );
+    }
+    if (rangeHasPredicate(parsed, range)) {
+      throw nonNominalError(selector);
+    }
+  };
+
+  /** A bare function word is never a complete answer. This check runs only
+   * after a selector has had a chance to upgrade to a legitimate whole term,
+   * so `part of the universe` stays includable while `of` or `during` does not. */
+  const isBareFunctionWordRange = (range: SourceRange): boolean => {
+    const node = parsed.textNodes.find(
+      (entry) => range.start >= entry.range.start && range.end <= entry.range.end
+    );
+    if (!node) return false;
+    const covered = tokenizeNode(node).filter(
+      (tok) => tok.end > range.start && tok.start < range.end
+    );
+    if (covered.length !== 1) return false;
+    const tok = covered[0];
+    if (!tok) return false;
+    if (source.slice(range.start, tok.start).trim() !== '') return false;
+    if (source.slice(tok.end, range.end).trim() !== '') return false;
+    return isBareFunctionWord(tok);
+  };
+
+  /**
+   * A selector inside a nominal run must be upgraded to the complete run when
+   * that whole term is an eligible candidate, or rejected. It must never be
+   * silently emitted as a prefix, tail or interior slice.
+   */
+  const upgradedFragment = (
+    range: SourceRange,
+    selector: CandidateSelector
+  ): string | null => {
+    const run = nominalRunAt(parsed, range);
+    if (!run) {
+      return null;
+    }
+    // One-word fragments keep the dedicated reject path below; upgrading a
+    // bare head to a multiword term would change the user's explicit intent.
+    if (isSingleWordText(source.slice(range.start, range.end))) {
+      return null;
+    }
+    const full = candidates.find(
+      (candidate) =>
+        candidate.range.start === run.start &&
+        candidate.range.end === run.end &&
+        candidate.eligible &&
+        !candidateOverlapsProtectedSpan(candidate, protectedSpans) &&
+        !illustrativeSpans.some((span) => rangesOverlap(candidate.range, span.range))
+    );
+    // A strict prefix whose run stops before a third-person-looking head is
+    // ambiguous with a longer compound (`Sodium dependent glucose |
+    // transporters`). Upgrade to a longer blankable term when one exists;
+    // otherwise refuse the prefix rather than emit `Sodium dependent glucose`
+    // as if it were the whole term.
+    if (full && range.start === run.start && range.end < run.end) {
+      const node = parsed.textNodes.find(
+        (entry) => run.start >= entry.range.start && run.end <= entry.range.end
+      );
+      if (node) {
+        const toks = tokenizeNode(node);
+        const firstIndex = toks.findIndex((tok) => tok.start === run.start);
+        const determinerLed =
+          firstIndex > 0 &&
+          /^\s+$/.test(source.slice(toks[firstIndex - 1]?.end ?? run.start, run.start)) &&
+          isSupportingDeterminer(toks, firstIndex - 1);
+        const lastIndex = toks.findIndex((tok) => tok.end === run.end);
+        const afterRun = lastIndex >= 0 ? toks[lastIndex + 1] : undefined;
+        const adjacent =
+          afterRun !== undefined && /^\s+$/.test(source.slice(run.end, afterRun.start));
+        if (adjacent && !determinerLed && isThirdPersonLike(afterRun)) {
+          const extended = candidates
+            .filter(
+              (candidate) =>
+                candidate.eligible &&
+                candidate.range.start === run.start &&
+                candidate.range.end > run.end &&
+                !candidateOverlapsProtectedSpan(candidate, protectedSpans) &&
+                !illustrativeSpans.some((span) => rangesOverlap(candidate.range, span.range))
+            )
+            .sort((a, b) => a.range.end - b.range.end)[0];
+          if (extended) {
+            return extended.candidateId;
+          }
+          throw fragmentError(selector);
+        }
+      }
+    }
+    if (full) {
+      return full.candidateId;
+    }
+    // A proven term can start at the selector but continue past it
+    // (`Ribosomal protein gene` for `Ribosomal protein`). Upgrade to the
+    // shortest such term so the blank is complete.
+    const containing = candidates
+      .filter(
+        (candidate) =>
+          candidate.eligible &&
+          candidate.range.start <= range.start &&
+          candidate.range.end >= range.end &&
+          (candidate.range.start < range.start || candidate.range.end > range.end) &&
+          !candidateOverlapsProtectedSpan(candidate, protectedSpans) &&
+          !illustrativeSpans.some((span) => rangesOverlap(candidate.range, span.range))
+      )
+      .sort(
+        (a, b) =>
+          a.range.end - a.range.start - (b.range.end - b.range.start) ||
+          a.range.start - b.range.start
+      )[0];
+    if (containing) {
+      return containing.candidateId;
+    }
+    // A capitalised multiword prefix of a longer run is a named compound
+    // (`Ribosomal protein` in `Ribosomal protein gene`), not a complete term.
+    // A lowercase noun-ending phrase may still be an uncatalogued term and
+    // keeps the previous verbatim-include path.
+    const surface = source.slice(range.start, range.end).trim();
+    const words = surface.split(/\s+/);
+    if (words.length > 1 && /^\p{Lu}/u.test(words[0] ?? '')) {
+      throw fragmentError(selector);
+    }
+    // A multiword selector ending in a bare modifier (`Hypoxia inducible`,
+    // `mitochondrial outer`) is never a complete term, even when no
+    // whole-window candidate exists.
+    for (const node of parsed.textNodes) {
+      if (range.start < node.range.start || range.end > node.range.end) continue;
+      const toks = tokenizeNode(node);
+      let last = -1;
+      for (let i = 0; i < toks.length; i += 1) {
+        const tok = toks[i];
+        if (tok && tok.start >= range.start && tok.end <= range.end) last = i;
+      }
+      if (last >= 0 && isModifierToken(toks, last)) {
+        throw fragmentError(selector);
+      }
+    }
+    return null;
+  };
 
   const excludedIds = new Set<string>();
   for (const selector of overrides.exclude ?? []) {
     if ('range' in selector) {
+      const range = validSourceRange(selector.range, source);
+      if (!range) throw outsideSourceError(selector);
+      if (
+        !parsed.textNodes.some(
+          (node) => range.start >= node.range.start && range.end <= node.range.end
+        )
+      ) {
+        throw new ProblemError(
+          'PROTECTED_OVERRIDE',
+          `Manual override range crosses Markdown structure and cannot be blanked: ${describeSelector(selector)}.`
+        );
+      }
       for (const candidate of candidates) {
-        if (rangesOverlap(candidate.range, selector.range)) {
+        if (rangesOverlap(candidate.range, range)) {
           excludedIds.add(candidate.candidateId);
         }
       }
@@ -259,6 +516,20 @@ function validateOverrides(
         ? (matches[selector.occurrence] ? [matches[selector.occurrence]] : [])
         : matches;
     if (picks.length === 0) {
+      if ('text' in selector) {
+        const hits = sourceOccurrences(source, selector.text);
+        const occurrence = selector.occurrence ?? 0;
+        const hit = hits[occurrence];
+        if (hit) {
+          if (protectedSpans.some((span) => rangesOverlap(hit, span.range))) {
+            throw new ProblemError(
+              'PROTECTED_OVERRIDE',
+              'Manual override targets a protected span and cannot be blanked.'
+            );
+          }
+          continue;
+        }
+      }
       throw new ProblemError(
         'OVERRIDE_NOT_FOUND',
         `Manual override selector was not found: ${describeSelector(selector)}.`
@@ -270,12 +541,15 @@ function validateOverrides(
   }
 
   const includedIds = new Set<string>();
-  for (const selector of overrides.include ?? []) {
+  for (let index = 0; index < includeSelectors.length; index += 1) {
+    const selector = includeSelectors[index] as CandidateSelector;
     if ('range' in selector) {
+      const range = validSourceRange(selector.range, source);
+      if (!range) throw outsideSourceError(selector);
       const exact = candidates.find(
         (candidate) =>
-          candidate.range.start === selector.range.start &&
-          candidate.range.end === selector.range.end
+          candidate.range.start === range.start &&
+          candidate.range.end === range.end
       );
       if (exact) {
         if (candidateOverlapsProtectedSpan(exact, protectedSpans)) {
@@ -284,14 +558,47 @@ function validateOverrides(
             'Manual override targets a protected span and cannot be blanked.'
           );
         }
+        const upgraded = upgradedFragment(range, selector);
+        if (upgraded) {
+          includedIds.add(upgraded);
+          upgradedSelectors.set(index, canonicalIncludeSelector(selector, upgraded));
+          continue;
+        }
+        if (isBareFunctionWordRange(range)) throw nonNominalError(selector);
+        if (
+          isSingleWordSurface(source.slice(range.start, range.end)) &&
+          isFragmentRange(source, range)
+        ) {
+          throw new ProblemError(
+            'OVERRIDE_FRAGMENT',
+            `Manual include range is one word of a longer phrase: ${describeSelector(selector)}. Include the complete term or a multi-word range.`
+          );
+        }
         includedIds.add(exact.candidateId);
-      } else if (
-        protectedSpans.some((span) => rangesOverlap(selector.range, span.range))
-      ) {
-        throw new ProblemError(
-          'PROTECTED_OVERRIDE',
-          'Manual override targets a protected span and cannot be blanked.'
-        );
+      } else {
+        if (protectedSpans.some((span) => rangesOverlap(range, span.range))) {
+          throw new ProblemError(
+            'PROTECTED_OVERRIDE',
+            'Manual override targets a protected span and cannot be blanked.'
+          );
+        }
+        requireProseRange(range, selector);
+        const upgraded = upgradedFragment(range, selector);
+        if (upgraded) {
+          includedIds.add(upgraded);
+          upgradedSelectors.set(index, canonicalIncludeSelector(selector, upgraded));
+          continue;
+        }
+        if (isBareFunctionWordRange(range)) throw nonNominalError(selector);
+        if (
+          isSingleWordSurface(source.slice(range.start, range.end)) &&
+          isFragmentRange(source, range)
+        ) {
+          throw new ProblemError(
+            'OVERRIDE_FRAGMENT',
+            `Manual include range is one word of a longer phrase: ${describeSelector(selector)}. Include the complete term or a multi-word range.`
+          );
+        }
       }
       continue;
     }
@@ -311,6 +618,39 @@ function validateOverrides(
           'Manual override targets a protected span and cannot be blanked.'
         );
       }
+      if ('text' in selector) {
+        const hits = sourceOccurrences(source, selector.text);
+        const occurrence = selector.occurrence ?? 0;
+        const hit = hits[occurrence];
+        if (hit) {
+          if (protectedSpans.some((span) => rangesOverlap(hit, span.range))) {
+            throw new ProblemError(
+              'PROTECTED_OVERRIDE',
+              'Manual override targets a protected span and cannot be blanked.'
+            );
+          }
+          if (illustrativeSpans.some((span) => rangesOverlap(hit, span.range))) {
+            continue;
+          }
+          requireProseRange(hit, selector);
+          const upgraded = upgradedFragment(hit, selector);
+          if (upgraded) {
+            includedIds.add(upgraded);
+            upgradedSelectors.set(index, canonicalIncludeSelector(selector, upgraded));
+            continue;
+          }
+          if (isBareFunctionWordRange(hit)) throw nonNominalError(selector);
+          if (isSingleWordText(selector.text) && isFragmentRange(source, hit)) {
+            throw new ProblemError(
+              'OVERRIDE_FRAGMENT',
+              `Manual include selector is one word of a longer phrase: ${describeSelector(selector)}. Include the complete term or a range.`
+            );
+          }
+          // The core synthesizes an explicit candidate for a verbatim prose
+          // occurrence that extraction did not catalogue.
+          continue;
+        }
+      }
       throw new ProblemError(
         'OVERRIDE_NOT_FOUND',
         `Manual override selector was not found: ${describeSelector(selector)}.`
@@ -320,6 +660,30 @@ function validateOverrides(
       throw new ProblemError(
         'PROTECTED_OVERRIDE',
         'Manual override targets a protected span and cannot be blanked.'
+      );
+    }
+    if (illustrativeSpans.some((span) => rangesOverlap(picked.range, span.range))) {
+      continue;
+    }
+    const upgraded = upgradedFragment(picked.range, selector);
+    if (upgraded) {
+      includedIds.add(upgraded);
+      upgradedSelectors.set(index, canonicalIncludeSelector(selector, upgraded));
+      continue;
+    }
+    if (isBareFunctionWordRange(picked.range)) throw nonNominalError(selector);
+    const fragmentRun =
+      'text' in selector && isSingleWordText(selector.text) && isFragmentRange(source, picked.range)
+        ? contentWordRunAt(source, picked.range)
+        : null;
+    if (
+      'text' in selector &&
+      fragmentRun &&
+      (!hasContainingPhrase(picked, candidates) || fragmentRun.start < picked.range.start)
+    ) {
+      throw new ProblemError(
+        'OVERRIDE_FRAGMENT',
+        `Manual include selector is one word of a longer phrase: ${describeSelector(selector)}. Include the complete term or a range.`
       );
     }
     includedIds.add(picked.candidateId);
@@ -333,6 +697,11 @@ function validateOverrides(
       );
     }
   }
+
+  return {
+    ...overrides,
+    include: includeSelectors.map((selector, index) => upgradedSelectors.get(index) ?? selector)
+  };
 }
 
 function cardsFrom(sourceMarkdown: string, edits: CardEdits | undefined, only?: string[]): StudyCard[] {
@@ -347,12 +716,14 @@ function cardsFrom(sourceMarkdown: string, edits: CardEdits | undefined, only?: 
   return cards;
 }
 
-async function assertOverridesResolve(input: GenerationInput): Promise<void> {
+async function assertOverridesResolve(
+  input: GenerationInput
+): Promise<ManualOverrides | undefined> {
   if (!input.overrides?.include?.length && !input.overrides?.exclude?.length) {
-    return;
+    return input.overrides;
   }
   const analysis = await analyzeCandidates(input);
-  validateOverrides(input.overrides, analysis, input.normalization);
+  return validateOverrides(input.overrides, analysis, input.normalization, input.sourceMarkdown);
 }
 
 export async function buildServer(
@@ -426,20 +797,27 @@ export async function buildServer(
     const input = parseAnalyzeRequest(request.body);
     assertNoOverrideConflicts(input.overrides);
     const result = await analyzeCandidates(input);
-    validateOverrides(input.overrides, result, input.normalization);
-    return publicAnalyzeResponse(result);
+    validateOverrides(input.overrides, result, input.normalization, input.sourceMarkdown);
+    return result;
   });
 
   app.post('/api/generate', async (request) => {
     const input = parseGenerationInput(request.body);
     assertNoOverrideConflicts(input.overrides);
-    await assertOverridesResolve(input);
+    const normalizedOverrides = await assertOverridesResolve(input);
+    if (normalizedOverrides) {
+      input.overrides = normalizedOverrides;
+    }
     const result = await generateCloze(input);
     if (!result.blanks || result.blanks.length === 0) {
-      throw new ProblemError(
-        'NO_ELIGIBLE_CANDIDATES',
-        'No eligible candidates could be selected for the given source and difficulty.'
-      );
+      const explanation =
+        result.warnings.find(
+          (warning) =>
+            warning.code === 'ANSWER_VISIBLE' || warning.code === 'MANUAL_OVERRIDE_REJECTED',
+        )?.message ??
+        result.warnings.find((warning) => warning.code === 'NO_USABLE_BLANKS')?.message ??
+        'No eligible candidates could be selected for the given source and difficulty.';
+      throw new ProblemError('NO_ELIGIBLE_CANDIDATES', explanation, undefined, result.warnings);
     }
     return publicGenerateResponse(result);
   });
@@ -447,7 +825,10 @@ export async function buildServer(
   app.post('/api/grade', async (request) => {
     const input = parseGradeRequest(request.body);
     assertNoOverrideConflicts(input.generationInput.overrides);
-    await assertOverridesResolve(input.generationInput);
+    const normalizedOverrides = await assertOverridesResolve(input.generationInput);
+    if (normalizedOverrides) {
+      input.generationInput.overrides = normalizedOverrides;
+    }
     // Grading replays generation from generationInput server-side. Any
     // client-supplied answer keys are rejected by the strict schemas above
     // and are never consulted here.
@@ -464,7 +845,7 @@ export async function buildServer(
         'No eligible candidates could be selected for the given source and difficulty.'
       );
     }
-    return publicGradeResponse(result);
+    return result;
   });
 
   // Study modes (SEC-1): cards carry both sides, as flashcards need them.

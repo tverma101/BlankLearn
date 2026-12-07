@@ -250,6 +250,35 @@ describe('POST /api/generate', () => {
     expect(mockGenerate).not.toHaveBeenCalled();
   });
 
+  it('accepts and ignores legacy no-op locale, shuffle, and seed fields', async () => {
+    const input = validInput();
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/generate',
+      payload: {
+        ...input,
+        locale: 'en-US',
+        options: { shuffle: true, seed: 'legacy-seed' }
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    const baseline = await app.inject({
+      method: 'POST',
+      url: '/api/generate',
+      payload: input
+    });
+    expect(response.json()).toEqual(baseline.json());
+
+    const forwarded = mockGenerate.mock.calls[0]?.[0] as
+      | (GenerationInput & Record<string, unknown>)
+      | undefined;
+    expect(forwarded).toBeDefined();
+    expect(forwarded).not.toHaveProperty('locale');
+    expect(forwarded?.options ?? {}).not.toHaveProperty('shuffle');
+    expect(forwarded?.options ?? {}).not.toHaveProperty('seed');
+  });
+
   it('rejects client-supplied answer keys instead of trusting them', async () => {
     const response = await app.inject({
       method: 'POST',
@@ -542,6 +571,30 @@ describe('POST /api/grade', () => {
     expect(body.score).toMatchObject({ correct: 1, total: 1, ratio: 1 });
     expect(body.results[0]).toMatchObject({ blankId: 'BL000001', status: 'correct' });
     expect(mockGrade).toHaveBeenCalledWith(payload);
+  });
+
+  it('accepts legacy no-op fields in a replayed generation input', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/grade',
+      payload: {
+        generationInput: {
+          ...validInput(),
+          locale: 'en-US',
+          options: { shuffle: false, seed: null }
+        },
+        exerciseId: 'ex-test-001',
+        answers: [{ blankId: 'BL000001', value: 'mitochondria' }]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    const forwarded = mockGrade.mock.calls[0]?.[0].generationInput as
+      | (GenerationInput & Record<string, unknown>)
+      | undefined;
+    expect(forwarded).not.toHaveProperty('locale');
+    expect(forwarded?.options ?? {}).not.toHaveProperty('shuffle');
+    expect(forwarded?.options ?? {}).not.toHaveProperty('seed');
   });
 
   it('rejects bad answer payloads', async () => {
