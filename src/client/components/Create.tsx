@@ -12,6 +12,7 @@ import { loadProgress } from '../studyStore';
 import { AddConnection, isReady, KeyForm } from './AiConnections';
 import CardEditor, { type EditorSet } from './CardEditor';
 import Markdown from './Markdown';
+import Combobox from './Combobox';
 import ModelPicker from './ModelPicker';
 
 type Props = {
@@ -149,17 +150,21 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
             <span className="create-word" id="make-label">
               make
             </span>
-            <div className="seg" role="radiogroup" aria-labelledby="make-label">
+            <div className="choice-cards" role="radiogroup" aria-labelledby="make-label">
               {KINDS.map((k) => (
-                <label key={k.id} className={`seg-item${state.kind === k.id ? ' is-on' : ''}`} title={k.hint}>
+                <label key={k.id} className={`choice-card${state.kind === k.id ? ' is-on' : ''}`}>
                   <input
                     type="radio"
                     name="create-kind"
                     className="sr-only"
                     checked={state.kind === k.id}
+                    aria-describedby={`create-kind-${k.id}`}
                     onChange={() => update({ kind: k.id as CreateKind })}
                   />
-                  {k.label}
+                  <span className="choice-title">{k.label}</span>
+                  <span className="choice-hint" id={`create-kind-${k.id}`} aria-hidden="true">
+                    {k.hint}
+                  </span>
                 </label>
               ))}
             </div>
@@ -168,14 +173,13 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
             <label className="create-word" htmlFor="create-from">
               from
             </label>
-            <select id="create-from" className="text-input create-from" value={state.setId ?? ''} onChange={(event) => update({ setId: event.target.value || null })}>
-              <option value="">A topic or pasted text</option>
-              {sets.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title}
-                </option>
-              ))}
-            </select>
+            <Combobox
+              id="create-from"
+              className="create-from"
+              options={[{ value: '', label: 'A topic or pasted text' }, ...sets.map((s) => ({ value: s.id, label: s.title, group: 'Your sets' }))]}
+              value={state.setId ?? ''}
+              onChange={(value) => update({ setId: value || null })}
+            />
             {set && <span className="meta" title="Your notes go to the AI with the request">~{formatTokens(noteTokens)} tokens of notes</span>}
           </div>
           <label className="sr-only" htmlFor="create-topic">

@@ -12,6 +12,7 @@ import {
   type AiSettings
 } from '../ai/connections';
 import { getApiKey, setApiKey, useApiKey } from '../ai/keyStore';
+import { useScrollFade } from './useScrollFade';
 import { AiError, listModels, PROVIDERS, providerInfo, streamChat, type ProviderId } from '../ai/providers';
 
 /** Ready to send: a key when the provider needs one. */
@@ -119,6 +120,7 @@ function ModelList({
   const [query, setQuery] = useState('');
   const [onlyOn, setOnlyOn] = useState(false);
   const searchId = useId();
+  const fade = useScrollFade<HTMLUListElement>();
   const picked = new Set(connection.picked);
   const ids = [...connection.picked, ...connection.models.map((m) => m.id).filter((id) => !picked.has(id))];
   const q = query.trim();
@@ -167,7 +169,7 @@ function ModelList({
         {connection.models.length > 0 && ` · ${connection.models.length} from ${connection.name}`}
         {(q || onlyOn) && ` · showing ${rows.length}`}
       </p>
-      <ul className="model-list" aria-label={`${connection.name} models`}>
+      <ul ref={fade} className="model-list" aria-label={`${connection.name} models`}>
         {canAdd && (
           <li className="model-row is-add">
             <button type="button" className="btn btn-link is-strong" onClick={add}>

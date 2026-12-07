@@ -11,17 +11,11 @@ import {
   usedBytes
 } from '../backup';
 import { downloadTextFile } from '../exportAnki';
-import { routeHash, type SettingsSection } from '../route';
+import { routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from '../route';
 import type { NavStyle, Settings as SettingsValue } from '../settings';
 import AiConnections from './AiConnections';
 
-const SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string }> = [
-  { id: 'general', label: 'General' },
-  { id: 'study', label: 'Study' },
-  { id: 'data', label: 'Your data' },
-  { id: 'ai', label: 'AI connections' },
-  { id: 'about', label: 'About & privacy' }
-];
+const SECTIONS = SETTINGS_SECTIONS.map((id) => ({ id, label: SETTINGS_LABELS[id] }));
 
 const SOURCE_URL = 'https://github.com/tverma101/BlankLearn';
 

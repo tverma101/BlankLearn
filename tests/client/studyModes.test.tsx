@@ -154,7 +154,7 @@ describe('study set page', () => {
     expect(loadProgress(recentIdFor(NOTES)).mastery[card.id]).toBe(1);
   });
 
-  it('library lists saved sets and deletes one after confirmation', async () => {
+  it('library lists saved sets, deletes one at once, and Undo brings it back with its progress', async () => {
     installStudyFetch();
     await openSet();
     fireEvent.click(screen.getByRole('button', { name: /^Library/ }));
@@ -167,11 +167,18 @@ describe('study set page', () => {
         within(library).getByRole('button', { name: /^Cellular respiration feedback/ }).textContent,
       ).toContain(`${CARDS.length} cards`),
     );
+    const id = recentIdFor(NOTES);
+    expect(loadProgress(id).cardCount).toBe(CARDS.length);
     fireEvent.click(screen.getByRole('button', { name: 'Delete Cellular respiration feedback' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(screen.getByText(/Nothing saved yet/)).toBeTruthy();
+    expect(screen.getByText('Deleted Cellular respiration feedback.')).toBeTruthy();
+    expect(loadProgress(id).cardCount).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(within(library).getByRole('button', { name: /^Cellular respiration feedback/ })).toBeTruthy();
+    expect(loadProgress(id).cardCount).toBe(CARDS.length);
+
     fireEvent.click(screen.getByRole('button', { name: 'Delete Cellular respiration feedback' }));
-    const confirm = screen.getAllByRole('button', { name: 'Delete Cellular respiration feedback' });
-    fireEvent.click(confirm[0]!);
     expect(screen.getByText(/Nothing saved yet/)).toBeTruthy();
   });
 });

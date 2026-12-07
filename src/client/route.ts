@@ -31,6 +31,13 @@ export type Route =
 
 export type SettingsSection = 'general' | 'study' | 'data' | 'ai' | 'about';
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['general', 'study', 'data', 'ai', 'about'];
+export const SETTINGS_LABELS: Readonly<Record<SettingsSection, string>> = {
+  general: 'General',
+  study: 'Study',
+  data: 'Your data',
+  ai: 'AI connections',
+  about: 'About & privacy'
+};
 
 const TOP_VIEWS = ['library', 'review', 'dashboard', 'create', 'settings'] as const;
 const SET_MODES: readonly Mode[] = ['notes', 'flashcards', 'learn', 'test', 'match'];

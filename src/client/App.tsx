@@ -8,10 +8,15 @@ import type {
 } from '../core/types';
 import { ApiError, fetchCards, fetchHealth, generateCloze, gradeAnswers } from './api';
 import { addBlank, carryAnswers, findInSource, hasOverrides, removeBlank } from './blankEdits';
-import { addCards, notesFromCards, plainTerm, type CardPair, type SetBackup } from './cardIO';
+import { addCards, fileStem, notesFromCards, plainTerm, type CardPair, type SetBackup } from './cardIO';
 import ImportPanel from './components/ImportPanel';
 import FocusTimer from './components/FocusTimer';
 import NavIcon, { type IconName } from './components/NavIcon';
+import CommandPalette, { type Command } from './components/CommandPalette';
+import EmptyState from './components/EmptyState';
+import HoverCard, { SetPeek } from './components/HoverCard';
+import ProgressRing from './components/ProgressRing';
+import Toast, { useToast } from './components/Toast';
 import type { AskRequest } from './components/Assistant';
 import { summarizeActivity } from './activity';
 import { loadSettings, saveSettings, type Settings as SettingsValue } from './settings';
@@ -22,8 +27,8 @@ import ClozeDocument from './components/ClozeDocument';
 import ScorePanel from './components/ScorePanel';
 import { formatTenths } from './components/Match';
 import { MODES, StudyMode, useStudySet, type Mode } from './components/StudySet';
-import { currentRoute, routeHash, type Route, type SettingsSection } from './route';
-import { addAttempt, clearProgress, loadProgress, updateStoredProgress } from './studyStore';
+import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
+import { addAttempt, clearProgress, loadProgress, saveProgress, updateStoredProgress, type SetProgress } from './studyStore';
 import { TOP_BOX, type ReviewOutcome } from '../core/review';
 import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
 import { SAMPLE_MARKDOWN } from './sample';
@@ -296,7 +301,10 @@ export default function App() {
   const [blankUndo, setBlankUndo] = useState<Array<ManualOverrides | undefined>>([]);
   const [blankText, setBlankText] = useState('');
   const [blankMessage, setBlankMessage] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  /** Library rows ticked for a bulk action. */
+  const [selected, setSelected] = useState<string[]>([]);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [toast, showToast, dismissToast] = useToast();
   const fileInput = useRef<HTMLInputElement | null>(null);
 
   const updateRecent = useCallback((change: (list: RecentQuiz[]) => RecentQuiz[]) => {
@@ -456,24 +464,52 @@ export default function App() {
     setNotice(null);
   }, []);
 
+  /** Saved sets and their progress, kept so a delete can be undone. */
+  const snapshotSets = useCallback(
+    (ids: readonly string[]) => {
+      const progress = new Map<string, SetProgress>(ids.map((id) => [id, loadProgress(id)]));
+      const before = recent;
+      return () => {
+        progress.forEach((p, id) => saveProgress(id, p));
+        // Put the sets back where they were, keeping any made since.
+        updateRecent((list) => {
+          const now = new Set(list.map((item) => item.id));
+          return [...before.filter((item) => ids.includes(item.id) && !now.has(item.id)), ...list].sort(
+            (a, b) => before.indexOf(a) - before.indexOf(b)
+          );
+        });
+      };
+    },
+    [recent, updateRecent]
+  );
+
   const clearHistory = useCallback(() => {
+    const ids = [SAMPLE_ID, ...recent.map((item) => item.id)];
+    const undo = snapshotSets(ids);
     clearSavedSession();
-    [SAMPLE_ID, ...recent.map((item) => item.id)].forEach(clearProgress);
+    ids.forEach(clearProgress);
     updateRecent(() => []);
     setSource('');
     setDraft('');
     setDifficulty(DEFAULT_DIFFICULTY);
     resetExercise();
     setView('home');
-  }, [recent, resetExercise, updateRecent]);
+    // Undo brings back saved sets and their progress; with none saved there's nothing to bring back.
+    showToast(recent.length ? { text: `Cleared ${recent.length} ${recent.length === 1 ? 'set' : 'sets'}.`, undo } : { text: 'History cleared.' });
+  }, [recent, resetExercise, updateRecent, snapshotSets, showToast]);
 
-  const deleteSet = useCallback(
-    (id: string) => {
-      clearProgress(id);
-      updateRecent((list) => list.filter((item) => item.id !== id));
-      setConfirmDelete(null);
+  /** Delete sets right away; the toast's Undo brings them back with their progress. */
+  const deleteSets = useCallback(
+    (ids: readonly string[]) => {
+      if (!ids.length) return;
+      const undo = snapshotSets(ids);
+      const title = recent.find((item) => item.id === ids[0])?.title ?? 'set';
+      ids.forEach(clearProgress);
+      updateRecent((list) => list.filter((item) => !ids.includes(item.id)));
+      setSelected((list) => list.filter((id) => !ids.includes(id)));
+      showToast({ text: ids.length === 1 ? `Deleted ${title}.` : `Deleted ${ids.length} sets.`, undo });
     },
-    [updateRecent]
+    [recent, updateRecent, snapshotSets, showToast]
   );
 
   const lastGenerate = useRef<[string?, number?, ManualOverrides?, KeepAnswers?]>([]);
@@ -756,8 +792,12 @@ export default function App() {
     }
     const fresh = pairs.filter((pair) => !have.has(plainTerm(pair.term)));
     if (fresh.length) updateStoredProgress(setId, (p) => ({ ...p, edits: addCards(p.edits, fresh) }));
+    const skipped = pairs.length - fresh.length;
+    showToast({
+      text: `Added ${fresh.length} ${fresh.length === 1 ? 'card' : 'cards'} to ${saved.title}${skipped ? ` (${skipped} already there)` : ''}.`
+    });
     if (setId === (generationInput ? recentIdFor(generationInput.sourceMarkdown) : null)) studyRef.current.reload();
-  }, [recent, generationInput]);
+  }, [recent, generationInput, showToast]);
 
   // --- AI (bring your own key; optional) ---------------------------------------
   const askRequestId = useRef(0);
@@ -769,12 +809,17 @@ export default function App() {
   }, []);
   const hasAi = settings.ai.connections.length > 0;
 
-  // ⌘J / Ctrl+J opens and closes Ask AI from any screen.
+  // ⌘J / Ctrl+J opens and closes Ask AI from any screen; ⌘K / Ctrl+K the palette.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'j') {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 'j') {
         event.preventDefault();
         setAskOpen((open) => !open);
+      } else if (key === 'k') {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -824,7 +869,7 @@ export default function App() {
   const [reviewReturn, setReviewReturn] = useState<View>('home');
   const goTo = useCallback(
     (next: View) => {
-      setConfirmDelete(null);
+      setSelected([]);
       setImportOpen(false);
       if (next === 'set') {
         // Review may have rescheduled this set's cards.
@@ -1142,6 +1187,73 @@ export default function App() {
   const shownSets = query
     ? recent.filter((item) => item.title.toLowerCase().includes(query) || item.sourceMarkdown.toLowerCase().includes(query))
     : recent;
+  const selectedSets = recent.filter((item) => selected.includes(item.id));
+  /** One new set holding the notes of several, titled after them. */
+  const mergeSets = (items: readonly RecentQuiz[]) => {
+    const [first, second] = items;
+    if (!first || !second) return;
+    const title = items.length === 2 ? `${first.title} + ${second.title}` : `${first.title} + ${items.length - 1} more`;
+    const notes = [`# ${title}`, ...items.map((item) => item.sourceMarkdown.trim())].join('\n\n');
+    if (byteLength(notes) > MAX_SOURCE_BYTES) {
+      setErrorOperation('upload');
+      setError('Those sets make more than 100 KB of notes together. Merge fewer.');
+      return;
+    }
+    setSelected([]);
+    void startQuiz(notes, difficulty, undefined, 'notes');
+  };
+  const exportSets = (items: readonly RecentQuiz[]) => {
+    const notes = items.map((item) => item.sourceMarkdown.trim()).join('\n\n---\n\n');
+    const name = items.length === 1 && items[0] ? `${fileStem(items[0].title)}.md` : `blanklearn-${items.length}-sets.md`;
+    if (downloadTextFile(name, `${notes}\n`)) showToast({ text: `Downloaded ${name}.` });
+  };
+
+  // Built only while the palette is open.
+  const commands: Command[] = paletteOpen
+    ? [
+        { id: 'go-home', label: 'New quiz', group: 'Go to', keywords: 'paste notes home', run: () => goTo('home') },
+        { id: 'go-create', label: 'Create with AI', group: 'Go to', run: () => openCreate(null) },
+        { id: 'go-dashboard', label: 'Dashboard', group: 'Go to', keywords: 'streak goal stats', run: () => goTo('dashboard') },
+        { id: 'go-library', label: 'Library', group: 'Go to', hint: recent.length ? `${recent.length} sets` : undefined, run: () => goTo('library') },
+        { id: 'go-review', label: 'Review', group: 'Go to', hint: totalDue ? `${totalDue} due` : undefined, run: openReview },
+        ...recent.flatMap((item) =>
+          MODES.map((m) => ({
+            id: `set-${item.id}-${m.id}`,
+            label: m.id === 'notes' ? item.title : `${item.title} · ${m.label.toLowerCase()}`,
+            group: 'Sets',
+            typed: m.id !== 'notes',
+            run: () => openRoute({ view: 'set', setId: item.id, mode: m.id })
+          }))
+        ),
+        { id: 'ask', label: 'Ask AI', group: 'Actions', hint: `${MOD_KEY}J`, keywords: 'chat assistant', run: () => setAskOpen(true) },
+        {
+          id: 'import',
+          label: 'Import set',
+          group: 'Actions',
+          keywords: 'csv quizlet anki spreadsheet',
+          run: () => {
+            goTo('library');
+            setImportOpen(true);
+          }
+        },
+        { id: 'sample', label: 'Start the sample', group: 'Actions', keywords: 'biology demo', run: () => void startQuiz(SAMPLE_MARKDOWN) },
+        {
+          id: 'theme',
+          label: theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
+          group: 'Actions',
+          keywords: 'dark light mode appearance',
+          run: toggleTheme
+        },
+        ...SETTINGS_SECTIONS.map((section) => ({
+          id: `settings-${section}`,
+          label: SETTINGS_LABELS[section],
+          group: 'Settings',
+          keywords: 'settings preferences',
+          run: () => openSettings(section)
+        }))
+      ]
+    : [];
+
   // Icons only below 1440px unless the learner chose otherwise, and always in the phone top bar.
   // Labels stay as accessible names and tooltips.
   const iconRail = phoneScreen || settings.nav === 'icons' || (settings.nav === 'auto' && !wideScreen);
@@ -1197,6 +1309,19 @@ export default function App() {
                 <span aria-hidden="true">«</span>
               </button>
             </div>
+            <button
+              type="button"
+              className="rail-search"
+              onClick={() => setPaletteOpen(true)}
+              aria-haspopup="dialog"
+              title={`Go to (${MOD_KEY}K)`}
+            >
+              <NavIcon name="search" />
+              <span className="nav-label">Go to…</span>
+              <span className="meta nav-kbd" aria-hidden="true">
+                {MOD_KEY}K
+              </span>
+            </button>
           </div>
 
           <nav className="rail-nav" aria-label="Main">
@@ -1401,15 +1526,15 @@ export default function App() {
                   </button>
                 </div>
               </div>
-              <p className="meta set-meta">
-                {recent.length === 0
-                  ? 'Nothing saved yet. Sets you make are kept in this browser.'
-                  : [
-                      `${recent.length} ${recent.length === 1 ? 'set' : 'sets'} in this browser`,
-                      `${totalDue} due today`,
-                      `${setsMemorized} memorized`
-                    ].join(' · ')}
-              </p>
+              {recent.length > 0 && (
+                <p className="meta set-meta">
+                  {[
+                    `${recent.length} ${recent.length === 1 ? 'set' : 'sets'} in this browser`,
+                    `${totalDue} due today`,
+                    `${setsMemorized} memorized`
+                  ].join(' · ')}
+                </p>
+              )}
               {importOpen && (
                 <ImportPanel
                   askTitle
@@ -1442,11 +1567,23 @@ export default function App() {
               <div className="rule" aria-hidden="true" />
               {recent.length > 0 && shownSets.length === 0 && <p className="meta">No set matches “{librarySearch.trim()}”.</p>}
               {recent.length === 0 ? (
-                <div className="btn-row library-empty">
-                  <button type="button" className="btn btn-primary" onClick={() => goTo('home')}>
-                    Make a set
-                  </button>
-                </div>
+                <EmptyState
+                  icon="library"
+                  title="Nothing saved yet"
+                  actions={
+                    <>
+                      <button type="button" className="btn btn-primary" onClick={() => goTo('home')}>
+                        Make a set
+                      </button>
+                      <button type="button" className="btn btn-outline" onClick={() => void startQuiz(SAMPLE_MARKDOWN)}>
+                        Try the sample
+                      </button>
+                    </>
+                  }
+                >
+                  Sets you make are kept in this browser, with their progress. You can also import cards from a spreadsheet, Quizlet or
+                  Anki.
+                </EmptyState>
               ) : (
                 <ul className="lead-list">
                   {shownSets.map((item) => {
@@ -1454,6 +1591,7 @@ export default function App() {
                     const mastered = Object.values(progress.mastery).filter((level) => level === 3).length;
                     const due = dueCount(progress, day);
                     const isOpen = item.id === openSetId;
+                    const ticked = selected.includes(item.id);
                     const details = [
                       formatRecentDate(item.updatedAt),
                       progress.cardCount === null ? null : `${progress.cardCount} cards`,
@@ -1464,44 +1602,92 @@ export default function App() {
                       .filter(Boolean)
                       .join(' · ');
                     return (
-                      <li key={item.id} className="library-row">
-                        <button
-                          type="button"
-                          className="lead"
-                          onClick={() =>
-                            isOpen ? goTo('set') : void startQuiz(item.sourceMarkdown, item.difficulty, item.overrides)
+                      <li key={item.id} className={`library-row${ticked ? ' is-selected' : ''}`}>
+                        <input
+                          type="checkbox"
+                          className="row-check"
+                          aria-label={`Select ${item.title}`}
+                          checked={ticked}
+                          onChange={(event) =>
+                            setSelected((list) =>
+                              event.target.checked ? [...list, item.id] : list.filter((id) => id !== item.id)
+                            )
+                          }
+                        />
+                        <HoverCard
+                          card={
+                            <SetPeek
+                              title={item.title}
+                              cards={progress.cardCount}
+                              mastered={mastered}
+                              facts={[
+                                due ? `${due} due` : 'nothing due',
+                                progress.testBest === null ? null : `test best ${progress.testBest}%`,
+                                `saved ${formatRecentDate(item.updatedAt)}`
+                              ].filter((f): f is string => Boolean(f))}
+                              onMode={(mode) => openRoute({ view: 'set', setId: item.id, mode })}
+                            />
                           }
                         >
-                          <span className="lead-title">{item.title}</span>
-                          <span className="lead-dots" aria-hidden="true" />
-                          <span className="lead-meta">{details}</span>
-                          <span className="lead-go" aria-hidden="true">
-                            {isOpen ? 'resume' : 'open'}
-                          </span>
-                        </button>
-                        {confirmDelete === item.id ? (
-                          <span className="library-confirm">
-                            <button type="button" className="btn btn-link btn-danger" onClick={() => deleteSet(item.id)}>
-                              Delete {item.title}
-                            </button>
-                            <button type="button" className="btn btn-link" onClick={() => setConfirmDelete(null)}>
-                              Keep
-                            </button>
-                          </span>
-                        ) : (
                           <button
                             type="button"
-                            className="btn btn-link library-delete"
-                            aria-label={`Delete ${item.title}`}
-                            onClick={() => setConfirmDelete(item.id)}
+                            className="lead"
+                            onClick={() =>
+                              isOpen ? goTo('set') : void startQuiz(item.sourceMarkdown, item.difficulty, item.overrides)
+                            }
                           >
-                            Delete
+                            {progress.cardCount ? (
+                              <ProgressRing value={mastered} max={progress.cardCount} />
+                            ) : (
+                              <span className="ring-gap" aria-hidden="true" />
+                            )}
+                            <span className="lead-title">{item.title}</span>
+                            <span className="lead-dots" aria-hidden="true" />
+                            <span className="lead-meta">{details}</span>
+                            <span className="lead-go" aria-hidden="true">
+                              {isOpen ? 'resume' : 'open'}
+                            </span>
                           </button>
-                        )}
+                        </HoverCard>
+                        <button
+                          type="button"
+                          className="btn btn-link library-delete"
+                          aria-label={`Delete ${item.title}`}
+                          onClick={() => deleteSets([item.id])}
+                        >
+                          Delete
+                        </button>
                       </li>
                     );
                   })}
                 </ul>
+              )}
+              {selectedSets.length > 0 && (
+                <div className="bulk-bar" role="toolbar" aria-label="Selected sets">
+                  <span className="bulk-count" aria-live="polite">
+                    {selectedSets.length} selected
+                  </span>
+                  {selectedSets.length < shownSets.length && (
+                    <button type="button" className="btn btn-link" onClick={() => setSelected(shownSets.map((item) => item.id))}>
+                      Select all
+                    </button>
+                  )}
+                  <span className="grow" />
+                  {selectedSets.length > 1 && (
+                    <button type="button" className="btn btn-link" onClick={() => mergeSets(selectedSets)}>
+                      Merge
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-link" onClick={() => exportSets(selectedSets)}>
+                    Download notes
+                  </button>
+                  <button type="button" className="btn btn-link btn-danger" onClick={() => deleteSets(selectedSets.map((item) => item.id))}>
+                    Delete
+                  </button>
+                  <button type="button" className="toast-x" aria-label="Clear selection" onClick={() => setSelected([])}>
+                    ×
+                  </button>
+                </div>
               )}
             </section>
           )}
@@ -1524,13 +1710,23 @@ export default function App() {
             </section>
           )}
 
-          <Suspense fallback={<p className="meta" role="status">Loading…</p>}>
+          <Suspense
+            fallback={
+              <section className="page-skeleton is-loading" aria-busy="true" aria-label="Loading">
+                <div className="skeleton skeleton-title" />
+                <div className="skeleton" />
+                <div className="skeleton" />
+                <div className="skeleton short" />
+              </section>
+            }
+          >
             {view === 'dashboard' && (
               <Dashboard
                 sets={recent}
                 day={day}
                 dailyGoal={settings.dailyGoal}
                 onOpenSet={(id) => openRoute({ view: 'set', setId: id, mode: 'notes' })}
+                onOpenMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
                 onReview={openReview}
                 onNewSet={() => goTo('home')}
                 onSettings={() => openSettings('study')}
@@ -1691,7 +1887,12 @@ export default function App() {
                 <h2 id="exercise-heading" className="page-title">
                   {quizTitle}
                 </h2>
-                <p className="meta set-meta">{setMeta}</p>
+                <p className="meta set-meta">
+                  {cardCount ? (
+                    <ProgressRing value={masteredCount} max={cardCount} />
+                  ) : null}
+                  {setMeta}
+                </p>
               </header>
               <div className="set-bar">
                 <nav className="mode-nav" aria-label="Study modes">
@@ -1961,6 +2162,8 @@ export default function App() {
             </>
           )}
         </main>
+        <Toast toast={toast} onDismiss={dismissToast} />
+        {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
         {askOpen && (
           <Suspense fallback={null}>
             <div id="assistant" className="assistant-dock">

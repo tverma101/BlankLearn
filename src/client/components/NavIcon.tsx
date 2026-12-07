@@ -1,4 +1,4 @@
-/** Line icons for the sidebar. Decorative: every button that shows one also carries its name as text. */
+/** Line icons for the sidebar and empty states. Decorative: every button that shows one also carries its name as text. */
 
 const PATHS = {
   new: 'M12 5v14M5 12h14',
@@ -10,7 +10,9 @@ const PATHS = {
   set: 'M6.5 3.5h8l3 3v14h-11zM9 11h6M9 14.5h6M9 18h3.5',
   settings:
     'M12 8.75a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 0 0 0-6.5zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1',
-  timer: 'M12 7.5V12l3 2M9.5 2.5h5M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16z'
+  timer: 'M12 7.5V12l3 2M9.5 2.5h5M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16z',
+  search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.3 15.3l4.7 4.7',
+  check: 'M5 12.5l4.5 4.5L19 7.5'
 } as const;
 
 export type IconName = keyof typeof PATHS;

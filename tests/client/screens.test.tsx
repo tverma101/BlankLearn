@@ -103,7 +103,10 @@ describe('dashboard', () => {
     history.replaceState(null, '', '/#/dashboard');
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'dashboard' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Make your first set' })).toBeTruthy();
+    // With nothing saved, an empty state says what will show up and how to start.
+    expect(screen.getByRole('heading', { name: 'Nothing to track yet' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Make a set' }));
+    await waitFor(() => expect(location.hash).toBe('#/'));
   });
 });
 
@@ -137,9 +140,94 @@ describe('home and library', () => {
   });
 });
 
+const OTHER = '# Plate tectonics\n\nA **subduction zone** is where one plate sinks beneath another.\n';
+
+function saveSets(...notes: string[]) {
+  saveRecent(notes.reduce((list, n, i) => upsertRecent(list, { sourceMarkdown: n, difficulty: 45, blankCount: 3 }, Date.now() + i), [] as ReturnType<typeof upsertRecent>));
+  return notes.map(recentIdFor);
+}
+
+describe('library bulk actions', () => {
+  it('ticks sets, deletes them together, and Undo restores both', () => {
+    installFetch();
+    const [a, b] = saveSets(NOTES, OTHER);
+    updateStoredProgress(a!, (p) => ({ ...p, cardCount: 7 }));
+    history.replaceState(null, '', '/#/library');
+    render(<App />);
+    expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: `Select ${titleFromMarkdown(NOTES)}` }));
+    const bar = within(screen.getByRole('toolbar', { name: 'Selected sets' }));
+    expect(bar.getByText('1 selected')).toBeTruthy();
+    expect(bar.queryByRole('button', { name: 'Merge' })).toBeNull();
+    fireEvent.click(bar.getByRole('button', { name: 'Select all' }));
+    expect(bar.getByText('2 selected')).toBeTruthy();
+    fireEvent.click(bar.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByRole('heading', { name: 'Nothing saved yet' })).toBeTruthy();
+    expect(screen.getByText('Deleted 2 sets.')).toBeTruthy();
+    expect(loadProgress(a!).cardCount).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    const rows = screen.getAllByRole('checkbox', { name: /^Select / }).map((box) => box.getAttribute('aria-label'));
+    // Back in the same order, with progress.
+    expect(rows).toEqual([`Select ${titleFromMarkdown(OTHER)}`, `Select ${titleFromMarkdown(NOTES)}`]);
+    expect(loadProgress(a!).cardCount).toBe(7);
+    expect(b).toBeTruthy();
+  });
+
+  it('merges ticked sets into a new set made from both sets\' notes', async () => {
+    const calls = installFetch();
+    saveSets(NOTES, OTHER);
+    history.replaceState(null, '', '/#/library');
+    render(<App />);
+    for (const box of screen.getAllByRole('checkbox', { name: /^Select / })) fireEvent.click(box);
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/generate')).toBe(true));
+    const sent = JSON.parse(String(calls.find((c) => c.url === '/api/generate')?.init?.body)).sourceMarkdown as string;
+    expect(sent.startsWith(`# ${titleFromMarkdown(OTHER)} + ${titleFromMarkdown(NOTES)}`)).toBe(true);
+    expect(sent).toContain('subduction zone');
+    expect(sent).toContain(NOTES.trim().split('\n')[0]);
+  });
+});
+
+describe('command palette', () => {
+  it('opens with Ctrl+K, filters as you type, and goes where you pick', async () => {
+    installFetch();
+    const [id] = saveSets(NOTES);
+    render(<App />);
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const input = screen.getByRole('combobox', { name: 'Go to a screen, set or action' });
+    expect(document.activeElement).toBe(input);
+    // Each set's modes appear only once you type.
+    expect(screen.queryByRole('option', { name: `${titleFromMarkdown(NOTES)} · flashcards` })).toBeNull();
+    fireEvent.change(input, { target: { value: 'dash' } });
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Dashboard']);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.queryByRole('dialog', { name: 'Go to' })).toBeNull();
+    await waitFor(() => expect(location.hash).toBe('#/dashboard'));
+
+    fireEvent.click(screen.getByRole('button', { name: /Go to…/ }));
+    const again = screen.getByRole('combobox', { name: 'Go to a screen, set or action' });
+    fireEvent.change(again, { target: { value: `${titleFromMarkdown(NOTES).slice(0, 8)} flash` } });
+    fireEvent.click(screen.getByRole('option', { name: `${titleFromMarkdown(NOTES)} · flashcards` }));
+    await waitFor(() => expect(location.hash).toBe(`#/set/${id}/flashcards`));
+  });
+
+  it('closes on Escape and says when nothing matches', () => {
+    installFetch();
+    render(<App />);
+    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    const input = screen.getByRole('combobox', { name: 'Go to a screen, set or action' });
+    fireEvent.change(input, { target: { value: 'zzzz' } });
+    expect(screen.getByText('Nothing matches “zzzz”.')).toBeTruthy();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
 describe('settings', () => {
   it('saves the daily goal, and the dashboard uses it', async () => {
     installFetch();
+    saveSet(NOTES);
     history.replaceState(null, '', '/#/settings/study');
     render(<App />);
     fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '35' } });
@@ -233,7 +321,14 @@ describe('Create with AI (bring your own key)', () => {
     history.replaceState(null, '', '/#/create');
     render(<App />);
     await connectOpenAi();
-    fireEvent.change(screen.getByLabelText('from'), { target: { value: id } });
+    // "from" is a combobox: typing filters the sets, a click picks one.
+    const from = screen.getByRole('combobox', { name: 'from' });
+    fireEvent.focus(from);
+    fireEvent.change(from, { target: { value: titleFromMarkdown(NOTES).slice(0, 6) } });
+    expect(screen.queryByRole('option', { name: 'A topic or pasted text' })).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: titleFromMarkdown(NOTES) }));
+    expect((from as HTMLInputElement).value).toBe(titleFromMarkdown(NOTES));
+    expect(JSON.parse(localStorage.getItem('blanklearn:create:v1') ?? '{}').setId).toBe(id);
     aiReply = '```cards\nOsmosis | water crossing a membrane\nPhotosynthesis | light to sugar\n```';
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     expect(await screen.findByText('already in set')).toBeTruthy();

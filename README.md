@@ -1,8 +1,39 @@
 # BlankLearn
 
-BlankLearn turns messy Markdown/LaTeX study feedback into interactive fill-in-the-gap recall practice.
+Paste your notes, get a study set. BlankLearn turns Markdown/LaTeX notes into
+fill-in-the-blank practice, flashcards, learn rounds, practice tests, a match
+game and spaced review, all in the browser with no account.
 
-It is designed around a narrow gap found in prior art: generic cloze tools exist, but most treat input as plain text. BlankLearn preserves structured Markdown and STEM notation while using deterministic lightweight rules rather than a hosted LLM.
+Generic cloze tools treat input as plain text. BlankLearn keeps headings,
+tables, code and math intact and picks blanks with deterministic rules, so the
+same notes always give the same set. AI is an optional extra that uses your own
+key; nothing needs it.
+
+## A quick tour
+
+![Command palette: type to jump to any set, study mode, screen or setting](docs/screenshots/command-palette.png)
+
+**⌘K / Ctrl+K** opens a command palette: type a few letters to jump to a set
+in any mode ("cell fl" → Cell biology flashcards), a screen, a settings page or
+an action.
+
+| | |
+|---|---|
+| ![Library with progress rings and a hover card](docs/screenshots/library-hover-card.png) | ![Dashboard with goal, streak, calendar and each set's progress](docs/screenshots/dashboard.png) |
+| **Library**: a ring per set shows how much is memorized. Rest the pointer on a set for its stats and a shortcut into each mode. | **Dashboard**: today against your goal, streak, a four-week calendar, what to study next and every set's standing. |
+| ![Deleting a set shows a toast with Undo](docs/screenshots/undo-toast.png) | ![Create with AI: choice cards and a searchable model picker](docs/screenshots/create-with-ai.png) |
+| **Undo, not "are you sure?"**: deletes happen at once and a toast offers Undo, progress included. Tick several sets to merge, download or delete them together. | **Create with AI** (optional): pick what to make from cards that say what each is, and search your models by name. |
+
+On phones the destinations move to a bottom bar and the study buttons float
+above it, within thumb reach. Everything also comes in a light theme.
+
+<p>
+  <img src="docs/screenshots/phone-flashcards.png" alt="Flashcards on a phone with the sort buttons in a floating bar" width="260">
+  <img src="docs/screenshots/phone-learn.png" alt="Learn mode on a phone with Continue in a floating bar" width="260">
+  <img src="docs/screenshots/phone-library.png" alt="Library on a phone with two sets ticked and the bulk action bar" width="260">
+</p>
+
+![The library in the light theme](docs/screenshots/library-light.png)
 
 ## Features
 
@@ -23,21 +54,28 @@ It is designed around a narrow gap found in prior art: generic cloze tools exist
 - Spaced review: missed cards come back tomorrow, known ones 2, 4, 8 and 16 days later,
   across every set.
 - A library of saved sets with honest progress (due today, memorized, recent
-  scores, most-missed cards).
+  scores, most-missed cards), a progress ring per set, and a hover card with
+  each set's stats and modes.
+- Delete with Undo instead of confirm dialogs; tick several sets to merge them
+  into one, download their notes, or delete them together.
 - Anki-style cloze export.
 - Dashboard: today's answers against a daily goal, study streak, a four-week
   calendar, what to study next and every set's standing, all worked out from
   saved results.
+- A command palette (`⌘K` / `Ctrl+K`, or "Go to…" in the sidebar) for every
+  set, study mode, screen, setting and action.
 - Library search, a 25/5 focus timer in the sidebar, and every screen at its
   own address (`#/dashboard`, `#/create`, `#/settings/ai`, …).
+- Phones get a bottom navigation bar, with flashcard and learn controls in a
+  floating bar above it.
 - Your work saves automatically in the browser (localStorage; no cookies, no
   account). Settings can download a backup of everything, restore it on another
   device, ask the browser to protect the data, or delete it all.
 - Optional AI, bring your own key. Register connections in Settings → AI
   connections: OpenAI, Anthropic, Google Gemini, OpenRouter or any
   OpenAI-compatible server (Ollama, LM Studio, Groq…). Each connection can load
-  its provider's model list, so you choose models from a picker instead of
-  typing names.
+  its provider's model list, so you choose models from a searchable picker
+  instead of typing names.
   - **Create with AI** (`#/create`): make flashcards, practice questions, study
     notes or memory tricks from a set or any topic. Cards open in an editor
     that flags terms the set already has; save them as a new set or add them
@@ -71,12 +109,15 @@ npm run build
 
 ## Project status
 
-Early and local-first. Notes, flashcards, learn, practice tests, match, spaced
-review, card editing and import, and the library work end to end. Remaining
-engine work is planned in [`docs/ROADMAP.md`](docs/ROADMAP.md), with one GitHub issue per item
-(full write-ups in [`docs/issues/`](docs/issues/README.md)). Known open
-findings from the first review are in `docs/REVIEW_ROUND_1.md` and tracked as
-REV-1. 
+Local-first and usable end to end: notes, flashcards, learn, practice tests,
+match, spaced review, card editing and import, the library, the dashboard and
+optional AI. Remaining engine work is planned in
+[`docs/ROADMAP.md`](docs/ROADMAP.md), with one GitHub issue per item (full
+write-ups in [`docs/issues/`](docs/issues/README.md)). Known open findings from
+the first review are in `docs/REVIEW_ROUND_1.md` and tracked as REV-1.
+
+## Self-hosting
+
 To serve it as a website, build it and run the one Node server, which serves
 both the page and the API:
 

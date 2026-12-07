@@ -5,6 +5,7 @@ import { ApiError, checkLearnAnswer, fetchCards, type StudySource } from '../api
 import { dueCount, formatDay, today } from '../progress';
 import { addAttempt, loadProgress, updateStoredProgress } from '../studyStore';
 import Md from './Md';
+import EmptyState from './EmptyState';
 
 export type ReviewSet = { id: string; title: string; sourceMarkdown: string };
 type Item = { setId: string; title: string; source: StudySource; card: StudyCard; review: ReviewItem };
@@ -149,18 +150,20 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet }: 
   if (queue.length === 0) {
     const next = nextDueDay(sets);
     return (
-      <section className="card sheet review-empty" role="status">
-        <h3 className="card-title">Nothing due today.</h3>
-        <p>
+      <section className="review-empty" role="status">
+        <EmptyState
+          icon="check"
+          title="Nothing due today."
+          actions={
+            <button type="button" className="btn btn-outline" onClick={onExit}>
+              {exitLabel}
+            </button>
+          }
+        >
           {next === null
             ? 'Cards you study in flashcards, learn, tests or notes come back here on a schedule: tomorrow after a miss, then 2, 4, 8 and 16 days apart as you keep getting them right.'
             : `Next review ${formatDay(next, day)}.`}
-        </p>
-        <div className="card-foot">
-          <button type="button" className="btn btn-link" onClick={onExit}>
-            {exitLabel}
-          </button>
-        </div>
+        </EmptyState>
       </section>
     );
   }
