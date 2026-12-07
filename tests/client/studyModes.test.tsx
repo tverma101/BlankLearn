@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import Match from '../../src/client/components/Match';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { recentIdFor } from '../../src/client/recent';
+import { clearSavedSession } from '../../src/client/storage';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
 import { buildTest, checkLearnAnswer, gradeTest, learnRound } from '../../src/core/study';
@@ -71,6 +72,8 @@ const modeTab = (name: string) => within(screen.getByRole('navigation', { name: 
 
 beforeEach(() => {
   localStorage.clear();
+  // Screens live in the address (#/library, #/set/…); start every test at the first screen.
+  history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
   gradeFor = () => makeGradeResponse();
 });
@@ -358,3 +361,81 @@ describe('edit blanks (UX-1)', () => {
   });
 });
 
+
+describe('navigation: addresses, Back, breadcrumb, library', () => {
+  const goBackTo = (hash: string) =>
+    act(() => {
+      // What the browser does on Back: the address changes, then popstate fires.
+      history.replaceState(null, '', hash);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+  const setHash = `#/set/${recentIdFor(NOTES)}`;
+
+  it('gives each mode an address, and Back returns to the previous mode', async () => {
+    installStudyFetch();
+    await openSet();
+    await waitFor(() => expect(location.hash).toBe(setHash));
+    fireEvent.click(modeTab('Flashcards'));
+    await waitFor(() => expect(location.hash).toBe(`${setHash}/flashcards`));
+    fireEvent.click(modeTab('Learn'));
+    await waitFor(() => expect(location.hash).toBe(`${setHash}/learn`));
+
+    goBackTo(`${setHash}/flashcards`);
+    expect(modeTab('Flashcards').getAttribute('aria-current')).toBe('page');
+    goBackTo(setHash);
+    expect(modeTab('Notes').getAttribute('aria-current')).toBe('page');
+  });
+
+  it('keeps the open set (and its answers) when visiting New quiz and the library', async () => {
+    const calls = installStudyFetch();
+    await openSet();
+    fireEvent.change(screen.getByLabelText('Blank 1'), { target: { value: 'typed' } });
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    fireEvent.click(within(nav).getByRole('button', { name: 'New quiz' }));
+    expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('');
+
+    fireEvent.click(within(nav).getByRole('button', { name: /^Library/ }));
+    const row = within(screen.getByRole('region', { name: 'library' })).getByRole('button', { name: /^Cellular respiration feedback/ });
+    fireEvent.click(row);
+    expect((screen.getByLabelText('Blank 1') as HTMLInputElement).value).toBe('typed');
+    expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(1);
+  });
+
+  it('breadcrumb leads from a mode back to the set and the library', async () => {
+    installStudyFetch();
+    await openSet();
+    fireEvent.click(modeTab('Test'));
+    const crumb = () => within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+    expect(crumb().getByText('test').getAttribute('aria-current')).toBe('page');
+    fireEvent.click(crumb().getByRole('button', { name: 'Cellular respiration feedback' }));
+    expect(modeTab('Notes').getAttribute('aria-current')).toBe('page');
+    fireEvent.click(crumb().getByRole('button', { name: 'library' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'library' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+  });
+
+  it('opens a saved set named in the address, in the named mode', async () => {
+    const calls = installStudyFetch();
+    await openSet();
+    // A later visit straight to the set's flashcards: nothing restored, the set is found by id.
+    cleanup();
+    clearSavedSession();
+    history.replaceState(null, '', `${setHash}/flashcards`);
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'Flip card' })).toBeTruthy();
+    expect(modeTab('Flashcards').getAttribute('aria-current')).toBe('page');
+    const generates = calls.filter((c) => c.url === '/api/generate');
+    expect(generates).toHaveLength(2);
+    expect(generates[1]!.body.sourceMarkdown).toBe(NOTES);
+    expect(location.hash).toBe(`${setHash}/flashcards`);
+  });
+
+  it('sends an unknown set address to the library with a note', async () => {
+    installStudyFetch();
+    history.replaceState(null, '', '#/set/deadbeef/learn');
+    render(<App />);
+    expect(await screen.findByText("That set isn't saved in this browser.")).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'library' })).toBeTruthy();
+    await waitFor(() => expect(location.hash).toBe('#/library'));
+  });
+});

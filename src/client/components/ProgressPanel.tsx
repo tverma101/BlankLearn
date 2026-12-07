@@ -86,7 +86,7 @@ export default function ProgressPanel({ progress, cards, day, onReview }: Props)
           <p className="field-label">missed most</p>
           <ul className="lead-list">
             {s.mostMissed.map(({ card, count }) => (
-              <li key={card.id} className="lead card-row">
+              <li key={card.id} className="lead">
                 <span className="lead-title">
                   <Md>{card.term}</Md>
                 </span>

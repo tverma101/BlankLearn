@@ -18,6 +18,7 @@ import ClozeDocument from './components/ClozeDocument';
 import ScorePanel from './components/ScorePanel';
 import { formatTenths } from './components/Match';
 import { MODES, StudyMode, useStudySet, type Mode } from './components/StudySet';
+import { currentRoute, routeHash, type Route } from './route';
 import { addAttempt, clearProgress, loadProgress, updateStoredProgress } from './studyStore';
 import { TOP_BOX, type ReviewOutcome } from '../core/review';
 import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
@@ -40,6 +41,9 @@ const MAX_SOURCE_BYTES = 100 * 1024;
 const DEFAULT_DIFFICULTY = 45;
 /** Pasting fewer words than this into the empty box just fills it, without generating. */
 const AUTO_GENERATE_MIN_WORDS = 12;
+/** Phones and tablets: no keyboard shortcuts or drag-and-drop to mention, and no autofocused keyboard. */
+const COARSE_POINTER =
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 const MOD_KEY =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
 
@@ -134,6 +138,9 @@ function focusFirstRetry(retryIds: readonly string[]) {
   }
 }
 
+type View = 'home' | 'set' | 'library' | 'review';
+const hasHash = () => typeof location !== 'undefined' && location.hash.length > 1;
+
 type Theme = 'dark' | 'light';
 const THEME_KEY = 'blanklearn:theme';
 
@@ -187,7 +194,13 @@ function Chip({ children }: { children: ReactNode }) {
 }
 
 export default function App() {
-  const [initialSession] = useState(() => loadSession());
+  const [initialRoute] = useState<Route>(currentRoute);
+  // An address naming another set wins over the restored session.
+  const [initialSession] = useState(() => {
+    const saved = loadSession();
+    const savedId = saved?.generationInput ? recentIdFor(saved.generationInput.sourceMarkdown) : null;
+    return initialRoute.view === 'set' && savedId !== initialRoute.setId ? null : saved;
+  });
   const [source, setSource] = useState(initialSession?.sourceMarkdown ?? '');
   const [difficulty, setDifficulty] = useState(initialSession?.difficulty ?? DEFAULT_DIFFICULTY);
   const [exercise, setExercise] = useState<GenerateResponse | null>(initialSession?.exercise ?? null);
@@ -223,15 +236,22 @@ export default function App() {
     (railOpen ? closeRailButton : openRailButton).current?.focus();
   }, [railOpen]);
   const [recent, setRecent] = useState<RecentQuiz[]>(() => loadRecent());
+  /** Text on the first screen, kept apart from the open set's notes. */
+  const [draft, setDraft] = useState(initialSession?.exercise ? '' : initialSession?.sourceMarkdown ?? '');
   const [dragging, setDragging] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [mode, setMode] = useState<Mode>('notes');
-  const [view, setView] = useState<'main' | 'library' | 'review'>('main');
+  // Where the learner is. The open set stays in memory while they visit other
+  // screens, so Back (or the set in the sidebar) returns to it with answers intact.
+  const initialSetId = initialSession?.generationInput ? recentIdFor(initialSession.generationInput.sourceMarkdown) : null;
+  const [mode, setMode] = useState<Mode>(() =>
+    initialRoute.view === 'set' && initialRoute.setId === initialSetId ? initialRoute.mode : 'notes'
+  );
+  const [view, setView] = useState<View>(() => {
+    if (initialRoute.view === 'home' && !hasHash()) return initialSession?.exercise ? 'set' : 'home';
+    return initialRoute.view;
+  });
   const libraryOpen = view === 'library';
   const reviewOpen = view === 'review';
-  /** Library or review is showing instead of the open set. */
-  const elsewhere = view !== 'main';
-  const setLibraryOpen = useCallback((open: boolean) => setView(open ? 'library' : 'main'), []);
   const [importOpen, setImportOpen] = useState(false);
   const [editingBlanks, setEditingBlanks] = useState(false);
   const [blankUndo, setBlankUndo] = useState<Array<ManualOverrides | undefined>>([]);
@@ -262,7 +282,7 @@ export default function App() {
   // --- persistence -------------------------------------------------------
   useEffect(() => {
     saveSession({
-      sourceMarkdown: source,
+      sourceMarkdown: exercise ? source : draft,
       difficulty,
       generationInput,
       exercise,
@@ -270,7 +290,7 @@ export default function App() {
       grade,
       retryBlankIds: retryIds
     });
-  }, [source, difficulty, generationInput, exercise, answers, grade, retryIds]);
+  }, [source, draft, difficulty, generationInput, exercise, answers, grade, retryIds]);
 
   // --- API health (non-blocking indicator) -------------------------------
   useEffect(() => {
@@ -384,7 +404,6 @@ export default function App() {
     setExportStatus(null);
     setNotice(null);
     setMode('notes');
-    setView('main');
     setEditingBlanks(false);
     setBlankUndo([]);
     setBlankMessage(null);
@@ -392,7 +411,7 @@ export default function App() {
 
 
   const clearFeedback = useCallback(() => {
-    setSource('');
+    setDraft('');
     setError(null);
     setErrorOperation(null);
     setNotice(null);
@@ -403,8 +422,10 @@ export default function App() {
     [SAMPLE_ID, ...recent.map((item) => item.id)].forEach(clearProgress);
     updateRecent(() => []);
     setSource('');
+    setDraft('');
     setDifficulty(DEFAULT_DIFFICULTY);
     resetExercise();
+    setView('home');
   }, [recent, resetExercise, updateRecent]);
 
   const deleteSet = useCallback(
@@ -461,17 +482,18 @@ export default function App() {
       setRetryIds([]);
         setEditingSource(false);
       setNotice(null);
-      if (recentIdFor(text) !== SAMPLE_ID) {
-        updateRecent((list) =>
-          upsertRecent(list, { sourceMarkdown: text, difficulty: level, blankCount: generated.blanks.length, overrides: input.overrides }, Date.now())
-        );
-      }
+      setDraft((current) => (current === text ? '' : current));
+      updateRecent((list) =>
+        upsertRecent(list, { sourceMarkdown: text, difficulty: level, blankCount: generated.blanks.length, overrides: input.overrides }, Date.now())
+      );
       return true;
     } catch (err) {
       if (epoch !== requestEpoch.current) return false;
       if (err instanceof DOMException && err.name === 'AbortError') return false;
       setErrorOperation('generate');
       setError(err instanceof ApiError ? err.message : 'Could not generate blanks. Please try again.');
+      // Nothing to show for a set that never opened: back to the first screen, text kept.
+      if (!exerciseRef.current) setView('home');
       return false;
     } finally {
       if (generateAbort.current === controller) {
@@ -482,11 +504,13 @@ export default function App() {
   }, [source, difficulty, invalidateInFlight, updateRecent]);
 
   const startQuiz = useCallback(
-    (text: string, level: number = difficulty, overrides?: ManualOverrides) => {
+    (text: string, level: number = difficulty, overrides?: ManualOverrides, openMode: Mode = 'notes') => {
       resetExercise();
       setSource(text);
       setDifficulty(level);
-      void handleGenerate(text, level, overrides);
+      setView('set');
+      setMode(openMode);
+      return handleGenerate(text, level, overrides);
     },
     [difficulty, resetExercise, handleGenerate]
   );
@@ -503,7 +527,7 @@ export default function App() {
         setError(result.error);
         return;
       }
-      startQuiz(result.text);
+      void startQuiz(result.text);
     },
     [startQuiz]
   );
@@ -674,10 +698,9 @@ export default function App() {
       const missing = pairs.filter((pair) => !have.has(plainTerm(pair.term)));
       if (missing.length) updateStoredProgress(recentIdFor(notes), (p) => ({ ...p, edits: addCards(p.edits, missing) }));
       setImportOpen(false);
-      startQuiz(notes);
-      setMode('flashcards');
+      void startQuiz(notes, difficulty, undefined, 'flashcards');
     },
-    [startQuiz]
+    [startQuiz, difficulty]
   );
 
   const restoreBackup = useCallback(
@@ -689,8 +712,7 @@ export default function App() {
       }
       updateStoredProgress(recentIdFor(backup.sourceMarkdown), (p) => ({ ...p, edits: backup.edits }));
       setImportOpen(false);
-      startQuiz(backup.sourceMarkdown, backup.difficulty);
-      setMode('flashcards');
+      void startQuiz(backup.sourceMarkdown, backup.difficulty, undefined, 'flashcards');
     },
     [startQuiz]
   );
@@ -704,34 +726,97 @@ export default function App() {
   ];
   const day = today();
   const totalDue = reviewSets.reduce((n, set) => n + dueCount(loadProgress(set.id), day), 0);
-  const openReview = () => {
-    setConfirmDelete(null);
-    setView('review');
+
+  // --- navigation -------------------------------------------------------------
+  const openSetId = generationInput ? recentIdFor(generationInput.sourceMarkdown) : null;
+  /** Where review's exit goes: the screen it was opened from. */
+  const [reviewReturn, setReviewReturn] = useState<View>('home');
+  const goTo = useCallback(
+    (next: View) => {
+      setConfirmDelete(null);
+      setImportOpen(false);
+      if (next === 'set') {
+        // Review may have rescheduled this set's cards.
+        studyRef.current.reload();
+      } else {
+        // Leaving the set drops its pending request, so a late reply can't pull the learner back.
+        invalidateInFlight();
+        setBusy(null);
+      }
+      if (next === 'review' && view !== 'review') setReviewReturn(view);
+      setView(next);
+    },
+    [invalidateInFlight, view]
+  );
+  const openReview = () => goTo('review');
+  const closeReview = () => goTo(reviewReturn === 'set' && !openSetId ? 'home' : reviewReturn);
+  const openMode = (next: Mode) => {
+    setMode(next);
+    setView('set');
+    setEditingBlanks(false);
   };
-  const closeReview = () => {
-    setView('main');
-    study.reload();
+
+  /** Show what a URL names: a screen, or a saved set (regenerated from its notes). */
+  const openRoute = (route: Route) => {
+    if (route.view !== 'set') {
+      goTo(route.view);
+      return;
+    }
+    if (route.setId === openSetId) {
+      goTo('set');
+      setMode(route.mode);
+      setEditingBlanks(false);
+      return;
+    }
+    const saved =
+      recent.find((item) => item.id === route.setId) ??
+      (route.setId === SAMPLE_ID ? { sourceMarkdown: SAMPLE_MARKDOWN, difficulty: DEFAULT_DIFFICULTY, overrides: undefined } : null);
+    if (!saved) {
+      goTo('library');
+      setNotice("That set isn't saved in this browser.");
+      return;
+    }
+    void startQuiz(saved.sourceMarkdown, saved.difficulty, saved.overrides, route.mode);
   };
+  const openRouteRef = useRef(openRoute);
+  openRouteRef.current = openRoute;
+
+  // A set named in the address when the page loads, other than the restored one.
+  useEffect(() => {
+    if (initialRoute.view === 'set' && initialRoute.setId !== initialSetId) openRouteRef.current(initialRoute);
+    // Run once: later changes arrive through popstate.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Back and Forward (and edits to the address) move between screens.
+  useEffect(() => {
+    const onPop = () => openRouteRef.current(currentRoute());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  // Each screen gets its own history entry. A set gets its address once its notes are known.
+  const routeKey =
+    view === 'set' ? (openSetId ? routeHash({ view: 'set', setId: openSetId, mode }) : null) : routeHash({ view });
+  const firstRouteSync = useRef(true);
+  useEffect(() => {
+    if (!routeKey || typeof window === 'undefined') return;
+    const first = firstRouteSync.current;
+    firstRouteSync.current = false;
+    if (location.hash === routeKey || (!hasHash() && routeKey === '#/')) return;
+    if (first) history.replaceState(null, '', routeKey);
+    else history.pushState(null, '', routeKey);
+  }, [routeKey]);
 
   // --- render ---------------------------------------------------------------
   const hasExercise = Boolean(exercise);
   const isGenerating = busy === 'generating';
   const isGrading = busy === 'grading';
   const answeredPct = blanks.length ? (answeredCount / blanks.length) * 100 : 0;
-  const otherRecent = recent.filter((r) => r.id !== SAMPLE_ID);
   const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current quiz';
   const modeLabel = MODES.find((m) => m.id === mode)?.label ?? 'Notes';
-  const crumb = libraryOpen
-    ? 'Library'
-    : reviewOpen
-      ? 'Review'
-      : !hasExercise
-      ? 'New quiz'
-      : mode === 'notes'
-        ? grade
-          ? 'Results'
-          : 'Practice'
-        : modeLabel;
+  const showSet = view === 'set' && hasExercise && !isGenerating;
+  const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenerating);
   // Blank edits are shown as blanks; the engine's notes about them are noise here.
   const visibleWarnings = (exercise?.warnings ?? []).filter((w) => w.code !== 'MANUAL_OVERRIDE_APPLIED');
   const cardCount = study.cards?.length ?? null;
@@ -745,12 +830,6 @@ export default function App() {
   ]
     .filter(Boolean)
     .join(' · ');
-  const openMode = (next: Mode) => {
-    setMode(next);
-    setView('main');
-    setEditingBlanks(false);
-  };
-
   const optionsToggle = (
     <button
       type="button"
@@ -784,38 +863,45 @@ export default function App() {
     </section>
   );
 
-  const notesTextarea = (
-    <textarea
-      id="feedback-input"
-      className={hasExercise ? 'feedback-input' : 'dropzone-input'}
-      value={source}
-      autoFocus={!hasExercise}
-      onChange={(event) => {
-        setSource(event.target.value);
-        if (notice) setNotice(null);
-      }}
-      onPaste={(event) => {
-        // Paste is the main entry point: pasting into an empty box generates immediately.
-        if (source.trim() || isGenerating) return;
-        // Normalise newlines the way the textarea would, so the exercise isn't flagged as edited.
-        const pasted = event.clipboardData.getData('text').replace(/\r\n?/g, '\n');
-        if (wordCount(pasted) < AUTO_GENERATE_MIN_WORDS) return;
-        event.preventDefault();
-        setSource(pasted);
-        void handleGenerate(pasted);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+  const draftWords = wordCount(draft);
+  /** The first screen's box (a new set) or the open set's notes editor. */
+  const notesTextarea = (kind: 'draft' | 'source') => {
+    const isDraft = kind === 'draft';
+    const value = isDraft ? draft : source;
+    return (
+      <textarea
+        id="feedback-input"
+        className={isDraft ? 'dropzone-input' : 'feedback-input'}
+        value={value}
+        autoFocus={isDraft && !COARSE_POINTER}
+        onChange={(event) => {
+          (isDraft ? setDraft : setSource)(event.target.value);
+          if (notice) setNotice(null);
+        }}
+        onPaste={(event) => {
+          // Paste is the main entry point: pasting into an empty box generates immediately.
+          if (!isDraft || value.trim() || isGenerating) return;
+          // Normalise newlines the way the textarea would, so the exercise isn't flagged as edited.
+          const pasted = event.clipboardData.getData('text').replace(/\r\n?/g, '\n');
+          if (wordCount(pasted) < AUTO_GENERATE_MIN_WORDS) return;
           event.preventDefault();
-          void handleGenerate();
-        }
-      }}
-      placeholder={hasExercise ? undefined : 'Paste notes here'}
-      rows={hasExercise ? 8 : 5}
-      aria-describedby="feedback-hint"
-      spellCheck={false}
-    />
-  );
+          setDraft(pasted);
+          void startQuiz(pasted);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            if (isDraft) void startQuiz(draft);
+            else void handleGenerate();
+          }
+        }}
+        placeholder={isDraft ? 'Paste notes here' : undefined}
+        rows={isDraft ? 5 : 8}
+        aria-describedby="feedback-hint"
+        spellCheck={false}
+      />
+    );
+  };
 
   const dropzone = (
     <section
@@ -838,14 +924,20 @@ export default function App() {
       <label className="sr-only" htmlFor="feedback-input">
         Your notes
       </label>
-      {notesTextarea}
+      {notesTextarea('draft')}
       <div className="dropzone-foot">
         <p id="feedback-hint" className="meta">
-          {source.trim() ? (
+          {draft.trim() ? (
             <>
-              {words} {words === 1 ? 'word' : 'words'} · <kbd>{MOD_KEY}</kbd>
-              <kbd>Enter</kbd> to start
+              {draftWords} {draftWords === 1 ? 'word' : 'words'}
+              <span className="kbd-hint">
+                {' '}
+                · <kbd>{MOD_KEY}</kbd>
+                <kbd>Enter</kbd> to start
+              </span>
             </>
+          ) : COARSE_POINTER ? (
+            <>Paste notes, or choose a .md, .txt, .pdf or .docx file</>
           ) : (
             <>
               <kbd>{MOD_KEY}</kbd>
@@ -854,8 +946,8 @@ export default function App() {
           )}
         </p>
         <div className="btn-row">
-          {source.trim() && (
-            <button type="button" className="btn btn-primary" onClick={() => void handleGenerate()}>
+          {draft.trim() && (
+            <button type="button" className="btn btn-primary" onClick={() => void startQuiz(draft)}>
               Create quiz
             </button>
           )}
@@ -863,7 +955,7 @@ export default function App() {
             Choose file
           </button>
           {optionsToggle}
-          {source && (
+          {draft && (
             <button type="button" className="btn btn-link" onClick={clearFeedback}>
               Clear
             </button>
@@ -895,7 +987,7 @@ export default function App() {
           {words} {words === 1 ? 'word' : 'words'}
         </span>
       </header>
-      {notesTextarea}
+      {notesTextarea('source')}
       <footer className="card-foot">
         <p id="feedback-hint" className="meta">
           <kbd>{MOD_KEY}</kbd>
@@ -905,10 +997,27 @@ export default function App() {
     </section>
   );
 
+  // Only a set sits below the top level, so only a set gets a trail (library › set › mode).
+  const crumbs: Array<{ label: string; onClick?: () => void }> = showSet
+    ? [
+        { label: 'library', onClick: () => goTo('library') },
+        ...(mode === 'notes'
+          ? [{ label: quizTitle }]
+          : [{ label: quizTitle, onClick: () => openMode('notes') }, { label: modeLabel.toLowerCase() }])
+      ]
+    : [];
+  const homeActive = view === 'home' || (view === 'set' && !hasExercise);
+  const setsMemorized = recent.reduce(
+    (n, item) => n + Object.values(loadProgress(item.id).review).filter((r) => r.box === TOP_BOX).length,
+    0
+  );
+  const reviewExitLabel =
+    reviewReturn === 'library' ? 'Back to library' : reviewReturn === 'set' && openSetId ? `Back to ${quizTitle}` : 'Back to new quiz';
+
   return (
     <div className="frame">
       <a className="skip-link" href="#document-panel">
-        Skip to exercise
+        Skip to content
       </a>
       <div className={`stage${railOpen ? '' : ' is-rail-closed'}`}>
         {/* ── Rail: brand and navigation only ─────────────────────────── */}
@@ -940,9 +1049,9 @@ export default function App() {
           <nav className="rail-nav" aria-label="Main">
             <button
               type="button"
-              className={`nav-item${hasExercise || elsewhere ? '' : ' is-active'}`}
-              aria-current={hasExercise || elsewhere ? undefined : 'page'}
-              onClick={resetExercise}
+              className={`nav-item${homeActive ? ' is-active' : ''}`}
+              aria-current={homeActive ? 'page' : undefined}
+              onClick={() => goTo('home')}
             >
               New quiz
             </button>
@@ -950,13 +1059,10 @@ export default function App() {
               type="button"
               className={`nav-item${libraryOpen ? ' is-active' : ''}`}
               aria-current={libraryOpen ? 'page' : undefined}
-              onClick={() => {
-                setConfirmDelete(null);
-                setLibraryOpen(true);
-              }}
+              onClick={() => goTo('library')}
             >
               <span>Library</span>
-              {otherRecent.length > 0 && <span className="meta">{otherRecent.length}</span>}
+              {recent.length > 0 && <span className="meta">{recent.length}</span>}
             </button>
             <button
               type="button"
@@ -967,38 +1073,24 @@ export default function App() {
               <span>Review</span>
               {totalDue > 0 && <span className="meta nav-due">{totalDue} due</span>}
             </button>
-            {hasExercise && (
+            {generationInput && (
               <>
+                <p className="rail-label" aria-hidden="true">
+                  studying
+                </p>
                 <button
                   type="button"
-                  className={`nav-item${elsewhere ? '' : ' is-active'}`}
-                  aria-current={elsewhere ? undefined : 'page'}
-                  onClick={() => setView('main')}
+                  className={`nav-item nav-item-set${showSet ? ' is-active' : ''}`}
+                  aria-current={showSet ? 'page' : undefined}
+                  onClick={() => goTo('set')}
                 >
                   <span className="nav-item-title">{quizTitle}</span>
-                  {mode === 'notes'
-                    ? blanks.length > 0 && (
-                        <span className="meta">
-                          {answeredCount}/{blanks.length}
-                        </span>
-                      )
-                    : cardCount !== null && <span className="meta">{cardCount} cards</span>}
+                  {blanks.length > 0 && (
+                    <span className="meta">
+                      {answeredCount}/{blanks.length}
+                    </span>
+                  )}
                 </button>
-                {!elsewhere && (
-                  <div className="nav-sub" role="group" aria-label="Modes for this set">
-                    {MODES.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        className={`nav-subitem${mode === m.id ? ' is-active' : ''}`}
-                        aria-current={mode === m.id ? 'true' : undefined}
-                        onClick={() => openMode(m.id)}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
               </>
             )}
           </nav>
@@ -1022,10 +1114,10 @@ export default function App() {
           </div>
         </aside>
 
-        {/* ── Main: exercise document ─────────────────────────────────── */}
+        {/* ── Main: one centred column ─────────────────────────────────── */}
         <main className="main" id="document-panel">
           {!railOpen && <h1 className="sr-only">BlankLearn</h1>}
-          <p className="crumb">
+          <div className="crumb-row">
             {!railOpen && (
               <button
                 type="button"
@@ -1040,8 +1132,24 @@ export default function App() {
                 <span aria-hidden="true">»</span>
               </button>
             )}
-            <span aria-hidden="true">//</span> {crumb}
-          </p>
+            {crumbs.length > 0 && (
+              <nav className="crumb" aria-label="Breadcrumb">
+                <ol>
+                  {crumbs.map((c, i) => (
+                    <li key={`${i}-${c.label}`}>
+                      {c.onClick ? (
+                        <button type="button" className="crumb-link" onClick={c.onClick}>
+                          {c.label}
+                        </button>
+                      ) : (
+                        <span aria-current={i === crumbs.length - 1 ? 'page' : undefined}>{c.label}</span>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              </nav>
+            )}
+          </div>
 
           {error && (
             <div className="alert alert-error" role="alert">
@@ -1088,28 +1196,30 @@ export default function App() {
 
           {libraryOpen && (
             <section className="library" aria-labelledby="library-heading">
-              <h2 id="library-heading" className="page-title">
-                library
-              </h2>
+              <div className="page-head-row">
+                <h2 id="library-heading" className="page-title">
+                  library
+                </h2>
+                <div className="page-tools">
+                  {totalDue > 0 && (
+                    <button type="button" className="btn btn-link" onClick={openReview}>
+                      Review {totalDue} due
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-link" aria-expanded={importOpen} onClick={() => setImportOpen((open) => !open)}>
+                    Import set
+                  </button>
+                </div>
+              </div>
               <p className="meta set-meta">
-                {otherRecent.length === 0
+                {recent.length === 0
                   ? 'Nothing saved yet. Sets you make are kept in this browser.'
                   : [
-                      `${otherRecent.length} ${otherRecent.length === 1 ? 'set' : 'sets'} in this browser`,
+                      `${recent.length} ${recent.length === 1 ? 'set' : 'sets'} in this browser`,
                       `${totalDue} due today`,
-                      `${otherRecent.reduce((n, item) => n + Object.values(loadProgress(item.id).review).filter((r) => r.box === TOP_BOX).length, 0)} memorized`
+                      `${setsMemorized} memorized`
                     ].join(' · ')}
               </p>
-              <div className="page-tools">
-                {totalDue > 0 && (
-                  <button type="button" className="btn btn-link" onClick={openReview}>
-                    Review {totalDue} due
-                  </button>
-                )}
-                <button type="button" className="btn btn-link" aria-expanded={importOpen} onClick={() => setImportOpen((open) => !open)}>
-                  Import set
-                </button>
-              </div>
               {importOpen && (
                 <ImportPanel
                   askTitle
@@ -1120,18 +1230,19 @@ export default function App() {
                 />
               )}
               <div className="rule" aria-hidden="true" />
-              {otherRecent.length === 0 ? (
+              {recent.length === 0 ? (
                 <div className="btn-row library-empty">
-                  <button type="button" className="btn btn-primary" onClick={resetExercise}>
+                  <button type="button" className="btn btn-primary" onClick={() => goTo('home')}>
                     Make a set
                   </button>
                 </div>
               ) : (
                 <ul className="lead-list">
-                  {otherRecent.map((item) => {
+                  {recent.map((item) => {
                     const progress = loadProgress(item.id);
                     const mastered = Object.values(progress.mastery).filter((level) => level === 3).length;
                     const due = dueCount(progress, day);
+                    const isOpen = item.id === openSetId;
                     const details = [
                       formatRecentDate(item.updatedAt),
                       progress.cardCount === null ? null : `${progress.cardCount} cards`,
@@ -1146,13 +1257,15 @@ export default function App() {
                         <button
                           type="button"
                           className="lead"
-                          onClick={() => startQuiz(item.sourceMarkdown, item.difficulty, item.overrides)}
+                          onClick={() =>
+                            isOpen ? goTo('set') : void startQuiz(item.sourceMarkdown, item.difficulty, item.overrides)
+                          }
                         >
                           <span className="lead-title">{item.title}</span>
                           <span className="lead-dots" aria-hidden="true" />
                           <span className="lead-meta">{details}</span>
                           <span className="lead-go" aria-hidden="true">
-                            open
+                            {isOpen ? 'resume' : 'open'}
                           </span>
                         </button>
                         {confirmDelete === item.id ? (
@@ -1191,16 +1304,16 @@ export default function App() {
               <Review
                 sets={reviewSets}
                 onExit={closeReview}
+                exitLabel={reviewExitLabel}
                 onOpenSet={(set) => {
                   const saved = recent.find((item) => item.id === set.id);
-                  startQuiz(set.sourceMarkdown, saved?.difficulty ?? difficulty, saved?.overrides);
-                  setMode('flashcards');
+                  void startQuiz(set.sourceMarkdown, saved?.difficulty ?? difficulty, saved?.overrides, 'flashcards');
                 }}
               />
             </section>
           )}
 
-          {!elsewhere && !hasExercise && !isGenerating && (
+          {showHome && (
             <>
               <h2 id="empty-heading" className="hero-title">
                 paste your notes. <em>get quizzed.</em>
@@ -1208,7 +1321,7 @@ export default function App() {
               <p className="hero-sub">key terms get blanked. fill them in from memory, then check.</p>
               {dropzone}
               {optionsPanel}
-              {otherRecent.length > 0 && (
+              {recent.length > 0 && (
                 <section className="pickup" aria-labelledby="pickup-heading">
                   <div className="pickup-headrow">
                     <h2 id="pickup-heading" className="pickup-head">
@@ -1220,17 +1333,20 @@ export default function App() {
                   </div>
                   <div className="rule" aria-hidden="true" />
                   <ul className="lead-list">
-                    {otherRecent.slice(0, PICK_UP_ROWS).map((item) => {
+                    {recent.slice(0, PICK_UP_ROWS).map((item) => {
                       const pct =
                         item.score && item.score.total > 0
                           ? Math.round((item.score.correct / item.score.total) * 100)
                           : null;
+                      const isOpen = item.id === openSetId;
                       return (
                         <li key={item.id}>
                           <button
                             type="button"
                             className="lead"
-                            onClick={() => startQuiz(item.sourceMarkdown, item.difficulty, item.overrides)}
+                            onClick={() =>
+                              isOpen ? goTo('set') : void startQuiz(item.sourceMarkdown, item.difficulty, item.overrides)
+                            }
                           >
                             <span className="lead-title">{item.title}</span>
                             <span className="lead-dots" aria-hidden="true" />
@@ -1249,22 +1365,24 @@ export default function App() {
                       );
                     })}
                   </ul>
-                  {otherRecent.length > PICK_UP_ROWS && (
-                    <button type="button" className="btn btn-link pickup-more" onClick={() => setLibraryOpen(true)}>
-                      All {otherRecent.length} sets
+                  {recent.length > PICK_UP_ROWS && (
+                    <button type="button" className="btn btn-link pickup-more" onClick={() => goTo('library')}>
+                      All {recent.length} sets
                     </button>
                   )}
                 </section>
               )}
-              <div className="cta-bar">
-                <p className="cta-text">
-                  new here? try the sample <span className="cta-detail">(biology · {wordCount(SAMPLE_MARKDOWN)} words)</span>
-                </p>
-                <button type="button" className="btn cta-btn" onClick={() => startQuiz(SAMPLE_MARKDOWN)}>
-                  Start sample
-                </button>
-              </div>
-              {otherRecent.length === 0 && source && (
+              {recent.length === 0 && (
+                <div className="cta-bar">
+                  <p className="cta-text">
+                    new here? try the sample <span className="cta-detail">(biology · {wordCount(SAMPLE_MARKDOWN)} words)</span>
+                  </p>
+                  <button type="button" className="btn cta-btn" onClick={() => void startQuiz(SAMPLE_MARKDOWN)}>
+                    Start sample
+                  </button>
+                </div>
+              )}
+              {recent.length === 0 && (generationInput || draft) && (
                 <button type="button" className="btn btn-link pickup-clear" onClick={clearHistory}>
                   Clear history
                 </button>
@@ -1272,7 +1390,7 @@ export default function App() {
             </>
           )}
 
-          {!elsewhere && isGenerating && (
+          {view === 'set' && isGenerating && !hasExercise && (
             <section className="card sheet is-loading" aria-busy="true" aria-labelledby="loading-heading">
               <h2 id="loading-heading" className="sr-only">
                 Generating blanks
@@ -1284,78 +1402,74 @@ export default function App() {
             </section>
           )}
 
-          {!elsewhere && exercise && generationInput && !isGenerating && (
+          {showSet && exercise && generationInput && (
             <>
-              <header className="page-head">
-                <div className="set-head">
-                  <h2 id="exercise-heading" className="page-title">
-                    {quizTitle}
-                  </h2>
-                  <p className="meta set-meta">{setMeta}</p>
-                  <nav className="mode-nav" aria-label="Study modes">
-                    {MODES.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        className={`mode-tab${mode === m.id ? ' is-active' : ''}`}
-                        aria-current={mode === m.id ? 'page' : undefined}
-                        onClick={() => openMode(m.id)}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </nav>
-                  {mode === 'notes' && (
-                  <div className="page-tools">
+              <header className="set-head">
+                <h2 id="exercise-heading" className="page-title">
+                  {quizTitle}
+                </h2>
+                <p className="meta set-meta">{setMeta}</p>
+              </header>
+              <div className="set-bar">
+                <nav className="mode-nav" aria-label="Study modes">
+                  {MODES.map((m) => (
                     <button
+                      key={m.id}
                       type="button"
-                      className="btn btn-link"
-                      onClick={() => setEditingSource((open) => !open)}
-                      aria-expanded={editingSource}
-                      aria-controls="feedback-editor-panel"
+                      className={`mode-tab${mode === m.id ? ' is-active' : ''}`}
+                      aria-current={mode === m.id ? 'page' : undefined}
+                      onClick={() => openMode(m.id)}
                     >
-                      {editingSource ? 'Hide notes' : 'Edit notes'}
+                      {m.label}
                     </button>
-                    <button
-                      type="button"
-                      className="btn btn-link"
-                      onClick={() => {
-                        setEditingBlanks((open) => !open);
-                        setBlankMessage(null);
-                      }}
-                      aria-expanded={editingBlanks}
-                      aria-controls="blank-editor"
-                      disabled={feedbackEdited && !editingBlanks}
-                      title={feedbackEdited ? 'Regenerate first: blank edits apply to the current notes' : undefined}
-                    >
-                      {editingBlanks ? 'Done editing blanks' : 'Edit blanks'}
-                    </button>
-                    {optionsToggle}
-                  </div>
-                  )}
-                </div>
+                  ))}
+                </nav>
                 {mode === 'notes' && blanks.length > 0 && (
-                  <div className="progress">
-                    <p className="display-num">
-                      {answeredCount}
-                      <span className="display-den">/{blanks.length}</span>
-                    </p>
-                    <div
-                      className="meter"
-                      role="progressbar"
-                      aria-valuemin={0}
-                      aria-valuemax={blanks.length}
-                      aria-valuenow={answeredCount}
-                      aria-label={`${answeredCount} of ${blanks.length} blanks answered`}
-                    >
-                      <div className="meter-fill" style={{ width: `${answeredPct}%` }} />
-                    </div>
-                    <p className="tile-sub" aria-live="polite">
-                      {answeredCount} of {blanks.length} answered
-                    </p>
+                  <p className="meta set-count" aria-live="polite">
+                    {answeredCount} of {blanks.length} answered
+                  </p>
+                )}
+                {mode === 'notes' && blanks.length > 0 && (
+                  <div
+                    className="meter set-meter"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={blanks.length}
+                    aria-valuenow={answeredCount}
+                    aria-label={`${answeredCount} of ${blanks.length} blanks answered`}
+                  >
+                    <div className="meter-fill" style={{ width: `${answeredPct}%` }} />
                   </div>
                 )}
-              </header>
+              </div>
+              {mode === 'notes' && (
+                <div className="page-tools set-tools">
+                  <button
+                    type="button"
+                    className="btn btn-link"
+                    onClick={() => setEditingSource((open) => !open)}
+                    aria-expanded={editingSource}
+                    aria-controls="feedback-editor-panel"
+                  >
+                    {editingSource ? 'Hide notes' : 'Edit notes'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-link"
+                    onClick={() => {
+                      setEditingBlanks((open) => !open);
+                      setBlankMessage(null);
+                    }}
+                    aria-expanded={editingBlanks}
+                    aria-controls="blank-editor"
+                    disabled={feedbackEdited && !editingBlanks}
+                    title={feedbackEdited ? 'Regenerate first: blank edits apply to the current notes' : undefined}
+                  >
+                    {editingBlanks ? 'Done editing blanks' : 'Edit blanks'}
+                  </button>
+                  {optionsToggle}
+                </div>
+              )}
 
               {mode !== 'notes' && (
                 <StudyMode
