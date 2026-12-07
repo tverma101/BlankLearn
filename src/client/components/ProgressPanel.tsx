@@ -21,7 +21,7 @@ export default function ProgressPanel({ progress, cards, day, onReview }: Props)
     <section className="progress-panel" aria-labelledby="progress-heading">
       <div className="pickup-headrow">
         <h3 id="progress-heading" className="pickup-head">
-          progress
+          Progress
         </h3>
         {onReview && s.due > 0 && (
           <button type="button" className="btn btn-link" onClick={onReview}>
@@ -32,23 +32,23 @@ export default function ProgressPanel({ progress, cards, day, onReview }: Props)
       <div className="rule" aria-hidden="true" />
       <dl className="progress-stats">
         <div>
-          <dt>due today</dt>
+          <dt>Due today</dt>
           <dd>{s.due}</dd>
         </div>
         <div>
-          <dt>memorized</dt>
+          <dt>Memorized</dt>
           <dd>
             {s.mastered} <span className="meta">/ {cards.length}</span>
           </dd>
         </div>
         <div>
-          <dt>studied</dt>
+          <dt>Studied</dt>
           <dd>
             {s.tracked} <span className="meta">/ {cards.length}</span>
           </dd>
         </div>
         <div>
-          <dt>next review</dt>
+          <dt>Next review</dt>
           <dd>{s.due > 0 ? 'now' : s.nextDue === null ? '—' : formatDay(s.nextDue, day)}</dd>
         </div>
       </dl>
@@ -65,7 +65,7 @@ export default function ProgressPanel({ progress, cards, day, onReview }: Props)
 
       {s.recent.length > 0 ? (
         <figure className="history">
-          <figcaption className="field-label">recent scores, oldest first</figcaption>
+          <figcaption className="field-label">Recent scores, oldest first</figcaption>
           <ol className="history-bars">
             {s.recent.map((r, i) => (
               <li key={`${r.at}-${i}`} title={`${MODE_LABEL[r.mode]} ${r.percent}% · ${new Date(r.at).toLocaleDateString()}`}>
@@ -83,7 +83,7 @@ export default function ProgressPanel({ progress, cards, day, onReview }: Props)
 
       {s.mostMissed.length > 0 && (
         <div className="missed-list">
-          <p className="field-label">missed most</p>
+          <p className="field-label">Missed most</p>
           <ul className="lead-list">
             {s.mostMissed.map(({ card, count }) => (
               <li key={card.id} className="lead">

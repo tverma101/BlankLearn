@@ -83,11 +83,11 @@ describe('dashboard', () => {
     render(<App />);
     fireEvent.click(nav().getByRole('button', { name: 'Dashboard' }));
     expect(location.hash).toBe('#/dashboard');
-    const dash = within(await screen.findByRole('region', { name: 'dashboard' }));
+    const dash = within(await screen.findByRole('region', { name: 'Dashboard' }));
     const stat = (name: string) => dash.getByText(name, { selector: 'dt' }).nextElementSibling?.textContent;
-    expect(stat('today')).toBe('6 / 20');
-    expect(stat('streak')).toBe('2 days');
-    expect(stat('due now')).toBe('1');
+    expect(stat('Today')).toBe('6 / 20');
+    expect(stat('Streak')).toBe('2 days');
+    expect(stat('Due now')).toBe('1');
     expect(stat('7-day accuracy')).toBe('80%');
     expect(dash.getByRole('progressbar', { name: 'Daily goal' }).getAttribute('aria-valuenow')).toBe('6');
     expect(dash.getByRole('button', { name: /Review 1 due card/ })).toBeTruthy();
@@ -102,7 +102,7 @@ describe('dashboard', () => {
     installFetch();
     history.replaceState(null, '', '/#/dashboard');
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'dashboard' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
     // With nothing saved, an empty state says what will show up and how to start.
     expect(screen.getByRole('heading', { name: 'Nothing to track yet' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Make a set' }));
@@ -234,7 +234,7 @@ describe('settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').dailyGoal).toBe(35);
     fireEvent.click(nav().getByRole('button', { name: 'Dashboard' }));
-    expect((await screen.findByText('today', { selector: 'dt' })).nextElementSibling?.textContent).toBe('0 / 35');
+    expect((await screen.findByText('Today', { selector: 'dt' })).nextElementSibling?.textContent).toBe('0 / 35');
   });
 
   it('opens a section from its address, and registers connections with models from the provider', async () => {
@@ -316,33 +316,33 @@ describe('settings', () => {
   }
   const shownTheme = () => document.documentElement.dataset.theme;
 
-  it('follows the device theme until a theme is chosen, and System goes back to following it', async () => {
+  it('starts light, follows the device once System is chosen, and remembers the choice', async () => {
     installFetch();
     delete document.documentElement.dataset.theme;
-    const setDeviceLight = stubSystemTheme(true);
+    const setDeviceLight = stubSystemTheme(false);
     history.replaceState(null, '', '/#/settings');
     render(<App />);
     const themes = await screen.findByRole('radiogroup', { name: 'Theme' });
-    expect(within(themes).getByRole('radio', { name: 'System' })).toHaveProperty('checked', true);
+    expect(within(themes).getByRole('radio', { name: 'Light' })).toHaveProperty('checked', true);
     expect(shownTheme()).toBe('light');
-    setDeviceLight(false);
-    expect(shownTheme()).toBe('dark');
     expect(localStorage.getItem('blanklearn:appearance')).toBeNull();
-
-    fireEvent.click(within(themes).getByRole('radio', { name: 'Light' }));
-    expect(shownTheme()).toBe('light');
-    expect(localStorage.getItem('blanklearn:appearance')).toBe('light');
-    setDeviceLight(false);
-    expect(shownTheme()).toBe('light');
 
     fireEvent.click(within(themes).getByRole('radio', { name: 'System' }));
     expect(shownTheme()).toBe('dark');
-    expect(localStorage.getItem('blanklearn:appearance')).toBeNull();
+    expect(localStorage.getItem('blanklearn:appearance')).toBe('system');
+    setDeviceLight(true);
+    expect(shownTheme()).toBe('light');
+
+    fireEvent.click(within(themes).getByRole('radio', { name: 'Dark' }));
+    expect(shownTheme()).toBe('dark');
+    expect(localStorage.getItem('blanklearn:appearance')).toBe('dark');
+    setDeviceLight(false);
+    expect(shownTheme()).toBe('dark');
   });
 
-  it('keeps an old explicit light theme, and lets an old saved dark follow the device', () => {
+  it('keeps an old explicit light theme, and drops an old saved dark for the light default', () => {
     installFetch();
-    stubSystemTheme(true);
+    stubSystemTheme(false);
     localStorage.setItem('blanklearn:theme', 'dark');
     const first = render(<App />);
     // Every visit used to save "dark", so it isn't a choice.
@@ -383,7 +383,7 @@ describe('Create with AI (bring your own key)', () => {
     render(<App />);
     await connectOpenAi();
     // "from" is a combobox: typing filters the sets, a click picks one.
-    const from = screen.getByRole('combobox', { name: 'from' });
+    const from = screen.getByRole('combobox', { name: 'From' });
     fireEvent.focus(from);
     fireEvent.change(from, { target: { value: titleFromMarkdown(NOTES).slice(0, 6) } });
     expect(screen.queryByRole('option', { name: 'A topic or pasted text' })).toBeNull();
@@ -478,6 +478,6 @@ describe('Ask AI', () => {
     expect(sent.messages[0].content).not.toContain('<notes>'); // no set is open, so none is attached
     keyNowhereButMemory(calls);
     fireEvent.click(screen.getByRole('button', { name: 'Close Ask AI' }));
-    expect(screen.queryByRole('complementary', { name: 'ask ai' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'Ask AI' })).toBeNull();
   });
 });

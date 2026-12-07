@@ -27,8 +27,8 @@ an action.
 | **Undo, not "are you sure?"**: deletes happen at once and a toast offers Undo, progress included. Tick several sets to merge, download or delete them together. | **Create with AI** (optional): pick what to make from cards that say what each is, and search your models by name. |
 
 On phones the destinations move to a bottom bar and the study buttons float
-above it, within thumb reach. Dark or light follows your device's setting
-unless you pick one in Settings.
+above it, within thumb reach. The app starts light; switch to dark from the
+sidebar, or pick System in Settings to follow your device.
 
 <p>
   <img src="docs/screenshots/phone-flashcards.png" alt="Flashcards on a phone with the sort buttons in a floating bar" width="260">
@@ -36,7 +36,7 @@ unless you pick one in Settings.
   <img src="docs/screenshots/phone-library.png" alt="Library on a phone with two sets ticked and the bulk action bar" width="260">
 </p>
 
-![The library in the light theme](docs/screenshots/library-light.png)
+![The library in the dark theme](docs/screenshots/library-dark.png)
 
 ## Features
 

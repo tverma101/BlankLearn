@@ -222,7 +222,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet }: 
       )}
       <div className="learn-q">
         <p className="meta learn-step">
-          {index + 1} / {queue.length} · type the term ·{' '}
+          {index + 1} / {queue.length} · Type the term ·{' '}
           <button type="button" className="btn btn-link review-set" onClick={() => onOpenSet(sets.find((s) => s.id === current.setId) as ReviewSet)}>
             {current.title}
           </button>

@@ -27,7 +27,7 @@ import { FileTextError, MAX_DOCUMENT_BYTES, readDocxText, readPdfText } from './
 import ClozeDocument from './components/ClozeDocument';
 import ScorePanel from './components/ScorePanel';
 import { formatTenths } from './components/Match';
-import { MODES, ModeGrid, SetCardList, StudyMode, modeLabel as labelForMode, useStudySet, type Mode } from './components/StudySet';
+import { MODES, MODE_COLOR, ModeGrid, SetCardList, StudyMode, modeLabel as labelForMode, useStudySet, type Mode } from './components/StudySet';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
 import { addAttempt, clearProgress, loadProgress, saveProgress, updateStoredProgress, type SetProgress } from './studyStore';
 import { TOP_BOX, type ReviewOutcome } from '../core/review';
@@ -160,13 +160,13 @@ type Theme = Exclude<Appearance, 'system'>;
 const APPEARANCE_KEY = 'blanklearn:appearance';
 /** Before "system" existed every visit saved its theme here, so only an explicit "light" carries over. */
 const LEGACY_THEME_KEY = 'blanklearn:theme';
-const THEME_COLOR: Record<Theme, string> = { dark: '#0a0a0a', light: '#f3f0e8' };
+const THEME_COLOR: Record<Theme, string> = { dark: '#0a0e0c', light: '#ffffff' };
 
 function readAppearance(): Appearance {
   try {
     const store = globalThis.localStorage;
     const saved = store?.getItem(APPEARANCE_KEY);
-    if (saved === 'dark' || saved === 'light') return saved;
+    if (saved === 'dark' || saved === 'light' || saved === 'system') return saved;
     const legacy = store?.getItem(LEGACY_THEME_KEY);
     if (legacy !== null && legacy !== undefined) {
       store?.removeItem(LEGACY_THEME_KEY);
@@ -176,9 +176,9 @@ function readAppearance(): Appearance {
       }
     }
   } catch {
-    // Storage can be unavailable (private mode); follow the system.
+    // Storage can be unavailable (private mode); use the default.
   }
-  return 'system';
+  return 'light';
 }
 
 /** The chosen appearance (system, dark or light), the theme it resolves to now, and setters. */
@@ -194,8 +194,7 @@ function useTheme(): { appearance: Appearance; theme: Theme; setAppearance: (nex
   const setAppearance = useCallback((next: Appearance) => {
     setAppearanceState(next);
     try {
-      if (next === 'system') globalThis.localStorage?.removeItem(APPEARANCE_KEY);
-      else globalThis.localStorage?.setItem(APPEARANCE_KEY, next);
+      globalThis.localStorage?.setItem(APPEARANCE_KEY, next);
     } catch {
       // Storage can be unavailable (private mode); the choice still applies for this visit.
     }
@@ -1221,10 +1220,10 @@ export default function App() {
   // Only a set sits below the top level, so only a set gets a trail (library › set › mode).
   const crumbs: Array<{ label: string; onClick?: () => void }> = showSet
     ? [
-        { label: 'library', onClick: () => goTo('library') },
+        { label: 'Library', onClick: () => goTo('library') },
         ...(mode === 'overview'
           ? [{ label: quizTitle }]
-          : [{ label: quizTitle, onClick: () => openMode('overview') }, { label: modeLabel.toLowerCase() }])
+          : [{ label: quizTitle, onClick: () => openMode('overview') }, { label: modeLabel }])
       ]
     : [];
   const homeActive = view === 'home' || (view === 'set' && !hasExercise);
@@ -1367,9 +1366,13 @@ export default function App() {
         <aside className="rail" id="rail" aria-label="Navigation" hidden={!railOpen}>
           <div className="rail-top">
             <div className="wordmark">
-              <span className="wordmark-tile" aria-hidden="true">
-                <span className="wordmark-blank" />
-              </span>
+              <svg className="wordmark-logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false">
+                <rect width="32" height="32" rx="6" fill="#546bf3" />
+                <g fill="none" stroke="#fff" strokeLinecap="round">
+                  <path d="M8.5 10h15M8.5 22h10M8.5 16h2.5" strokeWidth="2.6" />
+                  <rect x="14.5" y="13" width="9" height="6" rx="1.5" strokeWidth="1.8" />
+                </g>
+              </svg>
               <h1 className="wordmark-name">
                 <span>Blank</span>
                 <span>Learn</span>
@@ -1454,7 +1457,7 @@ export default function App() {
             {generationInput && (
               <>
                 <p className="rail-label" aria-hidden="true">
-                  studying
+                  Studying
                 </p>
                 <button
                   type="button"
@@ -1502,7 +1505,7 @@ export default function App() {
               aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
             >
-              <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
+              <NavIcon name={theme === 'dark' ? 'sun' : 'moon'} />
             </button>
             </div>
           </div>
@@ -1592,7 +1595,7 @@ export default function App() {
             <section className="library" aria-labelledby="library-heading">
               <div className="page-head-row">
                 <h2 id="library-heading" className="page-title">
-                  library
+                  Library
                 </h2>
                 <div className="page-tools">
                   {totalDue > 0 && (
@@ -1646,7 +1649,7 @@ export default function App() {
                     </>
                   )}
                   <label className="sort-pick">
-                    <span className="meta">sort</span>
+                    <span className="meta">Sort</span>
                     <select className="model-picker" value={librarySort} onChange={(event) => setLibrarySort(event.target.value as LibrarySort)}>
                       {LIBRARY_SORTS.map(([id, label]) => (
                         <option key={id} value={id}>
@@ -1738,7 +1741,7 @@ export default function App() {
                             <span className="lead-dots" aria-hidden="true" />
                             <span className="lead-meta">{details}</span>
                             <span className="lead-go" aria-hidden="true">
-                              {isOpen ? 'resume' : 'open'}
+                              {isOpen ? 'Resume' : 'Open'}
                             </span>
                           </button>
                         </HoverCard>
@@ -1788,7 +1791,7 @@ export default function App() {
           {reviewOpen && (
             <section className="review-page" aria-labelledby="review-heading">
               <h2 id="review-heading" className="page-title">
-                review
+                Review
               </h2>
               <p className="meta set-meta">Due cards from every set, typed from memory.</p>
               <Review
@@ -1858,9 +1861,9 @@ export default function App() {
           {showHome && (
             <>
               <h2 id="empty-heading" className={`hero-title${recent.length > 0 ? ' is-compact' : ''}`}>
-                paste your notes. <em>get quizzed.</em>
+                Paste your notes. <em>Get quizzed.</em>
               </h2>
-              {recent.length === 0 && <p className="hero-sub">key terms get blanked. fill them in from memory, then check.</p>}
+              {recent.length === 0 && <p className="hero-sub">Key terms get blanked. Fill them in from memory, then check.</p>}
               {!settings.welcomeDismissed && recent.length === 0 && (
                 <p className="welcome-note" role="note">
                   <span>
@@ -1897,7 +1900,7 @@ export default function App() {
                 <section className="pickup" aria-labelledby="pickup-heading">
                   <div className="pickup-headrow">
                     <h2 id="pickup-heading" className="pickup-head">
-                      pick up
+                      Pick up
                     </h2>
                     <button type="button" className="btn btn-link pickup-clear" onClick={clearHistory}>
                       Clear history
@@ -1930,7 +1933,7 @@ export default function App() {
                               {pct === null ? 'Not checked' : `${pct}%`}
                             </span>
                             <span className="lead-go" aria-hidden="true">
-                              resume
+                              Resume
                             </span>
                           </button>
                         </li>
@@ -1947,7 +1950,7 @@ export default function App() {
               {recent.length === 0 && (
                 <div className="cta-bar">
                   <p className="cta-text">
-                    new here? try the sample <span className="cta-detail">(biology · {wordCount(SAMPLE_MARKDOWN)} words)</span>
+                    New here? Try the sample <span className="cta-detail">(biology · {wordCount(SAMPLE_MARKDOWN)} words)</span>
                   </p>
                   <button type="button" className="btn cta-btn" onClick={() => void startQuiz(SAMPLE_MARKDOWN)}>
                     Start sample
@@ -1987,12 +1990,12 @@ export default function App() {
                   </p>
                 </header>
               ) : (
-                <header className="set-head mode-head">
+                <header className={`set-head mode-head ${MODE_COLOR[mode]}`}>
                   <button type="button" className="btn btn-link mode-back" aria-label={`Back to ${quizTitle}`} onClick={() => openMode('overview')}>
                     <span aria-hidden="true">←</span> {quizTitle}
                   </button>
                   <h2 id="exercise-heading" className="page-title mode-title">
-                    {modeLabel.toLowerCase()}
+                    {modeLabel}
                   </h2>
                 </header>
               )}
@@ -2103,7 +2106,7 @@ export default function App() {
                 <section id="blank-editor" className="card sheet blank-editor" aria-labelledby="blank-editor-heading">
                   <div className="card-head">
                     <h3 id="blank-editor-heading" className="card-title">
-                      edit blanks
+                      Edit blanks
                     </h3>
                     <span className="meta">
                       {blanks.length} {blanks.length === 1 ? 'blank' : 'blanks'}
@@ -2124,7 +2127,7 @@ export default function App() {
                       className="text-input"
                       value={blankText}
                       onChange={(event) => setBlankText(event.target.value)}
-                      placeholder="word or phrase from your notes"
+                      placeholder="Word or phrase from your notes"
                       aria-label="Word or phrase to blank"
                     />
                     <button type="submit" className="btn btn-primary" disabled={isGenerating || !blankText.trim()}>

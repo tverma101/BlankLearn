@@ -154,7 +154,7 @@ export default function Match({ cards, best, onFinish, random = Math.random }: P
         ) : (
           <>
             <h3 id="match-heading" className="card-title">
-              match
+              Match
             </h3>
             <p className="meta">
               Pair each term with its definition as fast as you can. A wrong pair adds one second.

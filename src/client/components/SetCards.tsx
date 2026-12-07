@@ -119,12 +119,12 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
     <section className="set-cards" aria-labelledby="cards-heading">
       <div className="pickup-headrow">
         <h3 id="cards-heading" className="pickup-head">
-          cards <span className="meta">{cards.length}{starred.length > 0 && ` · ${starred.length} starred`}</span>
+          Cards <span className="meta">{cards.length}{starred.length > 0 && ` · ${starred.length} starred`}</span>
         </h3>
         <div className="btn-row cards-tools">
           {cards.length > 1 && (
             <label className="sort-pick">
-              <span className="meta">sort</span>
+              <span className="meta">Sort</span>
               <select className="model-picker" value={sort} onChange={(event) => setSort(event.target.value as CardSort)}>
                 {CARD_SORTS.map(([id, label]) => (
                   <option key={id} value={id}>

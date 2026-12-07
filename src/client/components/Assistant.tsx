@@ -124,7 +124,7 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
     <aside className="assistant" aria-labelledby="assistant-heading" onKeyDown={(event) => event.key === 'Escape' && onClose()}>
       <header className="as-head">
         <h2 id="assistant-heading" className="as-title">
-          ask ai
+          Ask AI
         </h2>
         {messages.length > 0 && (
           <button

@@ -121,7 +121,7 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
   return (
     <section className="create" aria-labelledby="create-heading">
       <h2 id="create-heading" className="page-title">
-        create with ai
+        Create with AI
       </h2>
 
       {!resolved ? (
@@ -148,7 +148,7 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
         >
           <div className="create-line">
             <span className="create-word" id="make-label">
-              make
+              Make
             </span>
             <div className="choice-cards" role="radiogroup" aria-labelledby="make-label">
               {KINDS.map((k) => (
@@ -171,7 +171,7 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
           </div>
           <div className="create-line">
             <label className="create-word" htmlFor="create-from">
-              from
+              From
             </label>
             <Combobox
               id="create-from"

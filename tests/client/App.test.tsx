@@ -149,7 +149,7 @@ describe('BlankLearn App flow', () => {
 
     render(<App />);
     expect(screen.getByRole('heading', { level: 1, name: 'BlankLearn' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'paste your notes. get quizzed.' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Paste your notes. Get quizzed.' })).toBeTruthy();
 
     // No disabled buttons on the first screen.
     expect(screen.getAllByRole('button').filter((b) => (b as HTMLButtonElement).disabled)).toHaveLength(0);
@@ -158,7 +158,7 @@ describe('BlankLearn App flow', () => {
     expect(screen.queryByRole('slider')).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Main' }).textContent).toMatch(/^New setCreate with AIDashboardLibraryReviewAsk AI(⌘|Ctrl)J$/);
     // With no history there is no "pick up" list, only the sample bar.
-    expect(screen.queryByRole('heading', { name: 'pick up' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Pick up' })).toBeNull();
 
     fireEvent.change(difficultySlider(), { target: { value: '70' } });
     expect(screen.getByText('Demanding')).toBeTruthy();
@@ -295,7 +295,7 @@ describe('BlankLearn App flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New set' }));
     fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'paste your notes. get quizzed.' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Paste your notes. Get quizzed.' })).toBeTruthy();
     });
     expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('');
     await waitFor(() => expect(loadSession()).toBeNull());
@@ -316,12 +316,12 @@ describe('BlankLearn App flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
     await waitFor(() => expect(pending.generate).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: 'New set' }));
-    expect(screen.getByRole('heading', { name: 'paste your notes. get quizzed.' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Paste your notes. Get quizzed.' })).toBeTruthy();
 
     await resolvePending(pending.generate[0], fakeResponse(makeGenerateResponse()));
     await waitFor(() => {
       expect(screen.queryByLabelText('Blank 1')).toBeNull();
-      expect(screen.getByRole('heading', { name: 'paste your notes. get quizzed.' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Paste your notes. Get quizzed.' })).toBeTruthy();
     });
   });
 
@@ -334,12 +334,12 @@ describe('BlankLearn App flow', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]);
     await waitFor(() => expect(pending.grade).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: 'New set' }));
-    expect(screen.getByRole('heading', { name: 'paste your notes. get quizzed.' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Paste your notes. Get quizzed.' })).toBeTruthy();
 
     await resolvePending(pending.grade[0], fakeResponse(makeGradeResponse()));
     await waitFor(() => {
       expect(screen.queryByRole('heading', { name: '1 of 2 correct' })).toBeNull();
-      expect(screen.getByRole('heading', { name: 'paste your notes. get quizzed.' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Paste your notes. Get quizzed.' })).toBeTruthy();
     });
   });
 });
@@ -439,7 +439,7 @@ describe('first screen: files and recent quizzes', () => {
 
     // New set leaves the set open: resuming it keeps the typed answers without regenerating.
     fireEvent.click(screen.getByRole('button', { name: 'New set' }));
-    const pickUp = () => within(screen.getByRole('region', { name: 'pick up' }));
+    const pickUp = () => within(screen.getByRole('region', { name: 'Pick up' }));
     let card = pickUp().getByRole('button', { name: /Cells/ });
     expect(card.textContent).toContain('50%');
     expect(card.textContent).toContain('2 blanks');
