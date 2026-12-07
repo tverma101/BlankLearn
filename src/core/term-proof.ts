@@ -270,12 +270,18 @@ const PRODUCTIVE_VERB_RE = /(?:ylate|inate)$/u;
 /** A capitalized word that can name a person, place, or method. `Le` is a
  * real two-letter name particle; determiners and ordinary stopwords are not
  * names. Acronyms (`ATP synthase`) count as the first name word. */
+const nameWordCache = new WeakMap<TermToken, boolean>();
+
 function isNameWord(tok: TermToken | undefined): boolean {
-  if (!isWord(tok) || STOPWORDS.has(tok.normalized) || DETERMINERS.has(tok.normalized)) {
-    return false;
-  }
-  if (tok.acronym) return true;
-  return /^\p{Lu}/u.test(tok.text) && tok.letters >= 2;
+  if (!isWord(tok)) return false;
+  const cached = nameWordCache.get(tok);
+  if (cached !== undefined) return cached;
+  const result =
+    !STOPWORDS.has(tok.normalized) &&
+    !DETERMINERS.has(tok.normalized) &&
+    (tok.acronym || (/^\p{Lu}/u.test(tok.text) && tok.letters >= 2));
+  nameWordCache.set(tok, result);
+  return result;
 }
 
 /** A finite predicate after a name compound. A plural noun with noun
@@ -756,7 +762,24 @@ function isSubjectToken(tok: TermToken | undefined): boolean {
   return true;
 }
 
+const finiteVerbCache = new WeakMap<readonly TermToken[], Int8Array>();
+
 export function isProvablyFiniteVerbAt(toks: readonly TermToken[], index: number): boolean {
+  if (index < 0 || index >= toks.length) return false;
+  let cache = finiteVerbCache.get(toks);
+  if (cache === undefined) {
+    cache = new Int8Array(toks.length);
+    cache.fill(-1);
+    finiteVerbCache.set(toks, cache);
+  }
+  const cached = cache[index];
+  if (cached !== undefined && cached >= 0) return cached === 1;
+  const result = computeProvablyFiniteVerbAt(toks, index);
+  cache[index] = result ? 1 : 0;
+  return result;
+}
+
+function computeProvablyFiniteVerbAt(toks: readonly TermToken[], index: number): boolean {
   const tok = toks[index];
   if (!isThirdPersonLike(tok)) return false;
   // Positive noun morphology (`factors`, `junctions`) can make a plural
@@ -989,12 +1012,45 @@ function isVerbHeadedPredicatePair(
  * dehydrogenase` and `rice cultivation` are terms even when their first word
  * follows another noun or verb. This is what lets the full term enter the
  * shadow map so its halves cannot be blanked alone. */
+type CompoundPairCache = {
+  node: ParsedTextNode;
+  entries: Map<number, boolean>;
+};
+const compoundPairCache = new WeakMap<readonly TermToken[], CompoundPairCache>();
+
 function isProvenCompoundPair(
   node: ParsedTextNode,
   toks: readonly TermToken[],
   from: number,
   to: number,
   enforceThirdPersonDisambiguation = true,
+): boolean {
+  if (to !== from + 1) return false;
+  let cache = compoundPairCache.get(toks);
+  if (cache === undefined || cache.node !== node) {
+    cache = { node, entries: new Map<number, boolean>() };
+    compoundPairCache.set(toks, cache);
+  }
+  const key = from * 2 + (enforceThirdPersonDisambiguation ? 1 : 0);
+  const cached = cache.entries.get(key);
+  if (cached !== undefined) return cached;
+  const result = computeProvenCompoundPair(
+    node,
+    toks,
+    from,
+    to,
+    enforceThirdPersonDisambiguation,
+  );
+  cache.entries.set(key, result);
+  return result;
+}
+
+function computeProvenCompoundPair(
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+  from: number,
+  to: number,
+  enforceThirdPersonDisambiguation: boolean,
 ): boolean {
   if (to !== from + 1) return false;
   const first = toks[from];
@@ -1802,6 +1858,20 @@ function rightEdgeAllows(
  * grammar and no token is a possible finite/non-finite verb form outside a
  * noun-requiring position.
  */
+/**
+ * Extraction asks the same window proof several times: once for frequency,
+ * once for shadowing, once for the candidate, and again for ambiguity checks.
+ * A token array is immutable for its lifetime, and the proof depends only on
+ * that array and the two indexes, so memoize per array. The key packs
+ * `(from, to, enforceThirdPersonDisambiguation)` without allocating strings.
+ */
+type NounPhraseProofCache = {
+  source: string;
+  node: ParsedTextNode;
+  entries: Map<number, boolean>;
+};
+const nounPhraseProofCache = new WeakMap<readonly TermToken[], NounPhraseProofCache>();
+
 export function isProvenNounPhrase(
   source: string,
   node: ParsedTextNode,
@@ -1809,6 +1879,37 @@ export function isProvenNounPhrase(
   from: number,
   to: number,
   enforceThirdPersonDisambiguation = true,
+): boolean {
+  if (from < 0 || to <= from || to >= toks.length) return false;
+  let cache = nounPhraseProofCache.get(toks);
+  if (cache === undefined || cache.source !== source || cache.node !== node) {
+    cache = { source, node, entries: new Map<number, boolean>() };
+    nounPhraseProofCache.set(toks, cache);
+  }
+  const key =
+    (from * (toks.length + 1) + to) * 2 +
+    (enforceThirdPersonDisambiguation ? 1 : 0);
+  const cached = cache.entries.get(key);
+  if (cached !== undefined) return cached;
+  const result = proveNounPhrase(
+    source,
+    node,
+    toks,
+    from,
+    to,
+    enforceThirdPersonDisambiguation,
+  );
+  cache.entries.set(key, result);
+  return result;
+}
+
+function proveNounPhrase(
+  source: string,
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+  from: number,
+  to: number,
+  enforceThirdPersonDisambiguation: boolean,
 ): boolean {
   if (from < 0 || to <= from || to >= toks.length) return false;
   const first = toks[from] as TermToken;

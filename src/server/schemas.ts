@@ -151,22 +151,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Legacy clients may still send the removed no-op `locale` field and the
- * `shuffle`/`seed` options. They are accepted only to keep old payloads
- * working; stripping them here means they never become typed settings or
- * reach the engine.
+ * Legacy clients may still send the removed no-op `locale` field. Strip only
+ * that compatibility field; `shuffle`/`seed` are deliberately not stripped.
+ * Cloze generation has no meaningful use for either, so the strict schemas
+ * reject them with a validation error instead of pretending to honour them.
+ * Study endpoints keep their required, real `seed`.
  */
 function stripLegacyGenerationFields(value: unknown): unknown {
   if (!isRecord(value)) return value;
   const cleaned = { ...value };
   delete cleaned['locale'];
-  const options = cleaned['options'];
-  if (isRecord(options)) {
-    const cleanedOptions = { ...options };
-    delete cleanedOptions['shuffle'];
-    delete cleanedOptions['seed'];
-    cleaned['options'] = cleanedOptions;
-  }
   return cleaned;
 }
 

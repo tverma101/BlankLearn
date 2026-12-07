@@ -15,7 +15,7 @@ Status legend:
 
 | Priority | Status | Finding | Required direction |
 |---|---|---|---|
-| Critical | Open | CPU-bound generation can monopolize the Fastify event loop. Dense valid input and deeply nested emphasis can take seconds or longer. | Add parser/selection complexity budgets, reduce permissive caps, optimize interval bookkeeping, and consider worker isolation/rate limiting before any network deployment. |
+| Critical | Fixed/checkpointed | CPU-bound generation can monopolize the Fastify event loop. Dense valid input and deeply nested emphasis can take seconds or longer. | Added parser/selection complexity budgets, candidate and blank caps, indexed range lookups, fixed-shape candidate ids, and memoized term/verb/pair verdicts. The acceptance probe first measured 531 ms; clean six-run samples improved from a 379 ms median on `ef229bc` to 235 ms on the rebased `f2b803b` tree, with every clean run under 500 ms. Worker isolation and per-client rate limiting remain deployment concerns, documented in the README. |
 | Critical | Open | Manual ranges can split UTF-16 surrogate pairs and create malformed Unicode. Grapheme boundaries can also be split. | Reject invalid range boundaries in core and API; add well-formedness defenses and Unicode tests. |
 | High | Partial | Placeholder-shaped user text can still corrupt **core** Anki export. Generation skips colliding numbers and the client renderer/exporter now leave unmatched tokens literal, but core export still reasons textually/numerically. | Make export occurrence-aware or fail closed on unmatched placeholder-shaped text; test duplicate literals and literals in code/math. |
 | High | Open | Valid HTML entities such as `&amp;` are tokenized as ordinary words, so `amp` can be blanked and the entity corrupted. | Protect valid named/numeric character reference spans before candidate extraction. |
@@ -27,7 +27,7 @@ Status legend:
 
 | Status | Finding | Notes |
 |---|---|---|
-| Open | `shuffle` and `seed` are accepted and affect `exerciseId` but do not alter generation. | Implement deterministic seeded ordering or reject/remove the options. Do not keep misleading no-op identity inputs. |
+| Fixed/checkpointed | `shuffle` and `seed` were accepted cloze options with no effect. | Removed from `GenerationOptions`; the strict HTTP schemas now reject both with `400 VALIDATION` for generate, analyze and grade. Study endpoints keep their real, required `seed`. |
 | Open | Math grading is exact about whitespace around operators: `$x+1$` accepts `x+1` but not `x + 1`. | Add math-aware whitespace canonicalization or math-specific aliases without weakening prose phrase matching. |
 | Open | Fraction tokenization is unreachable: `1/2` becomes `1` and `2` because the broader numeric alternative wins first. | Reorder/restructure the numeric regex; test fractions, dates, ratios, and grading expectations. |
 | Open | A single currency amount such as `$5` is treated as unclosed math and suppresses the rest of its text node. | Extend the currency heuristic before unclosed-math fallback. |
