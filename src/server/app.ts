@@ -254,6 +254,18 @@ function canonicalIncludeSelector(
   };
 }
 
+/**
+ * True when the extractor catalogued this range only as the head of a longer
+ * multiword term. The core refuses to force such a candidate, so the API must
+ * surface that refusal instead of returning 200 with an ignored override.
+ */
+function isPhraseShadowCandidate(candidate: Candidate): boolean {
+  return (
+    Array.isArray(candidate.ineligibleReasons) &&
+    candidate.ineligibleReasons.includes('phrase-shadow')
+  );
+}
+
 /** A candidate is protected unless it is atomic math on a math span. */
 function candidateOverlapsProtectedSpan(
   candidate: Candidate,
@@ -581,6 +593,7 @@ function validateOverrides(
           upgradedSelectors.set(index, canonicalIncludeSelector(selector, upgraded));
           continue;
         }
+        if (isPhraseShadowCandidate(exact)) throw fragmentError(selector);
         includedIds.add(exact.candidateId);
       } else {
         if (protectedSpans.some((span) => rangesOverlap(range, span.range))) {
@@ -664,6 +677,7 @@ function validateOverrides(
       upgradedSelectors.set(index, canonicalIncludeSelector(selector, upgraded));
       continue;
     }
+    if (isPhraseShadowCandidate(picked)) throw fragmentError(selector);
     includedIds.add(picked.candidateId);
   }
 
