@@ -125,14 +125,6 @@ const IRREGULAR_PLURALS = new Set(
   ),
 );
 
-/** Eponyms ending in `s` are names, not plural subjects. The set is closed so
- * a name can never be `Krebs` on one page and a plural noun on another;
- * extend it when a guide surfaces another eponym (`Lewis structure`,
- * `Hess law`, `Chase experiment`). */
-const EPONYM_NAMES = new Set(
-  'ames chase ebbinghaus hess krebs lewis mullis parnas'.split(' '),
-);
-
 const NUMBER_WORDS = new Set(
   'one two three four five six seven eight nine ten first second third'.split(' '),
 );
@@ -275,17 +267,139 @@ function hasVerbStem(tok: TermToken | undefined): boolean {
  * ambiguity when they follow a likely plural subject. */
 const PRODUCTIVE_VERB_RE = /(?:ylate|inate)$/u;
 
-/** True when the token before `index` is a name compound's first word, not a
- * plural subject. This verdict depends only on the name and its head, never on
- * the predicate's complement, so `Krebs cycle occurs`, `Krebs cycle works
- * well` and `Krebs cycle produces ATP` all agree. */
+/** A capitalized word that can name a person, place, or method. `Le` is a
+ * real two-letter name particle; determiners and ordinary stopwords are not
+ * names. Acronyms (`ATP synthase`) count as the first name word. */
+function isNameWord(tok: TermToken | undefined): boolean {
+  if (!isWord(tok) || STOPWORDS.has(tok.normalized) || DETERMINERS.has(tok.normalized)) {
+    return false;
+  }
+  if (tok.acronym) return true;
+  return /^\p{Lu}/u.test(tok.text) && tok.letters >= 2;
+}
+
+/** A finite predicate after a name compound. A plural noun with noun
+ * morphology (`proteins`, `mutations`) is an object, not the predicate; this
+ * is what keeps `Proteins produce proteins` from becoming a name compound. */
+/** A span must not start in the middle of a multiword name: `Weinberg
+ * equilibrium` is a fragment of `Hardy Weinberg equilibrium`, and `Weinberg`
+ * alone is not a term at that occurrence. */
+function startsInsideName(toks: readonly TermToken[], index: number): boolean {
+  if (index <= 0 || !isNameWord(toks[index]) || !isNameWord(toks[index - 1])) {
+    return false;
+  }
+  return gapIsWhitespace(
+    toks[index - 1]!.node,
+    toks[index - 1] as TermToken,
+    toks[index] as TermToken,
+  );
+}
+
+function isNamePredicateAt(toks: readonly TermToken[], index: number): boolean {
+  const tok = toks[index];
+  if (!isWord(tok)) return false;
+  if (LINKING_VERBS.has(tok.normalized) || SUBJECT_AUXILIARIES.has(tok.normalized)) {
+    return true;
+  }
+  return isThirdPersonLike(tok) && !hasNounStemEvidence(tok);
+}
+
+/** The one owner of "is this a capitalized name compound subject?". A name
+ * starts at a capitalized word, may contain several capitalized name words
+ * (`Hardy Weinberg`, `Le Chatelier`), and is followed by a singular head and a
+ * finite predicate. The verdict stops at the head; it never looks at the
+ * predicate's object, so `Krebs cycle occurs`, `Krebs cycle works well` and
+ * `Krebs cycle produces ATP` agree. */
+function nameCompoundAt(
+  toks: readonly TermToken[],
+  start: number,
+): { head: number; predicate: number } | null {
+  if (!isNameWord(toks[start])) return null;
+  // Starting inside a longer name would expose `Weinberg principle` as if it
+  // were the whole term. Only the first capitalized name word starts a span.
+  const before = toks[start - 1];
+  if (
+    isNameWord(before) &&
+    gapIsWhitespace(before.node, before, toks[start] as TermToken)
+  ) {
+    return null;
+  }
+  let nameEnd = start;
+  while (
+    isNameWord(toks[nameEnd + 1]) &&
+    gapIsWhitespace(
+      toks[nameEnd]!.node,
+      toks[nameEnd] as TermToken,
+      toks[nameEnd + 1] as TermToken,
+    )
+  ) {
+    nameEnd += 1;
+  }
+  const head = nameEnd + 1;
+  const headTok = toks[head];
+  if (!isWord(headTok) || !gapIsWhitespace(headTok.node, toks[nameEnd] as TermToken, headTok)) {
+    return null;
+  }
+  // A plural head (`Spindle fibers`, `Gap junctions`) is a plural subject or
+  // compound, not a singular name subject.
+  if (isPluralLike(headTok) || isThirdPersonLike(headTok) || isVerbForm(headTok)) {
+    return null;
+  }
+  if (isAdverbToken(headTok)) return null;
+  // A single capitalized word is a name only when its head is a study noun
+  // (`Nernst equation`, `Ames test`). Without this, ordinary sentence-initial
+  // noun compounds (`Lactate dehydrogenase`, `Facilitated diffusion`) would be
+  // claimed as proper names and lose their object fallback. Multiword names
+  // (`Hardy Weinberg`, `Le Chatelier`) are unambiguous and skip the head list.
+  if (
+    nameEnd === start &&
+    !(isWord(headTok) && COMMON_NAME_HEADS.has(headTok.normalized))
+  ) {
+    return null;
+  }
+  const predicate = head + 1;
+  const predicateTok = toks[predicate];
+  if (
+    !isWord(predicateTok) ||
+    !gapIsWhitespace(predicateTok.node, headTok, predicateTok) ||
+    !isNamePredicateAt(toks, predicate)
+  ) {
+    return null;
+  }
+  return { head, predicate };
+}
+
+/** Common study-guide heads without derivational morphology (`test`, `model`).
+ * They are heads, not names: a single capitalized word is accepted as a name
+ * only before one of these (`Ames test`, `Nernst equation`), never before an
+ * ordinary predicate or derivational noun (`Cells produce`, `Lactate
+ * dehydrogenase`). Multiword names do not need the list. */
+const COMMON_NAME_HEADS = new Set(
+  'test assay trial study model principle law effect theory hypothesis method protocol technique experiment analysis curve plot graph table diagram apparatus setup stain reaction process pathway cycle equation constant coefficient index scale factor'.split(
+    ' ',
+  ),
+);
+
+/** True when the token before `index` is a name compound's head, not a plural
+ * subject. This is the same `nameCompoundAt` verdict the modifier and phrase
+ * paths consume; it only looks backwards for the start of the name run. */
 function isNameCompoundSubject(toks: readonly TermToken[], index: number): boolean {
-  const first = toks[index - 2];
-  const head = toks[index - 1];
-  if (!isWord(first) || !isWord(head)) return false;
-  if (!first.sentenceStart || !/^\p{Lu}/u.test(first.text)) return false;
-  if (!EPONYM_NAMES.has(first.normalized)) return false;
-  return !isThirdPersonLike(head);
+  const head = index - 1;
+  if (!isWord(toks[head])) return false;
+  let start = head - 1;
+  if (start < 0 || !isNameWord(toks[start])) return false;
+  while (start > 0) {
+    const prev = toks[start - 1];
+    if (
+      !isNameWord(prev) ||
+      !gapIsWhitespace(prev.node, prev, toks[start] as TermToken)
+    ) {
+      break;
+    }
+    start -= 1;
+  }
+  const compound = nameCompoundAt(toks, start);
+  return compound !== null && compound.head === head && compound.predicate === index;
 }
 
 /** A plural-looking token immediately before `index` is likely the subject of
@@ -333,8 +447,19 @@ const ADVERB_NOUN_EXCEPTIONS = new Set(
   'family assembly anomaly monopoly supply ally fly jelly bully reply imply apply multiply'.split(' '),
 );
 
+/** Adverbs that cannot head a study term even though they are too short for
+ * the `-ly`/`-ward` morphology test. `well` is the important one: it otherwise
+ * reads as the object of `works well` and suppresses the real subject. */
+const NON_NOMINAL_ADVERBS = new Set(
+  'well however therefore thus hence nevertheless nonetheless moreover furthermore meanwhile otherwise instead indeed perhaps maybe soon later again once twice together'.split(
+    ' ',
+  ),
+);
+
 function isAdverbToken(tok: TermToken | undefined): boolean {
-  if (!isWord(tok) || tok.letters < 5) return false;
+  if (!isWord(tok)) return false;
+  if (NON_NOMINAL_ADVERBS.has(tok.normalized)) return true;
+  if (tok.letters < 5) return false;
   if (ADVERB_NOUN_EXCEPTIONS.has(tok.normalized)) return false;
   return tok.normalized.endsWith('ly') || tok.normalized.endsWith('ward');
 }
@@ -594,9 +719,14 @@ export function isProvablyFiniteVerbAt(toks: readonly TermToken[], index: number
   // `focuses parallel rays` is still a verb despite the `-us` stem.
   const evidence = hasNounStemEvidence(tok);
   const prev = toks[index - 1];
+  const nameSubject = isNameCompoundSubject(toks, index);
   const compoundSubject =
     (isModifierToken(toks, index - 1) && isSubjectToken(toks[index - 2])) ||
-    isNameCompoundSubject(toks, index);
+    nameSubject;
+  // The name verdict owns the subject and predicate together. Once it says
+  // this token is the predicate, no complement-shaped ambiguity may reinterpret
+  // it as a base verb (`Nernst equation calculates membrane potential`).
+  if (nameSubject) return true;
   // A base-form word after a plural subject is that subject's predicate
   // (`Cells produce proteins`), not the subject of the next word. Without
   // this guard the object `proteins` reads as a clause-final finite verb and
@@ -1068,6 +1198,18 @@ function hasNominalDisambiguation(
     ) {
       return true;
     }
+    // A counted object (`exports three sodium ions`) keeps the predicate as
+    // the lead evidence even though a numeral sits between them. A chemistry
+    // head (`6 O2 molecules`) stays a fragment of its quantity+head run.
+    if (
+      isWord(toks[from]) &&
+      isNumeral(lead) &&
+      from > 1 &&
+      gapIsWhitespace(node, lead, toks[from] as TermToken) &&
+      isClausePredicateAt(toks, from - 2)
+    ) {
+      return true;
+    }
   }
   // A determiner immediately before the span (`The repair enzymes methylate`)
   // proves the plural head nominal when the span is a subject head immediately
@@ -1119,34 +1261,52 @@ export function isAmbiguousThirdPersonPair(
 
 function isNameModifier(toks: readonly TermToken[], index: number): boolean {
   const tok = toks[index];
-  if (!isWord(tok) || !eligibleWordTok(tok)) return false;
-  if (tok.normalized === 'i') return false;
+  if (!isWord(tok)) return false;
+  const capitalized = /^\p{Lu}/u.test(tok.text);
+  if (!capitalized && !tok.acronym) return false;
+  if (STOPWORDS.has(tok.normalized) || DETERMINERS.has(tok.normalized)) return false;
+  if (!tok.acronym && tok.letters < 2) return false;
   // Mid-sentence capitalisation or an acronym is a proper name. A
-  // sentence-initial capital is only a name when the next token is a plural
-  // noun (`Gap junctions`, `Spindle fibers`); otherwise it is a subject head
+  // sentence-initial capital is a name only when the name-compound verdict
+  // recognizes the whole subject; otherwise it is a subject head
   // (`Enzymes lower ...`, `Kinase autophosphorylates ...`).
   if (tok.acronym) return true;
-  if (/^\p{Lu}/u.test(tok.text)) {
-    if (!tok.sentenceStart) return true;
-    const next = toks[index + 1];
-    if (!isWord(next)) return false;
-    // `Gibbs free energy`: a sentence-initial name followed by an adjective.
-    if (isAdjectiveToken(next)) return true;
-    // `Gap junctions`: a name followed by a plural whose singular is a strong
-    // noun. `Enzymes lower` is a subject and base verb, not a name.
-    if (next.normalized.endsWith('s') && !next.normalized.endsWith('ss')) {
-      const stem = next.normalized.slice(0, -1);
-      return IRREGULAR_PLURALS.has(next.normalized) || NOUN_SUFFIX_RE.test(stem);
-    }
-    // `Krebs cycle`, `Ames test`: a known eponym followed by a non-predicate
-    // word names the compound. The subject rule must not depend on the verb's
-    // complement, so this check looks only at the potential head.
-    if (EPONYM_NAMES.has(tok.normalized) && !isThirdPersonLike(next) && !isVerbForm(next)) {
-      return true;
-    }
-    return false;
+  if (!tok.sentenceStart) return true;
+  if (nameCompoundAt(toks, index)) return true;
+  const next = toks[index + 1];
+  if (!isWord(next)) return false;
+  // `Gibbs free energy`: a sentence-initial name followed by an adjective.
+  if (isAdjectiveToken(next)) return true;
+  // `Gap junctions`: a name followed by a plural whose singular is a strong
+  // noun. `Enzymes lower` is a subject and base verb, not a name.
+  if (next.normalized.endsWith('s') && !next.normalized.endsWith('ss')) {
+    const stem = next.normalized.slice(0, -1);
+    return IRREGULAR_PLURALS.has(next.normalized) || NOUN_SUFFIX_RE.test(stem);
   }
   return false;
+}
+
+/** True when the predicate at `index` has a proven nominal object. This is
+ * used only to prefer the object over a sentence-initial name subject; the
+ * object proof is the same noun proof candidates use, not a guess from the
+ * next word. */
+function hasProvenObjectAfter(
+  source: string,
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+  predicate: number,
+): boolean {
+  const object = predicate + 1;
+  if (!isWord(toks[object])) return false;
+  // Two-word objects (`amino acids`) are complete terms; a modifier + 3sg head
+  // (`equilibrium shifts`) is not, so `isProvenNounPhrase` decides first.
+  if (isWord(toks[object + 1]) && isProvenNounPhrase(source, node, toks, object, object + 1)) {
+    return true;
+  }
+  // A noun-shaped word followed by a 3sg-looking word is the head of a longer
+  // object (`equilibrium shifts`), not a standalone object.
+  if (isThirdPersonLike(toks[object + 1])) return false;
+  return isProvenNounWord(source, node, toks, object);
 }
 
 /** True when the token at `index` is followed by a bare predicate with its
@@ -1604,7 +1764,11 @@ export function isProvenNounPhrase(
   const first = toks[from] as TermToken;
   const last = toks[to] as TermToken;
   if (!isWord(first) || !(isWord(last) || isChemistryToken(last))) return false;
-  const firstName = /^\p{Lu}$/u.test(first.text);
+  // A capitalized name word can be shorter than the ordinary three-letter
+  // content floor (`Le Chatelier`); the name verdict below still decides
+  // whether the span is a subject.
+  if (startsInsideName(toks, from)) return false;
+  const firstName = isNameWord(first) || /^\p{Lu}$/u.test(first.text);
   if (!eligibleWordTok(first) && !firstName) return false;
   if (isWord(last) && !eligibleWordTok(last) && !isChemistryToken(last)) return false;
   if (STOPWORDS.has(first.normalized) || STOPWORDS.has(last.normalized)) return false;
@@ -1626,19 +1790,17 @@ export function isProvenNounPhrase(
   ) {
     return false;
   }
-  // A sentence-initial name compound is only a fallback subject: when its
-  // predicate takes a nominal object, the object is the concept to quiz. This
-  // runs before the pair shortcut because `Ames test` is itself a proven
-  // compound. Both paths consume the same name verdict, so the subject does
-  // not also become eligible beside `detects mutations`.
+  // The name verdict owns the whole subject span, including multiword names.
+  // A sentence-initial subject is a fallback when its predicate takes no
+  // proven object; against a proven object, the object remains the concept.
+  const nameCompound = nameCompoundAt(toks, from);
   if (
-    from === 0 &&
-    to === from + 1 &&
-    isNameCompoundSubject(toks, to + 1) &&
-    isProvablyFiniteVerbAt(toks, to + 1) &&
-    hasBaseObjectAhead(toks, to + 1)
+    nameCompound !== null &&
+    nameCompound.head === to &&
+    nameCompound.predicate === to + 1
   ) {
-    return false;
+    if (from === 0 && hasProvenObjectAfter(source, node, toks, to + 1)) return false;
+    return true;
   }
   if (
     to === from + 1 &&
@@ -1779,10 +1941,11 @@ export function isProvenNounWord(
   toks: readonly TermToken[],
   index: number,
   isCueBoundary?: (tok: TermToken) => boolean,
-): boolean {
-  const tok = toks[index];
+): boolean {  const tok = toks[index];
   if (!isWord(tok) || !eligibleWordTok(tok)) return false;
+  if (startsInsideName(toks, index)) return false;
   if (STOPWORDS.has(tok.normalized)) return false;
+
   if (isVerbForm(tok)) return false;
   if (isAdverbToken(tok)) return false;
   if (isHyphenatedModifier(tok)) return false;
@@ -1940,10 +2103,11 @@ export function isClausePredicateAt(
 ): boolean {
   const tok = toks[index];
   if (!isWord(tok)) return false;
-  // A function word or adverb is never a clause predicate. Without this the
-  // base-after-plural branch read `and`/`during` as predicates and rescued
-  // the wrong spans (`potassium` after `and`) from shadowing.
-  if (isStopword(tok) || isAdverbToken(tok)) return false;
+  // A numeral, bare function word or adverb is never a clause predicate.
+  // STOPWORDS also carries common academic verbs (`calculates`, `describes`,
+  // `predicts`); those are predicates, so the boundary test must not use the
+  // content-stopword set.
+  if (isNumeral(tok) || isBareFunctionWord(tok) || isAdverbToken(tok)) return false;
   if (isProvablyFiniteVerbAt(toks, index)) return true;
   // `water cycle drives weather systems`: a 3sg word after a subject and
   // before a nominal object is the predicate even when the conservative
@@ -2128,7 +2292,7 @@ export function enumeratePhrases(
   };
   for (let i = 0; i < toks.length; i += 1) {
     const first = toks[i] as TermToken;
-    if (!isWord(first) || !eligibleWordTok(first)) continue;
+    if (!isWord(first) || (!eligibleWordTok(first) && !isNameWord(first))) continue;
     if (DETERMINERS.has(first.normalized) || PREPOSITIONS.has(first.normalized)) continue;
     if (STOPWORDS.has(first.normalized)) continue;
     // A numeral introduces a quantity phrase (`three sodium ions`); the
