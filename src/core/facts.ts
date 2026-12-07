@@ -12,12 +12,20 @@
  *   3. key term in context: the first usable bold span becomes the answer and
  *      the sentence, with that span hidden, becomes the prompt.
  *
- * Never takes an answer from code, math, URLs, HTML, headings or front matter.
+ * The safety boundary is the parsed document from `markdown.ts`: cards are
+ * taken only from prose outside that parser's protected spans (code, math,
+ * links, raw HTML, entities, front matter) and illustrative spans (worked
+ * examples, sample problems, `for example` sentences). A card can never
+ * create a blank inside content the cloze engine would preserve.
  */
 
 import { STOPWORDS } from './candidates.js';
 import { sha256Hex } from './hash.js';
+import type { ParsedDocument, ParsedTextNode } from './internal.js';
+import { parseMarkdownDocument } from './markdown.js';
 import { normalizeAnswer } from './normalize.js';
+import { buildRangeIndex } from './ranges.js';
+import type { SourceRange } from './types.js';
 
 export const FACTS_VERSION = 'blanklearn-facts-v1';
 export const MAX_CARDS = 200;
@@ -46,85 +54,251 @@ const LEADING_SKIP = new Set([
   'what', 'which', 'who', 'why', 'how', 'rule', 'note', 'remember', 'tip'
 ]);
 
-type Block = { text: string; line: number; list: boolean };
+/** Text copied from the source plus a map from each character to its source offset. */
+type MappedText = { text: string; map: number[] };
 
-/** Split notes into prose blocks (paragraphs, list items, quotes) and tables, skipping unsafe regions. */
-function blocksOf(markdown: string): { prose: Block[]; tableRows: Array<{ cells: string[]; line: number }> } {
-  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
-  const prose: Block[] = [];
-  const tableRows: Array<{ cells: string[]; line: number }> = [];
-  let fence: string | null = null;
-  let mathBlock = false;
-  let para: Block | null = null;
-  const flush = () => {
-    if (para && para.text.trim()) prose.push({ ...para, text: para.text.trim() });
-    para = null;
-  };
+type ProseUnit = MappedText & {
+  /** 1-based source line where the block starts. */
+  line: number;
+  /** A list item gets whole-item definition detection before sentence fallback. */
+  list: boolean;
+};
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const raw = lines[i] as string;
-    const line = raw.trim();
-    // Front matter at the very top.
-    if (i === 0 && /^(---|\+\+\+)$/.test(line)) {
-      const close = line;
-      let j = i + 1;
-      while (j < lines.length && (lines[j] as string).trim() !== close) j += 1;
-      if (j < lines.length) {
-        i = j;
+type TableRow = {
+  term: string;
+  definition: string;
+  termRange: SourceRange;
+  definitionRange: SourceRange;
+  line: number;
+};
+
+type SentencePart = { text: string; start: number; end: number };
+
+type DefinitionCandidate = {
+  term: string;
+  definition: string;
+  /** Offsets of the kept text inside the sentence/unit it was read from. */
+  termIndex: number;
+  definitionIndex: number;
+};
+
+function lineStartsOf(source: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < source.length; i += 1) {
+    if (source.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+/** 1-based line for a source offset. */
+function lineAt(starts: readonly number[], offset: number): number {
+  let lo = 0;
+  let hi = starts.length - 1;
+  let found = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((starts[mid] as number) <= offset) {
+      found = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return found + 1;
+}
+
+/**
+ * Copy a source slice into a parser-friendly single line. Structural prefixes
+ * (list markers, blockquote `>`, table pipes) are removed, but every kept
+ * character keeps its exact source offset so a sentence can be checked
+ * against the parser's protected/illustrative spans.
+ */
+function mappedSlice(
+  source: string,
+  start: number,
+  end: number,
+  opts: { list?: boolean; quote?: boolean; tableCell?: boolean } = {},
+): MappedText {
+  let from = Math.max(0, Math.min(source.length, start));
+  let to = Math.max(from, Math.min(source.length, end));
+
+  if (opts.list) {
+    const raw = source.slice(from, to);
+    const marker = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/.exec(raw);
+    if (marker) from += marker[0].length;
+  }
+  if (opts.tableCell) {
+    while (from < to && /[ \t|]/.test(source[from] as string)) from += 1;
+    while (to > from && /[ \t|\r]/.test(source[to - 1] as string)) to -= 1;
+  }
+
+  const chars: string[] = [];
+  const map: number[] = [];
+  let atLineStart = true;
+  for (let i = from; i < to; i += 1) {
+    if (opts.quote && atLineStart) {
+      let j = i;
+      while (j < to && (source[j] === ' ' || source[j] === '\t')) j += 1;
+      if (source[j] === '>') {
+        j += 1;
+        if (source[j] === ' ') j += 1;
+        i = j - 1;
         continue;
       }
     }
-    const fenceMatch = /^(```+|~~~+)/.exec(line);
-    if (fence) {
-      if (fenceMatch && line.startsWith(fence)) fence = null;
+    const ch = source[i] as string;
+    if (ch === '\r') continue;
+    if (ch === '\n') {
+      // One Markdown source line is one prose space for definition matching.
+      chars.push(' ');
+      map.push(i);
+      atLineStart = true;
       continue;
     }
-    if (fenceMatch) {
-      flush();
-      fence = fenceMatch[1] as string;
-      continue;
-    }
-    if (line === '$$' || (line.startsWith('$$') && !line.slice(2).includes('$$'))) {
-      flush();
-      mathBlock = !mathBlock;
-      continue;
-    }
-    if (mathBlock) continue;
-    if (!line) {
-      flush();
-      continue;
-    }
-    if (/^#{1,6}\s/.test(line) || /^<[^>]+>/.test(line) || /^([-*_])\1{2,}$/.test(line)) {
-      flush();
-      continue;
-    }
-    if (/^\|.*\|$/.test(line)) {
-      flush();
-      if (/^\|[\s:|-]+\|$/.test(line)) continue;
-      tableRows.push({ cells: line.slice(1, -1).split('|').map((c) => c.trim()), line: i + 1 });
-      continue;
-    }
-    const item = /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line.replace(/^>\s?/, ''));
-    if (item) {
-      flush();
-      para = { text: item[1] as string, line: i + 1, list: true };
-      continue;
-    }
-    const text = line.replace(/^>\s?/, '');
-    if (para) para.text += ` ${text}`;
-    else para = { text, line: i + 1, list: false };
+    chars.push(ch);
+    map.push(i);
+    atLineStart = false;
   }
-  flush();
-  // A two-column table with a header: drop the header row.
-  return { prose, tableRows: tableRows.slice(1).filter((r) => r.cells.length === 2) };
+
+  let left = 0;
+  let right = chars.length;
+  while (left < right && /\s/.test(chars[left] as string)) left += 1;
+  while (right > left && /\s/.test(chars[right - 1] as string)) right -= 1;
+  return { text: chars.slice(left, right).join(''), map: map.slice(left, right) };
 }
 
-/** Sentence split that leaves "vs.", "e.g." and decimals alone. */
-function sentencesOf(text: string): string[] {
-  return text
-    .split(/(?<=[.!?])\s+(?=[\p{Lu}*$`(“"])/u)
-    .map((s) => s.trim())
-    .filter(Boolean);
+function mappedRange(
+  mapped: MappedText,
+  start = 0,
+  end = mapped.text.length,
+): SourceRange | null {
+  if (start < 0 || end > mapped.text.length || end <= start) return null;
+  const first = mapped.map[start];
+  const last = mapped.map[end - 1];
+  if (first === undefined || last === undefined) return null;
+  return { start: first, end: last + 1 };
+}
+
+function textNodesByBlock(parsed: ParsedDocument): Map<string, ParsedTextNode[]> {
+  const byBlock = new Map<string, ParsedTextNode[]>();
+  for (const node of parsed.textNodes) {
+    const list = byBlock.get(node.blockId);
+    if (list) list.push(node);
+    else byBlock.set(node.blockId, [node]);
+  }
+  for (const list of byBlock.values()) {
+    list.sort((a, b) => a.range.start - b.range.start || a.range.end - b.range.end);
+  }
+  return byBlock;
+}
+
+/**
+ * Prose is what the parser says is prose: paragraph, list-item and blockquote
+ * blocks with their own text nodes. Headings, code, display math, HTML and
+ * front matter never reach this stage.
+ */
+function proseUnits(parsed: ParsedDocument, nodesByBlock: Map<string, ParsedTextNode[]>): ProseUnit[] {
+  const starts = lineStartsOf(parsed.sourceMarkdown);
+  const units: ProseUnit[] = [];
+  for (const block of parsed.blocks) {
+    if (block.type !== 'paragraph' && block.type !== 'list-item' && block.type !== 'blockquote') {
+      continue;
+    }
+    const nodes = nodesByBlock.get(block.blockId);
+    if (!nodes || nodes.length === 0) continue;
+    // Stop at the block's own last node. A containing list item's range can
+    // include nested items; only its own nodes belong to this card unit.
+    const last = nodes[nodes.length - 1] as ParsedTextNode;
+    const mapped = mappedSlice(parsed.sourceMarkdown, block.range.start, last.range.end, {
+      list: block.type === 'list-item',
+      quote: block.type === 'blockquote' || block.type === 'list-item',
+    });
+    if (mapped.text.trim() === '') continue;
+    units.push({
+      ...mapped,
+      line: lineAt(starts, block.range.start),
+      list: block.type === 'list-item',
+    });
+  }
+  return units;
+}
+
+/**
+ * Two-column tables only, with the parser's header row and example-column
+ * spans excluded. Cells are grouped by source line because each table cell is
+ * its own parser block.
+ */
+function tableRows(
+  parsed: ParsedDocument,
+  nodesByBlock: Map<string, ParsedTextNode[]>,
+): TableRow[] {
+  const starts = lineStartsOf(parsed.sourceMarkdown);
+  const rowsByLine = new Map<
+    number,
+    Array<{ header: boolean; text: MappedText; range: SourceRange }>
+  >();
+  for (const block of parsed.blocks) {
+    if (block.type !== 'table-cell') continue;
+    const nodes = nodesByBlock.get(block.blockId);
+    if (!nodes || nodes.length === 0) continue;
+    const mapped = mappedSlice(parsed.sourceMarkdown, block.range.start, block.range.end, {
+      tableCell: true,
+    });
+    const range = mappedRange(mapped);
+    if (!range || mapped.text.trim() === '') continue;
+    const line = lineAt(starts, block.range.start);
+    const row = rowsByLine.get(line) ?? [];
+    row.push({ header: block.isTableHeader === true, text: mapped, range });
+    rowsByLine.set(line, row);
+  }
+
+  const rows: TableRow[] = [];
+  for (const line of [...rowsByLine.keys()].sort((a, b) => a - b)) {
+    const cells = rowsByLine.get(line) as Array<{
+      header: boolean;
+      text: MappedText;
+      range: SourceRange;
+    }>;
+    if (cells.length !== 2 || cells.some((cell) => cell.header)) continue;
+    const [termCell, definitionCell] = cells as [
+      (typeof cells)[number],
+      (typeof cells)[number],
+    ];
+    rows.push({
+      term: termCell.text.text,
+      definition: definitionCell.text.text,
+      termRange: termCell.range,
+      definitionRange: definitionCell.range,
+      line,
+    });
+  }
+  return rows;
+}
+
+/**
+ * Sentence ranges that leave "vs.", "e.g." and decimals alone. The offsets
+ * are relative to the mapped unit text, so mappedRange can recover source
+ * ranges for protection checks.
+ */
+function sentencesOf(text: string): SentencePart[] {
+  const parts: SentencePart[] = [];
+  const push = (from: number, to: number): void => {
+    let start = from;
+    let end = to;
+    while (start < end && /\s/.test(text[start] as string)) start += 1;
+    while (end > start && /\s/.test(text[end - 1] as string)) end -= 1;
+    if (end > start) parts.push({ text: text.slice(start, end), start, end });
+  };
+
+  const boundary = /(?<=[.!?])\s+(?=[\p{Lu}*$`(“"])/gu;
+  let from = 0;
+  for (const match of text.matchAll(boundary)) {
+    const index = match.index ?? 0;
+    push(from, index);
+    from = index + match[0].length;
+  }
+  push(from, text.length);
+  return parts;
 }
 
 const hasUnsafe = (s: string) => /`|\$|https?:\/\/|<[a-z/]/i.test(s);
@@ -153,32 +327,83 @@ function cleanTerm(term: string): string {
   return term.trim().replace(/^(the|a|an)\s+/i, '').replace(/[:,]$/, '').trim();
 }
 
-function definitionFrom(sentence: string): { term: string; definition: string } | null {
+function definitionFrom(sentence: string): DefinitionCandidate | null {
   const bold = /^(\*\*|__)(.+?)\1\s*(?:[:–—-]\s+|\s+(?:means|is called|is known as|refers to|is defined as|is|are)\s+)(.+)$/u.exec(sentence);
   if (bold) {
     const term = bold[2] as string;
     const definition = trimDefinition(bold[3] as string);
-    if (isGoodTerm(term) && wordsIn(definition).length >= 2) return { term, definition };
+    if (isGoodTerm(term) && wordsIn(definition).length >= 2) {
+      const termIndex = bold[0].indexOf(term);
+      const definitionIndex = bold[0].lastIndexOf(definition);
+      return {
+        term,
+        definition,
+        termIndex: termIndex >= 0 ? termIndex : 0,
+        definitionIndex:
+          definitionIndex >= 0
+            ? definitionIndex
+            : Math.max(0, sentence.length - definition.length),
+      };
+    }
   }
   const m = DEFINITION_VERB.exec(sentence);
   if (m?.groups) {
-    const term = cleanTerm(m.groups.term as string);
+    const rawTerm = m.groups.term as string;
+    const term = cleanTerm(rawTerm);
     const definition = trimDefinition(m.groups.rest as string);
-    const startsCapital = /^[\p{Lu}*$]/u.test((m.groups.term as string).trim());
+    const startsCapital = /^[\p{Lu}*$]/u.test(rawTerm.trim());
     if (startsCapital && isGoodTerm(term) && !/[,;]/.test(term) && wordsIn(definition).length >= 2) {
-      return { term, definition };
+      const termIndex = rawTerm.indexOf(term);
+      const definitionIndex = m[0].lastIndexOf(definition);
+      return {
+        term,
+        definition,
+        termIndex: termIndex >= 0 ? termIndex : 0,
+        definitionIndex:
+          definitionIndex >= 0
+            ? definitionIndex
+            : Math.max(0, sentence.length - definition.length),
+      };
     }
   }
   return null;
 }
 
-function listDefinition(text: string): { term: string; definition: string } | null {
+function listDefinition(text: string): DefinitionCandidate | null {
   const m = /^(.{2,60}?)\s*(?::|\s[–—-])\s+(.+)$/u.exec(text);
   if (!m) return null;
   const term = cleanTerm(m[1] as string);
   const definition = trimDefinition(m[2] as string);
   if (!isGoodTerm(term) || wordsIn(definition).length < 1) return null;
-  return { term, definition };
+  const termIndex = m[1].indexOf(term);
+  const definitionIndex = m[0].lastIndexOf(definition);
+  return {
+    term,
+    definition,
+    termIndex: termIndex >= 0 ? termIndex : 0,
+    definitionIndex:
+      definitionIndex >= 0 ? definitionIndex : Math.max(0, text.length - definition.length),
+  };
+}
+
+function sentenceRange(
+  unit: MappedText,
+  sentence: SentencePart,
+  start: number,
+  length: number,
+): SourceRange | null {
+  return mappedRange(unit, sentence.start + start, sentence.start + start + length);
+}
+
+/**
+ * Markup that must never be the *content* of a card. A cloze prompt may show a
+ * formula or link as visible context, exactly as the cloze passage does, but a
+ * card's answer/term and its definition text stay prose.
+ */
+function hasProtectedMarkup(text: string): boolean {
+  return /`|\$|https?:\/\/|<[a-z/]|\[[^\]]*\]\(|&(?:[A-Za-z][A-Za-z0-9]{1,31}|#\d{1,7}|#x[0-9A-Fa-f]{1,6});/i.test(
+    text,
+  );
 }
 
 function cardId(kind: CardKind, term: string, definition: string): string {
@@ -187,7 +412,32 @@ function cardId(kind: CardKind, term: string, definition: string): string {
 
 /** Extract study cards from Markdown notes. Same input, same cards, same order. */
 export function extractCards(sourceMarkdown: string): StudyCard[] {
-  const { prose, tableRows } = blocksOf(sourceMarkdown);
+  const parsed = parseMarkdownDocument(sourceMarkdown);
+  const nodesByBlock = textNodesByBlock(parsed);
+  const prose = proseUnits(parsed, nodesByBlock);
+  const rows = tableRows(parsed, nodesByBlock);
+
+  const protectedIndex = buildRangeIndex(parsed.protectedSpans.map((span) => span.range));
+  const illustrativeIndex = buildRangeIndex(
+    parsed.illustrativeSpans.map((span) => span.range),
+  );
+  // Math may stay visible in a cloze prompt, as it does in the cloze passage.
+  // Code, links, HTML, entities and front matter disqualify the whole sentence
+  // because they are not prose a card should be built from.
+  const nonMathProtectedIndex = buildRangeIndex(
+    parsed.protectedSpans
+      .filter((span) => span.kind !== 'inline-math' && span.kind !== 'display-math')
+      .map((span) => span.range),
+  );
+  const isProtected = (range: SourceRange): boolean =>
+    protectedIndex.overlaps(range.start, range.end);
+  const isUnsafeContext = (range: SourceRange): boolean =>
+    nonMathProtectedIndex.overlaps(range.start, range.end);
+  const isIllustrative = (range: SourceRange): boolean =>
+    illustrativeIndex.overlaps(range.start, range.end);
+  const entirelyProtected = (range: SourceRange): boolean =>
+    protectedIndex.covers(range.start, range.end);
+
   const cards: StudyCard[] = [];
   const seen = new Set<string>();
   const add = (kind: CardKind, term: string, definition: string, context: string, line: number) => {
@@ -205,39 +455,87 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
       line: block.line,
       run: () => {
         if (block.list) {
-          const def = definitionFrom(block.text) ?? listDefinition(block.text);
-          if (def) {
-            add('definition', def.term, def.definition, block.text, block.line);
-            return;
+          const whole = mappedRange(block);
+          if (whole && !isIllustrative(whole) && !isUnsafeContext(whole)) {
+            const def = definitionFrom(block.text) ?? listDefinition(block.text);
+            if (def) {
+              const termRange = mappedRange(block, def.termIndex, def.termIndex + def.term.length);
+              const definitionRange = mappedRange(
+                block,
+                def.definitionIndex,
+                def.definitionIndex + def.definition.length,
+              );
+              if (
+                termRange &&
+                definitionRange &&
+                !isProtected(termRange) &&
+                !entirelyProtected(definitionRange) &&
+                !hasProtectedMarkup(def.definition)
+              ) {
+                add('definition', def.term, def.definition, block.text, block.line);
+                return;
+              }
+            }
           }
         }
         for (const sentence of sentencesOf(block.text)) {
-          const def = definitionFrom(sentence);
+          const range = mappedRange(block, sentence.start, sentence.end);
+          if (!range || isIllustrative(range) || isUnsafeContext(range)) continue;
+          const def = definitionFrom(sentence.text);
           if (def) {
-            add('definition', def.term, def.definition, sentence, block.line);
+            const termRange = sentenceRange(block, sentence, def.termIndex, def.term.length);
+            const definitionRange = sentenceRange(
+              block,
+              sentence,
+              def.definitionIndex,
+              def.definition.length,
+            );
+            if (
+              termRange &&
+              definitionRange &&
+              !isProtected(termRange) &&
+              !entirelyProtected(definitionRange) &&
+              !hasProtectedMarkup(def.definition)
+            ) {
+              add('definition', def.term, def.definition, sentence.text, block.line);
+            }
             continue;
           }
           // One key term per sentence, so a prompt never shows another card's answer from the same sentence.
-          for (const b of sentence.matchAll(/(\*\*|__)(.+?)\1/g)) {
+          for (const b of sentence.text.matchAll(/(\*\*|__)(.+?)\1/g)) {
             const answer = b[2] as string;
             if (!isGoodTerm(answer) || hasUnsafe(answer)) continue;
-            const before = sentence.slice(0, b.index);
-            const after = sentence.slice((b.index ?? 0) + (b[0] as string).length);
+            const answerStart = (b.index ?? 0) + (b[1] as string).length;
+            const answerRange = sentenceRange(block, sentence, answerStart, answer.length);
+            // A cloze prompt may show a protected span as visible context; the
+            // answer itself must never come from one.
+            if (!answerRange || isProtected(answerRange)) continue;
+            const before = sentence.text.slice(0, b.index);
+            const after = sentence.text.slice((b.index ?? 0) + (b[0] as string).length);
             const prompt = `${before}${CLOZE_GAP}${after}`;
             if (wordsIn(prompt).length < 4) continue;
-            add('cloze', answer, prompt, sentence, block.line);
+            add('cloze', answer, prompt, sentence.text, block.line);
             break;
           }
         }
       }
     });
   }
-  for (const row of tableRows) {
+  for (const row of rows) {
     items.push({
       line: row.line,
       run: () => {
-        const [term, definition] = row.cells as [string, string];
-        if (isGoodTerm(term) && !hasUnsafe(term) && wordsIn(definition).length >= 1) {
+        if (isIllustrative(row.termRange) || isIllustrative(row.definitionRange)) return;
+        if (isUnsafeContext(row.termRange) || isUnsafeContext(row.definitionRange)) return;
+        if (isProtected(row.termRange) || entirelyProtected(row.definitionRange)) return;
+        const term = row.term;
+        const definition = row.definition;
+        if (
+          isGoodTerm(term) &&
+          !hasUnsafe(term) &&
+          !hasProtectedMarkup(definition) &&
+          wordsIn(definition).length >= 1
+        ) {
           add('definition', cleanTerm(term), trimDefinition(definition), `${term} — ${definition}`, row.line);
         }
       }

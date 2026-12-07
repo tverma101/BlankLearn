@@ -67,6 +67,103 @@ describe('extractCards', () => {
   it('returns no cards for notes without facts', () => {
     expect(extractCards('just some words without any structure at all')).toEqual([]);
   });
+
+  it('never takes cards from worked examples or example sentences', () => {
+    const notes = [
+      '# Study guide',
+      '',
+      '- **Osmosis** is the diffusion of water.',
+      '',
+      'For example, **sodium ions** move outward while **potassium ions** move inward.',
+      '',
+      'For instance, glycolysis is the first step of respiration.',
+      '',
+      'Active transport uses carriers such as **channel proteins**.',
+      '',
+      '## Worked example: the pump',
+      '',
+      'The pump hydrolyses **ATP** to move ions.',
+      '',
+      '## Key terms',
+      '',
+      '- **Entropy** is total disorder.',
+    ].join('\n');
+
+    expect(extractCards(notes).map((card) => card.term)).toEqual(['Osmosis', 'Entropy']);
+    expect(extractCards('For example, **mitochondria** make **ATP** in cells.')).toEqual([]);
+  });
+
+  it('keeps the non-example sentence of a paragraph that also contains an example', () => {
+    const notes =
+      '- **Osmosis** is water movement. For example, **cells** swell in pure water.';
+    expect(extractCards(notes).map((card) => card.term)).toEqual(['Osmosis']);
+  });
+
+  it('never takes cards from front matter, code, math, links, entities or raw HTML', () => {
+    const notes = [
+      '---',
+      'title: **Secret** means hidden value',
+      '---',
+      '# **Heading** means nothing here',
+      '```',
+      '**Code** means this is code',
+      '```',
+      '$$',
+      '**Math** means x',
+      '$$',
+      '- **Entry** is about &amp; symbols.',
+      '- **LinkTerm** is explained at [the site](https://example.com).',
+      '- <span>**HtmlTerm** is raw HTML.</span>',
+      '',
+      '**Real** means a card from prose.',
+    ].join('\n');
+
+    expect(extractCards(notes).map((card) => card.term)).toEqual(['Real']);
+  });
+
+  it('does not mistake a leading horizontal rule for front matter and lose a section', () => {
+    const notes = [
+      '---',
+      '',
+      '## Terms',
+      '',
+      '- **Entropy** is total disorder.',
+      '',
+      '---',
+      '',
+      '## More terms',
+      '',
+      '- **Enthalpy** is total heat content.',
+    ].join('\n');
+
+    expect(extractCards(notes).map((card) => card.term)).toEqual(['Entropy', 'Enthalpy']);
+  });
+
+  it('keeps a prose prompt with a formula but never takes a formula definition', () => {
+    expect(
+      extractCards('Oxygen forms **water** ($\\text{H}_2\\text{O}$) at the end of the chain.').map(
+        (card) => card.term,
+      ),
+    ).toEqual(['water']);
+    expect(extractCards('- **Enthalpy** is the total heat content $H$.')).toEqual([]);
+  });
+
+  it('skips an Example table column but keeps an ordinary two-column table', () => {
+    const notes = [
+      '| Process | Example |',
+      '| --- | --- |',
+      '| Osmosis | Water crosses a membrane. |',
+      '| Diffusion | Dye spreads through water. |',
+      '',
+      '| Term | Meaning |',
+      '| --- | --- |',
+      '| ATP | cellular energy currency |',
+    ].join('\n');
+
+    expect(extractCards(notes).map((card) => [card.term, card.definition])).toEqual([
+      ['ATP', 'cellular energy currency'],
+    ]);
+  });
 });
 
 describe('applyCardEdits', () => {
