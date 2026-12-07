@@ -137,6 +137,14 @@ describe('parseMarkdownDocument', () => {
     expect(parsed.wordCount).toBe(4);
   });
 
+  it('treats a lone dollar amount as currency, not unclosed math', () => {
+    const source = 'The ticket costs $5 and includes a guided tour.';
+    const parsed = parseMarkdownDocument(source);
+    expect(parsed.protectedSpans.filter((s) => s.kind === 'inline-math')).toHaveLength(0);
+    expect(parsed.warnings.some((w) => w.code === 'UNCLOSED_MATH')).toBe(false);
+    expect(nodeWithText(source, 'The ticket costs $5 and includes a guided tour.')).toBeTruthy();
+  });
+
   it('does not treat a currency pair as math', () => {
     const source = 'Tickets cost $5 and $10 today for everyone here.';
     const parsed = parseMarkdownDocument(source);
@@ -152,8 +160,70 @@ describe('parseMarkdownDocument', () => {
     expect(nodeWithText(source, 'diagram')?.context.inLink).toBe(false);
     const dests = parsed.protectedSpans.filter((s) => s.kind === 'link-destination').map((s) => s.raw);
     expect(dests).toContain('pic.png');
-    expect(dests).toContain('https://example.com/ref');
+    expect(
+      parsed.protectedSpans.some(
+        (s) => s.kind === 'link-definition' && s.raw === '[id]: https://example.com/ref',
+      ),
+    ).toBe(true);
     expect(parsed.textNodes.some((n) => n.text.includes('pic.png'))).toBe(false);
+    expect(
+      parsed.protectedSpans.some((s) => s.kind === 'image-alt' && s.raw === 'diagram'),
+    ).toBe(true);
+  });
+
+  it('protects HTML character references from becoming blanks', () => {
+    const source = 'Use &amp; carefully in Markdown text with enough words here.';
+    const parsed = parseMarkdownDocument(source);
+    expect(
+      parsed.protectedSpans.some((s) => s.kind === 'html' && s.raw === '&amp;'),
+    ).toBe(true);
+    expect(parsed.textNodes.some((n) => n.text.includes('&amp;'))).toBe(true);
+  });
+
+  it('protects YAML and TOML front matter as metadata', () => {
+    const yamlSource = [
+      '---',
+      'title: Thermodynamics study guide',
+      'tags: [entropy, enthalpy]',
+      '---',
+      '',
+      '# Entropy',
+      '',
+      'Entropy measures disorder in a system.',
+    ].join('\n');
+    const yamlParsed = parseMarkdownDocument(yamlSource);
+    const yamlSpan = yamlParsed.protectedSpans.find((s) => s.kind === 'frontmatter');
+    expect(yamlSpan).toBeTruthy();
+    expect(yamlSpan?.raw.startsWith('---\ntitle:')).toBe(true);
+    expect(yamlParsed.textNodes.some((n) => n.text.includes('title:'))).toBe(false);
+    expect(yamlParsed.blocks.some((b) => b.type === 'heading' && b.range.start === 0)).toBe(false);
+
+    const tomlSource = ['+++', 'title = "Cell biology notes"', '+++', '', 'Cells store energy.'].join('\n');
+    const tomlParsed = parseMarkdownDocument(tomlSource);
+    expect(tomlParsed.protectedSpans.some((s) => s.kind === 'frontmatter')).toBe(true);
+    expect(tomlParsed.textNodes.some((n) => n.text.includes('title ='))).toBe(false);
+  });
+
+  it('keeps a leading thematic break as prose when no closing delimiter follows', () => {
+    const source = ['---', '', 'First paragraph with enough words to study entropy and enthalpy here.'].join('\n');
+    const parsed = parseMarkdownDocument(source);
+    expect(parsed.protectedSpans.some((s) => s.kind === 'frontmatter')).toBe(false);
+    expect(parsed.textNodes.some((n) => n.text.includes('First paragraph'))).toBe(true);
+  });
+
+  it('protects a whole reference definition so labels keep resolving', () => {
+    const source = [
+      'Entropy is explained in the [guide][entropy-ref] and in the [notes][entropy-ref].',
+      '',
+      '[entropy-ref]: https://example.com/entropy',
+    ].join('\n');
+    const parsed = parseMarkdownDocument(source);
+    expect(
+      parsed.protectedSpans.some(
+        (s) => s.kind === 'link-definition' && s.raw === '[entropy-ref]: https://example.com/entropy',
+      ),
+    ).toBe(true);
+    expect(parsed.textNodes.some((n) => n.text.includes('[entropy-ref]:'))).toBe(false);
   });
 
   it('handles GFM strikethrough and task list items', () => {

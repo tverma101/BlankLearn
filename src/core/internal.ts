@@ -53,6 +53,8 @@ export type ParsedDocument = {
   blocks: ParsedBlock[];
   textNodes: ParsedTextNode[];
   protectedSpans: ProtectedSpan[];
+  /** Example/sample ranges that must never be blanked automatically. */
+  illustrativeSpans: IllustrativeSpan[];
   warnings: ClozeWarning[];
   wordCount: number;
 };

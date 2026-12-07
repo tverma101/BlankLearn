@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ALGORITHM_VERSION } from '../../src/core/constants.js';
 import type { Candidate, ProtectedSpan } from '../../src/core/types.js';
 import type { CandidateExtraction, ParsedDocument } from '../../src/core/internal.js';
 
@@ -45,6 +46,7 @@ function makeParsed(
       },
     ],
     protectedSpans: [],
+    illustrativeSpans: [],
     warnings: [],
     wordCount: source.match(/\S+/g)?.length ?? 0,
     ...overrides,
@@ -103,7 +105,7 @@ describe('analyzeCandidates', () => {
 
     const result = analyzeCandidates({ sourceMarkdown: source, difficulty: 40 });
 
-    expect(result.algorithmVersion).toBe('blanklearn-cloze-v1');
+    expect(result.algorithmVersion).toBe(ALGORITHM_VERSION);
     expect(result.candidates).toHaveLength(2);
     // Extractor ids are remapped to stable content hashes at this boundary.
     for (const candidate of result.candidates) {

@@ -4,6 +4,8 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import type { ClozeWarning, ProtectedSpan, ProtectedSpanKind, SourceRange } from './types.js';
 import type { BlockType, ParsedBlock, ParsedDocument, ParsedTextNode } from './internal.js';
+import { detectIllustrativeContent } from './illustrative.js';
+import { mergeRanges } from './ranges.js';
 
 /**
  * Minimal structural view of the mdast tree produced by remark.
@@ -31,12 +33,94 @@ type WalkCtx = {
   inListItem: boolean;
   inBlockquote: boolean;
   inTableCell: boolean;
+  tableHeaderRow?: boolean;
 };
 
 const processor = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
 
 function pad(n: number): string {
   return String(n).padStart(4, '0');
+}
+
+/**
+ * Detect a YAML (`---`) or TOML (`+++`) front matter block at the very start
+ * of the document. remark is not configured with a front-matter plugin, so
+ * without this pre-scan the block is parsed as a setext heading or paragraph
+ * and its metadata becomes blankable prose. A closing delimiter must arrive
+ * within a small bounded window, and the body must contain at least one
+ * metadata-shaped key (or TOML table/entry). A horizontal-rule-delimited
+ * lesson therefore stays prose instead of being swallowed.
+ */
+function looksLikeYamlFrontMatterBody(lines: readonly string[]): boolean {
+  let keys = 0;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed === '' || trimmed.startsWith('#')) continue;
+    // YAML list items and indented continuations are part of a metadata
+    // value; only explicit `key:` lines make the block metadata-shaped.
+    if (/^\s*-\s+\S/.test(line)) continue;
+    if (/^\s+\S/.test(line)) continue;
+    if (!/^(?:"[^"]+"|'[^']+'|[A-Za-z_][A-Za-z0-9_.-]*)\s*:\s*.*$/.test(line)) {
+      return false;
+    }
+    keys += 1;
+  }
+  return keys > 0;
+}
+
+function looksLikeTomlFrontMatterBody(lines: readonly string[]): boolean {
+  let entries = 0;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed === '' || trimmed.startsWith('#')) continue;
+    if (/^\[\[[^\]]+\]\]$/.test(trimmed) || /^\[[^\]]+\]$/.test(trimmed)) {
+      entries += 1;
+      continue;
+    }
+    if (/^[A-Za-z0-9_.-]+\s*=\s*.+$/.test(trimmed)) {
+      entries += 1;
+      continue;
+    }
+    if (/^\s+\S/.test(line)) continue;
+    return false;
+  }
+  return entries > 0;
+}
+
+function looksLikeFrontMatterBody(opener: '---' | '+++', lines: readonly string[]): boolean {
+  return opener === '+++' ? looksLikeTomlFrontMatterBody(lines) : looksLikeYamlFrontMatterBody(lines);
+}
+
+function detectFrontMatterRange(source: string): SourceRange | null {
+  const MAX_FRONT_MATTER_LINES = 200;
+  const MAX_FRONT_MATTER_CHARS = 16 * 1024;
+  let lineStart = source.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const firstBreak = source.indexOf('\n', lineStart);
+  const firstEnd = firstBreak === -1 ? source.length : firstBreak;
+  const opener = source.slice(lineStart, firstEnd).replace(/\r$/, '');
+  if (opener !== '---' && opener !== '+++') return null;
+  if (firstBreak === -1) return null;
+
+  let pos = firstBreak + 1;
+  let lines = 0;
+  const bodyLines: string[] = [];
+  while (pos <= source.length && lines < MAX_FRONT_MATTER_LINES && pos - lineStart <= MAX_FRONT_MATTER_CHARS) {
+    const nextBreak = source.indexOf('\n', pos);
+    const lineEnd = nextBreak === -1 ? source.length : nextBreak;
+    const line = source.slice(pos, lineEnd).replace(/\r$/, '');
+    if (line === opener) {
+      // A bare delimiter pair is a horizontal-rule lesson unless the body
+      // actually looks like YAML/TOML metadata. This keeps `---` dividers
+      // and their instructional prose from being skipped.
+      if (!looksLikeFrontMatterBody(opener, bodyLines)) return null;
+      return { start: 0, end: nextBreak === -1 ? source.length : nextBreak + 1 };
+    }
+    bodyLines.push(line);
+    lines += 1;
+    if (nextBreak === -1) break;
+    pos = nextBreak + 1;
+  }
+  return null;
 }
 
 /**
@@ -58,6 +142,7 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
     throw new TypeError('parseMarkdownDocument: sourceMarkdown must be a string');
   }
   const source = sourceMarkdown;
+  const frontMatterRange = detectFrontMatterRange(source);
   const tree = processor.parse(source) as unknown as MdNode;
 
   const blocks: ParsedBlock[] = [];
@@ -224,10 +309,14 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
     if (alt.trim() !== '') {
       const altStart = raw.startsWith('![') ? 2 : raw.indexOf('[') + 1;
       if (altStart >= 2 && raw.slice(altStart, altStart + alt.length) === alt) {
-        addTextNode(
-          { start: range.start + altStart, end: range.start + altStart + alt.length },
-          { ...ctx, inLink: false },
-        );
+        const altRange = {
+          start: range.start + altStart,
+          end: range.start + altStart + alt.length,
+        };
+        // Alt text cannot become a visible input, so a blank there would be
+        // unrecoverable. Keep the prose node for context, but protect it.
+        addProtected('image-alt', altRange, ctx.blockId);
+        addTextNode(altRange, { ...ctx, inLink: false });
       }
     }
     const dest = findDestinationRange(raw, range.start, node.url);
@@ -269,6 +358,16 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
 
   function walk(node: MdNode, ctx: WalkCtx, nextStartsDigit = false): void {
     const range = rangeOf(node);
+    // Front matter is metadata, not study content. Skip AST nodes wholly
+    // inside it so it contributes no blocks, candidates, or heading context.
+    if (
+      frontMatterRange &&
+      range &&
+      range.start >= frontMatterRange.start &&
+      range.end <= frontMatterRange.end
+    ) {
+      return;
+    }
     switch (node.type) {
       case 'root': {
         walkChildren(node, ctx);
@@ -302,7 +401,15 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
         walkChildren(node, { ...ctx, blockId: block.blockId, inBlockquote: true });
         return;
       }
-      case 'table':
+      case 'table': {
+        // GFM's first table row is the header row. Its cells are column
+        // labels, not study content, so mark them before extraction can
+        // consider the labels as blank candidates.
+        (node.children ?? []).forEach((row, rowIndex) => {
+          walk(row, { ...ctx, tableHeaderRow: rowIndex === 0 });
+        });
+        return;
+      }
       case 'tableRow': {
         walkChildren(node, ctx);
         return;
@@ -310,6 +417,7 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
       case 'tableCell': {
         if (!range) return;
         const block = newBlock('table-cell', range);
+        if (ctx.tableHeaderRow) block.isTableHeader = true;
         walkChildren(node, { ...ctx, blockId: block.blockId, inTableCell: true });
         return;
       }
@@ -392,9 +500,10 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
       case 'definition': {
         if (!range) return;
         const block = newBlock('other', range);
-        const raw = source.slice(range.start, range.end);
-        const dest = findDestinationRange(raw, range.start, node.url) ?? range;
-        addProtected('link-destination', dest, block.blockId);
+        // Reference definitions do not render as prose, but their labels must
+        // keep resolving. Protect the whole definition so a blank can never
+        // break `[label]: destination` links elsewhere in the document.
+        addProtected('link-definition', range, block.blockId);
         return;
       }
       case 'footnoteDefinition': {
@@ -442,6 +551,15 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
     let i = 0;
     while (i < n) {
       const ch = raw[i] as string;
+      if (ch === '&') {
+        const entity =
+          /^&(?:[A-Za-z][A-Za-z0-9]{1,31}|#\d{1,7}|#x[0-9A-Fa-f]{1,6});/.exec(raw.slice(i));
+        if (entity) {
+          protect('html', i, i + entity[0].length);
+          i += entity[0].length;
+          continue;
+        }
+      }
       if (ch === '\\') {
         const nx = raw[i + 1];
         if (nx === '(' || nx === '[') {
@@ -531,6 +649,15 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
           i = found + 1;
           continue;
         }
+        // A lone `$` immediately followed by an amount ("It costs $5.") is
+        // currency, not an unclosed math delimiter. Treat it as literal text
+        // so the rest of the sentence stays eligible and no false warning is
+        // surfaced. A real unclosed formula usually starts with a command or
+        // identifier, not a bare number.
+        if (/^\d/.test(next)) {
+          i += 1;
+          continue;
+        }
         addWarning('UNCLOSED_MATH', 'Unclosed inline math delimiter; the remainder of the text is protected as math.', {
           start: base + i,
           end: base + n,
@@ -541,6 +668,8 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
       i += 1;
     }
   }
+
+  if (frontMatterRange) addProtected('frontmatter', frontMatterRange);
 
   walk(tree, {
     blockId: null,
@@ -566,25 +695,63 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
   );
 
   // Word count over prose only: text outside every protected span.
+  // Protected spans are merged and walked with a per-node binary search, so
+  // dense documents (thousands of spans) stay linear instead of quadratic.
   const wordRe = /[\p{L}\p{N}]+(?:['’ʼ-][\p{L}\p{N}]+)*/gu;
+  const mergedProtected = mergeRanges(protectedSpans.map((span) => span.range));
+  const sortedTextNodes = [...textNodes].sort(
+    (a, b) => a.range.start - b.range.start || a.range.end - b.range.end,
+  );
   let wordCount = 0;
-  for (const tp of textNodes) {
-    const overlaps = protectedSpans
-      .filter((s) => s.range.start < tp.range.end && tp.range.start < s.range.end)
-      .sort((a, b) => a.range.start - b.range.start);
+  const countIn = (from: number, to: number) => {
+    if (to <= from) return;
+    const slice = source.slice(from, to);
+    wordCount += (slice.match(wordRe) ?? []).length;
+  };
+  for (const tp of sortedTextNodes) {
+    // First merged span whose end is after this node's start.
+    let lo = 0;
+    let hi = mergedProtected.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if ((mergedProtected[mid] as SourceRange).end <= tp.range.start) lo = mid + 1;
+      else hi = mid;
+    }
     let cursor = tp.range.start;
-    const countIn = (from: number, to: number) => {
-      if (to <= from) return;
-      const slice = source.slice(from, to);
-      wordCount += (slice.match(wordRe) ?? []).length;
-    };
-    for (const s of overlaps) {
-      const segEnd = Math.max(cursor, Math.min(s.range.start, tp.range.end));
+    for (let i = lo; i < mergedProtected.length; i += 1) {
+      const span = mergedProtected[i] as SourceRange;
+      if (span.start >= tp.range.end) break;
+      const segEnd = Math.max(cursor, Math.min(span.start, tp.range.end));
       countIn(cursor, segEnd);
-      cursor = Math.max(cursor, Math.min(s.range.end, tp.range.end));
+      cursor = Math.max(cursor, Math.min(span.end, tp.range.end));
+      if (cursor >= tp.range.end) break;
     }
     countIn(cursor, tp.range.end);
   }
 
-  return { sourceMarkdown: source, blocks, textNodes, protectedSpans, warnings, wordCount };
+  let illustrativeSpans: ParsedDocument['illustrativeSpans'] = [];
+  try {
+    illustrativeSpans = detectIllustrativeContent({
+      sourceMarkdown: source,
+      blocks,
+      textNodes,
+    });
+  } catch {
+    // Example protection must never take the whole document down. Parsing
+    // and generation still work; the warning keeps the degradation visible.
+    addWarning(
+      'UNSUPPORTED_MARKDOWN_SKIPPED',
+      'Illustrative-content detection failed; example protection may be incomplete.',
+    );
+  }
+
+  return {
+    sourceMarkdown: source,
+    blocks,
+    textNodes,
+    protectedSpans,
+    illustrativeSpans,
+    warnings,
+    wordCount,
+  };
 }
