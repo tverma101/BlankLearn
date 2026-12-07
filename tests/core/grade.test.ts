@@ -104,7 +104,9 @@ describe('gradeAnswers: replay and scoring', () => {
   it('replays generation from the exact generationInput', () => {
     gradeAnswers(requestWith([{ blankId: 'BL000001', value: 'photosynthesis' }]));
     expect(mocks.generateClozeInternal).toHaveBeenCalledTimes(1);
-    expect(mocks.generateClozeInternal).toHaveBeenCalledWith(generationInput);
+    expect(mocks.generateClozeInternal).toHaveBeenCalledWith(generationInput, {
+      validateOverrides: true,
+    });
   });
 
   it('grades normalized submissions (case, chemistry, numbers) as correct', () => {

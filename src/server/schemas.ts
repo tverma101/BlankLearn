@@ -4,9 +4,7 @@ import type {
   AnalyzeRequest,
   CandidateSelector,
   GenerationInput,
-  GradeRequest,
-  ManualOverrides,
-  SourceRange
+  GradeRequest
 } from '../core/types.js';
 import { MAX_CARDS } from '../core/facts.js';
 import { MAX_TEST_QUESTIONS } from '../core/study.js';
@@ -232,36 +230,6 @@ export function parseGradeRequest(body: unknown): GradeRequest {
     throw validationError(result.error);
   }
   return result.data;
-}
-
-function selectorKey(selector: CandidateSelector | { range: SourceRange }): string {
-  if ('candidateId' in selector) {
-    return `candidateId:${selector.candidateId}`;
-  }
-  if ('text' in selector) {
-    return `text:${selector.text}#${selector.occurrence ?? ''}`;
-  }
-  return `range:${selector.range.start}-${selector.range.end}`;
-}
-
-/**
- * Exact include/exclude repeats of the same selector are a conflict no
- * matter how the core resolves selectors. Semantic checks (selector exists,
- * targets a protected span) stay in the core and surface via error mapping.
- */
-export function assertNoOverrideConflicts(overrides: ManualOverrides | undefined): void {
-  if (!overrides?.include?.length || !overrides.exclude?.length) {
-    return;
-  }
-  const excluded = new Set(overrides.exclude.map(selectorKey));
-  for (const selector of overrides.include) {
-    if (excluded.has(selectorKey(selector))) {
-      throw new ProblemError(
-        'OVERRIDE_CONFLICT',
-        'The same candidate is both included and excluded by manual overrides.'
-      );
-    }
-  }
 }
 
 // ── Study modes: cards, practice test, learn ─────────────────────────────────
