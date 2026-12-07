@@ -54,6 +54,18 @@ const LEADING_SKIP = new Set([
   'what', 'which', 'who', 'why', 'how', 'rule', 'note', 'remember', 'tip'
 ]);
 
+/**
+ * Closed list of generic sentence subjects. This only applies to definition
+ * sentences whose term was inferred from grammar (`A process is spontaneous…`),
+ * never to an explicitly marked term (`**Process** is…`, a list entry or a
+ * table cell). Those markers mean the author chose the term deliberately.
+ */
+const GENERIC_SENTENCE_TERMS = new Set([
+  'process', 'processes', 'thing', 'things', 'system', 'systems',
+  'result', 'results', 'form', 'forms', 'part', 'parts', 'type', 'types',
+  'way', 'ways'
+]);
+
 /** Text copied from the source plus a map from each character to its source offset. */
 type MappedText = { text: string; map: number[] };
 
@@ -352,7 +364,13 @@ function definitionFrom(sentence: string): DefinitionCandidate | null {
     const term = cleanTerm(rawTerm);
     const definition = trimDefinition(m.groups.rest as string);
     const startsCapital = /^[\p{Lu}*$]/u.test(rawTerm.trim());
-    if (startsCapital && isGoodTerm(term) && !/[,;]/.test(term) && wordsIn(definition).length >= 2) {
+    if (
+      startsCapital &&
+      isGoodTerm(term) &&
+      !/[,;]/.test(term) &&
+      !GENERIC_SENTENCE_TERMS.has(normalizeAnswer(term)) &&
+      wordsIn(definition).length >= 2
+    ) {
       const termIndex = rawTerm.indexOf(term);
       const definitionIndex = m[0].lastIndexOf(definition);
       return {
@@ -410,6 +428,28 @@ function cardId(kind: CardKind, term: string, definition: string): string {
   return `card_${sha256Hex(`${FACTS_VERSION}\u0000${kind}\u0000${term}\u0000${definition}`).slice(0, 16)}`;
 }
 
+/**
+ * One card per normalized term and one per normalized prompt/definition.
+ * Two cards that share either side can only produce identical prompts or
+ * duplicate answer options, so the first card in reading order wins. Empty
+ * sides are dropped rather than treated as one shared empty value.
+ */
+export function dedupeCards(cards: readonly StudyCard[]): StudyCard[] {
+  const seenTerms = new Set<string>();
+  const seenDefinitions = new Set<string>();
+  const out: StudyCard[] = [];
+  for (const card of cards) {
+    const term = normalizeAnswer(plain(card.term));
+    const definition = normalizeAnswer(plain(card.definition));
+    if (!term || !definition) continue;
+    if (seenTerms.has(term) || seenDefinitions.has(definition)) continue;
+    seenTerms.add(term);
+    seenDefinitions.add(definition);
+    out.push(card);
+  }
+  return out;
+}
+
 /** Extract study cards from Markdown notes. Same input, same cards, same order. */
 export function extractCards(sourceMarkdown: string): StudyCard[] {
   const parsed = parseMarkdownDocument(sourceMarkdown);
@@ -439,12 +479,16 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
     protectedIndex.covers(range.start, range.end);
 
   const cards: StudyCard[] = [];
-  const seen = new Set<string>();
+  const seenTerms = new Set<string>();
+  const seenDefinitions = new Set<string>();
   const add = (kind: CardKind, term: string, definition: string, context: string, line: number) => {
-    const key = normalizeAnswer(plain(term));
-    if (!key || seen.has(key) || cards.length >= MAX_CARDS) return;
-    if (normalizeAnswer(plain(definition)) === key) return;
-    seen.add(key);
+    const termKey = normalizeAnswer(plain(term));
+    const definitionKey = normalizeAnswer(plain(definition));
+    if (!termKey || !definitionKey || termKey === definitionKey) return;
+    if (seenTerms.has(termKey) || seenDefinitions.has(definitionKey)) return;
+    if (cards.length >= MAX_CARDS) return;
+    seenTerms.add(termKey);
+    seenDefinitions.add(definitionKey);
     cards.push({ id: cardId(kind, term, definition), kind, term: term.trim(), definition: definition.trim(), context, line });
   };
 
@@ -566,29 +610,36 @@ export function addedCardId(term: string, definition: string): string {
 
 /**
  * Apply edits to extracted cards. Pure: same cards and edits, same result.
- * Added cards whose term already exists (after normalisation) are skipped.
+ * Cards whose normalized term or definition already exists are skipped.
  */
 export function applyCardEdits(cards: readonly StudyCard[], edits: CardEdits | undefined): StudyCard[] {
-  if (!edits) return [...cards];
+  if (!edits) return dedupeCards(cards);
   const deleted = new Set(edits.deleted ?? []);
   const out: StudyCard[] = [];
-  const seen = new Set<string>();
+  const seenTerms = new Set<string>();
+  const seenDefinitions = new Set<string>();
+  const add = (card: StudyCard): void => {
+    const term = normalizeAnswer(plain(card.term));
+    const definition = normalizeAnswer(plain(card.definition));
+    if (!term || !definition || seenTerms.has(term) || seenDefinitions.has(definition)) return;
+    if (out.length >= MAX_CARDS) return;
+    seenTerms.add(term);
+    seenDefinitions.add(definition);
+    out.push(card);
+  };
   for (const card of cards) {
     if (deleted.has(card.id)) continue;
     const change = edits.changed?.[card.id];
     const next = change && clean(change.term) && clean(change.definition)
       ? { ...card, term: clean(change.term), definition: clean(change.definition) }
       : card;
-    seen.add(normalizeAnswer(plain(next.term)));
-    out.push(next);
+    add(next);
   }
   for (const added of edits.added ?? []) {
     const term = clean(added.term);
     const definition = clean(added.definition);
-    const key = normalizeAnswer(plain(term));
-    if (!term || !definition || !key || seen.has(key) || out.length >= MAX_CARDS) continue;
-    seen.add(key);
-    out.push({ id: addedCardId(term, definition), kind: 'definition', term, definition, context: '', line: 0 });
+    if (!term || !definition) continue;
+    add({ id: addedCardId(term, definition), kind: 'definition', term, definition, context: '', line: 0 });
   }
   return out;
 }
