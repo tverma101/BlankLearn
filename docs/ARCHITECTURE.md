@@ -32,10 +32,13 @@ that knows every policy:
   `illustrative.ts` owns example detection.
 - `term-proof.ts` owns the structural boundary proof that decides whether a
   span is a complete noun phrase. It has no tagger or model dependency;
-  unproven spans are rejected rather than blanked. A lowercase base-form word
-  after a noun subject is that subject's predicate; compound-head spellings
-  (`-ase`, `-ide`, `-or`) are not positive noun evidence for it, so `release
-  energy` is not a term while `lactate dehydrogenase` is.
+  unproven spans are rejected rather than blanked. One pair verdict owns "is
+  this a verb-headed predicate?": a base-form word after a plural subject is
+  a predicate (`Cells generate glucose`, `Cells release energy`), while the
+  same spelling after a singular head is a noun compound (`lactate
+  dehydrogenase`, `kinase activity`). The object after a clause boundary is a
+  fresh noun phrase, so the quiz keeps `glucose` or `energy` instead of
+  shadowing it with the verb.
 - `substantive.ts` owns whether a candidate is study content: a heading or a
   definition cue anywhere in the span is ineligible, and the noun proof uses
   the same cue predicate as a boundary so the concept beside the cue
