@@ -22,11 +22,12 @@ import { summarizeActivity } from './activity';
 import { loadSettings, saveSettings, type Appearance, type Settings as SettingsValue } from './settings';
 import Review, { type ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, recordOutcomes, today } from './progress';
+import { LIBRARY_SORT_KEY, LIBRARY_SORTS, readLibrarySort, sortLibrary, type LibrarySort } from './librarySort';
 import { FileTextError, MAX_DOCUMENT_BYTES, readDocxText, readPdfText } from './fileText';
 import ClozeDocument from './components/ClozeDocument';
 import ScorePanel from './components/ScorePanel';
 import { formatTenths } from './components/Match';
-import { MODES, StudyMode, useStudySet, type Mode } from './components/StudySet';
+import { MODES, ModeGrid, SetCardList, StudyMode, modeLabel as labelForMode, useStudySet, type Mode } from './components/StudySet';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
 import { addAttempt, clearProgress, loadProgress, saveProgress, updateStoredProgress, type SetProgress } from './studyStore';
 import { TOP_BOX, type ReviewOutcome } from '../core/review';
@@ -296,6 +297,15 @@ export default function App() {
     saveSettings(next);
   }, []);
   const [librarySearch, setLibrarySearch] = useState('');
+  const [librarySort, setLibrarySortState] = useState<LibrarySort>(readLibrarySort);
+  const setLibrarySort = (next: LibrarySort) => {
+    setLibrarySortState(next);
+    try {
+      localStorage.setItem(LIBRARY_SORT_KEY, next);
+    } catch {
+      // A private window may refuse storage; the order still applies for this visit.
+    }
+  };
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
     initialRoute.view === 'settings' ? (initialRoute.section ?? 'general') : 'general'
   );
@@ -311,7 +321,7 @@ export default function App() {
   // screens, so Back (or the set in the sidebar) returns to it with answers intact.
   const initialSetId = initialSession?.generationInput ? recentIdFor(initialSession.generationInput.sourceMarkdown) : null;
   const [mode, setMode] = useState<Mode>(() =>
-    initialRoute.view === 'set' && initialRoute.setId === initialSetId ? initialRoute.mode : 'notes'
+    initialRoute.view === 'set' && initialRoute.setId === initialSetId ? initialRoute.mode : 'blanks'
   );
   const [view, setView] = useState<View>(() => {
     if (initialRoute.view === 'home' && !hasHash()) return initialSession?.exercise ? 'set' : 'home';
@@ -473,7 +483,7 @@ export default function App() {
     setEditingSource(false);
     setExportStatus(null);
     setNotice(null);
-    setMode('notes');
+    setMode('overview');
     setEditingBlanks(false);
     setBlankUndo([]);
     setBlankMessage(null);
@@ -601,8 +611,9 @@ export default function App() {
     }
   }, [source, difficulty, invalidateInFlight, updateRecent]);
 
+  /** Open notes as a set: new notes start in blanks, saved sets reopen on their home. */
   const startQuiz = useCallback(
-    (text: string, level: number = difficulty, overrides?: ManualOverrides, openMode: Mode = 'notes') => {
+    (text: string, level: number = difficulty, overrides?: ManualOverrides, openMode: Mode = 'blanks') => {
       resetExercise();
       setSource(text);
       setDifficulty(level);
@@ -915,6 +926,21 @@ export default function App() {
     setEditingBlanks(false);
   };
 
+  // Esc on a mode's page goes back to the set's home, unless the key belongs to a field or panel.
+  const inMode = view === 'set' && mode !== 'overview';
+  useEffect(() => {
+    if (!inMode || paletteOpen || askOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], .assistant')) return;
+      setMode('overview');
+      setEditingBlanks(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [inMode, paletteOpen, askOpen]);
+
   /** Show what a URL names: a screen, or a saved set (regenerated from its notes). */
   const openRoute = (route: Route) => {
     if (route.view !== 'set') {
@@ -992,12 +1018,18 @@ export default function App() {
   const isGenerating = busy === 'generating';
   const isGrading = busy === 'grading';
   const answeredPct = blanks.length ? (answeredCount / blanks.length) * 100 : 0;
-  const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current quiz';
-  const modeLabel = MODES.find((m) => m.id === mode)?.label ?? 'Notes';
+  const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current set';
+  const modeLabel = labelForMode(mode);
   const showSet = view === 'set' && hasExercise && !isGenerating;
   const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenerating);
-  // Blank edits are shown as blanks; the engine's notes about them are noise here.
-  const visibleWarnings = (exercise?.warnings ?? []).filter((w) => w.code !== 'MANUAL_OVERRIDE_APPLIED');
+  // Blank edits are shown as blanks, and a block without blanks needs no note: both are noise
+  // here. The rest are shown once each, however many blocks raised them.
+  const visibleWarnings = (exercise?.warnings ?? []).filter(
+    (w, i, all) =>
+      w.code !== 'MANUAL_OVERRIDE_APPLIED' &&
+      w.code !== 'NO_CANDIDATES_IN_BLOCK' &&
+      all.findIndex((other) => other.message === w.message) === i
+  );
   const cardCount = study.cards?.length ?? null;
   const masteredCount = study.cards ? study.cards.filter((c) => study.progress.mastery[c.id] === 3).length : 0;
   const setMeta = [
@@ -1022,7 +1054,7 @@ export default function App() {
   );
 
   const optionsPanel = optionsOpen && (
-    <section id="quiz-options" className="options-panel" aria-label="Quiz options">
+    <section id="quiz-options" className="options-panel" aria-label="Blank options">
       <label className="chip" htmlFor="difficulty-slider">
         Difficulty
       </label>
@@ -1127,7 +1159,7 @@ export default function App() {
         <div className="btn-row">
           {draft.trim() && (
             <button type="button" className="btn btn-primary" onClick={() => void startQuiz(draft)}>
-              Create quiz
+              Create set
             </button>
           )}
           <button type="button" className="btn btn-link is-strong" onClick={() => fileInput.current?.click()}>
@@ -1177,6 +1209,11 @@ export default function App() {
           <kbd>{MOD_KEY}</kbd>
           <kbd>Enter</kbd> to regenerate
         </p>
+        {feedbackEdited && (
+          <button type="button" className="btn btn-primary" onClick={() => void handleGenerate()} disabled={isGenerating}>
+            Regenerate
+          </button>
+        )}
       </footer>
     </section>
   );
@@ -1185,9 +1222,9 @@ export default function App() {
   const crumbs: Array<{ label: string; onClick?: () => void }> = showSet
     ? [
         { label: 'library', onClick: () => goTo('library') },
-        ...(mode === 'notes'
+        ...(mode === 'overview'
           ? [{ label: quizTitle }]
-          : [{ label: quizTitle, onClick: () => openMode('notes') }, { label: modeLabel.toLowerCase() }])
+          : [{ label: quizTitle, onClick: () => openMode('overview') }, { label: modeLabel.toLowerCase() }])
       ]
     : [];
   const homeActive = view === 'home' || (view === 'set' && !hasExercise);
@@ -1202,14 +1239,20 @@ export default function App() {
         ? `Back to ${reviewReturn}`
         : reviewReturn === 'create'
           ? 'Back to create'
-          : 'Back to new quiz';
+          : 'Back to new set';
   // Only the first screen's summary line needs this, so skip the storage reads elsewhere.
   const activity =
     showHome && recent.length > 0 ? summarizeActivity(recent.flatMap((item) => loadProgress(item.id).attempts), day) : null;
   const query = librarySearch.trim().toLowerCase();
-  const shownSets = query
-    ? recent.filter((item) => item.title.toLowerCase().includes(query) || item.sourceMarkdown.toLowerCase().includes(query))
-    : recent;
+  const shownSets = libraryOpen
+    ? sortLibrary(
+        query
+          ? recent.filter((item) => item.title.toLowerCase().includes(query) || item.sourceMarkdown.toLowerCase().includes(query))
+          : recent,
+        librarySort,
+        day
+      )
+    : [];
   const selectedSets = recent.filter((item) => selected.includes(item.id));
   /** One new set holding the notes of several, titled after them. */
   const mergeSets = (items: readonly RecentQuiz[]) => {
@@ -1223,7 +1266,7 @@ export default function App() {
       return;
     }
     setSelected([]);
-    void startQuiz(notes, difficulty, undefined, 'notes');
+    void startQuiz(notes, difficulty, undefined, 'overview');
   };
   const exportSets = (items: readonly RecentQuiz[]) => {
     const notes = items.map((item) => item.sourceMarkdown.trim()).join('\n\n---\n\n');
@@ -1234,20 +1277,21 @@ export default function App() {
   // Built only while the palette is open.
   const commands: Command[] = paletteOpen
     ? [
-        { id: 'go-home', label: 'New quiz', group: 'Go to', keywords: 'paste notes home', run: () => goTo('home') },
+        { id: 'go-home', label: 'New set', group: 'Go to', keywords: 'paste notes home quiz', run: () => goTo('home') },
         { id: 'go-create', label: 'Create with AI', group: 'Go to', run: () => openCreate(null) },
         { id: 'go-dashboard', label: 'Dashboard', group: 'Go to', keywords: 'streak goal stats', run: () => goTo('dashboard') },
         { id: 'go-library', label: 'Library', group: 'Go to', hint: recent.length ? `${recent.length} sets` : undefined, run: () => goTo('library') },
         { id: 'go-review', label: 'Review', group: 'Go to', hint: totalDue ? `${totalDue} due` : undefined, run: openReview },
-        ...recent.flatMap((item) =>
-          MODES.map((m) => ({
+        ...recent.flatMap((item) => [
+          { id: `set-${item.id}`, label: item.title, group: 'Sets', run: () => openRoute({ view: 'set', setId: item.id, mode: 'overview' }) },
+          ...MODES.map((m) => ({
             id: `set-${item.id}-${m.id}`,
-            label: m.id === 'notes' ? item.title : `${item.title} · ${m.label.toLowerCase()}`,
+            label: `${item.title} · ${m.label.toLowerCase()}`,
             group: 'Sets',
-            typed: m.id !== 'notes',
+            typed: true,
             run: () => openRoute({ view: 'set', setId: item.id, mode: m.id })
           }))
-        ),
+        ]),
         { id: 'ask', label: 'Ask AI', group: 'Actions', hint: `${MOD_KEY}J`, keywords: 'chat assistant', run: () => setAskOpen(true) },
         {
           id: 'import',
@@ -1359,7 +1403,7 @@ export default function App() {
           </div>
 
           <nav className="rail-nav" aria-label="Main">
-            {navButton('home', 'new', 'New quiz', 'New quiz', null, homeActive)}
+            {navButton('home', 'new', 'New set', 'New set', null, homeActive)}
             {navButton(
               'create',
               'create',
@@ -1416,7 +1460,8 @@ export default function App() {
                   type="button"
                   className={`nav-item nav-item-set${showSet ? ' is-active' : ''}`}
                   aria-current={showSet ? 'page' : undefined}
-                  onClick={() => goTo('set')}
+                  // Already in the set: back to its home. Elsewhere: back where the learner was in it.
+                  onClick={() => (showSet ? openMode('overview') : goTo('set'))}
                   title={iconRail ? quizTitle : undefined}
                 >
                   <NavIcon name="set" />
@@ -1435,7 +1480,7 @@ export default function App() {
             {apiOnline === false && (
               <p className="api-status is-offline" role="status">
                 <span className="api-dot" aria-hidden="true" />
-                Server offline: quizzes can't be made or checked
+                Server offline: sets can't be made or checked
               </p>
             )}
             <FocusTimer />
@@ -1578,24 +1623,38 @@ export default function App() {
                   onCancel={() => setImportOpen(false)}
                 />
               )}
-              {recent.length > 3 && (
+              {recent.length > 1 && (
                 <div className="library-search">
-                  <label className="sr-only" htmlFor="library-search">
-                    Search sets
-                  </label>
-                  <input
-                    id="library-search"
-                    className="text-input"
-                    type="search"
-                    value={librarySearch}
-                    placeholder="Search titles and notes"
-                    onChange={(event) => setLibrarySearch(event.target.value)}
-                  />
-                  {query && (
-                    <span className="meta">
-                      {shownSets.length} of {recent.length}
-                    </span>
+                  {recent.length > 3 && (
+                    <>
+                      <label className="sr-only" htmlFor="library-search">
+                        Search sets
+                      </label>
+                      <input
+                        id="library-search"
+                        className="text-input"
+                        type="search"
+                        value={librarySearch}
+                        placeholder="Search titles and notes"
+                        onChange={(event) => setLibrarySearch(event.target.value)}
+                      />
+                      {query && (
+                        <span className="meta">
+                          {shownSets.length} of {recent.length}
+                        </span>
+                      )}
+                    </>
                   )}
+                  <label className="sort-pick">
+                    <span className="meta">sort</span>
+                    <select className="model-picker" value={librarySort} onChange={(event) => setLibrarySort(event.target.value as LibrarySort)}>
+                      {LIBRARY_SORTS.map(([id, label]) => (
+                        <option key={id} value={id}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
               )}
               <div className="rule" aria-hidden="true" />
@@ -1667,7 +1726,7 @@ export default function App() {
                             type="button"
                             className="lead"
                             onClick={() =>
-                              isOpen ? goTo('set') : void startQuiz(item.sourceMarkdown, item.difficulty, item.overrides)
+                              isOpen ? goTo('set') : void startQuiz(item.sourceMarkdown, item.difficulty, item.overrides, 'overview')
                             }
                           >
                             {progress.cardCount ? (
@@ -1759,7 +1818,7 @@ export default function App() {
                 sets={recent}
                 day={day}
                 dailyGoal={settings.dailyGoal}
-                onOpenSet={(id) => openRoute({ view: 'set', setId: id, mode: 'notes' })}
+                onOpenSet={(id) => openRoute({ view: 'set', setId: id, mode: 'overview' })}
                 onOpenMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
                 onReview={openReview}
                 onNewSet={() => goTo('home')}
@@ -1858,7 +1917,7 @@ export default function App() {
                             type="button"
                             className="lead"
                             onClick={() =>
-                              isOpen ? goTo('set') : void startQuiz(item.sourceMarkdown, item.difficulty, item.overrides)
+                              isOpen ? goTo('set') : void startQuiz(item.sourceMarkdown, item.difficulty, item.overrides, 'overview')
                             }
                           >
                             <span className="lead-title">{item.title}</span>
@@ -1917,60 +1976,71 @@ export default function App() {
 
           {showSet && exercise && generationInput && (
             <>
-              <header className="set-head">
-                <h2 id="exercise-heading" className="page-title">
-                  {quizTitle}
-                </h2>
-                <p className="meta set-meta">
-                  {cardCount ? (
-                    <ProgressRing value={masteredCount} max={cardCount} />
-                  ) : null}
-                  {setMeta}
-                </p>
-              </header>
-              <div className="set-bar">
-                <nav className="mode-nav" aria-label="Study modes">
-                  {MODES.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      className={`mode-tab${mode === m.id ? ' is-active' : ''}`}
-                      aria-current={mode === m.id ? 'page' : undefined}
-                      onClick={() => openMode(m.id)}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </nav>
-                {mode === 'notes' && blanks.length > 0 && (
-                  <p className="meta set-count" aria-live="polite">
-                    {answeredCount} of {blanks.length} answered
+              {mode === 'overview' ? (
+                <header className="set-head">
+                  <h2 id="exercise-heading" className="page-title">
+                    {quizTitle}
+                  </h2>
+                  <p className="meta set-meta">
+                    {cardCount ? <ProgressRing value={masteredCount} max={cardCount} /> : null}
+                    {setMeta}
                   </p>
-                )}
-                {mode === 'notes' && blanks.length > 0 && (
-                  <div
-                    className="meter set-meter"
-                    role="progressbar"
-                    aria-valuemin={0}
-                    aria-valuemax={blanks.length}
-                    aria-valuenow={answeredCount}
-                    aria-label={`${answeredCount} of ${blanks.length} blanks answered`}
-                  >
-                    <div className="meter-fill" style={{ width: `${answeredPct}%` }} />
-                  </div>
-                )}
-              </div>
-              {mode === 'notes' && (
-                <div className="page-tools set-tools">
-                  <button
-                    type="button"
-                    className="btn btn-link"
-                    onClick={() => setEditingSource((open) => !open)}
-                    aria-expanded={editingSource}
-                    aria-controls="feedback-editor-panel"
-                  >
-                    {editingSource ? 'Hide notes' : 'Edit notes'}
+                </header>
+              ) : (
+                <header className="set-head mode-head">
+                  <button type="button" className="btn btn-link mode-back" aria-label={`Back to ${quizTitle}`} onClick={() => openMode('overview')}>
+                    <span aria-hidden="true">←</span> {quizTitle}
                   </button>
+                  <h2 id="exercise-heading" className="page-title mode-title">
+                    {modeLabel.toLowerCase()}
+                  </h2>
+                </header>
+              )}
+
+              {mode === 'overview' && (
+                <>
+                  <div className="page-tools set-tools">
+                    <button
+                      type="button"
+                      className="btn btn-link"
+                      onClick={() => setEditingSource((open) => !open)}
+                      aria-expanded={editingSource}
+                      aria-controls="feedback-editor-panel"
+                    >
+                      {editingSource ? 'Hide notes' : 'Edit notes'}
+                    </button>
+                    {hasAi && (
+                      <>
+                        <button type="button" className="btn btn-link" onClick={() => openCreate(openSetId)}>
+                          Make more with AI
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-link"
+                          onClick={() => askAi('Explain the main ideas of these notes simply, then tell me which flashcards mode or test to try first and link to it.', openSetId)}
+                        >
+                          Ask AI
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  {editingSource && editor}
+                  <ModeGrid
+                    study={study}
+                    blanks={{
+                      answered: answeredCount,
+                      total: blanks.length,
+                      score: grade ? `last check ${grade.score.correct} of ${grade.score.total}` : null
+                    }}
+                    onOpen={openMode}
+                    onReview={openReview}
+                  />
+                  <SetCardList key={study.setId} title={quizTitle} difficulty={generationInput.difficulty} study={study} />
+                </>
+              )}
+
+              {mode === 'blanks' && (
+                <div className="page-tools set-tools">
                   <button
                     type="button"
                     className="btn btn-link"
@@ -1986,36 +2056,38 @@ export default function App() {
                     {editingBlanks ? 'Done editing blanks' : 'Edit blanks'}
                   </button>
                   {optionsToggle}
-                  {hasAi && (
-                    <>
-                      <button type="button" className="btn btn-link" onClick={() => openCreate(openSetId)}>
-                        Make more with AI
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-link"
-                        onClick={() => askAi('Explain the main ideas of these notes simply, then tell me which flashcards mode or test to try first and link to it.', openSetId)}
-                      >
-                        Ask AI
-                      </button>
-                    </>
+                  {blanks.length > 0 && (
+                    <span className="meta set-count" aria-live="polite">
+                      {answeredCount} of {blanks.length} answered
+                    </span>
                   )}
                 </div>
               )}
+              {mode === 'blanks' && blanks.length > 0 && (
+                <div
+                  className="meter blanks-meter"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={blanks.length}
+                  aria-valuenow={answeredCount}
+                  aria-label={`${answeredCount} of ${blanks.length} blanks answered`}
+                >
+                  <div className="meter-fill" style={{ width: `${answeredPct}%` }} />
+                </div>
+              )}
 
-              {mode !== 'notes' && (
+              {mode !== 'overview' && mode !== 'blanks' && (
                 <StudyMode
                   key={study.setId}
                   mode={mode}
                   title={quizTitle}
                   difficulty={generationInput.difficulty}
                   study={study}
-                  onReview={openReview}
                   onAsk={hasAi ? (text) => askAi(text, openSetId) : undefined}
                 />
               )}
 
-              {mode === 'notes' && (
+              {mode === 'blanks' && (
               <>
               {grade && (
                 <ScorePanel
@@ -2027,7 +2099,6 @@ export default function App() {
               )}
 
               {optionsPanel}
-              {editingSource && editor}
               {editingBlanks && (
                 <section id="blank-editor" className="card sheet blank-editor" aria-labelledby="blank-editor-heading">
                   <div className="card-head">
@@ -2103,8 +2174,8 @@ export default function App() {
                 {feedbackEdited && (
                   <div className="stale-note" role="status">
                     <p>
-                      Notes or difficulty changed. This quiz still uses the previous version until you regenerate;
-                      checking grades the quiz you see.
+                      Notes or difficulty changed. These blanks still use the previous version until you regenerate;
+                      checking grades the blanks you see.
                     </p>
                     <button
                       type="button"

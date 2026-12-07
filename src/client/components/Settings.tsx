@@ -41,7 +41,7 @@ function Row({ label, hint, htmlFor, danger, children }: { label: string; hint?:
 /** A small set of radio buttons that reads as one switch. */
 function Choice<T extends string>({ name, label, value, options, onChange }: { name: string; label: string; value: T; options: ReadonlyArray<{ id: T; label: string }>; onChange: (v: T) => void }) {
   return (
-    <div className="seg" role="radiogroup" aria-label={label}>
+    <div className="seg-group" role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <label key={o.id} className={`seg-item${value === o.id ? ' is-on' : ''}`}>
           <input type="radio" name={name} className="sr-only" checked={value === o.id} onChange={() => onChange(o.id)} />

@@ -7,7 +7,8 @@ describe('hash routes', () => {
       { view: 'home' },
       { view: 'library' },
       { view: 'review' },
-      { view: 'set', setId: 'be613332', mode: 'notes' },
+      { view: 'set', setId: 'be613332', mode: 'overview' },
+      { view: 'set', setId: 'be613332', mode: 'blanks' },
       { view: 'set', setId: 'be613332', mode: 'flashcards' },
       { view: 'set', setId: '0000abcd', mode: 'match' }
     ];
@@ -24,13 +25,15 @@ describe('hash routes', () => {
     expect(parseRoute('#/settings/nope')).toEqual({ view: 'settings', section: 'general' });
   });
 
-  it('gives notes the short set address', () => {
-    expect(routeHash({ view: 'set', setId: 'be613332', mode: 'notes' })).toBe('#/set/be613332');
+  it("gives a set's home the short address, and sends the old notes address to blanks", () => {
+    expect(routeHash({ view: 'set', setId: 'be613332', mode: 'overview' })).toBe('#/set/be613332');
+    expect(routeHash({ view: 'set', setId: 'be613332', mode: 'blanks' })).toBe('#/set/be613332/blanks');
     expect(routeHash({ view: 'set', setId: 'be613332', mode: 'test' })).toBe('#/set/be613332/test');
+    expect(parseRoute('#/set/be613332/notes')).toEqual({ view: 'set', setId: 'be613332', mode: 'blanks' });
   });
 
   it('sends anything unknown or malformed to the first screen', () => {
-    for (const hash of ['', '#', '#/', '#/nope', '#/library/extra', '#/set', '#/set/BE613332', '#/set/123', '#/set/be613332/quiz', '#/set/be613332/learn/x']) {
+    for (const hash of ['', '#', '#/', '#/nope', '#/library/extra', '#/set', '#/set/BE613332', '#/set/123', '#/set/be613332/quiz', '#/set/be613332/overview', '#/set/be613332/learn/x']) {
       expect(parseRoute(hash)).toEqual({ view: 'home' });
     }
   });

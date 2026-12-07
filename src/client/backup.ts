@@ -17,7 +17,8 @@ const ALLOWED = [
   /^blanklearn:create:v1$/,
   /^blanklearn:appearance$/,
   /^blanklearn:theme$/,
-  /^blanklearn:rail$/
+  /^blanklearn:rail$/,
+  /^blanklearn:library-sort$/
 ];
 const MAX_VALUE_CHARS = 2_000_000;
 

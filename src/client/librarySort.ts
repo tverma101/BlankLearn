@@ -1,0 +1,55 @@
+/**
+ * The order of the library's sets. The choice is remembered in this browser
+ * (blanklearn:library-sort); progress comes from storage, like the rows show.
+ */
+import { dueCount } from './progress';
+import type { RecentQuiz } from './recent';
+import { loadProgress, type SetProgress } from './studyStore';
+
+export type LibrarySort = 'recent' | 'az' | 'due' | 'mastery';
+export const LIBRARY_SORT_KEY = 'blanklearn:library-sort';
+export const LIBRARY_SORTS: ReadonlyArray<[LibrarySort, string]> = [
+  ['recent', 'Recently studied'],
+  ['az', 'A–Z'],
+  ['due', 'Most due'],
+  ['mastery', 'Least mastered']
+];
+
+export function readLibrarySort(): LibrarySort {
+  try {
+    const saved = globalThis.localStorage?.getItem(LIBRARY_SORT_KEY);
+    return LIBRARY_SORTS.find(([id]) => id === saved)?.[0] ?? 'recent';
+  } catch {
+    return 'recent';
+  }
+}
+
+/** Share of a set's cards mastered in Learn; sets without cards count as unknown (-1). */
+function masteredShare(progress: SetProgress): number {
+  if (!progress.cardCount) return -1;
+  return Object.values(progress.mastery).filter((level) => level === 3).length / progress.cardCount;
+}
+
+/** Sets in the chosen order. Ties fall back to the most recently studied first. */
+export function sortLibrary(
+  items: readonly RecentQuiz[],
+  sort: LibrarySort,
+  day: number,
+  progressOf: (id: string) => SetProgress = loadProgress
+): RecentQuiz[] {
+  const byRecent = (a: RecentQuiz, b: RecentQuiz) => b.updatedAt - a.updatedAt;
+  if (sort === 'recent') return [...items].sort(byRecent);
+  if (sort === 'az') {
+    return [...items].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }) || byRecent(a, b));
+  }
+  const progress = new Map(items.map((item) => [item.id, progressOf(item.id)]));
+  const of = (item: RecentQuiz) => progress.get(item.id)!;
+  if (sort === 'due') return [...items].sort((a, b) => dueCount(of(b), day) - dueCount(of(a), day) || byRecent(a, b));
+  // Least mastered first; sets whose cards were never counted go last.
+  return [...items].sort((a, b) => {
+    const x = masteredShare(of(a));
+    const y = masteredShare(of(b));
+    if (x < 0 !== y < 0) return x < 0 ? 1 : -1;
+    return x - y || byRecent(a, b);
+  });
+}

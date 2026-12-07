@@ -943,43 +943,44 @@ kbd + kbd { margin-left: 2px; }
 /* Titles are the learner's own words: keep their case. */
 .set-head .page-title, .nav-item-title, .crumb li { text-transform: none; }
 .set-meta { margin-top: 8px; }
-/* Modes and answered count stay in reach while a long set of notes scrolls. */
-.set-bar {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 8px 16px;
-  margin-top: 14px;
-  background: var(--stage);
-  border-bottom: 1px solid var(--line);
-}
+/* A set's home: one card per study mode. */
+.set-tools { display: flex; flex-wrap: wrap; align-items: center; margin: 12px 0 10px; }
 .set-count { margin-left: auto; white-space: nowrap; }
-.set-meter { position: absolute; left: 0; right: 0; bottom: -1px; width: auto; height: 2px; background: transparent; color: var(--blue); }
-.set-tools { margin: 2px 0 10px; }
-.mode-nav {
+.mode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 10px;
+  margin: 8px 0 0;
+}
+.mode-card {
   display: flex;
-  gap: 2px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.mode-tab {
-  flex: none;
-  min-height: 40px;
-  padding: 8px 12px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--fg-2);
-  font: 700 14px/1.2 var(--font-mono);
-  text-transform: lowercase;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 112px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
   cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
 }
-.mode-tab:hover { color: var(--fg); }
-.mode-tab.is-active { color: var(--fg); border-bottom-color: var(--fg); }
+.mode-card:hover { border-color: var(--line-strong); background: var(--card-strong); }
+.mode-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mode-card-title { font: 700 15px/1.2 var(--font-mono); text-transform: lowercase; }
+.mode-card-blurb { color: var(--fg-2); font-size: 13px; line-height: 1.45; }
+.mode-card-stat { margin-top: auto; color: var(--fg-3); font-size: 12px; }
+/* A mode's page: the way back to the set, then the mode's name. */
+.mode-head { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.mode-back { padding-left: 0; color: var(--fg-2); font-size: 13px; text-transform: none; }
+.mode-back [aria-hidden] { margin-right: 6px; }
+.mode-back:hover { color: var(--fg); }
+.set-head .mode-title { text-transform: lowercase; }
+.blanks-meter { margin: 0 0 14px; color: var(--blue); }
+.sort-pick { display: inline-flex; align-items: center; gap: 6px; }
+.library-search .sort-pick { margin-left: auto; }
 
 .library .page-title { margin-bottom: 0; }
 .library .rule { margin-top: 18px; }
@@ -1295,9 +1296,9 @@ kbd + kbd { margin-left: 2px; }
 @media (max-width: 640px) {
   .wordmark-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .nav-item { padding: 6px 8px; font-size: 13px; }
-  .mode-tab { padding: 8px 9px; font-size: 13px; }
-  .set-bar { flex-wrap: wrap; }
-  .set-count { padding-bottom: 6px; }
+  .mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mode-card { min-height: 96px; padding: 12px; }
+  .mode-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
 @media (max-width: 640px) {
@@ -1594,7 +1595,7 @@ select.text-input { appearance: auto; cursor: pointer; }
 .model-make-default { font-size: 12px; color: var(--fg-2); }
 
 /* Segmented choice (radio buttons that look like a toggle row). */
-.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; background: var(--card); border-radius: var(--radius); }
+.seg-group { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; background: var(--card); border-radius: var(--radius); }
 .seg-item { padding: 6px 12px; border-radius: var(--radius); color: var(--fg-2); font-size: 13px; font-weight: 600; cursor: pointer; }
 .seg-item:hover { color: var(--fg); }
 .seg-item.is-on { background: var(--paper); color: var(--on-paper); }

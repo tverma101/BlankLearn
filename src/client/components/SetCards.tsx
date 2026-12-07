@@ -7,6 +7,8 @@ import Md from './Md';
 type Props = {
   cards: readonly StudyCard[];
   starred: readonly string[];
+  /** Learn mastery per card (0–3), for the "needs practice" order. */
+  mastery?: Readonly<Record<string, number>>;
   onToggleStar: (cardId: string) => void;
   /** Change a card, or delete it with `null`. */
   onEdit: (card: StudyCard, next: CardPair | null) => void;
@@ -18,8 +20,30 @@ type Props = {
 
 const plainTerm = (s: string) => s.replace(/\*\*|__/g, '');
 
+export type CardSort = 'notes' | 'az' | 'starred' | 'practice';
+export const CARD_SORTS: ReadonlyArray<[CardSort, string]> = [
+  ['notes', 'Order in notes'],
+  ['az', 'A–Z'],
+  ['starred', 'Starred first'],
+  ['practice', 'Needs practice']
+];
+
+/** The cards in the chosen order. Ties keep the order of the notes. */
+export function sortCards(
+  cards: readonly StudyCard[],
+  sort: CardSort,
+  starred: readonly string[],
+  mastery: Readonly<Record<string, number>> = {}
+): StudyCard[] {
+  const list = [...cards];
+  if (sort === 'az') list.sort((a, b) => plainTerm(a.term).localeCompare(plainTerm(b.term), undefined, { sensitivity: 'base', numeric: true }));
+  else if (sort === 'starred') list.sort((a, b) => Number(starred.includes(b.id)) - Number(starred.includes(a.id)));
+  else if (sort === 'practice') list.sort((a, b) => (mastery[a.id] ?? 0) - (mastery[b.id] ?? 0));
+  return list;
+}
+
 /** The set's cards as leader rows: star, term ····· definition, [edit]. */
-export default function SetCards({ cards, starred, onToggleStar, onEdit, onAdd, onUndoDelete, onExport }: Props) {
+export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit, onAdd, onUndoDelete, onExport }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<CardPair>({ term: '', definition: '' });
   const [confirming, setConfirming] = useState(false);
@@ -27,6 +51,8 @@ export default function SetCards({ cards, starred, onToggleStar, onEdit, onAdd, 
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [deleted, setDeleted] = useState<string | null>(null);
+  const [sort, setSort] = useState<CardSort>('notes');
+  const shown = sortCards(cards, sort, starred, mastery);
 
   const startEdit = (card: StudyCard) => {
     setEditing(card.id);
@@ -96,6 +122,18 @@ export default function SetCards({ cards, starred, onToggleStar, onEdit, onAdd, 
           cards <span className="meta">{cards.length}{starred.length > 0 && ` · ${starred.length} starred`}</span>
         </h3>
         <div className="btn-row cards-tools">
+          {cards.length > 1 && (
+            <label className="sort-pick">
+              <span className="meta">sort</span>
+              <select className="model-picker" value={sort} onChange={(event) => setSort(event.target.value as CardSort)}>
+                {CARD_SORTS.map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <button type="button" className="btn btn-link" aria-expanded={importing} onClick={() => setImporting((v) => !v)}>
             Import
           </button>
@@ -144,7 +182,7 @@ export default function SetCards({ cards, starred, onToggleStar, onEdit, onAdd, 
       )}
       <div className="rule" aria-hidden="true" />
       <ul className="lead-list">
-        {cards.map((card) => {
+        {shown.map((card) => {
           const on = starred.includes(card.id);
           if (editing === card.id) {
             return (
