@@ -41,9 +41,12 @@ that knows every policy:
   shadowing it with the verb. Adjective evidence is one closed lexicon: a
   suffix-less adjective such as `amino` proves `amino acids` nominal and keeps
   the preceding 3sg verb finite. A possessive (`the cell's membrane`) and a
-  mid-sentence proper name (`Krebs cycle`) are not plural subjects. The word
-  proof also consumes the finite-verb verdict, so a bare predicate can never
-  be a standalone blank.
+  name compound (`Krebs cycle produces`, `Ames test detects`) do not make the
+  next noun a base predicate; the phrase proof also consumes the
+  clause-predicate verdict, so a pair such as `produces ATP` cannot re-enter as
+  a term through the per-token fallback. The word proof consumes the
+  finite-verb verdict too, so a bare predicate can never be a standalone
+  blank.
 - `substantive.ts` owns whether a candidate is study content: a heading or a
   definition cue anywhere in the span is ineligible, and the noun proof uses
   the same cue predicate as a boundary so the concept beside the cue

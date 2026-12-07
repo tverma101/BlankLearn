@@ -280,6 +280,23 @@ function hasPluralSubjectBefore(toks: readonly TermToken[], index: number): bool
   // A mid-sentence capital is a name (`Krebs cycle`), not a plural subject;
   // sentence-initial capitals (`Cells produce`) still count.
   if (!prev.sentenceStart && /^\p{Lu}/u.test(prev.text)) return false;
+  // A capitalized name followed by a base-form noun and then that noun's 3sg
+  // predicate (`Krebs cycle produces ATP`, `Ames test detects mutations`) is a
+  // name compound, not a plural subject plus predicate. The following content
+  // word is what separates it from `Cells produce proteins`, where the base
+  // form is the verb and the plural-looking next word is its object.
+  const base = toks[index];
+  const afterBase = toks[index + 1];
+  const afterAfter = toks[index + 2];
+  if (
+    prev.sentenceStart &&
+    /^\p{Lu}/u.test(prev.text) &&
+    isWord(base) &&
+    isThirdPersonLike(afterBase) &&
+    isPotentialNounHead(afterAfter)
+  ) {
+    return false;
+  }
   const before = toks[index - 2];
   if (before !== undefined && isWord(before)) {
     if (isSubordinator(before) || isPreposition(before) || isCoordinator(before)) {
@@ -677,15 +694,18 @@ function isRelativePronoun(tok: TermToken | undefined): boolean {
  * `monitor`, `control`), and after a plural subject the verb reading wins
  * (`Cells generate glucose`, `Cells release energy`). */
 function hasPairInitialNounEvidence(
+  toks: readonly TermToken[],
+  from: number,
   first: TermToken,
-  beforeFirst: TermToken | undefined,
   second: TermToken,
 ): boolean {
   if (isCapitalizedTerm(first) || first.acronym || isStrongSingularNoun(first)) {
     return true;
   }
   if (isVerbForm(first) || isThirdPersonLike(first)) return false;
-  if (isPluralLike(beforeFirst)) return false;
+  // The same plural-subject definition the finite proof uses, so a name
+  // compound and a possessive cannot mean different things to the pair path.
+  if (hasPluralSubjectBefore(toks, from)) return false;
   // `kinase activity`, `sodium pump`: a compound-head first is a head after a
   // singular noun. `lactate dehydrogenase`: an `-ate` chemical noun needs the
   // compound head that follows it; `regulate glycolysis` is still a clause.
@@ -720,7 +740,7 @@ function isVerbHeadedPredicatePair(
   if (!isBaseVerbShape(first)) return false;
   const beforeFirst = toks[from - 1];
   // The single noun-evidence test decides whether this spelling is a head.
-  if (hasPairInitialNounEvidence(first, beforeFirst, second)) return false;
+  if (hasPairInitialNounEvidence(toks, from, first, second)) return false;
   const subjectBefore =
     isWord(beforeFirst) && !isVerbForm(beforeFirst) && isNounLikeAt(toks, from - 1);
   // A base-form word after a plural subject is that subject's predicate:
@@ -1592,6 +1612,14 @@ export function isProvenNounPhrase(
     isProvenCompoundPair(node, toks, from, to, enforceThirdPersonDisambiguation)
   ) {
     return true;
+  }
+  // A pair whose first token is the clause predicate is a clause, not a term.
+  // The compound shortcut above already uses the pair verdict; falling through
+  // to the per-token finite proof would let `produces ATP` back in through the
+  // weaker route. A capitalized name (`Krebs cycle`) is not a clause predicate
+  // here, so it still reaches the noun-phrase grammar below.
+  if (to === from + 1 && isClausePredicateAt(toks, from)) {
+    return false;
   }
   // A span containing a finite predicate in any position is a clause, never
   // a term (`ATP synthase produces ATP`, `sensor detects`).
