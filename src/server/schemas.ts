@@ -29,15 +29,6 @@ const sourceMarkdownSchema = z
   .min(1, 'sourceMarkdown must not be empty')
   .max(MAX_SOURCE_CHARS, 'sourceMarkdown is too large');
 
-const localeSchema = z
-  .string()
-  .min(2)
-  .max(35)
-  .regex(
-    /^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*$/,
-    'locale must look like "en" or "en-US"'
-  );
-
 const sourceRangeSchema = z
   .strictObject({
     start: z.number().int().min(0),
@@ -89,9 +80,7 @@ const generationOptionsSchema = z.strictObject({
   allowPhrases: z.boolean().optional(),
   includeMathExpressions: z.boolean().optional(),
   allowRepeatAnswers: z.boolean().optional(),
-  hintLevel: z.enum(['auto', 'none', 'length', 'first-and-length']).optional(),
-  shuffle: z.boolean().optional(),
-  seed: z.string().max(256).nullable().optional()
+  hintLevel: z.enum(['auto', 'none', 'length', 'first-and-length']).optional()
 });
 
 const normalizationSchema = z.strictObject({
@@ -111,7 +100,6 @@ const manualOverridesSchema = z.strictObject({
 
 const generationInputShape = {
   sourceMarkdown: sourceMarkdownSchema,
-  locale: localeSchema.optional(),
   options: generationOptionsSchema.optional(),
   normalization: normalizationSchema.optional(),
   overrides: manualOverridesSchema.optional()
@@ -160,6 +148,38 @@ function validationError(error: z.ZodError): ProblemError {
   );
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Legacy clients may still send the removed no-op `locale` field and the
+ * `shuffle`/`seed` options. They are accepted only to keep old payloads
+ * working; stripping them here means they never become typed settings or
+ * reach the engine.
+ */
+function stripLegacyGenerationFields(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+  const cleaned = { ...value };
+  delete cleaned['locale'];
+  const options = cleaned['options'];
+  if (isRecord(options)) {
+    const cleanedOptions = { ...options };
+    delete cleanedOptions['shuffle'];
+    delete cleanedOptions['seed'];
+    cleaned['options'] = cleanedOptions;
+  }
+  return cleaned;
+}
+
+function stripLegacyGradeFields(body: unknown): unknown {
+  if (!isRecord(body) || !isRecord(body['generationInput'])) return body;
+  return {
+    ...body,
+    generationInput: stripLegacyGenerationFields(body['generationInput'])
+  };
+}
+
 function byteLength(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
@@ -178,16 +198,10 @@ function assertSourceWithinLimit(sourceMarkdown: unknown): void {
 }
 
 function sourceMarkdownOf(body: unknown, nested: boolean): unknown {
-  if (body === null || typeof body !== 'object') {
-    return undefined;
-  }
-  const record = body as Record<string, unknown>;
-  if (!nested) {
-    return record.sourceMarkdown;
-  }
-  const generationInput = record.generationInput;
-  return generationInput !== null && typeof generationInput === 'object'
-    ? (generationInput as Record<string, unknown>).sourceMarkdown
+  if (!isRecord(body)) return undefined;
+  if (!nested) return body['sourceMarkdown'];
+  return isRecord(body['generationInput'])
+    ? body['generationInput']['sourceMarkdown']
     : undefined;
 }
 
@@ -195,7 +209,7 @@ export function parseGenerationInput(body: unknown): GenerationInput {
   // Size wins over other validation so oversize sources are always 413,
   // regardless of which other fields might also be wrong.
   assertSourceWithinLimit(sourceMarkdownOf(body, false));
-  const result = generationInputSchema.safeParse(body);
+  const result = generationInputSchema.safeParse(stripLegacyGenerationFields(body));
   if (!result.success) {
     throw validationError(result.error);
   }
@@ -204,7 +218,7 @@ export function parseGenerationInput(body: unknown): GenerationInput {
 
 export function parseAnalyzeRequest(body: unknown): AnalyzeRequest {
   assertSourceWithinLimit(sourceMarkdownOf(body, false));
-  const result = analyzeRequestSchema.safeParse(body);
+  const result = analyzeRequestSchema.safeParse(stripLegacyGenerationFields(body));
   if (!result.success) {
     throw validationError(result.error);
   }
@@ -213,7 +227,7 @@ export function parseAnalyzeRequest(body: unknown): AnalyzeRequest {
 
 export function parseGradeRequest(body: unknown): GradeRequest {
   assertSourceWithinLimit(sourceMarkdownOf(body, true));
-  const result = gradeRequestSchema.safeParse(body);
+  const result = gradeRequestSchema.safeParse(stripLegacyGradeFields(body));
   if (!result.success) {
     throw validationError(result.error);
   }

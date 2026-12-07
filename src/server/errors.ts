@@ -1,5 +1,5 @@
 import { ZodError } from 'zod';
-import type { ProblemDetails } from '../core/types.js';
+import type { ClozeWarning, ProblemDetails } from '../core/types.js';
 
 /**
  * RFC 9457 problem-details errors for the HTTP layer.
@@ -16,6 +16,7 @@ export const PROBLEM_CODES = [
   'NO_ELIGIBLE_CANDIDATES',
   'OVERRIDE_CONFLICT',
   'OVERRIDE_NOT_FOUND',
+  'OVERRIDE_FRAGMENT',
   'PROTECTED_OVERRIDE',
   'EXERCISE_MISMATCH',
   // Framework-level problems, mapped for consistency.
@@ -33,6 +34,7 @@ const PROBLEM_STATUS: Record<ProblemCode, number> = {
   NO_ELIGIBLE_CANDIDATES: 422,
   OVERRIDE_CONFLICT: 409,
   OVERRIDE_NOT_FOUND: 422,
+  OVERRIDE_FRAGMENT: 422,
   PROTECTED_OVERRIDE: 422,
   EXERCISE_MISMATCH: 409,
   NOT_FOUND: 404,
@@ -47,6 +49,7 @@ const PROBLEM_TITLE: Record<ProblemCode, string> = {
   NO_ELIGIBLE_CANDIDATES: 'No eligible candidates',
   OVERRIDE_CONFLICT: 'Override conflict',
   OVERRIDE_NOT_FOUND: 'Override not found',
+  OVERRIDE_FRAGMENT: 'Override fragment',
   PROTECTED_OVERRIDE: 'Protected override',
   EXERCISE_MISMATCH: 'Exercise mismatch',
   NOT_FOUND: 'Not found',
@@ -77,14 +80,21 @@ export class ProblemError extends Error {
   readonly code: ProblemCode;
   readonly detail: string;
   readonly errors?: unknown[];
+  readonly warnings?: ClozeWarning[];
 
-  constructor(code: ProblemCode, detail: string, errors?: unknown[]) {
+  constructor(
+    code: ProblemCode,
+    detail: string,
+    errors?: unknown[],
+    warnings?: ClozeWarning[]
+  ) {
     super(detail);
     this.name = 'ProblemError';
     this.code = code;
     this.status = PROBLEM_STATUS[code];
     this.detail = detail;
     this.errors = errors;
+    this.warnings = warnings;
   }
 
   toProblem(instance?: string): ProblemDetails {
@@ -95,7 +105,8 @@ export class ProblemError extends Error {
       code: this.code,
       detail: this.detail,
       ...(instance ? { instance } : {}),
-      ...(this.errors ? { errors: this.errors } : {})
+      ...(this.errors ? { errors: this.errors } : {}),
+      ...(this.warnings ? { warnings: this.warnings } : {})
     };
   }
 }

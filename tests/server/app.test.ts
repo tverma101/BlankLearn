@@ -15,7 +15,7 @@ import type {
 // contract from src/core/index.ts so API behavior is tested deterministically
 // and independently of cloze-selection details.
 vi.mock('../../src/core/index.js', () => ({
-  ALGORITHM_VERSION: 'blanklearn-cloze-v21',
+  ALGORITHM_VERSION: 'blanklearn-cloze-v9',
   PLACEHOLDER_PATTERN: /⟦BL(\d{6})⟧/g,
   analyzeCandidates: vi.fn(),
   generateCloze: vi.fn(),
@@ -49,7 +49,7 @@ function fakeGenerate(input: GenerationInput): GenerateResponse {
       : input.sourceMarkdown;
   return {
     exerciseId: 'ex-test-001',
-    algorithmVersion: 'blanklearn-cloze-v21',
+    algorithmVersion: 'blanklearn-cloze-v9',
     difficulty: {
       slider: input.difficulty,
       blanksPer100Words: 10,
@@ -99,7 +99,7 @@ function fakeAnalyze(input: AnalyzeRequest): AnalyzeResponse {
         ]
       : [];
   return {
-    algorithmVersion: 'blanklearn-cloze-v21',
+    algorithmVersion: 'blanklearn-cloze-v9',
     candidates: [
       {
         candidateId: 'cand-1',
@@ -176,7 +176,7 @@ describe('GET /api/health', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
       status: 'ok',
-      algorithmVersion: 'blanklearn-cloze-v21'
+      algorithmVersion: 'blanklearn-cloze-v9'
     });
   });
 });
@@ -248,6 +248,35 @@ describe('POST /api/generate', () => {
       expect(problem.errors.length).toBeGreaterThan(0);
     }
     expect(mockGenerate).not.toHaveBeenCalled();
+  });
+
+  it('accepts and ignores legacy no-op locale, shuffle, and seed fields', async () => {
+    const input = validInput();
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/generate',
+      payload: {
+        ...input,
+        locale: 'en-US',
+        options: { shuffle: true, seed: 'legacy-seed' }
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    const baseline = await app.inject({
+      method: 'POST',
+      url: '/api/generate',
+      payload: input
+    });
+    expect(response.json()).toEqual(baseline.json());
+
+    const forwarded = mockGenerate.mock.calls[0]?.[0] as
+      | (GenerationInput & Record<string, unknown>)
+      | undefined;
+    expect(forwarded).toBeDefined();
+    expect(forwarded).not.toHaveProperty('locale');
+    expect(forwarded?.options ?? {}).not.toHaveProperty('shuffle');
+    expect(forwarded?.options ?? {}).not.toHaveProperty('seed');
   });
 
   it('rejects client-supplied answer keys instead of trusting them', async () => {
@@ -542,6 +571,30 @@ describe('POST /api/grade', () => {
     expect(body.score).toMatchObject({ correct: 1, total: 1, ratio: 1 });
     expect(body.results[0]).toMatchObject({ blankId: 'BL000001', status: 'correct' });
     expect(mockGrade).toHaveBeenCalledWith(payload);
+  });
+
+  it('accepts legacy no-op fields in a replayed generation input', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/grade',
+      payload: {
+        generationInput: {
+          ...validInput(),
+          locale: 'en-US',
+          options: { shuffle: false, seed: null }
+        },
+        exerciseId: 'ex-test-001',
+        answers: [{ blankId: 'BL000001', value: 'mitochondria' }]
+      }
+    });
+
+    expect(response.statusCode).toBe(200);
+    const forwarded = mockGrade.mock.calls[0]?.[0].generationInput as
+      | (GenerationInput & Record<string, unknown>)
+      | undefined;
+    expect(forwarded).not.toHaveProperty('locale');
+    expect(forwarded?.options ?? {}).not.toHaveProperty('shuffle');
+    expect(forwarded?.options ?? {}).not.toHaveProperty('seed');
   });
 
   it('rejects bad answer payloads', async () => {

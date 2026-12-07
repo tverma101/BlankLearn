@@ -13,16 +13,49 @@ BlankLearn turns raw Markdown tutor feedback into in-place cloze practice. The r
 - `POST /api/generate` -> public exercise: deterministic `exerciseId`, `clozeMarkdown` containing placeholders, blank metadata, warnings, stats. Never include answer text.
 - `POST /api/grade` -> accepts the exact generation input plus typed answers, replays deterministic generation server-side, and grades without trusting client-provided answers.
 
-Placeholder format is `⟦BL000001⟧` inside `clozeMarkdown`; the client replaces those text fragments with inputs while rendering Markdown. Numbering is deterministic but skips placeholder-shaped literals already present in the user source, so literal text cannot become a false input. Candidate selection must avoid spans that cross Markdown inline boundaries or protected math/code spans. Visible link labels are protected because blanking only the label could leave the answer visible in the link destination.
+Placeholder format is `⟦BL000001⟧` inside `clozeMarkdown`; the client replaces those text fragments with inputs while rendering Markdown. Numbering is deterministic but skips placeholder-shaped literals already present in the user source, so literal text cannot become a false input. Candidate selection must avoid spans that cross Markdown inline boundaries or protected math/code spans. Visible link labels are protected because blanking only the label could leave the answer visible in the link destination. Persisted client sessions are tied to `ALGORITHM_VERSION`; when that version changes, the old exercise and replay input are discarded while the pasted source and difficulty are retained for a fresh generation.
 
 ## Difficulty
 
-Difficulty is an integer 0..100. It deterministically resolves to blank density, maximum phrase length, math inclusion, hint level, and minimum candidate score. It is a transparent heuristic, not a psychometric/IRT claim.
+Difficulty is an integer 0..100. It deterministically resolves to a blank-count target, math inclusion, hint level, and minimum candidate score. Once phrases are enabled (difficulty 25 and up), complete terms up to four words are eligible: the noun proof, not an arbitrary slider step, decides whether a span is a whole term. The blanks-per-100-words target is an upper bound; after proof, answer visibility, caps, and spacing settle, the final count is ramped against the safe distinct pool so difficulty changes the quiz size instead of collapsing a short guide to a stub. An explicit `targetBlankCount` or a manual include opts out of the ramp. This is a transparent heuristic, not a psychometric/IRT claim.
+
+## Engine module boundaries
+
+Generation is a one-way pipeline of small owners rather than one orchestrator
+that knows every policy:
+
+- `request.ts` narrows untrusted request data into a canonical request and
+  sanitizes parser output. It owns source coercion, option/profile shape,
+  difficulty clamping, and canonical option order.
+- `difficulty.ts` owns slider-to-density/score/hint resolution.
+- `markdown.ts` owns Markdown structure and protected ranges;
+  `illustrative.ts` owns example detection.
+- `term-proof.ts` owns the structural boundary proof that decides whether a
+  span is a complete noun phrase. It has no tagger or model dependency;
+  unproven spans are rejected rather than blanked.
+- `candidates.ts` owns extraction and scoring.
+- `overrides.ts` owns include/exclude selector semantics. `generate.ts`
+  resolves overrides once and then selects with overrides stripped, so an
+  include is never applied twice.
+- `select.ts` owns automatic quality, density, spacing, and per-block caps.
+- `selection-policy.ts` owns the cap/spacing defaults and the safe-pool
+  difficulty share.
+- `final-selection.ts` owns forced candidates, explicit targets, supplied
+  caps, the answer-visibility pruning invariant, and application of the
+  difficulty ramp after the safe pool is known.
+- `output.ts` owns placeholder ids, hidden blank records, and source
+  replacement. `warnings.ts` owns warning sanitation, shaping, and caps.
+- `generate.ts` only orchestrates those stages and shapes the public response;
+  `analyze.ts` reuses the request/warning boundary for candidate inspection.
+
+All imports flow along that pipeline. Selection/policy modules do not import
+HTTP, React, or rendering code, and the client only sees the server API.
 
 ## File ownership for parallel implementation
 
-- Core parsing/selection: `src/core/markdown.ts`, `src/core/candidates.ts`, `src/core/select.ts`, `src/core/generate.ts`, related tests.
-- Core grading/export/utilities: `src/core/normalize.ts`, `src/core/grade.ts`, `src/core/export.ts`, `src/core/hash.ts`, related tests.
+- Core request/difficulty: `src/core/request.ts`, `src/core/difficulty.ts`, `src/core/selection-policy.ts`, related tests.
+- Core parsing/selection: `src/core/markdown.ts`, `src/core/illustrative.ts`, `src/core/term-proof.ts`, `src/core/candidates.ts`, `src/core/overrides.ts`, `src/core/select.ts`, `src/core/final-selection.ts`, `src/core/output.ts`, `src/core/generate.ts`, related tests.
+- Core grading/export/utilities: `src/core/normalize.ts`, `src/core/grade.ts`, `src/core/export.ts`, `src/core/hash.ts`, `src/core/candidate-utils.ts`, `src/core/ranges.ts`, `src/core/leaks.ts`, `src/core/warnings.ts`, related tests.
 - API: `src/server/*`, `tests/server/*`.
 - UX: `src/client/*`, `tests/client/*`.
 
@@ -30,12 +63,21 @@ Agents must not edit `src/core/types.ts`, package files, or files outside their 
 
 ## Internal pipeline contract
 
-`parseMarkdownDocument(sourceMarkdown): ParsedDocument` in `markdown.ts` returns structural blocks, prose text nodes with absolute source ranges, protected spans, warnings, and word count.
+`parseMarkdownDocument(sourceMarkdown): ParsedDocument` in `markdown.ts` returns structural blocks, prose text nodes with absolute source ranges, protected spans, warnings, word count, and `illustrativeSpans`. YAML/TOML front matter is recognized only when a leading delimiter pair encloses a metadata-shaped body; an ambiguous `---` pair delimiting lesson prose stays ordinary content.
 
-`extractCandidates(parsed, input): CandidateExtraction` in `candidates.ts` scores word/phrase/math/chemistry candidates. Candidates must lie wholly inside one prose text node and must not overlap protected spans unless they are atomic math candidates explicitly enabled by difficulty/options.
+`illustrative.ts` detects content that must not be blanked automatically: example/sample section headings, blocks labelled `Example:`/`Sample problem:`/`For example`, and sentences or clauses introduced by `for example`, `for instance`, `e.g.`, `such as`, or `examples include`. Table header cells named `Example`/`Sample` protect their own column's cells only, not later blocks. Detection is deterministic and errs toward preserving content when a context is ambiguous. Extraction marks overlapping candidates `illustrative-example`; the selector never accepts them automatically. All section headings are marked `section-title` and skipped by automatic blanking, as are table header labels, instructional imperatives such as "Calculate" or "Explain", and phrases that cross a predicate. A manual include override can still target a heading, but an include that overlaps an illustrative span or targets a structural table header is rejected with a `MANUAL_OVERRIDE_REJECTED` warning instead of altering protected content.
 
-`resolveDifficulty(difficulty, options)` and `selectCandidates(extraction, parsed, input)` in `select.ts` implement deterministic density/overlap/spacing selection.
+`extractCandidates(parsed, input): CandidateExtraction` in `candidates.ts` scores word/phrase/math/chemistry candidates. Candidates must lie wholly inside one prose text node and must not overlap protected spans unless they are atomic math candidates explicitly enabled by difficulty/options. Protected spans include inline/fenced code, math, YAML/TOML front matter, reference definitions, link destinations and labels, image alt text, HTML entities, and raw HTML. A lone dollar amount such as `$5` is treated as currency rather than an unclosed math delimiter.
 
-`generateClozeInternal(input): EngineResult` in `generate.ts` orchestrates parse -> extract -> select -> right-to-left replacement with stable placeholders. Public `generateCloze(input): GenerateResponse` strips answer data.
+`resolveDifficulty(difficulty, options)` in `difficulty.ts` and `selectCandidates(extraction, parsed, input)` in `select.ts` implement deterministic density/overlap/spacing selection. `overrides.ts` resolves selector intent; `generate.ts` resolves it before calling the selector so the same include is not applied twice. Automatic selection uses one blank per normalized answer by default; `allowRepeatAnswers: true` is the explicit opt-in for repeated surfaces. Long paragraph blocks are capped in 60-word virtual chunks (three blanks per chunk by default) so a large single-paragraph paste cannot collapse to three blanks; an explicit `maxBlanksPerBlock` remains a cap for the real block. `selection-policy.ts` is the single source of those defaults and of `difficultyKeepCount`, which ramps the final count against the safe distinct pool (see the Difficulty section).
+
+`generateClozeInternal(input): EngineResult` in `generate.ts` orchestrates request normalization -> parse -> extract -> resolve overrides -> select -> final safety -> placeholder replacement. `request.ts` copies caller options, normalization, and overrides into plain narrowed values through guarded reads, so a Proxy or throwing getter is malformed input rather than an engine crash. `final-selection.ts` runs the answer-visibility check (`leaks.ts`): a blank survives only when every occurrence of its answer surface is covered by another selected blank. A duplicate in preserved prose, an illustrative example, a heading, front matter, or code removes the blank; pruning iterates to a fixed point because one removal can expose another. A forced include is subject to the same check: if its answer remains visible, it is removed with an `ANSWER_VISIBLE` warning. Examples are never blanked to satisfy this rule, so a short source can legitimately produce fewer blanks. If the final set is empty, generation emits `NO_USABLE_BLANKS` rather than silently returning an unexplained result. Public `generateCloze(input): GenerateResponse` strips answer data.
 
 `gradeAnswers(request): GradeResponse` in `grade.ts` replays `generateClozeInternal` and compares normalized submissions against hidden answers and aliases.
+
+## Complexity and failure budgets
+
+- Sources above `MAX_SOURCE_BYTES` (100 KiB) return the source unchanged with a `SOURCE_TOO_LARGE` warning from the core; the server rejects them with 413 before the engine runs.
+- Candidate extraction stops at 120,000 candidates and reports `INPUT_LIMIT_REACHED`; selected blanks are capped at 4,000 per exercise with `TARGET_CLAMPED`.
+- Protected/illustrative span and text-node lookups use sorted range indexes rather than per-candidate scans, so dense 100 KiB documents stay linear-ish instead of quadratic. Candidate ids use a deterministic non-cryptographic 96-bit hash; exercise ids remain SHA-256.
+- Manual ranges are normalized against the source and expanded outward across UTF-16 surrogate pairs, so a range never emits half a Unicode code point.

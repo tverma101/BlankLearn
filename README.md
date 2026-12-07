@@ -8,8 +8,10 @@ It is designed around a narrow gap found in prior art: generic cloze tools exist
 
 - Paste Markdown tutor/teacher feedback.
 - Render headings, bullets, emphasis, tables, code, and LaTeX math.
-- Automatically blank important words and phrases.
-- Difficulty slider controls blank density, phrase length, math inclusion, and hints.
+- Automatically blank key terms and definitions while leaving worked examples, sample problems, explanatory asides, document front matter, and code/math intact.
+- Drop a blank when the same answer is still readable elsewhere (including in examples or headings), so every gap is actually a question.
+- Difficulty slider controls how many of the safe, complete terms are blanked, plus math inclusion and hints; once phrases are enabled, complete terms up to four words are eligible.
+- Long single-paragraph notes are subdivided for proportional blank density; answers are unique by default, with repeats available as an explicit option.
 - Typed active recall with deterministic server-side grading.
 - Edit blanks: remove a blank or blank any word or phrase; answers you typed are kept.
 - Open .md, .txt, .pdf or .docx files; PDF and Word text is read in the browser.
