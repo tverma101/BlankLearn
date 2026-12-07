@@ -8,6 +8,8 @@ import type {
   ManualOverrides,
   SourceRange
 } from '../core/types.js';
+import { MAX_CARDS } from '../core/facts.js';
+import { MAX_TEST_QUESTIONS } from '../core/study.js';
 import { ProblemError, formatValidationIssues } from './errors.js';
 
 export { MAX_SOURCE_BYTES };
@@ -247,3 +249,66 @@ export function assertNoOverrideConflicts(overrides: ManualOverrides | undefined
     }
   }
 }
+
+// ── Study modes: cards, practice test, learn ─────────────────────────────────
+// Stateless like grading: every request carries the notes, and the server
+// rebuilds the cards (and the paper) from them.
+
+const seedSchema = z.string().min(1).max(200);
+const cardIdSchema = z.string().regex(/^card_[0-9a-f]{16}$/, 'cardId is not a card id');
+const testConfigSchema = z.strictObject({
+  count: z.number().int().min(1).max(MAX_TEST_QUESTIONS),
+  types: z.array(z.enum(['written', 'choice', 'true-false', 'matching'])).min(1).max(4),
+  answerWith: z.enum(['term', 'definition', 'both'])
+});
+const testShape = {
+  sourceMarkdown: sourceMarkdownSchema,
+  config: testConfigSchema,
+  seed: seedSchema,
+  /** Restrict the paper to these cards ("retake missed", "starred only"). */
+  cardIds: z.array(cardIdSchema).max(MAX_CARDS).optional()
+};
+const testAnswerSchema = z.union([
+  z.string().max(2_000),
+  z.number().int().min(0).max(3),
+  z.boolean(),
+  z.array(z.number().int().min(0).max(3)).max(4),
+  z.null()
+]);
+const masterySchema = z.record(cardIdSchema, z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]));
+
+const cardsRequestSchema = z.strictObject({ sourceMarkdown: sourceMarkdownSchema });
+const testRequestSchema = z.strictObject(testShape);
+const testGradeRequestSchema = z.strictObject({
+  ...testShape,
+  testId: z.string().min(1).max(100),
+  answers: z.record(z.string().regex(/^q\d{1,3}$/), testAnswerSchema)
+});
+const learnRoundRequestSchema = z.strictObject({
+  sourceMarkdown: sourceMarkdownSchema,
+  mastery: masterySchema,
+  seed: seedSchema
+});
+const learnAnswerRequestSchema = z.strictObject({
+  sourceMarkdown: sourceMarkdownSchema,
+  mastery: masterySchema,
+  cardId: cardIdSchema,
+  type: z.enum(['choice', 'written']),
+  response: z.string().max(2_000),
+  override: z.boolean().optional()
+});
+
+function parseStudy<T>(schema: z.ZodType<T>, body: unknown): T {
+  assertSourceWithinLimit(sourceMarkdownOf(body, false));
+  const result = schema.safeParse(body);
+  if (!result.success) {
+    throw validationError(result.error);
+  }
+  return result.data;
+}
+
+export const parseCardsRequest = (body: unknown) => parseStudy(cardsRequestSchema, body);
+export const parseTestRequest = (body: unknown) => parseStudy(testRequestSchema, body);
+export const parseTestGradeRequest = (body: unknown) => parseStudy(testGradeRequestSchema, body);
+export const parseLearnRoundRequest = (body: unknown) => parseStudy(learnRoundRequestSchema, body);
+export const parseLearnAnswerRequest = (body: unknown) => parseStudy(learnAnswerRequestSchema, body);

@@ -1,0 +1,153 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { StudyCard } from '../../core/facts';
+import Md from './Md';
+
+type Props = {
+  cards: readonly StudyCard[];
+  starred: readonly string[];
+  known: readonly string[];
+  learning: readonly string[];
+  onSort: (cardId: string, pile: 'known' | 'learning' | null) => void;
+  onToggleStar: (cardId: string) => void;
+  onRestart: (cardIds: string[]) => void;
+};
+
+/**
+ * One card at a time. Space flips, ← still learning, → know, S stars, Z undoes.
+ * A pass goes through every unsorted card; a new pass keeps only "still learning".
+ */
+export default function Flashcards({ cards, starred, known, learning, onSort, onToggleStar, onRestart }: Props) {
+  const [termFirst, setTermFirst] = useState(true);
+  const [starredOnly, setStarredOnly] = useState(false);
+  const [flipped, setFlipped] = useState(false);
+  const [history, setHistory] = useState<string[]>([]);
+
+  const deck = useMemo(
+    () => cards.filter((c) => !starredOnly || starred.includes(c.id)),
+    [cards, starred, starredOnly]
+  );
+  const sorted = new Set([...known, ...learning]);
+  const remaining = deck.filter((c) => !sorted.has(c.id));
+  const card = remaining[0];
+  const done = deck.length - remaining.length;
+
+  useEffect(() => setFlipped(false), [card?.id]);
+
+  const sort = useCallback(
+    (pile: 'known' | 'learning') => {
+      if (!card) return;
+      setHistory((h) => [...h, card.id]);
+      onSort(card.id, pile);
+    },
+    [card, onSort]
+  );
+  const undo = useCallback(() => {
+    const last = history[history.length - 1];
+    if (!last) return;
+    setHistory((h) => h.slice(0, -1));
+    onSort(last, null);
+  }, [history, onSort]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select')) return;
+      if (event.key === ' ' && !target?.closest('button')) {
+        event.preventDefault();
+        setFlipped((f) => !f);
+      } else if (event.key === 'ArrowLeft') sort('learning');
+      else if (event.key === 'ArrowRight') sort('known');
+      else if (event.key.toLowerCase() === 's' && card) onToggleStar(card.id);
+      else if (event.key.toLowerCase() === 'z') undo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sort, undo, card, onToggleStar]);
+
+  const learningInDeck = deck.filter((c) => learning.includes(c.id)).length;
+  const knownInDeck = deck.filter((c) => known.includes(c.id)).length;
+  const front = card && (termFirst || card.kind === 'cloze' ? 'term' : 'definition');
+  const showing = card && ((front === 'term') !== flipped ? 'term' : 'definition');
+
+  return (
+    <section className="flash" aria-label="Flashcards">
+      <div className="page-tools">
+        <button type="button" className="btn btn-link" onClick={() => setTermFirst((t) => !t)} aria-pressed={!termFirst}>
+          {termFirst ? 'Front: term' : 'Front: definition'}
+        </button>
+        <button type="button" className="btn btn-link" onClick={() => setStarredOnly((s) => !s)} aria-pressed={starredOnly} disabled={starred.length === 0}>
+          {starredOnly ? 'Starred only' : 'All cards'}
+        </button>
+        <span className="meta flash-count" aria-live="polite">
+          {Math.min(done + 1, deck.length)} / {deck.length}
+        </span>
+      </div>
+
+      {card && showing ? (
+        <>
+          <div className="flash-wrap">
+            <span className="flash-tag">{showing === 'term' ? (card.kind === 'cloze' ? 'answer' : 'term') : card.kind === 'cloze' ? 'sentence' : 'definition'}</span>
+            <button
+              type="button"
+              className={`flash-star star${starred.includes(card.id) ? ' is-on' : ''}`}
+              aria-pressed={starred.includes(card.id)}
+              aria-label="Star this card"
+              onClick={() => onToggleStar(card.id)}
+            >
+              <span aria-hidden="true">{starred.includes(card.id) ? '★' : '☆'}</span> s
+            </button>
+            <button type="button" className="flash-card" onClick={() => setFlipped((f) => !f)} aria-label={flipped ? 'Show front' : 'Flip card'}>
+              <span className={showing === 'term' ? 'flash-front' : 'flash-back'}>
+                <Md>{showing === 'term' ? card.term : card.definition}</Md>
+              </span>
+            </button>
+          </div>
+          <div className="flash-sort">
+            <button type="button" className="btn flash-left" onClick={() => sort('learning')}>
+              <span>← Still learning</span>
+              <span>{learningInDeck}</span>
+            </button>
+            <button type="button" className="btn flash-right" onClick={() => sort('known')}>
+              <span>Know →</span>
+              <span>{knownInDeck}</span>
+            </button>
+          </div>
+          <p className="meta flash-keys">
+            <kbd>space</kbd> flip · <kbd>←</kbd> <kbd>→</kbd> sort · <kbd>s</kbd> star · <kbd>z</kbd> undo
+          </p>
+        </>
+      ) : (
+        <div className="flash-done card sheet" role="status">
+          <h3 className="card-title">
+            {deck.length === 0 ? 'No starred cards.' : `Pass done: ${knownInDeck} known, ${learningInDeck} still learning.`}
+          </h3>
+          <div className="btn-row">
+            {learningInDeck > 0 && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setHistory([]);
+                  onRestart(deck.filter((c) => known.includes(c.id)).map((c) => c.id));
+                }}
+              >
+                Study the {learningInDeck} still learning
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-link"
+              onClick={() => {
+                setHistory([]);
+                onRestart([]);
+              }}
+            >
+              Restart all
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
