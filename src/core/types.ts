@@ -97,6 +97,9 @@ export type ProtectedSpanKind =
   | 'display-math'
   | 'link-destination'
   | 'link-text'
+  | 'link-definition'
+  | 'image-alt'
+  | 'frontmatter'
   | 'html'
   | 'url';
 

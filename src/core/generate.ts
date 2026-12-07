@@ -1063,6 +1063,9 @@ function sanitizeParsed(parsed: unknown, source: string): ParsedDocument {
   const protectedSpans = Array.isArray(record['protectedSpans'])
     ? (record['protectedSpans'] as ProtectedSpan[])
     : [];
+  const illustrativeSpans = Array.isArray(record['illustrativeSpans'])
+    ? (record['illustrativeSpans'] as ParsedDocument['illustrativeSpans'])
+    : [];
   const wordCount =
     typeof record['wordCount'] === 'number' && Number.isFinite(record['wordCount'])
       ? (record['wordCount'] as number)
@@ -1072,6 +1075,7 @@ function sanitizeParsed(parsed: unknown, source: string): ParsedDocument {
     blocks: blocks.filter(isRecord),
     textNodes: textNodes.filter(isRecord),
     protectedSpans: protectedSpans.filter(isRecord),
+    illustrativeSpans: illustrativeSpans.filter(isRecord),
     warnings: Array.isArray(record['warnings'])
       ? (record['warnings'] as ClozeWarning[])
       : [],

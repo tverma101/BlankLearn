@@ -27,7 +27,7 @@ export const GENERATION_INPUT: GenerationInput = {
 export function makeGenerateResponse(overrides: Partial<GenerateResponse> = {}): GenerateResponse {
   return {
     exerciseId: 'exercise-test-1',
-    algorithmVersion: 'blanklearn-cloze-v1',
+    algorithmVersion: 'blanklearn-cloze-v2',
     difficulty: resolveDifficulty(70),
     clozeMarkdown: '# Cells\n\nThe ⟦BL000001⟧ makes ⟦BL000002⟧ energy.',
     blanks: [
