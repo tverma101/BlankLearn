@@ -313,7 +313,11 @@ describe('automatic blank quality', () => {
             // the same surface on both sides of the predicate. The
             // answer-visibility invariant makes the object unblankable, so
             // the all-plural form is intentionally silent.
-            if (texts.length === 0 && plural.toLowerCase() === object) {
+            if (
+              plural.toLowerCase() === object &&
+              source.startsWith(`${plural[0]!.toUpperCase()}${plural.slice(1)} `)
+            ) {
+              expect(texts, source).toEqual([]);
               continue;
             }
             expect(texts.length, source).toBeGreaterThan(0);
@@ -335,6 +339,25 @@ describe('automatic blank quality', () => {
             expect(again.clozeMarkdown, source).toBe(generated.clozeMarkdown);
           }
         }
+      }
+    }
+  });
+
+  it('keeps named subjects out of the predicate and blanks their objects', () => {
+    const cases: Array<[string, string]> = [
+      ['Krebs cycle produces ATP.', 'ATP'],
+      ['Ames test detects mutations.', 'mutations'],
+      ['Krebs cycle produces glucose.', 'glucose'],
+      ['Krebs cycle stores energy.', 'energy'],
+    ];
+    for (const [source, expected] of cases) {
+      for (const difficulty of [70, 85]) {
+        const texts = blankTexts(source, difficulty);
+        expect(texts, `${source} @${difficulty}`).toContain(expected);
+        expect(
+          texts.filter((text) => /\b(?:produces|detects|stores)\b/u.test(text)),
+          `${source} @${difficulty}`,
+        ).toEqual([]);
       }
     }
   });
