@@ -9,6 +9,8 @@ tables, code and math intact and picks blanks with deterministic rules, so the
 same notes always give the same set. AI is an optional extra that uses your own
 key; nothing needs it.
 
+**Website:** [tverma101.github.io/BlankLearn](https://tverma101.github.io/BlankLearn/)
+
 ## A quick tour
 
 ![Command palette: type to jump to any set, study mode, screen or setting](docs/screenshots/command-palette.png)
@@ -98,6 +100,10 @@ npm run dev
 ```
 
 Then open http://localhost:5173. The API runs on http://localhost:4242.
+
+The landing page is the static `site/index.html`. The Pages workflow
+(`.github/workflows/pages.yml`) publishes it with `docs/screenshots/` whenever
+either changes on `main`.
 
 ## Verification
 
