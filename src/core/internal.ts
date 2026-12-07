@@ -23,6 +23,8 @@ export type ParsedBlock = {
   blockId: string;
   type: BlockType;
   depth?: number;
+  /** True for the first row of a GFM table; these cells are column labels. */
+  isTableHeader?: boolean;
   range: SourceRange;
 };
 
@@ -33,6 +35,17 @@ export type ParsedTextNode = {
   text: string;
   range: SourceRange;
   context: TextContext;
+};
+
+export type IllustrativeSpanKind =
+  | 'example-section'
+  | 'example-block'
+  | 'example-sentence';
+
+export type IllustrativeSpan = {
+  range: SourceRange;
+  kind: IllustrativeSpanKind;
+  blockId: string;
 };
 
 export type ParsedDocument = {
