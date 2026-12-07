@@ -250,33 +250,41 @@ describe('POST /api/generate', () => {
     expect(mockGenerate).not.toHaveBeenCalled();
   });
 
-  it('accepts and ignores legacy no-op locale, shuffle, and seed fields', async () => {
+  it('rejects cloze shuffle and seed options instead of silently ignoring them', async () => {
     const input = validInput();
-    const response = await app.inject({
+    const payload = {
+      ...input,
+      options: { shuffle: true, seed: 'legacy-seed' }
+    };
+
+    for (const url of ['/api/generate', '/api/analyze']) {
+      const response = await app.inject({ method: 'POST', url, payload });
+      expect(response.statusCode).toBe(400);
+      expect(response.headers['content-type']).toContain('application/problem+json');
+      const problem = response.json() as {
+        code: string;
+        errors?: { path: string; message: string }[];
+      };
+      expect(problem.code).toBe('VALIDATION');
+      expect(problem.errors?.map((issue) => issue.path)).toContain('options');
+      const messages = problem.errors?.map((issue) => issue.message).join(' ') ?? '';
+      expect(messages).toMatch(/shuffle/);
+      expect(messages).toMatch(/seed/);
+    }
+    expect(mockGenerate).not.toHaveBeenCalled();
+    expect(mockAnalyze).not.toHaveBeenCalled();
+
+    // `locale` is a separate legacy compatibility field; it is still ignored.
+    const withLocale = await app.inject({
       method: 'POST',
       url: '/api/generate',
-      payload: {
-        ...input,
-        locale: 'en-US',
-        options: { shuffle: true, seed: 'legacy-seed' }
-      }
+      payload: { ...input, locale: 'en-US' }
     });
-
-    expect(response.statusCode).toBe(200);
-    const baseline = await app.inject({
-      method: 'POST',
-      url: '/api/generate',
-      payload: input
-    });
-    expect(response.json()).toEqual(baseline.json());
-
+    expect(withLocale.statusCode).toBe(200);
     const forwarded = mockGenerate.mock.calls[0]?.[0] as
       | (GenerationInput & Record<string, unknown>)
       | undefined;
-    expect(forwarded).toBeDefined();
     expect(forwarded).not.toHaveProperty('locale');
-    expect(forwarded?.options ?? {}).not.toHaveProperty('shuffle');
-    expect(forwarded?.options ?? {}).not.toHaveProperty('seed');
   });
 
   it('rejects client-supplied answer keys instead of trusting them', async () => {
@@ -544,14 +552,13 @@ describe('POST /api/grade', () => {
     expect(mockGrade).toHaveBeenCalledWith(payload);
   });
 
-  it('accepts legacy no-op fields in a replayed generation input', async () => {
+  it('rejects cloze shuffle and seed in a replayed generation input', async () => {
     const response = await app.inject({
       method: 'POST',
       url: '/api/grade',
       payload: {
         generationInput: {
           ...validInput(),
-          locale: 'en-US',
           options: { shuffle: false, seed: null }
         },
         exerciseId: 'ex-test-001',
@@ -559,13 +566,25 @@ describe('POST /api/grade', () => {
       }
     });
 
-    expect(response.statusCode).toBe(200);
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ code: 'VALIDATION' });
+    expect(mockGrade).not.toHaveBeenCalled();
+
+    // The separate legacy `locale` field keeps its compatibility behaviour.
+    const withLocale = await app.inject({
+      method: 'POST',
+      url: '/api/grade',
+      payload: {
+        generationInput: { ...validInput(), locale: 'en-US' },
+        exerciseId: 'ex-test-001',
+        answers: [{ blankId: 'BL000001', value: 'mitochondria' }]
+      }
+    });
+    expect(withLocale.statusCode).toBe(200);
     const forwarded = mockGrade.mock.calls[0]?.[0].generationInput as
       | (GenerationInput & Record<string, unknown>)
       | undefined;
     expect(forwarded).not.toHaveProperty('locale');
-    expect(forwarded?.options ?? {}).not.toHaveProperty('shuffle');
-    expect(forwarded?.options ?? {}).not.toHaveProperty('seed');
   });
 
   it('rejects bad answer payloads', async () => {

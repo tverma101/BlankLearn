@@ -1,5 +1,5 @@
 import { ALGORITHM_VERSION } from './constants.js';
-import { candidateIdFor } from './hash.js';
+import { candidateIdFor, fastHashHex } from './hash.js';
 import { normalizeAnswer } from './normalize.js';
 import { rangeKeyOf, validSourceRange } from './ranges.js';
 import type { PreparedCandidate } from './internal.js';
@@ -10,17 +10,49 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-/** Stable content-hash candidate id. This is the only place the descriptor shape lives. */
+/**
+ * Stable content-hash candidate id. This is the only place the descriptor
+ * shape lives.
+ *
+ * The descriptor has a fixed shape, so build its already-key-sorted canonical
+ * JSON directly. `candidateIdFor` has to sort arbitrary object keys and walk
+ * the whole value recursively; on a 100 KiB document that runs for every one
+ * of ~15k candidates and was a measurable share of generation time. The
+ * fallback keeps malformed candidates on the general path.
+ */
 export function stableCandidateId(candidate: Candidate): string {
-  return candidateIdFor({
-    algorithmVersion: ALGORITHM_VERSION,
-    surface: candidate?.surface ?? null,
-    normalizedSurface: candidate?.normalizedSurface ?? null,
-    kind: candidate?.kind ?? null,
-    range: candidate?.range ?? null,
-    blockId: candidate?.blockId ?? null,
-    occurrence: candidate?.occurrence ?? null,
-  });
+  const range = candidate?.range;
+  if (
+    typeof candidate?.surface !== 'string' ||
+    typeof candidate.kind !== 'string' ||
+    typeof candidate.blockId !== 'string' ||
+    typeof candidate.occurrence !== 'number' ||
+    !Number.isFinite(candidate.occurrence) ||
+    !range ||
+    typeof range.start !== 'number' ||
+    typeof range.end !== 'number' ||
+    !Number.isFinite(range.start) ||
+    !Number.isFinite(range.end)
+  ) {
+    return candidateIdFor({
+      algorithmVersion: ALGORITHM_VERSION,
+      surface: candidate?.surface ?? null,
+      normalizedSurface: candidate?.normalizedSurface ?? null,
+      kind: candidate?.kind ?? null,
+      range: candidate?.range ?? null,
+      blockId: candidate?.blockId ?? null,
+      occurrence: candidate?.occurrence ?? null,
+    });
+  }
+  const json =
+    `{"algorithmVersion":${JSON.stringify(ALGORITHM_VERSION)},` +
+    `"blockId":${JSON.stringify(candidate.blockId)},` +
+    `"kind":${JSON.stringify(candidate.kind)},` +
+    `"normalizedSurface":${JSON.stringify(candidate.normalizedSurface ?? null)},` +
+    `"occurrence":${JSON.stringify(candidate.occurrence)},` +
+    `"range":{"end":${JSON.stringify(range.end)},"start":${JSON.stringify(range.start)}},` +
+    `"surface":${JSON.stringify(candidate.surface)}}`;
+  return `cand_${fastHashHex(json, 20)}`;
 }
 
 /** Existing id when present, otherwise a deterministic id derived from the candidate. */

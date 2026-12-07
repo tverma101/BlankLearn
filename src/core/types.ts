@@ -35,8 +35,6 @@ export type GenerationOptions = {
   includeMathExpressions?: boolean;
   allowRepeatAnswers?: boolean;
   hintLevel?: 'auto' | HintLevel;
-  shuffle?: boolean;
-  seed?: string | null;
 };
 
 export type NormalizationProfile = {

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { parseMarkdownDocument } from '../../src/core/markdown.js';
 import { extractCandidates } from '../../src/core/candidates.js';
+import { stableCandidateId } from '../../src/core/candidate-utils.js';
+import { candidateIdFor } from '../../src/core/hash.js';
+import { ALGORITHM_VERSION } from '../../src/core/constants.js';
 import type { GenerationInput } from '../../src/core/types.js';
 
 function extract(sourceMarkdown: string, difficulty = 50, options?: GenerationInput['options']) {
@@ -14,6 +17,27 @@ function find(sourceMarkdown: string, surface: string, difficulty = 50, options?
 }
 
 describe('extractCandidates', () => {
+  it('keeps stable candidate ids identical to the general canonical descriptor', () => {
+    const extraction = extract(
+      'Photosynthesis converts light energy. Mitochondria produce ATP in aerobic cells.',
+      85,
+    );
+    expect(extraction.candidates.length).toBeGreaterThan(0);
+    for (const candidate of extraction.candidates) {
+      expect(stableCandidateId(candidate)).toBe(
+        candidateIdFor({
+          algorithmVersion: ALGORITHM_VERSION,
+          surface: candidate.surface ?? null,
+          normalizedSurface: candidate.normalizedSurface ?? null,
+          kind: candidate.kind ?? null,
+          range: candidate.range ?? null,
+          blockId: candidate.blockId ?? null,
+          occurrence: candidate.occurrence ?? null,
+        }),
+      );
+    }
+  });
+
   it('scores strong terms above plain terms', () => {
     const bold = find('The **photosynthesis** process happens daily.', 'photosynthesis');
     const plain = find('The photosynthesis process happens daily.', 'photosynthesis');
