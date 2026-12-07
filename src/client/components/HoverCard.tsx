@@ -72,6 +72,7 @@ export default function HoverCard({ children, card }: { children: ReactNode; car
 }
 
 const PEEK_MODES: ReadonlyArray<[Mode, string]> = [
+  ['blanks', 'Blanks'],
   ['flashcards', 'Flashcards'],
   ['learn', 'Learn'],
   ['test', 'Test'],

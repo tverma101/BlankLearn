@@ -64,11 +64,21 @@ function installStudyFetch() {
 async function openSet() {
   render(<App />);
   fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: NOTES } });
-  fireEvent.click(screen.getByRole('button', { name: 'Create quiz' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
   await screen.findByLabelText('Blank 1');
 }
 
-const modeTab = (name: string) => within(screen.getByRole('navigation', { name: 'Study modes' })).getByRole('button', { name });
+/** From a mode's page, back to the set's home. */
+const goHome = () => fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
+/** A mode's page is titled with the mode's name. */
+const modeHeading = (name: string) => screen.getByRole('heading', { level: 2, name });
+
+/** Go back to the set's home if a mode is open, then open a mode from its grid. */
+function goToMode(name: string) {
+  const back = screen.queryByRole('button', { name: /^Back to / });
+  if (back) fireEvent.click(back);
+  fireEvent.click(within(screen.getByRole('navigation', { name: 'Study modes' })).getByRole('button', { name: new RegExp(`^${name}`) }));
+}
 
 beforeEach(() => {
   localStorage.clear();
@@ -79,20 +89,35 @@ beforeEach(() => {
 });
 
 describe('study set page', () => {
-  it('shows the set title, card count and all five modes, with notes active', async () => {
+  it("opens new notes in blanks, with the set's home one step back listing all five modes", async () => {
     installStudyFetch();
     await openSet();
+    expect(modeHeading('fill in blanks')).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Study modes' })).toBeNull();
+    goHome();
     expect(screen.getByRole('heading', { level: 2, name: 'Cellular respiration feedback' })).toBeTruthy();
     expect(await screen.findByText(new RegExp(`${CARDS.length} cards`))).toBeTruthy();
-    const tabs = within(screen.getByRole('navigation', { name: 'Study modes' })).getAllByRole('button');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Notes', 'Flashcards', 'Learn', 'Test', 'Match']);
-    expect(modeTab('Notes').getAttribute('aria-current')).toBe('page');
+    const modes = within(screen.getByRole('navigation', { name: 'Study modes' })).getAllByRole('button');
+    expect(modes.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Fill in blanks', 'Flashcards', 'Learn', 'Test', 'Match']);
+    // The cards and progress sit on the home, under the modes.
+    expect(screen.getByRole('heading', { name: /^cards/ })).toBeTruthy();
+  });
+
+  it("Esc on a mode's page goes back to the set's home, but not from a field", async () => {
+    installStudyFetch();
+    await openSet();
+    fireEvent.keyDown(screen.getByLabelText('Blank 1'), { key: 'Escape' });
+    expect(modeHeading('fill in blanks')).toBeTruthy();
+    goToMode('Test');
+    expect(modeHeading('test')).toBeTruthy();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.getByRole('navigation', { name: 'Study modes' })).toBeTruthy();
   });
 
   it('flashcards: flip with space, sort with arrows, star, and keep progress per set', async () => {
     installStudyFetch();
     await openSet();
-    fireEvent.click(modeTab('Flashcards'));
+    goToMode('Flashcards');
     const first = CARDS[0]!;
     const card = await screen.findByRole('button', { name: 'Flip card' });
     expect(card.textContent).toBe(first.term);
@@ -115,7 +140,8 @@ describe('study set page', () => {
     fireEvent.keyDown(document.body, { key: 'z' });
     expect(loadProgress(recentIdFor(NOTES)).learning).toEqual([]);
 
-    // The card list sits under the flashcards with stars.
+    // The card list, with stars, is on the set's home.
+    goHome();
     expect(screen.getByRole('heading', { name: /^cards/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: `Star ${first.term}` }).getAttribute('aria-pressed')).toBe('true');
   });
@@ -123,7 +149,7 @@ describe('study set page', () => {
   it('test: builds a paper with no answer key, grades it, and records the best score', async () => {
     const calls = installStudyFetch();
     await openSet();
-    fireEvent.click(modeTab('Test'));
+    goToMode('Test');
     fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
     expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
     const paperCall = calls.find((c) => c.url === '/api/test');
@@ -135,13 +161,14 @@ describe('study set page', () => {
     expect(await screen.findByLabelText('Test result')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retake missed' })).toBeTruthy();
     expect(loadProgress(recentIdFor(NOTES)).testBest).toBe(0);
+    goHome();
     expect(screen.getByText(/test best 0%/)).toBeTruthy();
   });
 
   it('learn: answers a choice question through the server and moves mastery', async () => {
     const calls = installStudyFetch();
     await openSet();
-    fireEvent.click(modeTab('Learn'));
+    goToMode('Learn');
     expect(await screen.findByText(/pick the term/)).toBeTruthy();
     const round = calls.find((c) => c.url === '/api/learn/round');
     expect(round).toBeTruthy();
@@ -212,7 +239,7 @@ describe('card editing and import (PRD-10)', () => {
   it('edits, adds, deletes with undo, and sends the edits with every study request', async () => {
     const calls = installStudyFetch();
     await openSet();
-    fireEvent.click(modeTab('Flashcards'));
+    goHome();
     const first = CARDS[0]!;
     const term = plainTerm(first.term);
     fireEvent.click(await screen.findByRole('button', { name: `Edit ${term}` }));
@@ -238,7 +265,7 @@ describe('card editing and import (PRD-10)', () => {
     expect(await screen.findByText('Made when oxygen runs out')).toBeTruthy();
 
     // Learn sends the same edits, so the server checks the learner's version.
-    fireEvent.click(modeTab('Learn'));
+    goToMode('Learn');
     await screen.findByText(/pick the term|type the term/);
     expect(calls.filter((c) => c.url === '/api/learn/round').at(-1)?.body.edits.added).toEqual([{ term: 'Lactate', definition: 'Made when oxygen runs out' }]);
   });
@@ -246,7 +273,7 @@ describe('card editing and import (PRD-10)', () => {
   it('imports pasted cards into a set with a preview first', async () => {
     installStudyFetch();
     await openSet();
-    fireEvent.click(modeTab('Flashcards'));
+    goHome();
     fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
     fireEvent.change(screen.getByLabelText('Cards to import'), { target: { value: 'Lactate\tMade without oxygen\nEthanol\tMade by yeast\nno tab here' } });
     expect(screen.getByText(/2 cards · 1 line has no definition/)).toBeTruthy();
@@ -265,8 +292,8 @@ describe('card editing and import (PRD-10)', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Create set with 2 cards' }));
     });
-    expect(await screen.findByRole('heading', { level: 2, name: 'Fermentation' })).toBeTruthy();
-    expect(modeTab('Flashcards').getAttribute('aria-current')).toBe('page');
+    expect(await screen.findByRole('button', { name: 'Back to Fermentation' })).toBeTruthy();
+    expect(modeHeading('flashcards')).toBeTruthy();
     const generated = calls.find((c) => c.url === '/api/generate');
     expect(generated?.body.sourceMarkdown).toBe('# Fermentation\n\n- **Lactate**: Made without oxygen\n- **Ethanol**: Made by yeast\n');
   });
@@ -276,11 +303,12 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
   it('records flashcard sorting as review state and shows progress', async () => {
     installStudyFetch();
     await openSet();
-    fireEvent.click(modeTab('Flashcards'));
+    goToMode('Flashcards');
     await screen.findByRole('button', { name: 'Flip card' });
     fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
     const review = loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id];
     expect(review).toMatchObject({ box: 1, misses: 1, seen: 1 });
+    goHome();
     expect(screen.getByRole('heading', { name: 'progress' })).toBeTruthy();
   });
 
@@ -320,8 +348,9 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     const progress = loadProgress(recentIdFor(NOTES));
     expect(progress.review[card.id]).toMatchObject({ box: 3, seen: 3 });
     expect(progress.attempts.at(-1)).toMatchObject({ mode: 'review', correct: 1, total: 1 });
+    // Done returns to where the learner was in the set.
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.getByRole('heading', { level: 2, name: 'Cellular respiration feedback' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back to Cellular respiration feedback' })).toBeTruthy();
   });
 
   it('says when nothing is due', async () => {
@@ -387,24 +416,28 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
   it('gives each mode an address, and Back returns to the previous mode', async () => {
     installStudyFetch();
     await openSet();
+    await waitFor(() => expect(location.hash).toBe(`${setHash}/blanks`));
+    goHome();
     await waitFor(() => expect(location.hash).toBe(setHash));
-    fireEvent.click(modeTab('Flashcards'));
+    goToMode('Flashcards');
     await waitFor(() => expect(location.hash).toBe(`${setHash}/flashcards`));
-    fireEvent.click(modeTab('Learn'));
+    goToMode('Learn');
     await waitFor(() => expect(location.hash).toBe(`${setHash}/learn`));
 
     goBackTo(`${setHash}/flashcards`);
-    expect(modeTab('Flashcards').getAttribute('aria-current')).toBe('page');
+    expect(modeHeading('flashcards')).toBeTruthy();
     goBackTo(setHash);
-    expect(modeTab('Notes').getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('navigation', { name: 'Study modes' })).toBeTruthy();
+    goBackTo(`${setHash}/blanks`);
+    expect(modeHeading('fill in blanks')).toBeTruthy();
   });
 
-  it('keeps the open set (and its answers) when visiting New quiz and the library', async () => {
+  it('keeps the open set (and its answers) when visiting New set and the library', async () => {
     const calls = installStudyFetch();
     await openSet();
     fireEvent.change(screen.getByLabelText('Blank 1'), { target: { value: 'typed' } });
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    fireEvent.click(within(nav).getByRole('button', { name: 'New quiz' }));
+    fireEvent.click(within(nav).getByRole('button', { name: 'New set' }));
     expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('');
 
     fireEvent.click(within(nav).getByRole('button', { name: /^Library/ }));
@@ -417,11 +450,11 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
   it('breadcrumb leads from a mode back to the set and the library', async () => {
     installStudyFetch();
     await openSet();
-    fireEvent.click(modeTab('Test'));
+    goToMode('Test');
     const crumb = () => within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
     expect(crumb().getByText('test').getAttribute('aria-current')).toBe('page');
     fireEvent.click(crumb().getByRole('button', { name: 'Cellular respiration feedback' }));
-    expect(modeTab('Notes').getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('navigation', { name: 'Study modes' })).toBeTruthy();
     fireEvent.click(crumb().getByRole('button', { name: 'library' }));
     expect(screen.getByRole('heading', { level: 2, name: 'library' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
@@ -436,7 +469,7 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     history.replaceState(null, '', `${setHash}/flashcards`);
     render(<App />);
     expect(await screen.findByRole('button', { name: 'Flip card' })).toBeTruthy();
-    expect(modeTab('Flashcards').getAttribute('aria-current')).toBe('page');
+    expect(modeHeading('flashcards')).toBeTruthy();
     const generates = calls.filter((c) => c.url === '/api/generate');
     expect(generates).toHaveLength(2);
     expect(generates[1]!.body.sourceMarkdown).toBe(NOTES);

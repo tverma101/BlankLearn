@@ -11,8 +11,9 @@
  *   #/settings              general: theme and menu style
  *   #/settings/<section>    study, data, ai or about (#/settings/privacy, an
  *                           older address, lands on about; unknown sections on general)
- *   #/set/<id>              a set's notes
- *   #/set/<id>/<mode>       a set's flashcards, learn, test or match
+ *   #/set/<id>              a set's home: its study modes, progress and cards
+ *   #/set/<id>/<mode>       one mode: blanks, flashcards, learn, test or match
+ *                           (#/set/<id>/notes, the old address of blanks, lands there)
  *
  * Hash routing needs no server rewrite rules, and the set id is the hash of
  * its notes (recentIdFor), never the notes or answers themselves.
@@ -40,7 +41,7 @@ export const SETTINGS_LABELS: Readonly<Record<SettingsSection, string>> = {
 };
 
 const TOP_VIEWS = ['library', 'review', 'dashboard', 'create', 'settings'] as const;
-const SET_MODES: readonly Mode[] = ['notes', 'flashcards', 'learn', 'test', 'match'];
+const SET_MODES: readonly Mode[] = ['blanks', 'flashcards', 'learn', 'test', 'match'];
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
@@ -52,7 +53,8 @@ export function parseRoute(hash: string): Route {
     return { view: 'settings', section: section ?? 'general' };
   }
   if (parts[0] === 'set' && parts[1] && /^[0-9a-f]{8}$/.test(parts[1]) && parts.length <= 3) {
-    const mode = (parts[2] ?? 'notes') as Mode;
+    if (!parts[2]) return { view: 'set', setId: parts[1], mode: 'overview' };
+    const mode = (parts[2] === 'notes' ? 'blanks' : parts[2]) as Mode;
     if (SET_MODES.includes(mode)) return { view: 'set', setId: parts[1], mode };
   }
   return { view: 'home' };
@@ -70,7 +72,7 @@ export function routeHash(route: Route): string {
     case 'settings':
       return route.section && route.section !== 'general' ? `#/settings/${route.section}` : '#/settings';
     case 'set':
-      return route.mode === 'notes' ? `#/set/${route.setId}` : `#/set/${route.setId}/${route.mode}`;
+      return route.mode === 'overview' ? `#/set/${route.setId}` : `#/set/${route.setId}/${route.mode}`;
   }
 }
 

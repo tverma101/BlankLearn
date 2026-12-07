@@ -10,19 +10,22 @@ import { recentIdFor } from '../recent';
 import { addAttempt, loadProgress, updateStoredProgress, type SetProgress } from '../studyStore';
 import Flashcards from './Flashcards';
 import Learn from './Learn';
-import Match from './Match';
+import Match, { formatTenths } from './Match';
 import PracticeTest from './PracticeTest';
 import ProgressPanel from './ProgressPanel';
 import SetCards from './SetCards';
 
-export type Mode = 'notes' | 'flashcards' | 'learn' | 'test' | 'match';
-export const MODES: ReadonlyArray<{ id: Mode; label: string }> = [
-  { id: 'notes', label: 'Notes' },
-  { id: 'flashcards', label: 'Flashcards' },
-  { id: 'learn', label: 'Learn' },
-  { id: 'test', label: 'Test' },
-  { id: 'match', label: 'Match' }
+/** A set's home (overview) or one of its study modes, each on its own page. */
+export type Mode = 'overview' | 'blanks' | 'flashcards' | 'learn' | 'test' | 'match';
+export type StudyModeId = Exclude<Mode, 'overview'>;
+export const MODES: ReadonlyArray<{ id: StudyModeId; label: string; blurb: string }> = [
+  { id: 'blanks', label: 'Fill in blanks', blurb: 'Type the missing words in your own notes.' },
+  { id: 'flashcards', label: 'Flashcards', blurb: 'Flip cards and sort what you know.' },
+  { id: 'learn', label: 'Learn', blurb: 'Short rounds until every card is mastered.' },
+  { id: 'test', label: 'Test', blurb: 'A practice test, graded at the end.' },
+  { id: 'match', label: 'Match', blurb: 'Pair terms and definitions against the clock.' }
 ];
+export const modeLabel = (mode: Mode): string => (mode === 'overview' ? 'Overview' : MODES.find((m) => m.id === mode)?.label ?? 'Overview');
 
 export type StudySetState = {
   setId: string | null;
@@ -123,39 +126,35 @@ function testOutcomes(result: TestResult): { outcomes: Array<[string, ReviewOutc
 }
 
 type ModeProps = {
-  mode: Exclude<Mode, 'notes'>;
+  mode: Exclude<StudyModeId, 'blanks'>;
   title: string;
   difficulty: number;
   study: StudySetState;
-  onReview?: () => void;
   /** Ask the learner's AI about a card; absent when no AI is connected. */
   onAsk?: (question: string) => void;
 };
 
-/** The study screen for one non-notes mode. */
-export function StudyMode({ mode, title, difficulty, study, onReview, onAsk }: ModeProps) {
-  const { cards, cardsError, progress, updateProgress, source } = study;
+function CardsLoading() {
+  return (
+    <section className="card sheet is-loading" aria-busy="true" aria-label="Loading cards">
+      <div className="skeleton skeleton-title" />
+      <div className="skeleton" />
+      <div className="skeleton short" />
+    </section>
+  );
+}
+
+/** The set's cards, editable and sortable, with import, export and undo for deletes. */
+export function SetCardList({ title, difficulty, study }: { title: string; difficulty: number; study: StudySetState }) {
+  const { cards, progress, updateProgress, source } = study;
   const [undo, setUndo] = useState<{ card: StudyCard; before: CardEdits } | null>(null);
   const toggleStar = useCallback((id: string) => updateProgress((p) => ({ ...p, starred: toggle(p.starred, id) })), [updateProgress]);
-  const answered = useCallback(
-    (id: string, outcome: ReviewOutcome) => updateProgress((p) => recordOutcomes(p, [[id, outcome]], today())),
-    [updateProgress]
-  );
-
-  if (cards === null || !source) {
-    return (
-      <section className="card sheet is-loading" aria-busy="true" aria-label="Loading cards">
-        <div className="skeleton skeleton-title" />
-        <div className="skeleton" />
-        <div className="skeleton short" />
-      </section>
-    );
-  }
-
-  const cardList = (
+  if (cards === null || !source) return null;
+  return (
     <SetCards
       cards={cards}
       starred={progress.starred}
+      mastery={progress.mastery}
       onToggleStar={toggleStar}
       onEdit={(card, next) => {
         if (!next) setUndo({ card, before: progress.edits });
@@ -178,6 +177,67 @@ export function StudyMode({ mode, title, difficulty, study, onReview, onAsk }: M
       }}
     />
   );
+}
+
+/** What the set home shows under each mode: where the learner stands in it. */
+function modeStat(id: StudyModeId, study: StudySetState, blanks: { answered: number; total: number; score: string | null }): string | null {
+  const { cards, progress } = study;
+  const n = cards?.length ?? 0;
+  switch (id) {
+    case 'blanks':
+      if (!blanks.total) return 'no blanks yet';
+      return blanks.score ?? `${blanks.answered} of ${blanks.total} answered`;
+    case 'flashcards':
+      return n ? `${progress.known.filter((x) => cards?.some((c) => c.id === x)).length} of ${n} known` : null;
+    case 'learn':
+      return n ? `${Object.entries(progress.mastery).filter(([id, level]) => level === 3 && cards?.some((c) => c.id === id)).length} of ${n} mastered` : null;
+    case 'test':
+      return progress.testBest === null ? 'not taken yet' : `best ${progress.testBest}%`;
+    case 'match':
+      return progress.matchBest === null ? 'not played yet' : `best ${formatTenths(progress.matchBest)}`;
+  }
+}
+
+type HomeProps = {
+  study: StudySetState;
+  blanks: { answered: number; total: number; score: string | null };
+  onOpen: (mode: StudyModeId) => void;
+  onReview?: () => void;
+};
+
+/** The set home: one button per study mode, then progress. The card list follows (SetCardList). */
+export function ModeGrid({ study, blanks, onOpen, onReview }: HomeProps) {
+  const { cards, cardsError, progress } = study;
+  const noCards = cards !== null && (cardsError !== null || cards.length === 0);
+  return (
+    <>
+      <nav className="mode-grid" aria-label="Study modes">
+        {MODES.map((m) => {
+          const stat = m.id === 'blanks' || cards ? modeStat(m.id, study, blanks) : null;
+          return (
+            <button key={m.id} type="button" className="mode-card" onClick={() => onOpen(m.id)}>
+              <span className="mode-card-title">{m.label}</span>
+              <span className="mode-card-blurb">{m.id !== 'blanks' && noCards ? 'Needs cards first.' : m.blurb}</span>
+              {stat && <span className="mode-card-stat">{stat}</span>}
+            </button>
+          );
+        })}
+      </nav>
+      {cards && cards.length > 0 && <ProgressPanel progress={progress} cards={cards} day={today()} onReview={onReview} />}
+    </>
+  );
+}
+
+/** The study screen for one card-based mode. */
+export function StudyMode({ mode, title, difficulty, study, onAsk }: ModeProps) {
+  const { cards, cardsError, progress, updateProgress, source } = study;
+  const toggleStar = useCallback((id: string) => updateProgress((p) => ({ ...p, starred: toggle(p.starred, id) })), [updateProgress]);
+  const answered = useCallback(
+    (id: string, outcome: ReviewOutcome) => updateProgress((p) => recordOutcomes(p, [[id, outcome]], today())),
+    [updateProgress]
+  );
+
+  if (cards === null || !source) return <CardsLoading />;
 
   if (cardsError || cards.length === 0) {
     return (
@@ -186,36 +246,32 @@ export function StudyMode({ mode, title, difficulty, study, onReview, onAsk }: M
           <h3 className="card-title">No cards yet</h3>
           <p>{cardsError ?? 'No cards could be made from these notes.'}</p>
         </section>
-        {cardList}
+        <SetCardList title={title} difficulty={difficulty} study={study} />
       </>
     );
   }
 
   if (mode === 'flashcards') {
     return (
-      <>
-        <Flashcards
-          cards={cards}
-          starred={progress.starred}
-          known={progress.known}
-          learning={progress.learning}
-          onToggleStar={toggleStar}
-          onSort={(id, pile) =>
-            updateProgress((p) => {
-              const sorted = {
-                ...p,
-                known: pile === 'known' ? [...p.known.filter((x) => x !== id), id] : p.known.filter((x) => x !== id),
-                learning: pile === 'learning' ? [...p.learning.filter((x) => x !== id), id] : p.learning.filter((x) => x !== id)
-              };
-              return pile ? recordOutcomes(sorted, [[id, pile === 'known' ? 'self-known' : 'self-learning']], today()) : sorted;
-            })
-          }
-          onRestart={(keepKnown) => updateProgress((p) => ({ ...p, known: keepKnown, learning: [] }))}
-          onAsk={onAsk}
-        />
-        <ProgressPanel progress={progress} cards={cards} day={today()} onReview={onReview} />
-        {cardList}
-      </>
+      <Flashcards
+        cards={cards}
+        starred={progress.starred}
+        known={progress.known}
+        learning={progress.learning}
+        onToggleStar={toggleStar}
+        onSort={(id, pile) =>
+          updateProgress((p) => {
+            const sorted = {
+              ...p,
+              known: pile === 'known' ? [...p.known.filter((x) => x !== id), id] : p.known.filter((x) => x !== id),
+              learning: pile === 'learning' ? [...p.learning.filter((x) => x !== id), id] : p.learning.filter((x) => x !== id)
+            };
+            return pile ? recordOutcomes(sorted, [[id, pile === 'known' ? 'self-known' : 'self-learning']], today()) : sorted;
+          })
+        }
+        onRestart={(keepKnown) => updateProgress((p) => ({ ...p, known: keepKnown, learning: [] }))}
+        onAsk={onAsk}
+      />
     );
   }
   if (mode === 'learn') {

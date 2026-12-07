@@ -91,10 +91,10 @@ describe('dashboard', () => {
     expect(stat('7-day accuracy')).toBe('80%');
     expect(dash.getByRole('progressbar', { name: 'Daily goal' }).getAttribute('aria-valuenow')).toBe('6');
     expect(dash.getByRole('button', { name: /Review 1 due card/ })).toBeTruthy();
-    // The set's row opens the set.
+    // The set's row opens the set's home.
     fireEvent.click(dash.getByRole('button', { name: titleFromMarkdown(NOTES) }));
-    await screen.findByLabelText('Blank 1');
-    // The address follows once the set's notes are known, which can be a render after the blanks appear.
+    await screen.findByRole('navigation', { name: 'Study modes' });
+    // The address follows once the set's notes are known, which can be a render after the home appears.
     await waitFor(() => expect(location.hash).toBe(`#/set/${id}`));
   });
 
