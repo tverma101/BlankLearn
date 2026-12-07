@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildServer } from '../../src/server/app.js';
+import { buildAnkiClozeText } from '../../src/client/exportAnki.js';
 import { parseMarkdownDocument } from '../../src/core/markdown.js';
 import type {
   AnalyzeResponse,
@@ -1110,6 +1111,52 @@ describe('study-guide generation end to end', () => {
           matchedAlias,
         });
       }
+    }
+  });
+
+  it('preserves a literal placeholder token through generate, grade, and Anki export', async () => {
+    const source =
+      'A literal ⟦BL000001⟧ stays visible. Photosynthesis happens in chloroplasts during daylight hours.';
+    const difficulty = 70;
+    const generated = await generate(source, difficulty);
+    expect(generated.statusCode).toBe(200);
+    const body = generated.body;
+
+    expect(body.blanks.length).toBeGreaterThan(0);
+    expect(body.blanks.every((blank) => blank.blankId !== 'BL000001')).toBe(true);
+    expect(body.clozeMarkdown).toContain('A literal ⟦BL000001⟧ stays visible.');
+
+    const answers = body.blanks.map((blank) => ({
+      blankId: blank.blankId,
+      value: source.slice(blank.range.start, blank.range.end),
+    }));
+    const gradeResponse = await app.inject({
+      method: 'POST',
+      url: '/api/grade',
+      payload: {
+        generationInput: { sourceMarkdown: source, difficulty },
+        exerciseId: body.exerciseId,
+        answers,
+      },
+    });
+    expect(gradeResponse.statusCode).toBe(200);
+    const graded = gradeResponse.json() as GradeResponse;
+    expect(graded.score).toMatchObject({
+      correct: answers.length,
+      incorrect: 0,
+      unanswered: 0,
+      total: answers.length,
+    });
+    const expectedByBlankId = Object.fromEntries(
+      graded.results.map((result) => [result.blankId, result.expected]),
+    );
+
+    const exported = buildAnkiClozeText(body.clozeMarkdown, body.blanks, expectedByBlankId);
+    expect(exported).toContain('A literal ⟦BL000001⟧ stays visible.');
+    expect(exported.match(/\{\{c\d+::/g)).toHaveLength(body.blanks.length);
+    for (const blank of body.blanks) {
+      expect(exported).not.toContain(`⟦${blank.blankId}⟧`);
+      expect(expectedByBlankId[blank.blankId]).toBeTruthy();
     }
   });
 

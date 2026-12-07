@@ -19,6 +19,12 @@ import type { BlankHint, EngineResult, SourceRange } from './types.js';
  * - a `{` immediately followed by another `{` -> `&#123;`
  * Ordinary math answers such as `$\text{H}_2\text{O}$` or `$x^{2}$` contain
  * none of those at a dangerous position and are exported verbatim.
+ *
+ * Literal placeholder-shaped text in the source is never interpreted as a
+ * deletion. A token resolves by blank id or numeric suffix; ordinal fallback
+ * is only used when every blank id is non-numeric and the token/blank counts
+ * match exactly. This keeps generated numeric ids from ever claiming a
+ * literal `⟦BL000001⟧` the source already contained.
  */
 
 export type AnkiExportOptions = {
@@ -122,11 +128,65 @@ function computeClozeNumbers(
   });
 }
 
-function trailingNumber(blankId: string): number | undefined {
-  const match = /(\d+)$/.exec(blankId);
-  if (!match) return undefined;
-  const n = Number.parseInt(match[1] as string, 10);
-  return Number.isFinite(n) ? n : undefined;
+function digitsOfBlankId(blankId: string): string | null {
+  const withBl = /BL(\d{6})/.exec(blankId);
+  if (withBl) return withBl[1] ?? null;
+  const trailing = /(\d+)\s*$/.exec(blankId);
+  if (!trailing) return null;
+  const n = Number.parseInt(trailing[1] as string, 10);
+  return Number.isFinite(n) ? String(n).padStart(6, '0') : null;
+}
+
+/**
+ * Resolve each distinct placeholder to its blank index without guessing by
+ * ordinal position when any blank has a numeric id. The fallback exists only
+ * for legacy/foreign blank-id schemes, and only for an exact one-to-one
+ * token/blank count. An unmatched literal token is deliberately left alone.
+ */
+function buildPlaceholderLookup(
+  clozeMarkdown: string,
+  blanks: readonly AnkiExportBlank[],
+): Map<string, number> {
+  const tokens = [
+    ...new Set([...clozeMarkdown.matchAll(PLACEHOLDER_RE)].map((match) => match[0])),
+  ];
+  const byBlankId = new Map<string, number>();
+  blanks.forEach((blank, i) => {
+    if (!byBlankId.has(blank.blankId)) byBlankId.set(blank.blankId, i);
+  });
+  const hasNumericIds = blanks.some(
+    (blank) => digitsOfBlankId(blank.blankId) !== null,
+  );
+  const allowOrdinalFallback = !hasNumericIds && tokens.length === blanks.length;
+  const lookup = new Map<string, number>();
+
+  tokens.forEach((token, ordinal) => {
+    const digits = /⟦BL(\d{6})⟧/.exec(token)?.[1] ?? '';
+    const num = Number.parseInt(digits, 10);
+    let idx: number | undefined;
+
+    for (const form of [`BL${digits}`, `BL${num}`, digits, String(num)]) {
+      const found = byBlankId.get(form);
+      if (found !== undefined) {
+        idx = found;
+        break;
+      }
+    }
+    if (idx === undefined) {
+      for (let i = 0; i < blanks.length; i += 1) {
+        if (digitsOfBlankId((blanks[i] as AnkiExportBlank).blankId) === digits) {
+          idx = i;
+          break;
+        }
+      }
+    }
+    if (idx === undefined && allowOrdinalFallback && ordinal < blanks.length) {
+      idx = ordinal;
+    }
+    if (idx !== undefined) lookup.set(token, idx);
+  });
+
+  return lookup;
 }
 
 function exportFromClozeMarkdown(
@@ -136,34 +196,11 @@ function exportFromClozeMarkdown(
   clozeNumbers: readonly number[],
   options: AnkiExportOptions,
 ): string {
-  const byBlankId = new Map<string, number>();
-  blanks.forEach((blank, i) => {
-    if (!byBlankId.has(blank.blankId)) byBlankId.set(blank.blankId, i);
-  });
-  const used = new Set<number>();
+  const lookup = buildPlaceholderLookup(clozeMarkdown, blanks);
 
-  const resolvePlaceholder = (digits: string): number | undefined => {
-    const num = Number.parseInt(digits, 10);
-    const directForms = [`BL${digits}`, `BL${num}`, digits, String(num)];
-    for (const form of directForms) {
-      const idx = byBlankId.get(form);
-      if (idx !== undefined && !used.has(idx)) return idx;
-    }
-    for (let i = 0; i < blanks.length; i += 1) {
-      if (used.has(i)) continue;
-      if (trailingNumber((blanks[i] as AnkiExportBlank).blankId) === num) return i;
-    }
-    if (num >= 1 && num <= blanks.length && !used.has(num - 1)) return num - 1;
-    for (let i = 0; i < blanks.length; i += 1) {
-      if (!used.has(i)) return i;
-    }
-    return undefined;
-  };
-
-  return clozeMarkdown.replace(PLACEHOLDER_RE, (token, digits: string) => {
-    const idx = resolvePlaceholder(digits);
+  return clozeMarkdown.replace(PLACEHOLDER_RE, (token) => {
+    const idx = lookup.get(token);
     if (idx === undefined) return token;
-    used.add(idx);
     return clozeForBlank(
       blanks[idx] as AnkiExportBlank,
       answerTexts[idx] as string,

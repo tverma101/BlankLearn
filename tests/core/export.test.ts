@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { exportAnkiCloze } from '../../src/core/export.js';
+import { generateClozeInternal } from '../../src/core/generate.js';
+import { MAX_BLANKS_PER_GENERATION } from '../../src/core/constants.js';
 import type { AnkiExportBlank, AnkiExportInput } from '../../src/core/export.js';
 import type { EngineResult, InternalBlank } from '../../src/core/types.js';
 
@@ -193,6 +195,155 @@ describe('exportAnkiCloze: source-range mode', () => {
       { blankId: 'BL000002', answer: 'defgh', range: { start: 3, end: 8 } },
     ];
     expect(exportAnkiCloze(source, blanks)).toBe('{{c1::abcde}}fghij');
+  });
+});
+
+describe('exportAnkiCloze: literal placeholder-shaped text', () => {
+  it('keeps a literal token and exports every real blank', () => {
+    const source =
+      'A literal ⟦BL000001⟧ stays visible. Photosynthesis happens in chloroplasts during daylight hours.';
+    const engine = generateClozeInternal({ sourceMarkdown: source, difficulty: 70 });
+
+    expect(engine.blanks.length).toBeGreaterThan(0);
+    expect(engine.blanks.every((blank) => blank.blankId !== 'BL000001')).toBe(true);
+    expect(engine.clozeMarkdown).toContain('A literal ⟦BL000001⟧ stays visible.');
+
+    const exported = exportAnkiCloze(engine);
+    expect(exported).toContain('A literal ⟦BL000001⟧ stays visible.');
+    expect(exported.match(/\{\{c\d+::/g)).toHaveLength(engine.blanks.length);
+    for (const blank of engine.blanks) {
+      expect(exported).not.toContain(`⟦${blank.blankId}⟧`);
+    }
+  });
+
+  it('keeps literals in front matter, headings, code, tables, and alt text', () => {
+    const source = [
+      '---',
+      'title: ⟦BL000001⟧',
+      '---',
+      '',
+      '# ⟦BL000002⟧ heading',
+      '',
+      '`⟦BL000003⟧` code stays.',
+      '',
+      '| ⟦BL000004⟧ | meaning |',
+      '| --- | --- |',
+      '| other | value |',
+      '',
+      '![⟦BL000005⟧](diagram.png)',
+      '',
+      'Photosynthesis converts light energy into chemical energy. Mitochondria release energy from glucose.',
+    ].join('\n');
+    const engine = generateClozeInternal({
+      sourceMarkdown: source,
+      difficulty: 85,
+      options: { targetBlankCount: 5 },
+    });
+
+    expect(engine.blanks.length).toBeGreaterThan(0);
+    const literals = [
+      '⟦BL000001⟧',
+      '⟦BL000002⟧',
+      '⟦BL000003⟧',
+      '⟦BL000004⟧',
+      '⟦BL000005⟧',
+    ];
+    for (const literal of literals) {
+      expect(engine.clozeMarkdown).toContain(literal);
+      expect(engine.blanks.some((blank) => blank.answer === literal)).toBe(false);
+    }
+
+    const exported = exportAnkiCloze(engine);
+    for (const literal of literals) {
+      expect(exported).toContain(literal);
+    }
+    expect(exported.match(/\{\{c\d+::/g)).toHaveLength(engine.blanks.length);
+    for (const blank of engine.blanks) {
+      expect(exported).not.toContain(`⟦${blank.blankId}⟧`);
+    }
+  });
+
+  it('does not treat malformed or differently shaped tokens as placeholders', () => {
+    const literals = [
+      '⟦BL1⟧',
+      '⟦bl000001⟧',
+      '⟦BL٠٠٠٠٠١⟧',
+      '⟦BL000001',
+      '⟦BL0000001⟧',
+    ];
+    const source = `${literals.map((literal) => `\`${literal}\``).join(' ')} stay literal. Entropy measures disorder in an isolated system.`;
+    const engine = generateClozeInternal({ sourceMarkdown: source, difficulty: 80 });
+    const exported = exportAnkiCloze(engine);
+
+    for (const literal of literals) expect(exported).toContain(literal);
+    for (const blank of engine.blanks) {
+      expect(exported).not.toContain(`⟦${blank.blankId}⟧`);
+    }
+    expect(exported.match(/\{\{c\d+::/g)).toHaveLength(engine.blanks.length);
+  });
+
+  it('exports a literal that was explicitly selected as a blank', () => {
+    const literal = '⟦BL000001⟧';
+    const source = `A literal ${literal} token is selected here. Entropy measures disorder in an isolated system.`;
+    const start = source.indexOf(literal);
+    const engine = generateClozeInternal({
+      sourceMarkdown: source,
+      difficulty: 80,
+      overrides: { include: [{ range: { start, end: start + literal.length } }] },
+    });
+    const selected = engine.blanks.find((blank) => blank.answer === literal);
+
+    expect(selected).toBeDefined();
+    const exported = exportAnkiCloze(engine);
+    const selectedNumber = engine.blanks.indexOf(selected!) + 1;
+    expect(exported).toContain(`{{c${selectedNumber}::${literal}}}`);
+    expect(exported.match(/\{\{c\d+::/g)).toHaveLength(engine.blanks.length);
+  });
+
+  it('scales to many generated literal tokens mixed with real blanks', () => {
+    const literals = Array.from(
+      { length: 40 },
+      (_value, i) => `⟦BL${String(i + 1).padStart(6, '0')}⟧`,
+    );
+    const source = `${literals
+      .map((literal) => `\`${literal}\``)
+      .join(' ')}. Photosynthesis converts light energy into chemical energy. Mitochondria release energy from glucose.`;
+    const engine = generateClozeInternal({
+      sourceMarkdown: source,
+      difficulty: 85,
+      options: { targetBlankCount: 3 },
+    });
+
+    expect(engine.blanks.length).toBeGreaterThan(0);
+    const exported = exportAnkiCloze(engine);
+    for (const literal of literals) expect(exported).toContain(literal);
+    expect(exported.match(/\{\{c\d+::/g)).toHaveLength(engine.blanks.length);
+    for (const blank of engine.blanks) {
+      expect(exported).not.toContain(`⟦${blank.blankId}⟧`);
+    }
+  });
+
+  it('does not ordinal-map literals when the blank list is at the generation cap', () => {
+    const literalCount = 20;
+    const literals = Array.from(
+      { length: literalCount },
+      (_value, i) => `⟦BL${String(i + 1).padStart(6, '0')}⟧`,
+    );
+    const blanks = Array.from({ length: MAX_BLANKS_PER_GENERATION }, (_value, i) =>
+      makeBlank(
+        `BL${String(i + literalCount + 1).padStart(6, '0')}`,
+        `answer${i}`,
+      ),
+    );
+    const clozeMarkdown = `${literals.join(' ')} ${blanks
+      .map((blank) => `⟦${blank.blankId}⟧`)
+      .join(' ')}`;
+    const exported = exportAnkiCloze(makeEngine(clozeMarkdown, blanks));
+
+    for (const literal of literals) expect(exported).toContain(literal);
+    expect(exported.match(/\{\{c\d+::/g)).toHaveLength(MAX_BLANKS_PER_GENERATION);
+    expect(exported).toContain(`{{c1::answer0}}`);
+    expect(exported).toContain(`{{c${MAX_BLANKS_PER_GENERATION}::answer${MAX_BLANKS_PER_GENERATION - 1}}}`);
   });
 });
 
