@@ -599,8 +599,8 @@ def kinetic(m, v):
         <div class="wrap">
           <span class="tag" style="--c: var(--amber)"><i></i>04 · Self-host</span>
           <div class="sec-head">
-            <h2>Run it yourself. <span class="dim">Node, or a free Worker.</span></h2>
-            <p class="sub">An API that makes and grades sets, and a React page. Run it with Node 22 or newer, or host it on Freebuff Sites or Cloudflare's free plan.</p>
+            <h2>Run it yourself. <span class="dim">One small Node server.</span></h2>
+            <p class="sub">An API that makes and grades sets, and a React page, served together by one Node server. You need Node 22 or newer.</p>
           </div>
           <div class="run">
             <div class="term">
@@ -616,9 +616,7 @@ def kinetic(m, v):
 <pre><span class="p">$ </span>npm run build
 <span class="p">$ </span>HOST=0.0.0.0 PORT=8080 npm start
 <span class="c"># one server for the page and the API.</span>
-<span class="c"># or, as a Worker (same build):</span>
-<span class="p">$ </span>npx wrangler deploy
-<span class="c"># Freebuff Sites: freebuff-sites.json</span></pre>
+<span class="c"># put it behind HTTPS.</span></pre>
             </div>
           </div>
           <ul class="small-print">
