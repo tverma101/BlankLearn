@@ -40,8 +40,11 @@ text, and an added card whose term already exists is skipped.
 
 - `POST /api/cards` `{ sourceMarkdown, edits? }` → `{ cards }`. Each card has `id`,
   `kind` (`definition` or `cloze`), `term`, `definition`, `context` and `line`.
-  Both sides are included because flashcards and match show them. `422
-  NO_ELIGIBLE_CANDIDATES` when the notes (with edits) give no cards.
+  Both sides are included because flashcards and match show them. Cards come
+  only from prose outside the parser's protected spans and illustrative
+  spans: front matter, code, math, links, raw HTML, worked examples and sample
+  problems never become cards. `422 NO_ELIGIBLE_CANDIDATES` when the notes
+  (with edits) give no cards.
 - `POST /api/test` `{ sourceMarkdown, config: { count, types, answerWith }, seed, cardIds? }`
   → `{ testId, questions }`. Types are `written`, `choice`, `true-false` and
   `matching`. `count` is the target number of questions (1–50, capped by the
