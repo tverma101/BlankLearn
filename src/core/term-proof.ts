@@ -125,6 +125,14 @@ const IRREGULAR_PLURALS = new Set(
   ),
 );
 
+/** Eponyms ending in `s` are names, not plural subjects. The set is closed so
+ * a name can never be `Krebs` on one page and a plural noun on another;
+ * extend it when a guide surfaces another eponym (`Lewis structure`,
+ * `Hess law`, `Chase experiment`). */
+const EPONYM_NAMES = new Set(
+  'ames chase ebbinghaus hess krebs lewis mullis parnas'.split(' '),
+);
+
 const NUMBER_WORDS = new Set(
   'one two three four five six seven eight nine ten first second third'.split(' '),
 );
@@ -267,6 +275,19 @@ function hasVerbStem(tok: TermToken | undefined): boolean {
  * ambiguity when they follow a likely plural subject. */
 const PRODUCTIVE_VERB_RE = /(?:ylate|inate)$/u;
 
+/** True when the token before `index` is a name compound's first word, not a
+ * plural subject. This verdict depends only on the name and its head, never on
+ * the predicate's complement, so `Krebs cycle occurs`, `Krebs cycle works
+ * well` and `Krebs cycle produces ATP` all agree. */
+function isNameCompoundSubject(toks: readonly TermToken[], index: number): boolean {
+  const first = toks[index - 2];
+  const head = toks[index - 1];
+  if (!isWord(first) || !isWord(head)) return false;
+  if (!first.sentenceStart || !/^\p{Lu}/u.test(first.text)) return false;
+  if (!EPONYM_NAMES.has(first.normalized)) return false;
+  return !isThirdPersonLike(head);
+}
+
 /** A plural-looking token immediately before `index` is likely the subject of
  * a base-form predicate (`pumps restore`), unless a subordinator or
  * preposition separates the two (`that recruits repair`). */
@@ -280,23 +301,7 @@ function hasPluralSubjectBefore(toks: readonly TermToken[], index: number): bool
   // A mid-sentence capital is a name (`Krebs cycle`), not a plural subject;
   // sentence-initial capitals (`Cells produce`) still count.
   if (!prev.sentenceStart && /^\p{Lu}/u.test(prev.text)) return false;
-  // A capitalized name followed by a base-form noun and then that noun's 3sg
-  // predicate (`Krebs cycle produces ATP`, `Ames test detects mutations`) is a
-  // name compound, not a plural subject plus predicate. The following content
-  // word is what separates it from `Cells produce proteins`, where the base
-  // form is the verb and the plural-looking next word is its object.
-  const base = toks[index];
-  const afterBase = toks[index + 1];
-  const afterAfter = toks[index + 2];
-  if (
-    prev.sentenceStart &&
-    /^\p{Lu}/u.test(prev.text) &&
-    isWord(base) &&
-    isThirdPersonLike(afterBase) &&
-    isPotentialNounHead(afterAfter)
-  ) {
-    return false;
-  }
+  if (isNameCompoundSubject(toks, index)) return false;
   const before = toks[index - 2];
   if (before !== undefined && isWord(before)) {
     if (isSubordinator(before) || isPreposition(before) || isCoordinator(before)) {
@@ -547,9 +552,15 @@ function isBasePredicateAfter(toks: readonly TermToken[], index: number): boolea
 function hasBaseObjectAhead(toks: readonly TermToken[], index: number): boolean {
   const next = toks[index + 1];
   if (!isWord(next) || !eligibleWordTok(next)) return false;
+  // A word that opens the next sentence is not this predicate's object.
+  if (next.sentenceStart) return false;
   if (STOPWORDS.has(next.normalized)) return false;
   if (isModifierToken(toks, index + 1) || isAdverbToken(next)) return false;
-  if (isVerbForm(next) || isThirdPersonLike(next)) return false;
+  if (isVerbForm(next)) return false;
+  // A plural nominal object (`mutations`, `ions`) is also 3sg-shaped; noun
+  // morphology decides, so `detects mutations` still has an object while
+  // `increases with` remains a predicate with a PP.
+  if (isThirdPersonLike(next)) return hasNounStemEvidence(next);
   if (isNumeral(next)) return true;
   return isPotentialNounHead(next) || isBasePredicateAfter(toks, index);
 }
@@ -584,7 +595,8 @@ export function isProvablyFiniteVerbAt(toks: readonly TermToken[], index: number
   const evidence = hasNounStemEvidence(tok);
   const prev = toks[index - 1];
   const compoundSubject =
-    isModifierToken(toks, index - 1) && isSubjectToken(toks[index - 2]);
+    (isModifierToken(toks, index - 1) && isSubjectToken(toks[index - 2])) ||
+    isNameCompoundSubject(toks, index);
   // A base-form word after a plural subject is that subject's predicate
   // (`Cells produce proteins`), not the subject of the next word. Without
   // this guard the object `proteins` reads as a clause-final finite verb and
@@ -670,6 +682,7 @@ export function isProvablyFiniteVerbAt(toks: readonly TermToken[], index: number
       if (
         isWord(beforePair) &&
         !isVerbForm(beforePair) &&
+        !isNameModifier(toks, index - 2) &&
         (isThirdPersonLike(beforePair) || isBaseVerbShape(beforePair))
       ) {
         return false;
@@ -1124,6 +1137,12 @@ function isNameModifier(toks: readonly TermToken[], index: number): boolean {
     if (next.normalized.endsWith('s') && !next.normalized.endsWith('ss')) {
       const stem = next.normalized.slice(0, -1);
       return IRREGULAR_PLURALS.has(next.normalized) || NOUN_SUFFIX_RE.test(stem);
+    }
+    // `Krebs cycle`, `Ames test`: a known eponym followed by a non-predicate
+    // word names the compound. The subject rule must not depend on the verb's
+    // complement, so this check looks only at the potential head.
+    if (EPONYM_NAMES.has(tok.normalized) && !isThirdPersonLike(next) && !isVerbForm(next)) {
+      return true;
     }
     return false;
   }
@@ -1604,6 +1623,20 @@ export function isProvenNounPhrase(
     gapIsWhitespace(node, previous, first) &&
     isBaseVerbShape(first) &&
     isPotentialNounHead(last)
+  ) {
+    return false;
+  }
+  // A sentence-initial name compound is only a fallback subject: when its
+  // predicate takes a nominal object, the object is the concept to quiz. This
+  // runs before the pair shortcut because `Ames test` is itself a proven
+  // compound. Both paths consume the same name verdict, so the subject does
+  // not also become eligible beside `detects mutations`.
+  if (
+    from === 0 &&
+    to === from + 1 &&
+    isNameCompoundSubject(toks, to + 1) &&
+    isProvablyFiniteVerbAt(toks, to + 1) &&
+    hasBaseObjectAhead(toks, to + 1)
   ) {
     return false;
   }
