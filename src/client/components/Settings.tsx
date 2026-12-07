@@ -10,10 +10,20 @@ import {
   usedBytes
 } from '../backup';
 import { downloadTextFile } from '../exportAnki';
+import type { SettingsSection } from '../route';
 import type { Settings as SettingsValue } from '../settings';
-import AiSetup from './AiSetup';
+import AiConnections from './AiConnections';
+
+const SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string }> = [
+  { id: 'general', label: 'Study' },
+  { id: 'data', label: 'Your data' },
+  { id: 'ai', label: 'AI connections' },
+  { id: 'privacy', label: 'Privacy' }
+];
 
 type Props = {
+  section: SettingsSection;
+  onSection: (section: SettingsSection) => void;
   settings: SettingsValue;
   onChange: (settings: SettingsValue) => void;
   setCount: number;
@@ -23,8 +33,8 @@ type Props = {
   onDataReplaced: () => void;
 };
 
-/** Preferences, this browser's saved data, and the bring-your-own-key AI setup. */
-export default function Settings({ settings, onChange, setCount, theme, onToggleTheme, onDataReplaced }: Props) {
+/** Preferences, this browser's saved data, AI connections and how privacy works, one section at a time. */
+export default function Settings({ section, onSection, settings, onChange, setCount, theme, onToggleTheme, onDataReplaced }: Props) {
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState<'restore' | 'delete' | null>(null);
   const [pending, setPending] = useState<ReturnType<typeof parseFullBackup>>(null);
@@ -54,12 +64,22 @@ export default function Settings({ settings, onChange, setCount, theme, onToggle
       <h2 id="settings-heading" className="page-title">
         settings
       </h2>
+      <nav className="settings-tabs" aria-label="Settings sections">
+        {SECTIONS.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            className={`mode-tab${section === s.id ? ' is-active' : ''}`}
+            aria-current={section === s.id ? 'page' : undefined}
+            onClick={() => onSection(s.id)}
+          >
+            {s.label}
+          </button>
+        ))}
+      </nav>
 
-      <section className="settings-block" aria-labelledby="study-settings">
-        <h3 id="study-settings" className="pickup-head">
-          study
-        </h3>
-        <div className="rule" aria-hidden="true" />
+      {section === 'general' && (
+      <section className="settings-block" aria-label="Study">
         <form
           className="settings-row"
           onSubmit={(event) => {
@@ -96,16 +116,15 @@ export default function Settings({ settings, onChange, setCount, theme, onToggle
           </button>
         </div>
       </section>
+      )}
 
-      <section className="settings-block" aria-labelledby="data-settings">
-        <h3 id="data-settings" className="pickup-head">
-          your data
-        </h3>
-        <div className="rule" aria-hidden="true" />
+      {section === 'data' && (
+      <section className="settings-block" aria-label="Your data">
         <p className="meta">
-          No account needed. Your notes, sets, progress and chat are saved automatically in this browser's local storage
-          (not cookies, and not on a server). They stay until you delete them or clear this site's data. Download a backup
-          to keep a copy or move to another device.
+          Saved automatically in this browser, not on a server. Download a backup to keep a copy or move devices.{' '}
+          <button type="button" className="btn btn-link" onClick={() => onSection('privacy')}>
+            Details
+          </button>
         </p>
         <p className="meta">
           {setCount} {setCount === 1 ? 'set' : 'sets'} · {formatBytes(bytes)} used of about 5 MB
@@ -214,18 +233,43 @@ export default function Settings({ settings, onChange, setCount, theme, onToggle
           </p>
         )}
       </section>
+      )}
 
-      <section className="settings-block" aria-labelledby="ai-settings">
-        <h3 id="ai-settings" className="pickup-head">
-          ai (bring your own key)
-        </h3>
-        <div className="rule" aria-hidden="true" />
-        <p className="meta">
-          Optional. Connect your own AI account to chat about your notes, make flashcards, explain ideas and build memory
-          tricks. Everything else in BlankLearn works without it.
-        </p>
-        <AiSetup ai={settings.ai} onChange={(ai) => onChange({ ...settings, ai })} />
-      </section>
+      {section === 'ai' && (
+        <section className="settings-block" aria-label="AI connections">
+          <p className="meta">
+            Optional. Connect your own AI accounts to create sets and ask questions; pick which models show up in the model picker. Keys
+            stay in this tab's memory only.{' '}
+            <button type="button" className="btn btn-link" onClick={() => onSection('privacy')}>
+              How keys are handled
+            </button>
+          </p>
+          <AiConnections ai={settings.ai} onChange={(ai) => onChange({ ...settings, ai })} />
+        </section>
+      )}
+
+      {section === 'privacy' && (
+        <section className="settings-block settings-prose" aria-label="Privacy">
+          <h3 className="pickup-head">your work</h3>
+          <p>
+            No account. Your notes, sets, progress, chats and settings are saved in this browser's local storage (not cookies, not a
+            server) until you delete them or clear this site's data. BlankLearn's server only turns notes into blanks and checks answers;
+            it keeps nothing. Backups are files you download and keep.
+          </p>
+          <h3 className="pickup-head">ai keys</h3>
+          <p>
+            Keys are kept in this tab's memory, per connection. They are never saved, never in a backup or the address, and never reach
+            BlankLearn's server. Reloading or closing the tab forgets them. Connection names, server addresses and model choices are saved
+            (they aren't secret).
+          </p>
+          <h3 className="pickup-head">what the ai sees</h3>
+          <p>
+            Your browser talks to the provider you connected directly, and that provider bills your account. It receives what you send:
+            your message or request, the notes you attach, and, in Ask AI, the titles and ids of your sets so answers can link to them.
+            Links in answers only open screens inside BlankLearn; nothing is saved or changed until you press a button.
+          </p>
+        </section>
+      )}
     </section>
   );
 }

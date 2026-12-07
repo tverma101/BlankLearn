@@ -6,8 +6,10 @@
  *   #/library               saved sets
  *   #/review                due cards from every set
  *   #/dashboard             streak, daily goal and every set's standing
- *   #/chat                  bring-your-own-key AI chat
- *   #/settings              preferences, backups and AI setup
+ *   #/create                make cards, notes or questions with the learner's own AI
+ *                           (#/chat, its old address, lands here too)
+ *   #/settings              study preferences
+ *   #/settings/<section>    data, ai or privacy
  *   #/set/<id>              a set's notes
  *   #/set/<id>/<mode>       a set's flashcards, learn, test or match
  *
@@ -22,17 +24,25 @@ export type Route =
   | { view: 'library' }
   | { view: 'review' }
   | { view: 'dashboard' }
-  | { view: 'chat' }
-  | { view: 'settings' }
+  | { view: 'create' }
+  | { view: 'settings'; section?: SettingsSection }
   | { view: 'set'; setId: string; mode: Mode };
 
-const TOP_VIEWS = ['library', 'review', 'dashboard', 'chat', 'settings'] as const;
+export type SettingsSection = 'general' | 'data' | 'ai' | 'privacy';
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['general', 'data', 'ai', 'privacy'];
+
+const TOP_VIEWS = ['library', 'review', 'dashboard', 'create', 'settings'] as const;
 const SET_MODES: readonly Mode[] = ['notes', 'flashcards', 'learn', 'test', 'match'];
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   const top = TOP_VIEWS.find((v) => v === parts[0]);
   if (top && parts.length === 1) return { view: top };
+  if (parts[0] === 'chat' && parts.length === 1) return { view: 'create' };
+  if (parts[0] === 'settings' && parts.length === 2) {
+    const section = SETTINGS_SECTIONS.find((s) => s === parts[1]);
+    if (section) return { view: 'settings', section };
+  }
   if (parts[0] === 'set' && parts[1] && /^[0-9a-f]{8}$/.test(parts[1]) && parts.length <= 3) {
     const mode = (parts[2] ?? 'notes') as Mode;
     if (SET_MODES.includes(mode)) return { view: 'set', setId: parts[1], mode };
@@ -47,9 +57,10 @@ export function routeHash(route: Route): string {
     case 'library':
     case 'review':
     case 'dashboard':
-    case 'chat':
-    case 'settings':
+    case 'create':
       return `#/${route.view}`;
+    case 'settings':
+      return route.section && route.section !== 'general' ? `#/settings/${route.section}` : '#/settings';
     case 'set':
       return route.mode === 'notes' ? `#/set/${route.setId}` : `#/set/${route.setId}/${route.mode}`;
   }

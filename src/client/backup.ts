@@ -14,6 +14,7 @@ const ALLOWED = [
   /^blanklearn:set:v1:[0-9a-f]{8}$/,
   /^blanklearn:settings:v1$/,
   /^blanklearn:chat:v1$/,
+  /^blanklearn:create:v1$/,
   /^blanklearn:theme$/,
   /^blanklearn:rail$/
 ];

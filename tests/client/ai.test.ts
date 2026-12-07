@@ -1,7 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { cardsFromReply, parseChat, systemPrompt, toolPrompt } from '../../src/client/ai/chat';
+import { appGuide, cardsFromReply, internalRoute, parseChat, systemPrompt } from '../../src/client/ai/chat';
+import { newConnection, parseAiSettings, pickModel, removeConnection, resolveChoice, unpickModel } from '../../src/client/ai/connections';
+import { createPrompt, notesFromReply, parseCreate } from '../../src/client/ai/create';
 import { forgetAllKeys, getApiKey, setApiKey } from '../../src/client/ai/keyStore';
-import { AiError, buildRequest, parseSse, readDelta, redact, streamChat, type ChatRequest } from '../../src/client/ai/providers';
+import {
+  AiError,
+  buildModelsRequest,
+  buildRequest,
+  listModels,
+  parseModelList,
+  parseSse,
+  readDelta,
+  redact,
+  streamChat,
+  type ChatRequest
+} from '../../src/client/ai/providers';
 
 const KEY = 'sk-test-1234567890abcdef';
 const base: ChatRequest = { provider: 'openai', model: '', apiKey: KEY, system: 'sys', messages: [{ role: 'user', content: 'hi' }] };
@@ -75,12 +88,93 @@ describe('AI providers (bring your own key)', () => {
     await expect(collect({ ...base, provider: 'custom', apiKey: '', baseUrl: '' }, sseResponse([]))).rejects.toThrow(/server address/);
   });
 
-  it('keeps keys per provider, in memory only', () => {
+  it('keeps keys per connection, in memory only', () => {
     setApiKey('openai', ` ${KEY} `);
     expect(getApiKey('openai')).toBe(KEY);
-    expect(getApiKey('anthropic')).toBe('');
+    expect(getApiKey('openai-2')).toBe('');
     forgetAllKeys();
     expect(getApiKey('openai')).toBe('');
+  });
+});
+
+describe('model lists', () => {
+  it('asks each provider for its models with the key in a header, never the URL', () => {
+    for (const provider of ['openai', 'anthropic', 'gemini', 'custom'] as const) {
+      const { url, headers } = buildModelsRequest(provider, KEY, 'http://localhost:1234/v1/');
+      expect(url).not.toContain(KEY);
+      expect(Object.values(headers).join(' ')).toContain(KEY);
+    }
+    expect(buildModelsRequest('custom', '', 'http://localhost:1234/v1/').url).toBe('http://localhost:1234/v1/models');
+    expect(buildModelsRequest('openrouter', KEY).headers).toEqual({}); // a public catalogue: the key isn't sent
+  });
+
+  it('keeps chat models only, with what the provider says about them', () => {
+    expect(parseModelList('openai', { data: [{ id: 'gpt-5-mini' }, { id: 'text-embedding-3-small' }, { id: 'whisper-1' }, { id: 'gpt-5' }] }).map((m) => m.id)).toEqual([
+      'gpt-5',
+      'gpt-5-mini'
+    ]);
+    expect(
+      parseModelList('gemini', {
+        models: [
+          { name: 'models/gemini-2.5-flash', inputTokenLimit: 1048576, supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] }
+        ]
+      })
+    ).toEqual([{ id: 'gemini-2.5-flash', context: 1048576, tools: true }]);
+    expect(
+      parseModelList('openrouter', {
+        data: [{ id: 'x/y', context_length: 128000, supported_parameters: ['tools'], pricing: { prompt: '0.00000015', completion: '0.0000006' } }]
+      })
+    ).toEqual([{ id: 'x/y', context: 128000, tools: true, priceIn: 0.15, priceOut: 0.6 }]);
+    expect(parseModelList('custom', 'nonsense')).toEqual([]);
+  });
+
+  it('explains a failed list without echoing the key', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ error: { message: `bad key ${KEY}` } }), { status: 401 }));
+    await expect(listModels('openai', KEY, '', undefined, fetchImpl as unknown as typeof fetch)).rejects.toThrow(/rejected the key \(401\)/);
+    await expect(listModels('openai', KEY, '', undefined, fetchImpl as unknown as typeof fetch)).rejects.not.toThrow(KEY);
+    await expect(listModels('openai', '', '')).rejects.toThrow(/key first/);
+  });
+});
+
+describe('AI connections', () => {
+  it('gives each connection its own id, so two of one kind keep separate keys', () => {
+    const a = newConnection('openai', []);
+    const b = newConnection('openai', [a]);
+    expect([a.id, b.id]).toEqual(['openai', 'openai-2']);
+    expect(b.name).toBe('OpenAI 2');
+    expect(newConnection('custom', []).baseUrl).toBe('http://localhost:11434/v1');
+  });
+
+  it('turns the old one-provider settings into a connection, and ignores untouched defaults', () => {
+    const old = parseAiSettings({ provider: 'custom', models: { custom: 'qwen3' }, customBaseUrl: 'http://localhost:1234/v1' });
+    expect(old.connections).toHaveLength(1);
+    expect(old.connections[0]).toMatchObject({ id: 'custom', type: 'custom', defaultModel: 'qwen3', picked: ['qwen3'], baseUrl: 'http://localhost:1234/v1' });
+    expect(old.active).toEqual({ connectionId: 'custom', model: 'qwen3' });
+    expect(parseAiSettings({ provider: 'openai', models: {}, customBaseUrl: 'http://localhost:11434/v1' }).connections).toEqual([]);
+  });
+
+  it('drops bad saved connections and a choice that points nowhere', () => {
+    const conn = newConnection('anthropic', []);
+    const ai = parseAiSettings({
+      connections: [conn, { ...conn }, { id: 'BAD ID', type: 'openai' }, { id: 'x', type: 'evil' }, { id: 'apikey', type: 'openai', apiKey: KEY }],
+      active: { connectionId: 'gone', model: 'm' }
+    });
+    expect(ai.connections.map((c) => c.id)).toEqual(['anthropic', 'apikey']);
+    expect(JSON.stringify(ai)).not.toContain(KEY); // unknown fields (like a key) are never kept
+    expect(ai.active).toBeNull();
+    expect(resolveChoice(ai)).toEqual({ connection: ai.connections[0], model: conn.defaultModel });
+    expect(resolveChoice(removeConnection(ai, 'anthropic'))?.connection.id).toBe('apikey');
+  });
+
+  it('adds and removes picker models, keeping one and moving the default', () => {
+    let c = newConnection('openai', []);
+    c = pickModel(c, 'gpt-5', true);
+    expect(c.picked).toEqual(['gpt-5-mini', 'gpt-5']);
+    expect(c.defaultModel).toBe('gpt-5');
+    c = unpickModel(c, 'gpt-5');
+    expect(c).toMatchObject({ picked: ['gpt-5-mini'], defaultModel: 'gpt-5-mini' });
+    expect(unpickModel(c, 'gpt-5-mini').picked).toEqual(['gpt-5-mini']);
   });
 });
 
@@ -99,10 +193,40 @@ describe('AI chat helpers', () => {
     expect(cardsFromReply('no cards here | really')).toEqual([]);
   });
 
-  it('attaches notes to the system prompt only when chosen, and lists missed cards for memory tricks', () => {
+  it('attaches notes to the system prompt only when chosen, and names sets (titles only) so answers can link to them', () => {
     expect(systemPrompt(null)).not.toContain('<notes>');
     expect(systemPrompt({ title: 'Cells', sourceMarkdown: '# Cells' })).toContain('<notes>\n# Cells\n</notes>');
-    expect(toolPrompt('mnemonics', [{ term: 'ATP', definition: 'energy' }])).toContain('- ATP: energy');
+    const guide = appGuide([{ id: '1a2b3c4d', title: 'Cell\nbiology' }]);
+    expect(guide).toContain('- Cell biology: 1a2b3c4d');
+    expect(systemPrompt(null, [{ id: '1a2b3c4d', title: 'Cells' }])).toContain('#/set/<id>/flashcards');
+  });
+
+  it('follows only links to addresses the app itself makes', () => {
+    expect(internalRoute('#/set/1a2b3c4d/flashcards')).toBe('#/set/1a2b3c4d/flashcards');
+    expect(internalRoute('#/review')).toBe('#/review');
+    expect(internalRoute('#/')).toBe('#/');
+    expect(internalRoute('#/settings/ai')).toBe('#/settings/ai');
+    for (const bad of ['#/set/../../x', '#/admin', 'javascript:alert(1)', 'https://example.com/#/review', '#/set/1a2b3c4d/delete', undefined]) {
+      expect(internalRoute(bad)).toBeNull();
+    }
+  });
+
+  it('writes a prompt for each kind of creation', () => {
+    const notes = { count: 20, topic: '', notesTitle: 'Cells' };
+    expect(createPrompt({ ...notes, kind: 'flashcards' })).toMatch(/^Make 20 flashcards from my notes "Cells"\./);
+    expect(createPrompt({ ...notes, kind: 'questions', topic: 'mitosis' })).toContain('focusing on: mitosis');
+    expect(createPrompt({ ...notes, kind: 'notes', notesTitle: null, topic: 'the Krebs cycle' })).toContain('about: the Krebs cycle');
+    expect(createPrompt({ ...notes, kind: 'notes' })).toContain('**bold**');
+    expect(createPrompt({ ...notes, kind: 'tricks', missed: [{ term: 'ATP', definition: 'energy' }] })).toContain('- ATP: energy');
+    expect(createPrompt({ ...notes, kind: 'flashcards', notesTitle: null, topic: 'x'.repeat(400) })).toContain('from this text:');
+  });
+
+  it('unwraps notes the AI fenced, and keeps a creation across visits', () => {
+    expect(notesFromReply('```markdown\n# Cells\n\nText\n```')).toBe('# Cells\n\nText');
+    expect(notesFromReply('# Cells')).toBe('# Cells');
+    const saved = parseCreate(JSON.stringify({ kind: 'notes', count: 40, topic: 't', setId: 'nothex!!', turns: [{ role: 'user', content: 'a' }, { role: 'system', content: 'x' }] }));
+    expect(saved).toEqual({ kind: 'notes', count: 40, topic: 't', setId: null, turns: [{ role: 'user', content: 'a' }] });
+    expect(parseCreate('{"kind":"evil","count":7}')).toMatchObject({ kind: 'flashcards', count: 20 });
   });
 
   it('drops malformed saved messages', () => {

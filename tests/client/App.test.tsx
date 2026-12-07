@@ -156,7 +156,7 @@ describe('BlankLearn App flow', () => {
     expect(screen.queryByText('Blank density')).toBeNull();
     // The rail is navigation only; difficulty stays collapsed until asked for.
     expect(screen.queryByRole('slider')).toBeNull();
-    expect(screen.getByRole('navigation', { name: 'Main' }).textContent).toBe('New quizDashboardLibraryReviewAI chat');
+    expect(screen.getByRole('navigation', { name: 'Main' }).textContent).toMatch(/^New quizCreate with AIDashboardLibraryReviewAsk AI(⌘|Ctrl)J$/);
     // With no history there is no "pick up" list, only the sample bar.
     expect(screen.queryByRole('heading', { name: 'pick up' })).toBeNull();
 

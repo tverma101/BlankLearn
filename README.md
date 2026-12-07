@@ -29,19 +29,28 @@ It is designed around a narrow gap found in prior art: generic cloze tools exist
   calendar, what to study next and every set's standing, all worked out from
   saved results.
 - Library search, a 25/5 focus timer in the sidebar, and every screen at its
-  own address (`#/dashboard`, `#/chat`, `#/settings`, …).
+  own address (`#/dashboard`, `#/create`, `#/settings/ai`, …).
 - Your work saves automatically in the browser (localStorage; no cookies, no
   account). Settings can download a backup of everything, restore it on another
   device, ask the browser to protect the data, or delete it all.
-- Optional AI chat, bring your own key: OpenAI, Anthropic, Google Gemini,
-  OpenRouter or any OpenAI-compatible server (Ollama, LM Studio, Groq…). Chat
-  about a set's notes, or use the one-click tools: make flashcards, explain
-  simply, memory tricks for the cards you miss, and quiz me. Flashcards in a reply
-  become a new set, or are added to the attached set, in one click. The key stays
-  in the tab's memory only and the browser calls the provider directly; see
-  [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md#bring-your-own-key-ai).
+- Optional AI, bring your own key. Register connections in Settings → AI
+  connections: OpenAI, Anthropic, Google Gemini, OpenRouter or any
+  OpenAI-compatible server (Ollama, LM Studio, Groq…). Each connection can load
+  its provider's model list, so you choose models from a picker instead of
+  typing names.
+  - **Create with AI** (`#/create`): make flashcards, practice questions, study
+    notes or memory tricks from a set or any topic. Cards open in an editor
+    that flags terms the set already has; save them as a new set or add them
+    to one. Study notes become a fill-in-the-blank set. Ask for changes
+    ("shorter definitions") without starting over.
+  - **Ask AI** (`⌘J` / `Ctrl+J`, on every screen): a side panel for questions
+    about what you're studying. Answers can link straight to a set's
+    flashcards, a test or review. Flashcards have an "Explain card" button.
+  - Keys stay in the tab's memory only and the browser calls the provider
+    directly; see
+    [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md#bring-your-own-key-ai).
 - Local-first, no giant ML model, no account system. The cloze engine never
-  uses AI; the chat is an optional extra that needs your own key.
+  uses AI; AI is an optional extra that needs your own key.
 
 ## Development
 

@@ -18,4 +18,4 @@
 - Never include correct answers in generate responses. Per-mode rules for tests, learn, flashcards and match are in `docs/SECURITY_MODEL.md`.
 - Identical input and config must produce identical output.
 - No giant ML model or hosted AI dependency.
-- The AI chat is optional bring-your-own-key: keys stay in tab memory (`src/client/ai/keyStore.ts`) and the browser calls the provider directly. Never store keys, proxy AI calls through the server, or make any other feature need AI. See `docs/SECURITY_MODEL.md`.
+- AI (Create with AI, Ask AI) is optional bring-your-own-key: keys stay in tab memory per connection (`src/client/ai/keyStore.ts`) and the browser calls the provider directly. Never store keys, proxy AI calls through the server, or make any other feature need AI. See `docs/SECURITY_MODEL.md`.

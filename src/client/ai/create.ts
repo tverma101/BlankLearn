@@ -1,0 +1,127 @@
+/**
+ * Create with AI: what the learner can make, the prompt for each, and the
+ * last creation (kept so leaving the screen doesn't lose it). Pure apart
+ * from load/save; no network here.
+ */
+
+import type { CardPair } from '../cardIO';
+import type { ChatTurn } from './providers';
+
+export const CREATE_KEY = 'blanklearn:create:v1';
+
+export type CreateKind = 'flashcards' | 'questions' | 'notes' | 'tricks';
+
+export const KINDS: ReadonlyArray<{ id: CreateKind; label: string; hint: string; makesCards: boolean }> = [
+  { id: 'flashcards', label: 'Flashcards', hint: 'term and definition cards', makesCards: true },
+  { id: 'questions', label: 'Practice questions', hint: 'question and answer cards', makesCards: true },
+  { id: 'notes', label: 'Study notes', hint: 'notes that become a fill-in-the-blank set', makesCards: false },
+  { id: 'tricks', label: 'Memory tricks', hint: 'mnemonics and images for hard ideas', makesCards: false }
+];
+
+export const COUNTS = [10, 20, 40] as const;
+
+export function kindInfo(kind: CreateKind) {
+  return KINDS.find((k) => k.id === kind) ?? (KINDS[0] as (typeof KINDS)[number]);
+}
+
+export type CreateInput = {
+  kind: CreateKind;
+  count: number;
+  /** What to cover: a topic, a focus within the notes, or pasted text. */
+  topic: string;
+  /** The attached set's title, when notes are attached (the notes go in the system prompt). */
+  notesTitle: string | null;
+  /** Cards the learner keeps missing in the attached set. */
+  missed?: readonly CardPair[];
+};
+
+function source({ topic, notesTitle }: CreateInput): string {
+  const focus = topic.trim();
+  if (notesTitle) return focus ? `from my notes "${notesTitle}", focusing on: ${focus}` : `from my notes "${notesTitle}"`;
+  return focus.length > 300 ? `from this text:\n\n${focus}` : `about: ${focus}`;
+}
+
+/** The first message of a creation. */
+export function createPrompt(input: CreateInput): string {
+  const from = source(input);
+  switch (input.kind) {
+    case 'flashcards':
+      return `Make ${input.count} flashcards ${from}. Cover the most important terms, facts and formulas, each once. Keep each definition under 25 words. Reply with only the cards block.`;
+    case 'questions':
+      return `Write ${input.count} practice questions ${from}, as cards with the question as the term and a short model answer as the definition. Mix recall with applying the ideas. Reply with only the cards block.`;
+    case 'notes':
+      return `Write study notes ${from}. Use Markdown: a # title, ## sections, short paragraphs and bullet lists. Put each key term in **bold** where it is defined, and keep each fact in one plain sentence. Stay under 900 words. Reply with only the notes.`;
+    case 'tricks': {
+      const missed = input.missed ?? [];
+      return missed.length
+        ? `I keep missing these cards. Give each one a short mnemonic, vivid image or story that makes it stick:\n${missed
+            .map((c) => `- ${c.term}: ${c.definition}`)
+            .join('\n')}`
+        : `Pick the ideas ${from} that are hardest to remember (at most ${Math.min(input.count, 10)}) and give each a short mnemonic, vivid image or story that makes it stick. Use a ## heading per idea.`;
+    }
+  }
+}
+
+/** Notes from a reply: the text, without a wrapping ```markdown fence if the model added one. */
+export function notesFromReply(text: string): string {
+  const fenced = /^\s*```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$/.exec(text);
+  return (fenced ? (fenced[1] ?? '') : text).trim();
+}
+
+export type CreateState = {
+  kind: CreateKind;
+  count: number;
+  topic: string;
+  setId: string | null;
+  /** The creation's conversation: the request, the result, then any refinements. */
+  turns: ChatTurn[];
+};
+
+export const EMPTY_CREATE: CreateState = { kind: 'flashcards', count: 20, topic: '', setId: null, turns: [] };
+
+const MAX_TURNS = 20;
+const MAX_CHARS = 60_000;
+
+export function parseCreate(raw: string | null): CreateState {
+  try {
+    const v: unknown = raw ? JSON.parse(raw) : null;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return { ...EMPTY_CREATE };
+    const r = v as Record<string, unknown>;
+    const kind = KINDS.some((k) => k.id === r.kind) ? (r.kind as CreateKind) : EMPTY_CREATE.kind;
+    const count = COUNTS.includes(r.count as (typeof COUNTS)[number]) ? (r.count as number) : EMPTY_CREATE.count;
+    const turns = Array.isArray(r.turns)
+      ? r.turns
+          .filter(
+            (t): t is ChatTurn =>
+              Boolean(t) && typeof t === 'object' && (t.role === 'user' || t.role === 'assistant') && typeof t.content === 'string'
+          )
+          .map((t) => ({ role: t.role, content: t.content.slice(0, MAX_CHARS) }))
+          .slice(-MAX_TURNS)
+      : [];
+    return {
+      kind,
+      count,
+      topic: typeof r.topic === 'string' ? r.topic.slice(0, 20_000) : '',
+      setId: typeof r.setId === 'string' && /^[0-9a-f]{8}$/.test(r.setId) ? r.setId : null,
+      turns
+    };
+  } catch {
+    return { ...EMPTY_CREATE };
+  }
+}
+
+export function loadCreate(): CreateState {
+  try {
+    return parseCreate(globalThis.localStorage?.getItem(CREATE_KEY) ?? null);
+  } catch {
+    return { ...EMPTY_CREATE };
+  }
+}
+
+export function saveCreate(state: CreateState): void {
+  try {
+    globalThis.localStorage?.setItem(CREATE_KEY, JSON.stringify(state));
+  } catch {
+    // Storage full or blocked: the creation lasts for this visit.
+  }
+}

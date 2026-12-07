@@ -32,6 +32,7 @@ function installFetch() {
       const url = String(input);
       calls.push({ url, init });
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+      if (url === 'https://api.openai.com/v1/models') return fakeResponse({ data: [{ id: 'gpt-5-mini' }, { id: 'gpt-5' }, { id: 'whisper-1' }] });
       if (url.startsWith('https://api.openai.com/')) return sse(aiReply);
       switch (url) {
         case '/api/health':
@@ -82,7 +83,7 @@ describe('dashboard', () => {
     render(<App />);
     fireEvent.click(nav().getByRole('button', { name: 'Dashboard' }));
     expect(location.hash).toBe('#/dashboard');
-    const dash = within(screen.getByRole('region', { name: 'dashboard' }));
+    const dash = within(await screen.findByRole('region', { name: 'dashboard' }));
     const stat = (name: string) => dash.getByText(name, { selector: 'dt' }).nextElementSibling?.textContent;
     expect(stat('today')).toBe('6 / 20');
     expect(stat('streak')).toBe('2 days');
@@ -96,11 +97,11 @@ describe('dashboard', () => {
     expect(location.hash).toBe(`#/set/${id}`);
   });
 
-  it('opens straight from the address', () => {
+  it('opens straight from the address', async () => {
     installFetch();
     history.replaceState(null, '', '/#/dashboard');
     render(<App />);
-    expect(screen.getByRole('heading', { name: 'dashboard' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'dashboard' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Make your first set' })).toBeTruthy();
   });
 });
@@ -136,71 +137,112 @@ describe('home and library', () => {
 });
 
 describe('settings', () => {
-  it('saves the daily goal, and the dashboard uses it', () => {
+  it('saves the daily goal, and the dashboard uses it', async () => {
     installFetch();
     history.replaceState(null, '', '/#/settings');
     render(<App />);
-    fireEvent.change(screen.getByLabelText(/Daily goal/), { target: { value: '35' } });
+    fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '35' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').dailyGoal).toBe(35);
     fireEvent.click(nav().getByRole('button', { name: 'Dashboard' }));
-    expect(screen.getByText('today', { selector: 'dt' }).nextElementSibling?.textContent).toBe('0 / 35');
+    expect((await screen.findByText('today', { selector: 'dt' })).nextElementSibling?.textContent).toBe('0 / 35');
+  });
+
+  it('opens a section from its address, and registers connections with models from the provider', async () => {
+    const calls = installFetch();
+    history.replaceState(null, '', '/#/settings/ai');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'OpenAI' }));
+    expect(screen.getByRole('button', { name: 'AI connections' }).getAttribute('aria-current')).toBe('page');
+    fireEvent.change(screen.getByLabelText('OpenAI API key'), { target: { value: KEY } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use key' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load list' }));
+    expect(await screen.findByText(/2 models found/)).toBeTruthy();
+    const list = calls.find((c) => c.url === 'https://api.openai.com/v1/models');
+    expect((list?.init?.headers as Record<string, string>).authorization).toBe(`Bearer ${KEY}`);
+    fireEvent.change(screen.getByLabelText('Add a OpenAI model'), { target: { value: 'gpt-5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add model' }));
+    const saved = JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}');
+    expect(saved.ai.connections[0].picked).toEqual(['gpt-5-mini', 'gpt-5']);
+    expect(saved.ai.connections[0].models.map((m: { id: string }) => m.id)).toEqual(['gpt-5', 'gpt-5-mini']);
+    expect(JSON.stringify(saved)).not.toContain(KEY);
+    // Sections have their own addresses.
+    fireEvent.click(screen.getByRole('button', { name: 'Privacy' }));
+    expect(location.hash).toBe('#/settings/privacy');
   });
 });
 
-describe('AI chat (bring your own key)', () => {
-  it('chats with the learner\'s key, turns a cards reply into a set, and never stores or forwards the key', async () => {
+/** Add an OpenAI connection from wherever the Connect buttons are, and give it a key. */
+async function connectOpenAi() {
+  fireEvent.click(await screen.findByRole('button', { name: 'OpenAI' }));
+  fireEvent.change(screen.getByLabelText('OpenAI API key'), { target: { value: KEY } });
+  fireEvent.click(screen.getByRole('button', { name: 'Use key' }));
+}
+
+function keyNowhereButMemory(calls: Array<{ url: string; init?: RequestInit }>) {
+  const stored = [...Object.keys(localStorage)].map((k) => localStorage.getItem(k)).join('\n');
+  expect(stored).not.toContain(KEY);
+  expect(Object.keys(sessionStorage)).toHaveLength(0);
+  expect(document.cookie).not.toContain(KEY);
+  expect(location.href).not.toContain(KEY);
+  for (const c of calls.filter((c) => c.url.startsWith('/api/'))) expect(JSON.stringify(c.init ?? {})).not.toContain(KEY);
+}
+
+describe('Create with AI (bring your own key)', () => {
+  it('makes cards from a set, flags ones the set has, and adds the rest', async () => {
     const calls = installFetch();
     const id = saveSet(NOTES);
-    history.replaceState(null, '', '/#/chat');
+    history.replaceState(null, '', '/#/create');
     render(<App />);
-    // No key yet: the composer is off and the setup is shown.
-    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('OpenAI API key'), { target: { value: KEY } });
-    fireEvent.click(screen.getByRole('button', { name: 'Use key' }));
-    // With a key the setup folds away and the composer turns on.
-    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).disabled).toBe(false);
-    expect(screen.queryByLabelText('OpenAI API key')).toBeNull();
-
-    fireEvent.change(screen.getByLabelText('notes'), { target: { value: id } });
-    aiReply = 'Here:\n```cards\nOsmosis | water crossing a membrane\nPhotosynthesis | light to sugar\n```';
-    fireEvent.click(screen.getByRole('button', { name: 'Make flashcards' }));
-    expect(await screen.findByText('2 cards')).toBeTruthy();
+    await connectOpenAi();
+    fireEvent.change(screen.getByLabelText('from'), { target: { value: id } });
+    aiReply = '```cards\nOsmosis | water crossing a membrane\nPhotosynthesis | light to sugar\n```';
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByText('already in set')).toBeTruthy();
 
     const ai = calls.find((c) => c.url.startsWith('https://api.openai.com/'));
     const sent = JSON.parse(String(ai?.init?.body));
     expect((ai?.init?.headers as Record<string, string>).authorization).toBe(`Bearer ${KEY}`);
+    expect(sent.model).toBe('gpt-5-mini');
     expect(sent.messages[0].content).toContain('<notes>');
-    expect(sent.messages[1].content).toMatch(/^Make flashcards/);
+    expect(sent.messages[1].content).toMatch(/^Make 20 flashcards from my notes/);
+    keyNowhereButMemory(calls);
 
-    // The key is nowhere but memory: not in storage, cookies, the address or any request to BlankLearn's server.
-    const stored = [...Object.keys(localStorage)].map((k) => localStorage.getItem(k)).join('\n');
-    expect(stored).not.toContain(KEY);
-    expect(stored).toContain('Make flashcards'); // the conversation itself is kept
-    expect(Object.keys(sessionStorage)).toHaveLength(0);
-    expect(document.cookie).not.toContain(KEY);
-    expect(location.href).not.toContain(KEY);
-    for (const c of calls.filter((c) => c.url.startsWith('/api/'))) {
-      expect(JSON.stringify(c.init ?? {})).not.toContain(KEY);
-    }
-
-    // Adding to the attached set skips cards it already has (the sample defines photosynthesis).
-    fireEvent.click(screen.getByRole('button', { name: /^Add to/ }));
-    await waitFor(() => expect(loadProgress(id).edits.added?.map((c) => c.term)).toEqual(['Osmosis']));
-    expect(screen.getByText(/^Added to/)).toBeTruthy();
+    // Edit a card before saving; the duplicate is left out.
+    fireEvent.change(screen.getByLabelText('Definition 1'), { target: { value: 'water crossing a membrane, high to low' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save 1 card & study' }));
+    await waitFor(() => expect(loadProgress(id).edits.added?.map((c) => [c.term, c.definition])).toEqual([['Osmosis', 'water crossing a membrane, high to low']]));
+    await waitFor(() => expect(location.hash).toBe(`#/set/${id}/flashcards`));
   });
 
-  it('turns a cards reply into a new set that opens in flashcards', async () => {
+  it('makes a new set from a topic, and keeps the result if you leave', async () => {
     installFetch();
-    history.replaceState(null, '', '/#/chat');
+    history.replaceState(null, '', '/#/create');
     render(<App />);
-    fireEvent.change(screen.getByLabelText('OpenAI API key'), { target: { value: KEY } });
-    fireEvent.click(screen.getByRole('button', { name: 'Use key' }));
+    await connectOpenAi();
+    fireEvent.change(screen.getByLabelText('Topic or text'), { target: { value: 'cell transport' } });
     aiReply = '```cards\nOsmosis | water crossing a membrane\nDiffusion | spreading from high to low concentration\n```';
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'cards on transport please' } });
-    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Enter' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Study as new set' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByRole('button', { name: 'Save 2 cards & study' })).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem('blanklearn:create:v1') ?? '{}').turns).toHaveLength(2);
+    expect((screen.getByLabelText('New set title') as HTMLInputElement).value).toBe('cell transport');
+    fireEvent.click(screen.getByRole('button', { name: 'Save 2 cards & study' }));
     await waitFor(() => expect(location.hash).toMatch(/^#\/set\/[0-9a-f]{8}\/flashcards$/));
+  });
+
+  it('turns written study notes into a fill-in-the-blank set', async () => {
+    const calls = installFetch();
+    history.replaceState(null, '', '/#/create');
+    render(<App />);
+    await connectOpenAi();
+    fireEvent.click(screen.getByRole('radio', { name: 'Study notes' }));
+    fireEvent.change(screen.getByLabelText('Topic or text'), { target: { value: 'cells' } });
+    aiReply = '```markdown\n# Cells\n\nThe **mitochondria** makes ATP.\n```';
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save as set & study' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/generate')).toBe(true));
+    const generate = calls.find((c) => c.url === '/api/generate');
+    expect(JSON.parse(String(generate?.init?.body)).sourceMarkdown).toBe('# Cells\n\nThe **mitochondria** makes ATP.');
   });
 
   it('shows the provider\'s error and offers a retry', async () => {
@@ -212,13 +254,36 @@ describe('AI chat (bring your own key)', () => {
           : fakeResponse({ status: 'ok' })
       )
     );
-    history.replaceState(null, '', '/#/chat');
+    history.replaceState(null, '', '/#/create');
     render(<App />);
-    fireEvent.change(screen.getByLabelText('OpenAI API key'), { target: { value: KEY } });
-    fireEvent.click(screen.getByRole('button', { name: 'Use key' }));
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'What is ATP?' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await connectOpenAi();
+    fireEvent.change(screen.getByLabelText('Topic or text'), { target: { value: 'ATP' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/over your rate limit or credit \(429\)/);
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+});
+
+describe('Ask AI', () => {
+  it('opens on any screen, attaches the open set, and links answers to screens in the app', async () => {
+    const calls = installFetch();
+    const id = saveSet(NOTES);
+    history.replaceState(null, '', '/#/library');
+    render(<App />);
+    fireEvent.click(nav().getByRole('button', { name: /Ask AI/ }));
+    await connectOpenAi();
+    aiReply = `Start here: [Practise flashcards](#/set/${id}/flashcards) or [this](https://example.com). [Bad](#/admin)`;
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'What next?' } });
+    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Enter' });
+    const link = await screen.findByRole('link', { name: /Practise flashcards/ });
+    expect(link.getAttribute('href')).toBe(`#/set/${id}/flashcards`);
+    expect(screen.getByRole('link', { name: 'this' }).getAttribute('target')).toBe('_blank');
+    expect(screen.queryByRole('link', { name: 'Bad' })).toBeNull();
+    const sent = JSON.parse(String(calls.find((c) => c.url.startsWith('https://api.openai.com/'))?.init?.body));
+    expect(sent.messages[0].content).toContain(`${titleFromMarkdown(NOTES)}: ${id}`); // titles and ids, so it can link
+    expect(sent.messages[0].content).not.toContain('<notes>'); // no set is open, so none is attached
+    keyNowhereButMemory(calls);
+    fireEvent.click(screen.getByRole('button', { name: 'Close Ask AI' }));
+    expect(screen.queryByRole('complementary', { name: 'ask ai' })).toBeNull();
   });
 });

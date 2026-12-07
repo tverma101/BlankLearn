@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   BlankMetadata,
   GenerateResponse,
@@ -6,15 +6,12 @@ import type {
   GradeResponse,
   ManualOverrides
 } from '../core/types';
-import { normalizeAnswer } from '../core/normalize';
 import { ApiError, fetchCards, fetchHealth, generateCloze, gradeAnswers } from './api';
 import { addBlank, carryAnswers, findInSource, hasOverrides, removeBlank } from './blankEdits';
-import { addCards, notesFromCards, type CardPair, type SetBackup } from './cardIO';
+import { addCards, notesFromCards, plainTerm, type CardPair, type SetBackup } from './cardIO';
 import ImportPanel from './components/ImportPanel';
-import Chat from './components/Chat';
-import Dashboard from './components/Dashboard';
 import FocusTimer from './components/FocusTimer';
-import Settings from './components/Settings';
+import type { AskRequest } from './components/Assistant';
 import { summarizeActivity } from './activity';
 import { loadSettings, saveSettings, type Settings as SettingsValue } from './settings';
 import Review, { type ReviewSet } from './components/Review';
@@ -24,7 +21,7 @@ import ClozeDocument from './components/ClozeDocument';
 import ScorePanel from './components/ScorePanel';
 import { formatTenths } from './components/Match';
 import { MODES, StudyMode, useStudySet, type Mode } from './components/StudySet';
-import { currentRoute, routeHash, type Route } from './route';
+import { currentRoute, routeHash, type Route, type SettingsSection } from './route';
 import { addAttempt, clearProgress, loadProgress, updateStoredProgress } from './studyStore';
 import { TOP_BOX, type ReviewOutcome } from '../core/review';
 import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
@@ -39,6 +36,12 @@ import {
   upsertRecent,
   type RecentQuiz
 } from './recent';
+
+// Screens most visits never open load on demand, keeping the first screen's download small.
+const Assistant = lazy(() => import('./components/Assistant'));
+const Create = lazy(() => import('./components/Create'));
+const Dashboard = lazy(() => import('./components/Dashboard'));
+const Settings = lazy(() => import('./components/Settings'));
 
 /** Rows in the first screen's "pick up" list; the library shows every saved set. */
 const PICK_UP_ROWS = 5;
@@ -64,7 +67,6 @@ export function describeDifficulty(value: number): { label: string } {
 const SAMPLE_ID = recentIdFor(SAMPLE_MARKDOWN);
 /** Answers to carry over when only the blanks change (UX-1). */
 type KeepAnswers = { blanks: readonly BlankMetadata[]; answers: Readonly<Record<string, string>> };
-const plainTerm = (s: string) => normalizeAnswer(s.replace(/\*\*|__/g, ''));
 const NOTES_FILE_ACCEPT =
   '.md,.markdown,.txt,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -144,7 +146,7 @@ function focusFirstRetry(retryIds: readonly string[]) {
   }
 }
 
-type View = 'home' | 'set' | 'library' | 'review' | 'dashboard' | 'chat' | 'settings';
+type View = 'home' | 'set' | 'library' | 'review' | 'dashboard' | 'create' | 'settings';
 const hasHash = () => typeof location !== 'undefined' && location.hash.length > 1;
 
 type Theme = 'dark' | 'light';
@@ -248,6 +250,13 @@ export default function App() {
     saveSettings(next);
   }, []);
   const [librarySearch, setLibrarySearch] = useState('');
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(
+    initialRoute.view === 'settings' ? (initialRoute.section ?? 'general') : 'general'
+  );
+  /** The set Create starts from, when opened from a set. */
+  const [createFrom, setCreateFrom] = useState<string | null>(null);
+  const [askOpen, setAskOpen] = useState(false);
+  const [askRequest, setAskRequest] = useState<AskRequest | null>(null);
   /** Text on the first screen, kept apart from the open set's notes. */
   const [draft, setDraft] = useState(initialSession?.exercise ? '' : initialSession?.sourceMarkdown ?? '');
   const [dragging, setDragging] = useState(false);
@@ -732,6 +741,41 @@ export default function App() {
     if (setId === (generationInput ? recentIdFor(generationInput.sourceMarkdown) : null)) studyRef.current.reload();
   }, [recent, generationInput]);
 
+  // --- AI (bring your own key; optional) ---------------------------------------
+  const askRequestId = useRef(0);
+  /** Open Ask AI and send a question, with a set's notes attached. */
+  const askAi = useCallback((text: string, setId: string | null) => {
+    askRequestId.current += 1;
+    setAskRequest({ id: askRequestId.current, text, setId });
+    setAskOpen(true);
+  }, []);
+  const hasAi = settings.ai.connections.length > 0;
+
+  // ⌘J / Ctrl+J opens and closes Ask AI from any screen.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'j') {
+        event.preventDefault();
+        setAskOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  /** Notes written by AI become a set like pasted notes. */
+  const createNotesSet = useCallback(
+    (markdown: string) => {
+      if (byteLength(markdown) > MAX_SOURCE_BYTES) {
+        setErrorOperation('upload');
+        setError('Those notes are more than 100 KB. Ask for shorter notes.');
+        return;
+      }
+      void startQuiz(markdown);
+    },
+    [startQuiz]
+  );
+
   const restoreBackup = useCallback(
     (backup: SetBackup) => {
       if (byteLength(backup.sourceMarkdown) > MAX_SOURCE_BYTES) {
@@ -788,6 +832,7 @@ export default function App() {
   /** Show what a URL names: a screen, or a saved set (regenerated from its notes). */
   const openRoute = (route: Route) => {
     if (route.view !== 'set') {
+      if (route.view === 'settings') setSettingsSection(route.section ?? 'general');
       goTo(route.view);
       return;
     }
@@ -809,6 +854,19 @@ export default function App() {
   };
   const openRouteRef = useRef(openRoute);
   openRouteRef.current = openRoute;
+  const openSettings = (section: SettingsSection) => {
+    setSettingsSection(section);
+    goTo('settings');
+  };
+  const openCreate = (setId: string | null) => {
+    setCreateFrom(setId);
+    setAskOpen(false);
+    goTo('create');
+  };
+  /** Cards from AI, added to a set, which then opens in flashcards. */
+  const addCardsAndStudy = (setId: string, cards: CardPair[]) => {
+    void addCardsToSet(setId, cards).then(() => openRouteRef.current({ view: 'set', setId, mode: 'flashcards' }));
+  };
 
   // A set named in the address when the page loads, other than the restored one.
   useEffect(() => {
@@ -826,7 +884,13 @@ export default function App() {
 
   // Each screen gets its own history entry. A set gets its address once its notes are known.
   const routeKey =
-    view === 'set' ? (openSetId ? routeHash({ view: 'set', setId: openSetId, mode }) : null) : routeHash({ view });
+    view === 'set'
+      ? openSetId
+        ? routeHash({ view: 'set', setId: openSetId, mode })
+        : null
+      : view === 'settings'
+        ? routeHash({ view, section: settingsSection })
+        : routeHash({ view });
   const firstRouteSync = useRef(true);
   useEffect(() => {
     if (!routeKey || typeof window === 'undefined') return;
@@ -983,6 +1047,11 @@ export default function App() {
           <button type="button" className="btn btn-link is-strong" onClick={() => fileInput.current?.click()}>
             Choose file
           </button>
+          {hasAi && !draft.trim() && (
+            <button type="button" className="btn btn-link" onClick={() => openCreate(null)}>
+              Create from a topic
+            </button>
+          )}
           {optionsToggle}
           {draft && (
             <button type="button" className="btn btn-link" onClick={clearFeedback}>
@@ -1045,8 +1114,8 @@ export default function App() {
       ? `Back to ${quizTitle}`
       : reviewReturn === 'library' || reviewReturn === 'dashboard' || reviewReturn === 'settings'
         ? `Back to ${reviewReturn}`
-        : reviewReturn === 'chat'
-          ? 'Back to AI chat'
+        : reviewReturn === 'create'
+          ? 'Back to create'
           : 'Back to new quiz';
   // Only the first screen's summary line needs this, so skip the storage reads elsewhere.
   const activity =
@@ -1071,7 +1140,7 @@ export default function App() {
       <a className="skip-link" href="#document-panel">
         Skip to content
       </a>
-      <div className={`stage${railOpen ? '' : ' is-rail-closed'}`}>
+      <div className={`stage${railOpen ? '' : ' is-rail-closed'}${askOpen ? ' has-dock' : ''}`}>
         {/* ── Rail: brand and navigation only ─────────────────────────── */}
         <aside className="rail" id="rail" aria-label="Navigation" hidden={!railOpen}>
           <div className="rail-top">
@@ -1100,6 +1169,14 @@ export default function App() {
 
           <nav className="rail-nav" aria-label="Main">
             {navButton('home', 'New quiz', homeActive)}
+            {navButton(
+              'create',
+              <span>
+                Create<span className="nav-extra"> with AI</span>
+              </span>,
+              view === 'create',
+              () => openCreate(null)
+            )}
             {navButton('dashboard', 'Dashboard')}
             {navButton(
               'library',
@@ -1117,7 +1194,19 @@ export default function App() {
               reviewOpen,
               openReview
             )}
-            {navButton('chat', 'AI chat')}
+            <button
+              type="button"
+              className={`nav-item${askOpen ? ' is-active' : ''}`}
+              aria-expanded={askOpen}
+              aria-controls="assistant"
+              onClick={() => setAskOpen((open) => !open)}
+              title={`Ask AI (${MOD_KEY}J)`}
+            >
+              <span>Ask AI</span>
+              <span className="meta nav-kbd" aria-hidden="true">
+                {MOD_KEY}J
+              </span>
+            </button>
             {generationInput && (
               <>
                 <p className="rail-label" aria-hidden="true">
@@ -1153,7 +1242,7 @@ export default function App() {
               type="button"
               className={`nav-item nav-item-foot${view === 'settings' ? ' is-active' : ''}`}
               aria-current={view === 'settings' ? 'page' : undefined}
-              onClick={() => goTo('settings')}
+              onClick={() => openSettings('general')}
               title="Settings"
             >
               <span className="foot-label">Settings</span>
@@ -1394,40 +1483,47 @@ export default function App() {
             </section>
           )}
 
-          {view === 'dashboard' && (
-            <Dashboard
-              sets={recent}
-              day={day}
-              dailyGoal={settings.dailyGoal}
-              onOpenSet={(id) => openRoute({ view: 'set', setId: id, mode: 'notes' })}
-              onReview={openReview}
-              onNewSet={() => goTo('home')}
-              onSettings={() => goTo('settings')}
-            />
-          )}
+          <Suspense fallback={<p className="meta" role="status">Loading…</p>}>
+            {view === 'dashboard' && (
+              <Dashboard
+                sets={recent}
+                day={day}
+                dailyGoal={settings.dailyGoal}
+                onOpenSet={(id) => openRoute({ view: 'set', setId: id, mode: 'notes' })}
+                onReview={openReview}
+                onNewSet={() => goTo('home')}
+                onSettings={() => openSettings('general')}
+              />
+            )}
 
-          {view === 'chat' && (
-            <Chat
-              sets={recent}
-              openSetId={openSetId}
-              ai={settings.ai}
-              onAiChange={(ai) => updateSettings({ ...settings, ai })}
-              onCreateSet={(cards, title) => void importSet(cards, title)}
-              onAddCards={(setId, cards) => void addCardsToSet(setId, cards)}
-            />
-          )}
+            {view === 'create' && (
+              <Create
+                sets={recent}
+                startSetId={createFrom}
+                ai={settings.ai}
+                onAiChange={(ai) => updateSettings({ ...settings, ai })}
+                onManage={() => openSettings('ai')}
+                onPrivacy={() => openSettings('privacy')}
+                onCreateSet={(cards, title) => void importSet(cards, title)}
+                onAddCards={addCardsAndStudy}
+                onCreateNotes={createNotesSet}
+              />
+            )}
 
-          {view === 'settings' && (
-            <Settings
-              settings={settings}
-              onChange={updateSettings}
-              setCount={recent.length}
-              theme={theme}
-              onToggleTheme={toggleTheme}
-              // Storage now holds the restored (or no) data; start over from it.
-              onDataReplaced={() => window.location.reload()}
-            />
-          )}
+            {view === 'settings' && (
+              <Settings
+                section={settingsSection}
+                onSection={openSettings}
+                settings={settings}
+                onChange={updateSettings}
+                setCount={recent.length}
+                theme={theme}
+                onToggleTheme={toggleTheme}
+                // Storage now holds the restored (or no) data; start over from it.
+                onDataReplaced={() => window.location.reload()}
+              />
+            )}
+          </Suspense>
 
           {showHome && (
             <>
@@ -1435,7 +1531,7 @@ export default function App() {
                 paste your notes. <em>get quizzed.</em>
               </h2>
               {recent.length === 0 && <p className="hero-sub">key terms get blanked. fill them in from memory, then check.</p>}
-              {!settings.welcomeDismissed && (
+              {!settings.welcomeDismissed && recent.length === 0 && (
                 <p className="welcome-note" role="note">
                   <span>
                     Free and open source, no account. Your work saves automatically in this browser; back it up any time in
@@ -1614,6 +1710,20 @@ export default function App() {
                     {editingBlanks ? 'Done editing blanks' : 'Edit blanks'}
                   </button>
                   {optionsToggle}
+                  {hasAi && (
+                    <>
+                      <button type="button" className="btn btn-link" onClick={() => openCreate(openSetId)}>
+                        Make more with AI
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-link"
+                        onClick={() => askAi('Explain the main ideas of these notes simply, then tell me which flashcards mode or test to try first and link to it.', openSetId)}
+                      >
+                        Ask AI
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -1625,6 +1735,7 @@ export default function App() {
                   difficulty={generationInput.difficulty}
                   study={study}
                   onReview={openReview}
+                  onAsk={hasAi ? (text) => askAi(text, openSetId) : undefined}
                 />
               )}
 
@@ -1809,6 +1920,30 @@ export default function App() {
             </>
           )}
         </main>
+        {askOpen && (
+          <Suspense fallback={null}>
+            <div id="assistant" className="assistant-dock">
+              <Assistant
+                sets={recent}
+                contextSetId={showSet ? openSetId : null}
+                ai={settings.ai}
+                onAiChange={(ai) => updateSettings({ ...settings, ai })}
+                onManage={() => {
+                  setAskOpen(false);
+                  openSettings('ai');
+                }}
+                onCreate={() => openCreate(showSet ? openSetId : null)}
+                onCreateSet={(cards, title) => {
+                  setAskOpen(false);
+                  void importSet(cards, title);
+                }}
+                onAddCards={addCardsAndStudy}
+                onClose={() => setAskOpen(false)}
+                request={askRequest}
+              />
+            </div>
+          </Suspense>
+        )}
       </div>
     </div>
   );

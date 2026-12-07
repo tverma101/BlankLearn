@@ -1,8 +1,9 @@
 /**
- * The AI study chat: prompts, the saved conversation, and reading cards out
- * of a reply. Pure apart from load/save; no network here.
+ * The Ask AI assistant: prompts, the saved conversation, links into the app
+ * and reading cards out of a reply. Pure apart from load/save; no network here.
  */
 
+import { parseRoute, routeHash } from '../route';
 import type { CardPair } from '../cardIO';
 import type { ChatTurn } from './providers';
 
@@ -13,7 +14,7 @@ const MAX_MESSAGE_CHARS = 40_000;
 export type ChatMessage = ChatTurn & { at: number };
 
 export const SYSTEM_PROMPT = [
-  'You are the study assistant inside BlankLearn, an open-source app for memorizing notes with cloze blanks, flashcards, tests and spaced review.',
+  'You are the study assistant inside BlankLearn, an open-source app for memorizing notes with cloze blanks, flashcards, learn rounds, practice tests, a matching game and spaced review.',
   'Help the learner understand and remember their own material. Be accurate, concise and concrete; say so when you are unsure.',
   'Write Markdown. Write math as $inline$ or $$display$$ LaTeX.',
   'Whenever you give flashcards, put them in one fenced code block whose language is `cards`, one card per line as `term | definition`, with no header row and no numbering. The app turns that block into a study set.'
@@ -21,37 +22,50 @@ export const SYSTEM_PROMPT = [
 
 export type AttachedNotes = { title: string; sourceMarkdown: string };
 
-/** The system prompt, with the learner's notes when they chose to attach them. */
-export function systemPrompt(notes: AttachedNotes | null): string {
-  if (!notes) return SYSTEM_PROMPT;
-  return `${SYSTEM_PROMPT}\n\nThe learner attached their notes, titled "${notes.title}". Base your answers on them:\n<notes>\n${notes.sourceMarkdown}\n</notes>`;
+export type SetRef = { id: string; title: string };
+
+/** Sets named to the AI, so it can link to them. Titles only, never notes. */
+const MAX_LINKED_SETS = 40;
+
+/**
+ * How the AI can send the learner somewhere: a Markdown link to an address
+ * inside the app. The chat shows those links as buttons and follows only
+ * addresses the app itself would make (see internalRoute).
+ */
+export function appGuide(sets: readonly SetRef[]): string {
+  const lines = [
+    'You can send the learner to a screen with a Markdown link to one of these addresses, e.g. [Practise with flashcards](#/set/1a2b3c4d/flashcards). Use only these addresses:',
+    '- #/set/<id> (the notes as fill-in blanks), #/set/<id>/flashcards, #/set/<id>/learn, #/set/<id>/test, #/set/<id>/match',
+    '- #/review (cards due from every set), #/dashboard (streak and progress), #/library (all sets), #/create (make cards or notes with AI), #/ (paste new notes)'
+  ];
+  if (sets.length) {
+    lines.push("The learner's sets (title, then id):");
+    for (const set of sets.slice(0, MAX_LINKED_SETS)) lines.push(`- ${set.title.replace(/\s+/g, ' ').slice(0, 80)}: ${set.id}`);
+  }
+  return lines.join('\n');
 }
 
-export type ToolId = 'flashcards' | 'explain' | 'mnemonics' | 'quiz';
+/** The system prompt, with the app guide and the learner's notes when they chose to attach them. */
+export function systemPrompt(notes: AttachedNotes | null, sets: readonly SetRef[] = []): string {
+  const base = sets.length ? `${SYSTEM_PROMPT}\n\n${appGuide(sets)}` : SYSTEM_PROMPT;
+  if (!notes) return base;
+  return `${base}\n\nThe learner attached their notes, titled "${notes.title}". Base your answers on them:\n<notes>\n${notes.sourceMarkdown}\n</notes>`;
+}
 
-export const TOOLS: ReadonlyArray<{ id: ToolId; label: string; needsNotes: boolean }> = [
-  { id: 'flashcards', label: 'Make flashcards', needsNotes: true },
-  { id: 'explain', label: 'Explain simply', needsNotes: true },
-  { id: 'mnemonics', label: 'Memory tricks', needsNotes: true },
-  { id: 'quiz', label: 'Quiz me', needsNotes: true }
-];
+/** The app address a link names, or null when it isn't one the app would make itself. */
+export function internalRoute(href: string | undefined): string | null {
+  if (!href || !href.startsWith('#/')) return null;
+  const hash = routeHash(parseRoute(href));
+  return hash === href || `${hash}/` === href ? hash : null;
+}
 
-/** The message a one-click tool sends. `missed` are cards the learner keeps getting wrong. */
-export function toolPrompt(tool: ToolId, missed: readonly CardPair[] = []): string {
-  switch (tool) {
-    case 'flashcards':
-      return 'Make flashcards from my notes. Cover every key term, fact and formula once. Keep each definition under 25 words.';
-    case 'explain':
-      return 'Explain the main ideas of my notes simply, as a short study guide with headings. End with the three things people most often get wrong.';
-    case 'mnemonics':
-      return missed.length
-        ? `I keep missing these cards. Give each one a short mnemonic, vivid image or story that makes it stick:\n${missed
-            .map((c) => `- ${c.term}: ${c.definition}`)
-            .join('\n')}`
-        : 'Pick the five ideas in my notes that are hardest to remember and give each a short mnemonic, vivid image or story that makes it stick.';
-    case 'quiz':
-      return 'Quiz me on my notes. Ask one question at a time and wait for my answer. Tell me if I was right and why, then ask the next one. Mix recall with applying the ideas.';
-  }
+/** About four characters a token: enough to warn before sending long notes. */
+export function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+export function formatTokens(n: number): string {
+  return n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k` : String(n);
 }
 
 const strip = (s: string) =>

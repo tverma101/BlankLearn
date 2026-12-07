@@ -3,18 +3,12 @@
  * key is never part of settings (see ai/keyStore.ts).
  */
 
-import { PROVIDERS, type ProviderId } from './ai/providers';
+import { EMPTY_AI, parseAiSettings, type AiSettings } from './ai/connections';
+
+export type { AiSettings } from './ai/connections';
 
 export const SETTINGS_KEY = 'blanklearn:settings:v1';
 export const DEFAULT_GOAL = 20;
-
-export type AiSettings = {
-  provider: ProviderId;
-  /** Model per provider, so switching back keeps the learner's choice. */
-  models: Partial<Record<ProviderId, string>>;
-  /** Base URL for an OpenAI-compatible server (Ollama, LM Studio, Groq…). */
-  customBaseUrl: string;
-};
 
 export type Settings = {
   /** Answers checked per day that count as "goal met". */
@@ -27,7 +21,7 @@ export type Settings = {
 export const DEFAULT_SETTINGS: Settings = {
   dailyGoal: DEFAULT_GOAL,
   welcomeDismissed: false,
-  ai: { provider: 'openai', models: {}, customBaseUrl: 'http://localhost:11434/v1' }
+  ai: EMPTY_AI
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -40,23 +34,12 @@ export function parseSettings(raw: string | null): Settings {
   } catch {
     value = null;
   }
-  if (!isRecord(value)) return { ...DEFAULT_SETTINGS, ai: { ...DEFAULT_SETTINGS.ai } };
+  if (!isRecord(value)) return { ...DEFAULT_SETTINGS, ai: { connections: [], active: null } };
   const goal = typeof value.dailyGoal === 'number' && Number.isFinite(value.dailyGoal) ? Math.round(value.dailyGoal) : DEFAULT_GOAL;
-  const ai = isRecord(value.ai) ? value.ai : {};
-  const provider = PROVIDERS.some((p) => p.id === ai.provider) ? (ai.provider as ProviderId) : DEFAULT_SETTINGS.ai.provider;
-  const models: AiSettings['models'] = {};
-  if (isRecord(ai.models)) {
-    for (const p of PROVIDERS) {
-      const m = ai.models[p.id];
-      if (typeof m === 'string' && m.trim() && m.length <= 200) models[p.id] = m.trim();
-    }
-  }
-  const customBaseUrl =
-    typeof ai.customBaseUrl === 'string' && /^https?:\/\/\S+$/.test(ai.customBaseUrl) ? ai.customBaseUrl : DEFAULT_SETTINGS.ai.customBaseUrl;
   return {
     dailyGoal: Math.min(500, Math.max(1, goal)),
     welcomeDismissed: value.welcomeDismissed === true,
-    ai: { provider, models, customBaseUrl }
+    ai: parseAiSettings(value.ai)
   };
 }
 

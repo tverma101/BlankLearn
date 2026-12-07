@@ -128,10 +128,12 @@ type ModeProps = {
   difficulty: number;
   study: StudySetState;
   onReview?: () => void;
+  /** Ask the learner's AI about a card; absent when no AI is connected. */
+  onAsk?: (question: string) => void;
 };
 
 /** The study screen for one non-notes mode. */
-export function StudyMode({ mode, title, difficulty, study, onReview }: ModeProps) {
+export function StudyMode({ mode, title, difficulty, study, onReview, onAsk }: ModeProps) {
   const { cards, cardsError, progress, updateProgress, source } = study;
   const [undo, setUndo] = useState<{ card: StudyCard; before: CardEdits } | null>(null);
   const toggleStar = useCallback((id: string) => updateProgress((p) => ({ ...p, starred: toggle(p.starred, id) })), [updateProgress]);
@@ -209,6 +211,7 @@ export function StudyMode({ mode, title, difficulty, study, onReview }: ModeProp
             })
           }
           onRestart={(keepKnown) => updateProgress((p) => ({ ...p, known: keepKnown, learning: [] }))}
+          onAsk={onAsk}
         />
         <ProgressPanel progress={progress} cards={cards} day={today()} onReview={onReview} />
         {cardList}

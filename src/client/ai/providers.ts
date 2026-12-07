@@ -271,3 +271,109 @@ export async function* streamChat(req: ChatRequest, signal?: AbortSignal, fetchI
     void reader.cancel().catch(() => undefined);
   }
 }
+
+/** One model a connection offers. Prices are US dollars per million tokens. */
+export type ModelInfo = { id: string; context?: number; tools?: boolean; priceIn?: number; priceOut?: number };
+
+/** At most this many models are kept from one provider's list. */
+export const MAX_MODELS = 500;
+
+/** Not chat models: OpenAI's list also holds speech, image and embedding models. */
+const NOT_CHAT = /(embed|whisper|tts|dall-e|moderation|davinci|babbage|transcribe|image|realtime|audio|search-preview|sora|computer-use)/i;
+
+const num = (v: unknown): number | undefined => {
+  const n = typeof v === 'string' ? Number(v) : v;
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined;
+};
+
+/** The models in a provider's list response, chat models only, sorted by id. */
+export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[] {
+  const out: ModelInfo[] = [];
+  if (provider === 'gemini') {
+    const list = isRecord(body) && Array.isArray(body.models) ? body.models : [];
+    for (const m of list) {
+      if (!isRecord(m) || typeof m.name !== 'string') continue;
+      const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+      if (!methods.includes('generateContent')) continue;
+      out.push({ id: m.name.replace(/^models\//, ''), context: num(m.inputTokenLimit), tools: true });
+    }
+  } else {
+    const list = isRecord(body) && Array.isArray(body.data) ? body.data : [];
+    for (const m of list) {
+      if (!isRecord(m) || typeof m.id !== 'string' || !m.id.trim() || m.id.length > 200) continue;
+      if (provider === 'openai' && NOT_CHAT.test(m.id)) continue;
+      const info: ModelInfo = { id: m.id };
+      if (provider === 'openrouter') {
+        info.context = num(m.context_length);
+        const params = Array.isArray(m.supported_parameters) ? m.supported_parameters : [];
+        info.tools = params.includes('tools');
+        const pricing = isRecord(m.pricing) ? m.pricing : {};
+        const pin = num(pricing.prompt);
+        const pout = num(pricing.completion);
+        if (pin !== undefined) info.priceIn = Math.round(pin * 1e6 * 1000) / 1000;
+        if (pout !== undefined) info.priceOut = Math.round(pout * 1e6 * 1000) / 1000;
+      } else if (provider === 'anthropic') {
+        info.tools = true;
+      }
+      out.push(info);
+    }
+  }
+  const seen = new Set<string>();
+  return out
+    .filter((m) => (seen.has(m.id) ? false : (seen.add(m.id), true)))
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .slice(0, MAX_MODELS);
+}
+
+/** The request that lists a connection's models. Keys go in headers, never the URL. */
+export function buildModelsRequest(provider: ProviderId, apiKey: string, baseUrl = ''): { url: string; headers: Record<string, string> } {
+  switch (provider) {
+    case 'anthropic':
+      return {
+        url: 'https://api.anthropic.com/v1/models?limit=1000',
+        headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }
+      };
+    case 'gemini':
+      return { url: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', headers: { 'x-goog-api-key': apiKey } };
+    case 'openrouter':
+      // The catalogue is public; no key needed.
+      return { url: 'https://openrouter.ai/api/v1/models', headers: {} };
+    default: {
+      const base = provider === 'openai' ? 'https://api.openai.com/v1' : trimSlash(baseUrl);
+      return { url: `${base}/models`, headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {} };
+    }
+  }
+}
+
+/** Ask the provider which models this key can use. Throws AiError with a readable message. */
+export async function listModels(
+  provider: ProviderId,
+  apiKey: string,
+  baseUrl = '',
+  signal?: AbortSignal,
+  fetchImpl: typeof fetch = fetch
+): Promise<ModelInfo[]> {
+  const info = providerInfo(provider);
+  if (info.keyRequired && provider !== 'openrouter' && !apiKey.trim()) throw new AiError(`Add your ${info.label} key first.`);
+  if (provider === 'custom' && !/^https?:\/\//.test(baseUrl)) throw new AiError('Set the server address first.');
+  const { url, headers } = buildModelsRequest(provider, apiKey, baseUrl);
+  let res: Response;
+  try {
+    res = await fetchImpl(url, { method: 'GET', headers, signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    throw new AiError(
+      provider === 'custom'
+        ? `Couldn't reach ${trimSlash(baseUrl)}. Check the server is running and allows requests from this site.`
+        : `Couldn't reach ${info.label}. Check your connection.`
+    );
+  }
+  if (!res.ok) throw new AiError(await describeFailure(res, { provider, apiKey }), res.status);
+  let body: unknown;
+  try {
+    body = JSON.parse(await res.text());
+  } catch {
+    throw new AiError(`${info.label} sent a model list this app can't read. Type the model name instead.`);
+  }
+  return parseModelList(provider, body);
+}

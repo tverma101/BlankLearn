@@ -1,0 +1,131 @@
+import { useEffect, useMemo, useState } from 'react';
+import { fetchCards } from '../api';
+import { plainTerm, type CardPair } from '../cardIO';
+import { loadProgress } from '../studyStore';
+
+export type EditorSet = { id: string; title: string; sourceMarkdown: string };
+
+type Row = CardPair & { keep: boolean };
+
+type Props = {
+  cards: readonly CardPair[];
+  sets: readonly EditorSet[];
+  /** Add to this set by default; null makes a new set. */
+  defaultSetId: string | null;
+  defaultTitle: string;
+  onCreate: (cards: CardPair[], title: string) => void;
+  onAdd: (setId: string, cards: CardPair[]) => void;
+};
+
+/**
+ * AI-made cards, checked before they're saved: untick, edit or drop rows,
+ * see which terms the target set already has, then save as a new set or add
+ * to an existing one.
+ */
+export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, onCreate, onAdd }: Props) {
+  const [rows, setRows] = useState<Row[]>(() => cards.map((c) => ({ ...c, keep: true })));
+  const [target, setTarget] = useState<string>(defaultSetId && sets.some((s) => s.id === defaultSetId) ? defaultSetId : '');
+  const [title, setTitle] = useState(defaultTitle);
+  const [have, setHave] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    const set = sets.find((s) => s.id === target);
+    if (!set) {
+      setHave(new Set());
+      return;
+    }
+    let live = true;
+    fetchCards({ sourceMarkdown: set.sourceMarkdown, edits: loadProgress(set.id).edits })
+      .then(({ cards: existing }) => live && setHave(new Set(existing.map((c) => plainTerm(c.term)))))
+      .catch(() => live && setHave(new Set()));
+    return () => {
+      live = false;
+    };
+  }, [target, sets]);
+
+  const dupes = useMemo(() => {
+    const seen = new Set<string>();
+    return rows.map((r) => {
+      const key = plainTerm(r.term);
+      const reason = have.has(key) ? 'already in set' : seen.has(key) ? 'repeated' : null;
+      seen.add(key);
+      return reason;
+    });
+  }, [rows, have]);
+
+  const chosen = rows.filter((r, i) => r.keep && !dupes[i] && r.term.trim() && r.definition.trim());
+  const edit = (i: number, patch: Partial<Row>) => setRows((list) => list.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const save = () => {
+    const pairs = chosen.map(({ term, definition }) => ({ term: term.trim(), definition: definition.trim() }));
+    if (target) onAdd(target, pairs);
+    else onCreate(pairs, title.trim() || 'AI cards');
+  };
+
+  return (
+    <div className="card-editor">
+      <table className="ce-table">
+        <thead>
+          <tr>
+            <th scope="col" className="ce-keep">
+              <span className="sr-only">Keep</span>
+            </th>
+            <th scope="col">Term</th>
+            <th scope="col">Definition</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i} className={!r.keep || dupes[i] ? 'is-off' : undefined}>
+              <td className="ce-keep">
+                <input
+                  type="checkbox"
+                  checked={r.keep && !dupes[i]}
+                  disabled={Boolean(dupes[i])}
+                  aria-label={`Keep card ${i + 1}`}
+                  onChange={(event) => edit(i, { keep: event.target.checked })}
+                />
+              </td>
+              <td>
+                <input className="ce-input" value={r.term} aria-label={`Term ${i + 1}`} onChange={(event) => edit(i, { term: event.target.value })} />
+                {dupes[i] && <span className="ce-flag">{dupes[i]}</span>}
+              </td>
+              <td>
+                <textarea
+                  className="ce-input"
+                  rows={1}
+                  value={r.definition}
+                  aria-label={`Definition ${i + 1}`}
+                  onChange={(event) => edit(i, { definition: event.target.value })}
+                />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="ce-save">
+        <label className="sr-only" htmlFor="ce-target">
+          Save to
+        </label>
+        <select id="ce-target" className="text-input ce-target" value={target} onChange={(event) => setTarget(event.target.value)}>
+          <option value="">New set</option>
+          {sets.map((s) => (
+            <option key={s.id} value={s.id}>
+              Add to {s.title}
+            </option>
+          ))}
+        </select>
+        {!target && (
+          <>
+            <label className="sr-only" htmlFor="ce-title">
+              New set title
+            </label>
+            <input id="ce-title" className="text-input ce-title" value={title} maxLength={120} onChange={(event) => setTitle(event.target.value)} />
+          </>
+        )}
+        <button type="button" className="btn btn-primary" disabled={!chosen.length} onClick={save}>
+          Save {chosen.length} {chosen.length === 1 ? 'card' : 'cards'} &amp; study
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { StudyCard } from '../../core/facts';
+import { CLOZE_GAP, type StudyCard } from '../../core/facts';
 import Md from './Md';
 
 type Props = {
@@ -10,13 +10,23 @@ type Props = {
   onSort: (cardId: string, pile: 'known' | 'learning' | null) => void;
   onToggleStar: (cardId: string) => void;
   onRestart: (cardIds: string[]) => void;
+  /** Ask the learner's AI about a card; absent when no AI is connected. */
+  onAsk?: (question: string) => void;
 };
+
+/** A card as plain words for a question to the AI. */
+export function explainPrompt(card: StudyCard): string {
+  const sentence = card.definition.split(CLOZE_GAP).join('___');
+  return card.kind === 'cloze'
+    ? `Explain this fact from my notes and give me a quick way to remember the missing word.\nSentence: ${sentence}\nMissing word: ${card.term}`
+    : `Explain this flashcard simply and give me a quick way to remember it.\nTerm: ${card.term}\nDefinition: ${sentence}`;
+}
 
 /**
  * One card at a time. Space flips, ← still learning, → know, S stars, Z undoes.
  * A pass goes through every unsorted card; a new pass keeps only "still learning".
  */
-export default function Flashcards({ cards, starred, known, learning, onSort, onToggleStar, onRestart }: Props) {
+export default function Flashcards({ cards, starred, known, learning, onSort, onToggleStar, onRestart, onAsk }: Props) {
   const [termFirst, setTermFirst] = useState(true);
   const [starredOnly, setStarredOnly] = useState(false);
   const [flipped, setFlipped] = useState(false);
@@ -97,6 +107,11 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
         >
           Restart
         </button>
+        {onAsk && card && (
+          <button type="button" className="btn btn-link" onClick={() => onAsk(explainPrompt(card))}>
+            Explain card
+          </button>
+        )}
         <span className="meta flash-count" aria-live="polite">
           {Math.min(done + 1, deck.length)} / {deck.length}
         </span>

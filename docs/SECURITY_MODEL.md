@@ -36,29 +36,43 @@ Rules that hold for every mode:
 
 ## Bring-your-own-key AI
 
-The AI chat (`#/chat`) is optional and off until the learner adds a key. It
+AI is optional and off until the learner registers a connection in Settings →
+AI connections. It powers Create with AI (`#/create`) and the Ask AI panel. It
 never touches the cloze engine, grading or answer keys.
 
-- **The key lives in the tab's memory only** (`src/client/ai/keyStore.ts`),
-  one per provider, so switching provider never sends one company's key to
-  another. It is never written to localStorage, sessionStorage, cookies, the
-  URL, a backup file or BlankLearn's server, and reloading the tab forgets it.
+- **Keys live in the tab's memory only** (`src/client/ai/keyStore.ts`), one
+  per connection id, so a request only carries the key given for that
+  connection. They are never written to localStorage, sessionStorage, cookies,
+  the URL, a backup file or BlankLearn's server, and reloading the tab forgets
+  them. Saved settings hold only non-secret connection details (name, type,
+  server address, chosen models, the provider's model list); parsing drops any
+  other field, so a key pasted into a settings file is not kept.
 - **The browser calls the provider directly** (`src/client/ai/providers.ts`).
   BlankLearn's server does not proxy, log or see the key, prompts or replies.
-  Keys go in request headers, never in URLs. Anthropic needs its
+  Keys go in request headers, never in URLs, including model-list requests
+  (OpenRouter's public list is fetched without the key). Anthropic needs its
   `anthropic-dangerous-direct-browser-access` opt-in header for browser calls;
   that is set, because the key is the learner's own, in their own tab.
-- **What is sent:** the conversation (the last 20 turns) and, only when the
-  learner picks a set in "notes", that set's notes. Memory tricks also send the
-  terms and definitions of the set's most-missed cards. Nothing is sent until
-  the learner presses Send or a tool.
-- **What is kept:** the conversation is saved in this browser
-  (`blanklearn:chat:v1`), like notes, and is in backups. Provider error text is
-  shown with any copy of the key replaced by `[your key]`, and errors are not
-  saved.
+- **What is sent:** the request or conversation (Ask AI sends the last 20
+  turns) and, only when the learner picks a set, that set's notes. Memory
+  tricks also send the terms and definitions of the set's most-missed cards.
+  Ask AI also sends the titles and ids of the learner's sets (never their
+  notes), so answers can link to them. Nothing is sent until the learner
+  presses a button or Enter.
+- **What is kept:** Ask AI's conversation (`blanklearn:chat:v1`) and the last
+  creation (`blanklearn:create:v1`) are saved in this browser, like notes, and
+  are in backups. Provider error text is shown with any copy of the key
+  replaced by `[your key]`, and errors are not saved.
 - **Replies are untrusted text.** They render through react-markdown without
-  raw HTML, links open in a new tab with `noopener`, and cards read from a reply
-  go through the same card import path as a pasted list.
+  raw HTML. A link opens in the app only when it is an address the app would
+  make itself (`internalRoute` in `src/client/ai/chat.ts`: a screen or a set's
+  mode); other `#` links render as text, and outside links open in a new tab
+  with `noopener`. Following a link only changes the screen. Nothing is saved
+  or changed until the learner presses a button: cards from a reply go through
+  an editor and the same card import path as a pasted list.
+- **Tool calling is not implemented yet** (issues #46–#48). When it is, notes
+  and replies stay untrusted (prompt injection), so writes need confirmation;
+  see #54.
 - Tests: `tests/client/ai.test.ts` and `tests/client/screens.test.tsx` check
   that the key is never in storage, cookies, the address or any `/api/` request.
 
