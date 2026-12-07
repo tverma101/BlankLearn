@@ -44,15 +44,23 @@ text, and an added card whose term already exists is skipped.
   NO_ELIGIBLE_CANDIDATES` when the notes (with edits) give no cards.
 - `POST /api/test` `{ sourceMarkdown, config: { count, types, answerWith }, seed, cardIds? }`
   → `{ testId, questions }`. Types are `written`, `choice`, `true-false` and
-  `matching`. No answer key: options are unlabelled and seeded-shuffled.
-  `cardIds` restricts the paper (retake missed). `testId` is content-addressed:
+  `matching`. `count` is the target number of questions (1–50, capped by the
+  available cards). A matching question keeps the documented one-group-per-paper
+  shape and combines three or four cards into one question; the paper draws the
+  extra cards it needs so a requested matching section is never silently
+  dropped. If a set is too small to build every requested shape, the paper is
+  shorter rather than emitting an ambiguous match. No answer key:
+  options are unlabelled and seeded-shuffled. `cardIds` restricts the paper
+  (retake missed). `testId` is content-addressed:
   it covers `STUDY_VERSION`, the seed, the config, and every card's
   kind/term/definition in source order. Editing a graded card changes the id
   even though the card id survives for progress. This is a contract change:
   ids from the old card-id-only scheme are invalid.
 - `POST /api/test/grade` the same fields plus `testId` and `answers` (keyed by
   question id) → `{ correct, total, results }` with expected answers and the
-  source sentence. `409 EXERCISE_MISMATCH` when the replayed paper differs.
+  source sentence. Matching answers are arrays of option indexes in cue order;
+  `-1` marks a cue the learner has not answered. `409 EXERCISE_MISMATCH` when the
+  replayed paper differs.
 - `POST /api/learn/round` `{ sourceMarkdown, mastery, seed }` → up to seven
   questions (choice for new cards, written after) and the mastery counts.
 - `POST /api/learn/answer` `{ sourceMarkdown, mastery, cardId, type, response, override? }`

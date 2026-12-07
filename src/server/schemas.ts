@@ -7,7 +7,7 @@ import type {
   GradeRequest
 } from '../core/types.js';
 import { MAX_CARDS } from '../core/facts.js';
-import { MAX_TEST_QUESTIONS } from '../core/study.js';
+import { MAX_MATCHING_CUES, MAX_TEST_QUESTIONS } from '../core/study.js';
 import { ProblemError, formatValidationIssues } from './errors.js';
 
 export { MAX_SOURCE_BYTES };
@@ -261,7 +261,8 @@ const testAnswerSchema = z.union([
   z.string().max(2_000),
   z.number().int().min(0).max(3),
   z.boolean(),
-  z.array(z.number().int().min(0).max(3)).max(4),
+  // The client writes -1 for a matching slot the learner has not answered yet.
+  z.array(z.number().int().min(-1).max(MAX_MATCHING_CUES - 1)).max(MAX_MATCHING_CUES),
   z.null()
 ]);
 const masterySchema = z.record(cardIdSchema, z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]));

@@ -40,9 +40,16 @@ export type TestResult = { testId: string; correct: number; total: number; resul
 type Keyed = PublicQuestion & { key: number | boolean | number[] | string; cards: StudyCard[] };
 
 export const MAX_TEST_QUESTIONS = 50;
+/**
+ * ENG-9 allows up to six cues in a matching question. The client renders
+ * option letters from a four-letter set, so four is the widest group that is
+ * fully wired today; widen both together later.
+ */
+export const MAX_MATCHING_CUES = 4;
+export const MIN_MATCHING_CUES = 3;
 export const LEARN_ROUND_SIZE = 7;
 /** Version of the study paper id contract. Bump when paper construction changes. */
-export const STUDY_VERSION = 'blanklearn-study-v1';
+export const STUDY_VERSION = 'blanklearn-study-v2';
 
 // ── Seeded randomness ─────────────────────────────────────────────────────────
 
@@ -127,20 +134,76 @@ function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: strin
   });
   const rng = seededRng(testId);
   const types: QuestionType[] = config.types.length ? [...new Set(config.types)] : ['written'];
-  const count = Math.max(1, Math.min(config.count, cards.length, MAX_TEST_QUESTIONS));
-  const picked = shuffle(cards, rng).slice(0, count);
+  // `count` is the target number of questions. A matching question groups
+  // several cards, so the paper draws the extra cards it needs to still reach
+  // that target instead of letting matching starve the other types.
+  const target = Math.max(1, Math.min(config.count, cards.length, MAX_TEST_QUESTIONS));
+  const singleTypes = types.filter((type) => type !== 'matching');
+  const deck = shuffle(cards, rng);
   // Written last when it was not chosen: it only holds fallbacks.
   const byType = new Map<QuestionType, Keyed[]>([...types, 'written' as const].map((t) => [t, []]));
   const push = (q: Keyed) => byType.get(q.type)?.push(q);
 
-  // Each picked card is asked once. Matching cards are grouped four to a question.
-  const matching: StudyCard[] = [];
-  picked.forEach((card, index) => {
-    let type = types[index % types.length] as QuestionType;
-    if (type === 'matching') {
-      matching.push(card);
-      return;
+  // A matching question needs three cues, and a one-question paper should not
+  // become a multi-pair match. Below four cards the other requested types win.
+  const matchingUsable =
+    types.includes('matching') &&
+    cards.length >= MIN_MATCHING_CUES &&
+    (singleTypes.length === 0 || (cards.length > MIN_MATCHING_CUES && target >= 2));
+
+  let matchingCards: StudyCard[] = [];
+  let singleCards: StudyCard[] = [];
+  if (matchingUsable) {
+    // One group per paper (ENG-9). Shorten the group when the deck is nearly
+    // exhausted so the single questions still fill the requested target.
+    const singleSlots = singleTypes.length ? Math.min(target - 1, cards.length - 1) : 0;
+    let cueCount = Math.min(MAX_MATCHING_CUES, cards.length);
+    if (cards.length - cueCount < singleSlots) {
+      cueCount = Math.max(MIN_MATCHING_CUES, cards.length - singleSlots);
     }
+    cueCount = Math.min(cueCount, cards.length);
+    matchingCards = deck.slice(0, cueCount);
+    singleCards = deck.slice(cueCount, cueCount + singleSlots);
+  } else {
+    singleCards = deck.slice(0, target);
+  }
+
+  // Duplicate answer surfaces would make a matching option ambiguous. When
+  // fewer than three unique cues remain, ask those cards one at a time rather
+  // than emitting a match with two identical answers.
+  const matchingSide: Side =
+    config.answerWith === 'definition' && matchingCards.every((card) => card.kind === 'definition')
+      ? 'definition'
+      : 'term';
+  const seenAnswers = new Set<string>();
+  const matchingGroup = matchingCards.filter((card) => {
+    const key = norm(answerOf(card, matchingSide));
+    if (!key || seenAnswers.has(key)) return false;
+    seenAnswers.add(key);
+    return true;
+  });
+  if (matchingGroup.length < MIN_MATCHING_CUES) {
+    singleCards = [...matchingCards, ...singleCards].slice(0, target);
+  } else {
+    const order = shuffle(
+      matchingGroup.map((_card, index) => index),
+      rng,
+    );
+    push({
+      id: '',
+      type: 'matching',
+      answerSide: matchingSide,
+      prompts: matchingGroup.map((card) => promptOf(card, matchingSide)),
+      options: order.map((index) => answerOf(matchingGroup[index] as StudyCard, matchingSide)),
+      key: matchingGroup.map((_card, index) => order.indexOf(index)),
+      cards: matchingGroup
+    });
+  }
+
+  // Each remaining card is asked exactly once, across the chosen single types.
+  const singleQuestionTypes: QuestionType[] = singleTypes.length ? singleTypes : ['written'];
+  singleCards.forEach((card, index) => {
+    let type = singleQuestionTypes[index % singleQuestionTypes.length] as QuestionType;
     const side = sideFor(card, config.answerWith, rng);
     const prompt = promptOf(card, side);
     const correct = answerOf(card, side);
@@ -160,29 +223,6 @@ function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: strin
     }
     push({ id: '', type: 'written', answerSide: side, prompt, key: correct, cards: [card] });
   });
-
-  for (let i = 0; i < matching.length; i += 4) {
-    const group = matching.slice(i, i + 4);
-    if (group.length < 3) {
-      // Too few left for a fair match: ask them as written questions.
-      for (const card of group) {
-        const side = sideFor(card, config.answerWith, rng);
-        push({ id: '', type: 'written', answerSide: side, prompt: promptOf(card, side), key: answerOf(card, side), cards: [card] });
-      }
-      continue;
-    }
-    const side: Side = config.answerWith === 'definition' && group.every((c) => c.kind === 'definition') ? 'definition' : 'term';
-    const order = shuffle(group.map((_c, j) => j), rng);
-    push({
-      id: '',
-      type: 'matching',
-      answerSide: side,
-      prompts: group.map((c) => promptOf(c, side)),
-      options: order.map((j) => answerOf(group[j] as StudyCard, side)),
-      key: group.map((_c, j) => order.indexOf(j)),
-      cards: group
-    });
-  }
 
   // Sections in the order the types were chosen; numbering runs across the paper.
   const questions = [...byType.values()].flat().map((q, index) => ({ ...q, id: `q${index + 1}` }));

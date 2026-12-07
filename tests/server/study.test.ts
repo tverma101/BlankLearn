@@ -51,6 +51,42 @@ describe('study endpoints', () => {
     }
   });
 
+  it('includes and grades a requested matching question, including partial -1 slots', async () => {
+    const matchingConfig: TestConfig = { count: 8, types: ['written', 'choice', 'true-false', 'matching'], answerWith: 'term' };
+    const request = { sourceMarkdown: SAMPLE_MARKDOWN, config: matchingConfig, seed: 'matching-api' };
+    const response = await post('/api/test', request);
+    expect(response.statusCode).toBe(200);
+    const paper = response.json() as TestPaper;
+    expect(paper.questions).toHaveLength(8);
+    const matching = paper.questions.find((question) => question.type === 'matching');
+    expect(matching).toBeDefined();
+    if (!matching || matching.type !== 'matching') throw new Error('expected a matching question');
+    expect(matching.prompts.length).toBeGreaterThanOrEqual(3);
+
+    const partial = await post('/api/test/grade', {
+      ...request,
+      testId: paper.testId,
+      answers: { [matching.id]: matching.prompts.map(() => -1) },
+    });
+    expect(partial.statusCode).toBe(200);
+    const partialResult = (partial.json() as TestResult).results.find((result) => result.id === matching.id);
+    expect(partialResult?.correct).toBe(false);
+
+    const correctAnswers = matching.prompts.map((prompt) => {
+      const card = cards.find((entry) => entry.definition === prompt);
+      expect(card, `missing card for ${prompt}`).toBeDefined();
+      return matching.options.indexOf(card!.term);
+    });
+    const perfect = await post('/api/test/grade', {
+      ...request,
+      testId: paper.testId,
+      answers: { [matching.id]: correctAnswers },
+    });
+    expect(perfect.statusCode).toBe(200);
+    const perfectResult = (perfect.json() as TestResult).results.find((result) => result.id === matching.id);
+    expect(perfectResult?.correct).toBe(true);
+  });
+
   it('grades by replaying the paper, and rejects a mismatched test id', async () => {
     const request = { sourceMarkdown: SAMPLE_MARKDOWN, config, seed: 'b' };
     const paper = (await post('/api/test', request)).json() as TestPaper;
