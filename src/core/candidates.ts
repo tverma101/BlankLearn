@@ -2,7 +2,7 @@ import type { Candidate, CandidateKind, GenerationInput, ProtectedSpan, SourceRa
 import type { CandidateExtraction, ParsedDocument, ParsedTextNode } from './internal.js';
 import { resolveDifficulty } from './difficulty.js';
 import { buildRangeIndex, rangeKeyOf, type RangeIndex } from './ranges.js';
-import { MAX_CANDIDATES } from './constants.js';
+import { MAX_CANDIDATES, MAX_SOURCE_BYTES } from './constants.js';
 import {
   STOPWORDS,
   TERM_SHADOW_MAX_WORDS,
@@ -141,14 +141,22 @@ export function tokenizeNode(node: ParsedTextNode): Tok[] {
       cls = validateChemistry(uncharged) ? 'chemistry' : charged ? 'chemistry' : 'mixed';
     }
     if (cls === 'mixed' && GENE_SYMBOL_RE.test(uncharged)) cls = 'word';
-    const prefix = raw.slice(0, localStart).trimEnd();
-    let sentenceStart = false;
-    if (prefix === '') {
-      sentenceStart = true;
-    } else {
-      const stripped = prefix.replace(/["'”’)\]]+$/u, '');
-      const last = stripped.length > 0 ? (stripped[stripped.length - 1] as string) : '';
-      sentenceStart = '.!?;:'.includes(last);
+    // Look backward only over the gap and the optional closing quote/bracket
+    // run. Slicing and regex-replacing the whole prefix per token is quadratic
+    // on a single huge paragraph.
+    let sentenceStart = true;
+    let previous = localStart - 1;
+    while (previous >= 0 && /\s/u.test(raw[previous] as string)) previous -= 1;
+    if (previous >= 0) {
+      if (/["'”’)\]]/u.test(raw[previous] as string)) {
+        while (previous >= 0 && /["'”’)\]]/u.test(raw[previous] as string)) previous -= 1;
+        sentenceStart = false;
+        if (previous >= 0) {
+          sentenceStart = '.!?;:'.includes(raw[previous] as string);
+        }
+      } else {
+        sentenceStart = '.!?;:'.includes(raw[previous] as string);
+      }
     }
     const bare = uncharged.replace(/['’ʼ-]/gu, '');
     const acronym =
@@ -325,6 +333,17 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     if (STRUCTURAL_HEADING_RE.test(text.trim())) structuralHeadingBlocks.add(blockId);
   }
   const warnings: CandidateExtraction['warnings'] = [];
+  // Public generation/analyze paths reject oversized sources before parsing.
+  // A direct internal extraction on a larger parsed document gets the same
+  // fail-closed treatment instead of spending seconds proving terms that can
+  // never be returned through the API.
+  if (source.length > MAX_SOURCE_BYTES) {
+    warnings.push({
+      code: 'INPUT_LIMIT_REACHED',
+      message: `Candidate extraction skipped for a source above ${Math.floor(MAX_SOURCE_BYTES / 1024)} KiB.`,
+    });
+    return { candidates: [], warnings };
+  }
   let candidateLimitReached = false;
 
   // Tokenize every prose node once; frequency maps span the whole document.

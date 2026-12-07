@@ -76,7 +76,40 @@ export function exerciseIdFor(input: unknown): string {
  * `cand_` followed by the first 20 hex chars of the canonical hash.
  */
 export function candidateIdFor(descriptor: unknown): string {
-  return `cand_${hashCanonical(descriptor).slice(0, 20)}`;
+  return `cand_${fastHashHex(canonicalJson(descriptor), 20)}`;
+}
+
+/**
+ * Deterministic 96-bit FNV/Murmur mix over UTF-16 code units, as hex.
+ * Candidate ids are identifiers, not a security boundary; a dense 100 KiB
+ * document can produce >100,000 candidates, where pure-TS SHA-256 dominated
+ * generation time. Exercise ids stay on SHA-256.
+ */
+export function fastHashHex(input: string, hexChars = 20): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  let h3 = 0x85ebca6b;
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 0x01000193);
+    h2 = Math.imul(h2 ^ (code + i), 0x85ebca6b);
+    h3 ^= code;
+    h3 = Math.imul((h3 << 13) | (h3 >>> 19), 0x9e3779b1);
+  }
+  h1 ^= input.length;
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 0x85ebca6b);
+  h1 ^= h1 >>> 13;
+  h2 ^= input.length;
+  h2 = Math.imul(h2 ^ (h2 >>> 15), 0xc2b2ae35);
+  h2 ^= h2 >>> 16;
+  h3 ^= input.length;
+  h3 = Math.imul(h3 ^ (h3 >>> 16), 0x27d4eb2f);
+  h3 ^= h3 >>> 15;
+  const hex =
+    (h1 >>> 0).toString(16).padStart(8, '0') +
+    (h2 >>> 0).toString(16).padStart(8, '0') +
+    (h3 >>> 0).toString(16).padStart(8, '0');
+  return hex.slice(0, Math.max(1, Math.min(24, hexChars)));
 }
 
 function writeCanonical(value: unknown, seen: Set<object>): string {
