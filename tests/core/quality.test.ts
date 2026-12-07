@@ -55,6 +55,69 @@ describe('automatic blank quality', () => {
     expect(blankTexts(source, 85)).toEqual(expect.arrayContaining(['carrier', 'electrons']));
   });
 
+  it('keeps a definition cue out of the blank at every position in the span', () => {
+    const cueWords = new Set([
+      'mean',
+      'means',
+      'meant',
+      'called',
+      'known',
+      'defined',
+      'refers',
+      'referred',
+      'denote',
+      'denotes',
+      'represent',
+      'represents',
+      'describe',
+      'describes',
+      'stand',
+      'stands',
+      'sign',
+      'check',
+    ]);
+    const sources = [
+      'Oxidation means loss of electrons.',
+      'Photosynthesis means plants make sugar.',
+      'P means photosynthesis is the process.',
+      'This process is called osmosis.',
+    ];
+
+    for (const source of sources) {
+      for (const difficulty of [45, 70, 85]) {
+        for (const text of blankTexts(source, difficulty)) {
+          const words = text.toLowerCase().match(/[\p{L}]+/gu) ?? [];
+          expect(
+            words.filter((word) => cueWords.has(word)),
+            `blank ${JSON.stringify(text)} contains a definition cue`,
+          ).toEqual([]);
+        }
+      }
+    }
+
+    // Cue at the tail: the concept before it is the blank, not `Oxidation means`.
+    expect(blankTexts('Oxidation means loss of electrons.', 85)).toContain('Oxidation');
+    expect(blankTexts('Oxidation means loss of electrons.', 85)).not.toContain(
+      'Oxidation means',
+    );
+    // Cue at the head: the phrase after it is the remaining concept, not the cue.
+    expect(blankTexts('P means photosynthesis is the process.', 85)).toContain(
+      'photosynthesis',
+    );
+    expect(blankTexts('P means photosynthesis is the process.', 85)).not.toContain(
+      'means photosynthesis',
+    );
+    // A determiner-led noun use is not a definition cue; keep the term.
+    expect(blankTexts('A means of transport moves cargo.', 85)).toContain(
+      'means of transport',
+    );
+    // A light noun in the middle does not turn the word before it into a
+    // standalone truncated blank.
+    expect(blankTexts('The control check confirms the result.', 85)).not.toContain(
+      'control',
+    );
+  });
+
   it('never blanks a prefix of a nominal run it cannot blank whole', () => {
     const source =
       'Oxygen sits at the end of the electron transport chain as the final electron acceptor.';

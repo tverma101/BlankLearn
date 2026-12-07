@@ -1331,11 +1331,16 @@ function canStartAt(
   node: ParsedTextNode,
   toks: readonly TermToken[],
   index: number,
+  isCueBoundary?: (tok: TermToken) => boolean,
 ): boolean {
   if (index <= 0) return true;
   const prev = toks[index - 1] as TermToken;
   const tok = toks[index] as TermToken;
   if (!gapIsWhitespace(node, prev, tok)) return true;
+  // The concept after a definition cue (`P means photosynthesis`, `this is
+  // called osmosis`) is a fresh nominal expression, even when the cue itself
+  // is not an ordinary stopword.
+  if (isCueBoundary?.(prev)) return true;
   // The second word of a proven compound cannot start its own span; the
   // full term owns both halves (`rice cultivation`, not `cultivation in the
   // valley`).
@@ -1659,6 +1664,7 @@ export function isProvenNounWord(
   node: ParsedTextNode,
   toks: readonly TermToken[],
   index: number,
+  isCueBoundary?: (tok: TermToken) => boolean,
 ): boolean {
   const tok = toks[index];
   if (!isWord(tok) || !eligibleWordTok(tok)) return false;
@@ -1667,9 +1673,10 @@ export function isProvenNounWord(
   if (isAdverbToken(tok)) return false;
   if (isHyphenatedModifier(tok)) return false;
   if (isAdjectiveToken(tok) && !isStrongSingularNoun(tok)) return false;
-  if (!canStartAt(node, toks, index)) return false;
+  if (!canStartAt(node, toks, index, isCueBoundary)) return false;
   if (!isNounLikeAt(toks, index)) return false;
   const next = toks[index + 1];
+  if (next !== undefined && isCueBoundary?.(next)) return true;
   if (
     next !== undefined &&
     tok.sentenceStart &&
