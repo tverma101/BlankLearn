@@ -18,6 +18,53 @@ export const DEFAULT_MAX_BLANKS_PER_BLOCK: Readonly<Record<string, number>> = {
  */
 export const PARAGRAPH_CAP_CHUNK_WORDS = 60;
 
+export type BlockCapPolicy = {
+  /** Count blanks for this range's block or paragraph chunk. */
+  keyFor(blockId: string, rangeEnd: number): string;
+  /** Maximum blanks allowed in that block or chunk. */
+  capFor(blockId: string): number;
+};
+
+/**
+ * The single owner of per-block cap semantics. The selector applies the cap
+ * while accepting candidates; final selection applies the same cap while
+ * refilling. Both must resolve `maxBlanksPerBlock`, block type, and paragraph
+ * chunking identically, so neither may carry its own copy.
+ */
+export function createBlockCapPolicy(args: {
+  maxPerBlock: number | null;
+  blockTypeOf: (blockId: string) => string | undefined;
+  tokenStartsOf: (blockId: string) => readonly number[] | undefined;
+}): BlockCapPolicy {
+  const { maxPerBlock, blockTypeOf, tokenStartsOf } = args;
+  return {
+    keyFor(blockId: string, rangeEnd: number): string {
+      if (maxPerBlock !== null) return blockId;
+      if (blockTypeOf(blockId) !== 'paragraph') return blockId;
+      const starts = tokenStartsOf(blockId);
+      if (!starts || starts.length === 0) return blockId;
+      // Number of tokens before this range ends; each chunk gets the
+      // paragraph cap independently. Using the end keeps a phrase that
+      // crosses a chunk boundary in one chunk instead of splitting the term.
+      let lo = 0;
+      let hi = starts.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if ((starts[mid] as number) < rangeEnd) lo = mid + 1;
+        else hi = mid;
+      }
+      return `${blockId}#${Math.floor(lo / PARAGRAPH_CAP_CHUNK_WORDS)}`;
+    },
+    capFor(blockId: string): number {
+      return (
+        maxPerBlock ??
+        DEFAULT_MAX_BLANKS_PER_BLOCK[blockTypeOf(blockId) ?? 'other'] ??
+        2
+      );
+    },
+  };
+}
+
 /**
  * Share of the safe, distinct terms a difficulty may blank. The word-based
  * target is an aspirational density; on a real guide the unique complete
