@@ -45,7 +45,9 @@ describe('generation override orchestration', () => {
   });
 
   it('resolves overrides once and strips them before automatic selection', () => {
-    const source = 'alpha beta gamma delta epsilon';
+    // A clause boundary keeps `gamma` a complete nominal term for the
+    // include; the content-word run itself is covered by the candidate proof.
+    const source = 'alpha beta. gamma is present. delta epsilon.';
 
     const result = generateClozeInternal({
       sourceMarkdown: source,
