@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
-import { loadSession, saveSession } from '../../src/client/storage';
+import { clearSavedSession, loadSession, saveSession } from '../../src/client/storage';
 import { loadRecent, RECENT_KEY } from '../../src/client/recent';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import type { GenerateResponse } from '../../src/core/types';
@@ -136,6 +136,8 @@ function difficultySlider(): HTMLElement {
 
 beforeEach(() => {
   localStorage.clear();
+  // Screens live in the address (#/library, #/set/…); start every test at the first screen.
+  history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
 });
 
@@ -171,8 +173,8 @@ describe('BlankLearn App flow', () => {
     expect(document.querySelector('.cloze-document')?.textContent).not.toContain('⟦BL');
     expect(screen.queryByLabelText('Your notes')).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Main' }).textContent).toContain('Cellular respiration feedback');
-    // The sample never lands in recents.
-    expect(loadRecent()).toHaveLength(0);
+    // The sample is a set like any other: it is saved, so the library can find it again.
+    expect(loadRecent().map((item) => item.title)).toEqual(['Cellular respiration feedback']);
 
     fireEvent.change(blank1, { target: { value: 'mitochondria' } });
     fireEvent.change(blank2, { target: { value: 'oxygen' } });
@@ -411,7 +413,13 @@ describe('first screen: files and recent quizzes', () => {
 
   it('lists a quiz under pick up with its score, and reopens it at the saved difficulty', async () => {
     const { calls } = installFetch();
-    render(<App />);
+    const { unmount } = render(<App />);
+    const cleanupAndRemount = () => {
+      unmount();
+      clearSavedSession();
+      history.replaceState(null, '', '/');
+      render(<App />);
+    };
     fireEvent.change(difficultySlider(), { target: { value: '70' } });
     fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: GENERATION_INPUT.sourceMarkdown } });
     fireEvent.click(screen.getByRole('button', { name: 'Create quiz' }));
@@ -419,15 +427,22 @@ describe('first screen: files and recent quizzes', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]);
     expect(await screen.findByRole('heading', { name: '1 of 2 correct' })).toBeTruthy();
 
+    // New quiz leaves the set open: resuming it keeps the typed answers without regenerating.
     fireEvent.click(screen.getByRole('button', { name: 'New quiz' }));
-    fireEvent.change(difficultySlider(), { target: { value: '10' } });
-    const card = screen.getByRole('button', { name: /Cells/ });
+    const pickUp = () => within(screen.getByRole('region', { name: 'pick up' }));
+    let card = pickUp().getByRole('button', { name: /Cells/ });
     expect(card.textContent).toContain('50%');
     expect(card.textContent).toContain('2 blanks');
     expect(card.textContent).toContain('Demanding');
-    expect(screen.getByRole('heading', { name: 'pick up' })).toBeTruthy();
     expect(card.querySelector('.lead-badge')?.className).toContain('is-mid');
+    fireEvent.click(card);
+    expect(((await screen.findByLabelText('Blank 1, correct')) as HTMLInputElement).value).toBe('mitochondria');
+    expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(1);
 
+    // On a later visit (nothing open) it is regenerated at the saved difficulty.
+    cleanupAndRemount();
+    fireEvent.change(difficultySlider(), { target: { value: '10' } });
+    card = pickUp().getByRole('button', { name: /Cells/ });
     fireEvent.click(card);
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
     const generates = calls.filter((c) => c.url === '/api/generate');

@@ -130,9 +130,8 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
           </p>
           <ul className="lead-list">
             {parsed.cards.slice(0, 6).map((card, i) => (
-              <li key={i} className="lead card-row">
+              <li key={i} className="lead card-row is-plain">
                 <span className="lead-title">{card.term}</span>
-                <span className="lead-dots" aria-hidden="true" />
                 <span className="card-def">{card.definition}</span>
               </li>
             ))}

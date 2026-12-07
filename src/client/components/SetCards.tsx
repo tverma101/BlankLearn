@@ -174,7 +174,6 @@ export default function SetCards({ cards, starred, onToggleStar, onEdit, onAdd, 
               <span className="lead-title">
                 <Md>{card.term}</Md>
               </span>
-              <span className="lead-dots" aria-hidden="true" />
               <span className="card-def">
                 <Md>{card.definition}</Md>
               </span>

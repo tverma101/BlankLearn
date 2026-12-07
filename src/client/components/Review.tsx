@@ -51,11 +51,13 @@ function nextDueDay(sets: readonly ReviewSet[]): number | null {
 type Props = {
   sets: readonly ReviewSet[];
   onExit: () => void;
+  /** Names where onExit goes, e.g. "Back to library". */
+  exitLabel?: string;
   onOpenSet: (set: ReviewSet) => void;
 };
 
 /** PRD-3: written recall of every due card across all sets. Answers are checked on the server. */
-export default function Review({ sets, onExit, onOpenSet }: Props) {
+export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet }: Props) {
   const [day] = useState(() => today());
   const [queue, setQueue] = useState<Item[] | null>(null);
   const [index, setIndex] = useState(0);
@@ -156,7 +158,7 @@ export default function Review({ sets, onExit, onOpenSet }: Props) {
         </p>
         <div className="card-foot">
           <button type="button" className="btn btn-link" onClick={onExit}>
-            Back
+            {exitLabel}
           </button>
         </div>
       </section>
@@ -176,11 +178,10 @@ export default function Review({ sets, onExit, onOpenSet }: Props) {
         {missed.length > 0 && (
           <ul className="lead-list">
             {missed.map((it) => (
-              <li key={`${it.setId}:${it.card.id}`} className="lead card-row">
+              <li key={`${it.setId}:${it.card.id}`} className="lead card-row is-plain">
                 <span className="lead-title">
                   <Md>{it.card.term}</Md>
                 </span>
-                <span className="lead-dots" aria-hidden="true" />
                 <span className="card-def">
                   <Md>{it.card.definition}</Md>
                 </span>
