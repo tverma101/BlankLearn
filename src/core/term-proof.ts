@@ -173,7 +173,7 @@ const PREDICATE_ADJECTIVES = new Set(
 
 const ADJECTIVE_WORDS = new Set(
   (
-    'high low net total standard constant ideal spontaneous fatty polar semipermeable red pure common noble positive negative large small free open rigid moist dry cold hot warm new old main final active passive tight broad narrow whole half full empty dense dilute weak strong dark light nuclear linear cellular molecular solar similar particular internal external inner outer potential epithelial ribosomal general local thermal horizontal natural initial spatial parallel intact ordinary long'
+    'high low net total standard constant ideal spontaneous fatty polar semipermeable red pure common noble positive negative large small free open rigid moist dry cold hot warm new old main final active passive tight broad narrow whole half full empty dense dilute weak strong dark light nuclear linear cellular molecular solar similar particular internal external inner outer potential epithelial ribosomal general local thermal horizontal natural initial spatial parallel intact ordinary long amino'
   ).split(' '),
 );
 
@@ -273,6 +273,13 @@ const PRODUCTIVE_VERB_RE = /(?:ylate|inate)$/u;
 function hasPluralSubjectBefore(toks: readonly TermToken[], index: number): boolean {
   const prev = toks[index - 1];
   if (!isWord(prev) || !isPluralLike(prev)) return false;
+  // A possessive (`the cell's membrane`) is not a plural subject. Treating it
+  // as one made the following head look like a base predicate and demoted the
+  // real finite verb to a blankable noun.
+  if (/['’ʼ]/u.test(prev.text)) return false;
+  // A mid-sentence capital is a name (`Krebs cycle`), not a plural subject;
+  // sentence-initial capitals (`Cells produce`) still count.
+  if (!prev.sentenceStart && /^\p{Lu}/u.test(prev.text)) return false;
   const before = toks[index - 2];
   if (before !== undefined && isWord(before)) {
     if (isSubordinator(before) || isPreposition(before) || isCoordinator(before)) {
@@ -412,6 +419,10 @@ function hasNounStemEvidence(tok: TermToken | undefined): boolean {
 function isCompoundHeadInContext(toks: readonly TermToken[], index: number): boolean {
   const tok = toks[index];
   if (!isWord(tok) || !isBaseVerbShape(tok)) return false;
+  // A base form immediately after a plural subject is that subject's
+  // predicate (`Cells produce proteins`), not the first half of a compound
+  // whose second half happens to look third-person.
+  if (hasPluralSubjectBefore(toks, index)) return false;
   const prev = toks[index - 1];
   if (!isWord(prev) || !isNounLikeAt(toks, index - 1)) return false;
   const next = toks[index + 1];
@@ -557,9 +568,21 @@ export function isProvablyFiniteVerbAt(toks: readonly TermToken[], index: number
   const prev = toks[index - 1];
   const compoundSubject =
     isModifierToken(toks, index - 1) && isSubjectToken(toks[index - 2]);
+  // A base-form word after a plural subject is that subject's predicate
+  // (`Cells produce proteins`), not the subject of the next word. Without
+  // this guard the object `proteins` reads as a clause-final finite verb and
+  // the sentence loses its only content blank.
+  const prevIsPredicate =
+    isWord(prev) && isBaseVerbShape(prev) && hasPluralSubjectBefore(toks, index - 1);
   // A formula is a complete subject (`cofactor NAD+ accepts electrons`); it
   // cannot be the object of a base-form predicate.
-  if (!isSubjectToken(prev) && !isChemistryToken(prev) && !compoundSubject) return false;
+  if (
+    (!isSubjectToken(prev) || prevIsPredicate) &&
+    !isChemistryToken(prev) &&
+    !compoundSubject
+  ) {
+    return false;
+  }
   const next = toks[index + 1];
   if (next !== undefined) {
     const boundary =
@@ -690,6 +713,10 @@ function isVerbHeadedPredicatePair(
   if (isThirdPersonLike(first) || isVerbForm(first)) return true;
   if (isVerbForm(second)) return true;
   if (isProvablyFiniteVerbAt(toks, to)) return true;
+  // A base-form predicate after a plural subject (`Mitochondria release`)
+  // is the clause predicate, not the second half of a compound. Reuse the
+  // clause-predicate owner rather than re-deriving agreement here.
+  if (isClausePredicateAt(toks, to)) return true;
   if (!isBaseVerbShape(first)) return false;
   const beforeFirst = toks[from - 1];
   // The single noun-evidence test decides whether this spelling is a head.
@@ -997,6 +1024,18 @@ function hasNominalDisambiguation(
   to: number,
 ): boolean {
   if (isSupportingDeterminer(toks, from)) return true;
+  // A span immediately after a clause predicate is that predicate's object
+  // (`produces calcium ions`, `produce amino acids`), so its plural head is
+  // nominal. The predicate, not the span, owns the subject-verb window.
+  if (from > 0) {
+    const lead = toks[from - 1] as TermToken;
+    if (
+      gapIsWhitespace(node, lead, toks[from] as TermToken) &&
+      isClausePredicateAt(toks, from - 1)
+    ) {
+      return true;
+    }
+  }
   // A determiner immediately before the span (`The repair enzymes methylate`)
   // proves the plural head nominal when the span is a subject head immediately
   // followed by its base-form predicate. It does not rescue a clause such as
@@ -1687,6 +1726,10 @@ export function isProvenNounWord(
   if (isAdverbToken(tok)) return false;
   if (isHyphenatedModifier(tok)) return false;
   if (isAdjectiveToken(tok) && !isStrongSingularNoun(tok)) return false;
+  // A proven finite predicate is never a standalone noun blank. This is the
+  // same owner the clause and pair proofs consume, so `regulates` in a
+  // possessive sentence cannot slip through as a word candidate.
+  if (isProvablyFiniteVerbAt(toks, index)) return false;
   if (!canStartAt(node, toks, index, isCueBoundary)) return false;
   if (!isNounLikeAt(toks, index)) return false;
   const next = toks[index + 1];
@@ -1836,6 +1879,10 @@ export function isClausePredicateAt(
 ): boolean {
   const tok = toks[index];
   if (!isWord(tok)) return false;
+  // A function word or adverb is never a clause predicate. Without this the
+  // base-after-plural branch read `and`/`during` as predicates and rescued
+  // the wrong spans (`potassium` after `and`) from shadowing.
+  if (isStopword(tok) || isAdverbToken(tok)) return false;
   if (isProvablyFiniteVerbAt(toks, index)) return true;
   // `water cycle drives weather systems`: a 3sg word after a subject and
   // before a nominal object is the predicate even when the conservative

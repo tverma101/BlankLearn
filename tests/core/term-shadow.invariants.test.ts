@@ -501,15 +501,15 @@ describe('term shadow invariants', () => {
       const texts = generateCloze({ sourceMarkdown: source, difficulty }).blanks.map((blank) =>
         source.slice(blank.range.start, blank.range.end),
       );
-      // `sodium ions` has a plural head and no determiner or provably
-      // adjectival modifier, so the v15 disambiguation rule makes it
-      // ineligible. It must not be proven and no half may leak.
+      // `sodium ions` has a plural head and no determiner, but it follows
+      // the clause predicate `exports`, so the v27 object-position rule
+      // proves it nominal. The safety property is that no half leaks.
       expect(
         collectProvenTermRanges(parseMarkdownDocument(source)).map((range) =>
           source.slice(range.start, range.end),
         ),
         `sodium ions ambiguity @${difficulty}`,
-      ).not.toContain('sodium ions');
+      ).toContain('sodium ions');
       expect(texts, `three sodium @${difficulty}`).not.toContain('three sodium');
       expect(texts, `sodium fragment @${difficulty}`).not.toContain('sodium');
       expect(texts, `ions fragment @${difficulty}`).not.toContain('ions');
@@ -534,10 +534,9 @@ describe('term shadow invariants', () => {
       const texts = generateCloze({ sourceMarkdown: source, difficulty }).blanks.map((blank) =>
         source.slice(blank.range.start, blank.range.end),
       );
-      // `sodium ions` is a plural-head compound without a determiner or a
-      // provably adjectival modifier, so the v15 disambiguation rule makes it
-      // ineligible; neither half may be blanked instead.
-      expect(texts, `exports object @${difficulty}`).not.toContain('sodium ions');
+      // The v27 object-position rule proves the whole object after `exports`.
+      // The blank is the complete term, never either half.
+      expect(texts, `exports object @${difficulty}`).toContain('sodium ions');
       expect(texts, `exports object fragment @${difficulty}`).not.toContain('sodium');
       expect(texts, `exports object fragment @${difficulty}`).not.toContain('ions');
     }
