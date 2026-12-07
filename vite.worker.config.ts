@@ -11,7 +11,7 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'es2022',
     minify: true,
-    rollupOptions: { output: { entryFileNames: 'worker.js', format: 'es', inlineDynamicImports: true } }
+    rollupOptions: { output: { entryFileNames: 'worker.js', format: 'es' } }
   },
   ssr: {
     target: 'webworker',

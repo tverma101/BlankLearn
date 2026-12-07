@@ -19,3 +19,9 @@
 - Identical input and config must produce identical output.
 - No giant ML model or hosted AI dependency.
 - AI (Create with AI, Ask AI) is optional bring-your-own-key: keys stay in tab memory per connection (`src/client/ai/keyStore.ts`) and the browser calls the provider directly. Never store keys, proxy AI calls through the server, or make any other feature need AI. See `docs/SECURITY_MODEL.md`.
+
+## Deploying to Freebuff Sites
+1. From a clean checkout of `main`: `npm install && npm run build` (writes `dist/` and `dist-worker/worker.js`).
+2. `sites_create` once (reuse the site if `sites_list` already shows `blanklearn`), then `sites_deploy` with manifest `freebuff-sites.json`.
+3. Check the preview: `GET /api/health` returns `{"status":"ok",...}` and `/` loads the app. Then `sites_set_published`.
+No secrets, variables, D1 or R2 are needed. Never add an AI key or proxy to the Worker.
