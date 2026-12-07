@@ -97,7 +97,7 @@ const BASE_VERB_STOPWORDS = new Set(
  * term, but only when their complement is itself a proven noun phrase. */
 const PREPOSITIONS = new Set(
   (
-    'of in on at by to from with without within into onto upon over under above below between through ' +
+    'of in on at by to from for with without within into onto upon over under above below between through ' +
     'during before after against about around behind beside beyond across via per as than versus vs ' +
     'minus plus except outside inside above below beneath underneath near along'
   ).split(/\s+/),
@@ -1187,6 +1187,18 @@ function canStartAfterVerbForm(toks: readonly TermToken[], index: number): boole
   return isNounLikeAt(toks, index - 2);
 }
 
+/** Evidence that a word is a noun without looking left: acronym, a strong
+ * singular or plural ending, or a compound-head ending. */
+function hasIntrinsicNounEvidence(tok: TermToken | undefined): boolean {
+  if (!isWord(tok)) return false;
+  return (
+    tok.acronym ||
+    isStrongSingularNoun(tok) ||
+    isPluralLike(tok) ||
+    isCompoundHeadToken(tok)
+  );
+}
+
 function isImperativeShape(toks: readonly TermToken[], index: number): boolean {
   const tok = toks[index];
   const next = toks[index + 1];
@@ -1195,6 +1207,15 @@ function isImperativeShape(toks: readonly TermToken[], index: number): boolean {
   if (!isWord(next)) return false;
   if (DETERMINERS.has(next.normalized) || isNumeral(next)) return true;
   if (BLOCKING_STOPWORDS.has(next.normalized) && !LINKING_VERBS.has(next.normalized)) {
+    return true;
+  }
+  // `Check for the P`: a sentence-initial word with no intrinsic noun evidence
+  // followed by a preposition or adverb is an imperative, not a subject. A
+  // real subject (`Water for the reaction`) carries noun morphology.
+  if (
+    (isPreposition(next) || isAdverbToken(next)) &&
+    !hasIntrinsicNounEvidence(tok)
+  ) {
     return true;
   }
   // `Define entropy`: a sentence-initial non-noun followed by a strong noun
@@ -1206,11 +1227,40 @@ function isImperativeShape(toks: readonly TermToken[], index: number): boolean {
   return false;
 }
 
+/** True when a predicate appears earlier in the same sentence. A coordinated
+ * third-person form then continues the predicate (`consumes ... and
+ * produces ...`), rather than starting a new noun phrase. */
+function hasPredicateBefore(toks: readonly TermToken[], index: number): boolean {
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const tok = toks[i] as TermToken;
+    if (tok.sentenceStart) break;
+    if (isProvablyFiniteVerbAt(toks, i)) return true;
+    if (isVerbForm(tok) && !isAdjectiveToken(tok)) return true;
+  }
+  return false;
+}
+
 function hasNounSupport(toks: readonly TermToken[], index: number): boolean {
   const tok = toks[index];
   if (!isWord(tok)) return false;
-  if (index <= 0) return !isImperativeShape(toks, index);
+  if (index <= 0) {
+    if (tok.sentenceStart) return !isImperativeShape(toks, index);
+    // A text node can begin mid-sentence after emphasis or a link, so there is
+    // no left context to prove nounhood: require intrinsic noun evidence
+    // (`**did** stick` must not make `stick` a noun).
+    return hasIntrinsicNounEvidence(tok);
+  }
   const prev = toks[index - 1] as TermToken;
+  // A third-person form coordinated with an earlier predicate is the second
+  // verb of the clause (`consumes oxygen and produces carbon dioxide`), not a
+  // plural noun.
+  if (
+    isThirdPersonLike(tok) &&
+    (prev.normalized === 'and' || prev.normalized === 'or') &&
+    hasPredicateBefore(toks, index - 1)
+  ) {
+    return false;
+  }
   if (!gapIsWhitespace(tok.node, prev, tok)) return tok.sentenceStart;
   if (isSupportingDeterminer(toks, index - 1)) return true;
   if (isNumeral(prev) || isPreposition(prev) || isCoordinator(prev)) return true;
@@ -1319,6 +1369,20 @@ function canStartAt(
   ) {
     return true;
   }
+  // A word after an ordinary content word is a continuation of the same
+  // nominal expression (`transport | chain`, `charlie | delta`), not a new
+  // term. Predicates and function words above are real boundaries.
+  if (
+    isWord(prev) &&
+    !STOPWORDS.has(prev.normalized) &&
+    !isPreposition(prev) &&
+    !isCoordinator(prev) &&
+    !isSubordinator(prev) &&
+    !isVerbForm(prev) &&
+    !isThirdPersonLike(prev)
+  ) {
+    return false;
+  }
   // A chemistry head is a complete subject; a 3sg form after it is a
   // predicate (`NAD+ accepts electrons`), not a new term.
   if (isChemistryToken(prev) && isThirdPersonLike(tok)) return false;
@@ -1403,6 +1467,25 @@ function rightEdgeAllows(
     }
     return false;
   }
+  // A content word that is not a predicate continues the nominal expression.
+  // Ending before it truncates the term (`end of the electron | transport
+  // chain`), so this window is not complete. A base-form predicate after a
+  // plural subject (`processes include`) is a clause boundary, not a
+  // continuation.
+  if (
+    isWord(next) &&
+    !STOPWORDS.has(next.normalized) &&
+    !isPreposition(next) &&
+    !isCoordinator(next) &&
+    !isSubordinator(next) &&
+    !isAdverbToken(next)
+  ) {
+    const predicate =
+      isVerbForm(next) ||
+      isThirdPersonLike(next) ||
+      (isBaseVerbShape(next) && hasPluralSubjectBefore(toks, to + 1));
+    if (!predicate) return false;
+  }
   // A following predicate/participle/unknown word closes the noun phrase.
   return true;
 }
@@ -1429,6 +1512,23 @@ export function isProvenNounPhrase(
   if (isWord(last) && !eligibleWordTok(last) && !isChemistryToken(last)) return false;
   if (STOPWORDS.has(first.normalized) || STOPWORDS.has(last.normalized)) return false;
   if (PREPOSITIONS.has(first.normalized) || COORDINATORS.has(first.normalized)) return false;
+  // An infinitive marker directly before a two-word base-verb + object span
+  // (`to release energy`) makes the span a predicate, not a term. This runs
+  // before the two-word compound shortcut because a verb + object is not a
+  // compound noun. A true noun after `to` (`to energy`) carries noun
+  // morphology on its first token and is unaffected.
+  const previous = toks[from - 1];
+  if (
+    to === from + 1 &&
+    previous !== undefined &&
+    isWord(previous) &&
+    previous.normalized === 'to' &&
+    gapIsWhitespace(node, previous, first) &&
+    isBaseVerbShape(first) &&
+    isPotentialNounHead(last)
+  ) {
+    return false;
+  }
   if (
     to === from + 1 &&
     isProvenCompoundPair(node, toks, from, to, enforceThirdPersonDisambiguation)
@@ -1564,6 +1664,7 @@ export function isProvenNounWord(
   if (!isWord(tok) || !eligibleWordTok(tok)) return false;
   if (STOPWORDS.has(tok.normalized)) return false;
   if (isVerbForm(tok)) return false;
+  if (isAdverbToken(tok)) return false;
   if (isHyphenatedModifier(tok)) return false;
   if (isAdjectiveToken(tok) && !isStrongSingularNoun(tok)) return false;
   if (!canStartAt(node, toks, index)) return false;
@@ -1585,6 +1686,10 @@ export function isProvenNounWord(
     return false;
   }
   if (next !== undefined && gapIsWhitespace(node, tok, next)) {
+    // A head followed by `of` is postmodified, not a complete term (`end of
+    // the electron transport chain`, `part of the universe`). Either a longer
+    // proven phrase owns it or it stays unblanked.
+    if (next.normalized === 'of') return false;
     if (isSupportingDeterminer(toks, index + 1)) return false;
     if (isModifierToken(toks, index + 1)) return false;
     // A 3sg-looking neighbour followed by its own base-form predicate is the
@@ -1612,6 +1717,23 @@ export function isProvenNounWord(
       return false;
     }
     if (isNounLikeAt(toks, index + 1)) return false;
+    // A content word that is not a predicate continues the nominal phrase:
+    // `electron | transport chain`, `plus | sign means`. The single word is a
+    // prefix of that phrase, never a standalone term.
+    if (
+      isWord(next) &&
+      !STOPWORDS.has(next.normalized) &&
+      !isPreposition(next) &&
+      !isCoordinator(next) &&
+      !isSubordinator(next) &&
+      !isAdverbToken(next)
+    ) {
+      const predicate =
+        isVerbForm(next) ||
+        isThirdPersonLike(next) ||
+        (isBaseVerbShape(next) && hasPluralSubjectBefore(toks, index + 1));
+      if (!predicate) return false;
+    }
     // A following compound head means this word is a fragment of the longer
     // term, unless the next word is a predicate/unknown.
   }
