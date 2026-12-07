@@ -32,7 +32,10 @@ that knows every policy:
   `illustrative.ts` owns example detection.
 - `term-proof.ts` owns the structural boundary proof that decides whether a
   span is a complete noun phrase. It has no tagger or model dependency;
-  unproven spans are rejected rather than blanked.
+  unproven spans are rejected rather than blanked. A lowercase base-form word
+  after a noun subject is that subject's predicate; compound-head spellings
+  (`-ase`, `-ide`, `-or`) are not positive noun evidence for it, so `release
+  energy` is not a term while `lactate dehydrogenase` is.
 - `substantive.ts` owns whether a candidate is study content: a heading or a
   definition cue anywhere in the span is ineligible, and the noun proof uses
   the same cue predicate as a boundary so the concept beside the cue

@@ -141,6 +141,72 @@ describe('automatic blank quality', () => {
     }
   });
 
+  it('never blanks a verb-headed predicate and keeps compounds nominal', () => {
+    // A compound-head spelling (`-ase`, `-ide`, `-or`, `-ol`, `-ose`) is not
+    // positive noun evidence for a lowercase verb after a subject; the
+    // verb-headed span is never a candidate. The sentence still yields a
+    // content noun at 85 where one is available.
+    const predicateCases: Array<{ source: string; predicate: string; content?: string }> = [
+      { source: 'Cells release energy.', predicate: 'release energy', content: 'energy' },
+      { source: 'Cells release energy during respiration.', predicate: 'release energy', content: 'respiration' },
+      { source: 'Cells provide energy.', predicate: 'provide energy', content: 'energy' },
+      { source: 'Cells control glucose.', predicate: 'control glucose', content: 'glucose' },
+      { source: 'Cells focus attention.', predicate: 'focus attention', content: 'attention' },
+      { source: 'Cells monitor glucose.', predicate: 'monitor glucose', content: 'glucose' },
+      { source: 'Cells decompose glucose.', predicate: 'decompose glucose', content: 'glucose' },
+      { source: 'Cells need energy.', predicate: 'need energy' },
+      { source: 'Cells require energy.', predicate: 'require energy', content: 'energy' },
+      { source: 'Cells obtain energy.', predicate: 'obtain energy', content: 'energy' },
+      { source: 'Cells anchor proteins.', predicate: 'anchor proteins' },
+      { source: 'Cells chase signals.', predicate: 'chase signals' },
+      { source: 'Cells purchase energy.', predicate: 'purchase energy', content: 'energy' },
+      { source: 'Enzymes lower activation energy.', predicate: 'lower activation', content: 'activation energy' },
+      { source: 'Plants produce oxygen.', predicate: 'produce oxygen', content: 'oxygen' },
+      { source: 'Mitochondria generate ATP.', predicate: 'generate ATP', content: 'ATP' },
+    ];
+
+    const eligibleTexts = (source: string) =>
+      analyzeCandidates({ sourceMarkdown: source, difficulty: 85 })
+        .candidates.filter((candidate) => candidate.eligible)
+        .map((candidate) => candidate.surface);
+
+    for (const { source, predicate, content } of predicateCases) {
+      for (const difficulty of [45, 70, 85]) {
+        expect(blankTexts(source, difficulty), `${source} @${difficulty}`).not.toContain(
+          predicate,
+        );
+      }
+      expect(eligibleTexts(source), source).not.toContain(predicate);
+      if (content !== undefined) {
+        expect(blankTexts(source, 85), source).toContain(content);
+      }
+    }
+
+    // The same proof must not reject the noun compounds it already admitted.
+    const compoundCases: Array<[string, string]> = [
+      ['The enzyme lactate dehydrogenase converts pyruvate.', 'lactate dehydrogenase'],
+      ['Release factor binds the ribosome.', 'Release factor'],
+      ['The receptor kinase phosphorylates the cytoplasmic tail.', 'receptor kinase'],
+      ['Catalyst activity.', 'Catalyst activity'],
+      ['Glucose is a sugar.', 'Glucose'],
+      ['Water moves through osmosis.', 'Water'],
+      ['ATP stores energy.', 'ATP'],
+      ['Blood sugar rises after meals.', 'Blood sugar'],
+      ['Insulin regulates blood sugar.', 'blood sugar'],
+    ];
+    for (const [source, term] of compoundCases) {
+      expect(eligibleTexts(source), source).toContain(term);
+    }
+
+    // This compound is not a whole-phrase blank on the baseline; the proof
+    // must not expose a truncated prefix of it instead.
+    const unfolded = eligibleTexts('The unfolded protein response protects the cell.');
+    expect(unfolded).toContain('cell');
+    expect(unfolded).not.toContain('unfolded');
+    expect(unfolded).not.toContain('unfolded protein');
+    expect(unfolded).not.toContain('protein response');
+  });
+
   it('never blanks a prefix of a nominal run it cannot blank whole', () => {
     const source =
       'Oxygen sits at the end of the electron transport chain as the final electron acceptor.';
