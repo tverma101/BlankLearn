@@ -35,12 +35,18 @@ function sourceWordTokens(source: string): SourceWordToken[] {
   const tokens: SourceWordToken[] = [];
   SOURCE_WORD_RE.lastIndex = 0;
   for (const match of source.matchAll(SOURCE_WORD_RE)) {
-    const text = match[0];
-    if (!text || match.index === undefined) continue;
+    const raw = match[0];
+    if (!raw || match.index === undefined) continue;
+    // The token grammar admits `.` for decimals and abbreviations, but a
+    // sentence-final period belongs to the sentence. Without this trim a
+    // token such as `300°C.` would join the next sentence into one run.
+    let end = match.index + raw.length;
+    while (end > match.index && source[end - 1] === '.') end -= 1;
+    if (end === match.index) continue;
     tokens.push({
       start: match.index,
-      end: match.index + text.length,
-      lower: text.toLowerCase(),
+      end,
+      lower: source.slice(match.index, end).toLowerCase(),
     });
   }
   return tokens;

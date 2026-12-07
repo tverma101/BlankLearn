@@ -26,11 +26,7 @@ import {
   isSupportingDeterminer,
   isThirdPersonLike
 } from '../core/term-proof.js';
-import {
-  contentWordRunAt,
-  isFragmentRange,
-  isSingleWordSurface
-} from '../core/overrides.js';
+import { isFragmentRange, isSingleWordSurface } from '../core/overrides.js';
 import { rangesOverlap, validSourceRange } from '../core/ranges.js';
 import type {
   AnalyzeResponse,
@@ -230,16 +226,6 @@ function rangeHasPredicate(
   return false;
 }
 
-function hasContainingPhrase(candidate: Candidate, candidates: Candidate[]): boolean {
-  return candidates.some(
-    (entry) =>
-      entry.kind === 'phrase' &&
-      entry.range.start <= candidate.range.start &&
-      entry.range.end >= candidate.range.end &&
-      (entry.range.start < candidate.range.start || entry.range.end > candidate.range.end)
-  );
-}
-
 function describeSelector(selector: CandidateSelector): string {
   if ('candidateId' in selector) {
     return `candidateId "${selector.candidateId}"`;
@@ -371,6 +357,36 @@ function validateOverrides(
     if (source.slice(range.start, tok.start).trim() !== '') return false;
     if (source.slice(tok.end, range.end).trim() !== '') return false;
     return isBareFunctionWord(tok);
+  };
+
+  /**
+   * The one include-safety rule for every selector form. A predicate clause,
+   * a bare function word, and one word of a longer phrase are refused
+   * identically whether they arrive as text, range or candidateId. Whole-term
+   * upgrades run after this guard, so a complete term such as
+   * `part of the universe` stays includable while `part`, `during` and `of`
+   * do not.
+   */
+  const rejectUnsafeInclude = (range: SourceRange, selector: CandidateSelector): void => {
+    if (rangeHasPredicate(parsed, range)) {
+      throw nonNominalError(selector);
+    }
+    if (isBareFunctionWordRange(range)) {
+      throw nonNominalError(selector);
+    }
+    if (!isSingleWordSurface(source.slice(range.start, range.end))) {
+      return;
+    }
+    // `nominalRunAt` is the extractor's shadowing unit; the content-run
+    // fallback also covers adjective+noun runs the proof treats as verbal
+    // (`membrane trafficking`). Both stop at punctuation and sentence ends.
+    const run = nominalRunAt(parsed, range);
+    if (run && (run.start < range.start || run.end > range.end)) {
+      throw fragmentError(selector);
+    }
+    if (isFragmentRange(source, range)) {
+      throw fragmentError(selector);
+    }
   };
 
   /**
@@ -558,21 +574,12 @@ function validateOverrides(
             'Manual override targets a protected span and cannot be blanked.'
           );
         }
+        rejectUnsafeInclude(range, selector);
         const upgraded = upgradedFragment(range, selector);
         if (upgraded) {
           includedIds.add(upgraded);
           upgradedSelectors.set(index, canonicalIncludeSelector(selector, upgraded));
           continue;
-        }
-        if (isBareFunctionWordRange(range)) throw nonNominalError(selector);
-        if (
-          isSingleWordSurface(source.slice(range.start, range.end)) &&
-          isFragmentRange(source, range)
-        ) {
-          throw new ProblemError(
-            'OVERRIDE_FRAGMENT',
-            `Manual include range is one word of a longer phrase: ${describeSelector(selector)}. Include the complete term or a multi-word range.`
-          );
         }
         includedIds.add(exact.candidateId);
       } else {
@@ -583,21 +590,12 @@ function validateOverrides(
           );
         }
         requireProseRange(range, selector);
+        rejectUnsafeInclude(range, selector);
         const upgraded = upgradedFragment(range, selector);
         if (upgraded) {
           includedIds.add(upgraded);
           upgradedSelectors.set(index, canonicalIncludeSelector(selector, upgraded));
           continue;
-        }
-        if (isBareFunctionWordRange(range)) throw nonNominalError(selector);
-        if (
-          isSingleWordSurface(source.slice(range.start, range.end)) &&
-          isFragmentRange(source, range)
-        ) {
-          throw new ProblemError(
-            'OVERRIDE_FRAGMENT',
-            `Manual include range is one word of a longer phrase: ${describeSelector(selector)}. Include the complete term or a multi-word range.`
-          );
         }
       }
       continue;
@@ -633,18 +631,12 @@ function validateOverrides(
             continue;
           }
           requireProseRange(hit, selector);
+          rejectUnsafeInclude(hit, selector);
           const upgraded = upgradedFragment(hit, selector);
           if (upgraded) {
             includedIds.add(upgraded);
             upgradedSelectors.set(index, canonicalIncludeSelector(selector, upgraded));
             continue;
-          }
-          if (isBareFunctionWordRange(hit)) throw nonNominalError(selector);
-          if (isSingleWordText(selector.text) && isFragmentRange(source, hit)) {
-            throw new ProblemError(
-              'OVERRIDE_FRAGMENT',
-              `Manual include selector is one word of a longer phrase: ${describeSelector(selector)}. Include the complete term or a range.`
-            );
           }
           // The core synthesizes an explicit candidate for a verbatim prose
           // occurrence that extraction did not catalogue.
@@ -665,26 +657,12 @@ function validateOverrides(
     if (illustrativeSpans.some((span) => rangesOverlap(picked.range, span.range))) {
       continue;
     }
+    rejectUnsafeInclude(picked.range, selector);
     const upgraded = upgradedFragment(picked.range, selector);
     if (upgraded) {
       includedIds.add(upgraded);
       upgradedSelectors.set(index, canonicalIncludeSelector(selector, upgraded));
       continue;
-    }
-    if (isBareFunctionWordRange(picked.range)) throw nonNominalError(selector);
-    const fragmentRun =
-      'text' in selector && isSingleWordText(selector.text) && isFragmentRange(source, picked.range)
-        ? contentWordRunAt(source, picked.range)
-        : null;
-    if (
-      'text' in selector &&
-      fragmentRun &&
-      (!hasContainingPhrase(picked, candidates) || fragmentRun.start < picked.range.start)
-    ) {
-      throw new ProblemError(
-        'OVERRIDE_FRAGMENT',
-        `Manual include selector is one word of a longer phrase: ${describeSelector(selector)}. Include the complete term or a range.`
-      );
     }
     includedIds.add(picked.candidateId);
   }
