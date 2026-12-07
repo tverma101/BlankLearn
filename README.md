@@ -27,7 +27,8 @@ an action.
 | **Undo, not "are you sure?"**: deletes happen at once and a toast offers Undo, progress included. Tick several sets to merge, download or delete them together. | **Create with AI** (optional): pick what to make from cards that say what each is, and search your models by name. |
 
 On phones the destinations move to a bottom bar and the study buttons float
-above it, within thumb reach. Everything also comes in a light theme.
+above it, within thumb reach. Dark or light follows your device's setting
+unless you pick one in Settings.
 
 <p>
   <img src="docs/screenshots/phone-flashcards.png" alt="Flashcards on a phone with the sort buttons in a floating bar" width="260">

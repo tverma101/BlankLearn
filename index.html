@@ -7,8 +7,12 @@
     <meta name="theme-color" content="#0a0a0a" />
     <title>BlankLearn</title>
     <script>
+      // Set the theme before first paint: the saved choice, else the device's setting.
       try {
-        if (localStorage.getItem('blanklearn:theme') === 'light') document.documentElement.dataset.theme = 'light';
+        var a = localStorage.getItem('blanklearn:appearance');
+        if (!a && localStorage.getItem('blanklearn:theme') === 'light') a = 'light';
+        if (a !== 'dark' && a !== 'light') a = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        if (a === 'light') document.documentElement.dataset.theme = 'light';
       } catch (e) {}
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />

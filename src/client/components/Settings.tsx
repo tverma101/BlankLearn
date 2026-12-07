@@ -12,7 +12,7 @@ import {
 } from '../backup';
 import { downloadTextFile } from '../exportAnki';
 import { routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from '../route';
-import type { NavStyle, Settings as SettingsValue } from '../settings';
+import type { Appearance, NavStyle, Settings as SettingsValue } from '../settings';
 import AiConnections from './AiConnections';
 
 const SECTIONS = SETTINGS_SECTIONS.map((id) => ({ id, label: SETTINGS_LABELS[id] }));
@@ -58,14 +58,14 @@ type Props = {
   settings: SettingsValue;
   onChange: (settings: SettingsValue) => void;
   setCount: number;
-  theme: 'dark' | 'light';
-  onToggleTheme: () => void;
+  appearance: Appearance;
+  onAppearance: (next: Appearance) => void;
   /** Storage was replaced or wiped: reload everything from it. */
   onDataReplaced: () => void;
 };
 
 /** Preferences, this browser's saved data, AI connections and how privacy works, one section at a time. */
-export default function Settings({ section, onSection, settings, onChange, setCount, theme, onToggleTheme, onDataReplaced }: Props) {
+export default function Settings({ section, onSection, settings, onChange, setCount, appearance, onAppearance, onDataReplaced }: Props) {
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState<'restore' | 'delete' | null>(null);
   const [pending, setPending] = useState<ReturnType<typeof parseFullBackup>>(null);
@@ -152,16 +152,17 @@ export default function Settings({ section, onSection, settings, onChange, setCo
         <div className="settings-body">
           {section === 'general' && (
             <section aria-label="General">
-              <Row label="Theme" hint="Dark or light, on this device.">
-                <Choice
+              <Row label="Theme" hint="System follows your device's dark or light setting.">
+                <Choice<Appearance>
                   name="theme"
                   label="Theme"
-                  value={theme}
+                  value={appearance}
                   options={[
+                    { id: 'system', label: 'System' },
                     { id: 'dark', label: 'Dark' },
                     { id: 'light', label: 'Light' }
                   ]}
-                  onChange={(next) => next !== theme && onToggleTheme()}
+                  onChange={onAppearance}
                 />
               </Row>
               <Row label="Sidebar" hint="Auto shows icons only on screens narrower than 1440px.">
