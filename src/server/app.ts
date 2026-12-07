@@ -26,7 +26,11 @@ import {
   isSupportingDeterminer,
   isThirdPersonLike
 } from '../core/term-proof.js';
-import { isFragmentRange, isSingleWordSurface } from '../core/overrides.js';
+import {
+  contentWordRunAt,
+  isFragmentRange,
+  isSingleWordSurface
+} from '../core/overrides.js';
 import { rangesOverlap, validSourceRange } from '../core/ranges.js';
 import type {
   AnalyzeResponse,
@@ -189,6 +193,35 @@ function hasAgentNounStem(word: string): boolean {
   return word.endsWith('s') && !word.endsWith('ss') && /(?:er|or)$/u.test(word.slice(0, -1));
 }
 
+/**
+ * A blank range must cover whole tokens. Leading or trailing whitespace and
+ * sentence punctuation would otherwise become part of the answer (or let a
+ * range blank a phrase-shadow head by padding it). A range with no word
+ * tokens is allowed only when it is a self-contained symbol span such as an
+ * emoji or a math expression.
+ */
+function rangeIsTokenAligned(
+  parsed: ReturnType<typeof parseMarkdownDocument>,
+  source: string,
+  range: SourceRange
+): boolean {
+  const node = parsed.textNodes.find(
+    (entry) => range.start >= entry.range.start && range.end <= entry.range.end
+  );
+  if (!node) return false;
+  const tokens = tokenizeNode(node).filter(
+    (tok) => tok.end > range.start && tok.start < range.end
+  );
+  if (tokens.length > 0) {
+    const first = tokens[0];
+    const last = tokens[tokens.length - 1];
+    return first?.start === range.start && last?.end === range.end;
+  }
+  const surface = source.slice(range.start, range.end);
+  if (surface !== surface.trim()) return false;
+  return /[\p{L}\p{N}\p{S}]/u.test(surface);
+}
+
 /** True when a range contains a clause predicate. Attributive verb forms
  * (`unfolded protein response`) and nominal gerunds (`membrane trafficking`)
  * are not predicates, so uncatalogued noun phrases remain includable. */
@@ -347,15 +380,19 @@ function validateOverrides(
         `Manual override range crosses Markdown structure and cannot be blanked: ${describeSelector(selector)}.`
       );
     }
+    if (!rangeIsTokenAligned(parsed, source, range)) {
+      throw nonNominalError(selector);
+    }
     if (rangeHasPredicate(parsed, range)) {
       throw nonNominalError(selector);
     }
   };
 
-  /** A bare function word is never a complete answer. This check runs only
-   * after a selector has had a chance to upgrade to a legitimate whole term,
-   * so `part of the universe` stays includable while `of` or `during` does not. */
-  const isBareFunctionWordRange = (range: SourceRange): boolean => {
+  /** A function word, or a phrase made only of function words, is never a
+   * complete answer. This runs only after whole-term upgrades, so
+   * `part of the universe` stays includable while `of`, `during` and `of the`
+   * do not. */
+  const isFunctionWordRange = (range: SourceRange): boolean => {
     const node = parsed.textNodes.find(
       (entry) => range.start >= entry.range.start && range.end <= entry.range.end
     );
@@ -363,12 +400,7 @@ function validateOverrides(
     const covered = tokenizeNode(node).filter(
       (tok) => tok.end > range.start && tok.start < range.end
     );
-    if (covered.length !== 1) return false;
-    const tok = covered[0];
-    if (!tok) return false;
-    if (source.slice(range.start, tok.start).trim() !== '') return false;
-    if (source.slice(tok.end, range.end).trim() !== '') return false;
-    return isBareFunctionWord(tok);
+    return covered.length > 0 && covered.every((tok) => isBareFunctionWord(tok));
   };
 
   /**
@@ -383,7 +415,7 @@ function validateOverrides(
     if (rangeHasPredicate(parsed, range)) {
       throw nonNominalError(selector);
     }
-    if (isBareFunctionWordRange(range)) {
+    if (isFunctionWordRange(range)) {
       throw nonNominalError(selector);
     }
     if (!isSingleWordSurface(source.slice(range.start, range.end))) {
@@ -411,7 +443,24 @@ function validateOverrides(
     selector: CandidateSelector
   ): string | null => {
     const run = nominalRunAt(parsed, range);
+    // The extractor can end its nominal window before the selector's left
+    // edge (`Sodium dependent glucose | transporters`), so the node-local
+    // content run also anchors the left edge when deciding whether the
+    // selector starts inside a longer phrase.
+    const contentNode = parsed.textNodes.find(
+      (entry) => range.start >= entry.range.start && range.end <= entry.range.end
+    );
+    const contentRun = contentNode
+      ? contentWordRunAt(contentNode.text, {
+          start: range.start - contentNode.range.start,
+          end: range.end - contentNode.range.start
+        })
+      : null;
+    const contentStart = contentRun ? contentNode!.range.start + contentRun.start : null;
     if (!run) {
+      if (contentStart !== null && contentStart < range.start) {
+        throw fragmentError(selector);
+      }
       return null;
     }
     // One-word fragments keep the dedicated reject path below; upgrading a
@@ -488,6 +537,14 @@ function validateOverrides(
       )[0];
     if (containing) {
       return containing.candidateId;
+    }
+    // A tail or interior slice of a longer run cannot become a term by
+    // verbatim include. Only a prefix may still resolve as an uncatalogued
+    // phrase such as `protein quality control`.
+    const leftEdge =
+      contentStart === null ? run.start : Math.min(run.start, contentStart);
+    if (range.start > leftEdge) {
+      throw fragmentError(selector);
     }
     // A capitalised multiword prefix of a longer run is a named compound
     // (`Ribosomal protein` in `Ribosomal protein gene`), not a complete term.

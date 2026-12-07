@@ -940,6 +940,134 @@ describe('study-guide generation end to end', () => {
     }
   });
 
+  it('refuses tails and interior slices of a longer nominal run', async () => {
+    const source = 'Sodium dependent glucose transporters move sugars.';
+    const terms = ['glucose transporters', 'dependent glucose transporters'];
+    for (const term of terms) {
+      const start = source.indexOf(term);
+      for (const selector of [
+        { text: term },
+        { range: { start, end: start + term.length } },
+      ]) {
+        const response = await app.inject({
+          method: 'POST',
+          url: '/api/generate',
+          payload: { sourceMarkdown: source, difficulty: 70, overrides: { include: [selector] } },
+        });
+        expect(response.statusCode, `${term} ${JSON.stringify(selector)}`).toBe(422);
+        expect(response.json(), `${term} ${JSON.stringify(selector)}`).toMatchObject({
+          code: 'OVERRIDE_FRAGMENT',
+        });
+        expect((response.json() as { blanks?: unknown }).blanks).toBeUndefined();
+      }
+    }
+
+    const whole = 'Sodium dependent glucose transporters';
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/generate',
+      payload: {
+        sourceMarkdown: source,
+        difficulty: 70,
+        overrides: { include: [{ range: { start: 0, end: whole.length } }] },
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(
+      (response.json() as GenerateResponse).blanks.some(
+        (blank) => source.slice(blank.range.start, blank.range.end) === whole,
+      ),
+    ).toBe(true);
+  });
+
+  it('refuses function-word-only phrases in text and range form', async () => {
+    const source = 'The number of the sample changes with the temperature.';
+    const ofThe = source.indexOf('of the');
+    const withThe = source.indexOf('with the');
+    const term = source.indexOf('number of the sample');
+    const refusing = [
+      { text: 'of the' },
+      { range: { start: ofThe, end: ofThe + 'of the'.length } },
+      { text: 'with the' },
+      { range: { start: withThe, end: withThe + 'with the'.length } },
+    ];
+    for (const selector of refusing) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/generate',
+        payload: { sourceMarkdown: source, difficulty: 70, overrides: { include: [selector] } },
+      });
+      expect(response.statusCode, JSON.stringify(selector)).toBe(422);
+      expect(response.json(), JSON.stringify(selector)).toMatchObject({
+        code: 'OVERRIDE_FRAGMENT',
+      });
+      expect((response.json() as { blanks?: unknown }).blanks).toBeUndefined();
+    }
+
+    for (const selector of [
+      { text: 'number of the sample' },
+      { range: { start: term, end: term + 'number of the sample'.length } },
+    ]) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/generate',
+        payload: { sourceMarkdown: source, difficulty: 70, overrides: { include: [selector] } },
+      });
+      expect(response.statusCode, JSON.stringify(selector)).toBe(200);
+      expect(
+        (response.json() as GenerateResponse).blanks.some(
+          (blank) => source.slice(blank.range.start, blank.range.end) === 'number of the sample',
+        ),
+        JSON.stringify(selector),
+      ).toBe(true);
+    }
+  });
+
+  it('refuses include ranges that do not cover whole tokens', async () => {
+    const source = 'The sodium dependent glucose transporters use the sodium gradient.';
+    const shadowStart = source.indexOf('dependent glucose');
+    const shadowLength = 'dependent glucose'.length;
+    const termStart = source.indexOf('sodium gradient');
+    const termLength = 'sodium gradient'.length;
+    const spaceBeforeUse = source.indexOf(' use');
+    const cases: Array<[string, { start: number; end: number }]> = [
+      ['whitespace-only', { start: spaceBeforeUse, end: spaceBeforeUse + 1 }],
+      ['punctuation-only', { start: source.lastIndexOf('.'), end: source.length }],
+      ['shadow with leading space', { start: shadowStart - 1, end: shadowStart + shadowLength }],
+      ['shadow with trailing space', { start: shadowStart, end: shadowStart + shadowLength + 1 }],
+      ['term with leading space', { start: termStart - 1, end: termStart + termLength }],
+      ['term with trailing space', { start: termStart, end: termStart + termLength + 1 }],
+    ];
+
+    for (const [name, range] of cases) {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/generate',
+        payload: { sourceMarkdown: source, difficulty: 70, overrides: { include: [{ range }] } },
+      });
+      expect(response.statusCode, name).toBe(422);
+      expect(response.json(), name).toMatchObject({ code: 'OVERRIDE_FRAGMENT' });
+      expect((response.json() as { blanks?: unknown }).blanks, name).toBeUndefined();
+    }
+
+    const exact = await app.inject({
+      method: 'POST',
+      url: '/api/generate',
+      payload: {
+        sourceMarkdown: source,
+        difficulty: 70,
+        overrides: { include: [{ range: { start: termStart, end: termStart + termLength } }] },
+      },
+    });
+    expect(exact.statusCode).toBe(200);
+    expect(
+      (exact.json() as GenerateResponse).blanks.some(
+        (blank) =>
+          blank.range.start === termStart && blank.range.end === termStart + termLength,
+      ),
+    ).toBe(true);
+  });
+
   it('keeps aliases when an include is upgraded to a complete term', async () => {
     const source = 'The Ribosomal protein gene clusters expand.';
     for (const difficulty of [45, 70, 85]) {
