@@ -729,6 +729,60 @@ describe('study-guide generation end to end', () => {
     }
   });
 
+  it('refuses verb and single-word fragment include selectors in every form', async () => {
+    const cases = [
+      { source: 'The two sodium channels open together.', fragment: 'open' },
+      { source: 'The sodium pump exports sodium ions.', fragment: 'exports' },
+      { source: 'The motor proteins bind the cargo receptors.', fragment: 'bind' },
+      { source: 'The potassium channels open during depolarization.', fragment: 'potassium' },
+      {
+        source: 'Each of the carrier proteins imports one glucose molecule.',
+        fragment: 'carrier',
+      },
+      { source: 'The membrane proteins anchor the cytoskeleton.', fragment: 'membrane' },
+      { source: 'The voltage gated calcium channels open.', fragment: 'voltage' },
+      {
+        source: 'Sodium dependent glucose transporters use the sodium gradient.',
+        fragment: 'dependent',
+      },
+    ];
+
+    for (const { source, fragment } of cases) {
+      const analyzed = await app.inject({
+        method: 'POST',
+        url: '/api/analyze',
+        payload: { sourceMarkdown: source },
+      });
+      expect(analyzed.statusCode).toBe(200);
+      const candidates = (analyzed.json() as AnalyzeResponse).candidates;
+      const fragmentCandidate = candidates.find((candidate) => candidate.surface === fragment);
+      expect(fragmentCandidate, `missing candidate ${fragment}`).toBeDefined();
+      const forms = [
+        { label: 'text', selector: { text: fragment } },
+        { label: 'range', selector: { range: fragmentCandidate!.range } },
+        { label: 'candidateId', selector: { candidateId: fragmentCandidate!.candidateId } },
+      ];
+
+      for (const difficulty of [45, 70, 85]) {
+        for (const { label, selector } of forms) {
+          const response = await app.inject({
+            method: 'POST',
+            url: '/api/generate',
+            payload: { sourceMarkdown: source, difficulty, overrides: { include: [selector] } },
+          });
+          expect(response.statusCode, `${fragment} ${label} @${difficulty}`).toBe(422);
+          expect(response.json(), `${fragment} ${label} @${difficulty}`).toMatchObject({
+            code: 'OVERRIDE_FRAGMENT',
+          });
+          expect(
+            (response.json() as { blanks?: unknown }).blanks,
+            `${fragment} ${label} @${difficulty}`,
+          ).toBeUndefined();
+        }
+      }
+    }
+  });
+
   it('keeps whole terms containing function words includable', async () => {
     const source = exampleSource('thermodynamics-study-guide.md');
     const analyzed = await app.inject({
