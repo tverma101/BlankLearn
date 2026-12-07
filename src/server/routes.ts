@@ -47,6 +47,55 @@ export function isJsonMediaType(contentType: string | null | undefined): boolean
 }
 
 /**
+ * Validate a JSON request's media type and declared encoding. JSON is UTF-8
+ * by default; an explicit charset must be UTF-8 or the body would be decoded
+ * as something it is not. Returns a problem detail, or null when acceptable.
+ */
+export function jsonContentTypeProblem(
+  contentType: string | null | undefined
+): string | null {
+  if (typeof contentType !== 'string' || !isJsonMediaType(contentType)) {
+    return 'Content-Type must be application/json.';
+  }
+
+  const [, ...rawParams] = contentType.split(';');
+  const charsets: string[] = [];
+  for (const rawParam of rawParams) {
+    const param = rawParam.trim();
+    if (!param) continue;
+    const equals = param.indexOf('=');
+    if (equals < 0) {
+      if (param.toLowerCase() === 'charset') {
+        return 'Content-Type must declare a UTF-8 charset.';
+      }
+      continue;
+    }
+    const name = param.slice(0, equals).trim().toLowerCase();
+    if (name !== 'charset') continue;
+    let value = param.slice(equals + 1).trim().toLowerCase();
+    if (value.startsWith('"')) {
+      if (!value.endsWith('"') || value.length < 2) {
+        return 'Content-Type must declare a UTF-8 charset.';
+      }
+      value = value.slice(1, -1);
+    }
+    if (value === '' || value.includes('"')) {
+      return 'Content-Type must declare a UTF-8 charset.';
+    }
+    charsets.push(value);
+  }
+
+  if (charsets.length > 1) {
+    return 'Content-Type must declare a single UTF-8 charset.';
+  }
+  const charset = charsets[0];
+  if (charset !== undefined && charset !== 'utf-8' && charset !== 'utf8') {
+    return `JSON request bodies must be UTF-8; received charset "${charset}".`;
+  }
+  return null;
+}
+
+/**
  * Rebuild the public generate payload from known fields only. The core
  * public response already strips answers; picking fields here guarantees a
  * stray internal field can never leak an answer key to clients.

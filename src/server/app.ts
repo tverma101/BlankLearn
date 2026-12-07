@@ -9,11 +9,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ProblemError, problemFromUnknown } from './errors.js';
-import { API_ROUTES, BODY_LIMIT_BYTES, isJsonMediaType } from './routes.js';
+import { isSpaFallbackRequest, rawPathname } from './http-policy.js';
+import { API_ROUTES, BODY_LIMIT_BYTES, jsonContentTypeProblem } from './routes.js';
 
 export type BuildServerOptions = {
   logger?: boolean;
+  /** Static client root. Tests can point this at a fixture; production uses dist/. */
+  clientDist?: string;
 };
+
+/** Reject a JSON route's non-JSON or non-UTF-8 body before parsing it. */
+async function requireJsonBody(request: FastifyRequest): Promise<void> {
+  const detail = jsonContentTypeProblem(request.headers['content-type']);
+  if (detail) {
+    throw new ProblemError('UNSUPPORTED_MEDIA_TYPE', detail);
+  }
+}
 
 function sendProblem(
   reply: FastifyReply,
@@ -22,6 +33,7 @@ function sendProblem(
 ): FastifyReply {
   return reply
     .code(error.status)
+    .header('cache-control', 'no-store')
     .type('application/problem+json')
     .send(error.toProblem(request.url));
 }
@@ -42,7 +54,7 @@ export async function buildServer(
     allowedHeaders: ['Content-Type', 'Accept']
   });
 
-  const clientDist = path.resolve(
+  const clientDist = options.clientDist ?? path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
     '../../dist'
   );
@@ -55,20 +67,6 @@ export async function buildServer(
     });
   }
 
-  // JSON-only API. Reject non-JSON media types before parsing so form or
-  // text bodies are consistently 415 instead of parser-dependent.
-  app.addHook('onRequest', async (request) => {
-    if (request.method !== 'POST') {
-      return;
-    }
-    if (!isJsonMediaType(request.headers['content-type'])) {
-      throw new ProblemError(
-        'UNSUPPORTED_MEDIA_TYPE',
-        'Content-Type must be application/json.'
-      );
-    }
-  });
-
   app.setErrorHandler((error, request, reply) => {
     const problem = problemFromUnknown(error);
     if (problem.code === 'INTERNAL_ERROR') {
@@ -78,7 +76,10 @@ export async function buildServer(
   });
 
   app.setNotFoundHandler((request, reply) => {
-    if (serveClient && request.method === 'GET' && !request.url.startsWith('/api/')) {
+    if (
+      serveClient &&
+      isSpaFallbackRequest(request.method, rawPathname(request.url), request.headers.accept)
+    ) {
       return reply.sendFile('index.html');
     }
     const problem = new ProblemError(
@@ -89,7 +90,12 @@ export async function buildServer(
   });
 
   for (const route of API_ROUTES) {
-    app.route({ method: route.method, url: route.path, handler: async (request) => route.handle(request.body) });
+    app.route({
+      method: route.method,
+      url: route.path,
+      ...(route.method === 'POST' ? { onRequest: requireJsonBody } : {}),
+      handler: async (request) => route.handle(request.body)
+    });
   }
 
   return app;

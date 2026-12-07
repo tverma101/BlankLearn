@@ -172,6 +172,11 @@ export function problemFromUnknown(error: unknown): ProblemError {
 
   // Fastify parser/routing errors arrive before any route handler runs.
   if (rawCode?.startsWith('FST_')) {
+    if (rawCode === 'FST_STATIC_FORBIDDEN_PATH') {
+      // A static path containing NULs, backslashes, or traversal is missing,
+      // not a server failure. Keep the contract at 404 without leaking why.
+      return new ProblemError('NOT_FOUND', 'Route not found.');
+    }
     if (rawCode.includes('BODY_TOO_LARGE')) {
       return new ProblemError(
         'PAYLOAD_TOO_LARGE',
