@@ -33,6 +33,10 @@ that knows every policy:
 - `term-proof.ts` owns the structural boundary proof that decides whether a
   span is a complete noun phrase. It has no tagger or model dependency;
   unproven spans are rejected rather than blanked.
+- `substantive.ts` owns whether a candidate is study content: a heading or a
+  definition cue anywhere in the span is ineligible, and the noun proof uses
+  the same cue predicate as a boundary so the concept beside the cue
+  (`Oxidation` in `Oxidation means ...`) can still be blanked.
 - `candidates.ts` owns extraction and scoring.
 - `overrides.ts` owns include/exclude selector semantics. `generate.ts`
   resolves overrides once and then selects with overrides stripped, so an

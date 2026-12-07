@@ -1,7 +1,11 @@
 import type { Candidate, CandidateKind, GenerationInput, ProtectedSpan, SourceRange } from './types.js';
 import type { CandidateExtraction, ParsedDocument, ParsedTextNode } from './internal.js';
 import { resolveDifficulty } from './difficulty.js';
-import { nonSubstantiveReason } from './substantive.js';
+import {
+  hasDefinitionCue,
+  isDefinitionCueBoundary,
+  nonSubstantiveReason,
+} from './substantive.js';
 import { buildRangeIndex, rangeKeyOf, type RangeIndex } from './ranges.js';
 import { MAX_CANDIDATES, MAX_SOURCE_BYTES } from './constants.js';
 import {
@@ -382,6 +386,9 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     const toks = nodeToks.get(node) ?? [];
     for (const w of enumeratePhrases(node, toks, shadowPhraseMax)) {
       if (!isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
+      // A cue-containing window is not a term, so it cannot shadow the
+      // concept that remains beside the cue (`Oxidation` in `Oxidation means`).
+      if (hasDefinitionCue(toks, w.from, w.to)) continue;
       for (let i = w.from; i <= w.to; i += 1) {
         const tok = toks[i] as Tok;
         shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
@@ -404,6 +411,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     // `The ...` can make the full phrase nominal.
     for (const w of enumeratePhrases(node, toks, shadowPhraseMax)) {
       if (!isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
+      if (hasDefinitionCue(toks, w.from, w.to)) continue;
       let runTo = w.to;
       while (runTo + 1 < toks.length) {
         // If the current end is already the ambiguous 3sg-looking head of a
@@ -460,6 +468,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     // windows rather than proven ones because these windows are, by
     // definition, not proven.
     for (const w of enumerateAmbiguousTermWindows(node, toks, shadowPhraseMax)) {
+      if (hasDefinitionCue(toks, w.from, w.to)) continue;
       for (let i = w.from; i <= w.to; i += 1) {
         const tok = toks[i] as Tok;
         shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
@@ -479,6 +488,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     // the electron transport chain`), so silence every prefix window and its
     // tokens: the term is blanked whole or not at all.
     for (const w of enumerateNominalRuns(node, toks)) {
+      if (hasDefinitionCue(toks, w.from, w.to)) continue;
       if (w.to - w.from + 1 <= phraseMax) continue;
       // A proven run longer than the phrase cap cannot be blanked whole, so
       // every fragment of it is truncation. Silence all tokens and sub-spans.
@@ -518,6 +528,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     // (`Calcium ...`); an ordinary unproven adjective+noun pair is handled by
     // the existing phrase proof, not by silencing the sentence.
     for (const w of enumerateNominalRuns(node, toks)) {
+      if (hasDefinitionCue(toks, w.from, w.to)) continue;
       if (isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
       const firstTok = toks[w.from] as Tok;
       const ambiguousTail = requiresThirdPersonDisambiguation(node, toks, w.from, w.to);
@@ -713,13 +724,13 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         ti > 0 &&
         isSupportingDeterminer(toks, ti - 1) &&
         gapIsWhitespace(node, toks[ti - 1] as Tok, tok);
-      const substantiveReason = nonSubstantiveReason(tok, {
+      const substantiveReason = nonSubstantiveReason(toks, ti, ti, {
         inHeading: headingBlock,
         determinerLed,
       });
       if (stopword) score = 0;
       if (
-        !isProvenNounWord(source, node, toks, ti) ||
+        !isProvenNounWord(source, node, toks, ti, isDefinitionCueBoundary) ||
         GENERIC_HEADING_WORDS.has(tok.normalized)
       ) {
         ineligible.push('predicate-verb');
@@ -812,7 +823,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
           w.from > 0 &&
           isSupportingDeterminer(toks, w.from - 1) &&
           gapIsWhitespace(node, toks[w.from - 1] as Tok, first);
-        const substantiveReason = nonSubstantiveReason(first, {
+        const substantiveReason = nonSubstantiveReason(toks, w.from, w.to, {
           inHeading: headingBlock,
           determinerLed,
         });
