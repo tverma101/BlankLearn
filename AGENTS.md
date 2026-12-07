@@ -9,7 +9,7 @@
 
 ## Architecture
 - `src/core/` is framework-independent deterministic cloze logic. No DOM, Fastify, React, wall-clock randomness, or LLM calls.
-- `src/server/` is the thin Fastify API layer. Validate input, call core, shape errors.
+- `src/server/` is the thin API layer. Validate input, call core, shape errors. Routes live once in `routes.ts`; `app.ts` (Fastify, Node) and `worker.ts` (Freebuff Sites / Cloudflare Workers, no Node APIs) both serve them. `tests/server/worker.test.ts` checks they reply identically.
 - `src/client/` is the React UX. It must use the server API for generation/grading rather than embedding answer keys in generated exercises.
 - Relative imports in core/server files need `.js` extensions because the production server compiles with NodeNext.
 
