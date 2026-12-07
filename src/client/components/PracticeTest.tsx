@@ -1,0 +1,294 @@
+import { useState } from 'react';
+import type { AnswerWith, PublicQuestion, QuestionType, TestAnswer, TestConfig, TestPaper, TestResult } from '../../core/study';
+import { ApiError, fetchTest, gradeTest, type TestRequest } from '../api';
+import Md from './Md';
+
+type Props = {
+  sourceMarkdown: string;
+  cardCount: number;
+  onScore: (percent: number) => void;
+};
+
+const TYPE_LABEL: Record<QuestionType, string> = {
+  written: 'Written',
+  choice: 'Multiple choice',
+  'true-false': 'True / false',
+  matching: 'Matching'
+};
+const ANSWER_LABEL: Record<AnswerWith, string> = { term: 'Term', definition: 'Definition', both: 'Both' };
+const LETTERS = ['a', 'b', 'c', 'd'];
+const pad = (n: number) => String(n).padStart(2, '0');
+
+function isAnswered(answer: TestAnswer | undefined): boolean {
+  if (answer === undefined || answer === null) return false;
+  if (typeof answer === 'string') return answer.trim() !== '';
+  if (Array.isArray(answer)) return answer.every((n) => n >= 0);
+  return true;
+}
+
+/** Practice test: options, a numbered paper, one submit, then results with the missed ones explained. */
+export default function PracticeTest({ sourceMarkdown, cardCount, onScore }: Props) {
+  const [config, setConfig] = useState<TestConfig>({
+    count: Math.min(20, cardCount),
+    types: ['written', 'choice', 'true-false', 'matching'],
+    answerWith: 'term'
+  });
+  const [request, setRequest] = useState<TestRequest | null>(null);
+  const [paper, setPaper] = useState<TestPaper | null>(null);
+  const [answers, setAnswers] = useState<Record<string, TestAnswer>>({});
+  const [result, setResult] = useState<TestResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const start = (cardIds?: string[]) =>
+    run(async () => {
+      const next: TestRequest = {
+        sourceMarkdown,
+        config: cardIds ? { ...config, count: cardIds.length } : config,
+        seed: String(Date.now()),
+        ...(cardIds ? { cardIds } : {})
+      };
+      const built = await fetchTest(next);
+      setRequest(next);
+      setPaper(built);
+      setAnswers({});
+      setResult(null);
+      window.scrollTo?.({ top: 0 });
+    });
+
+  const submit = () =>
+    run(async () => {
+      if (!request || !paper) return;
+      // A half-done match is unanswered (-1 marks an empty slot).
+      const sent = Object.fromEntries(
+        Object.entries(answers).map(([id, a]) => [id, Array.isArray(a) && !isAnswered(a) ? null : a])
+      );
+      const graded = await gradeTest({ ...request, testId: paper.testId, answers: sent });
+      setResult(graded);
+      if (!request.cardIds) onScore(Math.round((graded.correct / Math.max(1, graded.total)) * 100));
+      window.scrollTo?.({ top: 0 });
+    });
+
+  const toggleType = (type: QuestionType) =>
+    setConfig((c) => {
+      const types = c.types.includes(type) ? c.types.filter((t) => t !== type) : [...c.types, type];
+      return { ...c, types: types.length ? types : c.types };
+    });
+
+  const counts = [...new Set([5, 10, 20, cardCount].filter((n) => n <= cardCount))];
+  const answered = paper ? paper.questions.filter((q) => isAnswered(answers[q.id])).length : 0;
+  const byId = new Map(result?.results.map((r) => [r.id, r]));
+  const set = (id: string, value: TestAnswer) => !result && setAnswers((a) => ({ ...a, [id]: value }));
+
+  if (!paper) {
+    return (
+      <section className="card sheet test-options" aria-labelledby="test-options-heading">
+        <h3 id="test-options-heading" className="card-title">
+          Practice test
+        </h3>
+        <div className="opt-row" role="group" aria-label="Questions">
+          <span className="field-label">Questions</span>
+          {counts.map((n) => (
+            <button key={n} type="button" className={`seg${config.count === n ? ' is-on' : ''}`} aria-pressed={config.count === n} onClick={() => setConfig((c) => ({ ...c, count: n }))}>
+              {n === cardCount && n > 20 ? `all ${n}` : n}
+            </button>
+          ))}
+        </div>
+        <div className="opt-row" role="group" aria-label="Question types">
+          <span className="field-label">Types</span>
+          {(Object.keys(TYPE_LABEL) as QuestionType[]).map((type) => (
+            <button key={type} type="button" className={`seg${config.types.includes(type) ? ' is-on' : ''}`} aria-pressed={config.types.includes(type)} onClick={() => toggleType(type)}>
+              {TYPE_LABEL[type]}
+            </button>
+          ))}
+        </div>
+        <div className="opt-row" role="group" aria-label="Answer with">
+          <span className="field-label">Answer with</span>
+          {(Object.keys(ANSWER_LABEL) as AnswerWith[]).map((side) => (
+            <button key={side} type="button" className={`seg${config.answerWith === side ? ' is-on' : ''}`} aria-pressed={config.answerWith === side} onClick={() => setConfig((c) => ({ ...c, answerWith: side }))}>
+              {ANSWER_LABEL[side]}
+            </button>
+          ))}
+        </div>
+        {error && <p className="field-error" role="alert">{error}</p>}
+        <div className="card-foot">
+          <button type="button" className="btn btn-primary" onClick={() => void start()} disabled={busy}>
+            {busy ? 'Building…' : 'Start test'}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  const missed = result?.results.filter((r) => !r.correct) ?? [];
+
+  return (
+    <>
+      {result && (
+        <section className="test-result" role="status" aria-label="Test result">
+          <p className="display-num">
+            {Math.round((result.correct / Math.max(1, result.total)) * 100)}
+            <span className="display-den">%</span>
+          </p>
+          <p className="test-result-text">
+            {result.correct} of {result.total} correct{request?.cardIds ? ' (retake)' : ''}
+          </p>
+          <div className="btn-row">
+            {missed.length > 0 && (
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void start([...new Set(missed.flatMap((r) => r.cardIds))])}>
+                Retake missed
+              </button>
+            )}
+            <button type="button" className="btn btn-link" onClick={() => setPaper(null)}>
+              New test
+            </button>
+          </div>
+        </section>
+      )}
+      <section className="card sheet test-paper" aria-label="Practice test">
+        {paper.questions.map((q, index) => (
+          <Question key={q.id} q={q} number={index + 1} answer={answers[q.id]} result={byId.get(q.id)} onAnswer={(v) => set(q.id, v)} />
+        ))}
+      </section>
+      {error && <p className="field-error" role="alert">{error}</p>}
+      {!result && (
+        <div className="footbar">
+          <span className="footbar-text" aria-live="polite">
+            {answered} of {paper.questions.length} answered
+          </span>
+          <button type="button" className="btn cta-btn" onClick={() => void submit()} disabled={busy}>
+            {busy ? 'Checking…' : 'Submit'}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+type QuestionProps = {
+  q: PublicQuestion;
+  number: number;
+  answer: TestAnswer | undefined;
+  result: TestResult['results'][number] | undefined;
+  onAnswer: (value: TestAnswer) => void;
+};
+
+function Question({ q, number, answer, result, onAnswer }: QuestionProps) {
+  const graded = Boolean(result);
+  const headId = `${q.id}-text`;
+  const ask = q.answerSide === 'term' ? 'term' : 'definition';
+  return (
+    <div className={`q${result ? (result.correct ? ' is-correct' : ' is-incorrect') : ''}`}>
+      <div className="q-head">
+        <span className="q-num">{pad(number)}</span>
+        <span className="q-text" id={headId}>
+          {q.type === 'matching' ? `Match each with its ${ask}` : <Md>{q.prompt}</Md>}
+        </span>
+        <span className="meta q-type">{TYPE_LABEL[q.type]}</span>
+      </div>
+
+      {q.type === 'written' && (
+        <div className="q-body">
+          <input
+            className={`blank-input q-input${result ? (result.correct ? ' is-correct' : ' is-incorrect') : ''}`}
+            aria-labelledby={headId}
+            value={typeof answer === 'string' ? answer : ''}
+            readOnly={graded}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={`Type the ${ask}`}
+            onChange={(e) => onAnswer(e.target.value)}
+          />
+        </div>
+      )}
+
+      {(q.type === 'choice' || q.type === 'true-false') && (
+        <div className="q-body opts" role="radiogroup" aria-labelledby={headId}>
+          {q.type === 'true-false' && (
+            <p className="q-shown">
+              <span className="meta">{ask}:</span> <Md>{q.shown}</Md>
+            </p>
+          )}
+          {(q.type === 'choice' ? q.options : ['True', 'False']).map((option, i) => {
+            const value: TestAnswer = q.type === 'choice' ? i : i === 0;
+            const picked = answer === value;
+            return (
+              <button key={i} type="button" role="radio" aria-checked={picked} disabled={graded} className={`opt${picked ? ' is-picked' : ''}`} onClick={() => onAnswer(value)}>
+                <b>{q.type === 'choice' ? LETTERS[i] : i === 0 ? 't' : 'f'}</b>
+                <Md>{option}</Md>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {q.type === 'matching' && (
+        <div className="q-body match">
+          <ol className="match-prompts">
+            {q.prompts.map((prompt, i) => {
+              const picks = Array.isArray(answer) ? answer : [];
+              return (
+                <li key={i}>
+                  <select
+                    aria-label={`Answer for item ${i + 1}`}
+                    value={(picks[i] ?? -1) >= 0 ? picks[i] : ''}
+                    disabled={graded}
+                    onChange={(e) => {
+                      const value = e.target.value === '' ? -1 : Number(e.target.value);
+                      onAnswer(q.prompts.map((_p, j) => (j === i ? value : picks[j] ?? -1)));
+                    }}
+                  >
+                    <option value="">–</option>
+                    {q.options.map((_o, j) => (
+                      <option key={j} value={j}>
+                        {LETTERS[j]}
+                      </option>
+                    ))}
+                  </select>
+                  <Md>{prompt}</Md>
+                </li>
+              );
+            })}
+          </ol>
+          <ul className="match-options">
+            {q.options.map((option, j) => (
+              <li key={j}>
+                <b>{LETTERS[j]}</b> <Md>{option}</Md>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {result && !result.correct && (
+        <div className="q-feedback">
+          <p>
+            Answer: <strong>{result.expected.map((e, i) => <span key={i}>{i > 0 && ' · '}{q.type === 'matching' ? `${i + 1}→` : ''}<Md>{e}</Md></span>)}</strong>
+          </p>
+          {q.type !== 'matching' && result.context[0] && (
+            <p className="q-context">
+              “<Md>{result.context[0]}</Md>”
+            </p>
+          )}
+        </div>
+      )}
+      {result?.correct && result.close && (
+        <p className="q-close meta">
+          Accepted. Exact answer: <Md>{result.expected[0] ?? ''}</Md>
+        </p>
+      )}
+    </div>
+  );
+}

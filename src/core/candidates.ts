@@ -15,7 +15,7 @@ import { resolveDifficulty } from './select.js';
  * (see select.ts) applies the resolved minimum score.
  */
 
-const STOPWORDS = new Set(
+export const STOPWORDS = new Set(
   (
     'a an the and or but if then else when while although though because since unless until so yet for nor ' +
     'of in on at by to from with without within into onto upon over under above below between through during before after against about around behind beside beyond across behind per via ' +

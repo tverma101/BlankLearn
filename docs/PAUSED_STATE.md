@@ -1,5 +1,7 @@
 # BlankLearn paused state
 
+> **Historical (2026-12-06).** Work resumed the same day: the UX was rebuilt and the repo was published. Current plan: [`ROADMAP.md`](ROADMAP.md).
+
 Updated: 2026-12-06 17:23 EST
 
 ## Pause status
@@ -10,7 +12,7 @@ The public GitHub repository has **not** been created yet. Nothing has been push
 
 ## Current checkout
 
-- Path: `/Users/tejas/Projects/BlankLearn`
+- Path: the repository root
 - Branch: `main`
 - Implementation checkpoint: `6f2a060 Checkpoint paused UX hardening`
 - This state synthesis is committed after that checkpoint

@@ -5,6 +5,8 @@ import type {
   GradeResponse,
   ProblemDetails
 } from '../core/types';
+import type { StudyCard } from '../core/facts';
+import type { LearnCheck, LearnRound, LearnState, TestAnswer, TestConfig, TestPaper, TestResult } from '../core/study';
 
 export class ApiError extends Error {
   readonly status?: number;
@@ -103,4 +105,50 @@ export type HealthResponse = { status: string; algorithmVersion?: string };
 
 export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
   return requestJson<HealthResponse>('/api/health', { method: 'GET', headers: { Accept: 'application/json' } }, signal);
+}
+
+// ── Study modes ───────────────────────────────────────────────────────────────
+
+function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  return requestJson<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, signal);
+}
+
+/** Cards carry both sides: flashcards need them (SEC-1). */
+export function fetchCards(sourceMarkdown: string, signal?: AbortSignal): Promise<{ cards: StudyCard[] }> {
+  return postJson('/api/cards', { sourceMarkdown }, signal);
+}
+
+export type TestRequest = { sourceMarkdown: string; config: TestConfig; seed: string; cardIds?: string[] };
+
+/** A practice test paper, without an answer key. */
+export function fetchTest(request: TestRequest, signal?: AbortSignal): Promise<TestPaper> {
+  return postJson('/api/test', request, signal);
+}
+
+export function gradeTest(
+  request: TestRequest & { testId: string; answers: Record<string, TestAnswer> },
+  signal?: AbortSignal
+): Promise<TestResult> {
+  return postJson('/api/test/grade', request, signal);
+}
+
+export function fetchLearnRound(
+  request: { sourceMarkdown: string; mastery: LearnState['mastery']; seed: string },
+  signal?: AbortSignal
+): Promise<LearnRound> {
+  return postJson('/api/learn/round', request, signal);
+}
+
+export function checkLearnAnswer(
+  request: {
+    sourceMarkdown: string;
+    mastery: LearnState['mastery'];
+    cardId: string;
+    type: 'choice' | 'written';
+    response: string;
+    override?: boolean;
+  },
+  signal?: AbortSignal
+): Promise<LearnCheck> {
+  return postJson('/api/learn/answer', request, signal);
 }

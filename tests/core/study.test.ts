@@ -1,0 +1,146 @@
+import { describe, expect, it } from 'vitest';
+import { extractCards, type StudyCard } from '../../src/core/facts';
+import {
+  buildTest,
+  checkLearnAnswer,
+  gradeTest,
+  learnRound,
+  matchTypedAnswer,
+  type TestAnswer,
+  type TestConfig
+} from '../../src/core/study';
+import { SAMPLE_MARKDOWN } from '../../src/client/sample';
+
+const cards = extractCards(SAMPLE_MARKDOWN);
+const ALL_TYPES: TestConfig = { count: 20, types: ['written', 'choice', 'true-false', 'matching'], answerWith: 'term' };
+
+/** Answer every question correctly by looking the card up (the test's own answer key). */
+function perfectAnswers(paper: ReturnType<typeof buildTest>, pool: readonly StudyCard[]): Record<string, TestAnswer> {
+  const byPrompt = new Map(pool.map((c) => [c.definition, c] as const));
+  const byTerm = new Map(pool.map((c) => [c.term, c] as const));
+  const answers: Record<string, TestAnswer> = {};
+  for (const q of paper.questions) {
+    if (q.type === 'written') answers[q.id] = (q.answerSide === 'term' ? byPrompt.get(q.prompt)?.term : byTerm.get(q.prompt)?.definition) ?? '';
+    if (q.type === 'choice') {
+      const want = q.answerSide === 'term' ? byPrompt.get(q.prompt)?.term : byTerm.get(q.prompt)?.definition;
+      answers[q.id] = q.options.indexOf(want ?? '');
+    }
+    if (q.type === 'true-false') {
+      const want = q.answerSide === 'term' ? byPrompt.get(q.prompt)?.term : byTerm.get(q.prompt)?.definition;
+      answers[q.id] = want === q.shown;
+    }
+    if (q.type === 'matching') {
+      answers[q.id] = q.prompts.map((p) => {
+        const card = q.answerSide === 'term' ? byPrompt.get(p) : byTerm.get(p);
+        const want = q.answerSide === 'term' ? card?.term : card?.definition;
+        return q.options.indexOf(want ?? '');
+      });
+    }
+  }
+  return answers;
+}
+
+describe('practice tests', () => {
+  it('builds the same paper for the same seed and a different one for another seed', () => {
+    expect(buildTest(cards, ALL_TYPES, 's1')).toEqual(buildTest(cards, ALL_TYPES, 's1'));
+    expect(buildTest(cards, ALL_TYPES, 's1').testId).not.toBe(buildTest(cards, ALL_TYPES, 's2').testId);
+  });
+
+  it('asks each card once and mixes the chosen types', () => {
+    const paper = buildTest(cards, ALL_TYPES, 'mix');
+    const types = new Set(paper.questions.map((q) => q.type));
+    expect(types.has('written')).toBe(true);
+    expect(types.has('choice')).toBe(true);
+    const asked = paper.questions.reduce((n, q) => n + (q.type === 'matching' ? q.prompts.length : 1), 0);
+    expect(asked).toBe(Math.min(ALL_TYPES.count, cards.length));
+    paper.questions.forEach((q, i) => expect(q.id).toBe(`q${i + 1}`));
+  });
+
+  it('never carries an answer key or a written answer (SEC-1)', () => {
+    const paper = buildTest(cards, { ...ALL_TYPES, types: ['written'] }, 'leak');
+    const json = JSON.stringify(paper);
+    expect(json).not.toMatch(/"key"|"correct"|"expected"|"cards"/);
+    for (const q of paper.questions) {
+      if (q.type !== 'written') continue;
+      const card = cards.find((c) => c.definition === q.prompt);
+      expect(card).toBeTruthy();
+      expect(json).not.toContain(JSON.stringify(card?.term));
+    }
+  });
+
+  it('grades a perfect paper as all correct and an empty one as all wrong', () => {
+    const paper = buildTest(cards, ALL_TYPES, 'grade');
+    const perfect = gradeTest(cards, ALL_TYPES, 'grade', perfectAnswers(paper, cards));
+    expect(perfect.testId).toBe(paper.testId);
+    expect(perfect.correct).toBe(perfect.total);
+    const empty = gradeTest(cards, ALL_TYPES, 'grade', {});
+    expect(empty.correct).toBe(0);
+    expect(empty.results.every((r) => r.expected.length > 0)).toBe(true);
+  });
+
+  it('caps the paper at the number of cards', () => {
+    const few = cards.slice(0, 3);
+    expect(buildTest(few, { ...ALL_TYPES, types: ['written'], count: 50 }, 'x').questions).toHaveLength(3);
+  });
+});
+
+describe('typed answers', () => {
+  it('accepts case, articles, listed alternatives, parentheticals and small typos', () => {
+    expect(matchTypedAnswer('Mitochondria', 'mitochondria')).toEqual({ correct: true, close: false });
+    expect(matchTypedAnswer('the Krebs cycle', 'Krebs cycle').correct).toBe(true);
+    expect(matchTypedAnswer('NAD+ / NADH', 'nadh').correct).toBe(true);
+    expect(matchTypedAnswer('(aerobic) respiration', 'respiration').correct).toBe(true);
+    expect(matchTypedAnswer('photosynthesis', 'photosynthesys')).toEqual({ correct: true, close: true });
+  });
+
+  it('rejects wrong answers, blanks and typos on short or numeric words', () => {
+    expect(matchTypedAnswer('glucose', 'fructose').correct).toBe(false);
+    expect(matchTypedAnswer('glucose', '   ').correct).toBe(false);
+    expect(matchTypedAnswer('ATP', 'ADP').correct).toBe(false);
+    expect(matchTypedAnswer('2 ATP', '3 ATP').correct).toBe(false);
+  });
+
+  it('accepts a definition that keeps most content words', () => {
+    expect(matchTypedAnswer('water moving across a membrane', 'water moving across membrane', 'definition').correct).toBe(true);
+    expect(matchTypedAnswer('water moving across a membrane', 'water', 'definition').correct).toBe(false);
+  });
+});
+
+describe('learn mode', () => {
+  it('starts with multiple choice for new cards and is deterministic per seed', () => {
+    const round = learnRound(cards, { mastery: {} }, 'r1');
+    expect(round.done).toBe(false);
+    expect(round.questions.length).toBeGreaterThan(0);
+    expect(round.questions.length).toBeLessThanOrEqual(7);
+    expect(round.questions.every((q) => q.type === 'choice')).toBe(true);
+    expect(learnRound(cards, { mastery: {} }, 'r1')).toEqual(round);
+    expect(JSON.stringify(round)).not.toMatch(/"term"|"answer"|"expected"/);
+  });
+
+  it('moves a card from new to mastered: choice, then two written recalls', () => {
+    const card = cards[0] as StudyCard;
+    let state = { mastery: {} as Record<string, 0 | 1 | 2 | 3> };
+    const choice = checkLearnAnswer(cards, state, card.id, 'choice', card.term);
+    expect(choice?.correct).toBe(true);
+    state = choice!.state;
+    expect(state.mastery[card.id]).toBe(1);
+    state = checkLearnAnswer(cards, state, card.id, 'written', card.term)!.state;
+    expect(state.mastery[card.id]).toBe(2);
+    state = checkLearnAnswer(cards, state, card.id, 'written', card.term)!.state;
+    expect(state.mastery[card.id]).toBe(3);
+    // A miss drops one level, never below recognised.
+    const miss = checkLearnAnswer(cards, state, card.id, 'written', 'nope')!;
+    expect(miss.correct).toBe(false);
+    expect(miss.expected).toBe(card.term);
+    expect(miss.state.mastery[card.id]).toBe(2);
+  });
+
+  it('records "I was right" as correct and finishes when every card is mastered', () => {
+    const card = cards[0] as StudyCard;
+    const override = checkLearnAnswer(cards, { mastery: { [card.id]: 1 } }, card.id, 'written', 'my wording', true);
+    expect(override?.correct).toBe(true);
+    const all = Object.fromEntries(cards.map((c) => [c.id, 3 as const]));
+    expect(learnRound(cards, { mastery: all }, 'done')).toMatchObject({ done: true, questions: [] });
+    expect(checkLearnAnswer(cards, { mastery: {} }, 'card_0000000000000000', 'written', 'x')).toBeNull();
+  });
+});

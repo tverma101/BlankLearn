@@ -26,12 +26,19 @@ import type {
   ProtectedSpan,
   SourceRange
 } from '../core/types.js';
+import { extractCards, type StudyCard } from '../core/facts.js';
+import { buildTest, checkLearnAnswer, gradeTest, learnRound } from '../core/study.js';
 import { ProblemError, problemFromUnknown } from './errors.js';
 import {
   assertNoOverrideConflicts,
   parseAnalyzeRequest,
   parseGenerationInput,
-  parseGradeRequest
+  parseCardsRequest,
+  parseGradeRequest,
+  parseLearnAnswerRequest,
+  parseLearnRoundRequest,
+  parseTestGradeRequest,
+  parseTestRequest
 } from './schemas.js';
 
 export type BuildServerOptions = {
@@ -328,6 +335,18 @@ function validateOverrides(
   }
 }
 
+function cardsFrom(sourceMarkdown: string, only?: string[]): StudyCard[] {
+  const all = extractCards(sourceMarkdown);
+  const cards = only ? all.filter((card) => only.includes(card.id)) : all;
+  if (cards.length === 0) {
+    throw new ProblemError(
+      'NO_ELIGIBLE_CANDIDATES',
+      only ? 'None of the requested cards are in these notes.' : 'No cards could be made from these notes.'
+    );
+  }
+  return cards;
+}
+
 async function assertOverridesResolve(input: GenerationInput): Promise<void> {
   if (!input.overrides?.include?.length && !input.overrides?.exclude?.length) {
     return;
@@ -446,6 +465,51 @@ export async function buildServer(
       );
     }
     return publicGradeResponse(result);
+  });
+
+  // Study modes (SEC-1): cards carry both sides, as flashcards need them.
+  // Test papers and learn questions carry no answer key; grading replays.
+  app.post('/api/cards', async (request) => {
+    const input = parseCardsRequest(request.body);
+    return { cards: cardsFrom(input.sourceMarkdown) };
+  });
+
+  app.post('/api/test', async (request) => {
+    const input = parseTestRequest(request.body);
+    return buildTest(cardsFrom(input.sourceMarkdown, input.cardIds), input.config, input.seed);
+  });
+
+  app.post('/api/test/grade', async (request) => {
+    const input = parseTestGradeRequest(request.body);
+    const result = gradeTest(cardsFrom(input.sourceMarkdown, input.cardIds), input.config, input.seed, input.answers);
+    if (result.testId !== input.testId) {
+      throw new ProblemError(
+        'EXERCISE_MISMATCH',
+        `testId "${input.testId}" does not match the replayed test "${result.testId}".`
+      );
+    }
+    return result;
+  });
+
+  app.post('/api/learn/round', async (request) => {
+    const input = parseLearnRoundRequest(request.body);
+    return learnRound(cardsFrom(input.sourceMarkdown), { mastery: input.mastery }, input.seed);
+  });
+
+  app.post('/api/learn/answer', async (request) => {
+    const input = parseLearnAnswerRequest(request.body);
+    const result = checkLearnAnswer(
+      cardsFrom(input.sourceMarkdown),
+      { mastery: input.mastery },
+      input.cardId,
+      input.type,
+      input.response,
+      input.override
+    );
+    if (!result) {
+      throw new ProblemError('NOT_FOUND', `Card "${input.cardId}" is not in these notes.`);
+    }
+    return result;
   });
 
   return app;

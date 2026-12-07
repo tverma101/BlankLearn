@@ -38,7 +38,12 @@ export default function BlankInput({
 }: BlankInputProps) {
   const hintLength = hintLevel === 'none' ? 0 : metadata?.hint.length ?? metadata?.displayLength ?? 0;
   const chars = Math.max(hintLength || value.length || 6, 4);
-  const widthCh = hintLevel === 'none' ? 12 : Math.min(Math.max(chars + 1, 7), 30);
+  const baseCh = hintLevel === 'none' ? 12 : Math.min(Math.max(chars + 1, 7), 30);
+  // With length hints shown, grow to fit longer typed text so it isn't clipped.
+  // With hints off, widths stay uniform by design.
+  const widthCh = hintLevel === 'none' ? baseCh : Math.min(Math.max(baseCh, value.length + 1), 30);
+  // Easy levels show the first letter in the blank itself (the old word bank's "A" toggle).
+  const firstLetterHint = hintLevel === 'first-and-length' ? metadata?.hint.firstLetter ?? '' : '';
   const inputId = `blank-${blankId}`;
   const describedBy = expected ? `${inputId}-feedback` : undefined;
   const statusWord =
@@ -72,7 +77,9 @@ export default function BlankInput({
         onChange={(event) => onChange(blankId, event.target.value)}
         onKeyDown={handleKeyDown}
         onClick={(event) => event.stopPropagation()}
-        placeholder={state === 'correct' ? '' : 'type here'}
+        // No generic "type here": the shaded, numbered field already reads as an input,
+        // and 20+ repeats were noise (and clipped in short blanks). Only real hints show.
+        placeholder={state === 'correct' || !firstLetterHint ? undefined : `${firstLetterHint}…`}
         aria-label={`Blank ${number}${statusWord ? `, ${statusWord}` : ''}`}
         aria-invalid={state === 'incorrect' || state === 'unanswered' ? true : undefined}
         aria-describedby={describedBy}
@@ -82,15 +89,9 @@ export default function BlankInput({
         spellCheck={false}
         style={{ width: `${widthCh}ch` }}
       />
-      {state === 'correct' && (
-        <span className="blank-mark" aria-hidden="true">
-          ✓
-        </span>
-      )}
       {expected && (state === 'incorrect' || state === 'unanswered') && (
         <span className="blank-expected" id={`${inputId}-feedback`}>
           <span className="sr-only">Answer: </span>
-          <span aria-hidden="true">→</span>
           {expected}
         </span>
       )}

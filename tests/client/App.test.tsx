@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import { loadSession, saveSession } from '../../src/client/storage';
+import { loadRecent, RECENT_KEY } from '../../src/client/recent';
+import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import type { GenerateResponse } from '../../src/core/types';
 import { GENERATION_INPUT, makeGenerateResponse, makeGradeResponse } from './fixtures';
 
@@ -126,6 +128,12 @@ async function resolvePending(request: PendingRequest | undefined, response: Res
   });
 }
 
+/** Difficulty is a sub-option: open it (if closed) and return the slider. */
+function difficultySlider(): HTMLElement {
+  if (!screen.queryByRole('slider')) fireEvent.click(screen.getByRole('button', { name: /^Difficulty:/ }));
+  return screen.getByLabelText('Difficulty');
+}
+
 beforeEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
@@ -139,25 +147,32 @@ describe('BlankLearn App flow', () => {
 
     render(<App />);
     expect(screen.getByRole('heading', { level: 1, name: 'BlankLearn' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Paste feedback. Retrieve it from memory.' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'paste your notes. get quizzed.' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Load biology sample' }));
-    const textarea = screen.getByLabelText('Paste Markdown or LaTeX tutor feedback') as HTMLTextAreaElement;
-    expect(textarea.value).toContain('Cellular respiration');
-    const sourceText = textarea.value;
+    // No disabled buttons on the first screen.
+    expect(screen.getAllByRole('button').filter((b) => (b as HTMLButtonElement).disabled)).toHaveLength(0);
+    expect(screen.queryByText('Blank density')).toBeNull();
+    // The rail is navigation only; difficulty stays collapsed until asked for.
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Main' }).textContent).toBe('New quizLibrary');
+    // With no history there is no "pick up" list, only the sample bar.
+    expect(screen.queryByRole('heading', { name: 'pick up' })).toBeNull();
 
-    fireEvent.change(screen.getByLabelText(/Blank density/), { target: { value: '70' } });
-    expect(screen.getByText('70 · Demanding')).toBeTruthy();
+    fireEvent.change(difficultySlider(), { target: { value: '70' } });
+    expect(screen.getByText('Demanding')).toBeTruthy();
+    const sourceText = SAMPLE_MARKDOWN;
 
-    fireEvent.click(screen.getByRole('button', { name: 'Generate blanks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
     const blank1 = (await screen.findByLabelText('Blank 1')) as HTMLInputElement;
     const blank2 = (await screen.findByLabelText('Blank 2')) as HTMLInputElement;
 
     const generateCall = calls.find((c) => c.url === '/api/generate');
     expect(generateCall?.body).toEqual({ sourceMarkdown: sourceText, difficulty: 70 });
     expect(document.querySelector('.cloze-document')?.textContent).not.toContain('⟦BL');
-    expect(screen.queryByLabelText('Paste Markdown or LaTeX tutor feedback')).toBeNull();
-    expect(screen.getByText(/Source hidden while studying/)).toBeTruthy();
+    expect(screen.queryByLabelText('Your notes')).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Main' }).textContent).toContain('Cellular respiration feedback');
+    // The sample never lands in recents.
+    expect(loadRecent()).toHaveLength(0);
 
     fireEvent.change(blank1, { target: { value: 'mitochondria' } });
     fireEvent.change(blank2, { target: { value: 'oxygen' } });
@@ -189,8 +204,9 @@ describe('BlankLearn App flow', () => {
       { blankId: 'BL000002', value: 'oxygen' }
     ]);
 
-    expect(screen.getByRole('button', { name: /Place .*glucose.* in blank 2/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /first-letter hint/ })).toBeNull();
+    // No word bank: the expected answer shows beside the missed blank instead.
+    expect(screen.queryByRole('region', { name: /word bank/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Go to blank/ })).toBeNull();
     expect(screen.queryByText(/12 characters/)).toBeNull();
     expect(screen.queryByText(/7 characters/)).toBeNull();
 
@@ -217,18 +233,19 @@ describe('BlankLearn App flow', () => {
     expect(writeText.mock.calls[0][0]).toContain('{{c1::mitochondria}}');
     expect(writeText.mock.calls[0][0]).toContain('{{c2::glucose}}');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit feedback' }));
-    const editingTextarea = screen.getByLabelText('Paste Markdown or LaTeX tutor feedback') as HTMLTextAreaElement;
+    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     fireEvent.change(editingTextarea, { target: { value: `${editingTextarea.value}\nExtra line.` } });
-    expect(screen.getByText(/Feedback edited/)).toBeTruthy();
+    expect(screen.getByText(/Notes or difficulty changed/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Regenerate' })).toBeTruthy();
   });
 
   it('shows a server error alert and keeps the pasted text', async () => {
     installFetch({ failGenerate: true });
     render(<App />);
-    const textarea = screen.getByLabelText('Paste Markdown or LaTeX tutor feedback') as HTMLTextAreaElement;
+    const textarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: '# Notes\n\nPhotosynthesis makes glucose.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Generate blanks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create quiz' }));
 
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toContain('Too little text to blank safely.');
@@ -239,8 +256,7 @@ describe('BlankLearn App flow', () => {
   it('retries a failed grading operation as grading, without regenerating or erasing answers', async () => {
     const { calls } = installFetch({ failGradeTimes: 1 });
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Load biology sample' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Generate blanks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
     fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
     fireEvent.change(screen.getByLabelText('Blank 2'), { target: { value: 'glucose' } });
 
@@ -257,43 +273,47 @@ describe('BlankLearn App flow', () => {
     expect((screen.getByLabelText('Blank 2, correct') as HTMLInputElement).value).toBe('glucose');
   });
 
-  it('restores a saved exercise and clears everything on Clear all', async () => {
+  it('restores a saved exercise and clears everything on Clear history', async () => {
     const { calls } = installFetch();
     seedExerciseSession();
 
     render(<App />);
     expect(await screen.findByText(/Restored your last exercise/)).toBeTruthy();
     expect((await screen.findByLabelText('Blank 1')) as HTMLInputElement).toMatchObject({ value: 'mitochondria' });
-    expect(screen.queryByLabelText('Paste Markdown or LaTeX tutor feedback')).toBeNull();
+    expect(screen.queryByLabelText('Your notes')).toBeNull();
     expect(calls.some((c) => c.url === '/api/generate')).toBe(false);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New quiz' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Paste feedback. Retrieve it from memory.' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'paste your notes. get quizzed.' })).toBeTruthy();
     });
-    expect((screen.getByLabelText('Paste Markdown or LaTeX tutor feedback') as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('');
     await waitFor(() => expect(loadSession()).toBeNull());
   });
 
-  it('New exercise invalidates an in-flight generation response', async () => {
+  it('New quiz invalidates an in-flight generation response', async () => {
     const { pending } = installControlledFetch();
     seedExerciseSession();
     render(<App />);
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Regenerate blanks' }));
+    // Regenerate only appears once the notes or difficulty differ from the quiz.
+    expect(screen.queryByRole('button', { name: 'Regenerate' })).toBeNull();
+    fireEvent.change(difficultySlider(), { target: { value: '30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
     await waitFor(() => expect(pending.generate).toHaveLength(1));
-    fireEvent.click(screen.getByRole('button', { name: 'New exercise' }));
-    expect(screen.getByRole('heading', { name: 'Paste feedback. Retrieve it from memory.' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New quiz' }));
+    expect(screen.getByRole('heading', { name: 'paste your notes. get quizzed.' })).toBeTruthy();
 
     await resolvePending(pending.generate[0], fakeResponse(makeGenerateResponse()));
     await waitFor(() => {
       expect(screen.queryByLabelText('Blank 1')).toBeNull();
-      expect(screen.getByRole('heading', { name: 'Paste feedback. Retrieve it from memory.' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'paste your notes. get quizzed.' })).toBeTruthy();
     });
   });
 
-  it('New exercise invalidates an in-flight grading response', async () => {
+  it('New quiz invalidates an in-flight grading response', async () => {
     const { pending } = installControlledFetch();
     seedExerciseSession();
     render(<App />);
@@ -301,13 +321,142 @@ describe('BlankLearn App flow', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]);
     await waitFor(() => expect(pending.grade).toHaveLength(1));
-    fireEvent.click(screen.getByRole('button', { name: 'New exercise' }));
-    expect(screen.getByRole('heading', { name: 'Paste feedback. Retrieve it from memory.' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New quiz' }));
+    expect(screen.getByRole('heading', { name: 'paste your notes. get quizzed.' })).toBeTruthy();
 
     await resolvePending(pending.grade[0], fakeResponse(makeGradeResponse()));
     await waitFor(() => {
       expect(screen.queryByRole('heading', { name: '1 of 2 correct' })).toBeNull();
-      expect(screen.getByRole('heading', { name: 'Paste feedback. Retrieve it from memory.' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'paste your notes. get quizzed.' })).toBeTruthy();
     });
+  });
+});
+
+describe('paste-first entry', () => {
+  const pasteInto = (el: Element, text: string) =>
+    fireEvent.paste(el, { clipboardData: { getData: () => text } });
+  const LONG_PASTE = `${GENERATION_INPUT.sourceMarkdown}\n\nThe Krebs cycle runs in the matrix and feeds electrons forward.`;
+
+  it('generates immediately when feedback is pasted into the empty box', async () => {
+    const { calls } = installFetch();
+    render(<App />);
+    const textarea = screen.getByLabelText('Your notes');
+    const pasted = LONG_PASTE.replace(/\n/g, '\r\n');
+    pasteInto(textarea, pasted);
+
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    const generateCall = calls.find((c) => c.url === '/api/generate');
+    expect(generateCall?.body.sourceMarkdown).toBe(LONG_PASTE);
+    // Normalised newlines mean the fresh exercise is not flagged as edited.
+    expect(screen.queryByText(/Notes or difficulty changed/)).toBeNull();
+  });
+
+  it('only fills the box for a short paste or when text is already there', () => {
+    const { calls } = installFetch();
+    render(<App />);
+    const textarea = screen.getByLabelText('Your notes');
+    pasteInto(textarea, 'just a few words');
+    fireEvent.change(textarea, { target: { value: 'existing text' } });
+    pasteInto(textarea, LONG_PASTE);
+    expect(calls.some((c) => c.url === '/api/generate')).toBe(false);
+  });
+
+  it('generates with Cmd/Ctrl+Enter from the editor', async () => {
+    const { calls } = installFetch();
+    render(<App />);
+    const textarea = screen.getByLabelText('Your notes');
+    fireEvent.change(textarea, { target: { value: GENERATION_INPUT.sourceMarkdown } });
+    fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true });
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(1);
+  });
+});
+
+describe('first screen: files and recent quizzes', () => {
+  const file = (name: string, text: string) => new File([text], name, { type: 'text/plain' });
+  const chooseFile = (f: File) =>
+    fireEvent.change(screen.getByLabelText('Notes file'), { target: { files: [f] } });
+
+  it('starts a quiz from a chosen .md file, stripping a BOM and CRLF', async () => {
+    const { calls } = installFetch();
+    render(<App />);
+    chooseFile(file('cells.md', '\uFEFF# Cells\r\n\r\nThe mitochondria makes glucose energy.'));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    expect(calls.find((c) => c.url === '/api/generate')?.body).toEqual({
+      sourceMarkdown: '# Cells\n\nThe mitochondria makes glucose energy.',
+      difficulty: 45
+    });
+  });
+
+  it('starts a quiz from a dropped file', async () => {
+    const { calls } = installFetch();
+    render(<App />);
+    const zone = screen.getByRole('region', { name: 'Add notes' });
+    fireEvent.drop(zone, { dataTransfer: { files: [file('notes.txt', GENERATION_INPUT.sourceMarkdown)], types: ['Files'] } });
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(1);
+  });
+
+  it('rejects unsupported and oversized files before any request', async () => {
+    const { calls } = installFetch();
+    render(<App />);
+    chooseFile(file('lecture.pdf', 'whatever'));
+    expect((await screen.findByRole('alert')).textContent).toContain("lecture.pdf isn't a .md or .txt file");
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+
+    chooseFile(file('huge.md', 'a '.repeat(60 * 1024)));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('the limit is 100 KB'));
+    expect(calls.some((c) => c.url === '/api/generate')).toBe(false);
+  });
+
+  it('lists a quiz under pick up with its score, and reopens it at the saved difficulty', async () => {
+    const { calls } = installFetch();
+    render(<App />);
+    fireEvent.change(difficultySlider(), { target: { value: '70' } });
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: GENERATION_INPUT.sourceMarkdown } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create quiz' }));
+    fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]);
+    expect(await screen.findByRole('heading', { name: '1 of 2 correct' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'New quiz' }));
+    fireEvent.change(difficultySlider(), { target: { value: '10' } });
+    const card = screen.getByRole('button', { name: /Cells/ });
+    expect(card.textContent).toContain('50%');
+    expect(card.textContent).toContain('2 blanks');
+    expect(card.textContent).toContain('Demanding');
+    expect(screen.getByRole('heading', { name: 'pick up' })).toBeTruthy();
+    expect(card.querySelector('.lead-badge')?.className).toContain('is-mid');
+
+    fireEvent.click(card);
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    const generates = calls.filter((c) => c.url === '/api/generate');
+    expect(generates).toHaveLength(2);
+    expect(generates[1].body).toEqual(GENERATION_INPUT);
+
+    fireEvent.click(screen.getByRole('button', { name: 'New quiz' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
+    expect(screen.queryByRole('button', { name: /Cells/ })).toBeNull();
+    expect(localStorage.getItem(RECENT_KEY)).toBeNull();
+  });
+});
+
+describe('sidebar', () => {
+  it('closes and reopens, keeps focus on the toggle, and remembers the choice', () => {
+    const { unmount } = render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Close sidebar' }));
+    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
+    const open = screen.getByRole('button', { name: 'Open sidebar' });
+    expect(document.activeElement).toBe(open);
+    expect(screen.getByRole('heading', { level: 1, name: 'BlankLearn' })).toBeTruthy();
+    expect(localStorage.getItem('blanklearn:rail')).toBe('closed');
+
+    unmount();
+    render(<App />);
+    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open sidebar' }));
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close sidebar' }));
+    expect(localStorage.getItem('blanklearn:rail')).toBeNull();
   });
 });

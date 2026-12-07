@@ -25,6 +25,28 @@ Accepts `sourceMarkdown`, `difficulty` (0–100), optional generation/normalizat
 
 Accepts the exact `generationInput`, optional `exerciseId`, and submitted `{ blankId, value }` answers. Replays generation server-side and returns per-blank correctness plus post-submission expected answers.
 
+### Study modes
+
+All study endpoints are stateless like grading: each request carries the
+notes, and the server rebuilds the cards (and the paper) from them. What each
+mode may send to the client is set out in [`SECURITY_MODEL.md`](SECURITY_MODEL.md).
+
+- `POST /api/cards` `{ sourceMarkdown }` → `{ cards }`. Each card has `id`,
+  `kind` (`definition` or `cloze`), `term`, `definition`, `context` and `line`.
+  Both sides are included because flashcards and match show them. `422
+  NO_ELIGIBLE_CANDIDATES` when the notes have no definitions or bold key terms.
+- `POST /api/test` `{ sourceMarkdown, config: { count, types, answerWith }, seed, cardIds? }`
+  → `{ testId, questions }`. Types are `written`, `choice`, `true-false` and
+  `matching`. No answer key: options are unlabelled and seeded-shuffled.
+  `cardIds` restricts the paper (retake missed).
+- `POST /api/test/grade` the same fields plus `testId` and `answers` (keyed by
+  question id) → `{ correct, total, results }` with expected answers and the
+  source sentence. `409 EXERCISE_MISMATCH` when the replayed paper differs.
+- `POST /api/learn/round` `{ sourceMarkdown, mastery, seed }` → up to seven
+  questions (choice for new cards, written after) and the mastery counts.
+- `POST /api/learn/answer` `{ sourceMarkdown, mastery, cardId, type, response, override? }`
+  → `{ correct, close, expected, context, state }`. `override` is "I was right".
+
 ## Error model
 
 Errors use `application/problem+json`-style objects. Validation failures are `400`; oversized input is `413`; unsupported media type is `415`; semantic generation/override failures are `422`.

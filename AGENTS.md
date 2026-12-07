@@ -15,6 +15,6 @@
 
 ## Product invariants
 - Never corrupt Markdown, code, or math spans.
-- Never include correct answers in generate responses.
+- Never include correct answers in generate responses. Per-mode rules for tests, learn, flashcards and match are in `docs/SECURITY_MODEL.md`.
 - Identical input and config must produce identical output.
 - No giant ML model or hosted AI dependency.
