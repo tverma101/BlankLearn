@@ -45,7 +45,11 @@ text, and an added card whose term already exists is skipped.
 - `POST /api/test` `{ sourceMarkdown, config: { count, types, answerWith }, seed, cardIds? }`
   → `{ testId, questions }`. Types are `written`, `choice`, `true-false` and
   `matching`. No answer key: options are unlabelled and seeded-shuffled.
-  `cardIds` restricts the paper (retake missed).
+  `cardIds` restricts the paper (retake missed). `testId` is content-addressed:
+  it covers `STUDY_VERSION`, the seed, the config, and every card's
+  kind/term/definition in source order. Editing a graded card changes the id
+  even though the card id survives for progress. This is a contract change:
+  ids from the old card-id-only scheme are invalid.
 - `POST /api/test/grade` the same fields plus `testId` and `answers` (keyed by
   question id) → `{ correct, total, results }` with expected answers and the
   source sentence. `409 EXERCISE_MISMATCH` when the replayed paper differs.

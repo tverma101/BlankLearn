@@ -8,7 +8,7 @@
  */
 
 import type { StudyCard } from './facts.js';
-import { sha256Hex } from './hash.js';
+import { computePrefixedId, sha256Hex } from './hash.js';
 import { editDistance, normalizeAnswer } from './normalize.js';
 import { STOPWORDS } from './candidates.js';
 
@@ -41,6 +41,8 @@ type Keyed = PublicQuestion & { key: number | boolean | number[] | string; cards
 
 export const MAX_TEST_QUESTIONS = 50;
 export const LEARN_ROUND_SIZE = 7;
+/** Version of the study paper id contract. Bump when paper construction changes. */
+export const STUDY_VERSION = 'blanklearn-study-v1';
 
 // ── Seeded randomness ─────────────────────────────────────────────────────────
 
@@ -114,7 +116,15 @@ export function distractorsFor(card: StudyCard, side: Side, pool: readonly Study
 // ── Practice tests ────────────────────────────────────────────────────────────
 
 function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: string): { testId: string; questions: Keyed[] } {
-  const testId = `test_${sha256Hex(`${seed}\u0000${JSON.stringify(config)}\u0000${cards.map((c) => c.id).join(',')}`).slice(0, 16)}`;
+  // Card ids deliberately survive edits so progress stays attached; the id
+  // must therefore cover the graded content itself, not just those ids. The
+  // cards array stays ordered because the paper is built from that order.
+  const testId = computePrefixedId('test', {
+    studyVersion: STUDY_VERSION,
+    seed,
+    config,
+    cards: cards.map(({ kind, term, definition }) => ({ kind, term, definition })),
+  });
   const rng = seededRng(testId);
   const types: QuestionType[] = config.types.length ? [...new Set(config.types)] : ['written'];
   const count = Math.max(1, Math.min(config.count, cards.length, MAX_TEST_QUESTIONS));

@@ -46,6 +46,26 @@ describe('practice tests', () => {
     expect(buildTest(cards, ALL_TYPES, 's1').testId).not.toBe(buildTest(cards, ALL_TYPES, 's2').testId);
   });
 
+  it('changes the paper id when graded card content changes but the card id does not', () => {
+    const first = cards[0] as StudyCard;
+    const edited = cards.map((card) =>
+      card.id === first.id ? { ...card, definition: 'Edited definition' } : card,
+    );
+    const before = buildTest(cards, ALL_TYPES, 'content');
+    const after = buildTest(edited, ALL_TYPES, 'content');
+    expect(edited[0]?.id).toBe(first.id);
+    expect(after.testId).not.toBe(before.testId);
+  });
+
+  it('is insensitive to input object key order but preserves card order', () => {
+    const a: TestConfig = { count: 5, types: ['written'], answerWith: 'term' };
+    const b: TestConfig = { answerWith: 'term', types: ['written'], count: 5 };
+    expect(buildTest(cards, a, 'order').testId).toBe(buildTest(cards, b, 'order').testId);
+    expect(buildTest([...cards].reverse(), a, 'order').testId).not.toBe(
+      buildTest(cards, a, 'order').testId,
+    );
+  });
+
   it('asks each card once and mixes the chosen types', () => {
     const paper = buildTest(cards, ALL_TYPES, 'mix');
     const types = new Set(paper.questions.map((q) => q.type));

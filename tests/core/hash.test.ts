@@ -3,6 +3,7 @@ import {
   candidateIdFor,
   canonicalJson,
   computeExerciseId,
+  computePrefixedId,
   hashCanonical,
   sha256Hex,
   stableHash,
@@ -93,6 +94,16 @@ describe('computeExerciseId / candidateIdFor', () => {
     expect(
       computeExerciseId({ sourceMarkdown: 'abc', difficulty: 50, seed: 'x' })
     ).not.toBe(base);
+  });
+
+  it('uses one canonical prefixed-id rule for object order and array order', () => {
+    expect(computePrefixedId('test', { b: 1, a: [1, 2] })).toBe(
+      computePrefixedId('test', { a: [1, 2], b: 1 }),
+    );
+    expect(computePrefixedId('test', { a: [1, 2] })).not.toBe(
+      computePrefixedId('test', { a: [2, 1] }),
+    );
+    expect(computePrefixedId('test', { a: 1 })).toMatch(/^test_[0-9a-f]{20}$/);
   });
 
   it('produces stable, distinct candidate ids', () => {
