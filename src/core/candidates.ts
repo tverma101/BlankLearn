@@ -49,7 +49,7 @@ const UNITS = new Set(
   (
     'm cm mm km nm µm μm kg g mg µg μg lb lbs oz s ms sec secs second seconds min mins minute minutes h hr hrs hour hours ' +
     'day days week weeks month months year years yr yrs l ml liter liters litre litres mol mols pa n j w hz khz mhz k cal kcal ev atm psi mph kph ' +
-    'ft foot feet in inch inches yd yard yards mi mile miles percent cm² cm³ m² m³ mm² km²'
+    'ft foot feet in inch inches yd yard yards mi mile miles percent degree degrees mv cm² cm³ m² m³ mm² km²'
   ).split(/\s+/),
 );
 
@@ -643,6 +643,14 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
           score += 1;
           reasons.push('precise-number');
         }
+        // A leading sign is part of the quantity: blanking `70` from `-70 mV`
+        // leaves the sign outside the answer and is not a standalone numeral.
+        const sign = source[tok.start - 1];
+        const beforeSign = source[tok.start - 2];
+        const signed =
+          (sign === '-' || sign === '−') &&
+          (beforeSign === undefined || /[\s([{:;,]/u.test(beforeSign));
+        const numberStart = signed ? tok.start - 1 : tok.start;
         // Number + unit combinations (adjacent or single-space separated).
         const percentEnd = source[tok.end] === '%' ? tok.end + 1 : null;
         const next = toks[ti + 1];
@@ -650,10 +658,12 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         if (unitEnd === null && next && next.cls !== 'number') {
           const between = node.text.slice(endLocal, next.start - node.range.start);
           const hasDegree = between.includes('°');
-          const isUnit =
+          const plainUnit =
             /^\s*°?\s*$/.test(between) &&
             (UNITS.has(next.normalized) || (hasDegree && /^[A-Z]$/.test(next.text)));
-          if (isUnit) unitEnd = next.end;
+          // `10-fold` is one quantity: the hyphen binds the multiplier.
+          const foldUnit = between === '-' && next.normalized === 'fold';
+          if (plainUnit || foldUnit) unitEnd = next.end;
         }
         // A bare number is a quantity only when it stands alone. When a unit
         // follows, the unit span owns the quantity; when the number labels a
@@ -668,9 +678,9 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
           : unitEnd !== null || attachedSymbol
             ? ['bare-number']
             : [];
-        pushTokenCandidate(tok, 'number', tok.start, tok.end, score, reasons, numberIneligible);
+        pushTokenCandidate(tok, 'number', numberStart, tok.end, score, reasons, numberIneligible);
         if (unitEnd !== null) {
-          pushTokenCandidate(tok, 'unit', tok.start, unitEnd, 9 + ctx.bonus, ['number-with-unit', ...ctx.reasons]);
+          pushTokenCandidate(tok, 'unit', numberStart, unitEnd, 9 + ctx.bonus, ['number-with-unit', ...ctx.reasons]);
         }
         return;
       }

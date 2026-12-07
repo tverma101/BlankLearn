@@ -271,4 +271,133 @@ describe('automatic blank quality', () => {
       );
     }
   });
+
+  it('recalls whole objects across a generated SVO corpus without verb-headed blanks', () => {
+    const subjects: Array<[string, string]> = [
+      ['cell', 'cells'],
+      ['enzyme', 'enzymes'],
+      ['protein', 'proteins'],
+      ['membrane', 'membranes'],
+      ['nucleus', 'nuclei'],
+      ['mitochondrion', 'mitochondria'],
+    ];
+    const verbs: Array<[string, string]> = [
+      ['produces', 'produce'],
+      ['regulates', 'regulate'],
+      ['synthesizes', 'synthesize'],
+      ['binds', 'bind'],
+    ];
+    const objects = ['glucose', 'proteins', 'amino acids', 'calcium ions'];
+    const cueWords = new Set([
+      'mean',
+      'means',
+      'called',
+      'known',
+      'refers',
+      'sign',
+      'check',
+    ]);
+
+    for (const [singular, plural] of subjects) {
+      for (const [v3, base] of verbs) {
+        for (const object of objects) {
+          for (const [source, verb] of [
+            [`The ${singular} ${v3} ${object}.`, v3],
+            [`${plural[0]!.toUpperCase()}${plural.slice(1)} ${base} ${object}.`, base],
+          ] as Array<[string, string]>) {
+            const generated = generateCloze({ sourceMarkdown: source, difficulty: 85 });
+            const texts = generated.blanks.map((blank) =>
+              source.slice(blank.range.start, blank.range.end),
+            );
+            // `Proteins produce proteins.` is the one generated shape with
+            // the same surface on both sides of the predicate. The
+            // answer-visibility invariant makes the object unblankable, so
+            // the all-plural form is intentionally silent.
+            if (texts.length === 0 && plural.toLowerCase() === object) {
+              continue;
+            }
+            expect(texts.length, source).toBeGreaterThan(0);
+            for (const text of texts) {
+              const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+              expect(words, `${source} :: ${text}`).not.toContain(verb);
+              expect(
+                words.filter((word) => cueWords.has(word)),
+                `${source} :: ${text}`,
+              ).toEqual([]);
+              expect(text, `${source} :: ${text}`).not.toMatch(/^\d+$/);
+            }
+            // These objects carry the definition; they must survive whole.
+            if (object === 'glucose' || object === 'amino acids' || object === 'calcium ions') {
+              expect(texts, `${source} whole object`).toContain(object);
+            }
+            const again = generateCloze({ sourceMarkdown: source, difficulty: 85 });
+            expect(again.exerciseId, source).toBe(generated.exerciseId);
+            expect(again.clozeMarkdown, source).toBe(generated.clozeMarkdown);
+          }
+        }
+      }
+    }
+  });
+
+  it('keeps quantities with their units instead of blanking a bare numeral', () => {
+    const cases: Array<[string, string]> = [
+      ['The membrane potential is about -70 mV in a resting neuron.', '-70 mV'],
+      ['Heat the mixture to 95 degrees for five minutes.', '95 degrees'],
+      ['The enzyme increases the rate by 10-fold at 37 °C.', '10-fold'],
+      ['The reaction uses 1/2 mole of carbon at 300 °C.', '1/2'],
+    ];
+    for (const [source, quantity] of cases) {
+      for (const difficulty of [45, 70, 85]) {
+        expect(
+          blankTexts(source, difficulty).filter((text) => /^-?\d+$/.test(text)),
+          `${source} @${difficulty}`,
+        ).toEqual([]);
+      }
+      expect(blankTexts(source, 85), source).toContain(quantity);
+    }
+    // A heading label or an attached formula is never a standalone blank.
+    expect(blankTexts('# 5. Why the balloon stays flat', 85)).toEqual([]);
+    expect(
+      blankTexts(
+        'Aerobic respiration consumes 6 O2 molecules and produces 6 CO2 molecules.',
+        85,
+      ),
+    ).not.toContain('6');
+  });
+
+  it('blanks a definition next to a worked example without touching the example', () => {
+    const source = [
+      '# Cell energy',
+      '',
+      'Glycolysis splits glucose in half and produces ATP.',
+      '',
+      'For example, a muscle cell converts glycogen to lactate during sprinting.',
+      '',
+      'Oxidative phosphorylation produces most ATP.',
+      '',
+      'For instance, the electron transport chain pumps protons across the inner membrane.',
+    ].join('\n');
+    const parsed = parseMarkdownDocument(source);
+    expect(parsed.illustrativeSpans.length).toBeGreaterThan(0);
+    const generated = generateCloze({ sourceMarkdown: source, difficulty: 85 });
+    const texts = generated.blanks.map((blank) =>
+      source.slice(blank.range.start, blank.range.end),
+    );
+    expect(texts).toContain('glucose');
+    for (const blank of generated.blanks) {
+      for (const span of parsed.illustrativeSpans) {
+        const overlaps = blank.range.start < span.range.end && span.range.start < blank.range.end;
+        expect(
+          overlaps,
+          `blank ${JSON.stringify(source.slice(blank.range.start, blank.range.end))} overlaps an example`,
+        ).toBe(false);
+      }
+    }
+    expect(generated.clozeMarkdown).toContain(
+      'For example, a muscle cell converts glycogen',
+    );
+    expect(generated.clozeMarkdown).toContain(
+      'For instance, the electron transport chain pumps protons',
+    );
+  });
 });

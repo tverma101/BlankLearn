@@ -38,7 +38,12 @@ that knows every policy:
   same spelling after a singular head is a noun compound (`lactate
   dehydrogenase`, `kinase activity`). The object after a clause boundary is a
   fresh noun phrase, so the quiz keeps `glucose` or `energy` instead of
-  shadowing it with the verb.
+  shadowing it with the verb. Adjective evidence is one closed lexicon: a
+  suffix-less adjective such as `amino` proves `amino acids` nominal and keeps
+  the preceding 3sg verb finite. A possessive (`the cell's membrane`) and a
+  mid-sentence proper name (`Krebs cycle`) are not plural subjects. The word
+  proof also consumes the finite-verb verdict, so a bare predicate can never
+  be a standalone blank.
 - `substantive.ts` owns whether a candidate is study content: a heading or a
   definition cue anywhere in the span is ineligible, and the noun proof uses
   the same cue predicate as a boundary so the concept beside the cue
@@ -77,7 +82,7 @@ Agents must not edit `src/core/types.ts`, package files, or files outside their 
 
 `illustrative.ts` detects content that must not be blanked automatically: example/sample section headings, blocks labelled `Example:`/`Sample problem:`/`For example`, and sentences or clauses introduced by `for example`, `for instance`, `e.g.`, `such as`, or `examples include`. Table header cells named `Example`/`Sample` protect their own column's cells only, not later blocks. Detection is deterministic and errs toward preserving content when a context is ambiguous. Extraction marks overlapping candidates `illustrative-example`; the selector never accepts them automatically. All section headings are marked `section-title` and skipped by automatic blanking, as are table header labels, instructional imperatives such as "Calculate" or "Explain", and phrases that cross a predicate. A manual include override can still target a heading, but an include that overlaps an illustrative span or targets a structural table header is rejected with a `MANUAL_OVERRIDE_REJECTED` warning instead of altering protected content.
 
-`extractCandidates(parsed, input): CandidateExtraction` in `candidates.ts` scores word/phrase/math/chemistry candidates. Candidates must lie wholly inside one prose text node and must not overlap protected spans unless they are atomic math candidates explicitly enabled by difficulty/options. Protected spans include inline/fenced code, math, YAML/TOML front matter, reference definitions, link destinations and labels, image alt text, HTML entities, and raw HTML. A lone dollar amount such as `$5` is treated as currency rather than an unclosed math delimiter.
+`extractCandidates(parsed, input): CandidateExtraction` in `candidates.ts` scores word/phrase/math/chemistry candidates. A number is a standalone candidate only when no unit, percent, formula or hyphenated multiplier owns the quantity; `-70 mV`, `95 degrees` and `10-fold` are single quantity spans. Candidates must lie wholly inside one prose text node and must not overlap protected spans unless they are atomic math candidates explicitly enabled by difficulty/options. Protected spans include inline/fenced code, math, YAML/TOML front matter, reference definitions, link destinations and labels, image alt text, HTML entities, and raw HTML. A lone dollar amount such as `$5` is treated as currency rather than an unclosed math delimiter.
 
 `resolveDifficulty(difficulty, options)` in `difficulty.ts` and `selectCandidates(extraction, parsed, input)` in `select.ts` implement deterministic density/overlap/spacing selection. `override-validation.ts` is the single owner of include safety (complete-noun-phrase, function-word, phrase-shadow, token alignment, protected spans, conflicts); the public engine throws its first refusal with a documented problem code, and the HTTP layer only maps that code. `overrides.ts` resolves the validated selector intent; `generate.ts` resolves it before calling the selector so the same include is not applied twice. Automatic selection uses one blank per normalized answer by default; `allowRepeatAnswers: true` is the explicit opt-in for repeated surfaces. Long paragraph blocks are capped in 60-word virtual chunks (three blanks per chunk by default) so a large single-paragraph paste cannot collapse to three blanks; an explicit `maxBlanksPerBlock` remains a cap for the real block. `selection-policy.ts` is the single source of those defaults and of `difficultyKeepCount`, which ramps the final count against the safe distinct pool (see the Difficulty section).
 
