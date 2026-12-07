@@ -386,6 +386,46 @@ describe('automatic blank quality', () => {
     }
   });
 
+  it('restores already-blankable named compounds and their includes', () => {
+    const cases: Array<[string, string]> = [
+      ['Calvin cycle fixes carbon.', 'Calvin cycle'],
+      ['Cori cycle produces lactate.', 'Cori cycle'],
+      ['Urea cycle converts ammonia.', 'Urea cycle'],
+      ['Golgi apparatus modifies proteins.', 'Golgi apparatus'],
+      ['Benedict test detects glucose.', 'Benedict test'],
+      ['Warburg effect describes glycolysis.', 'Warburg effect'],
+    ];
+    for (const [source, term] of cases) {
+      for (const difficulty of [70, 85]) {
+        expect(blankTexts(source, difficulty), source).toContain(term);
+        const included = generateCloze({
+          sourceMarkdown: source,
+          difficulty,
+          overrides: { include: [{ text: term }] },
+        });
+        expect(
+          included.blanks.map((blank) => source.slice(blank.range.start, blank.range.end)),
+          `${source} @${difficulty} include`,
+        ).toContain(term);
+      }
+    }
+  });
+
+  it('recognizes single-word and coordinated names without fragments', () => {
+    for (const difficulty of [70, 85]) {
+      expect(blankTexts('Zeta potential measures charge.', difficulty)).toContain('Zeta potential');
+      expect(blankTexts('Hershey Chase experiment confirmed DNA.', difficulty)).toContain('DNA');
+
+      const watson = blankTexts('Watson and Crick model works well.', difficulty);
+      expect(watson).toContain('Watson and Crick model');
+      expect(watson).not.toContain('Crick model');
+
+      const facilitated = blankTexts('Facilitated diffusion works well.', difficulty);
+      expect(facilitated).toContain('Facilitated diffusion');
+      expect(facilitated).not.toContain('well');
+    }
+  });
+
   it('keeps quantities with their units instead of blanking a bare numeral', () => {
     const cases: Array<[string, string]> = [
       ['The membrane potential is about -70 mV in a resting neuron.', '-70 mV'],

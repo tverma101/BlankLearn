@@ -45,18 +45,19 @@ that knows every policy:
   make the next noun a base predicate; the phrase proof also consumes the
   clause-predicate verdict, so a pair such as `produces ATP` cannot re-enter as
   a term through the per-token fallback. The name-compound verdict recognizes
-  capitalized compounds by shape rather than by a fixed eponym list: a
-  multiword name (`Hardy Weinberg principle`, `Le Chatelier principle`) is
-  enough, while a single capitalized word needs a study-noun head (`Nernst
-  equation`, `Michaelis constant`), which keeps ordinary sentence-initial
-  compounds (`Lactate dehydrogenase`, `Facilitated diffusion`) out. The
-  name-compound subject is a fallback content blank when the predicate takes
-  no object (`Krebs cycle occurs`, `Krebs cycle works well`, `Ames test
-  works`); with a nominal object the object is quizzed instead (`Ames test
-  detects mutations`). Adverbs such as `well` are never objects or standalone
-  blanks. This rule is `blanklearn-cloze-v30`. The word proof consumes the
-  finite-verb verdict too, so a bare predicate can never be a standalone
-  blank.
+  capitalized compounds by shape rather than by a study-head list: multiword
+  names (`Hardy Weinberg principle`, `Le Chatelier principle`) and coordinated
+  names (`Watson and Crick model`) are recognized directly, while a single
+  capitalized word must be spelled as a name rather than an ordinary chemistry,
+  verb or noun form (`Zeta potential`, but not `Sodium pump`, `Lactate
+  dehydrogenase` or `Facilitated diffusion`). The established object-first
+  eponyms (`Ames test detects mutations`, `Krebs cycle produces ATP`) keep
+  their object; newly recognized single-word name subjects own the blank even
+  when the predicate has an object (`Calvin cycle fixes carbon`, `Golgi
+  apparatus modifies proteins`). Adverbs such as `well` and short
+  non-nominal words are never objects or standalone blanks. This rule is
+  `blanklearn-cloze-v31`. The word proof consumes the finite-verb verdict too,
+  so a bare predicate can never be a standalone blank.
 - `substantive.ts` owns whether a candidate is study content: a heading or a
   definition cue anywhere in the span is ineligible, and the noun proof uses
   the same cue predicate as a boundary so the concept beside the cue

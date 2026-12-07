@@ -285,13 +285,24 @@ function isNameWord(tok: TermToken | undefined): boolean {
  * equilibrium` is a fragment of `Hardy Weinberg equilibrium`, and `Weinberg`
  * alone is not a term at that occurrence. */
 function startsInsideName(toks: readonly TermToken[], index: number): boolean {
-  if (index <= 0 || !isNameWord(toks[index]) || !isNameWord(toks[index - 1])) {
-    return false;
+  if (index <= 0 || !isNameWord(toks[index])) return false;
+  const previous = toks[index - 1];
+  if (isNameWord(previous)) {
+    return gapIsWhitespace(
+      previous.node,
+      previous,
+      toks[index] as TermToken,
+    );
   }
-  return gapIsWhitespace(
-    toks[index - 1]!.node,
-    toks[index - 1] as TermToken,
-    toks[index] as TermToken,
+  // The second half of a coordinated name (`Crick` in `Watson and Crick`)
+  // is not a separate term either.
+  const beforePrevious = toks[index - 2];
+  return (
+    index >= 2 &&
+    isWord(previous) &&
+    previous.normalized === 'and' &&
+    isNameWord(beforePrevious) &&
+    gapIsWhitespace(previous.node, previous, toks[index] as TermToken)
   );
 }
 
@@ -301,7 +312,9 @@ function isNamePredicateAt(toks: readonly TermToken[], index: number): boolean {
   if (LINKING_VERBS.has(tok.normalized) || SUBJECT_AUXILIARIES.has(tok.normalized)) {
     return true;
   }
-  return isThirdPersonLike(tok) && !hasNounStemEvidence(tok);
+  // A past-tense predicate (`Hershey Chase experiment confirmed DNA`) is
+  // still the predicate of the name subject, not a compound continuation.
+  return isVerbForm(tok) || (isThirdPersonLike(tok) && !hasNounStemEvidence(tok));
 }
 
 /** The one owner of "is this a capitalized name compound subject?". A name
@@ -325,15 +338,33 @@ function nameCompoundAt(
     return null;
   }
   let nameEnd = start;
-  while (
-    isNameWord(toks[nameEnd + 1]) &&
-    gapIsWhitespace(
-      toks[nameEnd]!.node,
-      toks[nameEnd] as TermToken,
-      toks[nameEnd + 1] as TermToken,
-    )
-  ) {
-    nameEnd += 1;
+  for (;;) {
+    const next = toks[nameEnd + 1];
+    if (
+      isNameWord(next) &&
+      gapIsWhitespace(
+        toks[nameEnd]!.node,
+        toks[nameEnd] as TermToken,
+        next,
+      )
+    ) {
+      nameEnd += 1;
+      continue;
+    }
+    // `Watson and Crick model`: the coordinator is part of the name run, so
+    // the whole name owns the blank instead of exposing `Crick model`.
+    const afterAnd = toks[nameEnd + 2];
+    if (
+      isWord(next) &&
+      next.normalized === 'and' &&
+      isNameWord(afterAnd) &&
+      gapIsWhitespace(toks[nameEnd]!.node, toks[nameEnd] as TermToken, next) &&
+      gapIsWhitespace(next.node, next, afterAnd)
+    ) {
+      nameEnd += 2;
+      continue;
+    }
+    break;
   }
   const head = nameEnd + 1;
   const headTok = toks[head];
@@ -346,17 +377,14 @@ function nameCompoundAt(
     return null;
   }
   if (isAdverbToken(headTok)) return null;
-  // A single capitalized word is a name only when its head is a study noun
-  // (`Nernst equation`, `Ames test`). Without this, ordinary sentence-initial
-  // noun compounds (`Lactate dehydrogenase`, `Facilitated diffusion`) would be
-  // claimed as proper names and lose their object fallback. Multiword names
-  // (`Hardy Weinberg`, `Le Chatelier`) are unambiguous and skip the head list.
-  if (
-    nameEnd === start &&
-    !(isWord(headTok) && COMMON_NAME_HEADS.has(headTok.normalized))
-  ) {
-    return null;
-  }
+  // A single capitalized word is a name when its own spelling is not an
+  // ordinary chemistry, verb or noun form. This keeps sentence-initial
+  // compounds such as `Sodium pump`, `Lactate dehydrogenase` and
+  // `Facilitated diffusion` on the ordinary pair proof while recognizing
+  // eponyms the old fixed head list missed (`Zeta potential`). Multiword
+  // names (`Hardy Weinberg`, `Le Chatelier`, `Watson and Crick`) are
+  // unambiguous and skip this check.
+  if (nameEnd === start && !isStandaloneNameWord(toks[start])) return null;
   const predicate = head + 1;
   const predicateTok = toks[predicate];
   if (
@@ -369,16 +397,33 @@ function nameCompoundAt(
   return { head, predicate };
 }
 
-/** Common study-guide heads without derivational morphology (`test`, `model`).
- * They are heads, not names: a single capitalized word is accepted as a name
- * only before one of these (`Ames test`, `Nernst equation`), never before an
- * ordinary predicate or derivational noun (`Cells produce`, `Lactate
- * dehydrogenase`). Multiword names do not need the list. */
-const COMMON_NAME_HEADS = new Set(
-  'test assay trial study model principle law effect theory hypothesis method protocol technique experiment analysis curve plot graph table diagram apparatus setup stain reaction process pathway cycle equation constant coefficient index scale factor'.split(
-    ' ',
-  ),
+/** Name words whose established #76 behavior is object-first (`Ames test
+ * detects`, `Krebs cycle produces`). This is a policy list, not a recognition
+ * gate: every capitalized name compound still enters through
+ * `nameCompoundAt`. */
+const OBJECT_FIRST_NAME_WORDS = new Set(
+  'ames chase ebbinghaus hess krebs lewis mullis parnas'.split(' '),
 );
+
+/** A single capitalized word is safe as a name when it is not an ordinary
+ * content word with productive morphology. The exclusions are spelling
+ * classes, not a list of study heads: chemical nouns (`Sodium`, `Lactate`),
+ * participles (`Facilitated`), and noun-shaped words (`Reaction`, `Enzyme`)
+ * already have an ordinary compound reading. */
+function isStandaloneNameWord(tok: TermToken | undefined): boolean {
+  if (!isWord(tok) || !isNameWord(tok)) return false;
+  // A sentence-initial plural common noun (`Cells produce`, `Ribosomes
+  // assemble`, `Enzymes phosphorylate`) is a subject, not a name. The
+  // established object-first eponyms ending in `-s` still enter here.
+  if (
+    (isThirdPersonLike(tok) || isPluralLike(tok)) &&
+    !OBJECT_FIRST_NAME_WORDS.has(tok.normalized)
+  ) {
+    return false;
+  }
+  if (isVerbForm(tok) || isStrongSingularNoun(tok) || isAdjectiveToken(tok)) return false;
+  return !/(?:ate|ite|ide|ase|zyme|ose|gen|ium)$/u.test(tok.normalized);
+}
 
 /** True when the token before `index` is a name compound's head, not a plural
  * subject. This is the same `nameCompoundAt` verdict the modifier and phrase
@@ -871,9 +916,14 @@ function isVerbHeadedPredicatePair(
   const first = toks[from];
   const second = toks[to];
   if (!isWord(first) || !isWord(second)) return true;
-  // A finite third-person form at either edge is a predicate; a participle is
-  // a modifier (`heat added`), never a compound head.
-  if (isThirdPersonLike(first) || isVerbForm(first)) return true;
+  // A finite third-person form at either edge is a predicate. A sentence-
+  // initial capitalized participle before a strong noun is an attributive
+  // modifier (`Facilitated diffusion`, `Damaged proteins`), not a predicate;
+  // a following participle (`heat added`) is still a modifier.
+  if (isThirdPersonLike(first)) return true;
+  if (isVerbForm(first)) {
+    if (!(first.sentenceStart && isStrongSingularNoun(second))) return true;
+  }
   if (isVerbForm(second)) return true;
   if (isProvablyFiniteVerbAt(toks, to)) return true;
   // A base-form predicate after a plural subject (`Mitochondria release`)
@@ -1799,7 +1849,22 @@ export function isProvenNounPhrase(
     nameCompound.head === to &&
     nameCompound.predicate === to + 1
   ) {
-    if (from === 0 && hasProvenObjectAfter(source, node, toks, to + 1)) return false;
+    if (from === 0 && hasProvenObjectAfter(source, node, toks, to + 1)) {
+      // Keep the established object-first eponyms (`Ames test detects`,
+      // `Krebs cycle produces`), but a newly recognized single-word name is
+      // the term even when its predicate takes an object. This is what keeps
+      // `Calvin cycle`, `Cori cycle`, `Urea cycle`, `Golgi apparatus`,
+      // `Benedict test` and `Warburg effect` blankable.
+      const first = toks[from];
+      if (
+        nameCompound.head === from + 1 &&
+        isWord(first) &&
+        !OBJECT_FIRST_NAME_WORDS.has(first.normalized)
+      ) {
+        return true;
+      }
+      return false;
+    }
     return true;
   }
   if (
