@@ -56,13 +56,22 @@ export function hashCanonical(value: unknown): string {
 }
 
 /**
- * Deterministic exercise identifier for a generation payload:
- * `ex_` followed by the first 20 hex chars (80 bits) of the canonical
- * hash. Callers should hash a payload that includes the algorithm
- * version plus every input field that can influence generation.
+ * Deterministic prefixed identifier for a payload:
+ * `<prefix>_` followed by the first 20 hex chars (80 bits) of the canonical
+ * hash. Canonical JSON makes object key order irrelevant; array order stays
+ * significant because callers use arrays for ordered content.
+ */
+export function computePrefixedId(prefix: string, input: unknown): string {
+  return `${prefix}_${hashCanonical(input).slice(0, 20)}`;
+}
+
+/**
+ * Deterministic exercise identifier for a generation payload.
+ * Callers should hash a payload that includes the algorithm version plus
+ * every input field that can influence generation.
  */
 export function computeExerciseId(input: unknown): string {
-  return `ex_${hashCanonical(input).slice(0, 20)}`;
+  return computePrefixedId('ex', input);
 }
 
 /** Alias for {@link computeExerciseId}. */
