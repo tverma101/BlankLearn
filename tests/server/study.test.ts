@@ -1,0 +1,109 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { buildServer } from '../../src/server/app.js';
+import { extractCards } from '../../src/core/facts.js';
+import type { LearnRound, TestConfig, TestPaper, TestResult } from '../../src/core/study.js';
+import { SAMPLE_MARKDOWN } from '../../src/client/sample.js';
+
+let app: FastifyInstance;
+const cards = extractCards(SAMPLE_MARKDOWN);
+const config: TestConfig = { count: 8, types: ['written', 'choice', 'true-false', 'matching'], answerWith: 'term' };
+
+beforeAll(async () => {
+  app = await buildServer();
+});
+afterAll(async () => {
+  await app.close();
+});
+
+const post = (url: string, payload: unknown) => app.inject({ method: 'POST', url, payload: payload as object });
+
+/** Every string anywhere in a JSON value. */
+function strings(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(strings);
+  if (value && typeof value === 'object') return Object.values(value).flatMap(strings);
+  return [];
+}
+
+describe('study endpoints', () => {
+  it('POST /api/cards returns the extracted cards with both sides (flashcards need them)', async () => {
+    const response = await post('/api/cards', { sourceMarkdown: SAMPLE_MARKDOWN });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().cards).toEqual(cards);
+  });
+
+  it('POST /api/cards explains when the notes have no cards', async () => {
+    const response = await post('/api/cards', { sourceMarkdown: 'plain words only here' });
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ code: 'NO_ELIGIBLE_CANDIDATES' });
+  });
+
+  it('POST /api/test returns a paper whose written questions never include their answer (SEC-1)', async () => {
+    const response = await post('/api/test', { sourceMarkdown: SAMPLE_MARKDOWN, config: { ...config, types: ['written'] }, seed: 'a' });
+    expect(response.statusCode).toBe(200);
+    const paper = response.json() as TestPaper;
+    expect(paper.questions).toHaveLength(8);
+    const sent = new Set(strings(paper));
+    for (const q of paper.questions) {
+      const card = cards.find((c) => q.type === 'written' && c.definition === q.prompt);
+      expect(sent.has(card!.term)).toBe(false);
+    }
+  });
+
+  it('grades by replaying the paper, and rejects a mismatched test id', async () => {
+    const request = { sourceMarkdown: SAMPLE_MARKDOWN, config, seed: 'b' };
+    const paper = (await post('/api/test', request)).json() as TestPaper;
+    const graded = await post('/api/test/grade', { ...request, testId: paper.testId, answers: {} });
+    expect(graded.statusCode).toBe(200);
+    const result = graded.json() as TestResult;
+    expect(result.total).toBe(paper.questions.length);
+    expect(result.correct).toBe(0);
+
+    const mismatch = await post('/api/test/grade', { ...request, seed: 'c', testId: paper.testId, answers: {} });
+    expect(mismatch.statusCode).toBe(409);
+    expect(mismatch.json()).toMatchObject({ code: 'EXERCISE_MISMATCH' });
+  });
+
+  it('restricts a paper to the requested cards (retake missed)', async () => {
+    const ids = cards.slice(0, 2).map((c) => c.id);
+    const response = await post('/api/test', {
+      sourceMarkdown: SAMPLE_MARKDOWN,
+      config: { ...config, types: ['written'], count: 2 },
+      seed: 'r',
+      cardIds: ids
+    });
+    const paper = response.json() as TestPaper;
+    expect(paper.questions.map((q) => (q.type === 'matching' ? '' : q.prompt)).sort()).toEqual(cards.slice(0, 2).map((c) => c.definition).sort());
+  });
+
+  it('validates test config', async () => {
+    const response = await post('/api/test', { sourceMarkdown: SAMPLE_MARKDOWN, config: { ...config, count: 0 }, seed: 'x' });
+    expect(response.statusCode).toBe(400);
+  });
+
+  it('runs a learn round and checks an answer server-side', async () => {
+    const round = (await post('/api/learn/round', { sourceMarkdown: SAMPLE_MARKDOWN, mastery: {}, seed: 'l' })).json() as LearnRound;
+    expect(round.questions.length).toBeGreaterThan(0);
+    const q = round.questions[0]!;
+    const card = cards.find((c) => c.id === q.cardId)!;
+    const check = await post('/api/learn/answer', {
+      sourceMarkdown: SAMPLE_MARKDOWN,
+      mastery: {},
+      cardId: q.cardId,
+      type: q.type,
+      response: card.term
+    });
+    expect(check.statusCode).toBe(200);
+    expect(check.json()).toMatchObject({ correct: true, expected: card.term, state: { mastery: { [card.id]: 1 } } });
+
+    const unknown = await post('/api/learn/answer', {
+      sourceMarkdown: SAMPLE_MARKDOWN,
+      mastery: {},
+      cardId: 'card_0000000000000000',
+      type: 'written',
+      response: 'x'
+    });
+    expect(unknown.statusCode).toBe(404);
+  });
+});
