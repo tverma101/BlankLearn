@@ -739,21 +739,25 @@ function isProvenCompoundPair(
   if (isProvablyFiniteVerbAt(toks, from)) return false;
   if (isProvablyFiniteVerbAt(toks, to)) return false;
 
-  // Three-letter compound-head endings (`ion`) are too weak to prove a noun
-  // by themselves; `restore ion` is a verb and its object, not a compound.
   // A base-form first word immediately after a noun is that noun phrase's
   // predicate (`cells mediate immunity`, `the cell block glycolysis`), not a
-  // new compound. The one productive noun-modifier exception is an `-ate`
-  // noun before a compound head (`lactate dehydrogenase`); a predicate after
-  // a verb or a preposition (`supports rice cultivation`, `in peat deposits`)
-  // is not in this position.
+  // new compound. A compound-head spelling is not positive noun evidence for
+  // a lowercase verb-shaped word: `-ase` (`release`), `-ide` (`provide`),
+  // `-or` (`monitor`) and `-ol` (`control`) are shared with productive verbs.
+  // A capitalized name and the productive `-ate` noun before a compound head
+  // (`lactate dehydrogenase`) stay nominal. A pair followed by its own
+  // predicate is a compound subject (`serine protease inhibitors block ...`),
+  // not a predicate; a predicate after a verb or a preposition (`supports
+  // rice cultivation`, `in peat deposits`) is not in this position.
   if (
     isBaseVerbShape(first) &&
-    !firstPositive &&
+    !isCapitalizedTerm(first) &&
     isWord(beforeFirst) &&
     isNounLikeAt(toks, from - 1) &&
     !isVerbForm(beforeFirst) &&
-    !(first.normalized.endsWith('ate') && isCompoundHeadToken(second))
+    !(first.normalized.endsWith('ate') && isCompoundHeadToken(second)) &&
+    !isBasePredicateAfter(toks, to) &&
+    !isProvablyFiniteVerbAt(toks, to + 1)
   ) {
     return false;
   }
