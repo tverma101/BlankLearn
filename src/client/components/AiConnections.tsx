@@ -257,7 +257,7 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
           onChange={(event) => change((c) => ({ ...c, name: event.target.value }))}
           onBlur={() => !connection.name.trim() && change((c) => ({ ...c, name: SHORT_NAMES[c.type] }))}
         />
-        <span className="meta">{info.label}</span>
+        {connection.name.trim() !== SHORT_NAMES[connection.type] && <span className="meta">{SHORT_NAMES[connection.type]}</span>}
         <span className={`conn-dot${isReady(connection, key) ? ' is-ready' : ''}`}>{isReady(connection, key) ? 'ready' : 'needs key'}</span>
         {isActive ? (
           <span className="meta">default</span>
