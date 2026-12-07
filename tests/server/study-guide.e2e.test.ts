@@ -1114,6 +1114,53 @@ describe('study-guide generation end to end', () => {
     }
   });
 
+  it('keeps quantities atomic through generate, grade, and Anki export', async () => {
+    const source = [
+      'Glycolysis makes 2 ATP in the cytoplasm.',
+      'Fermentation produces 0 ATP but regenerates NAD+.',
+      'Oxidative phosphorylation makes 32–34 ATP per glucose molecule.',
+      'The membrane potential is -70 – -60 mV across the membrane.',
+    ].join('\n\n');
+    const options = { targetBlankCount: 10, maxBlanksPerBlock: 20 };
+    const generated = await app.inject({
+      method: 'POST',
+      url: '/api/generate',
+      payload: { sourceMarkdown: source, difficulty: 85, options },
+    });
+    expect(generated.statusCode).toBe(200);
+    const body = generated.json() as GenerateResponse;
+    const texts = body.blanks.map((blank) => source.slice(blank.range.start, blank.range.end));
+    expect(texts).toEqual(expect.arrayContaining(['2 ATP', '0 ATP', '32–34 ATP', '-70 – -60 mV']));
+
+    const answers = body.blanks.map((blank) => ({
+      blankId: blank.blankId,
+      value: source.slice(blank.range.start, blank.range.end),
+    }));
+    const gradeResponse = await app.inject({
+      method: 'POST',
+      url: '/api/grade',
+      payload: {
+        generationInput: { sourceMarkdown: source, difficulty: 85, options },
+        exerciseId: body.exerciseId,
+        answers,
+      },
+    });
+    expect(gradeResponse.statusCode).toBe(200);
+    const graded = gradeResponse.json() as GradeResponse;
+    expect(graded.score).toMatchObject({
+      correct: answers.length,
+      incorrect: 0,
+      unanswered: 0,
+      total: answers.length,
+    });
+    const expected = Object.fromEntries(graded.results.map((result) => [result.blankId, result.expected]));
+    const anki = buildAnkiClozeText(body.clozeMarkdown, body.blanks, expected);
+    expect(anki).toContain('{{c');
+    for (const quantity of ['2 ATP', '0 ATP', '32–34 ATP', '-70 – -60 mV']) {
+      expect(anki).toContain(quantity);
+    }
+  });
+
   it('preserves a literal placeholder token through generate, grade, and Anki export', async () => {
     const source =
       'A literal ⟦BL000001⟧ stays visible. Photosynthesis happens in chloroplasts during daylight hours.';
