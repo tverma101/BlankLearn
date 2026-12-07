@@ -1,0 +1,71 @@
+import { useEffect, useState } from 'react';
+
+const FOCUS_MIN = 25;
+const BREAK_MIN = 5;
+
+type Phase = { kind: 'focus' | 'break'; endsAt: number } | null;
+
+const systemNow = () => Date.now();
+
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/** A plain 25/5 focus timer: study in short, timed blocks with breaks between. Lives in the sidebar so it keeps running on every screen. */
+export default function FocusTimer({ now = systemNow }: { now?: () => number }) {
+  const [phase, setPhase] = useState<Phase>(null);
+  const [, tick] = useState(0);
+  const [finished, setFinished] = useState<'focus' | 'break' | null>(null);
+
+  useEffect(() => {
+    if (!phase) return;
+    const id = setInterval(() => {
+      if (now() >= phase.endsAt) {
+        setFinished(phase.kind);
+        setPhase(null);
+      } else tick((n) => n + 1);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [phase, now]);
+
+  const start = (kind: 'focus' | 'break') => {
+    setFinished(null);
+    setPhase({ kind, endsAt: now() + (kind === 'focus' ? FOCUS_MIN : BREAK_MIN) * 60_000 });
+  };
+
+  return (
+    <div className="focus-timer" role="group" aria-label="Focus timer">
+      {phase ? (
+        <>
+          <span className="focus-time" aria-live="off">
+            {phase.kind} {clock(phase.endsAt - now())}
+          </span>
+          <button type="button" className="btn btn-link" onClick={() => setPhase(null)}>
+            Stop
+          </button>
+        </>
+      ) : finished === 'focus' ? (
+        <>
+          <span className="focus-time" role="status">
+            focus done
+          </span>
+          <button type="button" className="btn btn-link" onClick={() => start('break')}>
+            {BREAK_MIN}m break
+          </button>
+        </>
+      ) : (
+        <>
+          {finished === 'break' && (
+            <span className="focus-time" role="status">
+              break over
+            </span>
+          )}
+          <button type="button" className="btn btn-link" onClick={() => start('focus')} title="Study for 25 minutes, then take a 5 minute break">
+            Focus {FOCUS_MIN}m
+          </button>
+        </>
+      )}
+    </div>
+  );
+}

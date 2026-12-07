@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { dayOf, snapshotSet, suggestNext, summarizeActivity } from '../../src/client/activity';
+import type { Attempt, SetProgress } from '../../src/client/studyStore';
+
+const empty: SetProgress = { starred: [], known: [], learning: [], mastery: {}, testBest: null, matchBest: null, cardCount: null, edits: {}, review: {}, attempts: [] };
+// Noon local time, `daysAgo` days before a fixed "today".
+const NOW = new Date(2026, 11, 7, 12).getTime();
+const TODAY = dayOf(NOW);
+const at = (daysAgo: number) => new Date(2026, 11, 7 - daysAgo, 12).getTime();
+const attempt = (daysAgo: number, correct: number, total: number): Attempt => ({ at: at(daysAgo), mode: 'learn', correct, total, missed: [] });
+
+describe('study activity (dashboard)', () => {
+  it('counts answers per day, the streak back from today and 7-day accuracy', () => {
+    const s = summarizeActivity([attempt(0, 8, 10), attempt(0, 2, 2), attempt(1, 3, 4), attempt(2, 1, 4), attempt(5, 5, 5)], TODAY);
+    expect(s.days).toHaveLength(28);
+    expect(s.days[27]).toEqual({ day: TODAY, answers: 12, correct: 10, sittings: 2 });
+    expect(s.todayAnswers).toBe(12);
+    expect(s.streak).toBe(3);
+    expect(s.weekAnswers).toBe(25);
+    expect(s.weekAccuracy).toBe(76);
+    expect(s.activeDays).toBe(4);
+    expect(s.bestStreak).toBe(3);
+  });
+
+  it('keeps yesterday\'s streak alive until today ends, and breaks it after a missed day', () => {
+    expect(summarizeActivity([attempt(1, 1, 1), attempt(2, 1, 1)], TODAY).streak).toBe(2);
+    expect(summarizeActivity([attempt(2, 1, 1), attempt(3, 1, 1)], TODAY).streak).toBe(0);
+    expect(summarizeActivity([], TODAY)).toMatchObject({ streak: 0, todayAnswers: 0, weekAccuracy: null, activeDays: 0 });
+  });
+
+  it('snapshots a set without counting deleted cards, and suggests due review, then the weakest set, then the stalest', () => {
+    const p: SetProgress = {
+      ...empty,
+      cardCount: 3,
+      edits: { deleted: ['card_cccccccccccccccc'] },
+      review: {
+        card_aaaaaaaaaaaaaaaa: { box: 1, due: TODAY, seen: 1, misses: 1 },
+        card_bbbbbbbbbbbbbbbb: { box: 5, due: TODAY + 16, seen: 5, misses: 0 },
+        card_cccccccccccccccc: { box: 1, due: TODAY - 1, seen: 1, misses: 1 }
+      },
+      attempts: [attempt(3, 1, 4), attempt(2, 1, 4)]
+    };
+    const weak = snapshotSet('aaaaaaaa', 'Cells', p, TODAY);
+    expect(weak).toMatchObject({ due: 1, memorized: 1, cards: 3, recentAccuracy: 25, lastStudied: at(2) });
+    const stale = snapshotSet('bbbbbbbb', 'Atoms', { ...empty, attempts: [attempt(9, 4, 4)] }, TODAY);
+    expect(suggestNext([weak, stale], 1).map((s) => s.kind)).toEqual(['review', 'weak', 'resume']);
+    expect(suggestNext([], 0)).toEqual([{ kind: 'new', text: 'Make your first set' }]);
+  });
+});

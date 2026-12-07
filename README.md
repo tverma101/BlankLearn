@@ -25,7 +25,23 @@ It is designed around a narrow gap found in prior art: generic cloze tools exist
 - A library of saved sets with honest progress (due today, memorized, recent
   scores, most-missed cards).
 - Anki-style cloze export.
-- Local-first, no giant ML model, no account system.
+- Dashboard: today's answers against a daily goal, study streak, a four-week
+  calendar, what to study next and every set's standing, all worked out from
+  saved results.
+- Library search, a 25/5 focus timer in the sidebar, and every screen at its
+  own address (`#/dashboard`, `#/chat`, `#/settings`, …).
+- Your work saves automatically in the browser (localStorage; no cookies, no
+  account). Settings can download a backup of everything, restore it on another
+  device, ask the browser to protect the data, or delete it all.
+- Optional AI chat, bring your own key: OpenAI, Anthropic, Google Gemini,
+  OpenRouter or any OpenAI-compatible server (Ollama, LM Studio, Groq…). Chat
+  about a set's notes, or use the one-click tools: make flashcards, explain
+  simply, memory tricks for the cards you miss, and quiz me. Flashcards in a reply
+  become a new set, or are added to the attached set, in one click. The key stays
+  in the tab's memory only and the browser calls the provider directly; see
+  [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md#bring-your-own-key-ai).
+- Local-first, no giant ML model, no account system. The cloze engine never
+  uses AI; the chat is an optional extra that needs your own key.
 
 ## Development
 
@@ -51,7 +67,18 @@ review, card editing and import, and the library work end to end. Remaining
 engine work is planned in [`docs/ROADMAP.md`](docs/ROADMAP.md), with one GitHub issue per item
 (full write-ups in [`docs/issues/`](docs/issues/README.md)). Known open
 findings from the first review are in `docs/REVIEW_ROUND_1.md` and tracked as
-REV-1. Run it locally only; it is not hardened for a public deployment yet.
+REV-1. 
+To serve it as a website, build it and run the one Node server, which serves
+both the page and the API:
+
+```bash
+npm run build
+HOST=0.0.0.0 PORT=8080 npm start
+```
+
+Put it behind HTTPS, since browsers limit storage protection and some providers
+to secure origins. Add rate limiting at the proxy too: the API has body-size and
+complexity limits but no per-client rate limit yet (see REV-1).
 
 ## API
 

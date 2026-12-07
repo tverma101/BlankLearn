@@ -5,6 +5,9 @@
  *   #/                      new quiz (first screen)
  *   #/library               saved sets
  *   #/review                due cards from every set
+ *   #/dashboard             streak, daily goal and every set's standing
+ *   #/chat                  bring-your-own-key AI chat
+ *   #/settings              preferences, backups and AI setup
  *   #/set/<id>              a set's notes
  *   #/set/<id>/<mode>       a set's flashcards, learn, test or match
  *
@@ -18,14 +21,18 @@ export type Route =
   | { view: 'home' }
   | { view: 'library' }
   | { view: 'review' }
+  | { view: 'dashboard' }
+  | { view: 'chat' }
+  | { view: 'settings' }
   | { view: 'set'; setId: string; mode: Mode };
 
+const TOP_VIEWS = ['library', 'review', 'dashboard', 'chat', 'settings'] as const;
 const SET_MODES: readonly Mode[] = ['notes', 'flashcards', 'learn', 'test', 'match'];
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-  if (parts[0] === 'library' && parts.length === 1) return { view: 'library' };
-  if (parts[0] === 'review' && parts.length === 1) return { view: 'review' };
+  const top = TOP_VIEWS.find((v) => v === parts[0]);
+  if (top && parts.length === 1) return { view: top };
   if (parts[0] === 'set' && parts[1] && /^[0-9a-f]{8}$/.test(parts[1]) && parts.length <= 3) {
     const mode = (parts[2] ?? 'notes') as Mode;
     if (SET_MODES.includes(mode)) return { view: 'set', setId: parts[1], mode };
@@ -38,9 +45,11 @@ export function routeHash(route: Route): string {
     case 'home':
       return '#/';
     case 'library':
-      return '#/library';
     case 'review':
-      return '#/review';
+    case 'dashboard':
+    case 'chat':
+    case 'settings':
+      return `#/${route.view}`;
     case 'set':
       return route.mode === 'notes' ? `#/set/${route.setId}` : `#/set/${route.setId}/${route.mode}`;
   }

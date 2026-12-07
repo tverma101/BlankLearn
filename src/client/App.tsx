@@ -11,6 +11,12 @@ import { ApiError, fetchCards, fetchHealth, generateCloze, gradeAnswers } from '
 import { addBlank, carryAnswers, findInSource, hasOverrides, removeBlank } from './blankEdits';
 import { addCards, notesFromCards, type CardPair, type SetBackup } from './cardIO';
 import ImportPanel from './components/ImportPanel';
+import Chat from './components/Chat';
+import Dashboard from './components/Dashboard';
+import FocusTimer from './components/FocusTimer';
+import Settings from './components/Settings';
+import { summarizeActivity } from './activity';
+import { loadSettings, saveSettings, type Settings as SettingsValue } from './settings';
 import Review, { type ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, recordOutcomes, today } from './progress';
 import { FileTextError, MAX_DOCUMENT_BYTES, readDocxText, readPdfText } from './fileText';
@@ -138,7 +144,7 @@ function focusFirstRetry(retryIds: readonly string[]) {
   }
 }
 
-type View = 'home' | 'set' | 'library' | 'review';
+type View = 'home' | 'set' | 'library' | 'review' | 'dashboard' | 'chat' | 'settings';
 const hasHash = () => typeof location !== 'undefined' && location.hash.length > 1;
 
 type Theme = 'dark' | 'light';
@@ -236,6 +242,12 @@ export default function App() {
     (railOpen ? closeRailButton : openRailButton).current?.focus();
   }, [railOpen]);
   const [recent, setRecent] = useState<RecentQuiz[]>(() => loadRecent());
+  const [settings, setSettingsState] = useState<SettingsValue>(loadSettings);
+  const updateSettings = useCallback((next: SettingsValue) => {
+    setSettingsState(next);
+    saveSettings(next);
+  }, []);
+  const [librarySearch, setLibrarySearch] = useState('');
   /** Text on the first screen, kept apart from the open set's notes. */
   const [draft, setDraft] = useState(initialSession?.exercise ? '' : initialSession?.sourceMarkdown ?? '');
   const [dragging, setDragging] = useState(false);
@@ -703,6 +715,23 @@ export default function App() {
     [startQuiz, difficulty]
   );
 
+  /** Cards from the AI chat, added to a saved set; cards the set already has are skipped. */
+  const addCardsToSet = useCallback(async (setId: string, pairs: CardPair[]) => {
+    const saved = recent.find((item) => item.id === setId);
+    if (!saved) return;
+    const progress = loadProgress(setId);
+    let have = new Set<string>();
+    try {
+      const { cards } = await fetchCards({ sourceMarkdown: saved.sourceMarkdown, edits: progress.edits });
+      have = new Set(cards.map((c) => plainTerm(c.term)));
+    } catch {
+      // Without the set's cards, add them all; duplicates can be deleted in the card list.
+    }
+    const fresh = pairs.filter((pair) => !have.has(plainTerm(pair.term)));
+    if (fresh.length) updateStoredProgress(setId, (p) => ({ ...p, edits: addCards(p.edits, fresh) }));
+    if (setId === (generationInput ? recentIdFor(generationInput.sourceMarkdown) : null)) studyRef.current.reload();
+  }, [recent, generationInput]);
+
   const restoreBackup = useCallback(
     (backup: SetBackup) => {
       if (byteLength(backup.sourceMarkdown) > MAX_SOURCE_BYTES) {
@@ -1012,7 +1041,30 @@ export default function App() {
     0
   );
   const reviewExitLabel =
-    reviewReturn === 'library' ? 'Back to library' : reviewReturn === 'set' && openSetId ? `Back to ${quizTitle}` : 'Back to new quiz';
+    reviewReturn === 'set' && openSetId
+      ? `Back to ${quizTitle}`
+      : reviewReturn === 'library' || reviewReturn === 'dashboard' || reviewReturn === 'settings'
+        ? `Back to ${reviewReturn}`
+        : reviewReturn === 'chat'
+          ? 'Back to AI chat'
+          : 'Back to new quiz';
+  // Only the first screen's summary line needs this, so skip the storage reads elsewhere.
+  const activity =
+    showHome && recent.length > 0 ? summarizeActivity(recent.flatMap((item) => loadProgress(item.id).attempts), day) : null;
+  const query = librarySearch.trim().toLowerCase();
+  const shownSets = query
+    ? recent.filter((item) => item.title.toLowerCase().includes(query) || item.sourceMarkdown.toLowerCase().includes(query))
+    : recent;
+  const navButton = (target: View, label: ReactNode, active = view === target, onClick = () => goTo(target)) => (
+    <button
+      type="button"
+      className={`nav-item${active ? ' is-active' : ''}`}
+      aria-current={active ? 'page' : undefined}
+      onClick={onClick}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <div className="frame">
@@ -1047,32 +1099,25 @@ export default function App() {
           </div>
 
           <nav className="rail-nav" aria-label="Main">
-            <button
-              type="button"
-              className={`nav-item${homeActive ? ' is-active' : ''}`}
-              aria-current={homeActive ? 'page' : undefined}
-              onClick={() => goTo('home')}
-            >
-              New quiz
-            </button>
-            <button
-              type="button"
-              className={`nav-item${libraryOpen ? ' is-active' : ''}`}
-              aria-current={libraryOpen ? 'page' : undefined}
-              onClick={() => goTo('library')}
-            >
-              <span>Library</span>
-              {recent.length > 0 && <span className="meta">{recent.length}</span>}
-            </button>
-            <button
-              type="button"
-              className={`nav-item${reviewOpen ? ' is-active' : ''}`}
-              aria-current={reviewOpen ? 'page' : undefined}
-              onClick={openReview}
-            >
-              <span>Review</span>
-              {totalDue > 0 && <span className="meta nav-due">{totalDue} due</span>}
-            </button>
+            {navButton('home', 'New quiz', homeActive)}
+            {navButton('dashboard', 'Dashboard')}
+            {navButton(
+              'library',
+              <>
+                <span>Library</span>
+                {recent.length > 0 && <span className="meta">{recent.length}</span>}
+              </>
+            )}
+            {navButton(
+              'review',
+              <>
+                <span>Review</span>
+                {totalDue > 0 && <span className="meta nav-due">{totalDue} due</span>}
+              </>,
+              reviewOpen,
+              openReview
+            )}
+            {navButton('chat', 'AI chat')}
             {generationInput && (
               <>
                 <p className="rail-label" aria-hidden="true">
@@ -1099,9 +1144,23 @@ export default function App() {
             {apiOnline === false && (
               <p className="api-status is-offline" role="status">
                 <span className="api-dot" aria-hidden="true" />
-                Service offline: run npm run dev
+                Server offline: quizzes can't be made or checked
               </p>
             )}
+            <FocusTimer />
+            <div className="rail-foot-row">
+            <button
+              type="button"
+              className={`nav-item nav-item-foot${view === 'settings' ? ' is-active' : ''}`}
+              aria-current={view === 'settings' ? 'page' : undefined}
+              onClick={() => goTo('settings')}
+              title="Settings"
+            >
+              <span className="foot-label">Settings</span>
+              <span className="foot-icon" aria-hidden="true">
+                ⚙
+              </span>
+            </button>
             <button
               type="button"
               className="theme-toggle"
@@ -1111,6 +1170,7 @@ export default function App() {
             >
               <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
             </button>
+            </div>
           </div>
         </aside>
 
@@ -1229,7 +1289,28 @@ export default function App() {
                   onCancel={() => setImportOpen(false)}
                 />
               )}
+              {recent.length > 3 && (
+                <div className="library-search">
+                  <label className="sr-only" htmlFor="library-search">
+                    Search sets
+                  </label>
+                  <input
+                    id="library-search"
+                    className="text-input"
+                    type="search"
+                    value={librarySearch}
+                    placeholder="Search titles and notes"
+                    onChange={(event) => setLibrarySearch(event.target.value)}
+                  />
+                  {query && (
+                    <span className="meta">
+                      {shownSets.length} of {recent.length}
+                    </span>
+                  )}
+                </div>
+              )}
               <div className="rule" aria-hidden="true" />
+              {recent.length > 0 && shownSets.length === 0 && <p className="meta">No set matches “{librarySearch.trim()}”.</p>}
               {recent.length === 0 ? (
                 <div className="btn-row library-empty">
                   <button type="button" className="btn btn-primary" onClick={() => goTo('home')}>
@@ -1238,7 +1319,7 @@ export default function App() {
                 </div>
               ) : (
                 <ul className="lead-list">
-                  {recent.map((item) => {
+                  {shownSets.map((item) => {
                     const progress = loadProgress(item.id);
                     const mastered = Object.values(progress.mastery).filter((level) => level === 3).length;
                     const due = dueCount(progress, day);
@@ -1313,12 +1394,77 @@ export default function App() {
             </section>
           )}
 
+          {view === 'dashboard' && (
+            <Dashboard
+              sets={recent}
+              day={day}
+              dailyGoal={settings.dailyGoal}
+              onOpenSet={(id) => openRoute({ view: 'set', setId: id, mode: 'notes' })}
+              onReview={openReview}
+              onNewSet={() => goTo('home')}
+              onSettings={() => goTo('settings')}
+            />
+          )}
+
+          {view === 'chat' && (
+            <Chat
+              sets={recent}
+              openSetId={openSetId}
+              ai={settings.ai}
+              onAiChange={(ai) => updateSettings({ ...settings, ai })}
+              onCreateSet={(cards, title) => void importSet(cards, title)}
+              onAddCards={(setId, cards) => void addCardsToSet(setId, cards)}
+            />
+          )}
+
+          {view === 'settings' && (
+            <Settings
+              settings={settings}
+              onChange={updateSettings}
+              setCount={recent.length}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              // Storage now holds the restored (or no) data; start over from it.
+              onDataReplaced={() => window.location.reload()}
+            />
+          )}
+
           {showHome && (
             <>
-              <h2 id="empty-heading" className="hero-title">
+              <h2 id="empty-heading" className={`hero-title${recent.length > 0 ? ' is-compact' : ''}`}>
                 paste your notes. <em>get quizzed.</em>
               </h2>
-              <p className="hero-sub">key terms get blanked. fill them in from memory, then check.</p>
+              {recent.length === 0 && <p className="hero-sub">key terms get blanked. fill them in from memory, then check.</p>}
+              {!settings.welcomeDismissed && (
+                <p className="welcome-note" role="note">
+                  <span>
+                    Free and open source, no account. Your work saves automatically in this browser; back it up any time in
+                    Settings.
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-link"
+                    onClick={() => updateSettings({ ...settings, welcomeDismissed: true })}
+                  >
+                    Got it
+                  </button>
+                </p>
+              )}
+              {recent.length > 0 && (
+                <p className="today-strip">
+                  <span>
+                    {totalDue} due · {activity?.streak ?? 0}-day streak · {activity?.todayAnswers ?? 0}/{settings.dailyGoal} today
+                  </span>
+                  <button type="button" className="btn btn-link" onClick={() => goTo('dashboard')}>
+                    Dashboard
+                  </button>
+                  {totalDue > 0 && (
+                    <button type="button" className="btn btn-link is-strong" onClick={openReview}>
+                      Review now
+                    </button>
+                  )}
+                </p>
+              )}
               {dropzone}
               {optionsPanel}
               {recent.length > 0 && (

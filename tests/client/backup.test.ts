@@ -1,0 +1,48 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it } from 'vitest';
+import { buildFullBackup, deleteAllData, formatBytes, ownKeys, parseFullBackup, restoreFullBackup, usedBytes } from '../../src/client/backup';
+import { DEFAULT_GOAL, parseSettings } from '../../src/client/settings';
+
+beforeEach(() => localStorage.clear());
+
+describe('full backup', () => {
+  it('round-trips every BlankLearn key and ignores other sites\' keys', () => {
+    localStorage.setItem('blanklearn:recent:v1', '[]');
+    localStorage.setItem('blanklearn:set:v1:abcd1234', '{"starred":[]}');
+    localStorage.setItem('other-app', 'x');
+    const text = buildFullBackup(new Date('2026-12-07T00:00:00Z'));
+    const backup = parseFullBackup(text);
+    expect(backup?.entries).toEqual({ 'blanklearn:recent:v1': '[]', 'blanklearn:set:v1:abcd1234': '{"starred":[]}' });
+
+    localStorage.setItem('blanklearn:set:v1:ffffffff', 'old');
+    expect(restoreFullBackup(backup!)).toBe(true);
+    expect(ownKeys()).toEqual(['blanklearn:recent:v1', 'blanklearn:set:v1:abcd1234']);
+    expect(localStorage.getItem('other-app')).toBe('x');
+  });
+
+  it('refuses files that are not backups and drops unknown keys', () => {
+    expect(parseFullBackup('{"format":"blanklearn-set-v1"}')).toBeNull();
+    expect(parseFullBackup('not json')).toBeNull();
+    const backup = parseFullBackup(JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:evil': 'x', 'blanklearn:chat:v1': '[]', 'blanklearn:set:v1:../x': 'y' } }));
+    expect(backup?.entries).toEqual({ 'blanklearn:chat:v1': '[]' });
+  });
+
+  it('deletes only BlankLearn data and reports usage', () => {
+    localStorage.setItem('blanklearn:theme', 'light');
+    localStorage.setItem('other-app', 'x');
+    expect(usedBytes()).toBe(('blanklearn:theme'.length + 5) * 2);
+    deleteAllData();
+    expect(ownKeys()).toEqual([]);
+    expect(localStorage.getItem('other-app')).toBe('x');
+    expect(formatBytes(2048)).toBe('2 KB');
+  });
+});
+
+describe('settings', () => {
+  it('falls back field by field and clamps the daily goal', () => {
+    expect(parseSettings(null).dailyGoal).toBe(DEFAULT_GOAL);
+    const s = parseSettings(JSON.stringify({ dailyGoal: 9999, ai: { provider: 'nope', models: { openai: 'gpt-x', evil: 1 }, customBaseUrl: 'javascript:alert(1)' } }));
+    expect(s.dailyGoal).toBe(500);
+    expect(s.ai).toEqual({ provider: 'openai', models: { openai: 'gpt-x' }, customBaseUrl: 'http://localhost:11434/v1' });
+  });
+});

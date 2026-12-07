@@ -33,3 +33,42 @@ Rules that hold for every mode:
 - Tests walk the generate, test and learn responses to check that no answer
   appears outside its allowed fields (`tests/core/study.test.ts`,
   `tests/server/study.test.ts`).
+
+## Bring-your-own-key AI
+
+The AI chat (`#/chat`) is optional and off until the learner adds a key. It
+never touches the cloze engine, grading or answer keys.
+
+- **The key lives in the tab's memory only** (`src/client/ai/keyStore.ts`),
+  one per provider, so switching provider never sends one company's key to
+  another. It is never written to localStorage, sessionStorage, cookies, the
+  URL, a backup file or BlankLearn's server, and reloading the tab forgets it.
+- **The browser calls the provider directly** (`src/client/ai/providers.ts`).
+  BlankLearn's server does not proxy, log or see the key, prompts or replies.
+  Keys go in request headers, never in URLs. Anthropic needs its
+  `anthropic-dangerous-direct-browser-access` opt-in header for browser calls;
+  that is set, because the key is the learner's own, in their own tab.
+- **What is sent:** the conversation (the last 20 turns) and, only when the
+  learner picks a set in "notes", that set's notes. Memory tricks also send the
+  terms and definitions of the set's most-missed cards. Nothing is sent until
+  the learner presses Send or a tool.
+- **What is kept:** the conversation is saved in this browser
+  (`blanklearn:chat:v1`), like notes, and is in backups. Provider error text is
+  shown with any copy of the key replaced by `[your key]`, and errors are not
+  saved.
+- **Replies are untrusted text.** They render through react-markdown without
+  raw HTML, links open in a new tab with `noopener`, and cards read from a reply
+  go through the same card import path as a pasted list.
+- Tests: `tests/client/ai.test.ts` and `tests/client/screens.test.tsx` check
+  that the key is never in storage, cookies, the address or any `/api/` request.
+
+## Saved data and backups
+
+Everything is saved in localStorage under `blanklearn:` keys, not in cookies,
+which would travel to the server with every request and hold only 4 KB.
+Settings → "your data" downloads all of it as one JSON backup
+(`blanklearn-backup-v1`). Restoring accepts only known BlankLearn keys,
+replaces this browser's data after a confirm, and puts the old data back if
+storage refuses the write. Because AI keys are never stored, they are never in a
+backup.
+
