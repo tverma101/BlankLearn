@@ -1341,6 +1341,17 @@ function canStartAt(
   // called osmosis`) is a fresh nominal expression, even when the cue itself
   // is not an ordinary stopword.
   if (isCueBoundary?.(prev)) return true;
+  // A proven finite predicate (the proof requires a subject before it) opens
+  // its object or complement (`Glycolysis splits | glucose`). The
+  // sentence-start guard keeps a sentence-initial noun that also looks like a
+  // verb (`Cells decarboxylate`) from being read as its own predicate.
+  if (!prev.sentenceStart && isProvablyFiniteVerbAt(toks, index - 1)) {
+    return true;
+  }
+  // A copula/result link opens its nominal complement (`concept is |
+  // osmosis`, `the result becomes | energy`). The noun proof still decides
+  // whether the complement is a noun rather than an adjective.
+  if (LINKING_VERBS.has(prev.normalized)) return true;
   // The second word of a proven compound cannot start its own span; the
   // full term owns both halves (`rice cultivation`, not `cultivation in the
   // valley`).
