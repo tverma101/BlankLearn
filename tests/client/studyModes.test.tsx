@@ -160,7 +160,13 @@ describe('study set page', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Library/ }));
     expect(screen.getByRole('heading', { name: 'library' })).toBeTruthy();
     const library = screen.getByRole('region', { name: 'library' });
-    expect(within(library).getByRole('button', { name: /^Cellular respiration feedback/ }).textContent).toContain(`${CARDS.length} cards`);
+    // The card count arrives when the set's cards finish loading; wait for the
+    // stored progress instead of racing the fetch.
+    await waitFor(() =>
+      expect(
+        within(library).getByRole('button', { name: /^Cellular respiration feedback/ }).textContent,
+      ).toContain(`${CARDS.length} cards`),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Delete Cellular respiration feedback' }));
     fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete Cellular respiration feedback' }));

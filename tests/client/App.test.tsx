@@ -212,10 +212,14 @@ describe('BlankLearn App flow', () => {
     expect(screen.queryByText(/12 characters/)).toBeNull();
     expect(screen.queryByText(/7 characters/)).toBeNull();
 
-    const saved = loadSession();
-    expect(saved?.exercise?.exerciseId).toBe('exercise-test-1');
-    expect(saved?.generationInput).toEqual({ sourceMarkdown: sourceText, difficulty: 70 });
-    expect(saved?.grade?.score.correct).toBe(1);
+    // Persistence runs in an effect after the graded render; wait for it
+    // rather than reading storage in the same tick as the heading.
+    await waitFor(() => {
+      const saved = loadSession();
+      expect(saved?.exercise?.exerciseId).toBe('exercise-test-1');
+      expect(saved?.generationInput).toEqual({ sourceMarkdown: sourceText, difficulty: 70 });
+      expect(saved?.grade?.score.correct).toBe(1);
+    });
 
     fireEvent.click(screen.getAllByRole('button', { name: /Retry incorrect/ })[0]);
     await waitFor(() => {

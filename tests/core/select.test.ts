@@ -156,7 +156,8 @@ describe('selectCandidates', () => {
   });
 
   it('enforces minimum token spacing within a block', () => {
-    const source = '**alpha** bravo **echo** charlie delta foxtrot golf hotel.';
+    const source =
+      '**alpha** bravo **echo** **charlie** works delta foxtrot golf hotel.';
     const { selection } = run(source, 100, { allowPhrases: false });
     expect(selection.selected.map((c) => c.surface)).toEqual(['alpha', 'charlie']);
   });

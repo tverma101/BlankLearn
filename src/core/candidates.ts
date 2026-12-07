@@ -1,6 +1,11 @@
 import type { Candidate, CandidateKind, GenerationInput, ProtectedSpan, SourceRange } from './types.js';
 import type { CandidateExtraction, ParsedDocument, ParsedTextNode } from './internal.js';
 import { resolveDifficulty } from './difficulty.js';
+import {
+  hasDefinitionCue,
+  isDefinitionCueBoundary,
+  nonSubstantiveReason,
+} from './substantive.js';
 import { buildRangeIndex, rangeKeyOf, type RangeIndex } from './ranges.js';
 import { MAX_CANDIDATES, MAX_SOURCE_BYTES } from './constants.js';
 import {
@@ -381,6 +386,9 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     const toks = nodeToks.get(node) ?? [];
     for (const w of enumeratePhrases(node, toks, shadowPhraseMax)) {
       if (!isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
+      // A cue-containing window is not a term, so it cannot shadow the
+      // concept that remains beside the cue (`Oxidation` in `Oxidation means`).
+      if (hasDefinitionCue(toks, w.from, w.to)) continue;
       for (let i = w.from; i <= w.to; i += 1) {
         const tok = toks[i] as Tok;
         shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
@@ -403,6 +411,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     // `The ...` can make the full phrase nominal.
     for (const w of enumeratePhrases(node, toks, shadowPhraseMax)) {
       if (!isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
+      if (hasDefinitionCue(toks, w.from, w.to)) continue;
       let runTo = w.to;
       while (runTo + 1 < toks.length) {
         // If the current end is already the ambiguous 3sg-looking head of a
@@ -459,6 +468,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     // windows rather than proven ones because these windows are, by
     // definition, not proven.
     for (const w of enumerateAmbiguousTermWindows(node, toks, shadowPhraseMax)) {
+      if (hasDefinitionCue(toks, w.from, w.to)) continue;
       for (let i = w.from; i <= w.to; i += 1) {
         const tok = toks[i] as Tok;
         shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
@@ -473,6 +483,41 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
       }
     }
 
+    // A nominal run longer than the phrase cap can never be blanked whole.
+    // Its proven prefixes are truncations (`end of the electron` for `end of
+    // the electron transport chain`), so silence every prefix window and its
+    // tokens: the term is blanked whole or not at all.
+    for (const w of enumerateNominalRuns(node, toks)) {
+      if (hasDefinitionCue(toks, w.from, w.to)) continue;
+      if (w.to - w.from + 1 <= phraseMax) continue;
+      // A proven run longer than the phrase cap cannot be blanked whole, so
+      // every fragment of it is truncation. Silence all tokens and sub-spans.
+      if (isProvenNounPhrase(source, node, toks, w.from, w.to)) {
+        for (let i = w.from; i <= w.to; i += 1) {
+          const tok = toks[i] as Tok;
+          shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
+        }
+        for (let start = w.from; start <= w.to; start += 1) {
+          for (let end = start; end <= w.to; end += 1) {
+            const first = toks[start] as Tok;
+            const last = toks[end] as Tok;
+            shadowedPhraseRanges.add(rangeKeyOf({ start: first.start, end: last.end }));
+          }
+        }
+        continue;
+      }
+      for (let end = w.from; end < w.to && end - w.from + 1 <= phraseMax; end += 1) {
+        if (!isProvenNounPhrase(source, node, toks, w.from, end)) continue;
+        const first = toks[w.from] as Tok;
+        const last = toks[end] as Tok;
+        shadowedPhraseRanges.add(rangeKeyOf({ start: first.start, end: last.end }));
+        for (let i = w.from; i <= end; i += 1) {
+          const tok = toks[i] as Tok;
+          shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
+        }
+      }
+    }
+
     // A nominal run is the unit of completeness. When the whole run
     // (`calcium calmodulin dependent kinase II`, `long term potentiation`,
     // `carrier proteins`) is not a proven term, every prefix, tail and
@@ -483,12 +528,16 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     // (`Calcium ...`); an ordinary unproven adjective+noun pair is handled by
     // the existing phrase proof, not by silencing the sentence.
     for (const w of enumerateNominalRuns(node, toks)) {
+      if (hasDefinitionCue(toks, w.from, w.to)) continue;
       if (isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
       const firstTok = toks[w.from] as Tok;
       const ambiguousTail = requiresThirdPersonDisambiguation(node, toks, w.from, w.to);
+      // Sentence-start capitalisation is ordinary orthography, not a proper
+      // name. Only a mid-sentence capital or an acronym is a name signal.
       const namedStart =
         firstTok.cls === 'word' &&
-        (firstTok.acronym || /^\p{Lu}/u.test(firstTok.text));
+        (firstTok.acronym ||
+          (!firstTok.sentenceStart && /^\p{Lu}/u.test(firstTok.text)));
       // A proven term that is only a prefix of the run (`sodium potassium` in
       // `sodium potassium pump`) is a truncation too; silence the entire run
       // rather than emitting the prefix.
@@ -557,6 +606,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
       if (illustrativeIndex.overlaps(rangeStart, rangeEnd)) {
         ineligibleReasons.push('illustrative-example');
       }
+      if (headingBlock) ineligibleReasons.push('section-title');
       if (structuralHeadingBlocks.has(node.blockId)) ineligibleReasons.push('structural-label');
       if (tableHeaderBlockIds.has(node.blockId)) ineligibleReasons.push('structural-label');
       if (
@@ -593,24 +643,34 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
           score += 1;
           reasons.push('precise-number');
         }
-        pushTokenCandidate(tok, 'number', tok.start, tok.end, score, reasons);
-
         // Number + unit combinations (adjacent or single-space separated).
         const percentEnd = source[tok.end] === '%' ? tok.end + 1 : null;
-        if (percentEnd !== null) {
-          pushTokenCandidate(tok, 'unit', tok.start, percentEnd, 9 + ctx.bonus, ['number-with-unit', ...ctx.reasons]);
-        } else {
-          const next = toks[ti + 1];
-          if (next && next.cls !== 'number') {
-            const between = node.text.slice(endLocal, next.start - node.range.start);
-            const hasDegree = between.includes('°');
-            const isUnit =
-              /^\s*°?\s*$/.test(between) &&
-              (UNITS.has(next.normalized) || (hasDegree && /^[A-Z]$/.test(next.text)));
-            if (isUnit) {
-              pushTokenCandidate(tok, 'unit', tok.start, next.end, 9 + ctx.bonus, ['number-with-unit', ...ctx.reasons]);
-            }
-          }
+        const next = toks[ti + 1];
+        let unitEnd: number | null = percentEnd;
+        if (unitEnd === null && next && next.cls !== 'number') {
+          const between = node.text.slice(endLocal, next.start - node.range.start);
+          const hasDegree = between.includes('°');
+          const isUnit =
+            /^\s*°?\s*$/.test(between) &&
+            (UNITS.has(next.normalized) || (hasDegree && /^[A-Z]$/.test(next.text)));
+          if (isUnit) unitEnd = next.end;
+        }
+        // A bare number is a quantity only when it stands alone. When a unit
+        // follows, the unit span owns the quantity; when the number labels a
+        // heading, it is navigation. Numbers in prose (fractions, measures)
+        // remain blankable.
+        // A numeral attached to a chemistry formula or acronym (`6 O2`,
+        // `0 ATP`) is the quantity half of that term, not a standalone blank.
+        const attachedSymbol =
+          next !== undefined && (next.cls === 'chemistry' || next.acronym);
+        const numberIneligible = headingBlock
+          ? ['section-title']
+          : unitEnd !== null || attachedSymbol
+            ? ['bare-number']
+            : [];
+        pushTokenCandidate(tok, 'number', tok.start, tok.end, score, reasons, numberIneligible);
+        if (unitEnd !== null) {
+          pushTokenCandidate(tok, 'unit', tok.start, unitEnd, 9 + ctx.bonus, ['number-with-unit', ...ctx.reasons]);
         }
         return;
       }
@@ -663,19 +723,27 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
           reasons.push(...def.reasons);
         }
       }
+      const determinerLed =
+        ti > 0 &&
+        isSupportingDeterminer(toks, ti - 1) &&
+        gapIsWhitespace(node, toks[ti - 1] as Tok, tok);
+      const substantiveReason = nonSubstantiveReason(toks, ti, ti, {
+        inHeading: headingBlock,
+        determinerLed,
+      });
       if (stopword) score = 0;
       if (
-        !isProvenNounWord(source, node, toks, ti) ||
+        !isProvenNounWord(source, node, toks, ti, isDefinitionCueBoundary) ||
         GENERIC_HEADING_WORDS.has(tok.normalized)
       ) {
         ineligible.push('predicate-verb');
       }
+      if (substantiveReason) ineligible.push(substantiveReason);
       if (protectedIndex.overlaps(tok.start, tok.end)) ineligible.push('protected-overlap');
       if (illustrativeIndex.overlaps(tok.start, tok.end)) ineligible.push('illustrative-example');
-      // Headings are navigation, not recall content. Even a concept-shaped
-      // heading ("Spontaneity") is a section title; manual includes remain the
-      // explicit opt-in for targeting one.
-      if (headingBlock) ineligible.push('section-title');
+      // Headings are navigation, not recall content; `nonSubstantiveReason`
+      // already marks words and phrases. Manual includes remain the explicit
+      // opt-in.
       if (structuralHeadingBlocks.has(node.blockId)) ineligible.push('structural-label');
       if (headingBlock && GENERIC_HEADING_WORDS.has(tok.normalized)) {
         ineligible.push('structural-label');
@@ -738,7 +806,6 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         if (illustrativeIndex.overlaps(first.start, lastTok.end)) {
           ineligibleReasons.push('illustrative-example');
         }
-        if (headingBlock) ineligibleReasons.push('section-title');
         if (structuralHeadingBlocks.has(node.blockId)) {
           ineligibleReasons.push('structural-label');
         }
@@ -755,6 +822,15 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         ) {
           ineligibleReasons.push('phrase-shadow');
         }
+        const determinerLed =
+          w.from > 0 &&
+          isSupportingDeterminer(toks, w.from - 1) &&
+          gapIsWhitespace(node, toks[w.from - 1] as Tok, first);
+        const substantiveReason = nonSubstantiveReason(toks, w.from, w.to, {
+          inHeading: headingBlock,
+          determinerLed,
+        });
+        if (substantiveReason) ineligibleReasons.push(substantiveReason);
 
         pushCandidate({
           surface: source.slice(first.start, lastTok.end),
@@ -793,6 +869,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     if (illustrativeIndex.overlaps(span.range.start, span.range.end)) {
       ineligibleReasons.push('illustrative-example');
     }
+    if (blockById.get(blockId)?.type === 'heading') ineligibleReasons.push('section-title');
     if (structuralHeadingBlocks.has(blockId)) ineligibleReasons.push('structural-label');
     if (tableHeaderBlockIds.has(blockId)) ineligibleReasons.push('structural-label');
     let score = 0;

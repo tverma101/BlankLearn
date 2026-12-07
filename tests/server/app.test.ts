@@ -356,6 +356,12 @@ describe('POST /api/generate', () => {
   });
 
   it('rejects the same selector in include and exclude overrides', async () => {
+    mockGenerate.mockImplementation(() => {
+      throw codedError(
+        'OVERRIDE_CONFLICT',
+        'The same candidate is both included and excluded by manual overrides.'
+      );
+    });
     const input = validInput({
       overrides: {
         include: [{ candidateId: 'cand-1' }],
@@ -366,7 +372,8 @@ describe('POST /api/generate', () => {
 
     expect(response.statusCode).toBe(409);
     expect(response.json()).toMatchObject({ status: 409, code: 'OVERRIDE_CONFLICT' });
-    expect(mockGenerate).not.toHaveBeenCalled();
+    // The engine owns override safety; the server only maps its refusal.
+    expect(mockGenerate).toHaveBeenCalledTimes(1);
   });
 
   it('rejects malformed override selector shapes', async () => {
@@ -392,7 +399,7 @@ describe('POST /api/generate', () => {
     expect(mockGenerate).not.toHaveBeenCalled();
   });
 
-  it('accepts override selectors that resolve to analyzed candidates', async () => {
+  it('forwards override selectors to the engine unchanged', async () => {
     const byId = await app.inject({
       method: 'POST',
       url: '/api/generate',
@@ -401,8 +408,10 @@ describe('POST /api/generate', () => {
       })
     });
     expect(byId.statusCode).toBe(200);
-    expect(mockAnalyze).toHaveBeenCalled();
     expect(mockGenerate).toHaveBeenCalledTimes(1);
+    expect(mockGenerate.mock.calls[0]?.[0].overrides).toEqual({
+      include: [{ candidateId: 'cand-1', acceptedAnswers: ['powerhouse'] }]
+    });
 
     const byText = await app.inject({
       method: 'POST',
@@ -430,65 +439,27 @@ describe('POST /api/generate', () => {
     expect(mockGenerate).toHaveBeenCalledTimes(1);
   });
 
-  it('validates override selectors against analyzed candidates', async () => {
-    const unknownInclude = await app.inject({
-      method: 'POST',
-      url: '/api/generate',
-      payload: validInput({ overrides: { include: [{ candidateId: 'cand-x' }] } })
-    });
-    expect(unknownInclude.statusCode).toBe(422);
-    expect(unknownInclude.json()).toMatchObject({ code: 'OVERRIDE_NOT_FOUND' });
+  it('maps every core override refusal to its documented status', async () => {
+    const cases: Array<[string, number]> = [
+      ['OVERRIDE_NOT_FOUND', 422],
+      ['PROTECTED_OVERRIDE', 422],
+      ['OVERRIDE_FRAGMENT', 422],
+      ['OVERRIDE_CONFLICT', 409]
+    ];
 
-    const unknownExclude = await app.inject({
-      method: 'POST',
-      url: '/api/generate',
-      payload: validInput({ overrides: { exclude: [{ candidateId: 'cand-x' }] } })
-    });
-    expect(unknownExclude.statusCode).toBe(422);
-    expect(unknownExclude.json()).toMatchObject({ code: 'OVERRIDE_NOT_FOUND' });
+    for (const [code, status] of cases) {
+      mockGenerate.mockImplementationOnce(() => {
+        throw codedError(code, `Engine refused the override (${code}).`);
+      });
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/generate',
+        payload: validInput({ overrides: { include: [{ text: 'mitochondria' }] } })
+      });
 
-    const codeSource = 'Call `secret_fn` now; the mitochondria works.';
-    const codeStart = codeSource.indexOf('`secret_fn`');
-    const protectedRange = await app.inject({
-      method: 'POST',
-      url: '/api/generate',
-      payload: validInput({
-        sourceMarkdown: codeSource,
-        overrides: {
-          include: [
-            { range: { start: codeStart, end: codeStart + '`secret_fn`'.length } }
-          ]
-        }
-      })
-    });
-    expect(protectedRange.statusCode).toBe(422);
-    expect(protectedRange.json()).toMatchObject({ code: 'PROTECTED_OVERRIDE' });
-
-    const protectedText = await app.inject({
-      method: 'POST',
-      url: '/api/generate',
-      payload: validInput({
-        sourceMarkdown: codeSource,
-        overrides: { include: [{ text: 'secret_fn' }] }
-      })
-    });
-    expect(protectedText.statusCode).toBe(422);
-    expect(protectedText.json()).toMatchObject({ code: 'PROTECTED_OVERRIDE' });
-
-    const crossFormConflict = await app.inject({
-      method: 'POST',
-      url: '/api/generate',
-      payload: validInput({
-        overrides: {
-          include: [{ candidateId: 'cand-1' }],
-          exclude: [{ text: 'mitochondria' }]
-        }
-      })
-    });
-    expect(crossFormConflict.statusCode).toBe(409);
-    expect(crossFormConflict.json()).toMatchObject({ code: 'OVERRIDE_CONFLICT' });
-
-    expect(mockGenerate).not.toHaveBeenCalled();
+      expect(response.statusCode, code).toBe(status);
+      expect(response.json(), code).toMatchObject({ code });
+    }
   });
 
   it('maps coded core errors to problem codes', async () => {

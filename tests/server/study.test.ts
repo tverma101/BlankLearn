@@ -65,6 +65,53 @@ describe('study endpoints', () => {
     expect(mismatch.json()).toMatchObject({ code: 'EXERCISE_MISMATCH' });
   });
 
+  it('refuses a stale paper when graded card content changed under the same card id', async () => {
+    const card = cards[0] as (typeof cards)[0];
+    const oneCardConfig: TestConfig = { count: 1, types: ['written'], answerWith: 'term' };
+    const request = {
+      sourceMarkdown: SAMPLE_MARKDOWN,
+      config: oneCardConfig,
+      seed: 'content',
+      cardIds: [card.id],
+    };
+    const before = (await post('/api/test', request)).json() as TestPaper;
+    const edits = {
+      changed: { [card.id]: { term: 'Edited term', definition: 'Edited definition' } },
+    };
+    const after = (await post('/api/test', { ...request, edits })).json() as TestPaper;
+    expect(after.testId).not.toBe(before.testId);
+
+    const stale = await post('/api/test/grade', {
+      ...request,
+      edits,
+      testId: before.testId,
+      answers: {},
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json()).toMatchObject({ code: 'EXERCISE_MISMATCH' });
+
+    const fresh = await post('/api/test/grade', {
+      ...request,
+      edits,
+      testId: after.testId,
+      answers: {},
+    });
+    expect(fresh.statusCode).toBe(200);
+    expect((fresh.json() as TestResult).testId).toBe(after.testId);
+  });
+
+  it('keeps the test id stable when card id inputs are reordered', async () => {
+    const [first, second] = cards as [(typeof cards)[0], (typeof cards)[0]];
+    const base = {
+      sourceMarkdown: SAMPLE_MARKDOWN,
+      config: { count: 2, types: ['written'] as const, answerWith: 'term' as const },
+      seed: 'reorder',
+    };
+    const forward = (await post('/api/test', { ...base, cardIds: [first.id, second.id] })).json() as TestPaper;
+    const reverse = (await post('/api/test', { ...base, cardIds: [second.id, first.id] })).json() as TestPaper;
+    expect(reverse.testId).toBe(forward.testId);
+  });
+
   it('restricts a paper to the requested cards (retake missed)', async () => {
     const ids = cards.slice(0, 2).map((c) => c.id);
     const response = await post('/api/test', {

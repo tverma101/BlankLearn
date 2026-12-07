@@ -15,10 +15,10 @@ import {
 import { createAnswerVisibility } from './leaks.js';
 import { IntervalSet, buildRangeIndex, rangeKeyOf, validSourceRange } from './ranges.js';
 import {
-  DEFAULT_MAX_BLANKS_PER_BLOCK,
   DEFAULT_MIN_TOKEN_GAP,
-  PARAGRAPH_CAP_CHUNK_WORDS,
   allowsRepeatedAnswers,
+  buildBlockTokenIndex,
+  createBlockCapPolicy,
   difficultyKeepCount,
   readCounterOption,
 } from './selection-policy.js';
@@ -53,7 +53,6 @@ export function buildFinalSelection(args: {
   warnings?: ClozeWarning[];
 }): PreparedCandidate[] {
   const { source, parsed } = args;
-  const maxPerBlock = readCounterOption(args.options?.maxBlanksPerBlock);
   const minGap = readCounterOption(args.options?.minTokenGapWithinBlock);
   // The selector already enforced the default gap. Refill must apply it too,
   // while an injected/legacy selected list keeps its historical exemptions.
@@ -80,34 +79,13 @@ export function buildFinalSelection(args: {
       .map((block) => block.blockId),
   );
   const blockTypeById = new Map(parsed.blocks.map((block) => [block.blockId, block.type]));
-  const blockTokenStarts = new Map<string, number[]>();
-  for (const node of [...parsed.textNodes].sort((a, b) => a.range.start - b.range.start)) {
-    const starts = blockTokenStarts.get(node.blockId) ?? [];
-    for (const match of node.text.matchAll(/[\p{L}\p{N}]+(?:['’ʼ-][\p{L}\p{N}]+)*/gu)) {
-      starts.push(node.range.start + (match.index ?? 0));
-    }
-    blockTokenStarts.set(node.blockId, starts);
-  }
+  const blockTokens = buildBlockTokenIndex(parsed.textNodes);
 
-  const capKeyFor = (blockId: string, rangeEnd: number): string => {
-    if (maxPerBlock !== null) return blockId;
-    if (blockTypeById.get(blockId) !== 'paragraph') return blockId;
-    const starts = blockTokenStarts.get(blockId);
-    if (!starts || starts.length === 0) return blockId;
-    let lo = 0;
-    let hi = starts.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if ((starts[mid] as number) < rangeEnd) lo = mid + 1;
-      else hi = mid;
-    }
-    return `${blockId}#${Math.floor(lo / PARAGRAPH_CAP_CHUNK_WORDS)}`;
-  };
-
-  const capFor = (blockId: string): number =>
-    maxPerBlock ??
-    DEFAULT_MAX_BLANKS_PER_BLOCK[blockTypeById.get(blockId) ?? 'other'] ??
-    2;
+  const blockCaps = createBlockCapPolicy({
+    maxPerBlock: readCounterOption(args.options?.maxBlanksPerBlock),
+    blockTypeOf: (blockId) => blockTypeById.get(blockId),
+    tokensOf: (blockId) => blockTokens.get(blockId),
+  });
 
   const isExcluded = (candidate: Candidate): boolean => {
     if (args.excludedIds.has(candidateIdOf(candidate, source))) return true;
@@ -149,7 +127,6 @@ export function buildFinalSelection(args: {
   let final: PreparedCandidate[] = [];
   let finalIndex = new IntervalSet();
   let finalByBlock = new Map<string, SourceRange[]>();
-  let blockCounts = new Map<string, number>();
   let capCounts = new Map<string, number>();
   let usedNormalized = new Set<string>();
 
@@ -171,8 +148,7 @@ export function buildFinalSelection(args: {
     final.push(prepared);
     finalIndex.add(prepared.range.start, prepared.range.end);
     insertBlockRange(prepared.blockId, prepared.range);
-    blockCounts.set(prepared.blockId, (blockCounts.get(prepared.blockId) ?? 0) + 1);
-    const capKey = capKeyFor(prepared.blockId, prepared.range.end);
+    const capKey = blockCaps.keyFor(prepared.blockId, prepared.range.end);
     capCounts.set(capKey, (capCounts.get(capKey) ?? 0) + 1);
     usedNormalized.add(prepared.normalizedKey);
   };
@@ -181,15 +157,13 @@ export function buildFinalSelection(args: {
     final = [];
     finalIndex = new IntervalSet();
     finalByBlock = new Map<string, SourceRange[]>();
-    blockCounts = new Map<string, number>();
     capCounts = new Map<string, number>();
     usedNormalized = new Set<string>();
     for (const entry of entries) {
       final.push(entry);
       finalIndex.add(entry.range.start, entry.range.end);
       insertBlockRange(entry.blockId, entry.range);
-      blockCounts.set(entry.blockId, (blockCounts.get(entry.blockId) ?? 0) + 1);
-      const capKey = capKeyFor(entry.blockId, entry.range.end);
+      const capKey = blockCaps.keyFor(entry.blockId, entry.range.end);
       capCounts.set(capKey, (capCounts.get(capKey) ?? 0) + 1);
       usedNormalized.add(entry.normalizedKey);
     }
@@ -218,7 +192,12 @@ export function buildFinalSelection(args: {
 
   const consideredAuto = (prepared: PreparedCandidate): boolean => {
     if (finalIndex.overlaps(prepared.range.start, prepared.range.end)) return false;
-    if (maxPerBlock !== null && (blockCounts.get(prepared.blockId) ?? 0) >= maxPerBlock) return false;
+    // The selector already applied the explicit cap to its pool. Re-checking
+    // it here must use the same policy, including its resolved cap value.
+    if (blockCaps.maxPerBlock !== null) {
+      const capKey = blockCaps.keyFor(prepared.blockId, prepared.range.end);
+      if ((capCounts.get(capKey) ?? 0) >= blockCaps.capFor(prepared.blockId)) return false;
+    }
     if (!allowRepeats && usedNormalized.has(prepared.normalizedKey)) return false;
     if (violatesGap(prepared)) return false;
     if (args.explicitTarget !== null && final.length >= args.explicitTarget) return false;
@@ -357,8 +336,8 @@ export function buildFinalSelection(args: {
       // an override that already produced an ANSWER_VISIBLE warning.
       if (args.forcedRangeKeys.has(rangeKeyOf(prepared.range))) continue;
       if (!allowRepeats && usedNormalized.has(prepared.normalizedKey)) continue;
-      const capKey = capKeyFor(prepared.blockId, prepared.range.end);
-      if ((capCounts.get(capKey) ?? 0) >= capFor(prepared.blockId)) continue;
+      const capKey = blockCaps.keyFor(prepared.blockId, prepared.range.end);
+      if ((capCounts.get(capKey) ?? 0) >= blockCaps.capFor(prepared.blockId)) continue;
       if (violatesGap(prepared, refillMinGap)) continue;
       if (
         visibility

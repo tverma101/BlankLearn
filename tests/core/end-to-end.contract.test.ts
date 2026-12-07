@@ -5,6 +5,17 @@ import { extractCandidates } from '../../src/core/candidates.js';
 import { parseMarkdownDocument } from '../../src/core/markdown.js';
 import type { GenerationInput } from '../../src/core/types.js';
 
+/** The engine is the single owner of include safety: unsafe selectors refuse
+ * the request with a documented code instead of returning a partial exercise. */
+function refusalCode(fn: () => unknown): string | undefined {
+  try {
+    fn();
+    return undefined;
+  } catch (error) {
+    return (error as { code?: string }).code;
+  }
+}
+
 function inputFor(sourceMarkdown: string, difficulty = 50): GenerationInput {
   return { sourceMarkdown, difficulty };
 }
@@ -559,18 +570,15 @@ describe('public end-to-end cloze contract', () => {
       expect(excludedTexts, `cell exclude @${difficulty}`).not.toContain('Golgi');
       expect(excludedTexts, `cell exclude @${difficulty}`).not.toContain('apparatus');
 
-      const included = generateCloze({
-        ...inputFor(cell, difficulty),
-        overrides: { include: [{ text: 'Golgi' }] },
-      });
-      const includedTexts = included.blanks.map((blank) =>
-        cell.slice(blank.range.start, blank.range.end),
-      );
-      expect(includedTexts, `cell include @${difficulty}`).not.toContain('Golgi');
       expect(
-        included.warnings.some((warning) => warning.code === 'MANUAL_OVERRIDE_REJECTED'),
-        `cell include warning @${difficulty}`,
-      ).toBe(true);
+        refusalCode(() =>
+          generateCloze({
+            ...inputFor(cell, difficulty),
+            overrides: { include: [{ text: 'Golgi' }] },
+          }),
+        ),
+        `cell include @${difficulty}`,
+      ).toBe('OVERRIDE_FRAGMENT');
 
       const excludedUniverse = generateCloze({
         ...inputFor(thermo, difficulty),
@@ -582,18 +590,15 @@ describe('public end-to-end cloze contract', () => {
       expect(universeTexts, `thermo exclude @${difficulty}`).not.toContain('universe');
       expect(universeTexts, `thermo exclude @${difficulty}`).not.toContain('study');
 
-      const includedPart = generateCloze({
-        ...inputFor(thermo, difficulty),
-        overrides: { include: [{ text: 'part' }] },
-      });
-      const partTexts = includedPart.blanks.map((blank) =>
-        thermo.slice(blank.range.start, blank.range.end),
-      );
-      expect(partTexts, `thermo include part @${difficulty}`).not.toContain('part');
       expect(
-        includedPart.warnings.some((warning) => warning.code === 'MANUAL_OVERRIDE_REJECTED'),
-        `thermo include warning @${difficulty}`,
-      ).toBe(true);
+        refusalCode(() =>
+          generateCloze({
+            ...inputFor(thermo, difficulty),
+            overrides: { include: [{ text: 'part' }] },
+          }),
+        ),
+        `thermo include part @${difficulty}`,
+      ).toBe('OVERRIDE_FRAGMENT');
 
       const excludedPart = generateCloze({
         ...inputFor(thermo, difficulty),
