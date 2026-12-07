@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f3f0e8" media="(prefers-color-scheme: light)" />
+    <title>BlankLearn: paste your notes, get quizzed</title>
+    <meta
+      name="description"
+      content="BlankLearn turns Markdown and LaTeX notes into fill-in-the-blank practice, flashcards, learn rounds, practice tests, a match game and spaced review. Local-first, no account, open source."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="BlankLearn: paste your notes, get quizzed" />
+    <meta
+      property="og:description"
+      content="Fill-in-the-blank practice, flashcards, tests and spaced review from your own Markdown and LaTeX notes. Local-first, no account, open source."
+    />
+    <meta property="og:url" content="https://tverma101.github.io/BlankLearn/" />
+    <meta property="og:image" content="https://tverma101.github.io/BlankLearn/screenshots/dashboard.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23e8e8e8'/%3E%3Cpath d='M8 11h16M8 16h6M18 16h6M8 21h16' stroke='%230a0a0a' stroke-width='2.4'/%3E%3Cpath d='M14 16h4' stroke='%23546bf3' stroke-width='2.4'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400..800&display=swap" />
+    <style>
+      /* Same look as the app: Geist Mono, lowercase headings, [bracket]
+         buttons, dotted leader rows. Dark is matte black, light is warm paper. */
+      :root {
+        color-scheme: dark;
+        --frame: #000000;
+        --stage: #0a0a0a;
+        --card: #131313;
+        --card-strong: #1b1b1b;
+        --fg: #e8e8e8;
+        --fg-2: #8c8c8c;
+        --fg-3: #5c5c5c;
+        --line: #222222;
+        --line-strong: #363636;
+        --accent: #546bf3;
+        --accent-ink: #6b80f5;
+        --accent-soft: rgba(84, 107, 243, 0.14);
+        --ok: #6cbb93;
+        --ok-bg: rgba(79, 163, 122, 0.14);
+        --warn: #d9ad5c;
+        --cta: #e8e8e8;
+        --on-cta: #0a0a0a;
+        --shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+        --font: 'Geist Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+        --col: 1080px;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          color-scheme: light;
+          --frame: #e9e6dc;
+          --stage: #f3f0e8;
+          --card: #faf8f2;
+          --card-strong: #ebe7dc;
+          --fg: #161513;
+          --fg-2: #6a665d;
+          --fg-3: #8f897c;
+          --line: #cfcabd;
+          --line-strong: #b4ad9e;
+          --accent: #2e1b9c;
+          --accent-ink: #2e1b9c;
+          --accent-soft: rgba(46, 27, 156, 0.08);
+          --ok: #2f7a55;
+          --ok-bg: rgba(47, 122, 85, 0.1);
+          --warn: #9a6a12;
+          --cta: #2e1b9c;
+          --on-cta: #ffffff;
+          --shadow: 0 24px 60px rgba(22, 21, 19, 0.18);
+        }
+      }
+
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+      @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+      body {
+        margin: 0;
+        background: var(--stage);
+        color: var(--fg);
+        font: 400 15px/1.65 var(--font);
+        -webkit-font-smoothing: antialiased;
+      }
+      a { color: inherit; }
+      img { display: block; max-width: 100%; height: auto; }
+      :focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
+
+      .wrap { max-width: var(--col); margin: 0 auto; padding: 0 24px; }
+      @media (max-width: 640px) { .wrap { padding: 0 16px; } }
+
+      /* header */
+      .top {
+        position: sticky; top: 0; z-index: 10;
+        background: color-mix(in srgb, var(--stage) 88%, transparent);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid var(--line);
+      }
+      .top .wrap { display: flex; align-items: center; gap: 24px; height: 56px; }
+      .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; text-decoration: none; }
+      .brand-mark { width: 26px; height: 26px; border-radius: 3px; background: var(--fg); display: grid; place-items: center; }
+      .brand-mark svg { width: 16px; height: 16px; }
+      .nav { display: flex; gap: 20px; margin-left: auto; font-size: 13px; color: var(--fg-2); }
+      .nav a { text-decoration: none; }
+      .nav a:hover { color: var(--fg); }
+      @media (max-width: 760px) { .nav .opt { display: none; } }
+
+      /* [bracket] buttons */
+      .btn { display: inline-block; font: 600 14px/1 var(--font); text-decoration: none; padding: 12px 16px; border-radius: 2px; white-space: nowrap; }
+      .btn-cta { background: var(--cta); color: var(--on-cta); }
+      .btn-cta:hover { opacity: 0.88; }
+      .btn-bracket { color: var(--fg); padding-left: 4px; padding-right: 4px; }
+      .btn-bracket::before { content: '['; color: var(--fg-3); }
+      .btn-bracket::after { content: ']'; color: var(--fg-3); }
+      .btn-bracket:hover { color: var(--accent-ink); }
+
+      /* hero */
+      .hero { padding-top: 88px; padding-bottom: 40px; }
+      .eyebrow { font-size: 13px; color: var(--fg-2); margin: 0 0 20px; }
+      .eyebrow b { color: var(--fg); font-weight: 600; }
+      h1 { font-size: clamp(34px, 6.4vw, 64px); line-height: 1.05; letter-spacing: -0.03em; font-weight: 800; margin: 0; }
+      h1 .accent { color: var(--accent-ink); }
+      .lede { font-size: clamp(15px, 1.8vw, 18px); color: var(--fg-2); max-width: 640px; margin: 24px 0 32px; }
+      .lede strong { color: var(--fg); font-weight: 500; }
+      .ctas { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+      .facts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 28px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--fg-3); }
+      .facts li::before { content: '✓ '; color: var(--ok); }
+
+      .shot {
+        margin: 56px 0 0;
+        border: 1px solid var(--line-strong);
+        border-radius: 6px;
+        overflow: hidden;
+        background: var(--frame);
+        box-shadow: var(--shadow);
+      }
+      .shot-bar { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--card); }
+      .shot-bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--line-strong); }
+      .shot-bar span { margin-left: 10px; font-size: 12px; color: var(--fg-3); }
+
+      /* sections */
+      section { padding: 88px 0 0; }
+      .crumb { font-size: 13px; color: var(--fg-3); margin: 0 0 10px; }
+      h2 { font-size: clamp(24px, 3.4vw, 34px); line-height: 1.15; letter-spacing: -0.02em; font-weight: 700; margin: 0 0 14px; }
+      .sub { color: var(--fg-2); max-width: 680px; margin: 0 0 36px; }
+      .rule { border: 0; border-top: 1px dashed var(--line-strong); margin: 0; }
+
+      /* before / after */
+      .ba { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      @media (max-width: 820px) { .ba { grid-template-columns: 1fr; } }
+      .pane { background: var(--card); border: 1px solid var(--line); border-radius: 4px; min-width: 0; }
+      .pane-head { display: flex; justify-content: space-between; padding: 10px 16px; font-size: 12px; color: var(--fg-3); border-bottom: 1px solid var(--line); }
+      .pane pre { margin: 0; padding: 18px 16px; font: 13px/1.7 var(--font); color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+      .pane pre .h { color: var(--fg); font-weight: 700; }
+      .pane pre .k { color: var(--fg); }
+      .note { padding: 18px 16px; font-size: 14px; line-height: 1.8; }
+      .note h4 { margin: 0 0 10px; font-size: 15px; }
+      .note p { margin: 0 0 12px; }
+      code { font: 13px var(--font); }
+      .sub code { color: var(--fg); }
+      .note pre.codeblock { margin: 0; padding: 10px 12px; background: var(--card-strong); border: 1px solid var(--line); border-radius: 2px; font: 13px/1.6 var(--font); white-space: pre; overflow-x: auto; }
+      .note pre.codeblock code { background: none; border: 0; padding: 0; }
+      .note code, .note .math { background: var(--card-strong); border: 1px solid var(--line); border-radius: 2px; padding: 1px 5px; font-size: 13px; }
+      .note .math { font-family: 'Times New Roman', Georgia, serif; font-style: italic; font-size: 15px; white-space: nowrap; }
+      .blank {
+        display: inline-block; min-width: 9ch; padding: 0 6px; margin: 0 1px;
+        border-bottom: 2px solid var(--accent-ink); background: var(--accent-soft);
+        color: var(--fg-3); font-size: 12px; line-height: 1.5; vertical-align: baseline;
+      }
+      .blank.done { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); font-size: 14px; font-weight: 600; }
+      .keeps { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 20px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--fg-2); }
+      .keeps li::before { content: '→ '; color: var(--fg-3); }
+
+      /* modes: dotted leader rows */
+      .modes { list-style: none; margin: 0; padding: 0; }
+      .modes li { display: flex; align-items: baseline; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+      .modes b { font-weight: 700; white-space: nowrap; }
+      .modes .lead { flex: 1; border-bottom: 2px dotted var(--line-strong); transform: translateY(-4px); min-width: 24px; }
+      .modes span:last-child { color: var(--fg-2); text-align: right; max-width: 60%; }
+      @media (max-width: 640px) {
+        .modes li { flex-wrap: wrap; gap: 2px 12px; }
+        .modes .lead { display: none; }
+        .modes span:last-child { text-align: left; max-width: none; flex-basis: 100%; }
+      }
+
+      /* tour */
+      .caption { margin-top: 14px; color: var(--fg-2); font-size: 14px; }
+      .caption b { color: var(--fg); font-weight: 600; }
+      kbd { font: 600 12px var(--font); border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 3px; padding: 1px 6px; color: var(--fg); }
+      .features { display: grid; gap: 56px; }
+      .feature { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 32px; align-items: center; }
+      .feature:nth-child(even) { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+      .feature:nth-child(even) .frame { order: 2; }
+      .feature .frame { border: 1px solid var(--line-strong); border-radius: 4px; overflow: hidden; background: var(--frame); box-shadow: var(--shadow); }
+      .feature-text .tag { display: inline-block; margin-bottom: 10px; font-size: 12px; color: var(--accent-ink); }
+      .feature-text h3 { margin: 0 0 10px; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+      .feature-text p { margin: 0; color: var(--fg-2); font-size: 14px; }
+      .feature-text b { color: var(--fg); font-weight: 600; }
+      @media (max-width: 820px) {
+        .feature, .feature:nth-child(even) { grid-template-columns: 1fr; gap: 16px; }
+        .feature:nth-child(even) .frame { order: 0; }
+      }
+      .phones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; max-width: 760px; margin: 72px auto 0; }
+      @media (max-width: 640px) { .phones { gap: 10px; } }
+      .phones .frame { border: 1px solid var(--line-strong); border-radius: 16px; overflow: hidden; background: var(--frame); }
+      .phones-cap { text-align: center; max-width: 560px; margin: 16px auto 0; }
+
+      /* privacy cards */
+      .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+      @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }
+      .card { background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 22px 20px; }
+      .card h3 { margin: 0 0 8px; font-size: 16px; font-weight: 700; }
+      .card p { margin: 0; color: var(--fg-2); font-size: 14px; }
+      .card .tag { display: inline-block; margin-bottom: 12px; font-size: 12px; color: var(--accent-ink); }
+
+      /* run it */
+      .run { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      @media (max-width: 820px) { .run { grid-template-columns: 1fr; } }
+      .term { background: var(--frame); border: 1px solid var(--line-strong); border-radius: 4px; min-width: 0; }
+      .term-head { padding: 10px 16px; font-size: 12px; color: var(--fg-3); border-bottom: 1px solid var(--line); }
+      .term pre { margin: 0; padding: 16px; font: 13px/1.8 var(--font); overflow-x: auto; }
+      .term .c { color: var(--fg-3); }
+      .term .p { color: var(--accent-ink); user-select: none; }
+
+      /* closing */
+      .closing { padding-top: 96px; padding-bottom: 96px; text-align: center; }
+      .closing h2 { margin-bottom: 24px; }
+      .closing .ctas { justify-content: center; }
+      footer { border-top: 1px solid var(--line); padding: 24px 0 40px; font-size: 13px; color: var(--fg-3); }
+      footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between; }
+      footer nav { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+      footer a { text-decoration: none; }
+      footer a:hover { color: var(--fg); }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="#top" aria-label="BlankLearn home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 16 16"><path d="M2 4h12M2 8h3.5M10.5 8H14M2 12h12" stroke="var(--stage)" stroke-width="1.8" /><path d="M5.5 8h5" stroke="#546bf3" stroke-width="1.8" /></svg>
+          </span>
+          blanklearn
+        </a>
+        <nav class="nav" aria-label="Sections">
+          <a class="opt" href="#how">how it works</a>
+          <a class="opt" href="#tour">tour</a>
+          <a class="opt" href="#privacy">privacy</a>
+          <a href="#run">run it</a>
+          <a href="https://github.com/tverma101/BlankLearn">github</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="top">
+      <div class="wrap hero">
+        <p class="eyebrow"><b>open source</b> · study sets from your own notes</p>
+        <h1>paste your notes.<br /><span class="accent">get quizzed.</span></h1>
+        <p class="lede">
+          BlankLearn turns <strong>Markdown and LaTeX notes</strong> into fill-in-the-blank practice, flashcards,
+          learn rounds, practice tests, a match game and spaced review. It runs in your browser with no account.
+        </p>
+        <div class="ctas">
+          <a class="btn btn-cta" href="#run">run it locally</a>
+          <a class="btn btn-bracket" href="https://github.com/tverma101/BlankLearn">view source on github</a>
+        </div>
+        <ul class="facts">
+          <li>no account</li>
+          <li>saves in your browser</li>
+          <li>same notes, same set</li>
+          <li>AI optional, your own key</li>
+          <li>MIT licensed</li>
+        </ul>
+
+        <figure class="shot">
+          <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>localhost:5173/#/dashboard</span></div>
+          <img
+            src="screenshots/dashboard.png"
+            width="1440"
+            height="760"
+            alt="The BlankLearn dashboard: today's answers against a goal of 20, a 4-day streak, 6 cards due, a four-week study calendar, what to study next, and each set's progress with a hover card for French revolution."
+          />
+        </figure>
+      </div>
+
+      <section id="how">
+        <div class="wrap">
+          <p class="crumb">// how it works</p>
+          <h2>it reads notes like notes</h2>
+          <p class="sub">
+            Generic cloze tools treat your notes as plain text. BlankLearn blanks the key terms and definitions,
+            and leaves the structure around them alone. Its rules are deterministic, so the same notes always
+            give the same set.
+          </p>
+          <div class="ba">
+            <div class="pane">
+              <div class="pane-head"><span>physics.md</span><span>what you paste</span></div>
+              <pre><span class="h">## Energy</span>
+
+<span class="k">**Kinetic energy**</span> is the energy an object has
+because it moves: $E_k = \tfrac12 mv^2$.
+
+<span class="k">**Potential energy**</span> is energy stored by
+position, such as height in a gravity field.
+
+```python
+def kinetic(m, v):
+    return 0.5 * m * v ** 2
+```</pre>
+            </div>
+            <div class="pane">
+              <div class="pane-head"><span>notes mode</span><span>what you study</span></div>
+              <div class="note">
+                <h4>Energy</h4>
+                <p>
+                  <span class="blank done" aria-label="answered blank: Kinetic energy">Kinetic energy</span> is the
+                  energy an object has because it moves: <span class="math">E<sub>k</sub> = ½mv²</span>.
+                </p>
+                <p>
+                  <span class="blank" role="img" aria-label="blank to fill in">&nbsp;</span> is energy stored by position, such as
+                  height in a gravity field.
+                </p>
+                <pre class="codeblock"><code>def kinetic(m, v):
+    return 0.5 * m * v ** 2</code></pre>
+              </div>
+            </div>
+          </div>
+          <ul class="keeps">
+            <li>headings, tables, code and math stay intact</li>
+            <li>worked examples are never blanked</li>
+            <li>answers are checked on the server, never sent to the page</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="modes">
+        <div class="wrap">
+          <p class="crumb">// six ways to study</p>
+          <h2>one set, six modes</h2>
+          <p class="sub">
+            Cards come from your notes: definitions, <code>Term: definition</code> lists, tables and bold key terms.
+            You can edit them, add more, or import from a spreadsheet, Quizlet or Anki.
+          </p>
+          <ul class="modes">
+            <li><b>notes</b><span class="lead"></span><span>fill in the blanks in your own notes, with a difficulty slider</span></li>
+            <li><b>flashcards</b><span class="lead"></span><span>flip, sort into know / still learning, shuffle</span></li>
+            <li><b>learn</b><span class="lead"></span><span>short rounds that move from choice to typed answers</span></li>
+            <li><b>test</b><span class="lead"></span><span>a practice paper: written, choice, true/false, matching</span></li>
+            <li><b>match</b><span class="lead"></span><span>a timed game pairing terms with definitions</span></li>
+            <li><b>review</b><span class="lead"></span><span>spaced repetition across every set: 1, 2, 4, 8, 16 days</span></li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="tour">
+        <div class="wrap">
+          <p class="crumb">// a quick tour</p>
+          <h2>built to stay out of the way</h2>
+          <p class="sub">Keyboard-first on a laptop, thumb-friendly on a phone, dark or light as you like.</p>
+
+          <div class="features">
+            <article class="feature">
+              <div class="frame">
+                <img src="screenshots/command-palette.png" width="1440" height="560" loading="lazy" alt="The command palette open over the home screen, with 'cell fl' typed and 'Cell biology · flashcards' highlighted." />
+              </div>
+              <div class="feature-text">
+                <span class="tag">keyboard</span>
+                <h3>command palette</h3>
+                <p><kbd>⌘K</kbd> / <kbd>Ctrl K</kbd> jumps to any set in any mode, a screen, a setting or an action. Type "cell fl" and press enter for Cell biology flashcards.</p>
+              </div>
+            </article>
+            <article class="feature">
+              <div class="frame">
+                <img src="screenshots/library-hover-card.png" width="1440" height="560" loading="lazy" alt="The library with a progress ring per set and a hover card showing a set's stats and a button for each study mode." />
+              </div>
+              <div class="feature-text">
+                <span class="tag">library</span>
+                <h3>progress at a glance</h3>
+                <p>A ring per set shows how much you've memorized. Rest the pointer on a set for its stats and a shortcut into each mode.</p>
+              </div>
+            </article>
+            <article class="feature">
+              <div class="frame">
+                <img src="screenshots/undo-toast.png" width="1440" height="900" loading="lazy" alt="A toast at the bottom of the library saying a set was deleted, with an Undo button." />
+              </div>
+              <div class="feature-text">
+                <span class="tag">safety</span>
+                <h3>undo, not "are you sure?"</h3>
+                <p>Deletes happen at once and a toast offers Undo, progress included. Tick several sets to merge, download or delete them together.</p>
+              </div>
+            </article>
+            <article class="feature">
+              <div class="frame">
+                <img src="screenshots/create-with-ai.png" width="1440" height="640" loading="lazy" alt="Create with AI: cards for flashcards, practice questions, study notes and memory tricks, and a searchable model picker." />
+              </div>
+              <div class="feature-text">
+                <span class="tag">ai · optional</span>
+                <h3>create with ai</h3>
+                <p>Make flashcards, practice questions, study notes or memory tricks from a set or any topic, with a model you pick from a searchable list. <b>⌘J</b> opens Ask AI on every screen.</p>
+              </div>
+            </article>
+            <article class="feature">
+              <div class="frame">
+                <img src="screenshots/library-light.png" width="1440" height="560" loading="lazy" alt="The library in the light theme, on warm off-white paper." />
+              </div>
+              <div class="feature-text">
+                <span class="tag">themes</span>
+                <h3>dark or light</h3>
+                <p>Matte black by default, or warm paper with one toggle, everywhere in the app.</p>
+              </div>
+            </article>
+          </div>
+
+          <div class="phones">
+            <div class="frame">
+              <img src="screenshots/phone-flashcards.png" width="780" height="1688" loading="lazy" alt="Flashcards on a phone, with the sort buttons in a floating bar above the bottom navigation." />
+            </div>
+            <div class="frame">
+              <img src="screenshots/phone-learn.png" width="780" height="1688" loading="lazy" alt="Learn mode on a phone, with Continue in a floating bar." />
+            </div>
+            <div class="frame">
+              <img src="screenshots/phone-library.png" width="780" height="1688" loading="lazy" alt="The library on a phone with two sets ticked and the bulk action bar showing." />
+            </div>
+          </div>
+          <p class="phones-cap caption"><b>On phones</b> the screens move to a bottom bar and study buttons float above it, within thumb reach.</p>
+        </div>
+      </section>
+
+      <section id="privacy">
+        <div class="wrap">
+          <p class="crumb">// your notes stay yours</p>
+          <h2>local-first, no account</h2>
+          <p class="sub">There's nothing to sign up for and no cloud copy of your notes. AI is an extra you switch on with your own key.</p>
+          <div class="cards">
+            <div class="card">
+              <span class="tag">storage</span>
+              <h3>saved in your browser</h3>
+              <p>Sets, progress and settings live in this browser's storage. No cookies, no account. Download a backup to move to another device.</p>
+            </div>
+            <div class="card">
+              <span class="tag">engine</span>
+              <h3>no giant model</h3>
+              <p>Blanks are chosen by deterministic rules, not an ML model. The same notes and settings always give the same set, and nothing needs AI.</p>
+            </div>
+            <div class="card">
+              <span class="tag">ai · optional</span>
+              <h3>bring your own key</h3>
+              <p>OpenAI, Anthropic, Gemini, OpenRouter or any OpenAI-compatible server such as Ollama. Keys stay in the tab's memory and your browser calls the provider directly. They never touch BlankLearn's server.</p>
+            </div>
+            <div class="card">
+              <span class="tag">answers</span>
+              <h3>no peeking by accident</h3>
+              <p>Typed answers are graded on the server, so the answer key never sits in the page, DevTools or the saved library.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="run">
+        <div class="wrap">
+          <p class="crumb">// run it</p>
+          <h2>run it yourself</h2>
+          <p class="sub">BlankLearn is one small Node app: a Fastify API for generating and grading, and a React page. You need Node 22 or newer.</p>
+          <div class="run">
+            <div class="term">
+              <div class="term-head">on your machine</div>
+<pre><span class="p">$ </span>git clone https://github.com/tverma101/BlankLearn.git
+<span class="p">$ </span>cd BlankLearn
+<span class="p">$ </span>npm install
+<span class="p">$ </span>npm run dev
+<span class="c"># open http://localhost:5173</span></pre>
+            </div>
+            <div class="term">
+              <div class="term-head">as a website</div>
+<pre><span class="p">$ </span>npm run build
+<span class="p">$ </span>HOST=0.0.0.0 PORT=8080 npm start
+<span class="c"># one server for the page and the API.</span>
+<span class="c"># put it behind HTTPS and add rate limiting</span>
+<span class="c"># at the proxy.</span></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="wrap closing">
+        <hr class="rule" />
+        <h2 style="margin-top: 72px">turn tonight's notes into tomorrow's quiz.</h2>
+        <div class="ctas">
+          <a class="btn btn-cta" href="#run">get started</a>
+          <a class="btn btn-bracket" href="https://github.com/tverma101/BlankLearn">star on github</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <span>blanklearn · MIT license</span>
+        <nav aria-label="Project links">
+          <a href="https://github.com/tverma101/BlankLearn">source</a>
+          <a href="https://github.com/tverma101/BlankLearn/blob/main/docs/SECURITY_MODEL.md">security model</a>
+          <a href="https://github.com/tverma101/BlankLearn/blob/main/docs/ROADMAP.md">roadmap</a>
+          <a href="https://github.com/tverma101/BlankLearn/issues">issues</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>
