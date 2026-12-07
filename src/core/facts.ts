@@ -246,3 +246,51 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
   items.sort((a, b) => a.line - b.line).forEach((item) => item.run());
   return cards;
 }
+
+// ── Card edits (PRD-10) ───────────────────────────────────────────────────────
+
+/** A learner's changes to the extracted cards. The notes never change. */
+export type CardEdits = {
+  /** New text for an extracted card, keyed by its id (progress stays with the id). */
+  changed?: Record<string, { term: string; definition: string }>;
+  /** Extracted cards the learner deleted. */
+  deleted?: string[];
+  /** Cards the learner added or imported. */
+  added?: Array<{ term: string; definition: string }>;
+};
+
+const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+/** Id of a learner-added card: stable for the same text. */
+export function addedCardId(term: string, definition: string): string {
+  return `card_${sha256Hex(`${FACTS_VERSION}\u0000added\u0000${clean(term)}\u0000${clean(definition)}`).slice(0, 16)}`;
+}
+
+/**
+ * Apply edits to extracted cards. Pure: same cards and edits, same result.
+ * Added cards whose term already exists (after normalisation) are skipped.
+ */
+export function applyCardEdits(cards: readonly StudyCard[], edits: CardEdits | undefined): StudyCard[] {
+  if (!edits) return [...cards];
+  const deleted = new Set(edits.deleted ?? []);
+  const out: StudyCard[] = [];
+  const seen = new Set<string>();
+  for (const card of cards) {
+    if (deleted.has(card.id)) continue;
+    const change = edits.changed?.[card.id];
+    const next = change && clean(change.term) && clean(change.definition)
+      ? { ...card, term: clean(change.term), definition: clean(change.definition) }
+      : card;
+    seen.add(normalizeAnswer(plain(next.term)));
+    out.push(next);
+  }
+  for (const added of edits.added ?? []) {
+    const term = clean(added.term);
+    const definition = clean(added.definition);
+    const key = normalizeAnswer(plain(term));
+    if (!term || !definition || !key || seen.has(key) || out.length >= MAX_CARDS) continue;
+    seen.add(key);
+    out.push({ id: addedCardId(term, definition), kind: 'definition', term, definition, context: '', line: 0 });
+  }
+  return out;
+}

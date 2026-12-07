@@ -1,21 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StudyCard } from '../../core/facts';
 import type { LearnCheck, LearnQuestion, LearnState } from '../../core/study';
-import { ApiError, checkLearnAnswer, fetchLearnRound } from '../api';
+import type { ReviewOutcome } from '../../core/review';
+import { ApiError, checkLearnAnswer, fetchLearnRound, type StudySource } from '../api';
 import Md from './Md';
 
 type Mastery = LearnState['mastery'];
 type Props = {
-  sourceMarkdown: string;
+  source: StudySource;
   cards: readonly StudyCard[];
   mastery: Mastery;
   onMastery: (mastery: Mastery) => void;
+  /** Each checked answer, for spaced review. Choice only proves recognition. */
+  onAnswered?: (cardId: string, outcome: ReviewOutcome) => void;
+  /** A finished round, for progress. */
+  onRoundDone?: (round: { correct: number; total: number; missed: string[] }) => void;
 };
 
 const LEVELS = ['new', 'recognised', 'recalled', 'mastered'] as const;
 
 /** Learn: rounds of up to seven, choice until recognised, then written until mastered. */
-export default function Learn({ sourceMarkdown, cards, mastery, onMastery }: Props) {
+export default function Learn({ source, cards, mastery, onMastery, onAnswered, onRoundDone }: Props) {
   const [round, setRound] = useState<LearnQuestion[] | null>(null);
   const [index, setIndex] = useState(0);
   const [done, setDone] = useState(false);
@@ -35,7 +40,7 @@ export default function Learn({ sourceMarkdown, cards, mastery, onMastery }: Pro
     setBusy(true);
     setError(null);
     try {
-      const next = await fetchLearnRound({ sourceMarkdown, mastery: masteryRef.current, seed: String(Date.now()) });
+      const next = await fetchLearnRound({ ...source, mastery: masteryRef.current, seed: String(Date.now()) });
       setRound(next.questions);
       setDone(next.done);
       setIndex(0);
@@ -47,7 +52,7 @@ export default function Learn({ sourceMarkdown, cards, mastery, onMastery }: Pro
     } finally {
       setBusy(false);
     }
-  }, [sourceMarkdown]);
+  }, [source]);
 
   useEffect(() => {
     void nextRound();
@@ -76,8 +81,9 @@ export default function Learn({ sourceMarkdown, cards, mastery, onMastery }: Pro
     setBusy(true);
     setError(null);
     try {
-      const result = await checkLearnAnswer({ sourceMarkdown, mastery: before, cardId: question.cardId, type: question.type, response, override });
+      const result = await checkLearnAnswer({ ...source, mastery: before, cardId: question.cardId, type: question.type, response, override });
       onMastery(result.state.mastery);
+      onAnswered?.(question.cardId, !result.correct ? 'missed' : question.type === 'choice' ? 'self-known' : 'correct');
       setCheck({ ...result, before, response, overridden: override });
       setMissed((m) => (result.correct ? m.filter((id) => id !== question.cardId) : [...m, question.cardId]));
     } catch (err) {
@@ -95,6 +101,14 @@ export default function Learn({ sourceMarkdown, cards, mastery, onMastery }: Pro
     setTyped('');
     setIndex((i) => i + 1);
   };
+
+  const finished = round !== null && !done && round.length > 0 && index >= round.length;
+  const reported = useRef<LearnQuestion[] | null>(null);
+  useEffect(() => {
+    if (!finished || !round || reported.current === round) return;
+    reported.current = round;
+    onRoundDone?.({ correct: round.length - missed.length, total: round.length, missed });
+  }, [finished, round, missed, onRoundDone]);
 
   const counts = LEVELS.map((_l, level) => cards.filter((c) => (mastery[c.id] ?? 0) === level).length);
   const total = round?.length ?? 0;

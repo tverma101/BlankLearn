@@ -6,6 +6,8 @@
  * recent quiz regenerates the identical exercise. Answers are not stored here.
  */
 
+import type { ManualOverrides } from '../core/types';
+
 export const RECENT_KEY = 'blanklearn:recent:v1';
 export const MAX_RECENT = 50;
 const MAX_TITLE_CHARS = 60;
@@ -20,6 +22,8 @@ export type RecentQuiz = {
   updatedAt: number;
   /** Last checked score, or null when never checked. */
   score: { correct: number; total: number } | null;
+  /** The learner's blank edits (UX-1) for these notes. */
+  overrides?: ManualOverrides;
 };
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -64,6 +68,24 @@ export function titleFromMarkdown(sourceMarkdown: string): string {
   return clip(words.length > 6 ? `${words.slice(0, 6).join(' ')}…` : plain);
 }
 
+/** Keep only range selectors with sane offsets; the server validates the rest. */
+function overridesOf(value: unknown): ManualOverrides | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const list = (v: unknown) =>
+    (Array.isArray(v) ? v : [])
+      .filter((s): s is { range: { start: number; end: number } } => {
+        const r = (s as { range?: { start?: unknown; end?: unknown } } | null)?.range;
+        return Boolean(r) && Number.isInteger(r?.start) && Number.isInteger(r?.end) && (r!.start as number) >= 0 && (r!.end as number) > (r!.start as number);
+      })
+      .map((s) => ({ range: { start: s.range.start, end: s.range.end } }))
+      .slice(0, 200);
+  const v = value as Record<string, unknown>;
+  const include = list(v.include);
+  const exclude = list(v.exclude);
+  if (!include.length && !exclude.length) return undefined;
+  return { ...(include.length ? { include } : {}), ...(exclude.length ? { exclude } : {}) };
+}
+
 function isRecent(value: unknown): value is RecentQuiz {
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
@@ -94,7 +116,11 @@ export function parseRecent(raw: string | null): RecentQuiz[] {
   if (!Array.isArray(parsed)) return [];
   return parsed
     .filter(isRecent)
-    .map((r) => ({ ...r, difficulty: Math.min(100, Math.max(0, Math.round(r.difficulty))) }))
+    .map((r) => {
+      const { overrides, ...rest } = r;
+      const ok = overridesOf(overrides);
+      return { ...rest, difficulty: Math.min(100, Math.max(0, Math.round(r.difficulty))), ...(ok ? { overrides: ok } : {}) };
+    })
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, MAX_RECENT);
 }
@@ -119,7 +145,7 @@ export function saveRecent(list: readonly RecentQuiz[], storage: StorageLike | n
 /** Insert or refresh the entry for this source text and move it to the front. */
 export function upsertRecent(
   list: readonly RecentQuiz[],
-  entry: { sourceMarkdown: string; difficulty: number; blankCount: number },
+  entry: { sourceMarkdown: string; difficulty: number; blankCount: number; overrides?: ManualOverrides },
   now: number
 ): RecentQuiz[] {
   const id = recentIdFor(entry.sourceMarkdown);
@@ -132,7 +158,8 @@ export function upsertRecent(
     blankCount: entry.blankCount,
     updatedAt: now,
     // A new difficulty is a different quiz, so an old score no longer applies.
-    score: previous && previous.difficulty === entry.difficulty ? previous.score : null
+    score: previous && previous.difficulty === entry.difficulty ? previous.score : null,
+    ...(entry.overrides && (entry.overrides.include?.length || entry.overrides.exclude?.length) ? { overrides: entry.overrides } : {})
   };
   return [next, ...list.filter((r) => r.id !== id)].slice(0, MAX_RECENT);
 }

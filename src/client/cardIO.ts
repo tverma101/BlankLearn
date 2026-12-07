@@ -1,0 +1,204 @@
+/**
+ * Card import and export (PRD-10). Pure functions: no DOM, no storage.
+ */
+
+import { addedCardId, type CardEdits, type StudyCard } from '../core/facts';
+
+export type CardPair = { term: string; definition: string };
+export type TermSeparator = 'tab' | 'comma' | 'custom';
+export type CardSeparator = 'newline' | 'semicolon' | 'custom';
+export type ImportOptions = {
+  term: TermSeparator;
+  card: CardSeparator;
+  customTerm?: string;
+  customCard?: string;
+};
+
+/** Split CSV into rows of fields: quoted fields may hold commas, quotes ("") and newlines. */
+export function parseCsv(text: string, delimiter = ','): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let quoted = false;
+  let i = 0;
+  const src = text.replace(/\r\n?/g, '\n');
+  while (i < src.length) {
+    const ch = src[i] as string;
+    if (quoted) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') {
+          field += '"';
+          i += 2;
+          continue;
+        }
+        quoted = false;
+        i += 1;
+        continue;
+      }
+      field += ch;
+      i += 1;
+      continue;
+    }
+    if (ch === '"' && field.trim() === '') {
+      quoted = true;
+      field = '';
+      i += 1;
+      continue;
+    }
+    if (src.startsWith(delimiter, i)) {
+      row.push(field);
+      field = '';
+      i += delimiter.length;
+      continue;
+    }
+    if (ch === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+      i += 1;
+      continue;
+    }
+    field += ch;
+    i += 1;
+  }
+  if (field !== '' || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+
+const HEADER = /^(term|front|question|word)$/i;
+
+/** Parse pasted or uploaded cards. Lines without both sides are counted as skipped. */
+export function parseImport(text: string, options: ImportOptions): { cards: CardPair[]; skipped: number } {
+  const termSep = options.term === 'tab' ? '\t' : options.term === 'comma' ? ',' : options.customTerm || '\t';
+  let rows: string[][];
+  if (options.card === 'newline' && (options.term === 'comma' || options.term === 'tab')) {
+    rows = parseCsv(text, termSep);
+  } else {
+    const cardSep = options.card === 'newline' ? '\n' : options.card === 'semicolon' ? ';' : options.customCard || '\n';
+    rows = text
+      .replace(/\r\n?/g, '\n')
+      .split(cardSep)
+      .map((chunk) => {
+        const at = chunk.indexOf(termSep);
+        return at < 0 ? [chunk] : [chunk.slice(0, at), chunk.slice(at + termSep.length)];
+      });
+  }
+  const cards: CardPair[] = [];
+  let skipped = 0;
+  rows.forEach((fields, index) => {
+    const [rawTerm = '', ...rest] = fields;
+    const term = rawTerm.replace(/\s+/g, ' ').trim();
+    const definition = rest.join(termSep).replace(/\s+/g, ' ').trim();
+    if (!term && !definition) return;
+    // A CSV header row ("term,definition") is not a card.
+    if (index === 0 && HEADER.test(term) && /^(definition|back|answer|meaning)$/i.test(definition)) return;
+    if (!term || !definition) {
+      skipped += 1;
+      return;
+    }
+    cards.push({ term: term.slice(0, 1_000), definition: definition.slice(0, 1_000) });
+  });
+  return { cards, skipped };
+}
+
+const csvField = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+
+export function toCsv(cards: readonly CardPair[]): string {
+  return ['term,definition', ...cards.map((c) => `${csvField(c.term)},${csvField(c.definition)}`)].join('\n') + '\n';
+}
+
+export function toTsv(cards: readonly CardPair[]): string {
+  return cards.map((c) => `${c.term.replace(/[\t\n]/g, ' ')}\t${c.definition.replace(/[\t\n]/g, ' ')}`).join('\n') + '\n';
+}
+
+/** Notes for an import-only set: a heading and one "**term**: definition" item per card. */
+export function notesFromCards(title: string, cards: readonly CardPair[]): string {
+  const safe = (s: string) => s.replace(/\s+/g, ' ').trim();
+  return [`# ${safe(title) || 'Imported cards'}`, '', ...cards.map((c) => `- **${safe(c.term).replace(/\*\*/g, '')}**: ${safe(c.definition)}`), ''].join('\n');
+}
+
+export const BACKUP_FORMAT = 'blanklearn-set-v1';
+export type SetBackup = {
+  format: typeof BACKUP_FORMAT;
+  title: string;
+  sourceMarkdown: string;
+  difficulty: number;
+  edits: CardEdits;
+  cards: CardPair[];
+};
+
+export function buildBackup(input: { title: string; sourceMarkdown: string; difficulty: number; edits: CardEdits; cards: readonly StudyCard[] }): string {
+  const backup: SetBackup = {
+    format: BACKUP_FORMAT,
+    title: input.title,
+    sourceMarkdown: input.sourceMarkdown,
+    difficulty: input.difficulty,
+    edits: input.edits,
+    cards: input.cards.map((c) => ({ term: c.term, definition: c.definition }))
+  };
+  return `${JSON.stringify(backup, null, 2)}\n`;
+}
+
+/** Read a set backup, or null when the text is not one. */
+export function parseBackup(text: string): SetBackup | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Partial<SetBackup>;
+  if (v.format !== BACKUP_FORMAT || typeof v.sourceMarkdown !== 'string' || !v.sourceMarkdown.trim()) return null;
+  return {
+    format: BACKUP_FORMAT,
+    title: typeof v.title === 'string' ? v.title : '',
+    sourceMarkdown: v.sourceMarkdown,
+    difficulty: typeof v.difficulty === 'number' && Number.isFinite(v.difficulty) ? Math.min(100, Math.max(0, Math.round(v.difficulty))) : 45,
+    edits: v.edits && typeof v.edits === 'object' ? v.edits : {},
+    cards: Array.isArray(v.cards) ? v.cards.filter((c): c is CardPair => typeof c?.term === 'string' && typeof c?.definition === 'string') : []
+  };
+}
+
+/** Change or delete (next = null) one card, as an edit on top of the notes. */
+export function editCard(edits: CardEdits, card: StudyCard, next: CardPair | null): CardEdits {
+  const added = edits.added ?? [];
+  const addedIndex = added.findIndex((pair) => addedCardId(pair.term, pair.definition) === card.id);
+  if (addedIndex >= 0) {
+    const rest = added.filter((_p, i) => i !== addedIndex);
+    return { ...edits, added: next ? [...rest.slice(0, addedIndex), next, ...rest.slice(addedIndex)] : rest };
+  }
+  const changed = { ...(edits.changed ?? {}) };
+  delete changed[card.id];
+  if (!next) return { ...edits, changed, deleted: [...new Set([...(edits.deleted ?? []), card.id])] };
+  return { ...edits, changed: { ...changed, [card.id]: next } };
+}
+
+/** Add cards; the server skips any whose term already exists. */
+export function addCards(edits: CardEdits, cards: readonly CardPair[]): CardEdits {
+  return { ...edits, added: [...(edits.added ?? []), ...cards] };
+}
+
+/** Bring back a card deleted from `before`, keeping any edits made since. */
+export function undoDelete(edits: CardEdits, card: StudyCard, before: CardEdits): CardEdits {
+  const added = (before.added ?? []).find((pair) => addedCardId(pair.term, pair.definition) === card.id);
+  if (added) return { ...edits, added: [...(edits.added ?? []), added] };
+  const deleted = (edits.deleted ?? []).filter((id) => id !== card.id);
+  const changed = before.changed?.[card.id];
+  return { ...edits, deleted, ...(changed ? { changed: { ...(edits.changed ?? {}), [card.id]: changed } } : {}) };
+}
+
+/** A safe download name from a set title. */
+export function fileStem(title: string): string {
+  return (
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60) || 'blanklearn-set'
+  );
+}

@@ -16,6 +16,8 @@ type ClozeDocumentProps = {
   hintLevel: HintLevel;
   onAnswerChange: (blankId: string, value: string) => void;
   onEnterNext?: (current: HTMLInputElement) => void;
+  /** Edit-blanks mode (UX-1): each blank becomes a chip with a remove button. */
+  onRemoveBlank?: (blank: BlankMetadata) => void;
 };
 
 /**
@@ -32,8 +34,10 @@ export default function ClozeDocument({
   gradeByBlankId,
   hintLevel,
   onAnswerChange,
-  onEnterNext
+  onEnterNext,
+  onRemoveBlank
 }: ClozeDocumentProps) {
+  const editing = Boolean(onRemoveBlank);
   const lookup = useMemo(() => buildBlankLookup(clozeMarkdown, blanks), [clozeMarkdown, blanks]);
   const numberByBlankId = useMemo(() => {
     const map = new Map<string, number>();
@@ -44,8 +48,8 @@ export default function ClozeDocument({
   // The react-markdown component map must stay referentially stable while the
   // learner types — recreating it per keystroke would remount every input and
   // lose focus/caret. Dynamic values are therefore read through a latest ref.
-  const dynamicRef = useRef({ answers, gradeByBlankId, onAnswerChange, onEnterNext });
-  dynamicRef.current = { answers, gradeByBlankId, onAnswerChange, onEnterNext };
+  const dynamicRef = useRef({ answers, gradeByBlankId, onAnswerChange, onEnterNext, onRemoveBlank });
+  dynamicRef.current = { answers, gradeByBlankId, onAnswerChange, onEnterNext, onRemoveBlank };
 
   const components = useMemo<Components>(() => {
     const renderBlank = (part: BlankToken) => {
@@ -54,6 +58,23 @@ export default function ClozeDocument({
       const meta = lookup.get(part.token);
       if (!meta) return part.token;
       const blankId = meta.blankId;
+      const number = numberByBlankId.get(blankId) ?? part.index;
+      if (editing) {
+        return (
+          <span key={`edit-${blankId}`} className="blank-chip">
+            <span className="blank-chip-num">{number}</span>
+            <button
+              type="button"
+              className="blank-chip-x"
+              aria-label={`Remove blank ${number}`}
+              title="Don't blank this"
+              onClick={() => dynamicRef.current.onRemoveBlank?.(meta)}
+            >
+              ×
+            </button>
+          </span>
+        );
+      }
       const result = currentGrade.get(blankId);
       const state = visualStateFor(result?.status);
       const locked = state === 'correct';
@@ -61,7 +82,7 @@ export default function ClozeDocument({
         <BlankInput
           key={`blank-${blankId}-${part.token}`}
           blankId={blankId}
-          number={numberByBlankId.get(blankId) ?? part.index}
+          number={number}
           metadata={meta}
           value={currentAnswers[blankId] ?? ''}
           state={state}
@@ -109,10 +130,10 @@ export default function ClozeDocument({
       )
     };
     return ComponentsMap;
-  }, [lookup, numberByBlankId, hintLevel]);
+  }, [lookup, numberByBlankId, hintLevel, editing]);
 
   return (
-    <div className="cloze-document">
+    <div className={`cloze-document${editing ? ' is-editing' : ''}`}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}

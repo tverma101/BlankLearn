@@ -1,0 +1,79 @@
+/**
+ * Progress you can trust (PRD-4): every number is derived from stored
+ * attempts and review items, never from separate counters.
+ */
+
+import { normalizeAnswer } from '../core/normalize';
+import type { StudyCard } from '../core/facts';
+import { dayNumber, isDue, scheduleReview, TOP_BOX, type ReviewOutcome } from '../core/review';
+import type { Attempt, SetProgress } from './studyStore';
+
+/** Today as a whole local day number. */
+export function today(now = Date.now()): number {
+  return dayNumber(now, new Date(now).getTimezoneOffset());
+}
+
+export type ProgressSummary = {
+  due: number;
+  /** Cards in the top review box. */
+  mastered: number;
+  /** Cards with any review history. */
+  tracked: number;
+  /** Accuracy of the most recent attempts, oldest first, 0–100. */
+  recent: Array<{ mode: Attempt['mode']; percent: number; at: number }>;
+  /** Cards missed most often across attempts, most first. */
+  mostMissed: Array<{ card: StudyCard; count: number }>;
+  /** Next day something is due, when nothing is due today. */
+  nextDue: number | null;
+};
+
+export function summarize(progress: SetProgress, cards: readonly StudyCard[], day: number, recentCount = 12): ProgressSummary {
+  const ids = new Set(cards.map((c) => c.id));
+  const items = Object.entries(progress.review).filter(([id]) => ids.has(id));
+  const missCounts = new Map<string, number>();
+  for (const attempt of progress.attempts) {
+    for (const id of attempt.missed) if (ids.has(id)) missCounts.set(id, (missCounts.get(id) ?? 0) + 1);
+  }
+  const byId = new Map(cards.map((c) => [c.id, c] as const));
+  const upcoming = items.map(([, item]) => item.due).filter((due) => due > day);
+  return {
+    due: items.filter(([, item]) => isDue(item, day)).length,
+    mastered: items.filter(([, item]) => item.box === TOP_BOX).length,
+    tracked: items.length,
+    recent: progress.attempts.slice(-recentCount).map((a) => ({ mode: a.mode, percent: Math.round((a.correct / a.total) * 100), at: a.at })),
+    mostMissed: [...missCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || (byId.get(a[0])?.line ?? 0) - (byId.get(b[0])?.line ?? 0))
+      .slice(0, 5)
+      .map(([id, count]) => ({ card: byId.get(id) as StudyCard, count })),
+    nextDue: upcoming.length ? Math.min(...upcoming) : null
+  };
+}
+
+/** Due count for a set without its cards (the rail and library). Deleted cards are skipped. */
+export function dueCount(progress: SetProgress, day: number): number {
+  const deleted = new Set(progress.edits.deleted ?? []);
+  return Object.entries(progress.review).filter(([id, item]) => !deleted.has(id) && isDue(item, day)).length;
+}
+
+/** Record review outcomes for several cards at once. */
+export function recordOutcomes(progress: SetProgress, outcomes: ReadonlyArray<[string, ReviewOutcome]>, day: number): SetProgress {
+  const review = { ...progress.review };
+  for (const [id, outcome] of outcomes) review[id] = scheduleReview(review[id], outcome, day);
+  return { ...progress, review };
+}
+
+/** Match graded notes blanks to cards by their answer, so missed blanks come back in review. */
+export function cardsForAnswers(cards: readonly StudyCard[], expected: readonly string[]): Array<string | null> {
+  const plain = (s: string) => normalizeAnswer(s.replace(/\*\*|__|\\_|\$/g, ''));
+  const byTerm = new Map(cards.map((c) => [plain(c.term), c.id] as const));
+  return expected.map((answer) => byTerm.get(plain(answer)) ?? null);
+}
+
+export function formatDay(day: number, todayNumber: number): string {
+  const diff = day - todayNumber;
+  if (diff <= 0) return 'today';
+  if (diff === 1) return 'tomorrow';
+  if (diff < 7) return `in ${diff} days`;
+  const date = new Date(day * 86_400_000 + new Date().getTimezoneOffset() * 60_000);
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}

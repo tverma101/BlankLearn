@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { cardsForAnswers, dueCount, formatDay, recordOutcomes, summarize } from '../../src/client/progress';
+import type { SetProgress } from '../../src/client/studyStore';
+import { extractCards } from '../../src/core/facts';
+import { SAMPLE_MARKDOWN } from '../../src/client/sample';
+
+const DAY = 20_000;
+const cards = extractCards(SAMPLE_MARKDOWN);
+const [a, b, c] = cards as [(typeof cards)[0], (typeof cards)[0], (typeof cards)[0]];
+const empty: SetProgress = { starred: [], known: [], learning: [], mastery: {}, testBest: null, matchBest: null, cardCount: null, edits: {}, review: {}, attempts: [] };
+
+describe('progress summary (PRD-4)', () => {
+  it('derives due, memorized, recent scores and most-missed cards from stored attempts and review items', () => {
+    let p = recordOutcomes(empty, [[a.id, 'missed'], [b.id, 'correct']], DAY);
+    p = { ...p, review: { ...p.review, [c.id]: { box: 5, due: DAY + 16, seen: 5, misses: 0 } } };
+    p = {
+      ...p,
+      attempts: [
+        { at: 1, mode: 'test', correct: 1, total: 2, missed: [a.id] },
+        { at: 2, mode: 'learn', correct: 3, total: 4, missed: [a.id, b.id] }
+      ]
+    };
+    const s = summarize(p, cards, DAY + 1);
+    // Both box-1 cards come back the next day.
+    expect(s.due).toBe(2);
+    expect(s.mastered).toBe(1);
+    expect(s.tracked).toBe(3);
+    expect(s.recent).toEqual([
+      { mode: 'test', percent: 50, at: 1 },
+      { mode: 'learn', percent: 75, at: 2 }
+    ]);
+    expect(s.mostMissed.map((m) => [m.card.id, m.count])).toEqual([
+      [a.id, 2],
+      [b.id, 1]
+    ]);
+    expect(summarize(p, cards, DAY).nextDue).toBe(DAY + 1);
+  });
+
+  it('leaves deleted cards out of the due count', () => {
+    const p = recordOutcomes(empty, [[a.id, 'missed'], [b.id, 'missed']], DAY);
+    expect(dueCount(p, DAY + 1)).toBe(2);
+    expect(dueCount({ ...p, edits: { deleted: [a.id] } }, DAY + 1)).toBe(1);
+  });
+
+  it('maps graded notes blanks to cards by term, ignoring case and Markdown', () => {
+    const term = a.term.replace(/\*\*/g, '');
+    expect(cardsForAnswers(cards, [term.toUpperCase(), 'not a card'])).toEqual([a.id, null]);
+  });
+
+  it('formats review days relative to today', () => {
+    expect(formatDay(DAY, DAY)).toBe('today');
+    expect(formatDay(DAY + 1, DAY)).toBe('tomorrow');
+    expect(formatDay(DAY + 3, DAY)).toBe('in 3 days');
+  });
+});

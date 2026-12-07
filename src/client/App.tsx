@@ -3,14 +3,23 @@ import type {
   BlankMetadata,
   GenerateResponse,
   GenerationInput,
-  GradeResponse
+  GradeResponse,
+  ManualOverrides
 } from '../core/types';
-import { ApiError, fetchHealth, generateCloze, gradeAnswers } from './api';
+import { normalizeAnswer } from '../core/normalize';
+import { ApiError, fetchCards, fetchHealth, generateCloze, gradeAnswers } from './api';
+import { addBlank, carryAnswers, findInSource, hasOverrides, removeBlank } from './blankEdits';
+import { addCards, notesFromCards, type CardPair, type SetBackup } from './cardIO';
+import ImportPanel from './components/ImportPanel';
+import Review, { type ReviewSet } from './components/Review';
+import { cardsForAnswers, dueCount, recordOutcomes, today } from './progress';
+import { FileTextError, MAX_DOCUMENT_BYTES, readDocxText, readPdfText } from './fileText';
 import ClozeDocument from './components/ClozeDocument';
 import ScorePanel from './components/ScorePanel';
 import { formatTenths } from './components/Match';
 import { MODES, StudyMode, useStudySet, type Mode } from './components/StudySet';
-import { clearProgress, loadProgress } from './studyStore';
+import { addAttempt, clearProgress, loadProgress, updateStoredProgress } from './studyStore';
+import { TOP_BOX, type ReviewOutcome } from '../core/review';
 import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
 import { SAMPLE_MARKDOWN } from './sample';
 import { clearSavedSession, loadSession, saveSession } from './storage';
@@ -43,12 +52,18 @@ export function describeDifficulty(value: number): { label: string } {
 }
 
 const SAMPLE_ID = recentIdFor(SAMPLE_MARKDOWN);
-const NOTES_FILE_ACCEPT = '.md,.markdown,.txt,text/plain,text/markdown';
+/** Answers to carry over when only the blanks change (UX-1). */
+type KeepAnswers = { blanks: readonly BlankMetadata[]; answers: Readonly<Record<string, string>> };
+const plainTerm = (s: string) => normalizeAnswer(s.replace(/\*\*|__/g, ''));
+const NOTES_FILE_ACCEPT =
+  '.md,.markdown,.txt,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 /** Read a dropped or picked notes file as text, or explain why it can't be used. */
 export async function readNotesFile(file: File): Promise<{ text: string } | { error: string }> {
+  const document = /\.(pdf|docx)$/i.exec(file.name)?.[1]?.toLowerCase();
+  if (document) return readDocumentFile(file, document as 'pdf' | 'docx');
   if (!/\.(md|markdown|txt)$/i.test(file.name)) {
-    return { error: `${file.name} isn't a .md or .txt file. Paste its text instead.` };
+    return { error: `${file.name} isn't a .md, .txt, .pdf or .docx file. Paste its text instead.` };
   }
   if (file.size > MAX_SOURCE_BYTES) {
     return { error: `${file.name} is ${Math.ceil(file.size / 1024)} KB; the limit is 100 KB.` };
@@ -57,6 +72,33 @@ export async function readNotesFile(file: File): Promise<{ text: string } | { er
   if (raw.includes('\u0000')) return { error: `${file.name} doesn't look like a text file.` };
   const text = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   if (!text.trim()) return { error: `${file.name} is empty.` };
+  return { text };
+}
+
+/** PDF and Word text is pulled out in the browser; the notes limit applies to the text. */
+async function readDocumentFile(file: File, kind: 'pdf' | 'docx'): Promise<{ text: string } | { error: string }> {
+  if (file.size > MAX_DOCUMENT_BYTES) {
+    return { error: `${file.name} is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit for .${kind} files is 10 MB.` };
+  }
+  let text: string;
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    text = kind === 'pdf' ? await readPdfText(bytes) : await readDocxText(bytes);
+  } catch (err) {
+    if (err instanceof FileTextError) return { error: `${file.name} ${err.message}.` };
+    return { error: `Couldn't read ${file.name}. Paste its text instead.` };
+  }
+  if (!text.trim()) {
+    return {
+      error:
+        kind === 'pdf'
+          ? `${file.name} has no text layer (a scan or images). BlankLearn doesn't do OCR; paste the text instead.`
+          : `${file.name} has no text.`
+    };
+  }
+  if (byteLength(text) > MAX_SOURCE_BYTES) {
+    return { error: `${file.name} has ${Math.ceil(byteLength(text) / 1024)} KB of text; the limit is 100 KB. Split it or paste a part.` };
+  }
   return { text };
 }
 
@@ -184,7 +226,17 @@ export default function App() {
   const [dragging, setDragging] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [mode, setMode] = useState<Mode>('notes');
-  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [view, setView] = useState<'main' | 'library' | 'review'>('main');
+  const libraryOpen = view === 'library';
+  const reviewOpen = view === 'review';
+  /** Library or review is showing instead of the open set. */
+  const elsewhere = view !== 'main';
+  const setLibraryOpen = useCallback((open: boolean) => setView(open ? 'library' : 'main'), []);
+  const [importOpen, setImportOpen] = useState(false);
+  const [editingBlanks, setEditingBlanks] = useState(false);
+  const [blankUndo, setBlankUndo] = useState<Array<ManualOverrides | undefined>>([]);
+  const [blankText, setBlankText] = useState('');
+  const [blankMessage, setBlankMessage] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
 
@@ -332,7 +384,10 @@ export default function App() {
     setExportStatus(null);
     setNotice(null);
     setMode('notes');
-    setLibraryOpen(false);
+    setView('main');
+    setEditingBlanks(false);
+    setBlankUndo([]);
+    setBlankMessage(null);
   }, [invalidateInFlight]);
 
 
@@ -361,48 +416,63 @@ export default function App() {
     [updateRecent]
   );
 
-  const handleGenerate = useCallback(async (text: string = source, level: number = difficulty) => {
+  const lastGenerate = useRef<[string?, number?, ManualOverrides?, KeepAnswers?]>([]);
+  const handleGenerate = useCallback(async (
+    text: string = source,
+    level: number = difficulty,
+    overrides?: ManualOverrides,
+    keep?: KeepAnswers
+  ): Promise<boolean> => {
+    lastGenerate.current = [text, level, overrides, keep];
     const trimmed = text.trim();
     if (!trimmed) {
       setErrorOperation('generate');
       setError('Paste some notes first, or try the sample.');
-      return;
+      return false;
     }
     if (byteLength(text) > MAX_SOURCE_BYTES) {
       setErrorOperation('generate');
       setError('Those notes are over 100 KB. Try a shorter passage.');
-      return;
+      return false;
     }
     invalidateInFlight();
     const epoch = requestEpoch.current;
     const controller = new AbortController();
     generateAbort.current = controller;
     // Keep the exact object that is sent — /api/grade replays it server-side.
-    const input: GenerationInput = { sourceMarkdown: text, difficulty: level };
+    const input: GenerationInput = hasOverrides(overrides)
+      ? { sourceMarkdown: text, difficulty: level, overrides }
+      : { sourceMarkdown: text, difficulty: level };
     setBusy('generating');
     setError(null);
     setErrorOperation(null);
     setExportStatus(null);
     try {
       const generated = await generateCloze(input, controller.signal);
-      if (epoch !== requestEpoch.current) return;
+      if (epoch !== requestEpoch.current) return false;
       setGenerationInput(input);
       setExercise(generated);
-      setAnswers(Object.fromEntries(generated.blanks.map((b) => [b.blankId, ''])));
+      setAnswers(
+        keep
+          ? carryAnswers(keep.blanks, keep.answers, generated.blanks)
+          : Object.fromEntries(generated.blanks.map((b) => [b.blankId, '']))
+      );
       setGrade(null);
       setRetryIds([]);
         setEditingSource(false);
       setNotice(null);
       if (recentIdFor(text) !== SAMPLE_ID) {
         updateRecent((list) =>
-          upsertRecent(list, { sourceMarkdown: text, difficulty: level, blankCount: generated.blanks.length }, Date.now())
+          upsertRecent(list, { sourceMarkdown: text, difficulty: level, blankCount: generated.blanks.length, overrides: input.overrides }, Date.now())
         );
       }
+      return true;
     } catch (err) {
-      if (epoch !== requestEpoch.current) return;
-      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (epoch !== requestEpoch.current) return false;
+      if (err instanceof DOMException && err.name === 'AbortError') return false;
       setErrorOperation('generate');
       setError(err instanceof ApiError ? err.message : 'Could not generate blanks. Please try again.');
+      return false;
     } finally {
       if (generateAbort.current === controller) {
         setBusy(null);
@@ -412,11 +482,11 @@ export default function App() {
   }, [source, difficulty, invalidateInFlight, updateRecent]);
 
   const startQuiz = useCallback(
-    (text: string, level: number = difficulty) => {
+    (text: string, level: number = difficulty, overrides?: ManualOverrides) => {
       resetExercise();
       setSource(text);
       setDifficulty(level);
-      void handleGenerate(text, level);
+      void handleGenerate(text, level, overrides);
     },
     [difficulty, resetExercise, handleGenerate]
   );
@@ -424,7 +494,10 @@ export default function App() {
   const handleNotesFile = useCallback(
     async (file: File | undefined) => {
       if (!file) return;
+      const slow = /\.(pdf|docx)$/i.test(file.name);
+      if (slow) setNotice(`Reading ${file.name}…`);
       const result = await readNotesFile(file);
+      if (slow) setNotice(null);
       if ('error' in result) {
         setErrorOperation('upload');
         setError(result.error);
@@ -434,6 +507,24 @@ export default function App() {
     },
     [startQuiz]
   );
+
+  // Graded notes blanks that match a card's term feed that card's review schedule (PRD-3, PRD-4).
+  const studyRef = useRef(study);
+  studyRef.current = study;
+  const recordNotesAttempt = useCallback((result: GradeResponse) => {
+    const { cards, updateProgress } = studyRef.current;
+    if (!result.score.total) return;
+    const ids = cards ? cardsForAnswers(cards, result.results.map((r) => r.expected)) : [];
+    const outcomes = new Map<string, ReviewOutcome>();
+    result.results.forEach((r, i) => {
+      const id = ids[i];
+      if (id) outcomes.set(id, r.status === 'correct' && outcomes.get(id) !== 'missed' ? 'correct' : 'missed');
+    });
+    const missed = [...outcomes].filter(([, o]) => o === 'missed').map(([id]) => id);
+    updateProgress((p) =>
+      recordOutcomes(addAttempt(p, { at: Date.now(), mode: 'notes', correct: result.score.correct, total: result.score.total, missed }), [...outcomes], today())
+    );
+  }, []);
 
   const handleGrade = useCallback(async () => {
     if (!exercise || !generationInput || busy) return;
@@ -456,6 +547,7 @@ export default function App() {
       if (epoch !== requestEpoch.current) return;
       justGraded.current = true;
       setGrade(result);
+      recordNotesAttempt(result);
       updateRecent((list) =>
         recordRecentScore(
           list,
@@ -477,11 +569,11 @@ export default function App() {
         gradeAbort.current = null;
       }
     }
-  }, [exercise, generationInput, answers, busy, invalidateInFlight, updateRecent]);
+  }, [exercise, generationInput, answers, busy, invalidateInFlight, updateRecent, recordNotesAttempt]);
 
   const retryFailedOperation = useCallback(async () => {
     if (errorOperation === 'grade') await handleGrade();
-    else await handleGenerate();
+    else await handleGenerate(...lastGenerate.current);
   }, [errorOperation, handleGrade, handleGenerate]);
 
   const handleRetryIncorrect = useCallback(() => {
@@ -528,6 +620,99 @@ export default function App() {
   }, [exercise, expectedByBlankId]);
 
 
+  // --- edit blanks (UX-1) ---------------------------------------------------
+  const applyOverrides = useCallback(
+    async (next: ManualOverrides | undefined, undoing = false) => {
+      if (!generationInput || !exercise) return;
+      setBlankMessage(null);
+      const before = generationInput.overrides;
+      const ok = await handleGenerate(generationInput.sourceMarkdown, generationInput.difficulty, next, {
+        blanks: exercise.blanks,
+        answers
+      });
+      if (ok) setBlankUndo((stack) => (undoing ? stack.slice(0, -1) : [...stack, before]));
+    },
+    [generationInput, exercise, answers, handleGenerate]
+  );
+
+  const blankPhrase = useCallback(
+    (text: string) => {
+      if (!generationInput || !exercise) return;
+      const phrase = text.replace(/\s+/g, ' ').trim();
+      if (!phrase) {
+        setBlankMessage('Select a word or phrase in your notes first, or type one.');
+        return;
+      }
+      const range = findInSource(generationInput.sourceMarkdown, phrase, exercise.blanks.map((b) => b.range));
+      if (!range) {
+        setBlankMessage(`Couldn't find “${phrase}” outside the existing blanks. Try a shorter phrase, exactly as it appears in your notes.`);
+        return;
+      }
+      setBlankText('');
+      void applyOverrides(addBlank(generationInput.overrides, range));
+    },
+    [generationInput, exercise, applyOverrides]
+  );
+
+  // --- library import (PRD-10) -------------------------------------------------
+  const importSet = useCallback(
+    async (pairs: CardPair[], title: string) => {
+      const notes = notesFromCards(title || 'Imported cards', pairs);
+      if (byteLength(notes) > MAX_SOURCE_BYTES) {
+        setErrorOperation('upload');
+        setError('Those cards make more than 100 KB of notes. Split them into smaller sets.');
+        return;
+      }
+      // Cards the notes don't produce on their own are kept as added cards.
+      let made: string[] = [];
+      try {
+        made = (await fetchCards({ sourceMarkdown: notes })).cards.map((c) => plainTerm(c.term));
+      } catch {
+        made = [];
+      }
+      const have = new Set(made);
+      const missing = pairs.filter((pair) => !have.has(plainTerm(pair.term)));
+      if (missing.length) updateStoredProgress(recentIdFor(notes), (p) => ({ ...p, edits: addCards(p.edits, missing) }));
+      setImportOpen(false);
+      startQuiz(notes);
+      setMode('flashcards');
+    },
+    [startQuiz]
+  );
+
+  const restoreBackup = useCallback(
+    (backup: SetBackup) => {
+      if (byteLength(backup.sourceMarkdown) > MAX_SOURCE_BYTES) {
+        setErrorOperation('upload');
+        setError('That backup holds more than 100 KB of notes.');
+        return;
+      }
+      updateStoredProgress(recentIdFor(backup.sourceMarkdown), (p) => ({ ...p, edits: backup.edits }));
+      setImportOpen(false);
+      startQuiz(backup.sourceMarkdown, backup.difficulty);
+      setMode('flashcards');
+    },
+    [startQuiz]
+  );
+
+  // --- review across sets (PRD-3) ---------------------------------------------
+  const reviewSets: ReviewSet[] = [
+    ...recent.map((item) => ({ id: item.id, title: item.title, sourceMarkdown: item.sourceMarkdown })),
+    ...(recent.some((item) => item.id === SAMPLE_ID)
+      ? []
+      : [{ id: SAMPLE_ID, title: titleFromMarkdown(SAMPLE_MARKDOWN), sourceMarkdown: SAMPLE_MARKDOWN }])
+  ];
+  const day = today();
+  const totalDue = reviewSets.reduce((n, set) => n + dueCount(loadProgress(set.id), day), 0);
+  const openReview = () => {
+    setConfirmDelete(null);
+    setView('review');
+  };
+  const closeReview = () => {
+    setView('main');
+    study.reload();
+  };
+
   // --- render ---------------------------------------------------------------
   const hasExercise = Boolean(exercise);
   const isGenerating = busy === 'generating';
@@ -538,13 +723,17 @@ export default function App() {
   const modeLabel = MODES.find((m) => m.id === mode)?.label ?? 'Notes';
   const crumb = libraryOpen
     ? 'Library'
-    : !hasExercise
+    : reviewOpen
+      ? 'Review'
+      : !hasExercise
       ? 'New quiz'
       : mode === 'notes'
         ? grade
           ? 'Results'
           : 'Practice'
         : modeLabel;
+  // Blank edits are shown as blanks; the engine's notes about them are noise here.
+  const visibleWarnings = (exercise?.warnings ?? []).filter((w) => w.code !== 'MANUAL_OVERRIDE_APPLIED');
   const cardCount = study.cards?.length ?? null;
   const masteredCount = study.cards ? study.cards.filter((c) => study.progress.mastery[c.id] === 3).length : 0;
   const setMeta = [
@@ -558,7 +747,8 @@ export default function App() {
     .join(' · ');
   const openMode = (next: Mode) => {
     setMode(next);
-    setLibraryOpen(false);
+    setView('main');
+    setEditingBlanks(false);
   };
 
   const optionsToggle = (
@@ -659,7 +849,7 @@ export default function App() {
           ) : (
             <>
               <kbd>{MOD_KEY}</kbd>
-              <kbd>V</kbd> to paste, or drop a .md or .txt file
+              <kbd>V</kbd> to paste, or drop a .md, .txt, .pdf or .docx file
             </>
           )}
         </p>
@@ -750,8 +940,8 @@ export default function App() {
           <nav className="rail-nav" aria-label="Main">
             <button
               type="button"
-              className={`nav-item${hasExercise || libraryOpen ? '' : ' is-active'}`}
-              aria-current={hasExercise || libraryOpen ? undefined : 'page'}
+              className={`nav-item${hasExercise || elsewhere ? '' : ' is-active'}`}
+              aria-current={hasExercise || elsewhere ? undefined : 'page'}
               onClick={resetExercise}
             >
               New quiz
@@ -768,13 +958,22 @@ export default function App() {
               <span>Library</span>
               {otherRecent.length > 0 && <span className="meta">{otherRecent.length}</span>}
             </button>
+            <button
+              type="button"
+              className={`nav-item${reviewOpen ? ' is-active' : ''}`}
+              aria-current={reviewOpen ? 'page' : undefined}
+              onClick={openReview}
+            >
+              <span>Review</span>
+              {totalDue > 0 && <span className="meta nav-due">{totalDue} due</span>}
+            </button>
             {hasExercise && (
               <>
                 <button
                   type="button"
-                  className={`nav-item${libraryOpen ? '' : ' is-active'}`}
-                  aria-current={libraryOpen ? undefined : 'page'}
-                  onClick={() => setLibraryOpen(false)}
+                  className={`nav-item${elsewhere ? '' : ' is-active'}`}
+                  aria-current={elsewhere ? undefined : 'page'}
+                  onClick={() => setView('main')}
                 >
                   <span className="nav-item-title">{quizTitle}</span>
                   {mode === 'notes'
@@ -785,7 +984,7 @@ export default function App() {
                       )
                     : cardCount !== null && <span className="meta">{cardCount} cards</span>}
                 </button>
-                {!libraryOpen && (
+                {!elsewhere && (
                   <div className="nav-sub" role="group" aria-label="Modes for this set">
                     {MODES.map((m) => (
                       <button
@@ -895,8 +1094,31 @@ export default function App() {
               <p className="meta set-meta">
                 {otherRecent.length === 0
                   ? 'Nothing saved yet. Sets you make are kept in this browser.'
-                  : `${otherRecent.length} ${otherRecent.length === 1 ? 'set' : 'sets'} in this browser`}
+                  : [
+                      `${otherRecent.length} ${otherRecent.length === 1 ? 'set' : 'sets'} in this browser`,
+                      `${totalDue} due today`,
+                      `${otherRecent.reduce((n, item) => n + Object.values(loadProgress(item.id).review).filter((r) => r.box === TOP_BOX).length, 0)} memorized`
+                    ].join(' · ')}
               </p>
+              <div className="page-tools">
+                {totalDue > 0 && (
+                  <button type="button" className="btn btn-link" onClick={openReview}>
+                    Review {totalDue} due
+                  </button>
+                )}
+                <button type="button" className="btn btn-link" aria-expanded={importOpen} onClick={() => setImportOpen((open) => !open)}>
+                  Import set
+                </button>
+              </div>
+              {importOpen && (
+                <ImportPanel
+                  askTitle
+                  actionLabel={(n) => `Create set with ${n} ${n === 1 ? 'card' : 'cards'}`}
+                  onImport={(pairs, title) => void importSet(pairs, title)}
+                  onBackup={restoreBackup}
+                  onCancel={() => setImportOpen(false)}
+                />
+              )}
               <div className="rule" aria-hidden="true" />
               {otherRecent.length === 0 ? (
                 <div className="btn-row library-empty">
@@ -909,10 +1131,12 @@ export default function App() {
                   {otherRecent.map((item) => {
                     const progress = loadProgress(item.id);
                     const mastered = Object.values(progress.mastery).filter((level) => level === 3).length;
+                    const due = dueCount(progress, day);
                     const details = [
                       formatRecentDate(item.updatedAt),
                       progress.cardCount === null ? null : `${progress.cardCount} cards`,
                       progress.cardCount ? `${mastered} mastered` : null,
+                      due ? `${due} due` : null,
                       progress.testBest === null ? null : `test ${progress.testBest}%`
                     ]
                       .filter(Boolean)
@@ -922,7 +1146,7 @@ export default function App() {
                         <button
                           type="button"
                           className="lead"
-                          onClick={() => startQuiz(item.sourceMarkdown, item.difficulty)}
+                          onClick={() => startQuiz(item.sourceMarkdown, item.difficulty, item.overrides)}
                         >
                           <span className="lead-title">{item.title}</span>
                           <span className="lead-dots" aria-hidden="true" />
@@ -958,7 +1182,25 @@ export default function App() {
             </section>
           )}
 
-          {!libraryOpen && !hasExercise && !isGenerating && (
+          {reviewOpen && (
+            <section className="review-page" aria-labelledby="review-heading">
+              <h2 id="review-heading" className="page-title">
+                review
+              </h2>
+              <p className="meta set-meta">Due cards from every set, typed from memory.</p>
+              <Review
+                sets={reviewSets}
+                onExit={closeReview}
+                onOpenSet={(set) => {
+                  const saved = recent.find((item) => item.id === set.id);
+                  startQuiz(set.sourceMarkdown, saved?.difficulty ?? difficulty, saved?.overrides);
+                  setMode('flashcards');
+                }}
+              />
+            </section>
+          )}
+
+          {!elsewhere && !hasExercise && !isGenerating && (
             <>
               <h2 id="empty-heading" className="hero-title">
                 paste your notes. <em>get quizzed.</em>
@@ -988,7 +1230,7 @@ export default function App() {
                           <button
                             type="button"
                             className="lead"
-                            onClick={() => startQuiz(item.sourceMarkdown, item.difficulty)}
+                            onClick={() => startQuiz(item.sourceMarkdown, item.difficulty, item.overrides)}
                           >
                             <span className="lead-title">{item.title}</span>
                             <span className="lead-dots" aria-hidden="true" />
@@ -1030,7 +1272,7 @@ export default function App() {
             </>
           )}
 
-          {!libraryOpen && isGenerating && (
+          {!elsewhere && isGenerating && (
             <section className="card sheet is-loading" aria-busy="true" aria-labelledby="loading-heading">
               <h2 id="loading-heading" className="sr-only">
                 Generating blanks
@@ -1042,7 +1284,7 @@ export default function App() {
             </section>
           )}
 
-          {!libraryOpen && exercise && generationInput && !isGenerating && (
+          {!elsewhere && exercise && generationInput && !isGenerating && (
             <>
               <header className="page-head">
                 <div className="set-head">
@@ -1074,6 +1316,20 @@ export default function App() {
                     >
                       {editingSource ? 'Hide notes' : 'Edit notes'}
                     </button>
+                    <button
+                      type="button"
+                      className="btn btn-link"
+                      onClick={() => {
+                        setEditingBlanks((open) => !open);
+                        setBlankMessage(null);
+                      }}
+                      aria-expanded={editingBlanks}
+                      aria-controls="blank-editor"
+                      disabled={feedbackEdited && !editingBlanks}
+                      title={feedbackEdited ? 'Regenerate first: blank edits apply to the current notes' : undefined}
+                    >
+                      {editingBlanks ? 'Done editing blanks' : 'Edit blanks'}
+                    </button>
                     {optionsToggle}
                   </div>
                   )}
@@ -1102,7 +1358,14 @@ export default function App() {
               </header>
 
               {mode !== 'notes' && (
-                <StudyMode key={study.setId} mode={mode} sourceMarkdown={generationInput.sourceMarkdown} study={study} />
+                <StudyMode
+                  key={study.setId}
+                  mode={mode}
+                  title={quizTitle}
+                  difficulty={generationInput.difficulty}
+                  study={study}
+                  onReview={openReview}
+                />
               )}
 
               {mode === 'notes' && (
@@ -1118,6 +1381,76 @@ export default function App() {
 
               {optionsPanel}
               {editingSource && editor}
+              {editingBlanks && (
+                <section id="blank-editor" className="card sheet blank-editor" aria-labelledby="blank-editor-heading">
+                  <div className="card-head">
+                    <h3 id="blank-editor-heading" className="card-title">
+                      edit blanks
+                    </h3>
+                    <span className="meta">
+                      {blanks.length} {blanks.length === 1 ? 'blank' : 'blanks'}
+                    </span>
+                  </div>
+                  <p className="meta">
+                    Press × on a blank to keep that word visible. To blank something new, select it in your notes below
+                    and press Blank selection, or type it here. Answers you already typed are kept.
+                  </p>
+                  <form
+                    className="blank-editor-row"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      blankPhrase(blankText);
+                    }}
+                  >
+                    <input
+                      className="text-input"
+                      value={blankText}
+                      onChange={(event) => setBlankText(event.target.value)}
+                      placeholder="word or phrase from your notes"
+                      aria-label="Word or phrase to blank"
+                    />
+                    <button type="submit" className="btn btn-primary" disabled={isGenerating || !blankText.trim()}>
+                      Blank it
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-link"
+                      // Keep the text selection when the button takes focus.
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => blankPhrase(window.getSelection?.()?.toString() ?? '')}
+                      disabled={isGenerating}
+                    >
+                      Blank selection
+                    </button>
+                  </form>
+                  {blankMessage && (
+                    <p className="field-error" role="alert">
+                      {blankMessage}
+                    </p>
+                  )}
+                  <div className="btn-row">
+                    <button
+                      type="button"
+                      className="btn btn-link"
+                      disabled={blankUndo.length === 0 || isGenerating}
+                      onClick={() => void applyOverrides(blankUndo[blankUndo.length - 1], true)}
+                    >
+                      Undo
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-link"
+                      disabled={!hasOverrides(generationInput.overrides) || isGenerating}
+                      onClick={() => void applyOverrides(undefined)}
+                    >
+                      Reset to automatic blanks
+                    </button>
+                    <button type="button" className="btn btn-link" onClick={() => setEditingBlanks(false)}>
+                      Done
+                    </button>
+                  </div>
+                </section>
+              )}
 
               <section className="card sheet" aria-label="Cloze document">
                 {feedbackEdited && (
@@ -1129,7 +1462,13 @@ export default function App() {
                     <button
                       type="button"
                       className="btn btn-primary"
-                      onClick={() => void handleGenerate()}
+                      onClick={() =>
+                        void handleGenerate(
+                          source,
+                          difficulty,
+                          source === generationInput.sourceMarkdown ? generationInput.overrides : undefined
+                        )
+                      }
                       disabled={isGenerating}
                     >
                       Regenerate
@@ -1137,11 +1476,11 @@ export default function App() {
                   </div>
                 )}
 
-                {exercise.warnings.length > 0 && (
+                {visibleWarnings.length > 0 && (
                   <div className="warnings" aria-label="Generation warnings">
                     <Chip>Good to know</Chip>
                     <ul>
-                      {exercise.warnings.map((warning, i) => (
+                      {visibleWarnings.map((warning, i) => (
                         <li key={`${warning.code}-${i}`}>{warning.message}</li>
                       ))}
                     </ul>
@@ -1162,6 +1501,11 @@ export default function App() {
                     hintLevel={exercise.difficulty.hintLevel}
                     onAnswerChange={handleAnswerChange}
                     onEnterNext={handleEnterNext}
+                    onRemoveBlank={
+                      editingBlanks
+                        ? (blank) => void applyOverrides(removeBlank(generationInput.overrides, blank.range))
+                        : undefined
+                    }
                   />
                 )}
 
