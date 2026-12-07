@@ -30,7 +30,7 @@ describe('extractCandidates', () => {
   });
 
   it('filters stopwords as ineligible but keeps content words eligible', () => {
-    const source = 'The entropy of the system never decreases during this process.';
+    const source = 'The entropy decreases during the process.';
     const extraction = extract(source);
     const the = extraction.candidates.find((c) => c.surface === 'the');
     const entropy = extraction.candidates.find((c) => c.surface === 'entropy');
@@ -93,6 +93,22 @@ describe('extractCandidates', () => {
     expect(extraction.candidates.find((c) => c.surface === '3.14')?.kind).toBe('number');
   });
 
+  it('keeps fractions as one number token', () => {
+    const source = 'Mix 1/2 mole of carbon with 3/4 volume of oxygen at 25 °C.';
+    const extraction = extract(source);
+    const surfaces = extraction.candidates.map((candidate) => candidate.surface);
+    expect(extraction.candidates.find((candidate) => candidate.surface === '1/2')?.kind).toBe(
+      'number',
+    );
+    expect(extraction.candidates.find((candidate) => candidate.surface === '3/4')?.kind).toBe(
+      'number',
+    );
+    expect(surfaces).not.toContain('1');
+    expect(surfaces).not.toContain('2');
+    expect(surfaces).not.toContain('3');
+    expect(surfaces).not.toContain('4');
+  });
+
   it('extracts conservative chemistry formulas only', () => {
     const source = 'Water is H2O, carbon dioxide is CO2, and Ca(OH)2 is calcium hydroxide.';
     const extraction = extract(source);
@@ -119,8 +135,135 @@ describe('extractCandidates', () => {
     const split = extract('The water **cycle** drives weather patterns every day.', 90);
     expect(split.candidates.some((c) => c.kind === 'phrase' && c.normalizedSurface === 'water cycle')).toBe(false);
 
-    const withStop = extract('The state of matter changes with temperature steadily.', 90);
+    const withStop = extract('The state of matter changes slowly.', 90);
     expect(withStop.candidates.some((c) => c.kind === 'phrase' && c.normalizedSurface === 'state of matter')).toBe(true);
+  });
+
+  it('stops phrases at a relative clause instead of swallowing its predicate', () => {
+    const extraction = extract(
+      'A state function that measures disorder is useful in thermodynamics.',
+      85,
+    );
+    expect(
+      extraction.candidates.some(
+        (candidate) =>
+          candidate.kind === 'phrase' && candidate.normalizedSurface === 'state function',
+      ),
+    ).toBe(true);
+    expect(
+      extraction.candidates.some(
+        (candidate) => candidate.normalizedSurface === 'state function that measures',
+      ),
+    ).toBe(false);
+  });
+
+  it('closes phrases at complete terms instead of connector fragments', () => {
+    const phrases = (source: string) =>
+      extract(source, 70)
+        .candidates.filter((candidate) => candidate.kind === 'phrase')
+        .map((candidate) => candidate.normalizedSurface);
+
+    const site = phrases('The site of aerobic respiration supplies useful energy.');
+    expect(site).toContain('aerobic respiration');
+    expect(site).not.toContain('site of aerobic');
+
+    const atp = phrases('ATP through oxidative phosphorylation drives energy transfer.');
+    expect(atp).toContain('oxidative phosphorylation');
+    expect(atp).not.toContain('atp through oxidative');
+
+    const heat = phrases('The change in internal energy equals heat added minus work done.');
+    // `added` is a non-finite participle: `heat added` is not a closed noun
+    // phrase and `heat` alone is only a fragment of it.
+    expect(heat).not.toContain('heat added');
+    expect(heat).not.toContain('heat');
+    expect(heat).not.toContain('energy equals');
+    expect(heat.some((phrase) => phrase.endsWith(' minus'))).toBe(false);
+
+    const apparatus = phrases('The Golgi apparatus modifies and packages proteins.');
+    expect(apparatus).toContain('golgi apparatus');
+    expect(apparatus).not.toContain('apparatus modifies');
+
+    const imperative = phrases('Incubate lysate with protease inhibitors.');
+    expect(imperative).not.toContain('incubate lysate');
+
+    // `B cells` ends in a word that could be a third-person predicate and no
+    // determiner or provably adjectival modifier proves it nominal at that
+    // occurrence, so the disambiguation rule makes it ineligible. The required
+    // safety property is that neither half is blanked alone.
+    const subjectPredicate = phrases('B cells mediate immunity.');
+    expect(subjectPredicate).not.toContain('cells');
+    expect(subjectPredicate).not.toContain('mediate immunity');
+
+    const finite = phrases('The gradient dissipates after inhibition.');
+    expect(finite).not.toContain('gradient dissipates');
+
+    const resides = phrases('The enzyme resides in the lysosome.');
+    expect(resides).not.toContain('enzyme resides');
+
+    // `enzyme inhibitors` ends in a word that could be a third-person predicate
+    // and no determiner or provably adjectival modifier proves it nominal, so
+    // the v15 disambiguation rule makes it ineligible. Neither half leaks.
+    const objectClause = phrases('The enzyme inhibitors in the cell block glycolysis.');
+    expect(objectClause).not.toContain('inhibitors');
+    expect(objectClause).not.toContain('block glycolysis');
+
+    expect(
+      phrases('The site of aerobic respiration supplies useful energy.').every(
+        (phrase) => !/\b(?:of|and|or|but|with|without|through|via|minus|to|for|from|by|in|on|at|as|the|a|an)$/.test(phrase),
+      ),
+    ).toBe(true);
+  });
+
+  it('never emits predicate clauses or leading particles as phrases', () => {
+    const phrases = extract(
+      'Rubisco fixes carbon dioxide. Lysosomes digest worn organelles. Peroxisomes break down fatty acids. ' +
+        'Diffusion moves particles down gradients. Tight junctions seal epithelial sheets.',
+      85,
+    ).candidates
+      .filter((candidate) => candidate.kind === 'phrase')
+      .map((candidate) => candidate.normalizedSurface);
+
+    expect(phrases).toContain('carbon dioxide');
+    // `worn` is a non-finite participle, so the noun after it is not a
+    // standalone term under the closed noun-phrase rule.
+    expect(phrases).not.toContain('worn organelles');
+    expect(phrases).not.toContain('organelles');
+    expect(phrases).toContain('fatty acids');
+    expect(phrases).toContain('tight junctions');
+    for (const fragment of [
+      'rubisco fixes carbon dioxide',
+      'fixes carbon dioxide',
+      'lysosomes digest worn organelles',
+      'digest worn organelles',
+      'peroxisomes break down fatty acids',
+      'break down fatty acids',
+      'down fatty acids',
+      'particles down gradients',
+      'junctions seal epithelial sheets',
+    ]) {
+      expect(phrases, fragment).not.toContain(fragment);
+    }
+    expect(phrases.every((phrase) => !/^(?:down|up|off|away|back|forth)\b/.test(phrase))).toBe(true);
+  });
+
+  it('never marks image alt text or HTML entities as eligible blanks', () => {
+    const source =
+      '![photosynthesis chloroplast diagram](pic.png) and use &amp; carefully with entropy here.';
+    const extraction = extract(source, 100);
+    const altStart = source.indexOf('photosynthesis');
+    const altEnd = source.indexOf(']');
+    const altCandidates = extraction.candidates.filter(
+      (candidate) => candidate.range.start >= altStart && candidate.range.end <= altEnd,
+    );
+    expect(altCandidates.length).toBeGreaterThan(0);
+    expect(altCandidates.every((candidate) => candidate.eligible === false)).toBe(true);
+    expect(
+      altCandidates.every((candidate) => candidate.ineligibleReasons.includes('protected-overlap')),
+    ).toBe(true);
+
+    const amp = extraction.candidates.find((candidate) => candidate.surface === 'amp');
+    expect(amp?.eligible).toBe(false);
+    expect(amp?.ineligibleReasons).toContain('protected-overlap');
   });
 
   it('never emits candidates from code, link destinations, or math interiors as words', () => {
@@ -163,7 +306,8 @@ describe('extractCandidates', () => {
   });
 
   it('preserves Unicode words', () => {
-    const source = 'The café résumé über photosynthesis naïve façade matters.';
+    const source =
+      'The café matters. The résumé helps. The über helps. The naïve helps. The façade helps.';
     const extraction = extract(source);
     for (const word of ['café', 'résumé', 'über', 'naïve', 'façade']) {
       const c = extraction.candidates.find((x) => x.surface === word);

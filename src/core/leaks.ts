@@ -1,0 +1,185 @@
+import type { SourceRange } from './types.js';
+import { buildRangeIndex } from './ranges.js';
+
+/**
+ * A blank is only a usable question when its answer is not readable anywhere
+ * else in the preserved output. This module answers one question: given the
+ * current blank ranges, does every occurrence of a candidate's answer sit
+ * inside a blank?
+ *
+ * Occurrence matching is case-insensitive, respects word boundaries, and
+ * treats any whitespace run (including a Markdown soft line break) as one
+ * space, so "system" does not match inside "ecosystem" and a wrapped phrase
+ * is still a visible duplicate. Math delimiters are also stripped for the
+ * visibility check (`$H$` cannot hide behind a visible `H` in another
+ * formula).
+ */
+
+export type AnswerLeakEntry = {
+  /** Stable grouping key, typically the normalized answer. */
+  key: string;
+  /** Raw answer surface as it appears in the source. */
+  surface: string;
+  range: SourceRange;
+};
+
+type AnswerVisibility = {
+  /** Keys with at least one occurrence outside every supplied blank range. */
+  leakedKeys(entries: readonly AnswerLeakEntry[]): Set<string>;
+};
+
+const WORD_CHAR_RE = /[\p{L}\p{N}_]/u;
+
+function isWordCharAt(text: string, index: number): boolean {
+  if (index < 0 || index >= text.length) return false;
+  return WORD_CHAR_RE.test(text[index] as string);
+}
+
+function boundaryOk(text: string, start: number, end: number, needle: string): boolean {
+  const first = needle[0];
+  const last = needle[needle.length - 1];
+  if (first !== undefined && WORD_CHAR_RE.test(first) && isWordCharAt(text, start - 1)) {
+    return false;
+  }
+  if (last !== undefined && WORD_CHAR_RE.test(last) && isWordCharAt(text, end)) {
+    return false;
+  }
+  return true;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function mathInner(surface: string): string | null {
+  if (surface.startsWith('$$') && surface.endsWith('$$') && surface.length >= 4) {
+    return surface.slice(2, -2).trim() || null;
+  }
+  if (surface.startsWith('$') && surface.endsWith('$') && surface.length >= 2) {
+    return surface.slice(1, -1).trim() || null;
+  }
+  if (surface.startsWith('\\(') && surface.endsWith('\\)') && surface.length >= 4) {
+    return surface.slice(2, -2).trim() || null;
+  }
+  if (surface.startsWith('\\[') && surface.endsWith('\\]') && surface.length >= 4) {
+    return surface.slice(2, -2).trim() || null;
+  }
+  return null;
+}
+
+function needlesFor(surface: string): string[] {
+  const trimmed = surface.trim();
+  if (trimmed === '') return [];
+  const needles = new Set<string>([trimmed]);
+  const inner = mathInner(trimmed);
+  if (inner && inner !== trimmed) needles.add(inner);
+  return [...needles];
+}
+
+function findOccurrences(
+  source: string,
+  sourceLower: string,
+  offsetsAligned: boolean,
+  needle: string,
+): SourceRange[] {
+  if (needle === '') return [];
+  const ranges: SourceRange[] = [];
+  // Markdown renders a soft line break or a run of spaces as one space, so a
+  // visible duplicate may not be byte-identical to the blanked phrase. A
+  // blank line starts a new block, so do not match across it.
+  if (/\s/.test(needle)) {
+    const separator = '(?:[ \\t]+|[ \\t]*\\r?\\n[ \\t]*)';
+    const pattern = new RegExp(
+      needle.trim().split(/\s+/).map(escapeRegExp).join(separator),
+      'giu',
+    );
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(source)) !== null) {
+      const start = match.index;
+      const end = start + match[0].length;
+      if (boundaryOk(source, start, end, needle.trim())) ranges.push({ start, end });
+      if (match.index === pattern.lastIndex) pattern.lastIndex += 1;
+    }
+    return ranges;
+  }
+  if (offsetsAligned) {
+    const lowerNeedle = needle.toLowerCase();
+    let from = 0;
+    while (from <= sourceLower.length - lowerNeedle.length) {
+      const start = sourceLower.indexOf(lowerNeedle, from);
+      if (start < 0) break;
+      const end = start + lowerNeedle.length;
+      if (boundaryOk(source, start, end, needle)) {
+        ranges.push({ start, end });
+      }
+      from = start + 1;
+    }
+    return ranges;
+  }
+
+  // Rare Unicode case fold that changes UTF-16 length. Regex matching keeps
+  // offsets in the original source while still being case-insensitive.
+  try {
+    const re = new RegExp(escapeRegExp(needle), 'giu');
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(source)) !== null) {
+      const start = match.index;
+      const end = start + match[0].length;
+      if (boundaryOk(source, start, end, needle)) ranges.push({ start, end });
+      if (match.index === re.lastIndex) re.lastIndex += 1;
+    }
+  } catch {
+    // A malformed literal must never take the engine down. Treat it as
+    // not found; the blank still has to cover its own source occurrence.
+  }
+  return ranges;
+}
+
+export function createAnswerVisibility(source: string): AnswerVisibility {
+  const sourceLower = source.toLowerCase();
+  const offsetsAligned = sourceLower.length === source.length;
+  const occurrenceCache = new Map<string, SourceRange[]>();
+
+  const occurrencesFor = (surface: string): SourceRange[] => {
+    const cached = occurrenceCache.get(surface);
+    if (cached) return cached;
+    const ranges: SourceRange[] = [];
+    const seen = new Set<string>();
+    for (const needle of needlesFor(surface)) {
+      for (const range of findOccurrences(source, sourceLower, offsetsAligned, needle)) {
+        const key = `${range.start}:${range.end}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        ranges.push(range);
+      }
+    }
+    ranges.sort((a, b) => a.start - b.start || a.end - b.end);
+    occurrenceCache.set(surface, ranges);
+    return ranges;
+  };
+
+  return {
+    leakedKeys(entries: readonly AnswerLeakEntry[]): Set<string> {
+      const groups = new Map<string, AnswerLeakEntry[]>();
+      for (const entry of entries) {
+        const group = groups.get(entry.key);
+        if (group) group.push(entry);
+        else groups.set(entry.key, [entry]);
+      }
+      const covered = buildRangeIndex(entries.map((entry) => entry.range));
+      const leaked = new Set<string>();
+      for (const [key, group] of groups) {
+        for (const entry of group) {
+          const visible = occurrencesFor(entry.surface).some(
+            (occurrence) => !covered.covers(occurrence.start, occurrence.end),
+          );
+          if (visible) {
+            leaked.add(key);
+            break;
+          }
+        }
+      }
+      return leaked;
+    },
+  };
+}

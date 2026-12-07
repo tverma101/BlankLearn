@@ -1,12 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMarkdownDocument } from '../../src/core/markdown.js';
 import { extractCandidates } from '../../src/core/candidates.js';
-import { resolveDifficulty, selectCandidates } from '../../src/core/select.js';
+import { resolveDifficulty } from '../../src/core/difficulty.js';
+import { selectCandidates } from '../../src/core/select.js';
+import { generateCloze } from '../../src/core/generate.js';
+import { difficultyKeepCount } from '../../src/core/selection-policy.js';
 import type { Candidate, GenerationInput } from '../../src/core/types.js';
 
-function run(sourceMarkdown: string, difficulty = 50, options?: GenerationInput['options'], overrides?: GenerationInput['overrides']) {
+function run(sourceMarkdown: string, difficulty = 50, options?: GenerationInput['options']) {
   const parsed = parseMarkdownDocument(sourceMarkdown);
-  const input: GenerationInput = { sourceMarkdown, difficulty, options, overrides };
+  const input: GenerationInput = { sourceMarkdown, difficulty, options };
   const extraction = extractCandidates(parsed, input);
   const selection = selectCandidates(extraction, parsed, input);
   return { parsed, extraction, selection, input };
@@ -61,8 +65,10 @@ describe('resolveDifficulty', () => {
 
   it('applies documented thresholds', () => {
     expect(resolveDifficulty(24).phraseMaxWords).toBe(1);
-    expect(resolveDifficulty(25).phraseMaxWords).toBe(2);
-    expect(resolveDifficulty(74).phraseMaxWords).toBe(3);
+    // Complete terms, not the slider, decide phrase length once phrases are on.
+    expect(resolveDifficulty(25).phraseMaxWords).toBe(4);
+    expect(resolveDifficulty(45).phraseMaxWords).toBe(4);
+    expect(resolveDifficulty(74).phraseMaxWords).toBe(4);
     expect(resolveDifficulty(75).phraseMaxWords).toBe(4);
     expect(resolveDifficulty(59).includeMathExpressions).toBe(false);
     expect(resolveDifficulty(60).includeMathExpressions).toBe(true);
@@ -82,6 +88,27 @@ describe('resolveDifficulty', () => {
 });
 
 describe('selectCandidates', () => {
+  it('ramps the safe-term pool by difficulty without dropping explicit targets', () => {
+    expect(difficultyKeepCount(0, 85)).toBe(0);
+    expect(difficultyKeepCount(1, 45)).toBe(1);
+    expect(difficultyKeepCount(6, 45)).toBe(5);
+    expect(difficultyKeepCount(7, 70)).toBe(6);
+    expect(difficultyKeepCount(7, 85)).toBe(7);
+    expect(difficultyKeepCount(7, 100)).toBe(7);
+
+    const source = readFileSync(
+      new URL('../../examples/thermodynamics-study-guide.md', import.meta.url),
+      'utf8',
+    );
+    const ramped = generateCloze({ sourceMarkdown: source, difficulty: 45 });
+    const explicit = generateCloze({
+      sourceMarkdown: source,
+      difficulty: 45,
+      options: { targetBlankCount: ramped.blanks.length + 1 },
+    });
+    expect(explicit.blanks.length).toBe(ramped.blanks.length + 1);
+  });
+
   it('filters by minimum score: plain sentences yield nothing at difficulty 0', () => {
     const source = 'the cat sat on a mat near the door today';
     expect(run(source, 0).selection.selected).toHaveLength(0);
@@ -105,14 +132,27 @@ describe('selectCandidates', () => {
     expect(selection.warnings.some((w) => w.code === 'TARGET_CLAMPED')).toBe(true);
   });
 
-  it('enforces the default per-block cap for headings and honours maxBlanksPerBlock', () => {
-    const source = '# **Alpha Beta Gamma Delta Epsilon Zeta**\n\nBody text follows here with several **important** concept terms inside.';
-    const { parsed, selection } = run(source, 100, { minTokenGapWithinBlock: 0 });
+  it('never blanks section headings and still enforces per-block caps in prose', () => {
+    const source =
+      '# **Alpha Beta Gamma Delta Epsilon Zeta**\n\n' +
+      '**alpha** bravo **charlie** delta **echo** foxtrot **golf** hotel **india** juliet.';
+    const { parsed, selection } = run(source, 100, {
+      minTokenGapWithinBlock: 0,
+      allowPhrases: false,
+    });
     const heading = parsed.blocks.find((b) => b.type === 'heading');
-    expect(selection.selected.filter((c) => c.blockId === heading?.blockId)).toHaveLength(1);
+    const paragraph = parsed.blocks.find((b) => b.type === 'paragraph');
+    expect(selection.selected.filter((c) => c.blockId === heading?.blockId)).toHaveLength(0);
+    expect(selection.selected.filter((c) => c.blockId === paragraph?.blockId)).toHaveLength(3);
 
-    const overridden = run(source, 100, { minTokenGapWithinBlock: 0, maxBlanksPerBlock: 3 });
-    expect(overridden.selection.selected.filter((c) => c.blockId === heading?.blockId)).toHaveLength(3);
+    const overridden = run(source, 100, {
+      minTokenGapWithinBlock: 0,
+      allowPhrases: false,
+      maxBlanksPerBlock: 5,
+      targetBlankCount: 12,
+    });
+    expect(overridden.selection.selected.filter((c) => c.blockId === heading?.blockId)).toHaveLength(0);
+    expect(overridden.selection.selected.filter((c) => c.blockId === paragraph?.blockId)).toHaveLength(5);
   });
 
   it('enforces minimum token spacing within a block', () => {
@@ -133,12 +173,14 @@ describe('selectCandidates', () => {
     expect(overlapsWater).toHaveLength(1);
   });
 
-  it('honours allowRepeatAnswers', () => {
+  it('defaults to unique answers and honours the repeat opt-in', () => {
     const source = '**DNA** stores hereditary information in cells.\n\n**DNA** determines traits in organisms.';
-    const repeated = run(source, 100).selection.selected;
+    const repeated = run(source, 100, { allowRepeatAnswers: true }).selection.selected;
     expect(repeated.filter((c) => c.surface === 'DNA')).toHaveLength(2);
-    const unique = run(source, 100, { allowRepeatAnswers: false }).selection.selected;
+    const unique = run(source, 100).selection.selected;
     expect(unique.filter((c) => c.surface === 'DNA')).toHaveLength(1);
+    const explicitlyUnique = run(source, 100, { allowRepeatAnswers: false }).selection.selected;
+    expect(explicitlyUnique.filter((c) => c.surface === 'DNA')).toHaveLength(1);
   });
 
   it('breaks score ties by reading order', () => {
@@ -165,39 +207,6 @@ describe('selectCandidates', () => {
 
     const lowDifficulty = run(source, 0, { targetBlankCount: 1 });
     expect(lowDifficulty.selection.selected).toHaveLength(0);
-  });
-
-  it('applies exclude overrides by text', () => {
-    const source = '**photosynthesis** is a process plants use daily in sunlight today.';
-    const { selection } = run(source, 100, undefined, { exclude: [{ text: 'photosynthesis' }] });
-    expect(selection.selected.some((c) => c.surface === 'photosynthesis')).toBe(false);
-    expect(selection.warnings.some((w) => w.code === 'MANUAL_OVERRIDE_APPLIED')).toBe(true);
-  });
-
-  it('forces include overrides by range even below the score threshold', () => {
-    const source = 'the quiet river flows through the valley today';
-    const range = { start: source.indexOf('river'), end: source.indexOf('river') + 'river'.length };
-    const { selection } = run(source, 0, undefined, { include: [{ range }] });
-    expect(selection.selected.map((c) => c.surface)).toContain('river');
-    expect(selection.warnings.some((w) => w.code === 'MANUAL_OVERRIDE_APPLIED')).toBe(true);
-  });
-
-  it('forces include overrides by candidateId and by text occurrence', () => {
-    const source = 'the quiet river flows through the valley today near cells and cells divide';
-    const parsed = parseMarkdownDocument(source);
-    const extraction = extractCandidates(parsed, { sourceMarkdown: source, difficulty: 0 });
-    const valley = extraction.candidates.find((c) => c.surface === 'valley');
-    expect(valley).toBeTruthy();
-    const byId = selectCandidates(extraction, parsed, {
-      sourceMarkdown: source,
-      difficulty: 0,
-      overrides: { include: [{ candidateId: valley!.candidateId }] },
-    });
-    expect(byId.selected.map((c) => c.surface)).toContain('valley');
-
-    const secondCells = run(source, 0, undefined, { include: [{ text: 'cells', occurrence: 1 }] });
-    const picked = secondCells.selection.selected.find((c) => c.surface === 'cells');
-    expect(picked?.range.start).toBe(source.lastIndexOf('cells'));
   });
 
   it('rejects fabricated candidates that overlap protected spans', () => {

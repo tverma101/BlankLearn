@@ -16,7 +16,6 @@ const state = vi.hoisted(() => ({
   extractWarnings: [] as ClozeWarning[],
   candidates: [] as Candidate[],
   selectImpl: null as SelectImpl | null,
-  resolutionHint: 'length' as 'none' | 'length' | 'first-and-length',
   parseThrows: false,
 }));
 
@@ -57,14 +56,6 @@ vi.mock('../../src/core/candidates.js', () => ({
 }));
 
 vi.mock('../../src/core/select.js', () => ({
-  resolveDifficulty: (difficulty: number) => ({
-    slider: difficulty,
-    blanksPer100Words: 10,
-    phraseMaxWords: 2,
-    includeMathExpressions: difficulty >= 50,
-    hintLevel: state.resolutionHint,
-    minCandidateScore: 0,
-  }),
   selectCandidates: (extraction: CandidateExtraction) =>
     state.selectImpl
       ? { selected: state.selectImpl(extraction), warnings: [] }
@@ -74,11 +65,9 @@ vi.mock('../../src/core/select.js', () => ({
         },
 }));
 
-import {
-  generateCloze,
-  generateClozeInternal,
-  placeholderFor,
-} from '../../src/core/generate.js';
+import { resolveDifficulty } from '../../src/core/difficulty.js';
+import { generateCloze, generateClozeInternal } from '../../src/core/generate.js';
+import { placeholderFor } from '../../src/core/output.js';
 
 type Spec = {
   surface: string;
@@ -130,7 +119,6 @@ function setup(source: string, specs: Spec[], options: {
   state.parsedWarnings = options.parsedWarnings ?? [];
   state.extractWarnings = [];
   state.selectImpl = options.selectImpl ?? null;
-  state.resolutionHint = 'length';
   return candidates;
 }
 
@@ -145,7 +133,6 @@ describe('generateClozeInternal', () => {
     state.parsedWarnings = [];
     state.extractWarnings = [];
     state.selectImpl = null;
-    state.resolutionHint = 'length';
     state.parseThrows = false;
   });
 
@@ -318,21 +305,30 @@ describe('generateClozeInternal', () => {
   });
 
   it('forces include overrides by text and 0-based occurrence', () => {
-    const source = 'cell wall and cell membrane';
+    const source = 'alpha, beta and alpha, gamma';
     const candidates = buildCandidates(source, [
-      { surface: 'cell' },
-      { surface: 'wall' },
-      { surface: 'cell' },
-      { surface: 'membrane' },
+      { surface: 'alpha' },
+      { surface: 'beta' },
+      { surface: 'alpha' },
+      { surface: 'gamma' },
     ]);
     state.candidates = candidates;
     state.selectImpl = () => [candidates[1]!, candidates[3]!];
 
+    // Both occurrences are explicit so the repeated answer is fully hidden;
+    // a single occurrence would be a self-answering blank and is rejected.
     const result = generateClozeInternal(
-      internalInput(source, { overrides: { include: [{ text: 'cell', occurrence: 1 }] } })
+      internalInput(source, {
+        overrides: {
+          include: [
+            { text: 'alpha', occurrence: 0 },
+            { text: 'alpha', occurrence: 1 },
+          ],
+        },
+      })
     );
 
-    expect(result.blanks.map((b) => b.answer)).toEqual(['wall', 'cell', 'membrane']);
+    expect(result.blanks.map((b) => b.answer)).toEqual(['alpha', 'beta', 'alpha', 'gamma']);
     const forced = result.blanks.find((b) => b.range.start === candidates[2]!.range.start)!;
     expect(forced.range).toEqual(candidates[2]!.range);
     expect(forced.source).toBe('override');
@@ -379,7 +375,7 @@ describe('generateClozeInternal', () => {
   });
 
   it('applies exclude overrides by candidateId, text, and range', () => {
-    const source = 'alpha beta gamma delta epsilon';
+    const source = 'alpha, beta, gamma, delta, epsilon.';
     const candidates = setup(source, [
       { surface: 'alpha' },
       { surface: 'beta' },
@@ -451,6 +447,15 @@ describe('generateClozeInternal', () => {
     );
   });
 
+  it('resolves difficulty through the real request/difficulty boundary', () => {
+    const source = 'alpha beta';
+    setup(source, [{ surface: 'alpha' }]);
+
+    const result = generateClozeInternal({ sourceMarkdown: source, difficulty: 67 });
+
+    expect(result.difficulty).toEqual(resolveDifficulty(67));
+  });
+
   it('clamps difficulty into 0..100', () => {
     const source = 'alpha beta';
     setup(source, [{ surface: 'alpha' }]);
@@ -479,17 +484,20 @@ describe('generateClozeInternal', () => {
     expect(none.blanks[0]?.hint).not.toHaveProperty('firstLetter');
   });
 
-  it('allows repeated answers by default and suppresses them when allowRepeatAnswers is false', () => {
+  it('keeps repeated answers only when explicitly opted in and every occurrence is hidden', () => {
     const source = 'cell grows and cell divides';
     setup(source, [{ surface: 'cell' }, { surface: 'cell' }]);
 
-    const repeated = generateClozeInternal(internalInput(source));
-    const deduped = generateClozeInternal(
-      internalInput(source, { options: { allowRepeatAnswers: false } })
+    const repeated = generateClozeInternal(
+      internalInput(source, { options: { allowRepeatAnswers: true } })
     );
+    const unique = generateClozeInternal(internalInput(source));
 
+    // Opting in lets both occurrences be blanked, hiding the answer.
     expect(repeated.blanks).toHaveLength(2);
-    expect(deduped.blanks).toHaveLength(1);
+    // The default allows one blank per answer, but the second "cell" would
+    // remain readable, so the leak rule removes the lone blank entirely.
+    expect(unique.blanks).toHaveLength(0);
   });
 
   it('resolves overlapping candidates deterministically by score', () => {

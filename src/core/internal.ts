@@ -1,4 +1,4 @@
-import type { ClozeWarning, ProtectedSpan, SourceRange } from './types.js';
+import type { Candidate, ClozeWarning, ProtectedSpan, SourceRange } from './types.js';
 
 export type BlockType =
   | 'paragraph'
@@ -65,6 +65,20 @@ export type CandidateExtraction = {
 };
 
 export type SelectionResult = {
-  selected: import('./types.js').Candidate[];
+  selected: Candidate[];
   warnings: ClozeWarning[];
+  /** Density target resolved for this document (quality may still underfill it). */
+  target: number;
+};
+
+/** A candidate that has passed source/protection checks and is ready for final constraints. */
+export type PreparedCandidate = {
+  candidate: Candidate;
+  range: SourceRange;
+  blockId: string;
+  candidateId: string;
+  /** Key for repeat-answer detection: normalized surface, lowercased. */
+  normalizedKey: string;
+  /** Manual includes are explicit; rejected includes are reported as warnings. */
+  forced: boolean;
 };
