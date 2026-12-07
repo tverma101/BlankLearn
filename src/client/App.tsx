@@ -19,7 +19,7 @@ import ProgressRing from './components/ProgressRing';
 import Toast, { useToast } from './components/Toast';
 import type { AskRequest } from './components/Assistant';
 import { summarizeActivity } from './activity';
-import { loadSettings, saveSettings, type Settings as SettingsValue } from './settings';
+import { loadSettings, saveSettings, type Appearance, type Settings as SettingsValue } from './settings';
 import Review, { type ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, recordOutcomes, today } from './progress';
 import { FileTextError, MAX_DOCUMENT_BYTES, readDocxText, readPdfText } from './fileText';
@@ -155,29 +155,52 @@ function focusFirstRetry(retryIds: readonly string[]) {
 type View = 'home' | 'set' | 'library' | 'review' | 'dashboard' | 'create' | 'settings';
 const hasHash = () => typeof location !== 'undefined' && location.hash.length > 1;
 
-type Theme = 'dark' | 'light';
-const THEME_KEY = 'blanklearn:theme';
+type Theme = Exclude<Appearance, 'system'>;
+const APPEARANCE_KEY = 'blanklearn:appearance';
+/** Before "system" existed every visit saved its theme here, so only an explicit "light" carries over. */
+const LEGACY_THEME_KEY = 'blanklearn:theme';
+const THEME_COLOR: Record<Theme, string> = { dark: '#0a0a0a', light: '#f3f0e8' };
 
-function readTheme(): Theme {
+function readAppearance(): Appearance {
   try {
-    return globalThis.localStorage?.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
+    const store = globalThis.localStorage;
+    const saved = store?.getItem(APPEARANCE_KEY);
+    if (saved === 'dark' || saved === 'light') return saved;
+    const legacy = store?.getItem(LEGACY_THEME_KEY);
+    if (legacy !== null && legacy !== undefined) {
+      store?.removeItem(LEGACY_THEME_KEY);
+      if (legacy === 'light') {
+        store?.setItem(APPEARANCE_KEY, 'light');
+        return 'light';
+      }
+    }
   } catch {
-    return 'dark';
+    // Storage can be unavailable (private mode); follow the system.
   }
+  return 'system';
 }
 
-function useTheme(): [Theme, () => void] {
-  const [theme, setTheme] = useState<Theme>(readTheme);
+/** The chosen appearance (system, dark or light), the theme it resolves to now, and setters. */
+function useTheme(): { appearance: Appearance; theme: Theme; setAppearance: (next: Appearance) => void; toggle: () => void } {
+  const [appearance, setAppearanceState] = useState<Appearance>(readAppearance);
+  const systemLight = useMediaQuery('(prefers-color-scheme: light)');
+  const theme: Theme = appearance === 'system' ? (systemLight ? 'light' : 'dark') : appearance;
   useEffect(() => {
-    if (typeof document !== 'undefined') document.documentElement.dataset.theme = theme;
-    try {
-      globalThis.localStorage?.setItem(THEME_KEY, theme);
-    } catch {
-      // Storage can be unavailable (private mode); the theme still applies for this visit.
-    }
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[theme]);
   }, [theme]);
-  const toggle = useCallback(() => setTheme((t) => (t === 'dark' ? 'light' : 'dark')), []);
-  return [theme, toggle];
+  const setAppearance = useCallback((next: Appearance) => {
+    setAppearanceState(next);
+    try {
+      if (next === 'system') globalThis.localStorage?.removeItem(APPEARANCE_KEY);
+      else globalThis.localStorage?.setItem(APPEARANCE_KEY, next);
+    } catch {
+      // Storage can be unavailable (private mode); the choice still applies for this visit.
+    }
+  }, []);
+  const toggle = useCallback(() => setAppearance(theme === 'dark' ? 'light' : 'dark'), [setAppearance, theme]);
+  return { appearance, theme, setAppearance, toggle };
 }
 
 const RAIL_KEY = 'blanklearn:rail';
@@ -249,7 +272,7 @@ export default function App() {
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [showRestored] = useState(Boolean(initialSession?.exercise));
-  const [theme, toggleTheme] = useTheme();
+  const { appearance, theme, setAppearance, toggle: toggleTheme } = useTheme();
   const wideScreen = useMediaQuery('(min-width: 1440px)');
   const phoneScreen = useMediaQuery('(max-width: 900px)');
   const [railOpen, setRailOpenState] = useRailOpen();
@@ -1244,6 +1267,17 @@ export default function App() {
           keywords: 'dark light mode appearance',
           run: toggleTheme
         },
+        ...(appearance === 'system'
+          ? []
+          : [
+              {
+                id: 'theme-system',
+                label: 'Use the system theme',
+                group: 'Actions',
+                keywords: 'dark light mode appearance auto device',
+                run: () => setAppearance('system')
+              }
+            ]),
         ...SETTINGS_SECTIONS.map((section) => ({
           id: `settings-${section}`,
           label: SETTINGS_LABELS[section],
@@ -1754,8 +1788,8 @@ export default function App() {
                 settings={settings}
                 onChange={updateSettings}
                 setCount={recent.length}
-                theme={theme}
-                onToggleTheme={toggleTheme}
+                appearance={appearance}
+                onAppearance={setAppearance}
                 // Storage now holds the restored (or no) data; start over from it.
                 onDataReplaced={() => window.location.reload()}
               />

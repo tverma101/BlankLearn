@@ -10,6 +10,9 @@ export type { AiSettings } from './ai/connections';
 export const SETTINGS_KEY = 'blanklearn:settings:v1';
 export const DEFAULT_GOAL = 20;
 
+/** Dark, light, or follow the device (the default). Saved apart from Settings under blanklearn:appearance. */
+export type Appearance = 'system' | 'dark' | 'light';
+
 /** The sidebar: labels on wide screens and icons below 1440px (auto), or always one or the other. */
 export type NavStyle = 'auto' | 'labels' | 'icons';
 export const NAV_STYLES: readonly NavStyle[] = ['auto', 'labels', 'icons'];

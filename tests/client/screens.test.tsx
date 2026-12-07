@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import { forgetAllKeys } from '../../src/client/ai/keyStore';
@@ -295,6 +295,67 @@ describe('settings', () => {
     expect(stage()?.classList.contains('is-icon-rail')).toBe(false);
     expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').nav).toBe('labels');
     expect(nav().getByRole('button', { name: /Library/ }).getAttribute('title')).toBeNull();
+  });
+
+  /** A matchMedia where only prefers-color-scheme can match, with a switch for the device setting. */
+  function stubSystemTheme(light: boolean) {
+    const listeners = new Set<() => void>();
+    const state = { light };
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        return query === '(prefers-color-scheme: light)' && state.light;
+      },
+      media: query,
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn)
+    }));
+    return (next: boolean) => {
+      state.light = next;
+      act(() => listeners.forEach((fn) => fn()));
+    };
+  }
+  const shownTheme = () => document.documentElement.dataset.theme;
+
+  it('follows the device theme until a theme is chosen, and System goes back to following it', async () => {
+    installFetch();
+    delete document.documentElement.dataset.theme;
+    const setDeviceLight = stubSystemTheme(true);
+    history.replaceState(null, '', '/#/settings');
+    render(<App />);
+    const themes = await screen.findByRole('radiogroup', { name: 'Theme' });
+    expect(within(themes).getByRole('radio', { name: 'System' })).toHaveProperty('checked', true);
+    expect(shownTheme()).toBe('light');
+    setDeviceLight(false);
+    expect(shownTheme()).toBe('dark');
+    expect(localStorage.getItem('blanklearn:appearance')).toBeNull();
+
+    fireEvent.click(within(themes).getByRole('radio', { name: 'Light' }));
+    expect(shownTheme()).toBe('light');
+    expect(localStorage.getItem('blanklearn:appearance')).toBe('light');
+    setDeviceLight(false);
+    expect(shownTheme()).toBe('light');
+
+    fireEvent.click(within(themes).getByRole('radio', { name: 'System' }));
+    expect(shownTheme()).toBe('dark');
+    expect(localStorage.getItem('blanklearn:appearance')).toBeNull();
+  });
+
+  it('keeps an old explicit light theme, and lets an old saved dark follow the device', () => {
+    installFetch();
+    stubSystemTheme(true);
+    localStorage.setItem('blanklearn:theme', 'dark');
+    const first = render(<App />);
+    // Every visit used to save "dark", so it isn't a choice.
+    expect(shownTheme()).toBe('light');
+    expect(localStorage.getItem('blanklearn:theme')).toBeNull();
+    first.unmount();
+
+    stubSystemTheme(false);
+    localStorage.setItem('blanklearn:theme', 'light');
+    render(<App />);
+    expect(shownTheme()).toBe('light');
+    expect(localStorage.getItem('blanklearn:appearance')).toBe('light');
+    expect(localStorage.getItem('blanklearn:theme')).toBeNull();
   });
 });
 
