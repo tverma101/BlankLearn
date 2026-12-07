@@ -176,7 +176,7 @@ export default function Learn({ source, cards, mastery, onMastery, onAnswered, o
       {question && (
         <div className="learn-q">
           <p className="meta learn-step">
-            {index + 1} / {total} · {question.type === 'choice' ? 'pick the term' : 'type the term'}
+            {index + 1} / {total} · {question.type === 'choice' ? 'Pick the term' : 'Type the term'}
           </p>
           <p className="learn-prompt" id="learn-prompt">
             <Md>{question.prompt}</Md>

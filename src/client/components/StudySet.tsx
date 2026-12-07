@@ -11,6 +11,7 @@ import { addAttempt, loadProgress, updateStoredProgress, type SetProgress } from
 import Flashcards from './Flashcards';
 import Learn from './Learn';
 import Match, { formatTenths } from './Match';
+import NavIcon from './NavIcon';
 import PracticeTest from './PracticeTest';
 import ProgressPanel from './ProgressPanel';
 import SetCards from './SetCards';
@@ -25,6 +26,14 @@ export const MODES: ReadonlyArray<{ id: StudyModeId; label: string; blurb: strin
   { id: 'test', label: 'Test', blurb: 'A practice test, graded at the end.' },
   { id: 'match', label: 'Match', blurb: 'Pair terms and definitions against the clock.' }
 ];
+/** One colour per mode, the same as on the project page (styles.css .c-*). */
+export const MODE_COLOR: Record<StudyModeId, string> = {
+  blanks: 'c-lime',
+  flashcards: 'c-cobalt',
+  learn: 'c-violet',
+  test: 'c-mint',
+  match: 'c-amber'
+};
 export const modeLabel = (mode: Mode): string => (mode === 'overview' ? 'Overview' : MODES.find((m) => m.id === mode)?.label ?? 'Overview');
 
 export type StudySetState = {
@@ -212,10 +221,16 @@ export function ModeGrid({ study, blanks, onOpen, onReview }: HomeProps) {
   return (
     <>
       <nav className="mode-grid" aria-label="Study modes">
-        {MODES.map((m) => {
+        {MODES.map((m, i) => {
           const stat = m.id === 'blanks' || cards ? modeStat(m.id, study, blanks) : null;
           return (
-            <button key={m.id} type="button" className="mode-card" onClick={() => onOpen(m.id)}>
+            <button key={m.id} type="button" className={`mode-card ${MODE_COLOR[m.id]}`} onClick={() => onOpen(m.id)}>
+              <span className="mode-card-top" aria-hidden="true">
+                <span className="mode-block">
+                  <NavIcon name={m.id} />
+                </span>
+                <span className="mode-num">{String(i + 1).padStart(2, '0')}</span>
+              </span>
               <span className="mode-card-title">{m.label}</span>
               <span className="mode-card-blurb">{m.id !== 'blanks' && noCards ? 'Needs cards first.' : m.blurb}</span>
               {stat && <span className="mode-card-stat">{stat}</span>}

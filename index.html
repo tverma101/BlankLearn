@@ -4,20 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
-    <meta name="theme-color" content="#0a0a0a" />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" href="/logo.svg" type="image/svg+xml" />
     <title>BlankLearn</title>
     <script>
-      // Set the theme before first paint: the saved choice, else the device's setting.
+      // Set the theme before first paint: the saved choice, else light.
+      // "system" follows the device's setting.
+      var a = 'light';
       try {
-        var a = localStorage.getItem('blanklearn:appearance');
-        if (!a && localStorage.getItem('blanklearn:theme') === 'light') a = 'light';
-        if (a !== 'dark' && a !== 'light') a = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-        if (a === 'light') document.documentElement.dataset.theme = 'light';
+        a = localStorage.getItem('blanklearn:appearance') || 'light';
+        if (a === 'system') a = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       } catch (e) {}
+      if (a !== 'dark') document.documentElement.dataset.theme = 'light';
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400..800&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..700&display=swap" />
   </head>
   <body>
     <div id="root"></div>

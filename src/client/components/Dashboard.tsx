@@ -56,7 +56,7 @@ export default function Dashboard({ sets, day, dailyGoal, onOpenSet, onOpenMode,
     <section className="dashboard" aria-labelledby="dashboard-heading">
       <div className="page-head-row">
         <h2 id="dashboard-heading" className="page-title">
-          dashboard
+          Dashboard
         </h2>
         <div className="page-tools">
           {totalDue > 0 && (
@@ -86,23 +86,23 @@ export default function Dashboard({ sets, day, dailyGoal, onOpenSet, onOpenMode,
         <>
           <dl className="progress-stats dash-stats">
             <div>
-              <dt>today</dt>
+              <dt>Today</dt>
               <dd>
                 {activity.todayAnswers} <span className="meta">/ {dailyGoal}</span>
               </dd>
             </div>
             <div>
-              <dt>streak</dt>
+              <dt>Streak</dt>
               <dd>
                 {activity.streak} <span className="meta">{activity.streak === 1 ? 'day' : 'days'}</span>
               </dd>
             </div>
             <div>
-              <dt>due now</dt>
+              <dt>Due now</dt>
               <dd>{totalDue}</dd>
             </div>
             <div>
-              <dt>memorized</dt>
+              <dt>Memorized</dt>
               <dd>
                 {memorized} <span className="meta">/ {totalCards}</span>
               </dd>
@@ -132,7 +132,7 @@ export default function Dashboard({ sets, day, dailyGoal, onOpenSet, onOpenMode,
           <div className="dash-grid">
             <figure className="dash-block">
               <figcaption className="pickup-headrow">
-                <span className="pickup-head">last 4 weeks</span>
+                <span className="pickup-head">Last 4 weeks</span>
                 <span className="meta">
                   {activity.activeDays} study {activity.activeDays === 1 ? 'day' : 'days'} · best streak {activity.bestStreak}
                 </span>
@@ -159,7 +159,7 @@ export default function Dashboard({ sets, day, dailyGoal, onOpenSet, onOpenMode,
 
             <section className="dash-block" aria-labelledby="next-heading">
               <h3 id="next-heading" className="pickup-head">
-                up next
+                Up next
               </h3>
               <div className="rule" aria-hidden="true" />
               {suggestions.length === 0 ? (
@@ -176,7 +176,7 @@ export default function Dashboard({ sets, day, dailyGoal, onOpenSet, onOpenMode,
                         <span className="lead-title">{s.text}</span>
                         <span className="lead-dots" aria-hidden="true" />
                         <span className="lead-go" aria-hidden="true">
-                          go
+                          Go
                         </span>
                       </button>
                     </li>
@@ -189,18 +189,18 @@ export default function Dashboard({ sets, day, dailyGoal, onOpenSet, onOpenMode,
           {rows.length > 0 && (
             <section className="dash-block" aria-labelledby="sets-heading">
               <h3 id="sets-heading" className="pickup-head">
-                sets
+                Sets
               </h3>
               <div className="rule" aria-hidden="true" />
               <div className="table-scroll">
                 <table className="dash-table">
                   <thead>
                     <tr>
-                      <th scope="col">set</th>
-                      <th scope="col">memorized</th>
-                      <th scope="col">due</th>
-                      <th scope="col">recent</th>
-                      <th scope="col">studied</th>
+                      <th scope="col">Set</th>
+                      <th scope="col">Memorized</th>
+                      <th scope="col">Due</th>
+                      <th scope="col">Recent</th>
+                      <th scope="col">Studied</th>
                     </tr>
                   </thead>
                   <tbody>

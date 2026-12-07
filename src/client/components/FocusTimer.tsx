@@ -50,7 +50,7 @@ export default function FocusTimer({ now = systemNow }: { now?: () => number }) 
       ) : finished === 'focus' ? (
         <>
           <span className="focus-time" role="status">
-            focus done
+            Focus done
           </span>
           <button type="button" className="btn btn-link" onClick={() => start('break')}>
             {BREAK_MIN}m break
@@ -60,7 +60,7 @@ export default function FocusTimer({ now = systemNow }: { now?: () => number }) 
         <>
           {finished === 'break' && (
             <span className="focus-time" role="status">
-              break over
+              Break over
             </span>
           )}
           <button type="button" className="btn btn-link timer-start" onClick={() => start('focus')} title="Study for 25 minutes, then take a 5 minute break">

@@ -58,7 +58,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
     <section className="card sheet import-panel" aria-labelledby={`${id}-heading`}>
       <div className="card-head">
         <h3 id={`${id}-heading`} className="card-title">
-          import cards
+          Import cards
         </h3>
         <button type="button" className="btn btn-link" onClick={() => file.current?.click()}>
           Open file

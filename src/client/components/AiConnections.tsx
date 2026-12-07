@@ -175,7 +175,7 @@ function ModelList({
             <button type="button" className="btn btn-link is-strong" onClick={add}>
               Add “{q}”
             </button>
-            <span className="meta">by name</span>
+            <span className="meta">By name</span>
           </li>
         )}
         {rows.map((id) => {

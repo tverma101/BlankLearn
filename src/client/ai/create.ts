@@ -12,10 +12,10 @@ export const CREATE_KEY = 'blanklearn:create:v1';
 export type CreateKind = 'flashcards' | 'questions' | 'notes' | 'tricks';
 
 export const KINDS: ReadonlyArray<{ id: CreateKind; label: string; hint: string; makesCards: boolean }> = [
-  { id: 'flashcards', label: 'Flashcards', hint: 'term and definition cards', makesCards: true },
-  { id: 'questions', label: 'Practice questions', hint: 'question and answer cards', makesCards: true },
-  { id: 'notes', label: 'Study notes', hint: 'notes that become a fill-in-the-blank set', makesCards: false },
-  { id: 'tricks', label: 'Memory tricks', hint: 'mnemonics and images for hard ideas', makesCards: false }
+  { id: 'flashcards', label: 'Flashcards', hint: 'Term and definition cards', makesCards: true },
+  { id: 'questions', label: 'Practice questions', hint: 'Question and answer cards', makesCards: true },
+  { id: 'notes', label: 'Study notes', hint: 'Notes that become a fill-in-the-blank set', makesCards: false },
+  { id: 'tricks', label: 'Memory tricks', hint: 'Mnemonics and images for hard ideas', makesCards: false }
 ];
 
 export const COUNTS = [10, 20, 40] as const;

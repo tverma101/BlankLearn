@@ -128,7 +128,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
   return (
     <section className="settings" aria-labelledby="settings-heading">
       <h2 id="settings-heading" className="page-title">
-        settings
+        Settings
       </h2>
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
@@ -351,19 +351,19 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 </a>
               </Row>
               <div className="settings-prose">
-                <h4 className="settings-sub">your work</h4>
+                <h4 className="settings-sub">Your work</h4>
                 <p>
                   No account. Your notes, sets, progress, chats and settings are saved in this browser's local storage (not cookies, not a
                   server) until you delete them or clear this site's data. BlankLearn's server only turns notes into blanks and checks
                   answers; it keeps nothing. Backups are files you download and keep.
                 </p>
-                <h4 className="settings-sub">ai keys</h4>
+                <h4 className="settings-sub">AI keys</h4>
                 <p>
                   Keys are kept in this tab's memory, per connection. They are never saved, never in a backup or the address, and never reach
                   BlankLearn's server. Reloading or closing the tab forgets them. Connection names, server addresses and model choices are
                   saved (they aren't secret).
                 </p>
-                <h4 className="settings-sub">what the ai sees</h4>
+                <h4 className="settings-sub">What the AI sees</h4>
                 <p>
                   Your browser talks to the provider you connected directly, and that provider bills your account. It receives what you send:
                   your message or request, the notes you attach, and, in Ask AI, the titles and ids of your sets so answers can link to them.
