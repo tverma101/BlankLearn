@@ -137,21 +137,16 @@ Put it behind HTTPS, since browsers limit storage protection and some providers
 to secure origins. Add rate limiting at the proxy too: the API has body-size and
 complexity limits but no per-client rate limit yet (see REV-1).
 
-### Freebuff Sites or Cloudflare Workers
+### As a Worker
 
 The API also runs as a Worker (`src/server/worker.ts`) that serves the same
 routes as the Node server (one route table, `src/server/routes.ts`) and the
 page from static assets. It keeps no state and needs no database, secrets or
-variables, so it fits the free tiers. `npm run build` writes the page to
-`dist/` and the Worker to `dist-worker/worker.js`; then:
-
-- **Freebuff Sites**: deploy with the manifest
-  [`freebuff-sites.json`](freebuff-sites.json).
-- **Cloudflare Workers**: `npx wrangler deploy` reads
-  [`wrangler.jsonc`](wrangler.jsonc).
-
-The site lands on HTTPS either way. Add a rate-limiting rule in front of it for
-the same reason as above.
+variables. `npm run build` writes the page to `dist/` and the Worker to
+`dist-worker/worker.js`; the deploy configs are
+[`wrangler.jsonc`](wrangler.jsonc) and
+[`freebuff-sites.json`](freebuff-sites.json). Add a rate-limiting rule in
+front of it for the same reason as above.
 
 GitHub Pages can host the landing page but not the app: it serves static files
 only, and answer keys must stay on the server
