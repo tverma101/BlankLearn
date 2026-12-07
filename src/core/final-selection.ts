@@ -17,6 +17,7 @@ import { IntervalSet, buildRangeIndex, rangeKeyOf, validSourceRange } from './ra
 import {
   DEFAULT_MIN_TOKEN_GAP,
   allowsRepeatedAnswers,
+  buildBlockTokenIndex,
   createBlockCapPolicy,
   difficultyKeepCount,
   readCounterOption,
@@ -52,7 +53,6 @@ export function buildFinalSelection(args: {
   warnings?: ClozeWarning[];
 }): PreparedCandidate[] {
   const { source, parsed } = args;
-  const maxPerBlock = readCounterOption(args.options?.maxBlanksPerBlock);
   const minGap = readCounterOption(args.options?.minTokenGapWithinBlock);
   // The selector already enforced the default gap. Refill must apply it too,
   // while an injected/legacy selected list keeps its historical exemptions.
@@ -79,19 +79,12 @@ export function buildFinalSelection(args: {
       .map((block) => block.blockId),
   );
   const blockTypeById = new Map(parsed.blocks.map((block) => [block.blockId, block.type]));
-  const blockTokenStarts = new Map<string, number[]>();
-  for (const node of [...parsed.textNodes].sort((a, b) => a.range.start - b.range.start)) {
-    const starts = blockTokenStarts.get(node.blockId) ?? [];
-    for (const match of node.text.matchAll(/[\p{L}\p{N}]+(?:['’ʼ-][\p{L}\p{N}]+)*/gu)) {
-      starts.push(node.range.start + (match.index ?? 0));
-    }
-    blockTokenStarts.set(node.blockId, starts);
-  }
+  const blockTokens = buildBlockTokenIndex(parsed.textNodes);
 
   const blockCaps = createBlockCapPolicy({
-    maxPerBlock,
+    maxPerBlock: readCounterOption(args.options?.maxBlanksPerBlock),
     blockTypeOf: (blockId) => blockTypeById.get(blockId),
-    tokenStartsOf: (blockId) => blockTokenStarts.get(blockId),
+    tokensOf: (blockId) => blockTokens.get(blockId),
   });
 
   const isExcluded = (candidate: Candidate): boolean => {
@@ -134,7 +127,6 @@ export function buildFinalSelection(args: {
   let final: PreparedCandidate[] = [];
   let finalIndex = new IntervalSet();
   let finalByBlock = new Map<string, SourceRange[]>();
-  let blockCounts = new Map<string, number>();
   let capCounts = new Map<string, number>();
   let usedNormalized = new Set<string>();
 
@@ -156,7 +148,6 @@ export function buildFinalSelection(args: {
     final.push(prepared);
     finalIndex.add(prepared.range.start, prepared.range.end);
     insertBlockRange(prepared.blockId, prepared.range);
-    blockCounts.set(prepared.blockId, (blockCounts.get(prepared.blockId) ?? 0) + 1);
     const capKey = blockCaps.keyFor(prepared.blockId, prepared.range.end);
     capCounts.set(capKey, (capCounts.get(capKey) ?? 0) + 1);
     usedNormalized.add(prepared.normalizedKey);
@@ -166,14 +157,12 @@ export function buildFinalSelection(args: {
     final = [];
     finalIndex = new IntervalSet();
     finalByBlock = new Map<string, SourceRange[]>();
-    blockCounts = new Map<string, number>();
     capCounts = new Map<string, number>();
     usedNormalized = new Set<string>();
     for (const entry of entries) {
       final.push(entry);
       finalIndex.add(entry.range.start, entry.range.end);
       insertBlockRange(entry.blockId, entry.range);
-      blockCounts.set(entry.blockId, (blockCounts.get(entry.blockId) ?? 0) + 1);
       const capKey = blockCaps.keyFor(entry.blockId, entry.range.end);
       capCounts.set(capKey, (capCounts.get(capKey) ?? 0) + 1);
       usedNormalized.add(entry.normalizedKey);
@@ -203,7 +192,12 @@ export function buildFinalSelection(args: {
 
   const consideredAuto = (prepared: PreparedCandidate): boolean => {
     if (finalIndex.overlaps(prepared.range.start, prepared.range.end)) return false;
-    if (maxPerBlock !== null && (blockCounts.get(prepared.blockId) ?? 0) >= maxPerBlock) return false;
+    // The selector already applied the explicit cap to its pool. Re-checking
+    // it here must use the same policy, including its resolved cap value.
+    if (blockCaps.maxPerBlock !== null) {
+      const capKey = blockCaps.keyFor(prepared.blockId, prepared.range.end);
+      if ((capCounts.get(capKey) ?? 0) >= blockCaps.capFor(prepared.blockId)) return false;
+    }
     if (!allowRepeats && usedNormalized.has(prepared.normalizedKey)) return false;
     if (violatesGap(prepared)) return false;
     if (args.explicitTarget !== null && final.length >= args.explicitTarget) return false;
