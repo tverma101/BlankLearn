@@ -6,6 +6,7 @@ import {
   gradeTest,
   learnRound,
   matchTypedAnswer,
+  MAX_MATCHING_CUES,
   type TestAnswer,
   type TestConfig
 } from '../../src/core/study';
@@ -66,14 +67,66 @@ describe('practice tests', () => {
     );
   });
 
-  it('asks each card once and mixes the chosen types', () => {
+  it('asks each card at most once and mixes the chosen types', () => {
     const paper = buildTest(cards, ALL_TYPES, 'mix');
     const types = new Set(paper.questions.map((q) => q.type));
     expect(types.has('written')).toBe(true);
     expect(types.has('choice')).toBe(true);
+    expect(types.has('matching')).toBe(true);
     const asked = paper.questions.reduce((n, q) => n + (q.type === 'matching' ? q.prompts.length : 1), 0);
-    expect(asked).toBe(Math.min(ALL_TYPES.count, cards.length));
+    expect(asked).toBeLessThanOrEqual(cards.length);
     paper.questions.forEach((q, i) => expect(q.id).toBe(`q${i + 1}`));
+  });
+
+  it('keeps a requested matching section and still fills the question target', () => {
+    const config: TestConfig = { count: 8, types: ['written', 'choice', 'true-false', 'matching'], answerWith: 'term' };
+    const paper = buildTest(cards, config, 'matching-target');
+    const matching = paper.questions.filter((q) => q.type === 'matching');
+    expect(paper.questions).toHaveLength(8);
+    expect(matching).toHaveLength(1);
+    const question = matching[0] as Extract<(typeof paper.questions)[number], { type: 'matching' }>;
+    expect(question.prompts.length).toBeGreaterThanOrEqual(3);
+    expect(question.prompts.length).toBeLessThanOrEqual(MAX_MATCHING_CUES);
+    expect(new Set(question.options).size).toBe(question.options.length);
+    expect(new Set(paper.questions.map((q) => q.type))).toEqual(
+      new Set(['written', 'choice', 'true-false', 'matching']),
+    );
+    const graded = gradeTest(cards, config, 'matching-target', perfectAnswers(paper, cards));
+    expect(graded.correct).toBe(graded.total);
+  });
+
+  it('builds one matching group per paper instead of repeating groups', () => {
+    const paper = buildTest(cards, { count: 20, types: ['matching'], answerWith: 'term' }, 'match-only');
+    expect(paper.questions).toHaveLength(1);
+    const question = paper.questions[0] as Extract<(typeof paper.questions)[number], { type: 'matching' }>;
+    expect(question.type).toBe('matching');
+    expect(question.prompts.length).toBeGreaterThanOrEqual(3);
+    expect(question.prompts.length).toBeLessThanOrEqual(MAX_MATCHING_CUES);
+  });
+
+  it('falls back to the other requested types when three matching cues cannot be formed', () => {
+    const few = cards.slice(0, 3);
+    const paper = buildTest(few, { count: 3, types: ['written', 'matching'], answerWith: 'term' }, 'few');
+    expect(paper.questions).toHaveLength(3);
+    expect(paper.questions.every((q) => q.type === 'written')).toBe(true);
+  });
+
+  it('never emits a matching question with duplicate answer options', () => {
+    const duplicateDefinitions: StudyCard[] = Array.from({ length: 4 }, (_value, index) => ({
+      id: `card_${String(index + 1).padStart(16, '0')}`,
+      kind: 'definition' as const,
+      term: `Term ${index + 1}`,
+      definition: 'one shared definition',
+      context: `Term ${index + 1} — one shared definition`,
+      line: index + 1,
+    }));
+    const paper = buildTest(
+      duplicateDefinitions,
+      { count: 4, types: ['matching'], answerWith: 'definition' },
+      'ambiguous',
+    );
+    expect(paper.questions.some((q) => q.type === 'matching')).toBe(false);
+    expect(paper.questions.every((q) => q.type === 'written')).toBe(true);
   });
 
   it('never carries an answer key or a written answer (SEC-1)', () => {
