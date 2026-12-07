@@ -1,6 +1,8 @@
 node_modules/
 dist/
 dist-server/
+dist-worker/
+.wrangler/
 coverage/
 .env
 .DS_Store

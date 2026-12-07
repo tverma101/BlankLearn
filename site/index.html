@@ -465,7 +465,7 @@ def kinetic(m, v):
         <div class="wrap">
           <p class="crumb">// run it</p>
           <h2>run it yourself</h2>
-          <p class="sub">BlankLearn is one small Node app: a Fastify API for generating and grading, and a React page. You need Node 22 or newer.</p>
+          <p class="sub">BlankLearn is a small app: an API for generating and grading, and a React page. Run it with Node 22 or newer, or host it as a Worker on Freebuff Sites or Cloudflare&rsquo;s free plan.</p>
           <div class="run">
             <div class="term">
               <div class="term-head">on your machine</div>
@@ -480,8 +480,9 @@ def kinetic(m, v):
 <pre><span class="p">$ </span>npm run build
 <span class="p">$ </span>HOST=0.0.0.0 PORT=8080 npm start
 <span class="c"># one server for the page and the API.</span>
-<span class="c"># put it behind HTTPS and add rate limiting</span>
-<span class="c"># at the proxy.</span></pre>
+<span class="c"># or, as a Worker (same build):</span>
+<span class="p">$ </span>npx wrangler deploy
+<span class="c"># Freebuff Sites: freebuff-sites.json</span></pre>
             </div>
           </div>
         </div>

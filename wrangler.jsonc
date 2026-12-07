@@ -1,0 +1,13 @@
+// Cloudflare Workers / Freebuff Sites config. Build first (npm run build),
+// which writes the client to dist/ and the Worker bundle to dist-worker/.
+// Freebuff Sites rejects Wrangler vars and non-ASSETS asset bindings, so keep
+// this file free of both.
+{
+  "name": "blanklearn",
+  "main": "dist-worker/worker.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS"
+  }
+}
