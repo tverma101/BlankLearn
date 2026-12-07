@@ -2,7 +2,7 @@
   "name": "blanklearn",
   "version": "0.1.0",
   "private": false,
-  "description": "Local-first STEM cloze learning from Markdown and LaTeX feedback",
+  "description": "Local-first study sets from Markdown and LaTeX notes: fill-in-the-blank, flashcards, learn, tests, match and spaced review",
   "type": "module",
   "license": "MIT",
   "scripts": {

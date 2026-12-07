@@ -8,6 +8,7 @@ import { AddConnection, isReady, KeyForm } from './AiConnections';
 import CardEditor, { type EditorSet } from './CardEditor';
 import Markdown from './Markdown';
 import ModelPicker from './ModelPicker';
+import { useScrollFade } from './useScrollFade';
 
 export type AskRequest = { id: number; text: string; setId: string | null };
 
@@ -45,6 +46,7 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
   const abort = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fade = useScrollFade<HTMLDivElement>();
   useKeys();
 
   const resolved = resolveChoice(ai, choice);
@@ -143,7 +145,7 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
         </button>
       </header>
 
-      <div className="as-log" aria-live="polite" aria-busy={streaming !== null}>
+      <div ref={fade} className="as-log" aria-live="polite" aria-busy={streaming !== null}>
         {!resolved && (
           <div className="as-empty">
             <p>Connect your own AI to ask about your notes. Keys stay in this tab only.</p>
@@ -279,6 +281,7 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
               value={{ connectionId: resolved.connection.id, model: resolved.model }}
               onChange={setChoice}
               onManage={onManage}
+              up
             />
             <span className="grow" />
             {streaming !== null ? (

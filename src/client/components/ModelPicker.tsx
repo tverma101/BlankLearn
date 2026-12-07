@@ -1,8 +1,8 @@
 import { describeModel, modelInfo, type AiChoice, type AiSettings } from '../ai/connections';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { isReady } from './AiConnections';
+import Combobox, { type ComboOption } from './Combobox';
 
-const MANAGE = '\u0000manage';
 const SEP = '\u0000';
 
 type Props = {
@@ -10,43 +10,34 @@ type Props = {
   value: AiChoice | null;
   onChange: (choice: AiChoice) => void;
   onManage: () => void;
+  /** Open the list upwards (the chat box sits at the bottom of its panel). */
+  up?: boolean;
 };
 
-/** Every registered model, grouped by connection, plus a way to add more. */
-export default function ModelPicker({ ai, value, onChange, onManage }: Props) {
+/** Every registered model, grouped by connection and searchable, plus a way to add more. */
+export default function ModelPicker({ ai, value, onChange, onManage, up }: Props) {
   useKeys();
   const current = value ? `${value.connectionId}${SEP}${value.model}` : '';
   const conn = value ? ai.connections.find((c) => c.id === value.connectionId) : undefined;
+  const options: ComboOption[] = ai.connections.flatMap((c) => {
+    const group = isReady(c, getApiKey(c.id)) ? c.name : `${c.name} (needs key)`;
+    const models = c.picked.includes(value?.model ?? '') || value?.connectionId !== c.id ? c.picked : [...c.picked, value.model];
+    return models.map((m) => ({ value: `${c.id}${SEP}${m}`, label: m, group }));
+  });
   return (
-    <select
-      className="model-picker"
-      aria-label="Model"
+    <Combobox
+      className="model-combo"
+      label="Model"
+      options={options}
       value={current}
+      placeholder="Choose a model"
       title={conn && value ? describeModel(modelInfo(conn, value.model)) || value.model : undefined}
-      onChange={(event) => {
-        if (event.target.value === MANAGE) {
-          onManage();
-          return;
-        }
-        const [connectionId, model] = event.target.value.split(SEP);
+      onChange={(next) => {
+        const [connectionId, model] = next.split(SEP);
         if (connectionId && model) onChange({ connectionId, model });
       }}
-    >
-      {!value && <option value="">Choose a model</option>}
-      {ai.connections.map((c) => {
-        const ready = isReady(c, getApiKey(c.id));
-        const models = c.picked.includes(value?.model ?? '') || value?.connectionId !== c.id ? c.picked : [...c.picked, value.model];
-        return (
-          <optgroup key={c.id} label={ready ? c.name : `${c.name} (needs key)`}>
-            {models.map((m) => (
-              <option key={m} value={`${c.id}${SEP}${m}`}>
-                {m}
-              </option>
-            ))}
-          </optgroup>
-        );
-      })}
-      <option value={MANAGE}>Add or manage models…</option>
-    </select>
+      action={{ label: 'Add or manage models…', run: onManage }}
+      up={up}
+    />
   );
 }

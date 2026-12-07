@@ -296,6 +296,9 @@ describe('BlankLearn App flow', () => {
     });
     expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('');
     await waitFor(() => expect(loadSession()).toBeNull());
+    // No saved sets, so nothing to undo.
+    expect(screen.getByText('History cleared.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
   it('New quiz invalidates an in-flight generation response', async () => {
@@ -457,6 +460,12 @@ describe('first screen: files and recent quizzes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
     expect(screen.queryByRole('button', { name: /Cells/ })).toBeNull();
     expect(localStorage.getItem(RECENT_KEY)).toBeNull();
+
+    // The toast's Undo brings the saved sets back.
+    expect(screen.getByText('Cleared 1 set.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByRole('button', { name: /Cells/ })).toBeTruthy();
+    expect(localStorage.getItem(RECENT_KEY)).not.toBeNull();
   });
 });
 
