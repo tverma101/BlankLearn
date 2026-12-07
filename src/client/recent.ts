@@ -1,5 +1,5 @@
 /**
- * Recent quizzes shown on the first screen ("Or pick up").
+ * Saved sets: the first screen's "pick up" list and the library.
  *
  * Interim slice of the library (docs/issues/PRD-2): only the source text and
  * difficulty are kept, because generation is deterministic — reopening a
@@ -7,7 +7,7 @@
  */
 
 export const RECENT_KEY = 'blanklearn:recent:v1';
-export const MAX_RECENT = 5;
+export const MAX_RECENT = 50;
 const MAX_TITLE_CHARS = 60;
 
 export type RecentQuiz = {

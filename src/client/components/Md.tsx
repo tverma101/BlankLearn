@@ -10,7 +10,7 @@ const components = { p: ({ children }: { children?: ReactNode }) => <>{children}
 export default function Md({ children }: { children: string }) {
   const parts = children.split(CLOZE_GAP);
   return (
-    <>
+    <span className="md">
       {parts.map((part, i) => (
         <span key={i}>
           {i > 0 && <span className="gap" role="img" aria-label="blank" />}
@@ -21,6 +21,6 @@ export default function Md({ children }: { children: string }) {
           )}
         </span>
       ))}
-    </>
+    </span>
   );
 }

@@ -8,6 +8,9 @@ import type {
 import { ApiError, fetchHealth, generateCloze, gradeAnswers } from './api';
 import ClozeDocument from './components/ClozeDocument';
 import ScorePanel from './components/ScorePanel';
+import { formatTenths } from './components/Match';
+import { MODES, StudyMode, useStudySet, type Mode } from './components/StudySet';
+import { clearProgress, loadProgress } from './studyStore';
 import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
 import { SAMPLE_MARKDOWN } from './sample';
 import { clearSavedSession, loadSession, saveSession } from './storage';
@@ -20,6 +23,9 @@ import {
   upsertRecent,
   type RecentQuiz
 } from './recent';
+
+/** Rows in the first screen's "pick up" list; the library shows every saved set. */
+const PICK_UP_ROWS = 5;
 
 const MAX_SOURCE_BYTES = 100 * 1024;
 const DEFAULT_DIFFICULTY = 45;
@@ -177,6 +183,9 @@ export default function App() {
   const [recent, setRecent] = useState<RecentQuiz[]>(() => loadRecent());
   const [dragging, setDragging] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [mode, setMode] = useState<Mode>('notes');
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
 
   const updateRecent = useCallback((change: (list: RecentQuiz[]) => RecentQuiz[]) => {
@@ -196,6 +205,7 @@ export default function App() {
   const pendingRetryFocus = useRef<string[] | null>(null);
   const exerciseRef = useRef(exercise);
   exerciseRef.current = exercise;
+  const study = useStudySet(generationInput?.sourceMarkdown ?? null);
 
   // --- persistence -------------------------------------------------------
   useEffect(() => {
@@ -321,6 +331,8 @@ export default function App() {
     setEditingSource(false);
     setExportStatus(null);
     setNotice(null);
+    setMode('notes');
+    setLibraryOpen(false);
   }, [invalidateInFlight]);
 
 
@@ -333,11 +345,21 @@ export default function App() {
 
   const clearHistory = useCallback(() => {
     clearSavedSession();
+    [SAMPLE_ID, ...recent.map((item) => item.id)].forEach(clearProgress);
     updateRecent(() => []);
     setSource('');
     setDifficulty(DEFAULT_DIFFICULTY);
     resetExercise();
-  }, [resetExercise, updateRecent]);
+  }, [recent, resetExercise, updateRecent]);
+
+  const deleteSet = useCallback(
+    (id: string) => {
+      clearProgress(id);
+      updateRecent((list) => list.filter((item) => item.id !== id));
+      setConfirmDelete(null);
+    },
+    [updateRecent]
+  );
 
   const handleGenerate = useCallback(async (text: string = source, level: number = difficulty) => {
     const trimmed = text.trim();
@@ -511,9 +533,33 @@ export default function App() {
   const isGenerating = busy === 'generating';
   const isGrading = busy === 'grading';
   const answeredPct = blanks.length ? (answeredCount / blanks.length) * 100 : 0;
-  const crumb = !hasExercise ? 'New quiz' : grade ? 'Results' : 'Practice';
   const otherRecent = recent.filter((r) => r.id !== SAMPLE_ID);
   const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current quiz';
+  const modeLabel = MODES.find((m) => m.id === mode)?.label ?? 'Notes';
+  const crumb = libraryOpen
+    ? 'Library'
+    : !hasExercise
+      ? 'New quiz'
+      : mode === 'notes'
+        ? grade
+          ? 'Results'
+          : 'Practice'
+        : modeLabel;
+  const cardCount = study.cards?.length ?? null;
+  const masteredCount = study.cards ? study.cards.filter((c) => study.progress.mastery[c.id] === 3).length : 0;
+  const setMeta = [
+    `${wordCount(generationInput?.sourceMarkdown ?? '')} words`,
+    cardCount === null ? null : `${cardCount} ${cardCount === 1 ? 'card' : 'cards'}`,
+    cardCount ? `${masteredCount} mastered` : null,
+    study.progress.testBest === null ? null : `test best ${study.progress.testBest}%`,
+    study.progress.matchBest === null ? null : `match best ${formatTenths(study.progress.matchBest)}`
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const openMode = (next: Mode) => {
+    setMode(next);
+    setLibraryOpen(false);
+  };
 
   const optionsToggle = (
     <button
@@ -704,21 +750,57 @@ export default function App() {
           <nav className="rail-nav" aria-label="Main">
             <button
               type="button"
-              className={`nav-item${hasExercise ? '' : ' is-active'}`}
-              aria-current={hasExercise ? undefined : 'page'}
+              className={`nav-item${hasExercise || libraryOpen ? '' : ' is-active'}`}
+              aria-current={hasExercise || libraryOpen ? undefined : 'page'}
               onClick={resetExercise}
             >
               New quiz
             </button>
+            <button
+              type="button"
+              className={`nav-item${libraryOpen ? ' is-active' : ''}`}
+              aria-current={libraryOpen ? 'page' : undefined}
+              onClick={() => {
+                setConfirmDelete(null);
+                setLibraryOpen(true);
+              }}
+            >
+              <span>Library</span>
+              {otherRecent.length > 0 && <span className="meta">{otherRecent.length}</span>}
+            </button>
             {hasExercise && (
-              <a className="nav-item is-active" href="#document-panel" aria-current="page">
-                <span className="nav-item-title">{quizTitle}</span>
-                {blanks.length > 0 && (
-                  <span className="meta">
-                    {answeredCount}/{blanks.length}
-                  </span>
+              <>
+                <button
+                  type="button"
+                  className={`nav-item${libraryOpen ? '' : ' is-active'}`}
+                  aria-current={libraryOpen ? undefined : 'page'}
+                  onClick={() => setLibraryOpen(false)}
+                >
+                  <span className="nav-item-title">{quizTitle}</span>
+                  {mode === 'notes'
+                    ? blanks.length > 0 && (
+                        <span className="meta">
+                          {answeredCount}/{blanks.length}
+                        </span>
+                      )
+                    : cardCount !== null && <span className="meta">{cardCount} cards</span>}
+                </button>
+                {!libraryOpen && (
+                  <div className="nav-sub" role="group" aria-label="Modes for this set">
+                    {MODES.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`nav-subitem${mode === m.id ? ' is-active' : ''}`}
+                        aria-current={mode === m.id ? 'true' : undefined}
+                        onClick={() => openMode(m.id)}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
                 )}
-              </a>
+              </>
             )}
           </nav>
 
@@ -805,7 +887,78 @@ export default function App() {
             </p>
           )}
 
-          {!hasExercise && !isGenerating && (
+          {libraryOpen && (
+            <section className="library" aria-labelledby="library-heading">
+              <h2 id="library-heading" className="page-title">
+                library
+              </h2>
+              <p className="meta set-meta">
+                {otherRecent.length === 0
+                  ? 'Nothing saved yet. Sets you make are kept in this browser.'
+                  : `${otherRecent.length} ${otherRecent.length === 1 ? 'set' : 'sets'} in this browser`}
+              </p>
+              <div className="rule" aria-hidden="true" />
+              {otherRecent.length === 0 ? (
+                <div className="btn-row library-empty">
+                  <button type="button" className="btn btn-primary" onClick={resetExercise}>
+                    Make a set
+                  </button>
+                </div>
+              ) : (
+                <ul className="lead-list">
+                  {otherRecent.map((item) => {
+                    const progress = loadProgress(item.id);
+                    const mastered = Object.values(progress.mastery).filter((level) => level === 3).length;
+                    const details = [
+                      formatRecentDate(item.updatedAt),
+                      progress.cardCount === null ? null : `${progress.cardCount} cards`,
+                      progress.cardCount ? `${mastered} mastered` : null,
+                      progress.testBest === null ? null : `test ${progress.testBest}%`
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+                    return (
+                      <li key={item.id} className="library-row">
+                        <button
+                          type="button"
+                          className="lead"
+                          onClick={() => startQuiz(item.sourceMarkdown, item.difficulty)}
+                        >
+                          <span className="lead-title">{item.title}</span>
+                          <span className="lead-dots" aria-hidden="true" />
+                          <span className="lead-meta">{details}</span>
+                          <span className="lead-go" aria-hidden="true">
+                            open
+                          </span>
+                        </button>
+                        {confirmDelete === item.id ? (
+                          <span className="library-confirm">
+                            <button type="button" className="btn btn-link btn-danger" onClick={() => deleteSet(item.id)}>
+                              Delete {item.title}
+                            </button>
+                            <button type="button" className="btn btn-link" onClick={() => setConfirmDelete(null)}>
+                              Keep
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-link library-delete"
+                            aria-label={`Delete ${item.title}`}
+                            onClick={() => setConfirmDelete(item.id)}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {!libraryOpen && !hasExercise && !isGenerating && (
             <>
               <h2 id="empty-heading" className="hero-title">
                 paste your notes. <em>get quizzed.</em>
@@ -825,7 +978,7 @@ export default function App() {
                   </div>
                   <div className="rule" aria-hidden="true" />
                   <ul className="lead-list">
-                    {otherRecent.map((item) => {
+                    {otherRecent.slice(0, PICK_UP_ROWS).map((item) => {
                       const pct =
                         item.score && item.score.total > 0
                           ? Math.round((item.score.correct / item.score.total) * 100)
@@ -854,6 +1007,11 @@ export default function App() {
                       );
                     })}
                   </ul>
+                  {otherRecent.length > PICK_UP_ROWS && (
+                    <button type="button" className="btn btn-link pickup-more" onClick={() => setLibraryOpen(true)}>
+                      All {otherRecent.length} sets
+                    </button>
+                  )}
                 </section>
               )}
               <div className="cta-bar">
@@ -872,7 +1030,7 @@ export default function App() {
             </>
           )}
 
-          {isGenerating && (
+          {!libraryOpen && isGenerating && (
             <section className="card sheet is-loading" aria-busy="true" aria-labelledby="loading-heading">
               <h2 id="loading-heading" className="sr-only">
                 Generating blanks
@@ -884,13 +1042,28 @@ export default function App() {
             </section>
           )}
 
-          {exercise && !isGenerating && (
+          {!libraryOpen && exercise && generationInput && !isGenerating && (
             <>
               <header className="page-head">
-                <div>
+                <div className="set-head">
                   <h2 id="exercise-heading" className="page-title">
-                    Your exercise
+                    {quizTitle}
                   </h2>
+                  <p className="meta set-meta">{setMeta}</p>
+                  <nav className="mode-nav" aria-label="Study modes">
+                    {MODES.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`mode-tab${mode === m.id ? ' is-active' : ''}`}
+                        aria-current={mode === m.id ? 'page' : undefined}
+                        onClick={() => openMode(m.id)}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </nav>
+                  {mode === 'notes' && (
                   <div className="page-tools">
                     <button
                       type="button"
@@ -903,8 +1076,9 @@ export default function App() {
                     </button>
                     {optionsToggle}
                   </div>
+                  )}
                 </div>
-                {blanks.length > 0 && (
+                {mode === 'notes' && blanks.length > 0 && (
                   <div className="progress">
                     <p className="display-num">
                       {answeredCount}
@@ -927,6 +1101,12 @@ export default function App() {
                 )}
               </header>
 
+              {mode !== 'notes' && (
+                <StudyMode key={study.setId} mode={mode} sourceMarkdown={generationInput.sourceMarkdown} study={study} />
+              )}
+
+              {mode === 'notes' && (
+              <>
               {grade && (
                 <ScorePanel
                   ref={scoreRef}
@@ -1020,6 +1200,8 @@ export default function App() {
                   </footer>
                 )}
               </section>
+              </>
+              )}
             </>
           )}
         </main>

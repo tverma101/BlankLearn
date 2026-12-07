@@ -1,0 +1,207 @@
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import type { StudyCard } from '../../core/facts';
+import Md from './Md';
+
+/** Pairs per game. */
+export const MATCH_PAIRS = 6;
+/** Wrong pair penalty, in tenths of a second. */
+const PENALTY = 10;
+
+type Tile = { key: string; cardId: string; side: 'term' | 'definition'; text: string };
+
+type Props = {
+  cards: readonly StudyCard[];
+  /** Best time for this set, in tenths of a second. */
+  best: number | null;
+  onFinish: (tenths: number) => void;
+  /** Injected for tests; defaults to Math.random. */
+  random?: () => number;
+};
+
+export const formatTenths = (tenths: number) => `${(tenths / 10).toFixed(1)}s`;
+
+function shuffle<T>(items: readonly T[], random: () => number): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j] as T, out[i] as T];
+  }
+  return out;
+}
+
+function deal(cards: readonly StudyCard[], random: () => number): Tile[] {
+  const picked = shuffle(cards, random).slice(0, MATCH_PAIRS);
+  const tiles = picked.flatMap((card): Tile[] => [
+    { key: `${card.id}:t`, cardId: card.id, side: 'term', text: card.term },
+    { key: `${card.id}:d`, cardId: card.id, side: 'definition', text: card.definition }
+  ]);
+  return shuffle(tiles, random);
+}
+
+/**
+ * Match: tap a term, then its definition. Right pairs disappear; a wrong pair
+ * adds a second. Pairs are on the client by design (SEC-1: game mode).
+ */
+export default function Match({ cards, best, onFinish, random = Math.random }: Props) {
+  const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
+  const [tiles, setTiles] = useState<Tile[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [cleared, setCleared] = useState<Set<string>>(new Set());
+  const [wrong, setWrong] = useState<string[]>([]);
+  const [penalty, setPenalty] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
+  const [cue, setCue] = useState('');
+  const [final, setFinal] = useState<{ tenths: number; record: boolean } | null>(null);
+  const startedAt = useRef(0);
+  const grid = useRef<HTMLDivElement>(null);
+
+  const start = useCallback(() => {
+    setTiles(deal(cards, random));
+    setSelected(null);
+    setCleared(new Set());
+    setWrong([]);
+    setPenalty(0);
+    setElapsed(0);
+    setCue('');
+    setFinal(null);
+    startedAt.current = Date.now();
+    setPhase('playing');
+  }, [cards, random]);
+
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - startedAt.current) / 100)), 100);
+    return () => clearInterval(timer);
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase === 'playing') grid.current?.querySelector<HTMLButtonElement>('button')?.focus();
+  }, [phase]);
+
+  useEffect(() => {
+    if (wrong.length === 0) return;
+    const timer = setTimeout(() => setWrong([]), 450);
+    return () => clearTimeout(timer);
+  }, [wrong]);
+
+  const pairs = tiles.length / 2;
+
+  const pick = (tile: Tile) => {
+    if (phase !== 'playing' || cleared.has(tile.cardId)) return;
+    if (selected === null) {
+      setSelected(tile.key);
+      return;
+    }
+    if (selected === tile.key) {
+      setSelected(null);
+      return;
+    }
+    const first = tiles.find((t) => t.key === selected);
+    setSelected(null);
+    if (first && first.cardId === tile.cardId) {
+      const next = new Set(cleared).add(tile.cardId);
+      setCleared(next);
+      setCue(`Matched. ${pairs - next.size} left.`);
+      if (next.size === pairs) {
+        const tenths = Math.floor((Date.now() - startedAt.current) / 100) + penalty;
+        const record = best === null || tenths < best;
+        setFinal({ tenths, record });
+        setPhase('done');
+        onFinish(tenths);
+      } else {
+        // Keep keyboard focus in the grid after the pair disappears.
+        requestAnimationFrame(() => grid.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus());
+      }
+      return;
+    }
+    setWrong([selected, tile.key]);
+    setPenalty((p) => p + PENALTY);
+    setCue('Not a pair. Plus one second.');
+  };
+
+  const onGridKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    const buttons = Array.from(grid.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? []);
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const next = buttons[(index + step + buttons.length) % buttons.length];
+    if (next) {
+      event.preventDefault();
+      next.focus();
+    }
+  };
+
+  if (cards.length < 2) {
+    return (
+      <section className="card sheet" aria-label="Match">
+        <p className="meta">Match needs at least two cards.</p>
+      </section>
+    );
+  }
+
+  if (phase === 'ready' || phase === 'done') {
+    return (
+      <section className="match-intro card sheet" aria-labelledby="match-heading">
+        {final ? (
+          <>
+            <p className="display-num" role="status">
+              {formatTenths(final.tenths)}
+            </p>
+            <h3 id="match-heading" className="card-title">
+              {final.record ? 'New best time.' : `Best: ${formatTenths(best ?? final.tenths)}`}
+            </h3>
+          </>
+        ) : (
+          <>
+            <h3 id="match-heading" className="card-title">
+              match
+            </h3>
+            <p className="meta">
+              Pair each term with its definition as fast as you can. A wrong pair adds one second.
+              {best !== null && <> Best: {formatTenths(best)}.</>}
+            </p>
+          </>
+        )}
+        <div className="card-foot">
+          <button type="button" className="btn btn-primary" onClick={start} autoFocus={Boolean(final)}>
+            {final ? 'Play again' : 'Start game'}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="match-game" aria-label="Match">
+      <div className="match-bar">
+        <span className="display-num match-time" aria-hidden="true">
+          {formatTenths(elapsed + penalty)}
+        </span>
+        <span className="meta">
+          {cleared.size} / {pairs} pairs{penalty > 0 && ` · +${penalty / 10}s`}
+        </span>
+      </div>
+      <p className="sr-only" aria-live="polite">
+        {cue}
+      </p>
+      <div className="match-grid" ref={grid} onKeyDown={onGridKey}>
+        {tiles.map((tile) => {
+          const gone = cleared.has(tile.cardId);
+          return (
+            <button
+              key={tile.key}
+              type="button"
+              className={`match-tile${selected === tile.key ? ' is-selected' : ''}${wrong.includes(tile.key) ? ' is-wrong' : ''}${gone ? ' is-gone' : ''} is-${tile.side}`}
+              aria-pressed={selected === tile.key}
+              disabled={gone}
+              aria-hidden={gone || undefined}
+              onClick={() => pick(tile)}
+            >
+              <Md>{tile.text}</Md>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

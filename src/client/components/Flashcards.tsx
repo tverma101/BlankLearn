@@ -21,11 +21,15 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   const [starredOnly, setStarredOnly] = useState(false);
   const [flipped, setFlipped] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
+  /** Shuffle order: a random rank per card, or null for note order. */
+  const [order, setOrder] = useState<Map<string, number> | null>(null);
 
-  const deck = useMemo(
-    () => cards.filter((c) => !starredOnly || starred.includes(c.id)),
-    [cards, starred, starredOnly]
-  );
+  const deck = useMemo(() => {
+    const chosen = cards.filter((c) => !starredOnly || starred.includes(c.id));
+    return order ? [...chosen].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)) : chosen;
+  }, [cards, starred, starredOnly, order]);
+  const toggleShuffle = () =>
+    setOrder((current) => (current ? null : new Map(cards.map((c) => [c.id, Math.random()]))));
   const sorted = new Set([...known, ...learning]);
   const remaining = deck.filter((c) => !sorted.has(c.id));
   const card = remaining[0];
@@ -51,7 +55,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
+      const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input, textarea, select')) return;
       if (event.key === ' ' && !target?.closest('button')) {
         event.preventDefault();
@@ -76,8 +80,22 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
         <button type="button" className="btn btn-link" onClick={() => setTermFirst((t) => !t)} aria-pressed={!termFirst}>
           {termFirst ? 'Front: term' : 'Front: definition'}
         </button>
+        <button type="button" className="btn btn-link" onClick={toggleShuffle} aria-pressed={order !== null}>
+          {order ? 'Shuffled' : 'In order'}
+        </button>
         <button type="button" className="btn btn-link" onClick={() => setStarredOnly((s) => !s)} aria-pressed={starredOnly} disabled={starred.length === 0}>
           {starredOnly ? 'Starred only' : 'All cards'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-link"
+          onClick={() => {
+            setHistory([]);
+            onRestart([]);
+          }}
+          disabled={done === 0}
+        >
+          Restart
         </button>
         <span className="meta flash-count" aria-live="polite">
           {Math.min(done + 1, deck.length)} / {deck.length}
@@ -98,10 +116,18 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
               <span aria-hidden="true">{starred.includes(card.id) ? '★' : '☆'}</span> s
             </button>
             <button type="button" className="flash-card" onClick={() => setFlipped((f) => !f)} aria-label={flipped ? 'Show front' : 'Flip card'}>
-              <span className={showing === 'term' ? 'flash-front' : 'flash-back'}>
+              <span key={`${card.id}:${showing}`} className={`flash-face ${showing === 'term' ? 'flash-front' : 'flash-back'}`}>
                 <Md>{showing === 'term' ? card.term : card.definition}</Md>
+                {flipped && showing === 'definition' && card.kind === 'definition' && card.context !== card.definition && (
+                  <span className="flash-context">
+                    <Md>{card.context}</Md>
+                  </span>
+                )}
               </span>
             </button>
+          </div>
+          <div className="meter flash-meter" aria-hidden="true">
+            <div className="meter-fill" style={{ width: `${deck.length ? (done / deck.length) * 100 : 0}%` }} />
           </div>
           <div className="flash-sort">
             <button type="button" className="btn flash-left" onClick={() => sort('learning')}>
