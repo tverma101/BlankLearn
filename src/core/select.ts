@@ -4,15 +4,14 @@ import type {
   GenerationInput,
   SourceRange,
 } from './types.js';
-import type { BlockType, CandidateExtraction, ParsedDocument, SelectionResult } from './internal.js';
+import type { CandidateExtraction, ParsedDocument, SelectionResult } from './internal.js';
 import { IntervalSet, buildRangeIndex } from './ranges.js';
 import { MAX_BLANKS_PER_GENERATION } from './constants.js';
 import { resolveDifficulty } from './difficulty.js';
 import {
-  DEFAULT_MAX_BLANKS_PER_BLOCK,
   DEFAULT_MIN_TOKEN_GAP,
-  PARAGRAPH_CAP_CHUNK_WORDS,
   allowsRepeatedAnswers,
+  createBlockCapPolicy,
   readCounterOption,
 } from './selection-policy.js';
 
@@ -108,17 +107,28 @@ export function selectCandidates(
     });
   }
 
-  // Word-token ranges per block, for token-gap checks.
+  // Word-token ranges per block, for token-gap checks and paragraph
+  // chunking. Starts are kept separately so the shared cap policy can
+  // resolve a chunk without allocating a mapped array per check.
   const blockTokens = new Map<string, Array<{ start: number; end: number }>>();
+  const blockTokenStarts = new Map<string, number[]>();
   const gapTokenRe = /[\p{L}\p{N}]+(?:['’ʼ-][\p{L}\p{N}]+)*/gu;
   for (const node of [...textNodes].sort((a, b) => a.range.start - b.range.start)) {
     const arr = blockTokens.get(node.blockId) ?? [];
+    const starts = blockTokenStarts.get(node.blockId) ?? [];
     for (const m of node.text.matchAll(gapTokenRe)) {
       const start = node.range.start + (m.index ?? 0);
       arr.push({ start, end: start + m[0].length });
+      starts.push(start);
     }
     blockTokens.set(node.blockId, arr);
+    blockTokenStarts.set(node.blockId, starts);
   }
+  const blockCaps = createBlockCapPolicy({
+    maxPerBlock: maxPerBlockOption,
+    blockTypeOf: (blockId) => blocksById.get(blockId)?.type,
+    tokenStartsOf: (blockId) => blockTokenStarts.get(blockId),
+  });
   function tokensBetween(blockId: string, fromEnd: number, toStart: number): number {
     const arr = blockTokens.get(blockId);
     if (!arr || toStart <= fromEnd) return 0;
@@ -137,24 +147,6 @@ export function selectCandidates(
       if (token.end <= toStart) count += 1;
     }
     return count;
-  }
-
-  function capKeyFor(c: Candidate): string {
-    if (maxPerBlockOption !== null) return c.blockId;
-    if (blocksById.get(c.blockId)?.type !== 'paragraph') return c.blockId;
-    const tokens = blockTokens.get(c.blockId);
-    if (!tokens || tokens.length === 0) return c.blockId;
-    // Number of tokens before this candidate ends; each 60-word chunk gets
-    // the paragraph cap independently. Using the end keeps a phrase that
-    // crosses a chunk boundary in one chunk instead of splitting the term.
-    let lo = 0;
-    let hi = tokens.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if ((tokens[mid] as { start: number; end: number }).start < c.range.end) lo = mid + 1;
-      else hi = mid;
-    }
-    return `${c.blockId}#${Math.floor(lo / PARAGRAPH_CAP_CHUNK_WORDS)}`;
   }
 
   function overlapsProtected(c: Candidate): boolean {
@@ -282,9 +274,8 @@ export function selectCandidates(
 
   function tryAccept(c: Candidate): boolean {
     if (acceptedIndex.overlaps(c.range.start, c.range.end)) return false;
-    const block: BlockType | undefined = blocksById.get(c.blockId)?.type;
-    const cap = maxPerBlockOption ?? DEFAULT_MAX_BLANKS_PER_BLOCK[block ?? 'other'] ?? 2;
-    const capKey = capKeyFor(c);
+    const cap = blockCaps.capFor(c.blockId);
+    const capKey = blockCaps.keyFor(c.blockId, c.range.end);
     if ((acceptedCountByBlock.get(capKey) ?? 0) >= cap) return false;
     if (!allowRepeatAnswers && usedAnswers.has(normKey(c))) return false;
     if (violatesGap(c.blockId, c.range)) return false;

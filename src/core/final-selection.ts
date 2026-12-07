@@ -15,10 +15,9 @@ import {
 import { createAnswerVisibility } from './leaks.js';
 import { IntervalSet, buildRangeIndex, rangeKeyOf, validSourceRange } from './ranges.js';
 import {
-  DEFAULT_MAX_BLANKS_PER_BLOCK,
   DEFAULT_MIN_TOKEN_GAP,
-  PARAGRAPH_CAP_CHUNK_WORDS,
   allowsRepeatedAnswers,
+  createBlockCapPolicy,
   difficultyKeepCount,
   readCounterOption,
 } from './selection-policy.js';
@@ -89,25 +88,11 @@ export function buildFinalSelection(args: {
     blockTokenStarts.set(node.blockId, starts);
   }
 
-  const capKeyFor = (blockId: string, rangeEnd: number): string => {
-    if (maxPerBlock !== null) return blockId;
-    if (blockTypeById.get(blockId) !== 'paragraph') return blockId;
-    const starts = blockTokenStarts.get(blockId);
-    if (!starts || starts.length === 0) return blockId;
-    let lo = 0;
-    let hi = starts.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if ((starts[mid] as number) < rangeEnd) lo = mid + 1;
-      else hi = mid;
-    }
-    return `${blockId}#${Math.floor(lo / PARAGRAPH_CAP_CHUNK_WORDS)}`;
-  };
-
-  const capFor = (blockId: string): number =>
-    maxPerBlock ??
-    DEFAULT_MAX_BLANKS_PER_BLOCK[blockTypeById.get(blockId) ?? 'other'] ??
-    2;
+  const blockCaps = createBlockCapPolicy({
+    maxPerBlock,
+    blockTypeOf: (blockId) => blockTypeById.get(blockId),
+    tokenStartsOf: (blockId) => blockTokenStarts.get(blockId),
+  });
 
   const isExcluded = (candidate: Candidate): boolean => {
     if (args.excludedIds.has(candidateIdOf(candidate, source))) return true;
@@ -172,7 +157,7 @@ export function buildFinalSelection(args: {
     finalIndex.add(prepared.range.start, prepared.range.end);
     insertBlockRange(prepared.blockId, prepared.range);
     blockCounts.set(prepared.blockId, (blockCounts.get(prepared.blockId) ?? 0) + 1);
-    const capKey = capKeyFor(prepared.blockId, prepared.range.end);
+    const capKey = blockCaps.keyFor(prepared.blockId, prepared.range.end);
     capCounts.set(capKey, (capCounts.get(capKey) ?? 0) + 1);
     usedNormalized.add(prepared.normalizedKey);
   };
@@ -189,7 +174,7 @@ export function buildFinalSelection(args: {
       finalIndex.add(entry.range.start, entry.range.end);
       insertBlockRange(entry.blockId, entry.range);
       blockCounts.set(entry.blockId, (blockCounts.get(entry.blockId) ?? 0) + 1);
-      const capKey = capKeyFor(entry.blockId, entry.range.end);
+      const capKey = blockCaps.keyFor(entry.blockId, entry.range.end);
       capCounts.set(capKey, (capCounts.get(capKey) ?? 0) + 1);
       usedNormalized.add(entry.normalizedKey);
     }
@@ -357,8 +342,8 @@ export function buildFinalSelection(args: {
       // an override that already produced an ANSWER_VISIBLE warning.
       if (args.forcedRangeKeys.has(rangeKeyOf(prepared.range))) continue;
       if (!allowRepeats && usedNormalized.has(prepared.normalizedKey)) continue;
-      const capKey = capKeyFor(prepared.blockId, prepared.range.end);
-      if ((capCounts.get(capKey) ?? 0) >= capFor(prepared.blockId)) continue;
+      const capKey = blockCaps.keyFor(prepared.blockId, prepared.range.end);
+      if ((capCounts.get(capKey) ?? 0) >= blockCaps.capFor(prepared.blockId)) continue;
       if (violatesGap(prepared, refillMinGap)) continue;
       if (
         visibility
