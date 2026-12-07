@@ -94,7 +94,8 @@ describe('dashboard', () => {
     // The set's row opens the set.
     fireEvent.click(dash.getByRole('button', { name: titleFromMarkdown(NOTES) }));
     await screen.findByLabelText('Blank 1');
-    expect(location.hash).toBe(`#/set/${id}`);
+    // The address follows once the set's notes are known, which can be a render after the blanks appear.
+    await waitFor(() => expect(location.hash).toBe(`#/set/${id}`));
   });
 
   it('opens straight from the address', async () => {
@@ -184,7 +185,7 @@ describe('settings', () => {
     history.replaceState(null, '', '/#/settings/nope');
     render(<App />);
     expect((await screen.findByRole('link', { name: 'General' })).getAttribute('aria-current')).toBe('page');
-    expect(location.hash).toBe('#/settings');
+    await waitFor(() => expect(location.hash).toBe('#/settings'));
     fireEvent.click(screen.getByRole('link', { name: 'Your data' }));
     expect(location.hash).toBe('#/settings/data');
     expect(screen.getByRole('button', { name: 'Download backup' })).toBeTruthy();
