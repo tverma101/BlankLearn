@@ -532,9 +532,12 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
       if (isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
       const firstTok = toks[w.from] as Tok;
       const ambiguousTail = requiresThirdPersonDisambiguation(node, toks, w.from, w.to);
+      // Sentence-start capitalisation is ordinary orthography, not a proper
+      // name. Only a mid-sentence capital or an acronym is a name signal.
       const namedStart =
         firstTok.cls === 'word' &&
-        (firstTok.acronym || /^\p{Lu}/u.test(firstTok.text));
+        (firstTok.acronym ||
+          (!firstTok.sentenceStart && /^\p{Lu}/u.test(firstTok.text)));
       // A proven term that is only a prefix of the run (`sodium potassium` in
       // `sodium potassium pump`) is a truncation too; silence the entire run
       // rather than emitting the prefix.

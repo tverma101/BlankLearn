@@ -118,6 +118,29 @@ describe('automatic blank quality', () => {
     );
   });
 
+  it('recalls a content noun from an ordinary definitional sentence', () => {
+    const cases = [
+      { source: 'Glycolysis splits glucose in half.', expected: 'glucose', predicate: 'splits' },
+      { source: 'Rubisco fixes carbon dioxide.', expected: 'carbon dioxide', predicate: 'fixes' },
+      { source: '1. First concept is osmosis.', expected: 'osmosis', predicate: 'is' },
+      { source: 'The first concept is osmosis.', expected: 'osmosis', predicate: 'is' },
+      { source: 'Mitochondria produce ATP.', expected: 'ATP', predicate: 'produce' },
+      { source: 'Insulin regulates blood sugar.', expected: 'blood sugar', predicate: 'regulates' },
+      { source: 'Chlorophyll absorbs light energy.', expected: 'light energy', predicate: 'absorbs' },
+    ];
+    for (const { source, expected, predicate } of cases) {
+      const blanks = blankTexts(source, 85);
+      expect(blanks, source).toContain(expected);
+      expect(blanks, source).not.toContain(predicate);
+    }
+
+    // A sentence-initial noun that also looks like a third-person verb is the
+    // subject, not a predicate that opens an object.
+    for (const difficulty of [45, 70, 85]) {
+      expect(blankTexts('Cells decarboxylate.', difficulty)).toEqual([]);
+    }
+  });
+
   it('never blanks a prefix of a nominal run it cannot blank whole', () => {
     const source =
       'Oxygen sits at the end of the electron transport chain as the final electron acceptor.';
