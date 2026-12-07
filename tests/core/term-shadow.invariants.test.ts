@@ -4,6 +4,17 @@ import { collectProvenTermRanges } from '../../src/core/candidates.js';
 import { generateCloze } from '../../src/core/generate.js';
 import { parseMarkdownDocument } from '../../src/core/markdown.js';
 
+/** Include safety refuses the request rather than returning an exercise with
+ * the selector dropped, so a sub-span can never reach a caller. */
+function refusalCode(fn: () => unknown): string | undefined {
+  try {
+    fn();
+    return undefined;
+  } catch (error) {
+    return (error as { code?: string }).code;
+  }
+}
+
 const ACCEPTANCE_BATTERY = [
   'A chaperone that recognizes unfolded proteins stabilizes the complex.',
   'The enzyme, which resides in the lysosome, hydrolyzes glycosidic bonds.',
@@ -632,16 +643,16 @@ describe('term shadow invariants', () => {
       );
       expect(excluded, `h3 exclude @${difficulty}`).not.toContain('H3');
 
-      const includedFragment = generateCloze({
-        sourceMarkdown: h3Source,
-        difficulty,
-        overrides: { include: [{ text: 'H3' }] },
-      });
-      expect(blankTexts(includedFragment), `h3 include @${difficulty}`).not.toContain('H3');
       expect(
-        includedFragment.warnings.some((warning) => warning.code === 'MANUAL_OVERRIDE_REJECTED'),
-        `h3 include warning @${difficulty}`,
-      ).toBe(true);
+        refusalCode(() =>
+          generateCloze({
+            sourceMarkdown: h3Source,
+            difficulty,
+            overrides: { include: [{ text: 'H3' }] },
+          }),
+        ),
+        `h3 include @${difficulty}`,
+      ).toBe('OVERRIDE_FRAGMENT');
 
       const includedFull = blankTexts(
         generateCloze({
@@ -682,18 +693,15 @@ describe('term shadow invariants', () => {
       ),
     ).not.toContain('aerobic respiration');
 
-    const includedTail = generateCloze({
-      sourceMarkdown: aerobicSource,
-      difficulty: 85,
-      overrides: { include: [{ text: 'aerobic respiration' }] },
-    });
     expect(
-      includedTail.blanks.map((blank) =>
-        aerobicSource.slice(blank.range.start, blank.range.end),
+      refusalCode(() =>
+        generateCloze({
+          sourceMarkdown: aerobicSource,
+          difficulty: 85,
+          overrides: { include: [{ text: 'aerobic respiration' }] },
+        }),
       ),
-    ).not.toContain('aerobic respiration');
-    expect(
-      includedTail.warnings.some((warning) => warning.code === 'MANUAL_OVERRIDE_REJECTED'),
-    ).toBe(true);
+      'aerobic respiration tail include',
+    ).toBe('OVERRIDE_FRAGMENT');
   });
 });

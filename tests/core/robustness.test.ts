@@ -173,7 +173,7 @@ describe('generation robustness', () => {
     expect(negativeTarget.blanks).toEqual([]);
   });
 
-  it('ignores malformed manual override shapes instead of throwing', () => {
+  it('ignores malformed manual override shapes instead of crashing', () => {
     const source = 'Entropy increases with heat in an isolated system today.';
     const cyclicRange: Record<string, unknown> = {};
     cyclicRange.range = cyclicRange;
@@ -181,18 +181,34 @@ describe('generation robustness', () => {
       { exclude: [{ range: null }] },
       { exclude: ['x'] },
       { include: [{ text: 5 }] },
-      { include: [{ text: 'x', occurrence: 'a' }] },
       { exclude: 'nope' },
       { include: [null] },
       { include: [{ candidateId: 42 }] },
       { include: [cyclicRange] },
-      { include: [{ range: { start: Number.NaN, end: 4 } }] },
     ];
 
     for (const override of overrides) {
       const result = generate({ sourceMarkdown: source, difficulty: 70, overrides: override });
       expect(Array.isArray(result.blanks)).toBe(true);
       expect(result.exerciseId).toMatch(/^ex_[0-9a-f]{20}$/);
+    }
+  });
+
+  it('refuses a normalized-but-unresolvable selector with a documented code', () => {
+    const source = 'Entropy increases with heat in an isolated system today.';
+    const overrides: unknown[] = [
+      { include: [{ text: 'x', occurrence: 'a' }] },
+      { include: [{ range: { start: Number.NaN, end: 4 } }] },
+    ];
+
+    for (const override of overrides) {
+      let code: string | undefined;
+      try {
+        generate({ sourceMarkdown: source, difficulty: 70, overrides: override });
+      } catch (error) {
+        code = (error as { code?: string }).code;
+      }
+      expect(code).toBe('OVERRIDE_NOT_FOUND');
     }
   });
 

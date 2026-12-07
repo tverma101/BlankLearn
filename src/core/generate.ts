@@ -6,6 +6,7 @@ import { resolveDifficulty } from './difficulty.js';
 import { parseMarkdownDocument } from './markdown.js';
 import { selectCandidates } from './select.js';
 import { resolveOverrides } from './overrides.js';
+import { validateOverrides, overrideRefusal } from './override-validation.js';
 import { buildFinalSelection } from './final-selection.js';
 import {
   canonicalOptions,
@@ -56,9 +57,26 @@ import type {
  *
  * Failure handling: parser/extractor/selector failures degrade to a
  * valid exercise with fewer or no blanks plus an
- * `UNSUPPORTED_MARKDOWN_SKIPPED` warning, instead of throwing.
+ * `UNSUPPORTED_MARKDOWN_SKIPPED` warning, instead of throwing. Unsafe or
+ * unresolvable manual overrides are the exception: the public engine throws
+ * `OverrideRefusalError` carrying the documented problem code, so include
+ * safety has exactly one owner (this module) and cannot be bypassed by
+ * calling the engine directly.
  */
-export function generateClozeInternal(input: GenerationInput): EngineResult {
+export type GenerateInternalsOptions = {
+  /**
+   * Validate include/exclude selectors with the core override contract before
+   * resolving them. Public engine entry points enable this; the internal
+   * function defaults to off for the synthetic generation tests that bypass
+   * Markdown extraction.
+   */
+  validateOverrides?: boolean;
+};
+
+export function generateClozeInternal(
+  input: GenerationInput,
+  internals: GenerateInternalsOptions = {},
+): EngineResult {
   const warnings: ClozeWarning[] = [];
   const request = normalizeGenerationRequest(input, warnings);
   const { source, explicitTarget, generationInput } = request;
@@ -152,12 +170,35 @@ export function generateClozeInternal(input: GenerationInput): EngineResult {
     return { ...candidate, candidateId: remapped };
   });
 
+  // ---- Validate manual overrides -------------------------------------
+  // The engine is the single owner of include safety: a fragment, a shadowed
+  // phrase head, a function-word-only phrase, a tail/interior slice of a
+  // longer nominal run, or a non-token-aligned range refuses the request here
+  // with a documented problem code. The HTTP layer only maps that code.
+  let effectiveOverrides = overrides;
+  if (internals.validateOverrides) {
+    const validation = validateOverrides({
+      source,
+      parsed,
+      candidates: extractionCandidates,
+      protectedSpans: parsed.protectedSpans,
+      overrides,
+      normalization,
+      candidateIdAliases: originalToRemappedIds,
+    });
+    const refusal = validation.refusals[0];
+    if (refusal) {
+      throw overrideRefusal(refusal);
+    }
+    effectiveOverrides = validation.overrides;
+  }
+
   // ---- Resolve manual overrides --------------------------------------
   const resolved = resolveOverrides({
     source,
     parsed,
     candidates: extractionCandidates,
-    overrides,
+    overrides: effectiveOverrides,
     normalization,
     warnings,
     candidateIdAliases: originalToRemappedIds,
@@ -264,7 +305,7 @@ export function generateClozeInternal(input: GenerationInput): EngineResult {
  * warning messages never contain answer text.
  */
 export function generateCloze(input: GenerationInput): GenerateResponse {
-  const internal = generateClozeInternal(input);
+  const internal = generateClozeInternal(input, { validateOverrides: true });
   return {
     exerciseId: internal.exerciseId,
     algorithmVersion: internal.algorithmVersion,

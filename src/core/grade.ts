@@ -113,7 +113,9 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
 
   // Replay deterministic generation; this is the only source of truth for
   // the exercise identity, blank set, and hidden answers.
-  const engine = generateClozeInternal(request.generationInput);
+  const engine = generateClozeInternal(request.generationInput, {
+    validateOverrides: true,
+  });
 
   if (request.exerciseId != null && request.exerciseId !== engine.exerciseId) {
     throw new GradeValidationError(
