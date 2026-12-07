@@ -4,17 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#f3f0e8" />
+    <meta name="theme-color" content="#ffffff" />
     <title>BlankLearn: paste your notes, get quizzed</title>
     <meta
       name="description"
-      content="BlankLearn turns Markdown and LaTeX notes into fill-in-the-blank practice, flashcards, learn rounds, practice tests, a match game and spaced review. Local-first, no account, open source."
+      content="BlankLearn turns Markdown and LaTeX notes into fill-in-the-blank practice, flashcards, learn rounds, practice tests, a match game and spaced review. Free and open source."
     />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="BlankLearn: paste your notes, get quizzed" />
     <meta
       property="og:description"
-      content="Fill-in-the-blank practice, flashcards, tests and spaced review from your own Markdown and LaTeX notes. Local-first, no account, open source."
+      content="Fill-in-the-blank practice, flashcards, tests and spaced review from your own Markdown and LaTeX notes. Free and open source."
     />
     <meta property="og:url" content="https://tverma101.github.io/BlankLearn/" />
     <meta property="og:image" content="https://tverma101.github.io/BlankLearn/screenshots/dashboard.png" />
@@ -22,274 +22,291 @@
     <link rel="icon" type="image/svg+xml" href="logo.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Geist:wght@400..800&family=Geist+Mono:wght@400..600&display=swap"
-    />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap" />
     <style>
-      /* The app's palette: warm paper by default, matte black when the
-         header toggle is on (a checkbox, so the page needs no script). */
+      /* White by default; the header toggle (a checkbox, so no script) turns
+         the page dark. One colour per study mode, square corners, dot paper. */
       :root {
         color-scheme: light;
-        --frame: #e9e6dc;
-        --stage: #f3f0e8;
-        --card: #faf8f2;
-        --card-strong: #ebe7dc;
-        --fg: #161513;
-        --fg-2: #5f5b53;
-        --fg-3: #8f897c;
-        --line: #d8d3c6;
-        --line-strong: #b4ad9e;
-        --accent-ink: #2e1b9c;
-        --accent-soft: rgba(46, 27, 156, 0.08);
-        --ok: #2f7a55;
-        --ok-bg: rgba(47, 122, 85, 0.1);
-        --cta: #161513;
-        --on-cta: #faf8f2;
-        --shadow: 0 30px 70px rgba(22, 21, 19, 0.16);
-        --grain: 0.05;
+        --stage: #ffffff;
+        --card: #f6f8f7;
+        --card-strong: #eff3f0;
+        --line: #e1e8e3;
+        --line-strong: #c5d1ca;
+        --fg: #0a0e0c;
+        --fg-2: #5f6c64;
+        --fg-3: #9aa89f;
+        --dot: #c5d1ca;
+        --accent-ink: #1546c2;
+        --chip: #0a0e0c;
+        --on-chip: #ffffff;
+        --cta: #0a0e0c;
+        --on-cta: #ffffff;
+        --ok: #0a7c5c;
+        --ok-bg: #e9fbf5;
+        --blank-bg: #eef4ff;
+
+        --lime: #c6f135; --lime-soft: #f7fce4;
+        --cobalt: #2f6fff; --cobalt-soft: #eef4ff;
+        --violet: #a45bff; --violet-soft: #f8f1ff;
+        --mint: #17d69e; --mint-soft: #e9fbf5;
+        --amber: #ffc81f; --amber-soft: #fff9e5;
+
         --sans: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-        --display: 'Archivo', var(--sans);
         --mono: 'Geist Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
-        --col: 1120px;
+        --col: 1240px;
+        --paper:
+          radial-gradient(circle at 1px 1px, var(--dot) 0.5px, transparent 0.85px) 0 0 / 10px 10px,
+          radial-gradient(circle at 1px 1px, var(--dot) 0.5px, transparent 0.85px) 5px 5px / 10px 10px,
+          var(--stage);
       }
       :root:has(#dark:checked) {
         color-scheme: dark;
-        --frame: #000000;
-        --stage: #0a0a0a;
-        --card: #131313;
-        --card-strong: #1b1b1b;
-        --fg: #ededed;
-        --fg-2: #9a9a9a;
-        --fg-3: #626262;
-        --line: #222222;
-        --line-strong: #363636;
-        --accent-ink: #7d8ff7;
-        --accent-soft: rgba(84, 107, 243, 0.14);
-        --ok: #6cbb93;
-        --ok-bg: rgba(79, 163, 122, 0.14);
-        --cta: #ededed;
-        --on-cta: #0a0a0a;
-        --shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
-        --grain: 0.07;
+        --stage: #0a0e0c;
+        --card: #101512;
+        --card-strong: #161d19;
+        --line: #222b25;
+        --line-strong: #34403a;
+        --fg: #eff3f0;
+        --fg-2: #9aa89f;
+        --fg-3: #5f6c64;
+        --dot: #2b332e;
+        --accent-ink: #8fb0ff;
+        --chip: #eff3f0;
+        --on-chip: #0a0e0c;
+        --cta: #eff3f0;
+        --on-cta: #0a0e0c;
+        --ok: #5fe0b4;
+        --ok-bg: #06291f;
+        --blank-bg: #0c1b3f;
+        --lime-soft: #222b05;
+        --cobalt-soft: #0c1b3f;
+        --violet-soft: #230f40;
+        --mint-soft: #06291f;
+        --amber-soft: #2b2106;
       }
 
       * { box-sizing: border-box; }
-      html { scroll-behavior: smooth; scroll-padding-top: 76px; }
+      html { scroll-behavior: smooth; scroll-padding-top: 88px; }
       @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
       body {
-        margin: 0;
-        background: var(--stage);
-        color: var(--fg);
-        font: 400 16px/1.6 var(--sans);
-        -webkit-font-smoothing: antialiased;
-        overflow-x: hidden;
+        margin: 0; background: var(--stage); color: var(--fg);
+        font: 400 16px/1.55 var(--sans); -webkit-font-smoothing: antialiased;
       }
+      main { overflow-x: clip; }
       a { color: inherit; }
-      ::selection { background: var(--fg); color: var(--stage); }
+      img { display: block; max-width: 100%; height: auto; }
+      ::selection { background: var(--lime); color: #0a0e0c; }
+      :focus-visible { outline: 2px solid var(--cobalt); outline-offset: 3px; }
       h1, h2, h3 { text-wrap: balance; }
+      code, kbd, pre { font-family: var(--mono); }
+      .icon { width: 1.15em; height: 1.15em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .icon.solid { fill: currentColor; stroke: none; }
+      .wrap { max-width: var(--col); margin: 0 auto; padding: 0 32px; }
+      @media (max-width: 640px) { .wrap { padding: 0 16px; } }
 
-      /* film grain over everything, and a reading bar driven by scroll (no script) */
-      body::after {
-        content: ''; position: fixed; inset: 0; z-index: 50; pointer-events: none; opacity: var(--grain);
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-      }
+      /* a reading bar driven by scroll, where supported */
       .progress { display: none; }
       @supports (animation-timeline: scroll()) {
         .progress {
           display: block; position: fixed; left: 0; top: 0; z-index: 60; width: 100%; height: 2px;
-          background: var(--accent-ink); transform-origin: 0 50%;
+          background: var(--cobalt); transform-origin: 0 50%;
           animation: read linear both; animation-timeline: scroll(root);
         }
         @keyframes read { from { transform: scaleX(0); } to { transform: scaleX(1); } }
       }
-      .label { font: 500 12px/1.4 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg-3); }
-      img { display: block; max-width: 100%; height: auto; }
-      :focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; border-radius: 4px; }
-      .icon { width: 1.15em; height: 1.15em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-      .icon.solid { fill: currentColor; stroke: none; }
 
-      .wrap { max-width: var(--col); margin: 0 auto; padding: 0 24px; }
-      @media (max-width: 640px) { .wrap { padding: 0 16px; } }
+      /* labels: a mono chip with a coloured square */
+      .tag {
+        display: inline-flex; align-items: center; gap: 8px; margin: 0;
+        padding: 5px 9px; background: var(--chip); color: var(--on-chip);
+        font: 500 11px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase;
+      }
+      .tag i { width: 7px; height: 7px; background: var(--c, var(--lime)); }
+      .meta { font: 500 11px/1.4 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-2); }
 
       /* header */
-      .top {
-        position: sticky; top: 0; z-index: 10;
-        background: color-mix(in srgb, var(--stage) 85%, transparent);
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
-      }
-      .top .wrap { display: flex; align-items: center; gap: 12px; height: 68px; }
-      .brand { display: flex; align-items: center; gap: 10px; font: 750 19px/1 var(--display); font-stretch: 112%; letter-spacing: -0.03em; text-decoration: none; }
+      .top { position: sticky; top: 0; z-index: 20; background: var(--stage); border-bottom: 1px solid var(--line); }
+      .top .wrap { display: flex; align-items: center; gap: 10px; height: 64px; }
+      .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; letter-spacing: -0.02em; text-decoration: none; }
       .brand .logo { width: 28px; height: 28px; }
-      .nav {
-        display: flex; gap: 2px; margin-left: auto; padding: 4px;
-        border: 1px solid var(--line); border-radius: 999px;
-        background: color-mix(in srgb, var(--card) 70%, transparent);
+      .nav { display: flex; gap: 28px; margin: 0 auto; font-size: 14px; }
+      .nav a { text-decoration: none; color: var(--fg-2); }
+      .nav a:hover { color: var(--fg); }
+      .sq {
+        display: grid; place-items: center; width: 38px; height: 38px; flex: none;
+        border: 1px solid var(--line-strong); color: var(--fg); background: var(--stage);
       }
-      .nav a { padding: 7px 14px; border-radius: 999px; text-decoration: none; font: 500 12px/1.4 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg-2); }
-      .nav a:hover { color: var(--fg); background: var(--card-strong); }
-      .gh {
-        display: grid; place-items: center; width: 38px; height: 38px; border-radius: 999px;
-        color: var(--fg); border: 1px solid var(--line-strong);
-      }
-      .gh .icon { width: 20px; height: 20px; }
-      .gh:hover { background: var(--card-strong); }
-      @media (max-width: 760px) { .nav .opt { display: none; } }
-      @media (max-width: 420px) { .nav { display: none; } .top .gh:first-of-type { margin-left: auto; } }
+      .sq .icon { width: 19px; height: 19px; }
+      .sq:hover { border-color: var(--fg); }
+      .top .btn { padding: 0 14px; height: 38px; font-size: 13px; }
+      @media (max-width: 900px) { .nav { display: none; } .top .sq:first-of-type { margin-left: auto; } }
+      @media (max-width: 480px) { .top .btn { display: none; } }
 
-      /* theme toggle: a visually hidden checkbox driven by its label */
       #dark { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
       .theme { cursor: pointer; }
       .theme .moon, :root:has(#dark:checked) .theme .sun { display: block; }
       .theme .sun, :root:has(#dark:checked) .theme .moon { display: none; }
-      :root:has(#dark:focus-visible) .theme { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
+      :root:has(#dark:focus-visible) .theme { outline: 2px solid var(--cobalt); outline-offset: 3px; }
 
       /* buttons */
       .btn {
-        display: inline-flex; align-items: center; gap: 8px;
-        font: 600 15px/1 var(--sans); text-decoration: none;
-        padding: 14px 22px; border-radius: 999px; white-space: nowrap;
-        border: 1px solid transparent;
+        display: inline-flex; align-items: center; justify-content: space-between; gap: 28px;
+        height: 46px; padding: 0 16px; font: 500 14px/1 var(--sans); text-decoration: none; white-space: nowrap;
+        border: 1px solid var(--cta);
       }
       .btn-cta { background: var(--cta); color: var(--on-cta); }
-      .btn-cta:hover { opacity: 0.88; }
-      .btn-ghost { border-color: var(--line-strong); color: var(--fg); }
-      .btn-ghost:hover { background: var(--card-strong); }
+      .btn-cta:hover { background: var(--cobalt); border-color: var(--cobalt); color: #fff; }
+      .btn-ghost { background: var(--stage); color: var(--fg); border-color: var(--line-strong); }
+      .btn-ghost:hover { border-color: var(--fg); }
+      .btn .icon { width: 17px; height: 17px; }
+      .ctas { display: flex; flex-wrap: wrap; gap: 10px; }
 
       /* hero */
-      .hero { padding-top: 96px; text-align: center; }
-      h1, h2, h3, .closing-line { font-family: var(--display); }
-      h1 { font-size: clamp(44px, 8vw, 100px); font-stretch: 116%; line-height: 0.92; letter-spacing: -0.045em; font-weight: 800; margin: 0; }
-      h1 .accent { color: var(--accent-ink); }
-      .lede { font-size: clamp(16px, 2vw, 19px); color: var(--fg-2); max-width: 620px; margin: 24px auto 34px; }
-      .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
-      .facts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 26px; margin: 30px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--fg-2); }
-      .facts li { display: inline-flex; align-items: center; gap: 7px; }
-      .facts .icon { color: var(--fg-3); }
+      .hero { padding-top: 72px; }
+      h1 { margin: 0; font-size: clamp(48px, 8.6vw, 128px); font-weight: 500; line-height: 0.94; letter-spacing: -0.055em; }
+      .dim { color: var(--fg-3); }
+      .hero-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 24px 48px; margin: 44px 0 0; }
+      .lede { margin: 0; max-width: 46ch; font-size: 17px; color: var(--fg-2); }
+      .lede b { color: var(--fg); font-weight: 500; }
+      @media (max-width: 760px) { .hero-row { grid-template-columns: 1fr; } }
 
-      .showcase { position: relative; margin: 72px 0 0; }
-      .showcase::before {
-        content: ''; position: absolute; inset: -12% -8% 20%; z-index: -1; pointer-events: none;
-        background: radial-gradient(50% 50% at 50% 50%, rgba(84, 107, 243, 0.28), transparent 70%);
-      }
-      .showcase .desk { border: 1px solid var(--line-strong); border-radius: 16px; overflow: hidden; background: var(--frame); box-shadow: var(--shadow); }
+      .paper { background: var(--paper); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-top: 56px; }
+      .showcase { position: relative; padding: 56px 0 72px; }
+      .showcase .desk { border: 1px solid var(--fg); background: #000; box-shadow: 14px 14px 0 var(--lime); }
       .showcase .phone {
-        position: absolute; right: -2%; bottom: -8%; width: 21%;
-        border: 1px solid var(--line-strong); border-radius: 22px; overflow: hidden;
-        background: var(--frame); box-shadow: var(--shadow);
+        position: absolute; right: 2%; bottom: 36px; width: 19%;
+        border: 1px solid var(--fg); border-radius: 18px; overflow: hidden; background: #000;
+        box-shadow: 10px 10px 0 var(--violet);
       }
-      @media (max-width: 720px) { .showcase .phone { display: none; } }
+      .float-card {
+        position: absolute; left: -12px; bottom: 40px; width: min(360px, 40%);
+        background: var(--stage); border: 1px solid var(--fg); padding: 16px 18px 14px;
+      }
+      .float-card .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+      .float-card .dots { display: flex; gap: 4px; }
+      .float-card .dots i { width: 6px; height: 6px; background: var(--line-strong); }
+      .float-card .dots i:nth-child(2) { background: var(--fg); }
+      .float-card p { margin: 0 0 12px; font-size: 17px; line-height: 1.45; letter-spacing: -0.01em; }
+      @media (max-width: 760px) {
+        .showcase .phone, .float-card { display: none; }
+        .showcase { padding: 32px 0 40px; }
+        .showcase .desk { box-shadow: 8px 8px 0 var(--lime); }
+      }
+
+      .blank {
+        display: inline-block; min-width: 8ch; padding: 0 6px; margin: 0 1px;
+        border-bottom: 2px solid var(--cobalt); background: var(--blank-bg);
+        line-height: 1.4; vertical-align: baseline;
+      }
+      .blank.done { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); font-weight: 500; }
+
+      /* statement + steps */
+      .statement { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: 24px 48px; padding: 120px 0 0; }
+      .say { margin: 0; font-size: clamp(26px, 3vw, 42px); line-height: 1.2; letter-spacing: -0.03em; color: var(--fg-3); }
+      .say b { color: var(--fg); font-weight: 400; }
+      @media (max-width: 860px) { .statement { grid-template-columns: 1fr; } }
+      .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 72px 0 0; padding: 0; list-style: none; }
+      @media (max-width: 860px) { .steps { grid-template-columns: 1fr; } .step { min-height: 220px; } }
+      .step { display: flex; flex-direction: column; min-height: 320px; padding: 26px; background: var(--soft); border: 1px solid var(--line); }
+      .step .head { display: flex; justify-content: space-between; align-items: center; }
+      .step .block { display: grid; place-items: center; width: 44px; height: 44px; background: var(--c); color: #0a0e0c; }
+      .step .block .icon { width: 22px; height: 22px; }
+      .step h3 { margin: auto 0 8px; font-size: clamp(28px, 2.6vw, 36px); font-weight: 500; letter-spacing: -0.04em; }
+      .step p { margin: 0; min-height: 4.8em; color: var(--fg-2); max-width: 34ch; }
+      .step.solid { background: var(--cobalt); border-color: var(--cobalt); color: #fff; }
+      .step.solid p, .step.solid .meta { color: rgba(255, 255, 255, 0.78); }
+      .step.solid .block { background: #fff; }
 
       /* sections */
-      section { padding: 128px 0 0; }
-      main { overflow-x: clip; }
-      @media (max-width: 640px) { .sec-head .label + .label { display: none; } }
-      .sec-head { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 14px; margin-bottom: 36px; border-bottom: 1px solid var(--line); }
-      h2 { font-size: clamp(32px, 5.4vw, 64px); font-stretch: 112%; line-height: 1; letter-spacing: -0.04em; font-weight: 800; margin: 0 0 18px; }
-      .sub { color: var(--fg-2); font-size: 17px; max-width: 640px; margin: 0 0 40px; }
-      code, kbd, pre { font-family: var(--mono); }
+      section { padding: 136px 0 0; }
+      .sec-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 14px 24px; margin: 22px 0 40px; }
+      h2 { margin: 0; font-size: clamp(34px, 4.6vw, 64px); font-weight: 500; line-height: 1; letter-spacing: -0.045em; }
+      .sub { max-width: 52ch; margin: 0; color: var(--fg-2); }
 
-      /* before / after */
-      .ba { display: grid; grid-template-columns: 1fr auto 1fr; gap: 16px; align-items: stretch; }
-      .ba-arrow { display: grid; place-items: center; color: var(--fg-3); }
-      .ba-arrow .icon { width: 22px; height: 22px; }
-      @media (max-width: 820px) {
-        .ba { grid-template-columns: 1fr; }
-        .ba-arrow .icon { transform: rotate(90deg); }
-      }
-      .pane { background: var(--card); border: 1px solid var(--line); border-radius: 14px; min-width: 0; overflow: hidden; }
-      .pane-head { display: flex; align-items: center; gap: 8px; padding: 11px 16px; font-size: 13px; color: var(--fg-2); border-bottom: 1px solid var(--line); }
-      .pane-head .icon { color: var(--fg-3); }
-      .pane pre { margin: 0; padding: 18px 16px; font-size: 13px; line-height: 1.7; color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; }
-      .pane pre .h { color: var(--fg); font-weight: 600; }
-      .pane pre .k { color: var(--fg); }
-      .note { padding: 18px 16px; font-size: 15px; line-height: 1.85; }
-      .note h4 { margin: 0 0 8px; font-size: 17px; }
+      /* modes */
+      .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 0; padding: 1px; list-style: none; background: var(--line); }
+      @media (max-width: 900px) { .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      @media (max-width: 560px) { .modes { grid-template-columns: 1fr; } }
+      .modes li { display: flex; flex-direction: column; gap: 10px; min-height: 230px; padding: 24px; background: var(--stage); transition: background 0.2s; }
+      .modes li:hover { background: var(--soft); }
+      .modes .head { display: flex; justify-content: space-between; align-items: flex-start; }
+      .modes .block { display: grid; place-items: center; width: 40px; height: 40px; background: var(--c); color: #0a0e0c; }
+      .modes .block .icon { width: 20px; height: 20px; }
+      .modes h3 { margin: auto 0 0; padding-top: 28px; font-size: 24px; font-weight: 500; letter-spacing: -0.03em; }
+      .modes p { margin: 0; min-height: 3.1em; color: var(--fg-2); font-size: 15px; }
+      .c-lime { --c: var(--lime); --soft: var(--lime-soft); }
+      .c-cobalt { --c: var(--cobalt); --soft: var(--cobalt-soft); }
+      .c-violet { --c: var(--violet); --soft: var(--violet-soft); }
+      .c-mint { --c: var(--mint); --soft: var(--mint-soft); }
+      .c-amber { --c: var(--amber); --soft: var(--amber-soft); }
+      .c-ink { --c: var(--line-strong); --soft: var(--card); }
+
+      /* features */
+      kbd { font-size: 12px; font-weight: 500; border: 1px solid var(--line-strong); border-bottom-width: 2px; padding: 1px 6px; color: var(--fg); }
+      .features { display: grid; gap: 1px; background: var(--line); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+      .feature { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 48px; align-items: center; padding: 48px 0; background: var(--stage); }
+      .frame { border: 1px solid var(--fg); background: #000; }
+      .feature .frame { box-shadow: 10px 10px 0 var(--c); }
+      .feature-text h3 { margin: 18px 0 10px; font-size: 30px; font-weight: 500; line-height: 1.05; letter-spacing: -0.04em; }
+      .feature-text p { margin: 0; color: var(--fg-2); }
+      @media (max-width: 820px) { .feature { grid-template-columns: 1fr; gap: 24px; } .feature .frame { order: 2; } }
+      .phones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+      .phones .frame { border-radius: 16px; overflow: hidden; }
+
+      .more { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin: 72px 0 0; padding: 1px; list-style: none; background: var(--line); }
+      @media (max-width: 960px) { .more { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      @media (max-width: 540px) { .more { grid-template-columns: 1fr; } }
+      .more li { display: flex; gap: 14px; padding: 22px 20px; background: var(--stage); }
+      .more .icon { width: 20px; height: 20px; margin-top: 2px; color: var(--fg-2); stroke-width: 1.8; }
+      .more b { display: block; font-weight: 500; margin-bottom: 2px; }
+      .more span { color: var(--fg-2); font-size: 14px; }
+
+      /* how it works */
+      .ba { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px; padding: 1px; background: var(--line); }
+      @media (max-width: 820px) { .ba { grid-template-columns: 1fr; } }
+      .pane { background: var(--stage); min-width: 0; }
+      .pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+      .pane pre { margin: 0; padding: 20px 18px; font-size: 13px; line-height: 1.75; color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--paper); }
+      .pane pre .h, .pane pre .k { color: var(--fg); }
+      .note { padding: 20px 18px; font-size: 16px; line-height: 1.85; }
+      .note h4 { margin: 0 0 8px; font-size: 19px; font-weight: 500; letter-spacing: -0.02em; }
       .note p { margin: 0 0 12px; }
-      .note pre.codeblock { margin: 0; padding: 10px 12px; background: var(--card-strong); border: 1px solid var(--line); border-radius: 6px; font-size: 13px; line-height: 1.6; white-space: pre; overflow-x: auto; }
-      .note .math { font-family: 'Times New Roman', Georgia, serif; font-style: italic; font-size: 16px; white-space: nowrap; }
-      .blank {
-        display: inline-block; min-width: 9ch; padding: 0 6px; margin: 0 1px;
-        border-bottom: 2px solid var(--accent-ink); background: var(--accent-soft);
-        border-radius: 3px 3px 0 0; line-height: 1.45; vertical-align: baseline;
-      }
-      .blank.done { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); font-weight: 600; }
-      .keeps { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 24px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--fg-2); }
+      .note pre.codeblock { margin: 0; padding: 12px 14px; background: #0a0e0c; color: #eff3f0; border: 1px solid var(--line-strong); font-size: 13px; line-height: 1.6; white-space: pre; overflow-x: auto; }
+      .note .math { font-family: 'Times New Roman', Georgia, serif; font-style: italic; font-size: 17px; white-space: nowrap; }
+      .keeps { display: flex; flex-wrap: wrap; gap: 10px 32px; margin: 24px 0 0; padding: 0; list-style: none; font-size: 15px; color: var(--fg-2); }
       .keeps li { display: inline-flex; align-items: center; gap: 8px; }
       .keeps .icon { color: var(--ok); }
 
-      /* modes */
-      .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 0; padding: 0; list-style: none; }
-      @media (max-width: 860px) { .modes { grid-template-columns: repeat(2, 1fr); } }
-      @media (max-width: 540px) { .modes { grid-template-columns: 1fr; } }
-      .modes li { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px 20px; transition: border-color 0.3s, transform 0.3s; }
-      .modes li:hover { border-color: var(--line-strong); transform: translateY(-2px); }
-      .modes .label { position: absolute; top: 22px; right: 20px; }
-      .modes h3 { margin: 16px 0 6px; font-size: 20px; font-stretch: 108%; font-weight: 700; letter-spacing: -0.02em; }
-      .modes p { margin: 0; color: var(--fg-2); font-size: 15px; }
-      .badge {
-        display: grid; place-items: center; width: 38px; height: 38px; border-radius: 9px;
-        background: var(--accent-soft); color: var(--accent-ink);
-      }
-      .badge .icon { width: 20px; height: 20px; }
-
-      /* tour */
-      kbd { font-size: 12px; font-weight: 600; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px; color: var(--fg); }
-      .features { display: grid; gap: 72px; }
-      .feature { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 40px; align-items: center; }
-      .feature:nth-child(even) { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
-      .feature:nth-child(even) .frame { order: 2; }
-      .frame { border: 1px solid var(--line-strong); border-radius: 14px; overflow: hidden; background: var(--frame); box-shadow: var(--shadow); }
-      .feature-text h3 { margin: 16px 0 8px; font-size: 26px; font-stretch: 110%; font-weight: 750; letter-spacing: -0.03em; }
-      .feature-text p { margin: 0; color: var(--fg-2); font-size: 15px; }
-      @media (max-width: 820px) {
-        .feature, .feature:nth-child(even) { grid-template-columns: 1fr; gap: 18px; }
-        .feature:nth-child(even) .frame { order: 0; }
-      }
-      .phones-block { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 40px; align-items: center; margin-top: 96px; }
-      .phones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-      .phones .frame { border-radius: 20px; }
-      @media (max-width: 820px) { .phones-block { grid-template-columns: 1fr; gap: 18px; } }
-      @media (max-width: 640px) { .phones { gap: 10px; } .phones .frame { border-radius: 14px; } }
-
-      /* privacy */
-      .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
-      @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }
-      .card { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px 20px; }
-      .card .badge { grid-row: span 2; }
-      .card h3 { margin: 6px 0 0; font-size: 19px; font-stretch: 108%; font-weight: 700; letter-spacing: -0.02em; }
-      .card p { margin: 0; color: var(--fg-2); font-size: 15px; }
-
       /* run it */
-      .run { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      .run { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
       @media (max-width: 820px) { .run { grid-template-columns: 1fr; } }
-      .term { background: var(--frame); border: 1px solid var(--line-strong); border-radius: 14px; min-width: 0; overflow: hidden; }
-      .term-head { display: flex; align-items: center; gap: 8px; padding: 11px 16px; font-size: 13px; color: var(--fg-2); border-bottom: 1px solid var(--line); }
-      .term-head .icon { color: var(--fg-3); }
-      .term pre { margin: 0; padding: 16px; font-size: 13px; line-height: 1.8; overflow-x: auto; }
-      .term .c { color: var(--fg-3); }
-      .term .p { color: var(--accent-ink); user-select: none; }
+      .term { background: #0a0e0c; color: #eff3f0; min-width: 0; border: 1px solid var(--line-strong); }
+      .term-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid #2b332e; }
+      .term-head .meta { color: #9aa89f; }
+      .term pre { margin: 0; padding: 18px 16px; font-size: 13px; line-height: 1.8; overflow-x: auto; }
+      .term .c { color: #5f6c64; }
+      .term .p { color: var(--lime); user-select: none; }
+      .small-print { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 24px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--fg-2); }
+      .small-print li { display: inline-flex; align-items: center; gap: 7px; }
 
-      /* closing */
-      .closing { padding-top: 140px; padding-bottom: 120px; text-align: center; }
-      .closing .logo { width: 56px; height: 56px; margin: 0 auto 28px; }
-      .closing h2 { margin-bottom: 32px; font-size: clamp(36px, 7vw, 92px); line-height: 0.95; }
-      footer { border-top: 1px solid var(--line); font-family: var(--mono); letter-spacing: 0.02em; padding: 28px 0 44px; font-size: 14px; color: var(--fg-2); }
-      footer .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; justify-content: space-between; }
-      footer .brand { font-size: 15px; }
+      /* closing + footer */
+      .closing { padding: 160px 0 120px; }
+      .closing h2 { font-size: clamp(40px, 7vw, 104px); line-height: 0.95; letter-spacing: -0.055em; margin-bottom: 40px; }
+      footer { border-top: 1px solid var(--line); padding: 28px 0 44px; font-size: 14px; color: var(--fg-2); }
+      footer .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; justify-content: space-between; }
+      footer .brand { font-size: 15px; color: var(--fg); }
       footer .brand .logo { width: 22px; height: 22px; }
-      footer .brand small { font-weight: 400; color: var(--fg-3); font-size: 14px; letter-spacing: 0; }
-      footer nav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; }
-      footer a { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
-      footer a:hover { color: var(--fg); }
+      footer nav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; }
+      footer a { text-decoration: none; }
+      footer nav a:not(.sq):hover { color: var(--fg); }
     </style>
   </head>
   <body>
     <!-- Icons: Lucide (ISC) and the GitHub mark. -->
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
       <symbol id="logo" viewBox="0 0 32 32">
-        <rect width="32" height="32" rx="8" fill="#546bf3" />
+        <rect width="32" height="32" rx="6" fill="#546bf3" />
         <g fill="none" stroke="#fff" stroke-linecap="round">
           <path d="M8.5 10h15M8.5 22h10M8.5 16h2.5" stroke-width="2.6" />
           <rect x="14.5" y="13" width="9" height="6" rx="1.5" stroke-width="1.8" />
@@ -300,11 +317,7 @@
       <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6" /><path d="M12 19h8" /></symbol>
       <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></symbol>
       <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z" /></symbol>
-      <symbol id="i-user-off" viewBox="0 0 24 24"><circle cx="10" cy="7" r="4" /><path d="M10.3 15H7a4 4 0 0 0-4 4v2" /><path d="m15 15 5 5" /><path d="m20 15-5 5" /></symbol>
       <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5v14a9 3 0 0 0 18 0V5" /><path d="M3 12a9 3 0 0 0 18 0" /></symbol>
-      <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" /></symbol>
-      <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5" /><path d="m21 2-9.6 9.6" /><path d="m15.5 7.5 3 3L22 7l-3-3" /></symbol>
-      <symbol id="i-scale" viewBox="0 0 24 24"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" /><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" /><path d="M7 21h10" /><path d="M12 3v18" /><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2" /></symbol>
       <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M16 13H8" /><path d="M16 17H8" /><path d="M10 9H8" /></symbol>
       <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
@@ -313,23 +326,18 @@
       <symbol id="i-clipboard" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><path d="m9 14 2 2 4-4" /></symbol>
       <symbol id="i-timer" viewBox="0 0 24 24"><path d="M10 2h4" /><path d="m12 14 3-3" /><circle cx="12" cy="14" r="8" /></symbol>
       <symbol id="i-calendar" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M16 2v4" /><path d="M8 2v4" /><path d="M3 10h18" /><path d="m9 16 2 2 4-4" /></symbol>
-      <symbol id="i-command" viewBox="0 0 24 24"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3" /></symbol>
-      <symbol id="i-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" /></symbol>
-      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6" /><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" /></symbol>
-      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M9.94 15.5a2 2 0 0 0-1.44-1.44l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0l1.58 6.13a2 2 0 0 0 1.44 1.44l6.13 1.58a.5.5 0 0 1 0 .96l-6.13 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z" /></symbol>
       <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 18a6 6 0 0 0 0-12v12z" /></symbol>
-      <symbol id="i-phone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2" /><path d="M12 18h.01" /></symbol>
       <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M20 7h-9" /><path d="M14 17H5" /><circle cx="17" cy="17" r="3" /><circle cx="7" cy="7" r="3" /></symbol>
-      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" /><path d="M10.73 5.08A10.4 10.4 0 0 1 12 5c7 0 10 7 10 7a13.2 13.2 0 0 1-1.67 2.68" /><path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 7 10 7a9.7 9.7 0 0 0 5.39-1.61" /><path d="m2 2 20 20" /></symbol>
-      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /></symbol>
-      <symbol id="i-map" viewBox="0 0 24 24"><path d="M14.1 5.9 9.9 3.8a2 2 0 0 0-1.8 0L3.6 6A1 1 0 0 0 3 7v12.4a1 1 0 0 0 1.4.9l3.7-1.9a2 2 0 0 1 1.8 0l4.2 2.1a2 2 0 0 0 1.8 0l4.5-2.3a1 1 0 0 0 .6-.9V4.6a1 1 0 0 0-1.4-.9l-3.7 1.9a2 2 0 0 1-1.8 0z" /><path d="M15 5.8v15" /><path d="M9 3.2v15" /></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m17 8-5-5-5 5" /><path d="M12 3v12" /></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" /></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" /><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" /><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" /></symbol>
       <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></symbol>
       <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></symbol>
-      <symbol id="i-bug" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 8v4" /><path d="M12 16h.01" /></symbol>
     </svg>
 
     <input type="checkbox" id="dark" aria-label="Dark mode" />
     <div class="progress" aria-hidden="true"></div>
+
     <header class="top">
       <div class="wrap">
         <a class="brand" href="#top">
@@ -337,66 +345,218 @@
           BlankLearn
         </a>
         <nav class="nav" aria-label="Sections">
-          <a class="opt" href="#how">How it works</a>
-          <a class="opt" href="#modes">Modes</a>
-          <a class="opt" href="#privacy">Privacy</a>
+          <a href="#modes">Study modes</a>
+          <a href="#tour">Features</a>
+          <a href="#how">How it works</a>
           <a href="#run">Self-host</a>
         </nav>
-        <label class="gh theme" for="dark" title="Dark mode">
+        <label class="sq theme" for="dark" title="Dark mode">
           <svg class="icon moon" aria-hidden="true"><use href="#i-moon" /></svg>
           <svg class="icon sun" aria-hidden="true"><use href="#i-sun" /></svg>
         </label>
-        <a class="gh" href="https://github.com/tverma101/BlankLearn" aria-label="BlankLearn on GitHub" title="BlankLearn on GitHub">
+        <a class="sq" href="https://github.com/tverma101/BlankLearn" aria-label="BlankLearn on GitHub" title="BlankLearn on GitHub">
           <svg class="icon solid" aria-hidden="true"><use href="#i-github" /></svg>
         </a>
+        <a class="btn btn-cta" href="#run">Get started <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
       </div>
     </header>
 
     <main id="top">
       <div class="wrap hero">
-        <h1>Paste your notes.<br /><span class="accent">Get quizzed.</span></h1>
-        <p class="lede">
-          BlankLearn turns Markdown and LaTeX notes into fill-in-the-blank practice, flashcards, tests and spaced
-          review. It runs in your browser, with no account.
-        </p>
-        <div class="ctas">
-          <a class="btn btn-cta" href="#run">
-            Get started
-            <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
-          </a>
-          <a class="btn btn-ghost" href="https://github.com/tverma101/BlankLearn">
-            <svg class="icon solid" aria-hidden="true"><use href="#i-github" /></svg>
-            View source
-          </a>
-        </div>
-        <ul class="facts">
-          <li><svg class="icon" aria-hidden="true"><use href="#i-user-off" /></svg>No account</li>
-          <li><svg class="icon" aria-hidden="true"><use href="#i-database" /></svg>Saved in your browser</li>
-          <li><svg class="icon" aria-hidden="true"><use href="#i-key" /></svg>AI optional, your own key</li>
-          <li><svg class="icon" aria-hidden="true"><use href="#i-scale" /></svg>MIT licensed</li>
-        </ul>
-
-        <div class="showcase">
-          <div class="desk">
-            <img src="screenshots/dashboard.png" width="1440" height="760" alt="BlankLearn's home screen" />
-          </div>
-          <div class="phone">
-            <img src="screenshots/phone-library.png" width="780" height="1688" alt="The library on a phone" />
+        <h1>Paste your notes.<br /><span class="dim">Get quizzed.</span></h1>
+        <div class="hero-row">
+          <p class="lede">
+            BlankLearn turns <b>Markdown and LaTeX notes</b> into fill-in-the-blank practice, flashcards, learn rounds,
+            practice tests, a match game and spaced review.
+          </p>
+          <div class="ctas">
+            <a class="btn btn-cta" href="#run">Get started <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
+            <a class="btn btn-ghost" href="https://github.com/tverma101/BlankLearn">View source <svg class="icon solid" aria-hidden="true"><use href="#i-github" /></svg></a>
           </div>
         </div>
       </div>
 
+      <div class="paper">
+        <div class="wrap">
+          <div class="showcase">
+            <div class="desk">
+              <img src="screenshots/dashboard.png" width="1440" height="760" alt="BlankLearn's home screen" />
+            </div>
+            <div class="phone">
+              <img src="screenshots/phone-library.png" width="780" height="1688" alt="The library on a phone" />
+            </div>
+            <div class="float-card" aria-hidden="true">
+              <div class="head">
+                <span class="tag"><i></i>Fill in the blanks</span>
+                <span class="dots"><i></i><i></i><i></i></span>
+              </div>
+              <p>The <span class="blank done">mitochondria</span> makes most of the cell's <span class="blank">&nbsp;</span>.</p>
+              <span class="meta">Cell biology · 3 of 12</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="wrap">
+        <div class="statement">
+          <div><span class="tag"><i></i>What it does</span></div>
+          <p class="say">
+            BlankLearn turns <b>your own notes</b> into <b>six ways to study</b>, blanks <b>the words worth
+            knowing</b> and brings each card back <b>just before you'd forget it</b>.
+          </p>
+        </div>
+        <ol class="steps">
+          <li class="step c-lime">
+            <div class="head"><span class="meta">01.</span><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-file" /></svg></span></div>
+            <h3>Paste</h3>
+            <p>Drop in Markdown or LaTeX notes, or import a spreadsheet, Quizlet or Anki deck.</p>
+          </li>
+          <li class="step solid">
+            <div class="head"><span class="meta">02.</span><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-pencil" /></svg></span></div>
+            <h3>Practice</h3>
+            <p>Fill in the blanks, flip flashcards, work through learn rounds, take a test or race the match timer.</p>
+          </li>
+          <li class="step c-violet">
+            <div class="head"><span class="meta">03.</span><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-calendar" /></svg></span></div>
+            <h3>Review</h3>
+            <p>Cards come back after 1, 2, 4, 8 and 16 days, just before you'd forget them.</p>
+          </li>
+        </ol>
+      </div>
+
+      <section id="modes">
+        <div class="wrap">
+          <span class="tag" style="--c: var(--cobalt)"><i></i>01 · Study modes</span>
+          <div class="sec-head">
+            <h2>One set. <span class="dim">Six ways to study.</span></h2>
+            <p class="sub">Cards come from your definitions, <code>Term: definition</code> lists, tables and bold key terms. Edit them or import more.</p>
+          </div>
+          <ul class="modes">
+            <li class="c-lime">
+              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-pencil" /></svg></span><span class="meta">01</span></div>
+              <h3>Fill in the blanks</h3>
+              <p>Your own notes with the key terms taken out. A slider sets how many.</p>
+            </li>
+            <li class="c-cobalt">
+              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-cards" /></svg></span><span class="meta">02</span></div>
+              <h3>Flashcards</h3>
+              <p>Flip, sort into know and still learning, shuffle.</p>
+            </li>
+            <li class="c-violet">
+              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-target" /></svg></span><span class="meta">03</span></div>
+              <h3>Learn</h3>
+              <p>Short rounds that move from multiple choice to typed answers.</p>
+            </li>
+            <li class="c-mint">
+              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-clipboard" /></svg></span><span class="meta">04</span></div>
+              <h3>Test</h3>
+              <p>A practice paper: written, multiple choice, true/false and matching.</p>
+            </li>
+            <li class="c-amber">
+              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-timer" /></svg></span><span class="meta">05</span></div>
+              <h3>Match</h3>
+              <p>A timed game pairing terms with their definitions.</p>
+            </li>
+            <li class="c-ink">
+              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-calendar" /></svg></span><span class="meta">06</span></div>
+              <h3>Review</h3>
+              <p>Spaced repetition across every set, at 1, 2, 4, 8 and 16 days.</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="tour">
+        <div class="wrap">
+          <span class="tag" style="--c: var(--violet)"><i></i>02 · Features</span>
+          <div class="sec-head">
+            <h2>Built to stay out of the way. <span class="dim">On a laptop or a phone.</span></h2>
+          </div>
+
+          <div class="features">
+            <article class="feature c-lime">
+              <div class="feature-text">
+                <span class="tag"><i></i>Keyboard</span>
+                <h3>Command palette</h3>
+                <p><kbd>⌘K</kbd> or <kbd>Ctrl K</kbd> jumps to any set in any mode, a screen, a setting or an action. Type "cell fl" and press Enter for Cell biology flashcards.</p>
+              </div>
+              <div class="frame">
+                <img src="screenshots/command-palette.png" width="1440" height="560" loading="lazy" alt="The command palette" />
+              </div>
+            </article>
+            <article class="feature c-cobalt">
+              <div class="feature-text">
+                <span class="tag"><i></i>Library</span>
+                <h3>Progress at a glance</h3>
+                <p>A ring per set shows how much you've memorized. Rest the pointer on a set for its stats and a shortcut into each mode.</p>
+              </div>
+              <div class="frame">
+                <img src="screenshots/library-hover-card.png" width="1440" height="560" loading="lazy" alt="The library with a set's hover card" />
+              </div>
+            </article>
+            <article class="feature c-amber">
+              <div class="feature-text">
+                <span class="tag"><i></i>Undo</span>
+                <h3>Undo instead of "are you sure?"</h3>
+                <p>Deletes happen at once and a toast offers Undo, progress included. Tick several sets to merge, download or delete them together.</p>
+              </div>
+              <div class="frame">
+                <img src="screenshots/undo-toast.png" width="1440" height="900" loading="lazy" alt="An undo toast after deleting a set" />
+              </div>
+            </article>
+            <article class="feature c-violet">
+              <div class="feature-text">
+                <span class="tag"><i></i>Optional AI</span>
+                <h3>Create with AI, if you want it</h3>
+                <p>Make flashcards, practice questions, study notes or memory tricks from a set or any topic, with a model you pick. <kbd>⌘J</kbd> opens Ask AI on every screen.</p>
+              </div>
+              <div class="frame">
+                <img src="screenshots/create-with-ai.png" width="1440" height="640" loading="lazy" alt="Create with AI" />
+              </div>
+            </article>
+            <article class="feature c-mint">
+              <div class="feature-text">
+                <span class="tag"><i></i>Phones</span>
+                <h3>Made for phones too</h3>
+                <p>Screens move to a bottom bar and study buttons float above it, within thumb reach. Dark or light, following your device.</p>
+              </div>
+              <div class="phones">
+                <div class="frame">
+                  <img src="screenshots/phone-flashcards.png" width="780" height="1688" loading="lazy" alt="Flashcards on a phone" />
+                </div>
+                <div class="frame">
+                  <img src="screenshots/phone-learn.png" width="780" height="1688" loading="lazy" alt="Learn mode on a phone" />
+                </div>
+                <div class="frame">
+                  <img src="screenshots/phone-library.png" width="780" height="1688" loading="lazy" alt="Selecting sets on a phone" />
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <ul class="more">
+            <li><svg class="icon" aria-hidden="true"><use href="#i-upload" /></svg><div><b>Import cards</b><span>Paste from a spreadsheet, Quizlet or Anki.</span></div></li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-download" /></svg><div><b>Export to Anki</b><span>Blanks become Anki cloze cards.</span></div></li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-star" /></svg><div><b>Star hard cards</b><span>Study just the starred ones.</span></div></li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-target" /></svg><div><b>Daily goal and streak</b><span>Pick a daily answer target and keep a streak going.</span></div></li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-layers" /></svg><div><b>Merge sets</b><span>Combine chapters into one set before an exam.</span></div></li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-sliders" /></svg><div><b>Difficulty slider</b><span>From a few blanks to most key terms.</span></div></li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-contrast" /></svg><div><b>Dark or light</b><span>Matte black or warm paper.</span></div></li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-database" /></svg><div><b>Backups</b><span>One file with every set and your progress.</span></div></li>
+          </ul>
+        </div>
+      </section>
+
       <section id="how">
         <div class="wrap">
-          <div class="sec-head"><span class="label">01 / How it works</span><span class="label">Markdown in, practice out</span></div>
-          <h2>It reads notes like notes</h2>
-          <p class="sub">
-            BlankLearn blanks the key terms and definitions and leaves the structure around them alone. Its rules are
-            deterministic, so the same notes always give the same set.
-          </p>
+          <span class="tag" style="--c: var(--mint)"><i></i>03 · How it works</span>
+          <div class="sec-head">
+            <h2>It reads notes like notes. <span class="dim">Code and math stay put.</span></h2>
+            <p class="sub">Key terms and definitions become blanks; the structure around them is left alone. The same notes always give the same set.</p>
+          </div>
           <div class="ba">
             <div class="pane">
-              <div class="pane-head"><svg class="icon" aria-hidden="true"><use href="#i-file" /></svg>physics.md</div>
+              <div class="pane-head"><span class="meta">physics.md</span><span class="meta">What you paste</span></div>
               <pre><span class="h">## Energy</span>
 
 <span class="k">**Kinetic energy**</span> is the energy an object has
@@ -410,9 +570,8 @@ def kinetic(m, v):
     return 0.5 * m * v ** 2
 ```</pre>
             </div>
-            <div class="ba-arrow" aria-hidden="true"><svg class="icon"><use href="#i-arrow" /></svg></div>
             <div class="pane">
-              <div class="pane-head"><svg class="icon" aria-hidden="true"><use href="#i-pencil" /></svg>Fill in the blanks</div>
+              <div class="pane-head"><span class="tag"><i></i>Fill in the blanks</span><span class="meta">What you study</span></div>
               <div class="note">
                 <h4>Energy</h4>
                 <p>
@@ -431,178 +590,21 @@ def kinetic(m, v):
           <ul class="keeps">
             <li><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg>Headings, tables, code and math stay intact</li>
             <li><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg>Worked examples are never blanked</li>
-            <li><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg>Answers are checked on the server</li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg>Same notes, same set, every time</li>
           </ul>
-        </div>
-      </section>
-
-      <section id="modes">
-        <div class="wrap">
-          <div class="sec-head"><span class="label">02 / Study modes</span><span class="label">(06)</span></div>
-          <h2>One set, six ways to study</h2>
-          <p class="sub">
-            Cards come from your definitions, <code>Term: definition</code> lists, tables and bold key terms. Edit
-            them, add more, or import from a spreadsheet, Quizlet or Anki.
-          </p>
-          <ul class="modes">
-            <li>
-              <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-pencil" /></svg></span>
-              <span class="label">01</span>
-              <h3>Fill in the blanks</h3>
-              <p>Your own notes with the key terms taken out. A slider sets how many.</p>
-            </li>
-            <li>
-              <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-cards" /></svg></span>
-              <span class="label">02</span>
-              <h3>Flashcards</h3>
-              <p>Flip, sort into know and still learning, shuffle.</p>
-            </li>
-            <li>
-              <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-target" /></svg></span>
-              <span class="label">03</span>
-              <h3>Learn</h3>
-              <p>Short rounds that move from multiple choice to typed answers.</p>
-            </li>
-            <li>
-              <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-clipboard" /></svg></span>
-              <span class="label">04</span>
-              <h3>Test</h3>
-              <p>A practice paper: written, multiple choice, true/false and matching.</p>
-            </li>
-            <li>
-              <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-timer" /></svg></span>
-              <span class="label">05</span>
-              <h3>Match</h3>
-              <p>A timed game pairing terms with their definitions.</p>
-            </li>
-            <li>
-              <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-calendar" /></svg></span>
-              <span class="label">06</span>
-              <h3>Review</h3>
-              <p>Spaced repetition across every set, at 1, 2, 4, 8 and 16 days.</p>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <section id="tour">
-        <div class="wrap">
-          <div class="sec-head"><span class="label">03 / A quick tour</span><span class="label">Laptop and phone</span></div>
-          <h2>Built to stay out of the way</h2>
-          <p class="sub">Keyboard-first on a laptop, thumb-friendly on a phone, dark or light to match your device.</p>
-
-          <div class="features">
-            <article class="feature">
-              <div class="frame">
-                <img src="screenshots/command-palette.png" width="1440" height="560" loading="lazy" alt="The command palette" />
-              </div>
-              <div class="feature-text">
-                <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-command" /></svg></span>
-                <h3>Command palette</h3>
-                <p><kbd>⌘K</kbd> or <kbd>Ctrl K</kbd> jumps to any set in any mode, a screen, a setting or an action. Type "cell fl" and press Enter for Cell biology flashcards.</p>
-              </div>
-            </article>
-            <article class="feature">
-              <div class="frame">
-                <img src="screenshots/library-hover-card.png" width="1440" height="560" loading="lazy" alt="The library with a set's hover card" />
-              </div>
-              <div class="feature-text">
-                <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-grid" /></svg></span>
-                <h3>Progress at a glance</h3>
-                <p>A ring per set shows how much you've memorized. Rest the pointer on a set for its stats and a shortcut into each mode.</p>
-              </div>
-            </article>
-            <article class="feature">
-              <div class="frame">
-                <img src="screenshots/undo-toast.png" width="1440" height="900" loading="lazy" alt="An undo toast after deleting a set" />
-              </div>
-              <div class="feature-text">
-                <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-undo" /></svg></span>
-                <h3>Undo instead of "are you sure?"</h3>
-                <p>Deletes happen at once and a toast offers Undo, progress included. Tick several sets to merge, download or delete them together.</p>
-              </div>
-            </article>
-            <article class="feature">
-              <div class="frame">
-                <img src="screenshots/create-with-ai.png" width="1440" height="640" loading="lazy" alt="Create with AI" />
-              </div>
-              <div class="feature-text">
-                <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-sparkles" /></svg></span>
-                <h3>Create with AI, if you want it</h3>
-                <p>Make flashcards, practice questions, study notes or memory tricks from a set or any topic, with a model you pick. <kbd>⌘J</kbd> opens Ask AI on every screen.</p>
-              </div>
-            </article>
-            <article class="feature">
-              <div class="frame">
-                <img src="screenshots/library-light.png" width="1440" height="560" loading="lazy" alt="The library in the light theme" />
-              </div>
-              <div class="feature-text">
-                <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-contrast" /></svg></span>
-                <h3>Dark or light</h3>
-                <p>Matte black or warm paper, following your device until you pick one in Settings.</p>
-              </div>
-            </article>
-          </div>
-
-          <div class="phones-block">
-            <div class="feature-text">
-              <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg></span>
-              <h3>Made for phones too</h3>
-              <p>Screens move to a bottom bar and study buttons float above it, within thumb reach.</p>
-            </div>
-            <div class="phones">
-              <div class="frame">
-                <img src="screenshots/phone-flashcards.png" width="780" height="1688" loading="lazy" alt="Flashcards on a phone" />
-              </div>
-              <div class="frame">
-                <img src="screenshots/phone-learn.png" width="780" height="1688" loading="lazy" alt="Learn mode on a phone" />
-              </div>
-              <div class="frame">
-                <img src="screenshots/phone-library.png" width="780" height="1688" loading="lazy" alt="Selecting sets on a phone" />
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section id="privacy">
-        <div class="wrap">
-          <div class="sec-head"><span class="label">04 / Privacy</span><span class="label">Local-first</span></div>
-          <h2>Your notes stay yours</h2>
-          <p class="sub">There's nothing to sign up for and no cloud copy of your notes. AI is an extra you switch on with your own key.</p>
-          <div class="cards">
-            <div class="card">
-              <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-database" /></svg></span>
-              <h3>Saved in your browser</h3>
-              <p>Sets, progress and settings live in this browser's storage. No cookies, no account. Download a backup to move to another device.</p>
-            </div>
-            <div class="card">
-              <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-sliders" /></svg></span>
-              <h3>No giant model</h3>
-              <p>Blanks are chosen by deterministic rules, not an ML model. The same notes and settings always give the same set, and nothing needs AI.</p>
-            </div>
-            <div class="card">
-              <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-key" /></svg></span>
-              <h3>Bring your own key</h3>
-              <p>OpenAI, Anthropic, Gemini, OpenRouter or any OpenAI-compatible server such as Ollama. Keys stay in the tab's memory and your browser calls the provider directly.</p>
-            </div>
-            <div class="card">
-              <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-eye-off" /></svg></span>
-              <h3>No peeking by accident</h3>
-              <p>Typed answers are graded on the server, so the answer key never sits in the page, DevTools or the saved library.</p>
-            </div>
-          </div>
         </div>
       </section>
 
       <section id="run">
         <div class="wrap">
-          <div class="sec-head"><span class="label">05 / Self-host</span><span class="label">Node 22+</span></div>
-          <h2>Run it yourself</h2>
-          <p class="sub">A small app: an API that makes and grades sets, and a React page. Run it with Node 22 or newer, or host it as a Worker on Freebuff Sites or Cloudflare's free plan.</p>
+          <span class="tag" style="--c: var(--amber)"><i></i>04 · Self-host</span>
+          <div class="sec-head">
+            <h2>Run it yourself. <span class="dim">Node, or a free Worker.</span></h2>
+            <p class="sub">An API that makes and grades sets, and a React page. Run it with Node 22 or newer, or host it on Freebuff Sites or Cloudflare's free plan.</p>
+          </div>
           <div class="run">
             <div class="term">
-              <div class="term-head"><svg class="icon" aria-hidden="true"><use href="#i-terminal" /></svg>On your machine</div>
+              <div class="term-head"><span class="meta">On your machine</span><svg class="icon" aria-hidden="true"><use href="#i-terminal" /></svg></div>
 <pre><span class="p">$ </span>git clone https://github.com/tverma101/BlankLearn.git
 <span class="p">$ </span>cd BlankLearn
 <span class="p">$ </span>npm install
@@ -610,7 +612,7 @@ def kinetic(m, v):
 <span class="c"># open http://localhost:5173</span></pre>
             </div>
             <div class="term">
-              <div class="term-head"><svg class="icon" aria-hidden="true"><use href="#i-globe" /></svg>As a website</div>
+              <div class="term-head"><span class="meta">As a website</span><svg class="icon" aria-hidden="true"><use href="#i-globe" /></svg></div>
 <pre><span class="p">$ </span>npm run build
 <span class="p">$ </span>HOST=0.0.0.0 PORT=8080 npm start
 <span class="c"># one server for the page and the API.</span>
@@ -619,21 +621,20 @@ def kinetic(m, v):
 <span class="c"># Freebuff Sites: freebuff-sites.json</span></pre>
             </div>
           </div>
+          <ul class="small-print">
+            <li>No account</li>
+            <li>Sets live in your browser</li>
+            <li>AI is optional, with your own key</li>
+            <li>MIT licensed</li>
+          </ul>
         </div>
       </section>
 
       <div class="wrap closing">
-        <svg class="logo" aria-hidden="true"><use href="#logo" /></svg>
-        <h2>Turn tonight's notes into tomorrow's quiz.</h2>
+        <h2>Turn tonight's notes<br /><span class="dim">into tomorrow's quiz.</span></h2>
         <div class="ctas">
-          <a class="btn btn-cta" href="#run">
-            Get started
-            <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
-          </a>
-          <a class="btn btn-ghost" href="https://github.com/tverma101/BlankLearn">
-            <svg class="icon" aria-hidden="true"><use href="#i-star" /></svg>
-            Star on GitHub
-          </a>
+          <a class="btn btn-cta" href="#run">Get started <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
+          <a class="btn btn-ghost" href="https://github.com/tverma101/BlankLearn">Star on GitHub <svg class="icon" aria-hidden="true"><use href="#i-star" /></svg></a>
         </div>
       </div>
     </main>
@@ -642,13 +643,14 @@ def kinetic(m, v):
       <div class="wrap">
         <a class="brand" href="#top">
           <svg class="logo" aria-hidden="true"><use href="#logo" /></svg>
-          BlankLearn <small>MIT license</small>
+          BlankLearn
         </a>
         <nav aria-label="Project links">
-          <a href="https://github.com/tverma101/BlankLearn/blob/main/docs/SECURITY_MODEL.md"><svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg>Security model</a>
-          <a href="https://github.com/tverma101/BlankLearn/blob/main/docs/ROADMAP.md"><svg class="icon" aria-hidden="true"><use href="#i-map" /></svg>Roadmap</a>
-          <a href="https://github.com/tverma101/BlankLearn/issues"><svg class="icon" aria-hidden="true"><use href="#i-bug" /></svg>Issues</a>
-          <a class="gh" href="https://github.com/tverma101/BlankLearn" aria-label="BlankLearn on GitHub" title="BlankLearn on GitHub">
+          <a href="https://github.com/tverma101/BlankLearn/blob/main/docs/ROADMAP.md">Roadmap</a>
+          <a href="https://github.com/tverma101/BlankLearn/blob/main/docs/SECURITY_MODEL.md">Security model</a>
+          <a href="https://github.com/tverma101/BlankLearn/issues">Issues</a>
+          <span>MIT license</span>
+          <a class="sq" href="https://github.com/tverma101/BlankLearn" aria-label="BlankLearn on GitHub" title="BlankLearn on GitHub">
             <svg class="icon solid" aria-hidden="true"><use href="#i-github" /></svg>
           </a>
         </nav>
