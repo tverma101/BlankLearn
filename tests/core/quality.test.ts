@@ -357,6 +357,17 @@ describe('automatic blank quality', () => {
       ['Krebs cycle occurs in the mitochondrial matrix.', 'Krebs cycle'],
       ['Krebs cycle remains active during fasting.', 'Krebs cycle'],
       ['Ames test works.', 'Ames test'],
+      // Name compounds are recognized by shape, not by a fixed eponym list.
+      // A single-word name, a multiword name and a two-token sentence-initial
+      // name each own the subject; `works well` must never expose `well`.
+      ['The Nernst equation calculates membrane potential.', 'Nernst equation'],
+      ['Nernst equation calculates membrane potential.', 'Nernst equation'],
+      ['The Hardy Weinberg principle describes allele frequencies.', 'Hardy Weinberg principle'],
+      ['Hardy Weinberg equilibrium describes allele frequencies.', 'allele frequencies'],
+      ['The Le Chatelier principle predicts equilibrium shifts.', 'Le Chatelier principle'],
+      ['Le Chatelier principle works well.', 'Le Chatelier principle'],
+      ['Watson Crick model works well.', 'Watson Crick model'],
+      ['Michaelis constant works well.', 'Michaelis constant'],
     ];
     for (const [source, expected] of cases) {
       for (const difficulty of [70, 85]) {
@@ -364,10 +375,13 @@ describe('automatic blank quality', () => {
         expect(texts, `${source} @${difficulty}`).toContain(expected);
         expect(
           texts.filter((text) =>
-            /\b(?:produces|detects|stores|increases|works|occurs|remains)\b/u.test(text),
+            /\b(?:produces|detects|stores|increases|works|occurs|remains|calculates|describes|predicts)\b/u.test(
+              text,
+            ),
           ),
           `${source} @${difficulty}`,
         ).toEqual([]);
+        expect(texts, `${source} @${difficulty}`).not.toContain('well');
       }
     }
   });
