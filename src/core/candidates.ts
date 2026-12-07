@@ -53,6 +53,19 @@ const UNITS = new Set(
   ).split(/\s+/),
 );
 
+// Base symbols for quantity units. The prefix loop below handles SI forms
+// such as `mV`, `kHz`, `µg`, and `kg` without listing every combination.
+const UNIT_BASES = new Set([
+  ...UNITS,
+  'v', 'f', 'c', 'a', 'ohm', 'ω', 'sv', 's', 'w', 'j', 'hz', 'pa', 'n', 't',
+  'da', 'ev', 'l', 'm', 'g', 'k', 'mol', 'cd', 'lm', 'lx', 'bq', 'gy', 'kat',
+  'bar', 'atm', 'psi', 'torr', 'rpm', 'ppm', 'ppb', 'deg', 'wb', 'wh', 'ah',
+]);
+const SI_PREFIXES = [
+  'da', 'Y', 'Z', 'E', 'P', 'T', 'G', 'M', 'k', 'h', 'd', 'c', 'm',
+  'µ', 'μ', 'n', 'p', 'f', 'a', 'z', 'y',
+];
+
 const ELEMENTS = new Set(
   (
     'H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og'
@@ -187,6 +200,137 @@ export function tokenizeNode(node: ParsedTextNode): Tok[] {
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+const SUPERSCRIPT_EXPONENT_RE = /[\u00B9\u00B2\u00B3\u2070-\u2079\u207A\u207B]+$/u;
+const FOLD_RE = /^[\p{Zs}\t]*[-‑]fold(?![\p{L}\p{N}])/u;
+const UNIT_ATTACH_RE =
+  /^[\p{Zs}\t]*(°[\p{Zs}\t]*)?(%|‰|[A-Za-zµμΩ][A-Za-zµμΩ0-9²³¹⁻⁺^/·⋅*]*)/u;
+const PLAIN_BETWEEN_RE = /^[\p{Zs}\t]*$/u;
+const RANGE_BETWEEN_RE = new RegExp(
+  '^[\\p{Zs}\\t]*(?:([–—-])[\\p{Zs}\\t]*(?:([-−])[\\p{Zs}\\t]*)?|to[\\p{Zs}\\t]*(?:([-−])[\\p{Zs}\\t]*)?)$',
+  'iu',
+);
+
+type Quantity = {
+  start: number;
+  end: number;
+  numberIndices: number[];
+  reasons: string[];
+};
+
+function stripUnitExponent(part: string): string {
+  return part.replace(SUPERSCRIPT_EXPONENT_RE, '').replace(/\^[+-]?\d+$/u, '');
+}
+
+function isSimpleUnit(raw: string): boolean {
+  const text = raw.trim();
+  if (text === '' || text === '°') return false;
+  if (text === '%' || text === '‰') return true;
+  const base = text.startsWith('°') ? text.slice(1) : text;
+  if (UNIT_BASES.has(base) || UNIT_BASES.has(base.toLowerCase())) return true;
+  for (const prefix of SI_PREFIXES) {
+    if (base.length <= prefix.length || !base.startsWith(prefix)) continue;
+    const rest = base.slice(prefix.length);
+    if (UNIT_BASES.has(rest) || UNIT_BASES.has(rest.toLowerCase())) return true;
+  }
+  return false;
+}
+
+/** A unit expression is a base symbol with an optional exponent, or a
+ * compound such as `m/s²` or `kg·m/s²`. Arbitrary nouns (`2 apples`) fail. */
+function isUnitExpression(raw: string): boolean {
+  const text = raw.trim();
+  if (text === '%' || text === '‰') return true;
+  const parts = text.split(/[/·⋅*]/u);
+  if (parts.length === 0 || parts.some((part) => part === '')) return false;
+  return parts.every((part) => {
+    const base = stripUnitExponent(part);
+    return base !== '' && isSimpleUnit(base);
+  });
+}
+
+function signedNumberStart(source: string, tok: Tok): number {
+  const sign = source[tok.start - 1];
+  const beforeSign = source[tok.start - 2];
+  const signed =
+    (sign === '-' || sign === '−') &&
+    (beforeSign === undefined || /[\s([{:;,]/u.test(beforeSign));
+  return signed ? tok.start - 1 : tok.start;
+}
+
+/** Optional unit after a number, including attached symbols, percentages,
+ * degree units, `-fold`, compound SI units, and NBSP-separated units. */
+function quantityUnitEnd(
+  source: string,
+  node: ParsedTextNode,
+  endAbs: number,
+  toks: readonly Tok[],
+  ti: number,
+): number | null {
+  const rest = source.slice(endAbs, Math.min(node.range.end, endAbs + 80));
+  const fold = FOLD_RE.exec(rest);
+  if (fold) return endAbs + fold[0].length;
+
+  const match = UNIT_ATTACH_RE.exec(rest);
+  if (match) {
+    const unitText = match[2] ?? '';
+    if (isUnitExpression(unitText)) return endAbs + match[0].length;
+  }
+
+  const next = toks[ti + 1];
+  if (next === undefined) return null;
+  const between = source.slice(endAbs, next.start);
+  if (!PLAIN_BETWEEN_RE.test(between)) return null;
+  if (next.acronym) return next.end;
+  return null;
+}
+
+/** Parse one atomic quantity at a numeric token: a number, an optional
+ * numeric range, and an optional attached unit. Returns null for a bare
+ * number so ordinary numeric candidates keep their existing behavior. */
+function quantityAt(
+  source: string,
+  node: ParsedTextNode,
+  toks: readonly Tok[],
+  index: number,
+): Quantity | null {
+  const first = toks[index];
+  if (first === undefined || first.cls !== 'number') return null;
+  const firstStart = signedNumberStart(source, first);
+
+  let secondIndex = -1;
+  const direct = toks[index + 1];
+  if (direct?.cls === 'number') {
+    if (RANGE_BETWEEN_RE.test(source.slice(first.end, direct.start))) {
+      secondIndex = index + 1;
+    }
+  } else if (direct?.cls === 'word' && direct.normalized === 'to') {
+    const after = toks[index + 2];
+    if (after?.cls === 'number' && RANGE_BETWEEN_RE.test(source.slice(first.end, after.start))) {
+      secondIndex = index + 2;
+    }
+  }
+
+  if (secondIndex >= 0) {
+    const second = toks[secondIndex] as Tok;
+    const unitEnd = quantityUnitEnd(source, node, second.end, toks, secondIndex);
+    return {
+      start: firstStart,
+      end: unitEnd ?? second.end,
+      numberIndices: [index, secondIndex],
+      reasons: ['numeric-range'],
+    };
+  }
+
+  const unitEnd = quantityUnitEnd(source, node, first.end, toks, index);
+  if (unitEnd === null) return null;
+  return {
+    start: firstStart,
+    end: unitEnd,
+    numberIndices: [index],
+    reasons: ['number-with-unit'],
+  };
 }
 
 function contextBonus(node: ParsedTextNode, blockById: Map<string, ParsedDocument['blocks'][number]>): { bonus: number; reasons: string[] } {
@@ -599,6 +743,15 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     const toks = nodeToks.get(node) ?? [];
     const ctx = contextBonus(node, blockById);
     const headingBlock = blockById.get(node.blockId)?.type === 'heading';
+    const quantityByStart = new Map<number, Quantity>();
+    const quantityParts = new Set<number>();
+    for (let ti = 0; ti < toks.length; ti += 1) {
+      if ((toks[ti] as Tok).cls !== 'number' || quantityParts.has(ti)) continue;
+      const quantity = quantityAt(source, node, toks, ti);
+      if (quantity === null) continue;
+      quantityByStart.set(ti, quantity);
+      for (const index of quantity.numberIndices) quantityParts.add(index);
+    }
 
     const pushTokenCandidate = (tok: Tok, kind: CandidateKind, rangeStart: number, rangeEnd: number, score: number, reasons: string[], extraIneligible: string[] = []) => {
       const ineligibleReasons = [...extraIneligible];
@@ -643,44 +796,33 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
           score += 1;
           reasons.push('precise-number');
         }
-        // A leading sign is part of the quantity: blanking `70` from `-70 mV`
-        // leaves the sign outside the answer and is not a standalone numeral.
-        const sign = source[tok.start - 1];
-        const beforeSign = source[tok.start - 2];
-        const signed =
-          (sign === '-' || sign === '−') &&
-          (beforeSign === undefined || /[\s([{:;,]/u.test(beforeSign));
-        const numberStart = signed ? tok.start - 1 : tok.start;
-        // Number + unit combinations (adjacent or single-space separated).
-        const percentEnd = source[tok.end] === '%' ? tok.end + 1 : null;
-        const next = toks[ti + 1];
-        let unitEnd: number | null = percentEnd;
-        if (unitEnd === null && next && next.cls !== 'number') {
-          const between = node.text.slice(endLocal, next.start - node.range.start);
-          const hasDegree = between.includes('°');
-          const plainUnit =
-            /^\s*°?\s*$/.test(between) &&
-            (UNITS.has(next.normalized) || (hasDegree && /^[A-Z]$/.test(next.text)));
-          // `10-fold` is one quantity: the hyphen binds the multiplier.
-          const foldUnit = between === '-' && next.normalized === 'fold';
-          if (plainUnit || foldUnit) unitEnd = next.end;
-        }
-        // A bare number is a quantity only when it stands alone. When a unit
-        // follows, the unit span owns the quantity; when the number labels a
-        // heading, it is navigation. Numbers in prose (fractions, measures)
-        // remain blankable.
-        // A numeral attached to a chemistry formula or acronym (`6 O2`,
-        // `0 ATP`) is the quantity half of that term, not a standalone blank.
-        const attachedSymbol =
-          next !== undefined && (next.cls === 'chemistry' || next.acronym);
+        const numberStart = signedNumberStart(source, tok);
+        const quantity = quantityByStart.get(ti);
+        const attachedChemistry = toks[ti + 1]?.cls === 'chemistry';
+        // A number that is part of an atomic quantity must never be selected
+        // alone; the whole span is the one blank. A number attached to a
+        // chemistry formula (`6 O2`) is the quantity half of that term, not a
+        // standalone blank. A number that labels a heading is navigation.
         const numberIneligible = headingBlock
           ? ['section-title']
-          : unitEnd !== null || attachedSymbol
-            ? ['bare-number']
-            : [];
+          : quantityParts.has(ti)
+            ? ['quantity-part']
+            : attachedChemistry
+              ? ['bare-number']
+              : [];
         pushTokenCandidate(tok, 'number', numberStart, tok.end, score, reasons, numberIneligible);
-        if (unitEnd !== null) {
-          pushTokenCandidate(tok, 'unit', numberStart, unitEnd, 9 + ctx.bonus, ['number-with-unit', ...ctx.reasons]);
+        if (quantity) {
+          pushTokenCandidate(
+            tok,
+            'unit',
+            quantity.start,
+            quantity.end,
+            // A quantity is one high-value fact and outranks the unit or
+            // symbol word it contains, so a range cannot lose to its own
+            // `ATP` token during selection.
+            10 + ctx.bonus,
+            [...quantity.reasons, ...ctx.reasons],
+          );
         }
         return;
       }
