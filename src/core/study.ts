@@ -7,7 +7,7 @@
  * paper from the same cards, config and seed.
  */
 
-import type { StudyCard } from './facts.js';
+import { dedupeCards, type StudyCard } from './facts.js';
 import { computePrefixedId, sha256Hex } from './hash.js';
 import { editDistance, normalizeAnswer } from './normalize.js';
 import { STOPWORDS } from './candidates.js';
@@ -123,6 +123,10 @@ export function distractorsFor(card: StudyCard, side: Side, pool: readonly Study
 // ── Practice tests ────────────────────────────────────────────────────────────
 
 function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: string): { testId: string; questions: Keyed[] } {
+  // The same guard applies to extracted cards, edited cards and direct core
+  // callers: one card per term and one per prompt. Duplicate prompts can only
+  // produce choice questions where two options are right for one prompt.
+  const uniqueCards = dedupeCards(cards);
   // Card ids deliberately survive edits so progress stays attached; the id
   // must therefore cover the graded content itself, not just those ids. The
   // cards array stays ordered because the paper is built from that order.
@@ -130,16 +134,16 @@ function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: strin
     studyVersion: STUDY_VERSION,
     seed,
     config,
-    cards: cards.map(({ kind, term, definition }) => ({ kind, term, definition })),
+    cards: uniqueCards.map(({ kind, term, definition }) => ({ kind, term, definition })),
   });
   const rng = seededRng(testId);
   const types: QuestionType[] = config.types.length ? [...new Set(config.types)] : ['written'];
   // `count` is the target number of questions. A matching question groups
   // several cards, so the paper draws the extra cards it needs to still reach
   // that target instead of letting matching starve the other types.
-  const target = Math.max(1, Math.min(config.count, cards.length, MAX_TEST_QUESTIONS));
+  const target = Math.max(1, Math.min(config.count, uniqueCards.length, MAX_TEST_QUESTIONS));
   const singleTypes = types.filter((type) => type !== 'matching');
-  const deck = shuffle(cards, rng);
+  const deck = shuffle(uniqueCards, rng);
   // Written last when it was not chosen: it only holds fallbacks.
   const byType = new Map<QuestionType, Keyed[]>([...types, 'written' as const].map((t) => [t, []]));
   const push = (q: Keyed) => byType.get(q.type)?.push(q);
@@ -148,20 +152,20 @@ function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: strin
   // become a multi-pair match. Below four cards the other requested types win.
   const matchingUsable =
     types.includes('matching') &&
-    cards.length >= MIN_MATCHING_CUES &&
-    (singleTypes.length === 0 || (cards.length > MIN_MATCHING_CUES && target >= 2));
+    uniqueCards.length >= MIN_MATCHING_CUES &&
+    (singleTypes.length === 0 || (uniqueCards.length > MIN_MATCHING_CUES && target >= 2));
 
   let matchingCards: StudyCard[] = [];
   let singleCards: StudyCard[] = [];
   if (matchingUsable) {
     // One group per paper (ENG-9). Shorten the group when the deck is nearly
     // exhausted so the single questions still fill the requested target.
-    const singleSlots = singleTypes.length ? Math.min(target - 1, cards.length - 1) : 0;
-    let cueCount = Math.min(MAX_MATCHING_CUES, cards.length);
-    if (cards.length - cueCount < singleSlots) {
-      cueCount = Math.max(MIN_MATCHING_CUES, cards.length - singleSlots);
+    const singleSlots = singleTypes.length ? Math.min(target - 1, uniqueCards.length - 1) : 0;
+    let cueCount = Math.min(MAX_MATCHING_CUES, uniqueCards.length);
+    if (uniqueCards.length - cueCount < singleSlots) {
+      cueCount = Math.max(MIN_MATCHING_CUES, uniqueCards.length - singleSlots);
     }
-    cueCount = Math.min(cueCount, cards.length);
+    cueCount = Math.min(cueCount, uniqueCards.length);
     matchingCards = deck.slice(0, cueCount);
     singleCards = deck.slice(cueCount, cueCount + singleSlots);
   } else {
@@ -208,7 +212,7 @@ function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: strin
     const prompt = promptOf(card, side);
     const correct = answerOf(card, side);
     if (type === 'choice' || type === 'true-false') {
-      const wrong = distractorsFor(card, side, cards, rng, type === 'choice' ? 3 : 1);
+      const wrong = distractorsFor(card, side, uniqueCards, rng, type === 'choice' ? 3 : 1);
       if (type === 'choice' && wrong.length >= 2) {
         const options = shuffle([correct, ...wrong], rng);
         push({ id: '', type, answerSide: side, prompt, options, key: options.indexOf(correct), cards: [card] });
@@ -336,9 +340,10 @@ export function learnCounts(cards: readonly StudyCard[], state: LearnState): [nu
 
 /** Next round: cards in progress first, then up to the round size with new cards (at least two when available). */
 export function learnRound(cards: readonly StudyCard[], state: LearnState, seed: string): LearnRound {
-  const rng = seededRng(`learn\u0000${seed}\u0000${cards.map((c) => c.id).join(',')}`);
-  const counts = learnCounts(cards, state);
-  const open = cards.filter((c) => levelOf(state, c.id) < 3);
+  const uniqueCards = dedupeCards(cards);
+  const rng = seededRng(`learn\u0000${seed}\u0000${uniqueCards.map((c) => c.id).join(',')}`);
+  const counts = learnCounts(uniqueCards, state);
+  const open = uniqueCards.filter((c) => levelOf(state, c.id) < 3);
   if (open.length === 0) return { questions: [], counts, done: true };
   const started = shuffle(open.filter((c) => levelOf(state, c.id) > 0), rng);
   const fresh = open.filter((c) => levelOf(state, c.id) === 0);
@@ -347,7 +352,7 @@ export function learnRound(cards: readonly StudyCard[], state: LearnState, seed:
   const questions = shuffle(chosen, rng).map((card): LearnQuestion => {
     const prompt = card.definition;
     if (levelOf(state, card.id) === 0) {
-      const wrong = distractorsFor(card, 'term', cards, rng, 3);
+      const wrong = distractorsFor(card, 'term', uniqueCards, rng, 3);
       if (wrong.length >= 2) return { cardId: card.id, type: 'choice', prompt, options: shuffle([card.term, ...wrong], rng) };
     }
     return { cardId: card.id, type: 'written', prompt };

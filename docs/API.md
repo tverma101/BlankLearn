@@ -36,7 +36,14 @@ kept in the browser: `{ changed?: { [cardId]: { term, definition } },
 deleted?: cardId[], added?: { term, definition }[] }` (text 1–1000
 characters). The server applies them after extraction: changed cards keep
 their id, deleted cards are dropped, added cards get a stable id from their
-text, and an added card whose term already exists is skipped.
+text, and an added card whose normalized term or definition already exists is
+skipped. Cards are deduplicated on both sides after extraction and after
+edits: one card per normalized term and one per prompt/definition, first in
+reading order. A definition sentence whose subject was inferred from grammar
+(`A process is spontaneous…`) is ignored when that subject is on the closed
+generic-subject list (`process`, `thing`, `system`, `result`, `form`, `part`,
+`type`, `way`, and their plurals); an explicitly marked term (`**Process**`),
+list entry or table cell is still honoured.
 
 - `POST /api/cards` `{ sourceMarkdown, edits? }` → `{ cards }`. Each card has `id`,
   `kind` (`definition` or `cloze`), `term`, `definition`, `context` and `line`.
@@ -52,7 +59,10 @@ text, and an added card whose term already exists is skipped.
   shape and combines three or four cards into one question; the paper draws the
   extra cards it needs so a requested matching section is never silently
   dropped. If a set is too small to build every requested shape, the paper is
-  shorter rather than emitting an ambiguous match. No answer key:
+  shorter rather than emitting an ambiguous match. Test and learn generation
+  also deduplicate direct card input, so two cards sharing a prompt can never
+  become two questions with identical prompts and competing correct options.
+  No answer key:
   options are unlabelled and seeded-shuffled. `cardIds` restricts the paper
   (retake missed). `testId` is content-addressed:
   it covers `STUDY_VERSION`, the seed, the config, and every card's
