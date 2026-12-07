@@ -1,29 +1,172 @@
+import { useState } from 'react';
 import type { StudyCard } from '../../core/facts';
+import type { CardPair } from '../cardIO';
+import ImportPanel from './ImportPanel';
 import Md from './Md';
 
-type Props = { cards: readonly StudyCard[]; starred: readonly string[]; onToggleStar: (cardId: string) => void };
+type Props = {
+  cards: readonly StudyCard[];
+  starred: readonly string[];
+  onToggleStar: (cardId: string) => void;
+  /** Change a card, or delete it with `null`. */
+  onEdit: (card: StudyCard, next: CardPair | null) => void;
+  onAdd: (cards: CardPair[]) => void;
+  /** Undo the last delete, when there is one. */
+  onUndoDelete: (() => void) | null;
+  onExport: (format: 'csv' | 'tsv' | 'json') => void;
+};
 
-/** The set's cards as leader rows: star, term ····· definition. */
-export default function SetCards({ cards, starred, onToggleStar }: Props) {
+const plainTerm = (s: string) => s.replace(/\*\*|__/g, '');
+
+/** The set's cards as leader rows: star, term ····· definition, [edit]. */
+export default function SetCards({ cards, starred, onToggleStar, onEdit, onAdd, onUndoDelete, onExport }: Props) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState<CardPair>({ term: '', definition: '' });
+  const [confirming, setConfirming] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [deleted, setDeleted] = useState<string | null>(null);
+
+  const startEdit = (card: StudyCard) => {
+    setEditing(card.id);
+    setDraft({ term: card.term, definition: card.definition });
+    setConfirming(false);
+    setAdding(false);
+  };
+  const valid = draft.term.trim() !== '' && draft.definition.trim() !== '';
+
+  const editor = (onSave: () => void, onCancel: () => void, card?: StudyCard) => (
+    <form
+      className="card-edit"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) onSave();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') onCancel();
+      }}
+    >
+      <label>
+        <span className="field-label">Term</span>
+        <input className="text-input" autoFocus value={draft.term} onChange={(e) => setDraft((d) => ({ ...d, term: e.target.value }))} />
+      </label>
+      <label>
+        <span className="field-label">Definition</span>
+        <textarea className="text-input" rows={2} value={draft.definition} onChange={(e) => setDraft((d) => ({ ...d, definition: e.target.value }))} />
+      </label>
+      <div className="btn-row">
+        <button type="submit" className="btn btn-primary" disabled={!valid}>
+          Save
+        </button>
+        <button type="button" className="btn btn-link" onClick={onCancel}>
+          Cancel
+        </button>
+        {card &&
+          (confirming ? (
+            <>
+              <button
+                type="button"
+                className="btn btn-link btn-danger"
+                onClick={() => {
+                  onEdit(card, null);
+                  setDeleted(plainTerm(card.term));
+                  setEditing(null);
+                }}
+              >
+                Delete card
+              </button>
+              <button type="button" className="btn btn-link" onClick={() => setConfirming(false)}>
+                Keep
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn btn-link btn-danger card-delete" onClick={() => setConfirming(true)}>
+              Delete
+            </button>
+          ))}
+      </div>
+    </form>
+  );
+
   return (
     <section className="set-cards" aria-labelledby="cards-heading">
       <div className="pickup-headrow">
         <h3 id="cards-heading" className="pickup-head">
-          cards
+          cards <span className="meta">{cards.length}{starred.length > 0 && ` · ${starred.length} starred`}</span>
         </h3>
-        <span className="meta">{starred.length > 0 && `${starred.length} starred`}</span>
+        <div className="btn-row cards-tools">
+          <button type="button" className="btn btn-link" aria-expanded={importing} onClick={() => setImporting((v) => !v)}>
+            Import
+          </button>
+          <button type="button" className="btn btn-link" aria-expanded={exporting} onClick={() => setExporting((v) => !v)}>
+            Export
+          </button>
+        </div>
       </div>
+      {exporting && (
+        <div className="page-tools export-row" role="group" aria-label="Export cards">
+          <button type="button" className="btn btn-link" onClick={() => onExport('csv')}>
+            Download .csv
+          </button>
+          <button type="button" className="btn btn-link" onClick={() => onExport('tsv')}>
+            Download tab-separated .txt
+          </button>
+          <button type="button" className="btn btn-link" onClick={() => onExport('json')}>
+            Download set backup .json
+          </button>
+        </div>
+      )}
+      {importing && (
+        <ImportPanel
+          actionLabel={(n) => `Add ${n} ${n === 1 ? 'card' : 'cards'}`}
+          onImport={(pairs) => {
+            onAdd(pairs);
+            setImporting(false);
+          }}
+          onCancel={() => setImporting(false)}
+        />
+      )}
+      {deleted && onUndoDelete && (
+        <p className="notice" role="status">
+          <span>Deleted “{deleted}”.</span>
+          <button
+            type="button"
+            className="btn btn-link"
+            onClick={() => {
+              onUndoDelete();
+              setDeleted(null);
+            }}
+          >
+            Undo
+          </button>
+        </p>
+      )}
       <div className="rule" aria-hidden="true" />
       <ul className="lead-list">
         {cards.map((card) => {
           const on = starred.includes(card.id);
+          if (editing === card.id) {
+            return (
+              <li key={card.id} className="card-row-edit">
+                {editor(
+                  () => {
+                    onEdit(card, { term: draft.term.trim(), definition: draft.definition.trim() });
+                    setEditing(null);
+                  },
+                  () => setEditing(null),
+                  card
+                )}
+              </li>
+            );
+          }
           return (
             <li key={card.id} className="lead card-row">
               <button
                 type="button"
                 className={`star${on ? ' is-on' : ''}`}
                 aria-pressed={on}
-                aria-label={`Star ${card.term.replace(/\*\*/g, '')}`}
+                aria-label={`Star ${plainTerm(card.term)}`}
                 onClick={() => onToggleStar(card.id)}
               >
                 <span aria-hidden="true">{on ? '★' : '☆'}</span>
@@ -35,10 +178,37 @@ export default function SetCards({ cards, starred, onToggleStar }: Props) {
               <span className="card-def">
                 <Md>{card.definition}</Md>
               </span>
+              <button type="button" className="btn btn-link card-edit-btn" aria-label={`Edit ${plainTerm(card.term)}`} onClick={() => startEdit(card)}>
+                Edit
+              </button>
             </li>
           );
         })}
+        {adding && (
+          <li className="card-row-edit">
+            {editor(
+              () => {
+                onAdd([{ term: draft.term.trim(), definition: draft.definition.trim() }]);
+                setDraft({ term: '', definition: '' });
+              },
+              () => setAdding(false)
+            )}
+          </li>
+        )}
       </ul>
+      {!adding && (
+        <button
+          type="button"
+          className="btn btn-link add-card"
+          onClick={() => {
+            setEditing(null);
+            setDraft({ term: '', definition: '' });
+            setAdding(true);
+          }}
+        >
+          Add card
+        </button>
+      )}
     </section>
   );
 }

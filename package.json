@@ -23,6 +23,7 @@
     "fastify": "5.12.8",
     "katex": "0.19.1",
     "mdast-util-to-string": "4.0.0",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",

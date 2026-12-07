@@ -54,14 +54,21 @@ improving the engine improves every mode at once.
 | M5 | Learn and review | [ENG-11](issues/ENG-11-learn-scheduler.md), [PRD-7](issues/PRD-7-learn-mode.md), [UX-6](issues/UX-6-learn.md), [PRD-3](issues/PRD-3-spaced-review.md), [PRD-4](issues/PRD-4-progress.md) | Adaptive learn rounds; missed items come back on a schedule; honest progress. |
 | M6 | Extras | [PRD-9](issues/PRD-9-match.md), PRD-1 phase 2 | Match game; PDF and Word upload. |
 
-### Status (2026-12-06)
+### Status (2026-12-07)
 
 Shipped as first slices: ENG-8 (card extraction), PRD-2 / UX-3 (library and
 set page with mode tabs; sets kept in localStorage), PRD-6 / UX-4
 (flashcards), SEC-1 (`docs/SECURITY_MODEL.md`), ENG-9 / ENG-10 / PRD-8 / UX-5
-(practice test), ENG-11 / PRD-7 / UX-6 (learn) and PRD-9 (match). Still open:
-PRD-10 card editing and import, PRD-3 spaced review across sets, PRD-4
-progress history, PRD-1 phase 2 and the M1 engine work.
+(practice test), ENG-11 / PRD-7 / UX-6 (learn), PRD-9 (match), PRD-10 (edit,
+add, delete with undo, import from paste or .csv/.tsv/.txt, export as .csv,
+tab-separated text or a set backup), PRD-3 (Leitner review across all sets,
+`src/core/review.ts`), PRD-4 (progress derived from stored attempts and review
+boxes), UX-1 (edit blanks: remove, blank a phrase or selection, undo, reset)
+and PRD-1 phase 2 (.pdf via pdf.js 6.5.438, loaded only when a PDF is opened:
+444 KB / 134 KB gzip plus a 1.27 MB worker; .docx with no dependency).
+
+Not done: reordering cards in the editor, and the rest of the M1 engine work
+(ENG-2 … ENG-7).
 
 M1 and M2 can run in parallel (engine vs client). M3 needs only M2. M4 needs
 M2 and SEC-1. M5 needs M3 and M4's grading.

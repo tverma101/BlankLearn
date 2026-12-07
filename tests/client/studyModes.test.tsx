@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import Match from '../../src/client/components/Match';
-import { loadProgress } from '../../src/client/studyStore';
+import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { recentIdFor } from '../../src/client/recent';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
-import { extractCards } from '../../src/core/facts';
+import { applyCardEdits, extractCards } from '../../src/core/facts';
 import { buildTest, checkLearnAnswer, gradeTest, learnRound } from '../../src/core/study';
-import { makeGenerateResponse } from './fixtures';
+import { makeGenerateResponse, makeGradeResponse } from './fixtures';
 
 /** Saved notes (the sample itself is never saved). */
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
@@ -17,6 +17,9 @@ const CARDS = extractCards(NOTES);
 function fakeResponse(body: unknown, status = 200): Response {
   return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) } as Response;
 }
+
+const plainTerm = (term: string) => term.replace(/\*\*/g, '');
+let gradeFor: (body: any) => unknown = () => makeGradeResponse();
 
 /** A fetch that answers the study endpoints with the real core functions. */
 function installStudyFetch() {
@@ -28,14 +31,17 @@ function installStudyFetch() {
       const body = init?.body ? JSON.parse(init.body) : undefined;
       calls.push({ url, body });
       const cardsFor = () => {
-        const all = extractCards(body.sourceMarkdown);
+        const all = applyCardEdits(extractCards(body.sourceMarkdown), body.edits);
         return body.cardIds ? all.filter((c) => body.cardIds.includes(c.id)) : all;
       };
+      if (url === '/api/cards' && cardsFor().length === 0) return fakeResponse({ status: 422, code: 'NO_ELIGIBLE_CANDIDATES' }, 422);
       switch (url) {
         case '/api/health':
           return fakeResponse({ status: 'ok' });
         case '/api/generate':
           return fakeResponse(makeGenerateResponse());
+        case '/api/grade':
+          return fakeResponse(gradeFor(body));
         case '/api/cards':
           return fakeResponse({ cards: cardsFor() });
         case '/api/test':
@@ -66,6 +72,7 @@ const modeTab = (name: string) => within(screen.getByRole('navigation', { name: 
 beforeEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
+  gradeFor = () => makeGradeResponse();
 });
 
 describe('study set page', () => {
@@ -106,7 +113,7 @@ describe('study set page', () => {
     expect(loadProgress(recentIdFor(NOTES)).learning).toEqual([]);
 
     // The card list sits under the flashcards with stars.
-    expect(screen.getByRole('heading', { name: 'cards' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /^cards/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: `Star ${first.term}` }).getAttribute('aria-pressed')).toBe('true');
   });
 
@@ -184,3 +191,170 @@ describe('match game', () => {
     expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
   });
 });
+
+describe('card editing and import (PRD-10)', () => {
+  it('edits, adds, deletes with undo, and sends the edits with every study request', async () => {
+    const calls = installStudyFetch();
+    await openSet();
+    fireEvent.click(modeTab('Flashcards'));
+    const first = CARDS[0]!;
+    const term = plainTerm(first.term);
+    fireEvent.click(await screen.findByRole('button', { name: `Edit ${term}` }));
+    fireEvent.change(screen.getByLabelText('Definition'), { target: { value: 'My own definition' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('My own definition')).toBeTruthy();
+    expect(loadProgress(recentIdFor(NOTES)).edits.changed?.[first.id]).toEqual({ term: first.term, definition: 'My own definition' });
+    expect(calls.filter((c) => c.url === '/api/cards').at(-1)?.body.edits.changed[first.id].definition).toBe('My own definition');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add card' }));
+    fireEvent.change(screen.getByLabelText('Term'), { target: { value: 'Lactate' } });
+    fireEvent.change(screen.getByLabelText('Definition'), { target: { value: 'Made when oxygen runs out' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Made when oxygen runs out')).toBeTruthy();
+    expect(screen.getAllByText(new RegExp(`${CARDS.length + 1} cards`)).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Lactate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete card' }));
+    await waitFor(() => expect(screen.queryByText('Made when oxygen runs out')).toBeNull());
+    expect(screen.getByText('Deleted “Lactate”.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Made when oxygen runs out')).toBeTruthy();
+
+    // Learn sends the same edits, so the server checks the learner's version.
+    fireEvent.click(modeTab('Learn'));
+    await screen.findByText(/pick the term|type the term/);
+    expect(calls.filter((c) => c.url === '/api/learn/round').at(-1)?.body.edits.added).toEqual([{ term: 'Lactate', definition: 'Made when oxygen runs out' }]);
+  });
+
+  it('imports pasted cards into a set with a preview first', async () => {
+    installStudyFetch();
+    await openSet();
+    fireEvent.click(modeTab('Flashcards'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+    fireEvent.change(screen.getByLabelText('Cards to import'), { target: { value: 'Lactate\tMade without oxygen\nEthanol\tMade by yeast\nno tab here' } });
+    expect(screen.getByText(/2 cards · 1 line has no definition/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' }));
+    expect(await screen.findByText('Made by yeast')).toBeTruthy();
+    expect(loadProgress(recentIdFor(NOTES)).edits.added).toHaveLength(2);
+  });
+
+  it('creates a new set from imported cards in the library', async () => {
+    const calls = installStudyFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /^Library/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Import set' }));
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Fermentation' } });
+    fireEvent.change(screen.getByLabelText('Cards to import'), { target: { value: 'Lactate\tMade without oxygen\nEthanol\tMade by yeast' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Create set with 2 cards' }));
+    });
+    expect(await screen.findByRole('heading', { level: 2, name: 'Fermentation' })).toBeTruthy();
+    expect(modeTab('Flashcards').getAttribute('aria-current')).toBe('page');
+    const generated = calls.find((c) => c.url === '/api/generate');
+    expect(generated?.body.sourceMarkdown).toBe('# Fermentation\n\n- **Lactate**: Made without oxygen\n- **Ethanol**: Made by yeast\n');
+  });
+});
+
+describe('spaced review and progress (PRD-3, PRD-4)', () => {
+  it('records flashcard sorting as review state and shows progress', async () => {
+    installStudyFetch();
+    await openSet();
+    fireEvent.click(modeTab('Flashcards'));
+    await screen.findByRole('button', { name: 'Flip card' });
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+    const review = loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id];
+    expect(review).toMatchObject({ box: 1, misses: 1, seen: 1 });
+    expect(screen.getByRole('heading', { name: 'progress' })).toBeTruthy();
+  });
+
+  it('records graded notes as an attempt and feeds missed card terms into review', async () => {
+    installStudyFetch();
+    const term = plainTerm(CARDS[0]!.term);
+    gradeFor = () =>
+      makeGradeResponse({
+        results: makeGradeResponse().results.map((r, i) => (i === 1 ? { ...r, expected: term, normalizedExpected: term.toLowerCase() } : r))
+      });
+    await openSet();
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]!);
+    });
+    await screen.findByRole('heading', { name: '1 of 2 correct' });
+    const progress = loadProgress(recentIdFor(NOTES));
+    expect(progress.attempts).toEqual([expect.objectContaining({ mode: 'notes', correct: 1, total: 2, missed: [CARDS[0]!.id] })]);
+    expect(progress.review[CARDS[0]!.id]).toMatchObject({ box: 1, misses: 1 });
+  });
+
+  it('reviews due cards across sets with written answers checked on the server', async () => {
+    const calls = installStudyFetch();
+    await openSet();
+    const card = CARDS[1]!;
+    updateStoredProgress(recentIdFor(NOTES), (p) => ({ ...p, review: { [card.id]: { box: 2, due: 0, seen: 2, misses: 0 } } }));
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    fireEvent.click(within(nav).getByRole('button', { name: /^Review/ }));
+    expect(await screen.findByText(/1 \/ 1 · type the term/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/./, { selector: 'input.learn-input' }), { target: { value: plainTerm(card.term) } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    });
+    expect(await screen.findByText('Right.')).toBeTruthy();
+    expect(calls.find((c) => c.url === '/api/learn/answer')?.body).toMatchObject({ cardId: card.id, type: 'written' });
+    fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+    expect(await screen.findByText('Review done: 1 of 1 right.')).toBeTruthy();
+    const progress = loadProgress(recentIdFor(NOTES));
+    expect(progress.review[card.id]).toMatchObject({ box: 3, seen: 3 });
+    expect(progress.attempts.at(-1)).toMatchObject({ mode: 'review', correct: 1, total: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'Cellular respiration feedback' })).toBeTruthy();
+  });
+
+  it('says when nothing is due', async () => {
+    installStudyFetch();
+    render(<App />);
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Review/ }));
+    expect(await screen.findByText('Nothing due today.')).toBeTruthy();
+  });
+});
+
+describe('edit blanks (UX-1)', () => {
+  it('removes a blank, keeps typed answers by range, persists the override, and undoes', async () => {
+    const calls = installStudyFetch();
+    await openSet();
+    fireEvent.change(screen.getByLabelText('Blank 2'), { target: { value: 'kept answer' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit blanks' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove blank 1' }));
+    });
+    await waitFor(() => expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(2));
+    const regenerated = calls.filter((c) => c.url === '/api/generate')[1]!;
+    expect(regenerated.body.overrides).toEqual({ exclude: [{ range: { start: 10, end: 15 } }] });
+    expect(JSON.parse(localStorage.getItem('blanklearn:recent:v1')!)[0].overrides).toEqual({ exclude: [{ range: { start: 10, end: 15 } }] });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    await waitFor(() => expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(3));
+    expect(calls.filter((c) => c.url === '/api/generate')[2]!.body.overrides).toBeUndefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect((screen.getByLabelText('Blank 2') as HTMLInputElement).value).toBe('kept answer');
+  });
+
+  it('blanks a typed phrase by its place in the notes, and explains a miss', async () => {
+    const calls = installStudyFetch();
+    await openSet();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit blanks' }));
+    fireEvent.change(screen.getByLabelText('Word or phrase to blank'), { target: { value: 'not in these notes' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Blank it' }));
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't find");
+    const word = 'glucose';
+    const start = NOTES.search(/(?<![\p{L}\p{N}])glucose(?![\p{L}\p{N}])/u);
+    fireEvent.change(screen.getByLabelText('Word or phrase to blank'), { target: { value: word } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Blank it' }));
+    });
+    await waitFor(() => expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(2));
+    expect(calls.filter((c) => c.url === '/api/generate')[1]!.body.overrides).toEqual({ include: [{ range: { start, end: start + word.length } }] });
+  });
+});
+

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLOZE_GAP, extractCards, MAX_CARDS } from '../../src/core/facts';
+import { addedCardId, applyCardEdits, CLOZE_GAP, extractCards, MAX_CARDS } from '../../src/core/facts';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 
 describe('extractCards', () => {
@@ -66,5 +66,51 @@ describe('extractCards', () => {
 
   it('returns no cards for notes without facts', () => {
     expect(extractCards('just some words without any structure at all')).toEqual([]);
+  });
+});
+
+describe('applyCardEdits', () => {
+  const cards = extractCards(SAMPLE_MARKDOWN);
+  const [a, b] = cards as [(typeof cards)[0], (typeof cards)[0]];
+
+  it('returns the cards unchanged without edits', () => {
+    expect(applyCardEdits(cards, undefined)).toEqual(cards);
+    expect(applyCardEdits(cards, {})).toEqual(cards);
+  });
+
+  it('changes text but keeps the id, so progress follows the card', () => {
+    const out = applyCardEdits(cards, { changed: { [a.id]: { term: 'New term', definition: 'New definition' } } });
+    expect(out[0]).toMatchObject({ id: a.id, term: 'New term', definition: 'New definition', line: a.line });
+    expect(out).toHaveLength(cards.length);
+  });
+
+  it('drops deleted cards and appends added ones with stable ids', () => {
+    const out = applyCardEdits(cards, { deleted: [b.id], added: [{ term: 'Glycolysis', definition: 'Splits glucose into pyruvate.' }] });
+    expect(out.find((c) => c.id === b.id)).toBeUndefined();
+    const added = out[out.length - 1]!;
+    expect(added).toEqual({
+      id: addedCardId('Glycolysis', 'Splits glucose into pyruvate.'),
+      kind: 'definition',
+      term: 'Glycolysis',
+      definition: 'Splits glucose into pyruvate.',
+      context: '',
+      line: 0
+    });
+    expect(added.id).toMatch(/^card_[0-9a-f]{16}$/);
+  });
+
+  it('skips an added card whose term already exists, and blank text', () => {
+    const out = applyCardEdits(cards, {
+      added: [
+        { term: a.term.replace(/\*\*/g, '').toUpperCase(), definition: 'dup' },
+        { term: '  ', definition: 'x' }
+      ]
+    });
+    expect(out).toHaveLength(cards.length);
+  });
+
+  it('never goes past MAX_CARDS', () => {
+    const added = Array.from({ length: MAX_CARDS + 5 }, (_v, i) => ({ term: `Term ${i}`, definition: `Def ${i}` }));
+    expect(applyCardEdits([], { added })).toHaveLength(MAX_CARDS);
   });
 });

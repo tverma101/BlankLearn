@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildServer } from '../../src/server/app.js';
-import { extractCards } from '../../src/core/facts.js';
+import { addedCardId, extractCards } from '../../src/core/facts.js';
 import type { LearnRound, TestConfig, TestPaper, TestResult } from '../../src/core/study.js';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample.js';
 
@@ -105,5 +105,47 @@ describe('study endpoints', () => {
       response: 'x'
     });
     expect(unknown.statusCode).toBe(404);
+  });
+
+  it('applies card edits on every endpoint without storing anything', async () => {
+    const [first, second] = cards as [(typeof cards)[0], (typeof cards)[0]];
+    const edits = {
+      changed: { [first.id]: { term: 'Edited term', definition: 'Edited definition' } },
+      deleted: [second.id],
+      added: [{ term: 'Glycolysis', definition: 'Splits glucose into two pyruvate.' }]
+    };
+    const list = (await post('/api/cards', { sourceMarkdown: SAMPLE_MARKDOWN, edits })).json().cards as typeof cards;
+    expect(list.find((c) => c.id === first.id)).toMatchObject({ term: 'Edited term', definition: 'Edited definition' });
+    expect(list.some((c) => c.id === second.id)).toBe(false);
+    const addedId = addedCardId('Glycolysis', 'Splits glucose into two pyruvate.');
+    expect(list.some((c) => c.id === addedId)).toBe(true);
+
+    const check = await post('/api/learn/answer', {
+      sourceMarkdown: SAMPLE_MARKDOWN,
+      edits,
+      mastery: {},
+      cardId: addedId,
+      type: 'written',
+      response: 'glycolysis'
+    });
+    expect(check.statusCode).toBe(200);
+    expect(check.json().correct).toBe(true);
+
+    // Without the edits the server knows nothing about the added card.
+    const plain = await post('/api/learn/answer', { sourceMarkdown: SAMPLE_MARKDOWN, mastery: {}, cardId: addedId, type: 'written', response: 'glycolysis' });
+    expect(plain.statusCode).toBe(404);
+  });
+
+  it('makes cards from added cards alone when the notes have none', async () => {
+    const response = await post('/api/cards', { sourceMarkdown: 'plain words only here', edits: { added: [{ term: 'Osmosis', definition: 'Water crossing a membrane.' }] } });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().cards).toHaveLength(1);
+  });
+
+  it('rejects malformed edits', async () => {
+    for (const edits of [{ added: [{ term: '', definition: 'x' }] }, { deleted: ['not-an-id'] }, { renamed: {} }]) {
+      const response = await post('/api/cards', { sourceMarkdown: SAMPLE_MARKDOWN, edits });
+      expect(response.statusCode).toBe(400);
+    }
   });
 });

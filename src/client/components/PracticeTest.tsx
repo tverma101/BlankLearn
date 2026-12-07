@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import type { AnswerWith, PublicQuestion, QuestionType, TestAnswer, TestConfig, TestPaper, TestResult } from '../../core/study';
-import { ApiError, fetchTest, gradeTest, type TestRequest } from '../api';
+import { ApiError, fetchTest, gradeTest, type StudySource, type TestRequest } from '../api';
 import Md from './Md';
 
 type Props = {
-  sourceMarkdown: string;
+  source: StudySource;
   cardCount: number;
-  onScore: (percent: number) => void;
+  /** A graded paper; `retake` is true for "retake missed" papers. */
+  onGraded: (result: TestResult, retake: boolean) => void;
 };
 
 const TYPE_LABEL: Record<QuestionType, string> = {
@@ -27,7 +28,7 @@ function isAnswered(answer: TestAnswer | undefined): boolean {
 }
 
 /** Practice test: options, a numbered paper, one submit, then results with the missed ones explained. */
-export default function PracticeTest({ sourceMarkdown, cardCount, onScore }: Props) {
+export default function PracticeTest({ source, cardCount, onGraded }: Props) {
   const [config, setConfig] = useState<TestConfig>({
     count: Math.min(20, cardCount),
     types: ['written', 'choice', 'true-false', 'matching'],
@@ -55,7 +56,7 @@ export default function PracticeTest({ sourceMarkdown, cardCount, onScore }: Pro
   const start = (cardIds?: string[]) =>
     run(async () => {
       const next: TestRequest = {
-        sourceMarkdown,
+        ...source,
         config: cardIds ? { ...config, count: cardIds.length } : config,
         seed: String(Date.now()),
         ...(cardIds ? { cardIds } : {})
@@ -77,7 +78,7 @@ export default function PracticeTest({ sourceMarkdown, cardCount, onScore }: Pro
       );
       const graded = await gradeTest({ ...request, testId: paper.testId, answers: sent });
       setResult(graded);
-      if (!request.cardIds) onScore(Math.round((graded.correct / Math.max(1, graded.total)) * 100));
+      onGraded(graded, Boolean(request.cardIds));
       window.scrollTo?.({ top: 0 });
     });
 

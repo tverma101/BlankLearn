@@ -31,10 +31,17 @@ All study endpoints are stateless like grading: each request carries the
 notes, and the server rebuilds the cards (and the paper) from them. What each
 mode may send to the client is set out in [`SECURITY_MODEL.md`](SECURITY_MODEL.md).
 
-- `POST /api/cards` `{ sourceMarkdown }` → `{ cards }`. Each card has `id`,
+Every study request also takes optional `edits`, the learner's card changes
+kept in the browser: `{ changed?: { [cardId]: { term, definition } },
+deleted?: cardId[], added?: { term, definition }[] }` (text 1–1000
+characters). The server applies them after extraction: changed cards keep
+their id, deleted cards are dropped, added cards get a stable id from their
+text, and an added card whose term already exists is skipped.
+
+- `POST /api/cards` `{ sourceMarkdown, edits? }` → `{ cards }`. Each card has `id`,
   `kind` (`definition` or `cloze`), `term`, `definition`, `context` and `line`.
   Both sides are included because flashcards and match show them. `422
-  NO_ELIGIBLE_CANDIDATES` when the notes have no definitions or bold key terms.
+  NO_ELIGIBLE_CANDIDATES` when the notes (with edits) give no cards.
 - `POST /api/test` `{ sourceMarkdown, config: { count, types, answerWith }, seed, cardIds? }`
   → `{ testId, questions }`. Types are `written`, `choice`, `true-false` and
   `matching`. No answer key: options are unlabelled and seeded-shuffled.

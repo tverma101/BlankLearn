@@ -26,7 +26,7 @@ import type {
   ProtectedSpan,
   SourceRange
 } from '../core/types.js';
-import { extractCards, type StudyCard } from '../core/facts.js';
+import { applyCardEdits, extractCards, type CardEdits, type StudyCard } from '../core/facts.js';
 import { buildTest, checkLearnAnswer, gradeTest, learnRound } from '../core/study.js';
 import { ProblemError, problemFromUnknown } from './errors.js';
 import {
@@ -335,8 +335,8 @@ function validateOverrides(
   }
 }
 
-function cardsFrom(sourceMarkdown: string, only?: string[]): StudyCard[] {
-  const all = extractCards(sourceMarkdown);
+function cardsFrom(sourceMarkdown: string, edits: CardEdits | undefined, only?: string[]): StudyCard[] {
+  const all = applyCardEdits(extractCards(sourceMarkdown), edits);
   const cards = only ? all.filter((card) => only.includes(card.id)) : all;
   if (cards.length === 0) {
     throw new ProblemError(
@@ -471,17 +471,17 @@ export async function buildServer(
   // Test papers and learn questions carry no answer key; grading replays.
   app.post('/api/cards', async (request) => {
     const input = parseCardsRequest(request.body);
-    return { cards: cardsFrom(input.sourceMarkdown) };
+    return { cards: cardsFrom(input.sourceMarkdown, input.edits) };
   });
 
   app.post('/api/test', async (request) => {
     const input = parseTestRequest(request.body);
-    return buildTest(cardsFrom(input.sourceMarkdown, input.cardIds), input.config, input.seed);
+    return buildTest(cardsFrom(input.sourceMarkdown, input.edits, input.cardIds), input.config, input.seed);
   });
 
   app.post('/api/test/grade', async (request) => {
     const input = parseTestGradeRequest(request.body);
-    const result = gradeTest(cardsFrom(input.sourceMarkdown, input.cardIds), input.config, input.seed, input.answers);
+    const result = gradeTest(cardsFrom(input.sourceMarkdown, input.edits, input.cardIds), input.config, input.seed, input.answers);
     if (result.testId !== input.testId) {
       throw new ProblemError(
         'EXERCISE_MISMATCH',
@@ -493,13 +493,13 @@ export async function buildServer(
 
   app.post('/api/learn/round', async (request) => {
     const input = parseLearnRoundRequest(request.body);
-    return learnRound(cardsFrom(input.sourceMarkdown), { mastery: input.mastery }, input.seed);
+    return learnRound(cardsFrom(input.sourceMarkdown, input.edits), { mastery: input.mastery }, input.seed);
   });
 
   app.post('/api/learn/answer', async (request) => {
     const input = parseLearnAnswerRequest(request.body);
     const result = checkLearnAnswer(
-      cardsFrom(input.sourceMarkdown),
+      cardsFrom(input.sourceMarkdown, input.edits),
       { mastery: input.mastery },
       input.cardId,
       input.type,

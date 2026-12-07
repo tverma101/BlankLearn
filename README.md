@@ -11,11 +11,17 @@ It is designed around a narrow gap found in prior art: generic cloze tools exist
 - Automatically blank important words and phrases.
 - Difficulty slider controls blank density, phrase length, math inclusion, and hints.
 - Typed active recall with deterministic server-side grading.
-- Manual include/exclude candidate overrides through the API.
+- Edit blanks: remove a blank or blank any word or phrase; answers you typed are kept.
+- Open .md, .txt, .pdf or .docx files; PDF and Word text is read in the browser.
 - Study sets: cards are extracted from your notes (definitions, `Term: definition`
   lists, tables and bold key terms) and studied in five modes: notes (cloze),
   flashcards, learn, practice test and a timed match game.
-- A library of saved sets with per-set progress (stars, mastery, best scores).
+- Edit, add and delete cards; import from a spreadsheet, Quizlet or Anki export;
+  export as .csv, tab-separated text or a set backup.
+- Spaced review: missed cards come back tomorrow, known ones 2, 4, 8 and 16 days later,
+  across every set.
+- A library of saved sets with honest progress (due today, memorized, recent
+  scores, most-missed cards).
 - Anki-style cloze export.
 - Local-first, no giant ML model, no account system.
 
@@ -38,9 +44,9 @@ npm run build
 
 ## Project status
 
-Early and local-first. Notes, flashcards, learn, practice tests, match and the
-library work end to end. Spaced review across sets, card editing and PDF/Word
-upload are still planned in [`docs/ROADMAP.md`](docs/ROADMAP.md), with one GitHub issue per item
+Early and local-first. Notes, flashcards, learn, practice tests, match, spaced
+review, card editing and import, and the library work end to end. Remaining
+engine work is planned in [`docs/ROADMAP.md`](docs/ROADMAP.md), with one GitHub issue per item
 (full write-ups in [`docs/issues/`](docs/issues/README.md)). Known open
 findings from the first review are in `docs/REVIEW_ROUND_1.md` and tracked as
 REV-1. Run it locally only; it is not hardened for a public deployment yet.

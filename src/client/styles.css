@@ -1289,6 +1289,111 @@ kbd + kbd { margin-left: 2px; }
   .cloze-document h2 { font-size: 18px; }
 }
 
+/* ── Inputs shared by the editors ───────────────────────────────── */
+
+.text-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--inset);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--fg);
+  font: 400 14px/1.45 var(--font-mono);
+}
+textarea.text-input { resize: vertical; }
+.text-input::placeholder { color: var(--fg-3); }
+.text-input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--fg); }
+.field-error { margin: 8px 0 0; color: var(--bad-ink); font-size: 13px; }
+
+/* ── Card editing and import (PRD-10) ───────────────────────────── */
+
+.cards-tools { margin-left: auto; gap: 4px 16px; }
+.cards-tools .btn-link, .export-row .btn-link { color: var(--fg-2); }
+.export-row { margin: 4px 0 12px; }
+.card-edit-btn { flex: none; color: var(--fg-3); font-size: 12px; }
+.card-row:hover .card-edit-btn, .card-edit-btn:focus-visible { color: var(--fg); }
+.card-row-edit { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.card-edit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 10px 16px; align-items: start; }
+.card-edit label { display: block; }
+.card-edit .btn-row { grid-column: 1 / -1; }
+.card-delete { margin-left: auto; }
+.add-card { margin-top: 10px; color: var(--fg-2); }
+.set-cards .notice { margin: 10px 0 0; }
+.import-panel { display: flex; flex-direction: column; gap: 12px; margin: 8px 0 16px; max-width: 760px; }
+.import-panel .card-head { display: flex; align-items: baseline; gap: 16px; }
+.import-panel .card-head .btn-link { margin-left: auto; }
+.import-text { min-height: 140px; font-size: 13px; }
+.sep-input { width: 110px; min-height: 34px; }
+.import-preview .lead-list { margin-top: 4px; }
+.import-preview .meta { margin: 0; }
+.import-title { display: block; max-width: 420px; }
+
+/* ── Progress (PRD-4) ───────────────────────────────────────────── */
+
+.progress-panel { margin-top: 36px; max-width: 760px; }
+.progress-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 14px 0 12px; }
+.progress-stats div { min-width: 0; }
+.progress-stats dt { color: var(--fg-2); font-size: 12px; }
+.progress-stats dd { margin: 2px 0 0; color: var(--fg); font-size: 22px; font-weight: 700; }
+.progress-stats dd .meta { font-size: 13px; font-weight: 400; }
+.progress-panel .meter { color: var(--ok); margin-bottom: 16px; }
+.history { margin: 0 0 16px; }
+.history-bars { display: flex; align-items: flex-end; gap: 4px; height: 56px; margin: 6px 0 0; padding: 0; list-style: none; border-bottom: 1px solid var(--line-strong); }
+.history-bars li { flex: 1 1 0; max-width: 28px; height: 100%; display: flex; align-items: flex-end; }
+.history-bar { display: block; width: 100%; height: var(--h); background: var(--fg-2); }
+.history-bars li:last-child .history-bar { background: var(--fg); }
+.missed-list .field-label { margin-top: 4px; }
+
+/* ── Review (PRD-3) ─────────────────────────────────────────────── */
+
+.review-page .learn, .review-page > .card { margin-top: 18px; max-width: 760px; }
+.review .meter { color: var(--accent); margin-bottom: 14px; }
+.review-set { padding: 0; min-height: 0; font-size: inherit; color: var(--fg-2); text-decoration: underline; text-underline-offset: 3px; }
+.nav-due { color: var(--warn-ink); }
+
+/* ── Edit blanks (UX-1) ─────────────────────────────────────────── */
+
+.blank-editor { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.blank-editor .card-head { display: flex; align-items: baseline; gap: 12px; }
+.blank-editor .meta { margin: 0; }
+.blank-editor-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.blank-editor-row .text-input { flex: 1 1 260px; width: auto; }
+.blank-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0.25ch;
+  padding: 0 2px 0 8px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  vertical-align: baseline;
+  line-height: 1.6;
+}
+.blank-chip-num { color: var(--fg-2); font-size: 0.8em; min-width: 4ch; }
+.blank-chip-x {
+  min-width: 24px;
+  min-height: 24px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg);
+  font: 700 15px/1 var(--font-mono);
+  cursor: pointer;
+}
+.blank-chip-x:hover, .blank-chip-x:focus-visible { background: var(--bad-bg); color: var(--bad-ink); }
+.cloze-document.is-editing { user-select: text; }
+.cloze-document.is-editing ::selection { background: var(--accent); color: var(--white); }
+
+@media (max-width: 640px) {
+  .card-edit { grid-template-columns: minmax(0, 1fr); }
+  .progress-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cards-tools { margin-left: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }

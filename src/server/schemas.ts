@@ -261,8 +261,15 @@ const testConfigSchema = z.strictObject({
   types: z.array(z.enum(['written', 'choice', 'true-false', 'matching'])).min(1).max(4),
   answerWith: z.enum(['term', 'definition', 'both'])
 });
+const cardTextSchema = z.string().trim().min(1).max(1_000);
+const cardEditsSchema = z.strictObject({
+  changed: z.record(cardIdSchema, z.strictObject({ term: cardTextSchema, definition: cardTextSchema })).optional(),
+  deleted: z.array(cardIdSchema).max(MAX_CARDS).optional(),
+  added: z.array(z.strictObject({ term: cardTextSchema, definition: cardTextSchema })).max(MAX_CARDS).optional()
+});
 const testShape = {
   sourceMarkdown: sourceMarkdownSchema,
+  edits: cardEditsSchema.optional(),
   config: testConfigSchema,
   seed: seedSchema,
   /** Restrict the paper to these cards ("retake missed", "starred only"). */
@@ -277,7 +284,7 @@ const testAnswerSchema = z.union([
 ]);
 const masterySchema = z.record(cardIdSchema, z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]));
 
-const cardsRequestSchema = z.strictObject({ sourceMarkdown: sourceMarkdownSchema });
+const cardsRequestSchema = z.strictObject({ sourceMarkdown: sourceMarkdownSchema, edits: cardEditsSchema.optional() });
 const testRequestSchema = z.strictObject(testShape);
 const testGradeRequestSchema = z.strictObject({
   ...testShape,
@@ -286,11 +293,13 @@ const testGradeRequestSchema = z.strictObject({
 });
 const learnRoundRequestSchema = z.strictObject({
   sourceMarkdown: sourceMarkdownSchema,
+  edits: cardEditsSchema.optional(),
   mastery: masterySchema,
   seed: seedSchema
 });
 const learnAnswerRequestSchema = z.strictObject({
   sourceMarkdown: sourceMarkdownSchema,
+  edits: cardEditsSchema.optional(),
   mastery: masterySchema,
   cardId: cardIdSchema,
   type: z.enum(['choice', 'written']),

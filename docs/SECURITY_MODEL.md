@@ -18,8 +18,18 @@ Rules that hold for every mode:
 
 - Core stays deterministic: the client passes the seed, the server never reads
   the clock or randomness for generation.
-- Browser storage keeps only notes, difficulty, card ids, sorting, mastery
-  levels and best scores, never expected answers.
+- Browser storage keeps notes, difficulty, blank edits (source ranges only),
+  card ids, sorting, mastery levels, review boxes and due days, graded
+  attempts (counts and missed card ids) and best scores. It also keeps the
+  learner's own card edits and imported cards: that is text the learner typed
+  or imported, like the notes, and it is sent with each study request so the
+  server can rebuild the cards. Expected answers from grading are never stored.
+- Spaced review checks typed answers with `/api/learn/answer`, like learn.
+- PDF and Word files are read in the browser (pdf.js for PDF, the browser's
+  own DecompressionStream and DOMParser for .docx). Nothing is uploaded, no
+  OCR, no scripts in the PDF run (pdf.js does not evaluate PDF JavaScript and
+  XFA is off), and files over 10 MB or zip entries over 20 MB unpacked are
+  refused.
 - Tests walk the generate, test and learn responses to check that no answer
   appears outside its allowed fields (`tests/core/study.test.ts`,
   `tests/server/study.test.ts`).

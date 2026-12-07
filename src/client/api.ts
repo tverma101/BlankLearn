@@ -5,7 +5,7 @@ import type {
   GradeResponse,
   ProblemDetails
 } from '../core/types';
-import type { StudyCard } from '../core/facts';
+import type { CardEdits, StudyCard } from '../core/facts';
 import type { LearnCheck, LearnRound, LearnState, TestAnswer, TestConfig, TestPaper, TestResult } from '../core/study';
 
 export class ApiError extends Error {
@@ -113,12 +113,15 @@ function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise
   return requestJson<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, signal);
 }
 
+/** The notes plus the learner's card edits: everything the server needs to rebuild a set's cards. */
+export type StudySource = { sourceMarkdown: string; edits?: CardEdits };
+
 /** Cards carry both sides: flashcards need them (SEC-1). */
-export function fetchCards(sourceMarkdown: string, signal?: AbortSignal): Promise<{ cards: StudyCard[] }> {
-  return postJson('/api/cards', { sourceMarkdown }, signal);
+export function fetchCards(source: StudySource, signal?: AbortSignal): Promise<{ cards: StudyCard[] }> {
+  return postJson('/api/cards', source, signal);
 }
 
-export type TestRequest = { sourceMarkdown: string; config: TestConfig; seed: string; cardIds?: string[] };
+export type TestRequest = StudySource & { config: TestConfig; seed: string; cardIds?: string[] };
 
 /** A practice test paper, without an answer key. */
 export function fetchTest(request: TestRequest, signal?: AbortSignal): Promise<TestPaper> {
@@ -133,15 +136,14 @@ export function gradeTest(
 }
 
 export function fetchLearnRound(
-  request: { sourceMarkdown: string; mastery: LearnState['mastery']; seed: string },
+  request: StudySource & { mastery: LearnState['mastery']; seed: string },
   signal?: AbortSignal
 ): Promise<LearnRound> {
   return postJson('/api/learn/round', request, signal);
 }
 
 export function checkLearnAnswer(
-  request: {
-    sourceMarkdown: string;
+  request: StudySource & {
     mastery: LearnState['mastery'];
     cardId: string;
     type: 'choice' | 'written';

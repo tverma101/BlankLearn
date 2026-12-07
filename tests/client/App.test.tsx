@@ -154,7 +154,7 @@ describe('BlankLearn App flow', () => {
     expect(screen.queryByText('Blank density')).toBeNull();
     // The rail is navigation only; difficulty stays collapsed until asked for.
     expect(screen.queryByRole('slider')).toBeNull();
-    expect(screen.getByRole('navigation', { name: 'Main' }).textContent).toBe('New quizLibrary');
+    expect(screen.getByRole('navigation', { name: 'Main' }).textContent).toBe('New quizLibraryReview');
     // With no history there is no "pick up" list, only the sample bar.
     expect(screen.queryByRole('heading', { name: 'pick up' })).toBeNull();
 
@@ -400,8 +400,8 @@ describe('first screen: files and recent quizzes', () => {
   it('rejects unsupported and oversized files before any request', async () => {
     const { calls } = installFetch();
     render(<App />);
-    chooseFile(file('lecture.pdf', 'whatever'));
-    expect((await screen.findByRole('alert')).textContent).toContain("lecture.pdf isn't a .md or .txt file");
+    chooseFile(file('lecture.pages', 'whatever'));
+    expect((await screen.findByRole('alert')).textContent).toContain("lecture.pages isn't a .md, .txt, .pdf or .docx file");
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
 
     chooseFile(file('huge.md', 'a '.repeat(60 * 1024)));
