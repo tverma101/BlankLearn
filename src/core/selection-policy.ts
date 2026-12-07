@@ -1,3 +1,4 @@
+import type { ParsedTextNode } from './internal.js';
 import type { GenerationOptions } from './types.js';
 
 /** Per-block automatic caps used when the caller does not supply one. */
@@ -18,7 +19,31 @@ export const DEFAULT_MAX_BLANKS_PER_BLOCK: Readonly<Record<string, number>> = {
  */
 export const PARAGRAPH_CAP_CHUNK_WORDS = 60;
 
+export type BlockToken = { start: number; end: number };
+export type BlockTokenIndex = ReadonlyMap<string, readonly BlockToken[]>;
+
+const BLOCK_TOKEN_RE = /[\p{L}\p{N}]+(?:['’ʼ-][\p{L}\p{N}]+)*/gu;
+
+/** The one owner of block tokenization. Both the selector and final selection
+ * consume this index so token-gap checks and paragraph chunking agree. */
+export function buildBlockTokenIndex(
+  textNodes: readonly ParsedTextNode[],
+): BlockTokenIndex {
+  const byBlock = new Map<string, BlockToken[]>();
+  for (const node of [...textNodes].sort((a, b) => a.range.start - b.range.start)) {
+    const tokens = byBlock.get(node.blockId) ?? [];
+    for (const match of node.text.matchAll(BLOCK_TOKEN_RE)) {
+      const start = node.range.start + (match.index ?? 0);
+      tokens.push({ start, end: start + match[0].length });
+    }
+    byBlock.set(node.blockId, tokens);
+  }
+  return byBlock;
+}
+
 export type BlockCapPolicy = {
+  /** Caller-supplied whole-block cap, or null when defaults/chunking apply. */
+  readonly maxPerBlock: number | null;
   /** Count blanks for this range's block or paragraph chunk. */
   keyFor(blockId: string, rangeEnd: number): string;
   /** Maximum blanks allowed in that block or chunk. */
@@ -34,23 +59,24 @@ export type BlockCapPolicy = {
 export function createBlockCapPolicy(args: {
   maxPerBlock: number | null;
   blockTypeOf: (blockId: string) => string | undefined;
-  tokenStartsOf: (blockId: string) => readonly number[] | undefined;
+  tokensOf: (blockId: string) => readonly { start: number }[] | undefined;
 }): BlockCapPolicy {
-  const { maxPerBlock, blockTypeOf, tokenStartsOf } = args;
+  const { maxPerBlock, blockTypeOf, tokensOf } = args;
   return {
+    maxPerBlock,
     keyFor(blockId: string, rangeEnd: number): string {
       if (maxPerBlock !== null) return blockId;
       if (blockTypeOf(blockId) !== 'paragraph') return blockId;
-      const starts = tokenStartsOf(blockId);
-      if (!starts || starts.length === 0) return blockId;
+      const tokens = tokensOf(blockId);
+      if (!tokens || tokens.length === 0) return blockId;
       // Number of tokens before this range ends; each chunk gets the
       // paragraph cap independently. Using the end keeps a phrase that
       // crosses a chunk boundary in one chunk instead of splitting the term.
       let lo = 0;
-      let hi = starts.length;
+      let hi = tokens.length;
       while (lo < hi) {
         const mid = (lo + hi) >>> 1;
-        if ((starts[mid] as number) < rangeEnd) lo = mid + 1;
+        if ((tokens[mid] as { start: number }).start < rangeEnd) lo = mid + 1;
         else hi = mid;
       }
       return `${blockId}#${Math.floor(lo / PARAGRAPH_CAP_CHUNK_WORDS)}`;

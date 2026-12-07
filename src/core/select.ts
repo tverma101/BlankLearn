@@ -11,6 +11,7 @@ import { resolveDifficulty } from './difficulty.js';
 import {
   DEFAULT_MIN_TOKEN_GAP,
   allowsRepeatedAnswers,
+  buildBlockTokenIndex,
   createBlockCapPolicy,
   readCounterOption,
 } from './selection-policy.js';
@@ -107,27 +108,12 @@ export function selectCandidates(
     });
   }
 
-  // Word-token ranges per block, for token-gap checks and paragraph
-  // chunking. Starts are kept separately so the shared cap policy can
-  // resolve a chunk without allocating a mapped array per check.
-  const blockTokens = new Map<string, Array<{ start: number; end: number }>>();
-  const blockTokenStarts = new Map<string, number[]>();
-  const gapTokenRe = /[\p{L}\p{N}]+(?:['’ʼ-][\p{L}\p{N}]+)*/gu;
-  for (const node of [...textNodes].sort((a, b) => a.range.start - b.range.start)) {
-    const arr = blockTokens.get(node.blockId) ?? [];
-    const starts = blockTokenStarts.get(node.blockId) ?? [];
-    for (const m of node.text.matchAll(gapTokenRe)) {
-      const start = node.range.start + (m.index ?? 0);
-      arr.push({ start, end: start + m[0].length });
-      starts.push(start);
-    }
-    blockTokens.set(node.blockId, arr);
-    blockTokenStarts.set(node.blockId, starts);
-  }
+  // One token index serves both token-gap checks and paragraph chunking.
+  const blockTokens = buildBlockTokenIndex(textNodes);
   const blockCaps = createBlockCapPolicy({
     maxPerBlock: maxPerBlockOption,
     blockTypeOf: (blockId) => blocksById.get(blockId)?.type,
-    tokenStartsOf: (blockId) => blockTokenStarts.get(blockId),
+    tokensOf: (blockId) => blockTokens.get(blockId),
   });
   function tokensBetween(blockId: string, fromEnd: number, toStart: number): number {
     const arr = blockTokens.get(blockId);
