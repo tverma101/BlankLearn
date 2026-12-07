@@ -647,12 +647,108 @@ function isRelativePronoun(tok: TermToken | undefined): boolean {
   return tok !== undefined && RELATIVE_PRONOUNS.has(tok.normalized);
 }
 
+/** The one definition of pair-initial noun evidence. A name, acronym, or
+ * noun-only ending is evidence anywhere. A compound-head spelling (`-ate`,
+ * `-ase`, `-ide`, `-or`, `-ol`) is evidence only after a singular head:
+ * those endings are also productive verbs (`generate`, `release`, `provide`,
+ * `monitor`, `control`), and after a plural subject the verb reading wins
+ * (`Cells generate glucose`, `Cells release energy`). */
+function hasPairInitialNounEvidence(
+  first: TermToken,
+  beforeFirst: TermToken | undefined,
+  second: TermToken,
+): boolean {
+  if (isCapitalizedTerm(first) || first.acronym || isStrongSingularNoun(first)) {
+    return true;
+  }
+  if (isVerbForm(first) || isThirdPersonLike(first)) return false;
+  if (isPluralLike(beforeFirst)) return false;
+  // `kinase activity`, `sodium pump`: a compound-head first is a head after a
+  // singular noun. `lactate dehydrogenase`: an `-ate` chemical noun needs the
+  // compound head that follows it; `regulate glycolysis` is still a clause.
+  return isCompoundHeadToken(first) ||
+    (first.normalized.endsWith('ate') && isCompoundHeadToken(second));
+}
+
+/**
+ * The one owner of "is this adjacent pair a verb-headed predicate rather than a
+ * compound term?". `isProvenCompoundPair` consumes this verdict; no other pair
+ * decision re-derives verbhood from a suffix.
+ */
+function isVerbHeadedPredicatePair(
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+  from: number,
+  to: number,
+): boolean {
+  if (to !== from + 1) return true;
+  const first = toks[from];
+  const second = toks[to];
+  if (!isWord(first) || !isWord(second)) return true;
+  // A finite third-person form at either edge is a predicate; a participle is
+  // a modifier (`heat added`), never a compound head.
+  if (isThirdPersonLike(first) || isVerbForm(first)) return true;
+  if (isVerbForm(second)) return true;
+  if (isProvablyFiniteVerbAt(toks, to)) return true;
+  if (!isBaseVerbShape(first)) return false;
+  const beforeFirst = toks[from - 1];
+  // The single noun-evidence test decides whether this spelling is a head.
+  if (hasPairInitialNounEvidence(first, beforeFirst, second)) return false;
+  const subjectBefore =
+    isWord(beforeFirst) && !isVerbForm(beforeFirst) && isNounLikeAt(toks, from - 1);
+  // A base-form word after a plural subject is that subject's predicate:
+  // English leaves a base verb uninflected after a plural (`Cells generate
+  // glucose`), so the pair is a clause even when the object is a compound head
+  // (`release energy`) or is followed by a 3sg-shaped compound noun that could
+  // otherwise be read as the pair's own predicate.
+  if (subjectBefore && isPluralLike(beforeFirst)) return true;
+  // After a singular noun a base verb with a strong nominal object is a
+  // clause (`the cell block glycolysis`). The nominal compounds that reach
+  // here (`lactate dehydrogenase`, `kinase activity`) were already kept by
+  // the noun-evidence test above.
+  if (subjectBefore && isStrongSingularNoun(second)) return true;
+  // A base-form word with its own object after a 3sg-looking compound subject
+  // (`membrane pores regulate apoptosis`) is that subject's predicate, not a
+  // second compound.
+  if (
+    from >= 2 &&
+    hasVerbStem(first) &&
+    hasBaseObjectAhead(toks, from) &&
+    isThirdPersonLike(beforeFirst) &&
+    isNounLikeAt(toks, from - 2)
+  ) {
+    return true;
+  }
+  // A base-form word before a bare plural is a predicate with a plural object
+  // (`phosphorylate substrates`, `Entropy increases`). Noun evidence on the
+  // plural, a preposition, or a plural phrase boundary keeps the pair nominal
+  // (`in peat deposits`); the pair-initial noun evidence was settled above.
+  if (
+    isPluralLike(second) &&
+    !hasNounStemEvidence(second) &&
+    !isPreposition(beforeFirst) &&
+    !isPluralLike(beforeFirst)
+  ) {
+    return true;
+  }
+  // A clause-final base-form word after a noun is that noun's predicate
+  // (`sequester calcium`), not a compound modifier.
+  const afterSecond = toks[to + 1];
+  const atBoundary =
+    afterSecond === undefined || !gapIsWhitespace(second.node, second, afterSecond);
+  if (atBoundary && isWord(beforeFirst) && isNounLikeAt(toks, from - 1)) return true;
+  // An imperative at a sentence start followed by its object and a
+  // prepositional phrase (`Incubate lysate with protease`) is a clause.
+  if (first.sentenceStart && isPreposition(toks[to + 1])) return true;
+  return false;
+}
+
 /** A pair of adjacent content words is a complete compound term unless the
- * trailing word is a provably finite predicate. The pair proof is deliberately
- * independent of the first word's sentence role: `lactate dehydrogenase` and
- * `rice cultivation` are terms even when their first word follows another
- * noun or verb. This is what lets the full term enter the shadow map so its
- * halves cannot be blanked alone. */
+ * pair proof's single predicate verdict rejects it. The pair proof is
+ * deliberately independent of the first word's sentence role: `lactate
+ * dehydrogenase` and `rice cultivation` are terms even when their first word
+ * follows another noun or verb. This is what lets the full term enter the
+ * shadow map so its halves cannot be blanked alone. */
 function isProvenCompoundPair(
   node: ParsedTextNode,
   toks: readonly TermToken[],
@@ -673,106 +769,8 @@ function isProvenCompoundPair(
   // the noun it counts.
   if (isNumeral(first) || isNumeral(second)) return false;
   if (DETERMINERS.has(first.normalized) || PREPOSITIONS.has(first.normalized)) return false;
-  // A term never starts with a finite 3sg form; that is a predicate, not a
-  // compound head (`exports sodium`, `accepts electrons`).
-  if (isThirdPersonLike(first)) return false;
-  if (isVerbForm(first)) return false;
-  const beforeFirst = toks[from - 1];
-  const firstPositive =
-    hasNounStemEvidence(first) ||
-    isCompoundHeadToken(first) ||
-    isStrongSingularNoun(first) ||
-    first.acronym ||
-    firstName;
-  // `membrane pores regulate apoptosis`: a base-form word with its own object
-  // after a 3sg-looking word that follows a noun is that compound subject's
-  // predicate, never a new compound. This is the pair-level twin of the
-  // `canStartAt` guard, because the compound-pair scan starts pairs that the
-  // ordinary sentence-role rule would suppress.
-  if (
-    from >= 2 &&
-    hasVerbStem(first) &&
-    hasBaseObjectAhead(toks, from) &&
-    isThirdPersonLike(beforeFirst) &&
-    isNounLikeAt(toks, from - 2)
-  ) {
-    return false;
-  }
-  // A base-form word before a plural noun is a predicate, not a compound
-  // modifier (`phosphorylate substrates`, `bind promoters`). The exceptions
-  // are a positive noun first word (`sodium ions`), a strong noun second
-  // (`rice cultivation`), or a prepositional noun position (`at millikelvin
-  // temperatures`).
-  if (
-    isBaseVerbShape(first) &&
-    isPluralLike(second) &&
-    !firstPositive &&
-    !hasNounStemEvidence(second) &&
-    !isPreposition(beforeFirst) &&
-    !isPluralLike(beforeFirst)
-  ) {
-    return false;
-  }
-  if (
-    isBaseVerbShape(first) &&
-    isPluralLike(second) &&
-    isPluralLike(beforeFirst) &&
-    !firstPositive
-  ) {
-    return false;
-  }
-  // A base-form word ending a clause after a noun subject is that subject's
-  // predicate (`sequester calcium`, `regulate glycolysis`), not a compound
-  // modifier. A preceding verb (`supports rice cultivation`) or a positive
-  // noun modifier (`lactate dehydrogenase`) is not a subject.
-  const afterSecond = toks[to + 1];
-  const atBoundary =
-    afterSecond === undefined || !gapIsWhitespace(second.node, second, afterSecond);
-  if (
-    isBaseVerbShape(first) &&
-    atBoundary &&
-    hasNounStemEvidence(beforeFirst)
-  ) {
-    return false;
-  }
-  if (isVerbForm(second)) return false;
-  if (isProvablyFiniteVerbAt(toks, from)) return false;
-  if (isProvablyFiniteVerbAt(toks, to)) return false;
-
-  // A base-form first word immediately after a noun is that noun phrase's
-  // predicate (`cells mediate immunity`, `the cell block glycolysis`), not a
-  // new compound. A compound-head spelling is not positive noun evidence for
-  // a lowercase verb-shaped word: `-ase` (`release`), `-ide` (`provide`),
-  // `-or` (`monitor`) and `-ol` (`control`) are shared with productive verbs.
-  // A capitalized name and the productive `-ate` noun before a compound head
-  // (`lactate dehydrogenase`) stay nominal. A pair followed by its own
-  // predicate is a compound subject (`serine protease inhibitors block ...`),
-  // not a predicate; a predicate after a verb or a preposition (`supports
-  // rice cultivation`, `in peat deposits`) is not in this position.
-  if (
-    isBaseVerbShape(first) &&
-    !isCapitalizedTerm(first) &&
-    isWord(beforeFirst) &&
-    isNounLikeAt(toks, from - 1) &&
-    !isVerbForm(beforeFirst) &&
-    !(first.normalized.endsWith('ate') && isCompoundHeadToken(second)) &&
-    !isBasePredicateAfter(toks, to) &&
-    !isProvablyFiniteVerbAt(toks, to + 1)
-  ) {
-    return false;
-  }
-  // An imperative verb at a sentence start followed by its object and a
-  // prepositional phrase (`Incubate lysate with protease`) is a clause, not a
-  // compound. A following predicate (`Lactate dehydrogenase converts`) or
-  // noun continuation keeps the compound reading.
-  if (
-    isBaseVerbShape(first) &&
-    !firstPositive &&
-    first.sentenceStart &&
-    isPreposition(toks[to + 1])
-  ) {
-    return false;
-  }
+  // Every verb-headed rejection lives in the single predicate verdict.
+  if (isVerbHeadedPredicatePair(node, toks, from, to)) return false;
   const secondStrong = second.letters >= 4 && hasNounStemEvidence(second);
   const firstModifier =
     isModifierToken(toks, from) || firstName || first.acronym;
@@ -1378,10 +1376,10 @@ function canStartAt(
     return false;
   }
   if (isModifierToken(toks, index - 1) || isNameModifier(toks, index - 1)) return false;
-  if (isVerbForm(prev)) return canStartAfterVerbForm(toks, index - 1);
   // The object of a base-form predicate after a plural subject (`pumps
-  // restore ion gradients`) is a fresh noun phrase; the predicate itself is
-  // rejected at its own start above.
+  // restore ion gradients`, `Cells need energy`) is a fresh noun phrase. This
+  // precedes the participle test because an `-ed` spelling alone does not make
+  // a base verb (`need`, `feed`, `proceed`) a past participle.
   if (
     isBaseVerbShape(prev) &&
     hasPluralSubjectBefore(toks, index - 1) &&
@@ -1389,6 +1387,7 @@ function canStartAt(
   ) {
     return true;
   }
+  if (isVerbForm(prev)) return canStartAfterVerbForm(toks, index - 1);
   // A word after an ordinary content word is a continuation of the same
   // nominal expression (`transport | chain`, `charlie | delta`), not a new
   // term. Predicates and function words above are real boundaries.
@@ -1729,12 +1728,13 @@ export function isProvenNounWord(
     // Regular participles are attributive modifiers here (`heat added`), so
     // the bare head before them is only a fragment. Irregular past forms are
     // treated as finite predicates (`cat sat`), which still lets the subject
-    // noun stand alone.
+    // noun stand alone. `isVerbForm` excludes preposition-shaped `-ing` words
+    // (`during`), which are phrase boundaries, not participles.
     if (
       isWord(next) &&
-      ((next.normalized.endsWith('ed') || next.normalized.endsWith('ing')) &&
-        !IRREGULAR_PAST.has(next.normalized) ||
-        NOUN_FOLLOWED_BY_PARTICIPLE.has(next.normalized))
+      (isVerbForm(next)
+        ? !IRREGULAR_PAST.has(next.normalized)
+        : NOUN_FOLLOWED_BY_PARTICIPLE.has(next.normalized))
     ) {
       return false;
     }

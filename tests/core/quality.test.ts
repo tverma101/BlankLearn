@@ -154,7 +154,17 @@ describe('automatic blank quality', () => {
       { source: 'Cells focus attention.', predicate: 'focus attention', content: 'attention' },
       { source: 'Cells monitor glucose.', predicate: 'monitor glucose', content: 'glucose' },
       { source: 'Cells decompose glucose.', predicate: 'decompose glucose', content: 'glucose' },
-      { source: 'Cells need energy.', predicate: 'need energy' },
+      { source: 'Cells generate glucose.', predicate: 'generate glucose', content: 'glucose' },
+      { source: 'Cells activate glucose.', predicate: 'activate glucose', content: 'glucose' },
+      { source: 'Cells regulate glucose.', predicate: 'regulate glucose', content: 'glucose' },
+      { source: 'Cells phosphorylate glucose.', predicate: 'phosphorylate glucose', content: 'glucose' },
+      { source: 'Cells release energy stores during exercise.', predicate: 'release energy', content: 'energy' },
+      { source: 'Cells release glucose stores during fasting.', predicate: 'release glucose', content: 'glucose' },
+      { source: 'Cells release glucose during fasting.', predicate: 'release glucose', content: 'glucose' },
+      // Zero blanks on an ordinary subject-verb-object sentence is a recall
+      // bug, not safety. The object must stay quizzed.
+      { source: 'Cells need energy.', predicate: 'need energy', content: 'energy' },
+      { source: 'Cells require glucose during fasting.', predicate: 'require glucose', content: 'glucose' },
       { source: 'Cells require energy.', predicate: 'require energy', content: 'energy' },
       { source: 'Cells obtain energy.', predicate: 'obtain energy', content: 'energy' },
       { source: 'Cells anchor proteins.', predicate: 'anchor proteins' },
@@ -163,6 +173,9 @@ describe('automatic blank quality', () => {
       { source: 'Enzymes lower activation energy.', predicate: 'lower activation', content: 'activation energy' },
       { source: 'Plants produce oxygen.', predicate: 'produce oxygen', content: 'oxygen' },
       { source: 'Mitochondria generate ATP.', predicate: 'generate ATP', content: 'ATP' },
+      // A singular compound subject plus a base predicate is still a clause.
+      { source: 'The enzyme inhibitors in the cell block glycolysis.', predicate: 'block glycolysis' },
+      { source: 'Hexokinase and phosphofructokinase regulate glycolysis.', predicate: 'regulate glycolysis' },
     ];
 
     const eligibleTexts = (source: string) =>
@@ -171,10 +184,15 @@ describe('automatic blank quality', () => {
         .map((candidate) => candidate.surface);
 
     for (const { source, predicate, content } of predicateCases) {
+      const verb = predicate.split(/\s+/)[0] as string;
       for (const difficulty of [45, 70, 85]) {
-        expect(blankTexts(source, difficulty), `${source} @${difficulty}`).not.toContain(
-          predicate,
-        );
+        const texts = blankTexts(source, difficulty);
+        expect(texts, `${source} @${difficulty}`).not.toContain(predicate);
+        // No blank span may be verb-headed, whatever else it contains.
+        expect(
+          texts.filter((text) => text.toLowerCase().startsWith(verb.toLowerCase())),
+          `${source} @${difficulty} verb-headed blank`,
+        ).toEqual([]);
       }
       expect(eligibleTexts(source), source).not.toContain(predicate);
       if (content !== undefined) {
@@ -193,6 +211,7 @@ describe('automatic blank quality', () => {
       ['ATP stores energy.', 'ATP'],
       ['Blood sugar rises after meals.', 'Blood sugar'],
       ['Insulin regulates blood sugar.', 'blood sugar'],
+      ['The protein kinase activity increases with temperature.', 'kinase activity'],
     ];
     for (const [source, term] of compoundCases) {
       expect(eligibleTexts(source), source).toContain(term);
