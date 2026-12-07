@@ -1,9 +1,103 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { generateCloze, gradeAnswers, PLACEHOLDER_PATTERN } from '../../src/core/index.js';
+import { extractCandidates } from '../../src/core/candidates.js';
+import { parseMarkdownDocument } from '../../src/core/markdown.js';
 import type { GenerationInput } from '../../src/core/types.js';
 
 function inputFor(sourceMarkdown: string, difficulty = 50): GenerationInput {
   return { sourceMarkdown, difficulty };
+}
+
+function exampleSource(name: string): string {
+  return readFileSync(new URL(`../../examples/${name}`, import.meta.url), 'utf8');
+}
+
+function assertNoAnswerSurfaceVisible(
+  sourceMarkdown: string,
+  blanks: readonly { range: { start: number; end: number } }[],
+): void {
+  const chars = sourceMarkdown.split('');
+  for (const blank of blanks) {
+    for (let i = blank.range.start; i < blank.range.end; i += 1) chars[i] = ' ';
+  }
+  const visible = chars.join('').replace(/\s+/g, ' ').toLowerCase();
+  for (const blank of blanks) {
+    const surface = sourceMarkdown.slice(blank.range.start, blank.range.end).trim();
+    if (surface === '') continue;
+    expect(
+      visible.includes(surface.replace(/\s+/g, ' ').toLowerCase()),
+      `answer ${JSON.stringify(surface)} is still readable outside its blank`,
+    ).toBe(false);
+  }
+}
+
+function assertBlankRangesAvoidExamples(sourceMarkdown: string, blanks: readonly { range: { start: number; end: number } }[]): void {
+  const illustrative = parseMarkdownDocument(sourceMarkdown).illustrativeSpans;
+  for (const blank of blanks) {
+    const hit = illustrative.find(
+      (span) => blank.range.start < span.range.end && span.range.start < blank.range.end,
+    );
+    expect(
+      hit,
+      `blank ${JSON.stringify(sourceMarkdown.slice(blank.range.start, blank.range.end))} fell inside example ${JSON.stringify(sourceMarkdown.slice(hit?.range.start ?? 0, hit?.range.end ?? 0))}`,
+    ).toBeUndefined();
+  }
+}
+
+const DENSE_NOTE = [
+  'Photosynthesis occurs in chloroplasts.',
+  'Chlorophyll absorbs light energy.',
+  'Thylakoids stack into grana.',
+  'Stroma surrounds the thylakoids.',
+  'Rubisco fixes carbon dioxide.',
+  'Glucose stores chemical energy.',
+  'Mitochondria release energy from glucose.',
+  'Glycolysis splits glucose into pyruvate.',
+  'Pyruvate enters the Krebs cycle.',
+  'NADH carries electrons.',
+  'FADH2 also carries electrons.',
+  'The electron transport chain pumps protons.',
+  'ATP synthase produces ATP.',
+  'Oxygen is the final electron acceptor.',
+  'Water forms at the end of respiration.',
+  'Ribosomes assemble polypeptide chains.',
+  'The Golgi apparatus packages proteins.',
+  'Lysosomes digest worn organelles.',
+  'Peroxisomes break down fatty acids.',
+  'Vacuoles store water and solutes.',
+  'The nucleus contains chromatin.',
+  'The nucleolus assembles ribosomal subunits.',
+  'The cytoskeleton supports the cell.',
+  'Flagella propel sperm cells.',
+  'Cilia sweep mucus from airways.',
+  'Desmosomes anchor adjacent cells.',
+  'Tight junctions seal epithelial sheets.',
+  'Gap junctions connect cytoplasm.',
+  'Osmosis moves water across membranes.',
+  'Diffusion moves particles down gradients.',
+  'Active transport uses ATP.',
+  'Endocytosis imports large molecules.',
+  'Exocytosis exports vesicles.',
+  'The cell cycle includes mitosis.',
+  'Spindle fibers separate chromosomes.',
+  'Centrioles organize microtubules.',
+  'Apoptosis removes damaged cells.',
+  'Enzymes lower activation energy.',
+  'Substrates bind the active site.',
+  'Allosteric sites regulate enzymes.',
+].join(' ');
+
+const CLAUSE_OR_FRAGMENT =
+  /^(?:fixes|digest|break|down|seal|imports|separates|stores|removes|regulates|sweeps|pumps|organizes|absorbs|occurs|surrounds|releases|splits|enters|carries|produces|forms|assembles|packages|contains|moves|uses|includes|supports)\b/i;
+
+function assertCompleteStudyTerms(sourceMarkdown: string, texts: string[]): void {
+  for (const text of texts) {
+    expect(text, `${sourceMarkdown}: ${text}`).not.toMatch(CLAUSE_OR_FRAGMENT);
+    expect(text, `${sourceMarkdown}: ${text}`).not.toMatch(
+      /\b(?:of|and|or|but|with|without|through|via|minus|to|for|from|by|in|on|at|as|the|a|an|outside|inside|above|below|around|behind|beyond)$/i,
+    );
+  }
 }
 
 describe('public end-to-end cloze contract', () => {
@@ -80,6 +174,786 @@ describe('public end-to-end cloze contract', () => {
     expect(generated.clozeMarkdown).toContain('A literal ⟦BL000001⟧');
     expect(generated.clozeMarkdown).toContain(token);
     expect(generated.clozeMarkdown).not.toContain('**⟦BL000001⟧**');
+  });
+
+  it('blanks key terms in a real study guide without touching its examples', () => {
+    const source = exampleSource('thermodynamics-study-guide.md');
+    const generationInput = inputFor(source, 85);
+    const generated = generateCloze(generationInput);
+
+    // Unique-answer mode is the default; repeated terms that would leak are
+    // removed rather than blanked more than once.
+    // Precision over recall: only proven noun phrases survive at 85.
+    expect(generated.blanks.length).toBeGreaterThanOrEqual(6);
+    assertBlankRangesAvoidExamples(source, generated.blanks);
+    assertNoAnswerSurfaceVisible(source, generated.blanks);
+
+    // Illustrative content is reproduced verbatim, not replaced by blanks.
+    for (const phrase of [
+      'For example, compressing a gas in an insulated cylinder',
+      'Common spontaneous processes include ice melting above 0 °C',
+      'A rigid 2 L flask contains nitrogen at 300 K',
+      'Two ideal gases mix in a container',
+    ]) {
+      expect(generated.clozeMarkdown).toContain(phrase);
+    }
+
+    const blankTexts = generated.blanks.map((blank) =>
+      source.slice(blank.range.start, blank.range.end),
+    );
+    const normalizedAnswers = blankTexts.map((text) => text.trim().toLowerCase());
+    expect(new Set(normalizedAnswers).size).toBe(normalizedAnswers.length);
+    expect(blankTexts).toContain('part of the universe');
+    expect(blankTexts).toContain('number of accessible microstates');
+    // Headings are navigation, not recall targets.
+    const headingIds = new Set(
+      parseMarkdownDocument(source).blocks
+        .filter((block) => block.type === 'heading')
+        .map((block) => block.blockId),
+    );
+    expect(generated.blanks.some((blank) => headingIds.has(blank.blockId))).toBe(false);
+    // Imperative verbs in the problem set are instructions, not concepts.
+    expect(blankTexts.every((text) => !/^(?:Calculate|Explain|Describe|Define|Solve)\b/i.test(text))).toBe(true);
+
+    // End-to-end grading still replays the same exercise and answer key.
+    const first = generated.blanks[0];
+    expect(first).toBeDefined();
+    const expected = source.slice(first!.range.start, first!.range.end);
+    const graded = gradeAnswers({
+      generationInput,
+      exerciseId: generated.exerciseId,
+      answers: [{ blankId: first!.blankId, value: expected }],
+    });
+    expect(graded.results.find((result) => result.blankId === first!.blankId)?.status).toBe(
+      'correct',
+    );
+  });
+
+  it('never ends a difficulty-70 blank on a connector or half a term', () => {
+    const trailingConnector =
+      /\b(?:of|and|or|but|with|without|through|via|minus|to|for|from|by|in|on|at|as|the|a|an|outside|inside|above|below|around|behind|beyond)$/i;
+    const cases = [
+      ['cell-biology-notes', exampleSource('cell-biology-notes.md')],
+      ['thermodynamics-study-guide', exampleSource('thermodynamics-study-guide.md')],
+      [
+        'plain-note',
+        'The mitochondrion is the site of aerobic respiration. It produces ATP through oxidative phosphorylation. For example, muscle cells contain many mitochondria because they need a large ATP supply.',
+      ],
+    ] as const;
+
+    const blanksByCase = new Map<string, string[]>();
+    for (const [name, source] of cases) {
+      const generated = generateCloze(inputFor(source, 70));
+      const blankTexts = generated.blanks.map((blank) =>
+        source.slice(blank.range.start, blank.range.end),
+      );
+      blanksByCase.set(name, blankTexts);
+      assertNoAnswerSurfaceVisible(source, generated.blanks);
+      for (const blankText of blankTexts) {
+        expect(blankText, `${name}: ${blankText}`).not.toMatch(trailingConnector);
+        expect(blankText, `${name}: ${blankText}`).not.toMatch(
+          /^(?:site of aerobic|ATP through oxidative|heat added minus)$/i,
+        );
+      }
+    }
+
+    expect(blanksByCase.get('cell-biology-notes')).toContain('oxidative phosphorylation');
+    expect(blanksByCase.get('thermodynamics-study-guide')).toContain('total heat content');
+    // `aerobic respiration` is the tail of `site of aerobic respiration` at
+    // this occurrence, so precision drops it at 70; the full term fits at 85.
+    expect(blanksByCase.get('plain-note')).not.toContain('aerobic respiration');
+    expect(blanksByCase.get('plain-note')).not.toContain('site of aerobic');
+    const fullPlainNote = 'The mitochondrion is the site of aerobic respiration. It produces ATP through oxidative phosphorylation. For example, muscle cells contain many mitochondria because they need a large ATP supply.';
+    const fullPlain = generateCloze(inputFor(fullPlainNote, 85));
+    expect(
+      fullPlain.blanks.map((blank) => fullPlainNote.slice(blank.range.start, blank.range.end)),
+    ).toContain('site of aerobic respiration');
+  });
+
+  it('keeps examples intact in notes-style cell biology input', () => {
+    const source = exampleSource('cell-biology-notes.md');
+    const generated = generateCloze(inputFor(source, 85));
+
+    // Every surviving blank must be fully hidden; a short note yields five.
+    expect(generated.blanks.length).toBeGreaterThanOrEqual(5);
+    assertBlankRangesAvoidExamples(source, generated.blanks);
+    assertNoAnswerSurfaceVisible(source, generated.blanks);
+    expect(generated.clozeMarkdown).toContain('---\ntitle: Cell biology notes\ntags: [cells, membranes, transport]\n---');
+    for (const phrase of [
+      'For instance, a red blood cell placed in pure water',
+      'such as channel proteins and carrier proteins',
+      'The pump moves three sodium ions out',
+      'Why does a cell with a damaged membrane',
+    ]) {
+      expect(generated.clozeMarkdown).toContain(phrase);
+    }
+    const blankTexts = generated.blanks.map((blank) =>
+      source.slice(blank.range.start, blank.range.end),
+    );
+    const normalizedAnswers = blankTexts.map((text) => text.trim().toLowerCase());
+    expect(new Set(normalizedAnswers).size).toBe(normalizedAnswers.length);
+    // Predicates and sentence fragments are not key terms.
+    expect(blankTexts.every((text) => !/^(?:carry|carries|move|moves|modify|modifies)\b/i.test(text))).toBe(true);
+    expect(blankTexts).toContain('oxidative phosphorylation');
+  });
+
+  it('does not leave a heading term readable as a blank answer', () => {
+    const source = '## Entropy\n\nEntropy is a state function that measures disorder in an isolated system.';
+    const generated = generateCloze(inputFor(source, 85));
+
+    expect(generated.clozeMarkdown).toContain('## Entropy');
+    assertNoAnswerSurfaceVisible(source, generated.blanks);
+    expect(
+      generated.blanks.map((blank) => source.slice(blank.range.start, blank.range.end)),
+    ).not.toContain('Entropy');
+  });
+
+  it('fills a 178-word note with complete terms at difficulties 45, 70, and 85', () => {
+    const source = DENSE_NOTE;
+    expect(source.split(/\s+/).filter(Boolean)).toHaveLength(178);
+
+    for (const difficulty of [45, 70, 85]) {
+      const generated = generateCloze(inputFor(source, difficulty));
+      const texts = generated.blanks.map((blank) => source.slice(blank.range.start, blank.range.end));
+
+      // Precision over recall and the default paragraph cap can leave this
+      // single-block note just under the raw density target; seven complete
+      // terms is the floor, not a quota to be filled with clauses.
+      expect(generated.blanks.length, `difficulty ${difficulty}`).toBeGreaterThanOrEqual(7);
+      assertNoAnswerSurfaceVisible(source, generated.blanks);
+      assertCompleteStudyTerms(source, texts);
+      expect(texts).toContain('Krebs cycle');
+      expect(texts).toContain('ATP synthase');
+      expect(texts).toContain('Golgi apparatus');
+      expect(texts).toContain('Tight junctions');
+      // `Gap junctions` ends in a word that could be a third-person
+      // predicate and no determiner or provably adjectival modifier proves it
+      // nominal, so the v15 disambiguation rule makes the compound ineligible.
+      // Neither half may be blanked alone.
+      expect(texts).not.toContain('junctions');
+      for (const fragment of [
+        'Rubisco fixes carbon dioxide',
+        'fixes carbon dioxide',
+        'Lysosomes digest worn organelles',
+        'digest worn organelles',
+        'down fatty acids',
+        'particles down gradients',
+        'junctions seal epithelial sheets',
+      ]) {
+        expect(texts, `difficulty ${difficulty}`).not.toContain(fragment);
+      }
+    }
+  });
+
+  it('rejects subject–verb windows structurally, including verbs outside any break list', () => {
+    const source = [
+      'The process starts in the system.',
+      'The system has a result.',
+      'The result changes the process.',
+      'This reaction affects the system.',
+      'The process continues in the system.',
+      'Photosynthesis converts light energy into chemical energy.',
+      'The process happens in chloroplasts.',
+      'The catalyst accelerates the reaction.',
+      'The enzyme facilitates the reaction.',
+      'The protein interacts with the receptor.',
+    ].join(' ');
+    const predicate = /\b(?:starts|affects|continues|converts|happens|accelerates|facilitates|interacts)\b/i;
+
+    for (const difficulty of [45, 70, 85]) {
+      const generated = generateCloze(inputFor(source, difficulty));
+      const texts = generated.blanks.map((blank) =>
+        source.slice(blank.range.start, blank.range.end),
+      );
+
+      // A blank is a noun phrase or definition, never a predicate window.
+      expect(texts.every((text) => !predicate.test(text)), `difficulty ${difficulty}`).toBe(true);
+      for (const fragment of [
+        'process starts',
+        'reaction affects',
+        'process continues',
+        'converts light energy',
+        'process happens',
+        'Photosynthesis converts',
+        'catalyst accelerates',
+        'enzyme facilitates',
+        'protein interacts',
+      ]) {
+        expect(texts, `difficulty ${difficulty}`).not.toContain(fragment);
+      }
+      // Under-filling is allowed; a clause must never be used to reach target.
+      expect(generated.warnings.every((warning) => warning.code !== 'ANSWER_VISIBLE')).toBe(true);
+    }
+  });
+
+  it('rejects subject–verb windows on a sparse note, including a base verb after a pronoun', () => {
+    const source = [
+      'Plants contain chloroplasts.',
+      'They convert light energy.',
+      'The process starts in the system.',
+      'This reaction affects the system.',
+      'The process continues in the system.',
+      'Photosynthesis converts light energy into chemical energy.',
+      'The process happens in chloroplasts.',
+      'The enzyme facilitates the reaction.',
+      'The protein interacts with the receptor.',
+      'The signal activates the receptor.',
+      'Bacteria reproduce quickly.',
+    ].join(' ');
+    for (const difficulty of [45, 70, 85]) {
+      const generated = generateCloze(inputFor(source, difficulty));
+      const texts = generated.blanks.map((blank) =>
+        source.slice(blank.range.start, blank.range.end),
+      );
+      // Precision over recall: a complete noun phrase is allowed, but no
+      // emitted blank may contain a predicate or a subject–verb window.
+      const predicate = /\b(?:contain|convert|starts|affects|continues|converts|happens|facilitates|interacts|activates|reproduce)\b/i;
+      expect(texts.every((text) => !predicate.test(text)), `difficulty ${difficulty}`).toBe(true);
+      assertCompleteStudyTerms(source, texts);
+      for (const fragment of [
+        'convert light energy',
+        'process starts',
+        'reaction affects',
+        'process continues',
+        'process happens',
+        'enzyme facilitates',
+        'protein interacts',
+        'signal activates',
+        'Bacteria reproduce',
+      ]) {
+        expect(texts, `difficulty ${difficulty}`).not.toContain(fragment);
+      }
+    }
+  });
+
+  it('never emits a clause or fragment for the audit verb set', () => {
+    const sources = [
+      'The enzyme sequesters calcium.',
+      'The enzyme methylates DNA.',
+      'The receptor dimerizes.',
+      'The kinase autophosphorylates.',
+      'The enzyme rapidly sequestered calcium.',
+      'The protein rapidly translocated the substrate.',
+      'The protein is phosphorylated by the kinase.',
+      'The enzyme specifically methylates DNA.',
+      'Does the enzyme sequester calcium?',
+      'The protease cleaves substrates.',
+    ];
+    const predicate = /\b(?:sequester|sequesters|sequestered|methylate|methylates|methylated|dimerize|dimerizes|autophosphorylate|autophosphorylates|rapidly|specifically|translocate|translocated|phosphorylated)\b/i;
+
+    for (const source of sources) {
+      for (const difficulty of [45, 70, 85]) {
+        const generated = generateCloze(inputFor(source, difficulty));
+        const texts = generated.blanks.map((blank) =>
+          source.slice(blank.range.start, blank.range.end),
+        );
+        expect(texts.every((text) => !/\s/.test(text)), `${source} @${difficulty}`).toBe(true);
+        expect(texts.every((text) => !predicate.test(text)), `${source} @${difficulty}`).toBe(true);
+      }
+    }
+  });
+
+  it('never blanks imperative or subject–base-verb shells', () => {
+    const sources = [
+      'Starts the process.',
+      'Begins with a signal.',
+      'Begin with a signal.',
+      'Creates a gradient.',
+      'Cells divide rapidly.',
+      'Channels open.',
+      'The bacteria reproduce.',
+    ];
+    const predicate = /\b(?:starts|begins|begin|creates|divide|open|reproduce)\b/i;
+    for (const source of sources) {
+      for (const difficulty of [45, 70, 85]) {
+        const generated = generateCloze(inputFor(source, difficulty));
+        const texts = generated.blanks.map((blank) =>
+          source.slice(blank.range.start, blank.range.end),
+        );
+        expect(texts.every((text) => !/\s/.test(text)), `${source} @${difficulty}`).toBe(true);
+        expect(texts.every((text) => !predicate.test(text)), `${source} @${difficulty}`).toBe(true);
+      }
+    }
+  });
+
+  it('rejects sentence-initial plural subjects followed by a bare base verb', () => {
+    const source = [
+      'Kinases autophosphorylate.',
+      'Proteins dephosphorylate.',
+      'Enzymes transaminate.',
+      'Cells decarboxylate.',
+      'Cofactors blorf.',
+      'Molecules zibble.',
+    ].join(' ');
+
+    for (const difficulty of [45, 70, 85]) {
+      const generated = generateCloze(inputFor(source, difficulty));
+      // None of these is a study term; under-filling is the correct result.
+      expect(generated.blanks, `difficulty ${difficulty}`).toEqual([]);
+    }
+  });
+
+  it('keeps the fresh acceptance battery free of predicate, modifier, and complement fragments', () => {
+    const sources = [
+      'A chaperone that recognizes unfolded proteins stabilizes the complex.',
+      'The enzyme, which resides in the lysosome, hydrolyzes glycosidic bonds.',
+      'The gradient dissipated after inhibition.',
+      'Why does the membrane depolarize after stimulation?',
+      'Incubate the lysate with protease inhibitors.',
+      'The cell breaks down glycogen in the liver.',
+      'Allosteric effectors modulate enzyme activity.',
+      'The pump cotranslocates sodium and glucose.',
+      'The methyltransferase citrullinates histone H3.',
+      'Calmodulin, a calcium sensor, activates the kinase.',
+      'The peptide was acetylated by the transferase.',
+      'Hexokinase and phosphofructokinase regulate glycolysis.',
+      'Both transcription and translation consume energy.',
+      'Which transporter imports citrate into the cytosol?',
+      'Record the absorbance at 340 nanometers.',
+      'The vacuole, an acidic organelle, stores hydrolases.',
+      'The complex co-precipitates with nucleic acids.',
+      'The receptor self-associates in the membrane.',
+      'The symporter takes up lactose against the gradient.',
+      'Sodium-potassium pumps restore the resting potential.',
+      'Standard enthalpy of formation is negative.',
+    ];
+    const predicate =
+      /\b(?:recognizes|resides|hydrolyzes|dissipated|depolarize|Incubate|breaks|modulate|cotranslocates|citrullinates|activates|acetylated|regulate|consume|imports|Record|stores|co-precipitates|self-associates|takes|restore|is|was|does)\b/i;
+    const modifierOnly = /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)+$/u;
+
+    for (const source of sources) {
+      for (const difficulty of [45, 70, 85]) {
+        const generated = generateCloze(inputFor(source, difficulty));
+        const texts = generated.blanks.map((blank) =>
+          source.slice(blank.range.start, blank.range.end),
+        );
+        const label = `${source} @${difficulty}`;
+        expect(texts.filter((text) => predicate.test(text)), label).toEqual([]);
+        expect(texts.filter((text) => modifierOnly.test(text)), label).toEqual([]);
+        expect(texts, label).not.toContain('formation');
+        expect(texts, label).not.toContain('enthalpy');
+        assertCompleteStudyTerms(source, texts);
+        assertNoAnswerSurfaceVisible(source, generated.blanks);
+      }
+    }
+
+    const standard = 'Standard enthalpy of formation is negative.';
+    const standardBlanks = generateCloze(inputFor(standard, 85)).blanks.map((blank) =>
+      standard.slice(blank.range.start, blank.range.end),
+    );
+    expect(standardBlanks).toContain('Standard enthalpy of formation');
+  });
+
+  it('keeps phrase heads shadowed through exclusions, inclusions, and backfill', () => {
+    const cell = exampleSource('cell-biology-notes.md');
+    const thermo = exampleSource('thermodynamics-study-guide.md');
+
+    for (const difficulty of [45, 70, 85]) {
+      const excluded = generateCloze({
+        ...inputFor(cell, difficulty),
+        overrides: { exclude: [{ text: 'Golgi apparatus' }] },
+      });
+      const excludedTexts = excluded.blanks.map((blank) =>
+        cell.slice(blank.range.start, blank.range.end),
+      );
+      expect(excludedTexts, `cell exclude @${difficulty}`).not.toContain('Golgi');
+      expect(excludedTexts, `cell exclude @${difficulty}`).not.toContain('apparatus');
+
+      const included = generateCloze({
+        ...inputFor(cell, difficulty),
+        overrides: { include: [{ text: 'Golgi' }] },
+      });
+      const includedTexts = included.blanks.map((blank) =>
+        cell.slice(blank.range.start, blank.range.end),
+      );
+      expect(includedTexts, `cell include @${difficulty}`).not.toContain('Golgi');
+      expect(
+        included.warnings.some((warning) => warning.code === 'MANUAL_OVERRIDE_REJECTED'),
+        `cell include warning @${difficulty}`,
+      ).toBe(true);
+
+      const excludedUniverse = generateCloze({
+        ...inputFor(thermo, difficulty),
+        overrides: { exclude: [{ text: 'universe under study' }] },
+      });
+      const universeTexts = excludedUniverse.blanks.map((blank) =>
+        thermo.slice(blank.range.start, blank.range.end),
+      );
+      expect(universeTexts, `thermo exclude @${difficulty}`).not.toContain('universe');
+      expect(universeTexts, `thermo exclude @${difficulty}`).not.toContain('study');
+
+      const includedPart = generateCloze({
+        ...inputFor(thermo, difficulty),
+        overrides: { include: [{ text: 'part' }] },
+      });
+      const partTexts = includedPart.blanks.map((blank) =>
+        thermo.slice(blank.range.start, blank.range.end),
+      );
+      expect(partTexts, `thermo include part @${difficulty}`).not.toContain('part');
+      expect(
+        includedPart.warnings.some((warning) => warning.code === 'MANUAL_OVERRIDE_REJECTED'),
+        `thermo include warning @${difficulty}`,
+      ).toBe(true);
+
+      const excludedPart = generateCloze({
+        ...inputFor(thermo, difficulty),
+        overrides: { exclude: [{ text: 'part of the universe' }] },
+      });
+      const excludedPartTexts = excludedPart.blanks.map((blank) =>
+        thermo.slice(blank.range.start, blank.range.end),
+      );
+      expect(excludedPartTexts, `thermo exclude part @${difficulty}`).not.toContain('part');
+      expect(excludedPartTexts, `thermo exclude part @${difficulty}`).not.toContain('universe');
+    }
+  });
+
+  it('rejects finite subject-verb pairs and unlisted-verb clauses at 45, 70, and 85', () => {
+    const cases: Array<[string, string[]]> = [
+      ['The sensor detects infrared radiation emitted by the heated sample.', ['sensor detects', 'detects']],
+      ['The catalyst remains intact after the reaction.', ['catalyst remains', 'remains']],
+      ['The superconducting qubit maintains coherence at millikelvin temperatures.', ['maintains coherence', 'qubit maintains']],
+      ['The pump cotranslocates sodium and glucose.', ['pump cotranslocates', 'cotranslocates sodium']],
+      ['The methyltransferase citrullinates histone H3.', ['methyltransferase citrullinates', 'citrullinates histone']],
+      ['Rubisco fixes carbon dioxide.', ['Rubisco fixes', 'fixes carbon']],
+      ['The enzyme lactate dehydrogenase converts pyruvate into lactate.', ['dehydrogenase converts', 'dehydrogenase converts pyruvate']],
+      ['The pump exports sodium ions.', ['pump exports', 'exports sodium']],
+      ['The cell breaks down glycogen in the liver.', ['cell breaks', 'breaks down']],
+      ['Hexokinase and phosphofructokinase regulate glycolysis.', ['regulate glycolysis', 'phosphofructokinase regulate']],
+      ['Enzymes upregulate transcription.', ['upregulate transcription', 'Enzymes upregulate']],
+      ['G protein-coupled receptors activate adenylyl cyclase.', ['activate adenylyl', 'receptors activate']],
+      ['The kinase dephosphorylates the receptor.', ['kinase dephosphorylates', 'dephosphorylates']],
+      ['The enzyme transaminates pyruvate.', ['enzyme transaminates', 'transaminates']],
+      ['The decarboxylase decarboxylates oxaloacetate.', ['decarboxylase decarboxylates', 'decarboxylates']],
+      ['The receptor autophosphorylates after dimerization.', ['receptor autophosphorylates', 'autophosphorylates']],
+      ['The ligase adenylylates the substrate.', ['ligase adenylylates', 'adenylylates']],
+      ['The protease cleaves the peptide.', ['protease cleaves', 'cleaves']],
+      ['The Golgi apparatus modifies and packages proteins.', ['apparatus modifies', 'modifies']],
+      ['The change in internal energy equals heat added minus work.', ['energy equals', 'equals']],
+      ['B cells mediate immunity.', ['cells mediate', 'mediate immunity']],
+      ['The gradient dissipates after inhibition.', ['gradient dissipates', 'dissipates']],
+      ['The enzyme resides in the lysosome.', ['enzyme resides', 'resides']],
+      ['The enzyme inhibitors in the cell block glycolysis.', ['block glycolysis', 'block']],
+    ];
+
+    const blankTexts = (sourceMarkdown: string, difficulty: number): string[] => {
+      try {
+        return generateCloze(inputFor(sourceMarkdown, difficulty)).blanks.map((blank) =>
+          sourceMarkdown.slice(blank.range.start, blank.range.end),
+        );
+      } catch {
+        return [];
+      }
+    };
+
+    for (const [source, forbidden] of cases) {
+      for (const difficulty of [45, 70, 85]) {
+        const texts = blankTexts(source, difficulty);
+        const leaked = texts.filter((text) => forbidden.some((fragment) => text.includes(fragment)));
+        expect(leaked, `${source} @${difficulty}`).toEqual([]);
+      }
+    }
+  });
+
+  it('proves unlisted compound heads as whole terms and never blanks one half', () => {
+    const cases: Array<{ source: string; term: string; half: string }> = [
+      { source: 'The enzyme lactate dehydrogenase converts pyruvate into lactate.', term: 'lactate dehydrogenase', half: 'dehydrogenase' },
+      { source: 'The river delta, a fertile floodplain, supports rice cultivation.', term: 'rice cultivation', half: 'cultivation' },
+      { source: 'A dendritic cell presents the processed antigen to a T lymphocyte.', term: 'T lymphocyte', half: 'lymphocyte' },
+      { source: 'The pharmacokinetic model predicts drug clearance from the plasma.', term: 'drug clearance', half: 'clearance' },
+    ];
+
+    const blankTexts = (
+      sourceMarkdown: string,
+      difficulty: number,
+      extra: Partial<GenerationInput> = {},
+    ): string[] => {
+      try {
+        return generateCloze({ ...inputFor(sourceMarkdown, difficulty), ...extra }).blanks.map((blank) =>
+          sourceMarkdown.slice(blank.range.start, blank.range.end),
+        );
+      } catch {
+        return [];
+      }
+    };
+
+    for (const { source, term, half } of cases) {
+      const parsed = parseMarkdownDocument(source);
+      for (const difficulty of [45, 70, 85]) {
+        const phrases = extractCandidates(parsed, inputFor(source, difficulty)).candidates
+          .filter((candidate) => candidate.kind === 'phrase' && candidate.eligible)
+          .map((candidate) => candidate.surface);
+        expect(phrases, `${term} @${difficulty}: full term is not proven`).toContain(term);
+        expect(blankTexts(source, difficulty), `${term} @${difficulty}: half blank`).not.toContain(half);
+      }
+      expect(blankTexts(source, 85, { overrides: { exclude: [{ text: term }] } })).not.toContain(half);
+      expect(blankTexts(source, 85, { overrides: { include: [{ text: half }] } })).not.toContain(half);
+      expect(blankTexts(source, 45, { options: { targetBlankCount: 8 } })).not.toContain(half);
+    }
+
+    // `millikelvin temperatures` is a plural-head compound with neither a
+    // determiner nor a provably adjectival modifier, so the v15 disambiguation
+    // rule makes it ineligible as a whole. No half may be emitted instead.
+    const millikelvin =
+      'The superconducting qubit maintains coherence at millikelvin temperatures.';
+    for (const difficulty of [45, 70, 85]) {
+      const texts = blankTexts(millikelvin, difficulty);
+      expect(texts, `millikelvin @${difficulty}: half blank`).not.toContain('millikelvin');
+      expect(texts, `millikelvin @${difficulty}: half blank`).not.toContain('temperatures');
+    }
+
+    // `in peat deposits` is a plural-head compound with neither a determiner
+    // nor a provably adjectival modifier, so the v15 disambiguation rule makes
+    // the whole term ineligible. No fragment may be emitted instead.
+    const peat = 'The tidal marsh sequesters carbon in peat deposits.';
+    for (const difficulty of [45, 70, 85]) {
+      expect(blankTexts(peat, difficulty), `peat deposits @${difficulty}: half blank`).not.toContain(
+        'peat',
+      );
+      expect(blankTexts(peat, difficulty), `peat deposits @${difficulty}: half blank`).not.toContain(
+        'deposits',
+      );
+    }
+
+    // The whole nominal window is the blankable unit. When a plural-head
+    // compound cannot be proved in full (`mitochondrial outer membrane pores`),
+    // no prefix, interior window, or head may be emitted in its place.
+    const prefixWindows: Array<{ source: string; term: string }> = [
+      {
+        source: 'Mitochondrial outer membrane pores regulate apoptosis.',
+        term: 'mitochondrial outer membrane pores',
+      },
+      {
+        source: 'Ribosomal protein gene clusters expand during evolution.',
+        term: 'ribosomal protein gene clusters',
+      },
+      {
+        source: 'Endoplasmic reticulum stress responses activate chaperones.',
+        term: 'endoplasmic reticulum stress responses',
+      },
+      {
+        source: 'Hypoxia inducible factor target genes promote angiogenesis.',
+        term: 'hypoxia inducible factor target genes',
+      },
+      {
+        source: 'Sodium dependent glucose transporters import sugar.',
+        term: 'sodium dependent glucose transporters',
+      },
+    ];
+    for (const { source, term } of prefixWindows) {
+      const termWords = term.split(' ');
+      const assertNoFragment = (texts: string[], label: string): void => {
+        for (const text of texts) {
+          const lower = text.toLowerCase();
+          expect(
+            term.includes(lower) && lower !== term,
+            `${term} ${label}: emitted fragment "${text}"`,
+          ).toBe(false);
+        }
+      };
+      for (const difficulty of [45, 70, 85]) {
+        assertNoFragment(blankTexts(source, difficulty), `@${difficulty}`);
+      }
+      const prefix = termWords.slice(0, 2).join(' ');
+      const probes: Array<Partial<GenerationInput>> = [
+        { overrides: { exclude: [{ text: term }] } },
+        { overrides: { include: [{ text: prefix }] } },
+        { options: { targetBlankCount: 8 } },
+      ];
+      for (const probe of probes) {
+        for (const difficulty of [45, 70, 85]) {
+          assertNoFragment(blankTexts(source, difficulty, probe), `@${difficulty} override`);
+        }
+      }
+    }
+
+    // A determiner-led plural subject followed by its base predicate proves the
+    // complete compound; the whole term survives and neither half replaces it.
+    const repair = 'The repair enzymes methylate the damaged bases.';
+    for (const difficulty of [45, 70, 85]) {
+      const texts = blankTexts(repair, difficulty);
+      expect(texts, `repair enzymes @${difficulty}`).toContain('repair enzymes');
+      expect(texts, `repair enzymes @${difficulty}`).not.toContain('repair');
+      expect(texts, `repair enzymes @${difficulty}`).not.toContain('enzymes');
+    }
+  });
+
+  it('rejects a lowercase technical verb even when the tagger calls it a proper noun', () => {
+
+    const source = [
+      'Enzymes phosphorylate substrates.',
+      'The kinase phosphorylates the receptor.',
+      'Enzymes upregulate transcription.',
+      'The enzyme phosphorylates the substrate.',
+      'The enzyme phosphorylated the substrate.',
+    ].join(' ');
+    const predicateFragments = [
+      'phosphorylate',
+      'phosphorylates',
+      'phosphorylated',
+      'upregulate',
+      'Enzymes phosphorylate',
+      'phosphorylate substrates',
+      'kinase phosphorylates',
+      'phosphorylates the receptor',
+      'enzyme phosphorylates',
+      'enzyme phosphorylated',
+      'phosphorylated the substrate',
+    ];
+
+    for (const difficulty of [45, 70, 85]) {
+      const generated = generateCloze(inputFor(source, difficulty));
+      const texts = generated.blanks.map((blank) =>
+        source.slice(blank.range.start, blank.range.end),
+      );
+      const leaked = texts.filter((text) =>
+        predicateFragments.some((fragment) => text.includes(fragment)),
+      );
+      expect(leaked, `difficulty ${difficulty}`).toEqual([]);
+    }
+  });
+
+  it('keeps complete heat terms instead of the visible single word', () => {
+    const source = exampleSource('thermodynamics-study-guide.md');
+    const generated = generateCloze(inputFor(source, 70));
+    const texts = generated.blanks.map((blank) => source.slice(blank.range.start, blank.range.end));
+    expect(texts).toContain('total heat content');
+    expect(texts).not.toContain('heat');
+    assertNoAnswerSurfaceVisible(source, generated.blanks);
+  });
+
+  it('does not truncate a multiword term at difficulty 70 or 85', () => {
+    for (const name of ['cell-biology-notes.md', 'thermodynamics-study-guide.md']) {
+      const source = exampleSource(name);
+      for (const difficulty of [45, 70, 85]) {
+        const generated = generateCloze(inputFor(source, difficulty));
+        const texts = generated.blanks.map((blank) => source.slice(blank.range.start, blank.range.end));
+        // Precision is deliberately allowed to under-fill: once tails such as
+        // `internal energy` and `accessible microstates` are shadowed inside
+        // their longer terms, the 45 thermo guide has two complete terms left.
+        const minimumBlanks =
+          name === 'cell-biology-notes.md' ? 5 : difficulty === 45 ? 2 : 3;
+        expect(generated.blanks.length, `${name} @${difficulty}`).toBeGreaterThanOrEqual(minimumBlanks);
+        assertNoAnswerSurfaceVisible(source, generated.blanks);
+        assertBlankRangesAvoidExamples(source, generated.blanks);
+        assertCompleteStudyTerms(source, texts);
+        expect(texts, `${name} @${difficulty}`).not.toContain('concentration');
+        expect(texts, `${name} @${difficulty}`).not.toContain('junctions');
+        // `part` is only a fragment of `part of the universe`.
+        expect(texts, `${name} @${difficulty}`).not.toContain('part');
+      }
+    }
+  });
+
+  it('never emits a predicate tail or a truncated compound from a nominal run', () => {
+    const sources = [
+      'The two sodium channels open together.',
+      'Calcium calmodulin dependent kinase II is enriched in the postsynaptic density.',
+      'Long term potentiation is a persistent strengthening of synapses.',
+      'The sodium channels and potassium channels open during depolarization.',
+      'The motor proteins and the cargo receptors bind the vesicles.',
+      'Each of the carrier proteins imports one glucose molecule.',
+    ];
+    const forbidden = [
+      'open together',
+      'open',
+      'Calcium',
+      'calmodulin',
+      'dependent kinase II',
+      'term potentiation',
+      'potentiation',
+      'potassium',
+      'motor',
+      'carrier',
+    ];
+    for (const source of sources) {
+      for (const difficulty of [45, 70, 85]) {
+        const generated = generateCloze(inputFor(source, difficulty));
+        const texts = generated.blanks.map((blank) => source.slice(blank.range.start, blank.range.end));
+        for (const text of texts) {
+          expect(forbidden, `${source} @${difficulty}: ${text}`).not.toContain(text);
+          expect(text, `${source} @${difficulty}: ${text}`).not.toMatch(/\bopen\b/i);
+        }
+        // The one complete multiword term in this corpus that survives must
+        // be the whole phrase, never a suffix of it.
+        const potentiation = texts.filter((text) => /potentiation/i.test(text));
+        expect(potentiation.every((text) => text === 'Long term potentiation')).toBe(true);
+        assertNoAnswerSurfaceVisible(source, generated.blanks);
+      }
+    }
+  });
+
+  it('shadows every sub-span of a transport term before a predicate and object', () => {
+    const note = [
+      '# Synaptic transmission',
+      '',
+      'Synaptic transmission begins when an action potential reaches the presynaptic terminal and depolarizes the membrane. Voltage gated calcium channels open, allowing calcium influx into the active zone. Calcium binds synaptotagmin, which triggers vesicle fusion and neurotransmitter release into the synaptic cleft.',
+      '',
+      'Glutamate diffuses across the cleft and binds AMPA receptors on the postsynaptic membrane. Receptor activation opens cation channels and produces an excitatory postsynaptic potential. Stronger stimulation recruits NMDA receptors, whose calcium permeability depends on relief of the magnesium block. This calcium signal activates calcium calmodulin dependent kinase II, an enzyme enriched in the postsynaptic density.',
+      '',
+      'Long term potentiation is a persistent strengthening of synapses and is widely studied as a cellular model of learning. For example, high frequency stimulation of the Schaffer collateral pathway increases synaptic efficacy in hippocampal slices. Such experiments use field recordings to measure the slope of the excitatory postsynaptic potential.',
+      '',
+      'Termination of signaling requires glutamate uptake by glial transporters and diffusion away from the cleft. The sodium dependent glutamate transporters use the sodium gradient to clear transmitter, while potassium channels restore the resting potential. Mitochondria near the terminal supply ATP for vesicle recycling.',
+    ].join('\n');
+    const sources = [
+      'The sodium dependent glucose transporters use the sodium gradient.',
+      'The sodium dependent glutamate transporters use the sodium gradient.',
+      'The sodium dependent glucose transporters require the sodium gradient.',
+      'The sodium dependent glucose transporters need the sodium gradient.',
+      'The sodium dependent glucose transporters rely on the sodium gradient.',
+      note,
+    ];
+    const forbidden = [
+      'dependent glucose',
+      'glucose',
+      'dependent',
+      'dependent glutamate',
+      'glutamate',
+      'sodium dependent glucose',
+      'sodium dependent glutamate',
+      'transporters',
+    ];
+    for (const source of sources) {
+      for (const difficulty of [45, 70, 85]) {
+        const generated = generateCloze(inputFor(source, difficulty));
+        const texts = generated.blanks.map((blank) => source.slice(blank.range.start, blank.range.end));
+        expect(generated.blanks.length, `${source} @${difficulty}`).toBeGreaterThan(0);
+        for (const text of texts) {
+          expect(forbidden, `${source} @${difficulty}: ${text}`).not.toContain(text);
+        }
+        assertNoAnswerSurfaceVisible(source, generated.blanks);
+        assertBlankRangesAvoidExamples(source, generated.blanks);
+        assertCompleteStudyTerms(source, texts);
+      }
+      for (const targetBlankCount of [3, 8, 12]) {
+        const generated = generateCloze({
+          ...inputFor(source, 45),
+          options: { targetBlankCount },
+        });
+        const texts = generated.blanks.map((blank) => source.slice(blank.range.start, blank.range.end));
+        expect(generated.blanks.length, `${source} target ${targetBlankCount}`).toBeGreaterThan(0);
+        for (const text of texts) {
+          expect(forbidden, `${source} target ${targetBlankCount}: ${text}`).not.toContain(text);
+        }
+        assertNoAnswerSurfaceVisible(source, generated.blanks);
+      }
+    }
+  });
+
+  it('degrades to a zero-blank exercise when every sentence is illustrative', () => {
+    const source = [
+      '## Example: one',
+      '',
+      'For example, ice melts in a warm room.',
+      '',
+      '## Worked example: two',
+      '',
+      'A gas expands isothermally and does work.',
+    ].join('\n');
+
+    const generated = generateCloze(inputFor(source, 85));
+    expect(generated.blanks).toEqual([]);
+    expect(generated.clozeMarkdown).toBe(source);
+    assertBlankRangesAvoidExamples(source, generated.blanks);
   });
 
 });

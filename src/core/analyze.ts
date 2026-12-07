@@ -1,15 +1,15 @@
-import { ALGORITHM_VERSION } from './constants.js';
+import { ALGORITHM_VERSION, MAX_SOURCE_BYTES } from './constants.js';
 import { extractCandidates } from './candidates.js';
-import { candidateIdFor } from './hash.js';
+import { isRecord, stableCandidateId } from './candidate-utils.js';
 import { parseMarkdownDocument } from './markdown.js';
-import type {
-  AnalyzeRequest,
-  AnalyzeResponse,
-  Candidate,
-  ClozeWarning,
-  GenerationInput,
-  ProtectedSpan,
-} from './types.js';
+import {
+  normalizeGenerationRequest,
+  sanitizeParsed,
+  sourceByteLength,
+  roughWordCount,
+} from './request.js';
+import { finalizeWarnings, pushSanitizedWarnings } from './warnings.js';
+import type { AnalyzeRequest, AnalyzeResponse, Candidate, ClozeWarning, ProtectedSpan } from './types.js';
 
 /**
  * Analyze a Markdown source for cloze candidates without generating an
@@ -24,21 +24,31 @@ import type {
  */
 export function analyzeCandidates(input: AnalyzeRequest): AnalyzeResponse {
   const warnings: ClozeWarning[] = [];
-  const source = safeSourceMarkdown(input);
-  const difficulty = clampDifficultyValue(
-    (input as { difficulty?: unknown } | null | undefined)?.difficulty,
-    warnings
-  );
+  const request = normalizeGenerationRequest(input, warnings);
+  const source = request.source;
 
-  const generationInput: GenerationInput = {
-    ...(isRecord(input) ? (input as unknown as GenerationInput) : {}),
-    sourceMarkdown: source,
-    difficulty,
-  };
+  if (sourceByteLength(source) > MAX_SOURCE_BYTES) {
+    warnings.push({
+      code: 'SOURCE_TOO_LARGE',
+      message: `Source exceeds the ${Math.floor(MAX_SOURCE_BYTES / 1024)} KiB engine limit; no candidates were produced.`,
+    });
+    return {
+      algorithmVersion: ALGORITHM_VERSION,
+      candidates: [],
+      protectedSpans: [],
+      warnings: finalizeWarnings(warnings),
+      stats: {
+        wordCount: 0,
+        candidateCount: 0,
+        eligibleCandidateCount: 0,
+        protectedSpanCount: 0,
+      },
+    };
+  }
 
-  let parsed: ReturnType<typeof parseMarkdownDocument>;
+  let parsed: ReturnType<typeof sanitizeParsed>;
   try {
-    parsed = parseMarkdownDocument(source);
+    parsed = sanitizeParsed(parseMarkdownDocument(source), source);
   } catch {
     warnings.push({
       code: 'UNSUPPORTED_MARKDOWN_SKIPPED',
@@ -48,7 +58,7 @@ export function analyzeCandidates(input: AnalyzeRequest): AnalyzeResponse {
       algorithmVersion: ALGORITHM_VERSION,
       candidates: [],
       protectedSpans: [],
-      warnings: dedupeWarnings(warnings),
+      warnings: finalizeWarnings(warnings),
       stats: {
         wordCount: roughWordCount(source),
         candidateCount: 0,
@@ -58,20 +68,17 @@ export function analyzeCandidates(input: AnalyzeRequest): AnalyzeResponse {
     };
   }
 
-  const protectedSpans: ProtectedSpan[] = Array.isArray(parsed?.protectedSpans)
-    ? parsed.protectedSpans.filter(isRecord).map((span) => ({ ...(span as ProtectedSpan) }))
-    : [];
-  pushSanitizedWarnings(warnings, parsed?.warnings);
+  const protectedSpans: ProtectedSpan[] = parsed.protectedSpans.map((span) => ({ ...span }));
+  pushSanitizedWarnings(warnings, parsed.warnings);
 
   let candidates: Candidate[] = [];
   try {
-    const extraction = extractCandidates(parsed, generationInput);
-    if (Array.isArray(extraction?.candidates)) {
-      candidates = (extraction.candidates.filter(isRecord) as Candidate[]).map(
-        withStableCandidateId
-      );
-    }
-    pushSanitizedWarnings(warnings, extraction?.warnings);
+    const extraction = extractCandidates(parsed, request.generationInput);
+    candidates = (extraction.candidates.filter(isRecord) as Candidate[]).map((candidate) => ({
+      ...candidate,
+      candidateId: stableCandidateId(candidate),
+    }));
+    pushSanitizedWarnings(warnings, extraction.warnings);
   } catch {
     warnings.push({
       code: 'UNSUPPORTED_MARKDOWN_SKIPPED',
@@ -79,117 +86,16 @@ export function analyzeCandidates(input: AnalyzeRequest): AnalyzeResponse {
     });
   }
 
-  const wordCount =
-    typeof parsed?.wordCount === 'number' && Number.isFinite(parsed.wordCount)
-      ? parsed.wordCount
-      : roughWordCount(source);
-
   return {
     algorithmVersion: ALGORITHM_VERSION,
     candidates,
     protectedSpans,
-    warnings: dedupeWarnings(warnings),
+    warnings: finalizeWarnings(warnings),
     stats: {
-      wordCount,
+      wordCount: parsed.wordCount,
       candidateCount: candidates.length,
       eligibleCandidateCount: candidates.filter((candidate) => candidate?.eligible === true).length,
       protectedSpanCount: protectedSpans.length,
     },
   };
-}
-
-/**
- * Replace the extractor's candidate id with a stable content hash
- * (`cand_<20 hex>` over surface/range/block/kind/occurrence), so ids
- * exposed by the API do not shift when unrelated candidates are added.
- */
-function withStableCandidateId(candidate: Candidate): Candidate {
-  return {
-    ...candidate,
-    candidateId: candidateIdFor({
-      algorithmVersion: ALGORITHM_VERSION,
-      surface: candidate.surface ?? null,
-      normalizedSurface: candidate.normalizedSurface ?? null,
-      kind: candidate.kind ?? null,
-      range: candidate.range ?? null,
-      blockId: candidate.blockId ?? null,
-      occurrence: candidate.occurrence ?? null,
-    }),
-  };
-}
-
-function safeSourceMarkdown(input: unknown): string {
-  if (!isRecord(input)) return '';
-  const raw: unknown = (input as { sourceMarkdown?: unknown }).sourceMarkdown;
-  if (typeof raw === 'string') return raw;
-  if (raw === null || raw === undefined) return '';
-  try {
-    return String(raw);
-  } catch {
-    return '';
-  }
-}
-
-function clampDifficultyValue(raw: unknown, warnings: ClozeWarning[]): number {
-  if (raw === undefined) return 50;
-  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
-    warnings.push({
-      code: 'TARGET_CLAMPED',
-      message: 'Difficulty was invalid and has been defaulted to 50.',
-    });
-    return 50;
-  }
-  const rounded = Math.round(raw);
-  if (rounded < 0) {
-    warnings.push({ code: 'TARGET_CLAMPED', message: 'Difficulty clamped to 0.' });
-    return 0;
-  }
-  if (rounded > 100) {
-    warnings.push({ code: 'TARGET_CLAMPED', message: 'Difficulty clamped to 100.' });
-    return 100;
-  }
-  return rounded;
-}
-
-function roughWordCount(source: string): number {
-  try {
-    return source.match(/\S+/g)?.length ?? 0;
-  } catch {
-    return 0;
-  }
-}
-
-function pushSanitizedWarnings(target: ClozeWarning[], incoming: unknown): void {
-  if (!Array.isArray(incoming)) return;
-  for (const warning of incoming) {
-    if (!isRecord(warning)) continue;
-    const { code, message, range } = warning as ClozeWarning;
-    if (typeof code !== 'string' || typeof message !== 'string') continue;
-    const clean: ClozeWarning = { code, message };
-    if (
-      isRecord(range) &&
-      typeof range.start === 'number' &&
-      typeof range.end === 'number'
-    ) {
-      clean.range = { start: range.start, end: range.end };
-    }
-    target.push(clean);
-  }
-}
-
-function dedupeWarnings(warnings: ClozeWarning[]): ClozeWarning[] {
-  const seen = new Set<string>();
-  const result: ClozeWarning[] = [];
-  for (const warning of warnings) {
-    const key = `${warning.code}|${warning.message}|${warning.range?.start ?? ''}|${warning.range?.end ?? ''}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push(warning);
-    if (result.length >= 500) break;
-  }
-  return result;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }

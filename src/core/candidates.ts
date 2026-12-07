@@ -1,6 +1,27 @@
-import type { Candidate, CandidateKind, GenerationInput, ProtectedSpan } from './types.js';
+import type { Candidate, CandidateKind, GenerationInput, ProtectedSpan, SourceRange } from './types.js';
 import type { CandidateExtraction, ParsedDocument, ParsedTextNode } from './internal.js';
-import { resolveDifficulty } from './select.js';
+import { resolveDifficulty } from './difficulty.js';
+import { buildRangeIndex, rangeKeyOf, type RangeIndex } from './ranges.js';
+import { MAX_CANDIDATES, MAX_SOURCE_BYTES } from './constants.js';
+import {
+  STOPWORDS,
+  TERM_SHADOW_MAX_WORDS,
+  isCapitalizedTerm,
+  eligibleWordTok,
+  gapIsWhitespace,
+  isProvenNounWord,
+  isProvenNounPhrase,
+  enumerateAmbiguousTermWindows,
+  enumerateNominalAmbiguityRuns,
+  enumeratePhrases,
+  enumerateNominalRuns,
+  hasBarePredicateWithObject,
+  isSupportingDeterminer,
+  isThirdPersonLike,
+  requiresThirdPersonDisambiguation,
+  type TermToken,
+  type TermTokenClass,
+} from './term-proof.js';
 
 /**
  * Candidate extraction over a parsed document.
@@ -15,20 +36,9 @@ import { resolveDifficulty } from './select.js';
  * (see select.ts) applies the resolved minimum score.
  */
 
-export const STOPWORDS = new Set(
-  (
-    'a an the and or but if then else when while although though because since unless until so yet for nor ' +
-    'of in on at by to from with without within into onto upon over under above below between through during before after against about around behind beside beyond across behind per via ' +
-    'i you he she it we they me him her us them my your his its our their mine yours hers ours theirs ' +
-    'is are was were be been being am do does did done have has had having will would shall should can could may might must ' +
-    'this that these those there here what which who whom whose when where why how ' +
-    'all any both each few more most other some such no nor not only own same than too very just also now as ' +
-    'one two first second also often always never sometimes usually really quite rather almost already still even ever just merely simply actually basically literally ' +
-    'get gets got make makes made take takes took go goes went gone come comes came see sees saw know knows knew think thinks thought ' +
-    'called known defined refers mentioned using used use uses say says said tell tells told ask asks asked ' +
-    'let lets etc ie eg vs per via amongst among towards toward upon within without across behind beyond plus except but'
-  ).split(/\s+/),
-);
+// Compatibility re-export: upstream study/card extraction imports STOPWORDS
+// from this module, while the parsed term grammar owns the canonical set.
+export { STOPWORDS };
 
 const UNITS = new Set(
   (
@@ -48,24 +58,20 @@ const ELEMENTS = new Set(
 const SINGLE_SEGMENT_OK = new Set(['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br', 'I']);
 
 // Groups: 1 = parenthesised chemistry (Ca(OH)2), 2 = number, 3 = word-ish token.
+// Fractions come before plain decimals so `3/4` is one number token, not `3`
+// followed by `4`.
 const TOKEN_RE =
-  /((?:[A-Z][a-z]?\d*)+\((?:[A-Z][a-z]?\d*)+\)\d*)|(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\.\d+|\d+\/\d+)|([\p{L}\p{N}]+(?:['’ʼ-][\p{L}\p{N}]+)*)/gu;
+  /((?:[A-Z][a-z]?\d*)+\((?:[A-Z][a-z]?\d*)+\)\d*)|(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\/\d+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\.\d+)|([\p{L}\p{N}]+(?:['’ʼ-][\p{L}\p{N}]+)*(?:[+＋⁺]|[−⁻])?)/gu;
 
-type TokClass = 'word' | 'number' | 'chemistry' | 'mixed';
+/** Charge-bearing tokens are atomic: `NAD+`, `K+`, `Ca2+`, `O2−`. A blank
+ * must never stop before the charge and leave `+` visible in the answer. */
+const CHARGE_SUFFIX_RE = /[+＋⁺−⁻]$/u;
+/** All-caps gene/protein symbols such as `GLUT4` are names, not arbitrary
+ * alphanumeric debris. `Word2` deliberately remains mixed/ineligible. */
+const GENE_SYMBOL_RE = /^\p{Lu}{2,}\d+[A-Za-z]*$/u;
 
-type Tok = {
-  text: string;
-  start: number;
-  end: number;
-  node: ParsedTextNode;
-  idx: number;
-  cls: TokClass;
-  normalized: string;
-  letters: number;
-  digits: number;
-  sentenceStart: boolean;
-  acronym: boolean;
-};
+type TokClass = TermTokenClass;
+type Tok = TermToken;
 
 type PendingCandidate = Omit<Candidate, 'candidateId' | 'occurrence'>;
 
@@ -113,15 +119,7 @@ function validateChemistry(token: string): boolean {
   return hasDigit && SINGLE_SEGMENT_OK.has((segs[0] as ElementSeg).symbol);
 }
 
-function isCapitalizedTerm(tok: Tok): boolean {
-  return /^\p{Lu}\p{Ll}+$/u.test(tok.text) && !tok.sentenceStart;
-}
-
-function eligibleWordTok(tok: Tok): boolean {
-  return tok.cls === 'word' && !STOPWORDS.has(tok.normalized) && (tok.letters >= 3 || tok.acronym);
-}
-
-function tokenizeNode(node: ParsedTextNode): Tok[] {
+export function tokenizeNode(node: ParsedTextNode): Tok[] {
   const toks: Tok[] = [];
   const raw = node.text;
   for (const m of raw.matchAll(TOKEN_RE)) {
@@ -130,27 +128,41 @@ function tokenizeNode(node: ParsedTextNode): Tok[] {
     const localStart = m.index ?? 0;
     const letters = countMatches(text, /\p{L}/gu);
     const digits = countMatches(text, /\p{Nd}/gu);
+    const charged = CHARGE_SUFFIX_RE.test(text);
+    const uncharged = charged ? text.slice(0, -1) : text;
     let cls: TokClass;
     if (m[1] !== undefined) {
       cls = validateChemistry(text) ? 'chemistry' : 'mixed';
     } else if (m[2] !== undefined) {
       cls = 'number';
     } else if (digits === 0) {
-      cls = 'word';
+      cls = charged ? 'chemistry' : 'word';
     } else {
-      cls = validateChemistry(text) ? 'chemistry' : 'mixed';
+      cls = validateChemistry(uncharged) ? 'chemistry' : charged ? 'chemistry' : 'mixed';
     }
-    const prefix = raw.slice(0, localStart).trimEnd();
-    let sentenceStart = false;
-    if (prefix === '') {
-      sentenceStart = true;
-    } else {
-      const stripped = prefix.replace(/["'”’)\]]+$/u, '');
-      const last = stripped.length > 0 ? (stripped[stripped.length - 1] as string) : '';
-      sentenceStart = '.!?;:'.includes(last);
+    if (cls === 'mixed' && GENE_SYMBOL_RE.test(uncharged)) cls = 'word';
+    // Look backward only over the gap and the optional closing quote/bracket
+    // run. Slicing and regex-replacing the whole prefix per token is quadratic
+    // on a single huge paragraph.
+    let sentenceStart = true;
+    let previous = localStart - 1;
+    while (previous >= 0 && /\s/u.test(raw[previous] as string)) previous -= 1;
+    if (previous >= 0) {
+      if (/["'”’)\]]/u.test(raw[previous] as string)) {
+        while (previous >= 0 && /["'”’)\]]/u.test(raw[previous] as string)) previous -= 1;
+        sentenceStart = false;
+        if (previous >= 0) {
+          sentenceStart = '.!?;:'.includes(raw[previous] as string);
+        }
+      } else {
+        sentenceStart = '.!?;:'.includes(raw[previous] as string);
+      }
     }
-    const bare = text.replace(/['’ʼ-]/gu, '');
-    const acronym = cls === 'word' && letters >= 2 && /^\p{Lu}+$/u.test(bare);
+    const bare = uncharged.replace(/['’ʼ-]/gu, '');
+    const acronym =
+      cls === 'word' &&
+      letters >= 2 &&
+      (/^\p{Lu}+$/u.test(bare) || GENE_SYMBOL_RE.test(uncharged));
     toks.push({
       text,
       start: node.range.start + localStart,
@@ -168,15 +180,11 @@ function tokenizeNode(node: ParsedTextNode): Tok[] {
   return toks;
 }
 
-function overlapsAny(start: number, end: number, spans: ProtectedSpan[]): boolean {
-  return spans.some((s) => start < s.range.end && s.range.start < end);
-}
-
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function contextBonus(node: ParsedTextNode, parsed: ParsedDocument): { bonus: number; reasons: string[] } {
+function contextBonus(node: ParsedTextNode, blockById: Map<string, ParsedDocument['blocks'][number]>): { bonus: number; reasons: string[] } {
   let bonus = 0;
   const reasons: string[] = [];
   const ctx = node.context;
@@ -190,7 +198,7 @@ function contextBonus(node: ParsedTextNode, parsed: ParsedDocument): { bonus: nu
   }
   let headingDepth = ctx.headingDepth;
   if (headingDepth === undefined) {
-    const block = parsed.blocks.find((b) => b.blockId === node.blockId);
+    const block = blockById.get(node.blockId);
     if (block?.type === 'heading') headingDepth = block.depth ?? 1;
   }
   if (headingDepth !== undefined) {
@@ -224,32 +232,6 @@ function definitionBonus(node: ParsedTextNode, startLocal: number, endLocal: num
   return { bonus: 0, reasons: [] };
 }
 
-function gapIsWhitespace(node: ParsedTextNode, a: Tok, b: Tok): boolean {
-  const between = node.text.slice(a.end - node.range.start, b.start - node.range.start);
-  return /^\s+$/.test(between);
-}
-
-type PhraseWindow = { from: number; to: number; contentCount: number };
-
-function enumeratePhrases(node: ParsedTextNode, toks: Tok[], maxLen: number): PhraseWindow[] {
-  const out: PhraseWindow[] = [];
-  if (maxLen < 2) return out;
-  for (let i = 0; i < toks.length; i += 1) {
-    const first = toks[i] as Tok;
-    if (!eligibleWordTok(first)) continue;
-    let content = 1;
-    const maxJ = Math.min(toks.length - 1, i + maxLen - 1);
-    for (let j = i + 1; j <= maxJ; j += 1) {
-      const tok = toks[j] as Tok;
-      if (tok.cls !== 'word') break;
-      if (!gapIsWhitespace(node, toks[j - 1] as Tok, tok)) break;
-      if (eligibleWordTok(tok)) content += 1;
-      if (eligibleWordTok(tok) && content >= 2) out.push({ from: i, to: j, contentCount: content });
-    }
-  }
-  return out;
-}
-
 function repeatedBonus(freq: number): number {
   return freq >= 2 ? Math.min(4, freq - 1) : 0;
 }
@@ -277,6 +259,39 @@ function isSimpleMath(inner: string): boolean {
   return /^[\p{L}\p{N}\s+\-*/=^()[\]{}<>.,:;!?%|_]+$/u.test(t);
 }
 
+// Generic structural labels (section titles, document titles, problem-set
+// headings) carry no recall value. Their *content* stays fully blankable;
+// only the heading text itself is protected from automatic blanks.
+const STRUCTURAL_HEADING_RE = new RegExp(
+  '^(?:(?:chapter|unit|section|part|module)\\s+[0-9ivx]+[.:)]?\\s*)?' +
+    '(?:(?:key|core|main|important|essential)\\s+)?' +
+    '(?:terms?|concepts?|definitions?|vocabulary|notes?|study\\s+guide|summary|overview|' +
+    'introduction|review|contents?|topics?|outline|objectives?|learning\\s+objectives?|' +
+    'references?|bibliography|further\\s+reading|exercises?|practice(?:\\s+(?:problems?|questions?))?|' +
+    'problems?|questions?|formulas?|equations?|glossary|appendix|problem\\s+set|' +
+    'processes?|stages?|steps?|laws?|principles?|rules?|mechanisms?|types?|functions?|' +
+    'features?|properties?|structures?|examples?|cases?|applications?|uses?|' +
+    'advantages?|disadvantages?|limitations?|assumptions?|derivations?|proofs?|theorems?)$|' +
+    '.*\\b(?:study\\s+guide|lecture\\s+notes|class\\s+notes|review\\s+sheet|notes)\\s*$',
+  'i',
+);
+
+// Generic nouns that are not worth blanking on their own ("First law",
+// "Key processes"). Multi-word terms such as "first law of thermodynamics"
+// remain eligible.
+const GENERIC_HEADING_WORDS = new Set(
+  (
+    'law laws process processes stage stages step steps type types function functions ' +
+    'feature features property properties structure structures example examples case cases ' +
+    'application applications use uses advantage advantages disadvantage disadvantages ' +
+    'limitation limitations assumption assumptions derivation derivations proof proofs ' +
+    'theorem theorems principle principles rule rules mechanism mechanisms formula formulas ' +
+    'equation equations question questions problem problems answer answers summary overview ' +
+    'introduction review notes concept concepts term terms definition definitions vocabulary ' +
+    'outline topic topics objective objectives'
+  ).split(' '),
+);
+
 const KIND_ORDER: Record<CandidateKind, number> = {
   math: 0,
   unit: 1,
@@ -292,6 +307,44 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
   const phraseMax = resolved.phraseMaxWords;
   const source = parsed.sourceMarkdown;
   const protectedSpans = parsed.protectedSpans;
+  const protectedIndex = buildRangeIndex(protectedSpans.map((span) => span.range));
+  const nonMathProtectedIndex: RangeIndex = buildRangeIndex(
+    protectedSpans
+      .filter((span) => span.kind !== 'inline-math' && span.kind !== 'display-math')
+      .map((span) => span.range),
+  );
+  const illustrativeIndex = buildRangeIndex(
+    (parsed.illustrativeSpans ?? []).map((span) => span.range),
+  );
+  const blockById = new Map(parsed.blocks.map((block) => [block.blockId, block]));
+  const tableHeaderBlockIds = new Set(
+    parsed.blocks
+      .filter((block) => block.type === 'table-cell' && block.isTableHeader)
+      .map((block) => block.blockId),
+  );
+  const headingTextByBlock = new Map<string, string>();
+  for (const node of parsed.textNodes) {
+    if (blockById.get(node.blockId)?.type !== 'heading') continue;
+    const previous = headingTextByBlock.get(node.blockId) ?? '';
+    headingTextByBlock.set(node.blockId, `${previous} ${node.text}`);
+  }
+  const structuralHeadingBlocks = new Set<string>();
+  for (const [blockId, text] of headingTextByBlock) {
+    if (STRUCTURAL_HEADING_RE.test(text.trim())) structuralHeadingBlocks.add(blockId);
+  }
+  const warnings: CandidateExtraction['warnings'] = [];
+  // Public generation/analyze paths reject oversized sources before parsing.
+  // A direct internal extraction on a larger parsed document gets the same
+  // fail-closed treatment instead of spending seconds proving terms that can
+  // never be returned through the API.
+  if (source.length > MAX_SOURCE_BYTES) {
+    warnings.push({
+      code: 'INPUT_LIMIT_REACHED',
+      message: `Candidate extraction skipped for a source above ${Math.floor(MAX_SOURCE_BYTES / 1024)} KiB.`,
+    });
+    return { candidates: [], warnings };
+  }
+  let candidateLimitReached = false;
 
   // Tokenize every prose node once; frequency maps span the whole document.
   const nodeToks = new Map<ParsedTextNode, Tok[]>();
@@ -317,16 +370,201 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     }
   }
 
+  // Every proper subspan of a proven term is shadowed, independently of the
+  // current difficulty cap. This is what keeps a lowered difficulty, an
+  // excluded phrase, or a backfill pass from exposing any fragment of a term,
+  // whether it is the head, tail, interior, or an atomic head such as H3.
+  const shadowedTokenRanges = new Set<string>();
+  const shadowedPhraseRanges = new Set<string>();
+  const shadowPhraseMax = Math.max(TERM_SHADOW_MAX_WORDS, phraseMax);
+  for (const node of parsed.textNodes) {
+    const toks = nodeToks.get(node) ?? [];
+    for (const w of enumeratePhrases(node, toks, shadowPhraseMax)) {
+      if (!isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
+      for (let i = w.from; i <= w.to; i += 1) {
+        const tok = toks[i] as Tok;
+        shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
+      }
+      for (let start = w.from; start <= w.to; start += 1) {
+        for (let end = start; end <= w.to; end += 1) {
+          if (start === w.from && end === w.to) continue;
+          const first = toks[start] as Tok;
+          const last = toks[end] as Tok;
+          shadowedPhraseRanges.add(rangeKeyOf({ start: first.start, end: last.end }));
+        }
+      }
+    }
+
+    // A proven phrase that is only the prefix of a longer content run ending
+    // at an ambiguous 3sg-shaped head is a truncation of that run. The full
+    // run cannot prove (`sodium dependent glucose transporters`), so shadow the
+    // run and every sub-span; otherwise `sodium dependent glucose` would be
+    // blankable as if it were the whole term. A determiner-led run is exempt:
+    // `The ...` can make the full phrase nominal.
+    for (const w of enumeratePhrases(node, toks, shadowPhraseMax)) {
+      if (!isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
+      let runTo = w.to;
+      while (runTo + 1 < toks.length) {
+        // If the current end is already the ambiguous 3sg-looking head of a
+        // clause (`transporters require ...`), stop here. Extending through
+        // the predicate would make `last` the verb and miss the truncation.
+        if (isThirdPersonLike(toks[runTo]) && hasBarePredicateWithObject(toks, runTo)) {
+          break;
+        }
+        const next = toks[runTo + 1] as Tok;
+        const content =
+          (next.cls === 'word' && !STOPWORDS.has(next.normalized)) || next.cls === 'chemistry';
+        if (!content || !gapIsWhitespace(node, toks[runTo] as Tok, next)) break;
+        // Include an ambiguous head even when the predicate that follows it is
+        // a content word (`require`, `rely`), then stop the run at that head.
+        if (isThirdPersonLike(next) && hasBarePredicateWithObject(toks, runTo + 1)) {
+          runTo += 1;
+          break;
+        }
+        runTo += 1;
+      }
+      if (runTo <= w.to) continue;
+      const last = toks[runTo] as Tok;
+      if (!isThirdPersonLike(last)) continue;
+      if (!hasBarePredicateWithObject(toks, runTo)) continue;
+      if (isProvenNounPhrase(source, node, toks, w.from, runTo)) continue;
+      const lead = w.from > 0 ? toks[w.from - 1] : undefined;
+      if (
+        lead !== undefined &&
+        lead.cls === 'word' &&
+        isSupportingDeterminer(toks, w.from - 1) &&
+        gapIsWhitespace(node, lead, toks[w.from] as Tok)
+      ) {
+        continue;
+      }
+      for (let i = w.from; i <= runTo; i += 1) {
+        const tok = toks[i] as Tok;
+        shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
+      }
+      for (let start = w.from; start <= runTo; start += 1) {
+        for (let end = start; end <= runTo; end += 1) {
+          const first = toks[start] as Tok;
+          const last = toks[end] as Tok;
+          shadowedPhraseRanges.add(rangeKeyOf({ start: first.start, end: last.end }));
+        }
+      }
+    }
+
+    // A span rejected only because its trailing `-s` word could be a predicate
+    // has no blankable fragment either: `concentration of sodium` truncates
+    // `concentration of sodium ions`, and `boundary` alone would truncate
+    // `boundary collides`. Shadow the whole window, every token in it, and
+    // every sub-span, so neither a prefix, a suffix, an interior window, nor a
+    // single word of it can be emitted at this occurrence. The scan walks raw
+    // windows rather than proven ones because these windows are, by
+    // definition, not proven.
+    for (const w of enumerateAmbiguousTermWindows(node, toks, shadowPhraseMax)) {
+      for (let i = w.from; i <= w.to; i += 1) {
+        const tok = toks[i] as Tok;
+        shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
+      }
+      for (let start = w.from; start <= w.to; start += 1) {
+        for (let end = start; end <= w.to; end += 1) {
+          const first = toks[start] as Tok;
+          const last = toks[end] as Tok;
+          const key = rangeKeyOf({ start: first.start, end: last.end });
+          shadowedPhraseRanges.add(key);
+        }
+      }
+    }
+
+    // A nominal run is the unit of completeness. When the whole run
+    // (`calcium calmodulin dependent kinase II`, `long term potentiation`,
+    // `carrier proteins`) is not a proven term, every prefix, tail and
+    // interior window of it is a truncation, not a standalone term. Shadow
+    // the whole run at this occurrence so include/exclude/backfill cannot
+    // resurrect a piece of it either. The rule fires only when the run has an
+    // unresolved plural tail (`carrier proteins`) or a named left edge
+    // (`Calcium ...`); an ordinary unproven adjective+noun pair is handled by
+    // the existing phrase proof, not by silencing the sentence.
+    for (const w of enumerateNominalRuns(node, toks)) {
+      if (isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
+      const firstTok = toks[w.from] as Tok;
+      const ambiguousTail = requiresThirdPersonDisambiguation(node, toks, w.from, w.to);
+      const namedStart =
+        firstTok.cls === 'word' &&
+        (firstTok.acronym || /^\p{Lu}/u.test(firstTok.text));
+      // A proven term that is only a prefix of the run (`sodium potassium` in
+      // `sodium potassium pump`) is a truncation too; silence the entire run
+      // rather than emitting the prefix.
+      let provenPrefix = false;
+      for (let end = w.from + 1; end < w.to; end += 1) {
+        if (isProvenNounPhrase(source, node, toks, w.from, end)) {
+          provenPrefix = true;
+          break;
+        }
+      }
+      if (!ambiguousTail && !namedStart && !provenPrefix) continue;
+      for (let i = w.from; i <= w.to; i += 1) {
+        const tok = toks[i] as Tok;
+        shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
+      }
+      for (let start = w.from; start <= w.to; start += 1) {
+        for (let end = start; end <= w.to; end += 1) {
+          const first = toks[start] as Tok;
+          const last = toks[end] as Tok;
+          const key = rangeKeyOf({ start: first.start, end: last.end });
+          shadowedPhraseRanges.add(key);
+        }
+      }
+    }
+
+    // The whole nominal window around an uncertain third-person word must be
+    // blankable or silent. When the complete window (`mitochondrial outer
+    // membrane pores`, `ribosomal protein gene clusters`) is not provable, its
+    // prefixes (`mitochondrial outer`, `ribosomal protein gene`) are
+    // truncations, so shadow every window and token in the run at this
+    // occurrence rather than emitting a head or interior slice.
+    for (const w of enumerateNominalAmbiguityRuns(node, toks)) {
+      for (let i = w.from; i <= w.to; i += 1) {
+        const tok = toks[i] as Tok;
+        shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
+      }
+      for (let start = w.from; start <= w.to; start += 1) {
+        for (let end = start; end <= w.to; end += 1) {
+          const first = toks[start] as Tok;
+          const last = toks[end] as Tok;
+          const key = rangeKeyOf({ start: first.start, end: last.end });
+          shadowedPhraseRanges.add(key);
+        }
+      }
+    }
+  }
+
   const pending: PendingCandidate[] = [];
+  const pushCandidate = (candidate: PendingCandidate): boolean => {
+    if (pending.length >= MAX_CANDIDATES) {
+      candidateLimitReached = true;
+      return false;
+    }
+    pending.push(candidate);
+    return true;
+  };
 
   for (const node of parsed.textNodes) {
     const toks = nodeToks.get(node) ?? [];
-    const ctx = contextBonus(node, parsed);
+    const ctx = contextBonus(node, blockById);
+    const headingBlock = blockById.get(node.blockId)?.type === 'heading';
 
     const pushTokenCandidate = (tok: Tok, kind: CandidateKind, rangeStart: number, rangeEnd: number, score: number, reasons: string[], extraIneligible: string[] = []) => {
       const ineligibleReasons = [...extraIneligible];
-      if (overlapsAny(rangeStart, rangeEnd, protectedSpans)) ineligibleReasons.push('protected-overlap');
-      pending.push({
+      if (protectedIndex.overlaps(rangeStart, rangeEnd)) ineligibleReasons.push('protected-overlap');
+      if (illustrativeIndex.overlaps(rangeStart, rangeEnd)) {
+        ineligibleReasons.push('illustrative-example');
+      }
+      if (structuralHeadingBlocks.has(node.blockId)) ineligibleReasons.push('structural-label');
+      if (tableHeaderBlockIds.has(node.blockId)) ineligibleReasons.push('structural-label');
+      if (
+        shadowedTokenRanges.has(rangeKeyOf({ start: rangeStart, end: rangeEnd }))
+      ) {
+        ineligibleReasons.push('phrase-shadow');
+      }
+      pushCandidate({
         surface: source.slice(rangeStart, rangeEnd),
         normalizedSurface: source.slice(rangeStart, rangeEnd).trim().toLowerCase(),
         kind,
@@ -426,7 +664,27 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         }
       }
       if (stopword) score = 0;
-      pending.push({
+      if (
+        !isProvenNounWord(source, node, toks, ti) ||
+        GENERIC_HEADING_WORDS.has(tok.normalized)
+      ) {
+        ineligible.push('predicate-verb');
+      }
+      if (protectedIndex.overlaps(tok.start, tok.end)) ineligible.push('protected-overlap');
+      if (illustrativeIndex.overlaps(tok.start, tok.end)) ineligible.push('illustrative-example');
+      // Headings are navigation, not recall content. Even a concept-shaped
+      // heading ("Spontaneity") is a section title; manual includes remain the
+      // explicit opt-in for targeting one.
+      if (headingBlock) ineligible.push('section-title');
+      if (structuralHeadingBlocks.has(node.blockId)) ineligible.push('structural-label');
+      if (headingBlock && GENERIC_HEADING_WORDS.has(tok.normalized)) {
+        ineligible.push('structural-label');
+      }
+      if (tableHeaderBlockIds.has(node.blockId)) ineligible.push('structural-label');
+      if (shadowedTokenRanges.has(rangeKeyOf({ start: tok.start, end: tok.end }))) {
+        ineligible.push('phrase-shadow');
+      }
+      pushCandidate({
         surface: tok.text,
         normalizedSurface: tok.normalized,
         kind: 'word',
@@ -434,13 +692,9 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         blockId: node.blockId,
         score: round2(score),
         reasons: stopword ? [] : reasons,
-        eligible: false,
+        eligible: ineligible.length === 0,
         ineligibleReasons: ineligible,
       });
-      // Eligibility is finalized above except for protected overlap:
-      const last = pending[pending.length - 1] as PendingCandidate;
-      if (overlapsAny(tok.start, tok.end, protectedSpans)) last.ineligibleReasons.push('protected-overlap');
-      last.eligible = last.ineligibleReasons.length === 0;
     });
 
     // Phrase candidates (never across text-node boundaries, by construction).
@@ -460,6 +714,12 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         } else if (isCapitalizedTerm(first)) {
           score += 2;
           reasons.push('capitalized-term');
+        } else if (first.sentenceStart && /^\p{Lu}/u.test(first.text)) {
+          // A capitalised term at a sentence start (`Tight junctions`,
+          // `Gap junctions`) is still a named term; without this signal the
+          // 45/70 difficulty floor can push it out to a lower-value object.
+          score += 1.5;
+          reasons.push('sentence-start-term');
         }
         const rep = repeatedBonus(phraseFreq.get(normalized) ?? 0);
         if (rep > 0) {
@@ -472,8 +732,31 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
           reasons.push(...def.reasons);
         }
         const ineligibleReasons: string[] = [];
-        if (overlapsAny(first.start, lastTok.end, protectedSpans)) ineligibleReasons.push('protected-overlap');
-        pending.push({
+        if (protectedIndex.overlaps(first.start, lastTok.end)) {
+          ineligibleReasons.push('protected-overlap');
+        }
+        if (illustrativeIndex.overlaps(first.start, lastTok.end)) {
+          ineligibleReasons.push('illustrative-example');
+        }
+        if (headingBlock) ineligibleReasons.push('section-title');
+        if (structuralHeadingBlocks.has(node.blockId)) {
+          ineligibleReasons.push('structural-label');
+        }
+        if (tableHeaderBlockIds.has(node.blockId)) {
+          ineligibleReasons.push('structural-label');
+        }
+        if (!isProvenNounPhrase(source, node, toks, w.from, w.to)) {
+          ineligibleReasons.push('predicate-clause');
+        }
+        if (
+          shadowedPhraseRanges.has(
+            rangeKeyOf({ start: first.start, end: lastTok.end }),
+          )
+        ) {
+          ineligibleReasons.push('phrase-shadow');
+        }
+
+        pushCandidate({
           surface: source.slice(first.start, lastTok.end),
           normalizedSurface: normalized,
           kind: 'phrase',
@@ -504,14 +787,14 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     if (!closed) ineligibleReasons.push('unclosed-math');
     else if (!isSimpleMath(inner)) ineligibleReasons.push('math-not-simple');
     if (simple && !resolved.includeMathExpressions) ineligibleReasons.push('math-disabled-by-difficulty');
-    const nonMathOverlap = protectedSpans.some(
-      (s) =>
-        s !== span &&
-        !(s.kind === 'inline-math' || s.kind === 'display-math') &&
-        span.range.start < s.range.end &&
-        s.range.start < span.range.end,
-    );
-    if (nonMathOverlap) ineligibleReasons.push('protected-overlap');
+    if (nonMathProtectedIndex.overlaps(span.range.start, span.range.end)) {
+      ineligibleReasons.push('protected-overlap');
+    }
+    if (illustrativeIndex.overlaps(span.range.start, span.range.end)) {
+      ineligibleReasons.push('illustrative-example');
+    }
+    if (structuralHeadingBlocks.has(blockId)) ineligibleReasons.push('structural-label');
+    if (tableHeaderBlockIds.has(blockId)) ineligibleReasons.push('structural-label');
     let score = 0;
     const reasons: string[] = [];
     if (simple) {
@@ -521,7 +804,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     } else {
       reasons.push('complex-math');
     }
-    pending.push({
+    pushCandidate({
       surface: raw,
       normalizedSurface: raw.trim().toLowerCase(),
       kind: 'math',
@@ -531,6 +814,13 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
       reasons,
       eligible: ineligibleReasons.length === 0,
       ineligibleReasons,
+    });
+  }
+
+  if (candidateLimitReached) {
+    warnings.push({
+      code: 'INPUT_LIMIT_REACHED',
+      message: `Candidate extraction stopped after ${MAX_CANDIDATES} candidates; later content was not considered.`,
     });
   }
 
@@ -553,5 +843,28 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     };
   });
 
-  return { candidates, warnings: [] };
+  return { candidates, warnings };
+}
+
+/**
+ * All proven multiword terms within the shadow window used by extraction.
+ * This exposes the same proof to invariant tests without duplicating the
+ * grammar or the occurrence-local shadow map.
+ */
+export function collectProvenTermRanges(
+  parsed: ParsedDocument,
+  maxWords = TERM_SHADOW_MAX_WORDS,
+): SourceRange[] {
+  const source = parsed.sourceMarkdown;
+  const ranges: SourceRange[] = [];
+  for (const node of parsed.textNodes) {
+    const toks = tokenizeNode(node);
+    for (const window of enumeratePhrases(node, toks, maxWords)) {
+      if (!isProvenNounPhrase(source, node, toks, window.from, window.to)) continue;
+      const first = toks[window.from] as Tok;
+      const last = toks[window.to] as Tok;
+      ranges.push({ start: first.start, end: last.end });
+    }
+  }
+  return ranges;
 }

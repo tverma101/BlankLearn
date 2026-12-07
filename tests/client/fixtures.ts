@@ -1,4 +1,5 @@
-import { resolveDifficulty } from '../../src/core/select';
+import { resolveDifficulty } from '../../src/core/difficulty';
+import { ALGORITHM_VERSION } from '../../src/core/constants';
 import type {
   BlankMetadata,
   GenerateResponse,
@@ -27,7 +28,7 @@ export const GENERATION_INPUT: GenerationInput = {
 export function makeGenerateResponse(overrides: Partial<GenerateResponse> = {}): GenerateResponse {
   return {
     exerciseId: 'exercise-test-1',
-    algorithmVersion: 'blanklearn-cloze-v2',
+    algorithmVersion: ALGORITHM_VERSION,
     difficulty: resolveDifficulty(70),
     clozeMarkdown: '# Cells\n\nThe ⟦BL000001⟧ makes ⟦BL000002⟧ energy.',
     blanks: [

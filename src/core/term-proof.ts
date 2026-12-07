@@ -1,0 +1,1914 @@
+import type { ParsedTextNode } from './internal.js';
+
+/**
+ * Structural term proof for the cloze selector.
+ *
+ * This module owns the question "is this span a complete, answerable noun
+ * phrase?" It does not know about scoring, difficulty, Markdown context or
+ * selection.
+ *
+ * The proof is a positive, closed noun-phrase grammar:
+ *
+ *   NP := determiner? (adjective | proper-name)* noun-head (compound-head)*
+ *         (('of' | 'in') determiner? (adjective | proper-name)* noun-head ...)*
+ *
+ * A span is eligible only when every token has a closed-grammar role. A token
+ * that could be a finite or non-finite verb form is never a head, and a bare
+ * token is a head only in a position that structurally requires a noun
+ * (after a determiner, adjective, preposition, numeral, coordinator or
+ * predicate). Anything ambiguous is rejected. Precision beats recall: losing
+ * a blank is acceptable, a clause or fragment blank is not.
+ */
+
+export type TermTokenClass = 'word' | 'number' | 'chemistry' | 'mixed';
+
+/** Shared token shape produced by candidates.ts's tokenizer. */
+export type TermToken = {
+  text: string;
+  start: number;
+  end: number;
+  node: ParsedTextNode;
+  idx: number;
+  cls: TermTokenClass;
+  normalized: string;
+  letters: number;
+  digits: number;
+  sentenceStart: boolean;
+  acronym: boolean;
+};
+
+export type PhraseWindow = {
+  from: number;
+  to: number;
+  contentCount: number;
+};
+
+/** Terms can be longer than a difficulty's phrase cap. Shadowing uses this
+ * wider window so a head, tail, or interior cannot leak as a fragment. It is
+ * deliberately wider than any selection phrase cap, including stacked of/in
+ * chains; this is a proof boundary, not a density knob. */
+export const TERM_SHADOW_MAX_WORDS = 32;
+
+export const STOPWORDS = new Set(
+  (
+    'a an the and or but if then else when while although though because since unless until so yet for nor ' +
+    'of in on at by to from with without within into onto upon over under above below between through during before after against about around behind beside beyond across behind per via ' +
+    'i you he she it we they me him her us them my your his its our their mine yours hers ours theirs ' +
+    'is are was were be been being am do does did done have has had having will would shall should can could may might must ' +
+    'this that these those there here what which who whom whose when where why how ' +
+    'all any both each few more most many several much little enough other some such no nor not only own same than too very just also now as ' +
+    'one two first second also often always never sometimes usually really quite rather almost already still even ever just merely simply actually basically literally ' +
+    'get gets got make makes made take takes took go goes went gone come comes came see sees saw know knows knew think thinks thought ' +
+    'called known defined refers mentioned using used use uses say says said tell tells told ask asks asked ' +
+    'let lets etc ie eg vs per via amongst among towards toward upon within without across behind beyond plus except but ' +
+    'calculate calculates calculated calculating compute computes computed computing determine determines determined determining ' +
+    'explain explains explained explaining describe describes described describing define defines defined defining ' +
+    'identify identifies identified identifying evaluate evaluates evaluated evaluating solve solves solved solving ' +
+    'derive derives derived deriving prove proves proved proven proving compare compares compared comparing ' +
+    'contrast contrasts contrasted discussing discuss discusses discussed summarize summarizes summarized summarizing ' +
+    'justify justifies justified predict predicts predicted estimate estimates estimated sketch sketches sketched sketching ' +
+    'choose chooses chose chosen choosing select selects selected selecting find finds found finding show shows showed shown showing ' +
+    'write writes wrote written writing draw draws drew drawn drawing begin begins began beginning ' +
+    'carry carries carried carrying move moves moved moving out down up off away back forth positive negative together'
+  ).split(/\s+/),
+);
+
+/** Determiners that can introduce a noun phrase. `which` only counts at a
+ * sentence start: after a comma it normally introduces a relative clause. */
+const DETERMINERS = new Set(
+  'a an the this these those each every some any no all both my your his her its our their another such which'.split(
+    ' ',
+  ),
+);
+
+const COORDINATORS = new Set(['and', 'or', 'nor', 'but']);
+
+/** Base-form academic verbs that STOPWORDS also carries. A finite verb
+ * cannot take a bare verb complement (`transporters move sugars`). */
+const BASE_VERB_STOPWORDS = new Set(
+  (
+    'get make take go come see know think say tell ask let calculate compute determine explain describe define ' +
+    'identify evaluate solve derive prove compare contrast discuss summarize justify predict estimate sketch choose ' +
+    'select find show write draw begin carry move'
+  ).split(/\s+/),
+);
+
+/** Prepositions bound a noun phrase on the left. `of` and `in` also extend a
+ * term, but only when their complement is itself a proven noun phrase. */
+const PREPOSITIONS = new Set(
+  (
+    'of in on at by to from with without within into onto upon over under above below between through ' +
+    'during before after against about around behind beside beyond across via per as than versus vs ' +
+    'minus plus except outside inside above below beneath underneath near along'
+  ).split(/\s+/),
+);
+
+/** Relative pronouns, auxiliaries, linking verbs and subordinators. A term
+ * cannot begin immediately after one of these. Ordinary verb-like stopwords
+ * (`moves`, `carry`, `uses`) are deliberately absent so their objects remain
+ * reachable. */
+const SUBORDINATORS = new Set('when because while if although though since unless until'.split(' '));
+
+const BLOCKING_STOPWORDS = new Set(
+  (
+    'i you he she it we they me him her us them my your his its our their mine yours hers ours theirs ' +
+    'is are was were be been being am do does did done have has had having will would shall should can could may might must ' +
+    'that which who whom whose when where why how what if then else while although though because since unless until ' +
+    'not only own same than too very just also now there here ' +
+    'this that these those'
+  ).split(/\s+/),
+);
+
+const IRREGULAR_PLURALS = new Set(
+  'bacteria mitochondria flagella cilia data media criteria phenomena larvae fungi nuclei stimuli cacti algae genera sera'.split(
+    ' ',
+  ),
+);
+
+const NUMBER_WORDS = new Set(
+  'one two three four five six seven eight nine ten first second third'.split(' '),
+);
+
+const LINKING_VERBS = new Set(
+  'is are was were be been being am has have had do does did can could may might must will would shall should'.split(
+    ' ',
+  ),
+);
+
+/** Auxiliaries that can put a subject before a base-form predicate in a
+ * question (`Why does the membrane depolarize?`). Linking verbs are excluded:
+ * `ATP is the energy currency` is a noun phrase after a copula, not a clause. */
+const SUBJECT_AUXILIARIES = new Set(
+  'do does did can could may might must will would shall should'.split(' '),
+);
+
+/** Irregular past forms/participles. Regular `-ed` and `-ing` are caught by
+ * morphology; this closed set only stops common irregulars (`worn organelles`,
+ * `cat sat`) from being read as nouns. */
+const IRREGULAR_PAST = new Set(
+  (
+    'sat ran went came saw knew thought made took gave found held kept left led met paid read rose sent spent stood taught told wrote built bought caught chose drew drove fell fought flew forgot got grew heard hid hit lost meant put said sold sought spoke stole struck swam threw understood won wore bit broke brought drank ate fed felt had sang slept ' +
+    'worn broken chosen drawn driven eaten fallen forgotten given grown hidden known spoken stolen taken written bound done gone'
+  ).split(/\s+/),
+);
+
+/** Past participles that commonly follow a noun as a reduced passive
+ * (`work done`, `energy stored`). These are not finite predicates in that
+ * position, so the preceding noun is a fragment of the longer term. */
+const NOUN_FOLLOWED_BY_PARTICIPLE = new Set(
+  'done made given taken written chosen broken worn known shown held brought built sent left kept found stored added removed applied produced consumed'.split(
+    ' ',
+  ),
+);
+
+/** Provably adjectival morphology. Participles (`-ed`, `-ing`) are excluded,
+ * because they are non-finite verb forms even when used attributively. */
+const ADJECTIVE_SUFFIX_RE =
+  /(?:ive|ous|ical|ional|ular|ural|ial|ic|ary|ant|ent|able|ible|less|ful|ish|like|ior|ile)$/u;
+
+/** A small closed set of common adjectives that have no adjective suffix. */
+const PREDICATE_ADJECTIVES = new Set(
+  'open close clear clean dry free warm cool slow narrow empty'.split(' '),
+);
+
+const ADJECTIVE_WORDS = new Set(
+  (
+    'high low net total standard constant ideal spontaneous fatty polar semipermeable red pure common noble positive negative large small free open rigid moist dry cold hot warm new old main final active passive tight broad narrow whole half full empty dense dilute weak strong dark light nuclear linear cellular molecular solar similar particular internal external inner outer potential epithelial ribosomal general local thermal horizontal natural initial spatial parallel intact ordinary long'
+  ).split(' '),
+);
+
+/** Unambiguous singular noun morphology. These are used for the first head
+ * (in addition to structural support) and for compound heads after a first
+ * noun. `-ate`, `-ide`, `-or`, `-er`, `-ase` and `-s` are deliberately absent
+ * here: each is shared with productive verbs, so those words must earn noun
+ * status from their position instead. */
+const NOUN_SUFFIX_RE =
+  /(?:ation|ition|ution|tion|sion|ment|ness|ity|ism|ance|ence|ics|ology|ography|graphy|asis|osis|esis|sis|osome|osome|tent|gy|em|ient|elle|icle|cule|ule|phyll|plasm|zyme)$/u;
+
+/** A few safe compound-head endings that are noun-mostly but ambiguous enough
+ * to require a preceding adjective/name or first-head context. `-ase` is an
+ * enzyme suffix: it is not a first head (`cyclase` alone), but after a proven
+ * head it closes a term (`adenylyl cyclase`, `DNA polymerase`). */
+const COMPOUND_HEAD_SUFFIX_RE = /(?:or|on|us|um|ium|oma|one|ose|ol|yl|ene|yne|gen|cle|ide|ase)$/u;
+
+function isWord(tok: TermToken | undefined): tok is TermToken {
+  return tok !== undefined && tok.cls === 'word';
+}
+
+/** Chemistry formulas are atomic heads, never modifiers. `histone H3` is a
+ * two-word term even though `H3` tokenizes as chemistry. */
+function isChemistryToken(tok: TermToken | undefined): boolean {
+  return tok !== undefined && tok.cls === 'chemistry';
+}
+
+export function isStopword(tok: TermToken | undefined): boolean {
+  return tok !== undefined && STOPWORDS.has(tok.normalized);
+}
+
+export function isCapitalizedTerm(tok: TermToken): boolean {
+  return /^\p{Lu}\p{Ll}+$/u.test(tok.text) && !tok.sentenceStart;
+}
+
+export function eligibleWordTok(tok: TermToken): boolean {
+  return tok.cls === 'word' && !STOPWORDS.has(tok.normalized) && (tok.letters >= 3 || tok.acronym);
+}
+
+function isNumeral(tok: TermToken | undefined): boolean {
+  return tok !== undefined && (tok.cls === 'number' || NUMBER_WORDS.has(tok.normalized));
+}
+
+function isPreposition(tok: TermToken | undefined): boolean {
+  return tok !== undefined && PREPOSITIONS.has(tok.normalized);
+}
+
+function isCoordinator(tok: TermToken | undefined): boolean {
+  return tok !== undefined && COORDINATORS.has(tok.normalized);
+}
+
+function isSubordinator(tok: TermToken | undefined): boolean {
+  return tok !== undefined && SUBORDINATORS.has(tok.normalized);
+}
+
+export function isSupportingDeterminer(toks: readonly TermToken[], index: number): boolean {
+  const tok = toks[index];
+  if (!isWord(tok) || !DETERMINERS.has(tok.normalized)) return false;
+  // `which` after punctuation introduces a relative clause, not a noun
+  // phrase. At a sentence start it is an interrogative determiner.
+  if (tok.normalized === 'which') return tok.sentenceStart;
+  return true;
+}
+
+/** True when a token is content-shaped but has no positive noun morphology.
+ * Such a word can still be a noun in a noun-requiring position; it is only
+ * rejected as a new head when it follows a likely plural subject and is
+ * followed by an object. */
+function isBaseVerbShape(tok: TermToken | undefined): boolean {
+  if (!isWord(tok) || !eligibleWordTok(tok)) return false;
+  if (STOPWORDS.has(tok.normalized) || tok.acronym) return false;
+  if (isStrongSingularNoun(tok) || isPluralLike(tok)) return false;
+  return !isModifierToken([tok], 0);
+}
+
+/** A 3sg form whose stem has a productive verb ending. This distinguishes a
+ * predicate (`citrullinates`, `dimerizes`) from a plural noun (`pumps`) when a
+ * bare object follows. */
+function hasVerbStem(tok: TermToken | undefined): boolean {
+  if (!isWord(tok)) return false;
+  const word = isThirdPersonLike(tok)
+    ? tok.normalized.endsWith('ies')
+      ? `${tok.normalized.slice(0, -3)}y`
+      : tok.normalized.slice(0, -1)
+    : tok.normalized;
+  return /(?:ize|ise|ify|yze|ate|fy)$/u.test(word);
+}
+
+/** Technical verbs with an unambiguous productive ending (`phosphorylate`,
+ * `decarboxylate`, `transaminate`, `citrullinate`) outrank the `-ate` noun
+ * ambiguity when they follow a likely plural subject. */
+const PRODUCTIVE_VERB_RE = /(?:ylate|inate)$/u;
+
+/** A plural-looking token immediately before `index` is likely the subject of
+ * a base-form predicate (`pumps restore`), unless a subordinator or
+ * preposition separates the two (`that recruits repair`). */
+function hasPluralSubjectBefore(toks: readonly TermToken[], index: number): boolean {
+  const prev = toks[index - 1];
+  if (!isWord(prev) || !isPluralLike(prev)) return false;
+  const before = toks[index - 2];
+  if (before !== undefined && isWord(before)) {
+    if (isSubordinator(before) || isPreposition(before) || isCoordinator(before)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** A broad noun-head test used only for the right edge of a compound. It is
+ * deliberately not the full word proof: it asks whether the next token could
+ * continue or start a noun phrase, which is enough to reject a truncated
+ * compound without admitting a clause. */
+function isPotentialNounHead(tok: TermToken | undefined): boolean {
+  if (isChemistryToken(tok)) return true;
+  if (!isWord(tok) || !eligibleWordTok(tok)) return false;
+  if (STOPWORDS.has(tok.normalized)) return false;
+  if (tok.acronym) return true;
+  if (isVerbForm(tok)) return false;
+  if (isStrongSingularNoun(tok) || isPluralLike(tok)) return true;
+  // `-ate` is noun/verb ambiguous (`citrate`, `acetate`), but in the right
+  // edge of a candidate it is enough to prevent `imports citrate` from being
+  // read as a weak plural plus predicate.
+  if (/(?:ate|ite|er|or|py|gy)$/u.test(tok.normalized)) return true;
+  return isCompoundHeadToken(tok);
+}
+
+const ADVERB_NOUN_EXCEPTIONS = new Set(
+  'family assembly anomaly monopoly supply ally fly jelly bully reply imply apply multiply'.split(' '),
+);
+
+function isAdverbToken(tok: TermToken | undefined): boolean {
+  if (!isWord(tok) || tok.letters < 5) return false;
+  if (ADVERB_NOUN_EXCEPTIONS.has(tok.normalized)) return false;
+  return tok.normalized.endsWith('ly') || tok.normalized.endsWith('ward');
+}
+
+/** Pronouns are function words in every position; a bare pronoun is never an
+ * answerable term. */
+const FUNCTION_WORD_PRONOUNS = new Set(
+  (
+    'i you he she it we they me him her us them my your his its our their mine yours hers ours theirs ' +
+    'this that these those there here what which who whom whose when where why how'
+  ).split(/\s+/),
+);
+
+/** Auxiliaries and modals cannot stand alone as a blank. */
+const FUNCTION_WORD_AUXILIARIES = new Set(
+  (
+    'is are was were be been being am do does did done have has had having will would shall should ' +
+    'can could may might must ought'
+  ).split(/\s+/),
+);
+
+/** Subordinators beyond the core proof's closed set (`whether`, `whereas`). */
+const FUNCTION_WORD_SUBORDINATORS = new Set(
+  'whether whereas whenever wherever whichever whoever whomever'.split(' '),
+);
+
+/** Prepositions that are not part of the proof's term-boundary set. */
+const FUNCTION_WORD_PREPOSITIONS = new Set(
+  'like unlike despite throughout amid amidst atop beneath underneath along opposite round concerning ' +
+    'regarding including excluding save barring'.split(' '),
+);
+
+/** Quantifiers and indefinite pronouns that cannot stand alone as a term. */
+const FUNCTION_WORD_QUANTIFIERS = new Set(
+  (
+    'many much more most less least few fewer several enough other others another each every either neither ' +
+    'both all any some no none own same one two three four five six seven eight nine ten first second third ' +
+    'someone anyone everyone nobody somebody anybody everybody something anything everything nothing'
+  ).split(/\s+/),
+);
+
+/** Short and irregular adverbs that morphology alone cannot identify. */
+const FUNCTION_WORD_ADVERBS = new Set(
+  (
+    'not no yes very too also now then often always never sometimes usually really quite rather almost ' +
+    'already still even ever just merely simply actually basically literally together out down up off away ' +
+    'back forth so yet else thus hence therefore however moreover furthermore meanwhile otherwise instead indeed ' +
+    'perhaps maybe soon later again once twice well fast hard late early far near long high low ' +
+    'alone abroad apart aside alike aloud anyway anyhow anywhere everywhere nowhere somehow somewhat upstairs ' +
+    'downstairs overseas nevertheless nonetheless likewise'
+  ).split(/\s+/),
+);
+
+function isBareFunctionWordNormalized(word: string, letters: number): boolean {
+  return (
+    DETERMINERS.has(word) ||
+    COORDINATORS.has(word) ||
+    SUBORDINATORS.has(word) ||
+    PREPOSITIONS.has(word) ||
+    FUNCTION_WORD_SUBORDINATORS.has(word) ||
+    FUNCTION_WORD_PREPOSITIONS.has(word) ||
+    FUNCTION_WORD_QUANTIFIERS.has(word) ||
+    FUNCTION_WORD_PRONOUNS.has(word) ||
+    FUNCTION_WORD_AUXILIARIES.has(word) ||
+    FUNCTION_WORD_ADVERBS.has(word) ||
+    (letters >= 5 &&
+      !ADVERB_NOUN_EXCEPTIONS.has(word) &&
+      (word.endsWith('ly') || word.endsWith('ward')))
+  );
+}
+
+/** A bare function word is a selector surface that cannot be a complete answer:
+ * no preposition, coordinator, subordinator, determiner, pronoun, auxiliary,
+ * modal or adverb is an answerable noun phrase. Whole terms that merely contain
+ * one of these words are unaffected because they are not bare. */
+export function isBareFunctionWord(tok: TermToken | undefined): boolean {
+  if (!isWord(tok)) return false;
+  return isBareFunctionWordNormalized(tok.normalized, tok.letters);
+}
+
+/** The same test for an override surface that has no parsed token attached. */
+export function isBareFunctionWordSurface(surface: string): boolean {
+  const text = surface.trim();
+  if (text.length === 0 || /\s/u.test(text)) return false;
+  if (!/^\p{L}[\p{L}\p{M}'’ʼ-]*$/u.test(text)) return false;
+  const letters = (text.match(/\p{L}/gu) ?? []).length;
+  return isBareFunctionWordNormalized(text.toLowerCase(), letters);
+}
+
+/** A plural noun with a recognisable noun stem. These are safe as the second
+ * half of a compound even when they end in `-s`. */
+function hasNounStemEvidence(tok: TermToken | undefined): boolean {
+  if (!isWord(tok) || tok.acronym) return false;
+  if (isStrongSingularNoun(tok) || isCompoundHeadToken(tok)) return true;
+  if (!isPluralLike(tok)) return false;
+  if (IRREGULAR_PLURALS.has(tok.normalized)) return true;
+  const stem = tok.normalized.slice(0, -1);
+  // `-ase` is a good singular enzyme head but a poor plural-stem test: it
+  // would read `decreases`/`increases` as plural nouns. Singular `polymerase`
+  // still earns noun status above.
+  return NOUN_SUFFIX_RE.test(stem) || (COMPOUND_HEAD_SUFFIX_RE.test(stem) && !stem.endsWith('ase'));
+}
+
+function isCompoundHeadInContext(toks: readonly TermToken[], index: number): boolean {
+  const tok = toks[index];
+  if (!isWord(tok) || !isBaseVerbShape(tok)) return false;
+  const prev = toks[index - 1];
+  if (!isWord(prev) || !isNounLikeAt(toks, index - 1)) return false;
+  const next = toks[index + 1];
+  if (next === undefined) return false;
+  return (
+    isThirdPersonLike(next) ||
+    isVerbForm(next) ||
+    isSubordinator(next) ||
+    isPreposition(next) ||
+    isCoordinator(next) ||
+    next.normalized === 'of' ||
+    next.normalized === 'in'
+  );
+}
+
+function hasAuxiliaryBefore(toks: readonly TermToken[], index: number): boolean {
+  for (let i = index - 1; i >= Math.max(0, index - 2); i -= 1) {
+    const tok = toks[i];
+    if (isWord(tok) && SUBJECT_AUXILIARIES.has(tok.normalized)) return true;
+    if (
+      isWord(tok) &&
+      !isSupportingDeterminer(toks, i) &&
+      !isModifierToken(toks, i)
+    ) {
+      break;
+    }
+  }
+  return false;
+}
+
+/** A base-form predicate immediately after a weak plural (`calcium pumps
+ * restore`): the plural is the subject of the predicate, so the pair is a
+ * complete noun phrase, not a clause. The predicate must have a visible
+ * object or adverbial continuation; a bare adjective at the end of a clause
+ * (`catalyst remains intact`) is a complement of the preceding 3sg verb, not
+ * a base predicate that turns the pair into a compound subject. */
+function isBasePredicateAfter(toks: readonly TermToken[], index: number): boolean {
+  const tok = toks[index];
+  const next = toks[index + 1];
+  if (!isWord(tok) || !isWord(next) || !eligibleWordTok(next)) return false;
+  if (!gapIsWhitespace(tok.node, tok, next)) return false;
+  // A spelled-out numeral is an object (`exports three sodium ions`), never a
+  // base-form predicate.
+  if (isNumeral(next)) return false;
+  if (STOPWORDS.has(next.normalized)) return false;
+  if (isModifierToken(toks, index + 1) || isAdverbToken(next)) return false;
+  if (isVerbForm(next) || isThirdPersonLike(next)) return false;
+  if (isStrongSingularNoun(next) || isPluralLike(next)) return false;
+  // A compound head (`carbon`, `sodium`, `histone`) is an object, not a
+  // predicate, even when a formula or another noun follows it.
+  if (isCompoundHeadToken(next)) return false;
+  const after = toks[index + 2];
+  if (after === undefined) return false;
+  if (!gapIsWhitespace(next.node, next, after)) return false;
+  // A `-ate` word before a preposition is an object noun (`pyruvate into`),
+  // not a base predicate; a real predicate before a PP (`concentrate in`) is
+  // not needed to prove a compound subject.
+  if (
+    isPotentialNounHead(next) &&
+    !PRODUCTIVE_VERB_RE.test(next.normalized) &&
+    (isPreposition(after) ||
+      isSupportingDeterminer(toks, index + 2) ||
+      isModifierToken(toks, index + 2))
+  ) {
+    return false;
+  }
+  // `heat added`: a noun followed by a participle is a reduced relative, not
+  // a base predicate with a past-participle continuation.
+  if (isWord(after) && isVerbForm(after) && !isAdjectiveToken(after)) return false;
+  if (isPreposition(after) || isAdverbToken(after)) return true;
+  if (isSupportingDeterminer(toks, index + 2) || isNumeral(after)) return true;
+  if (isModifierToken(toks, index + 2)) return true;
+  // A chemistry formula or acronym after the candidate predicate is a
+  // compound head (`histone H3`, `messenger RNA`), not the object of a base
+  // verb.
+  if (isChemistryToken(after)) return false;
+  if (isWord(after) && after.acronym) return false;
+  if (isPotentialNounHead(after)) return true;
+  // An unknown noun as the direct object at the end of the clause
+  // (`transporters import sugar`) still proves a base predicate; otherwise a
+  // compound subject would be read as a predicate and its first half emitted.
+  if (isWord(after) && !STOPWORDS.has(after.normalized)) {
+    const tail = toks[index + 3];
+    if (tail === undefined || !isWord(tail)) return true;
+  }
+  // `restore ion gradients`: `ion` has no suffix but the following plural
+  // head proves the object phrase.
+  if (isWord(after) && !STOPWORDS.has(after.normalized)) {
+    const objectHead = toks[index + 3];
+    if (
+      objectHead !== undefined &&
+      (isPotentialNounHead(objectHead) ||
+        isSupportingDeterminer(toks, index + 3) ||
+        isModifierToken(toks, index + 3))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** A base-form word followed by a nominal object, with no requirement that
+ * the object itself continue (`regulate apoptosis`). Used only to tell a
+ * predicate apart from a compound modifier after a proven subject. */
+function hasBaseObjectAhead(toks: readonly TermToken[], index: number): boolean {
+  const next = toks[index + 1];
+  if (!isWord(next) || !eligibleWordTok(next)) return false;
+  if (STOPWORDS.has(next.normalized)) return false;
+  if (isModifierToken(toks, index + 1) || isAdverbToken(next)) return false;
+  if (isVerbForm(next) || isThirdPersonLike(next)) return false;
+  if (isNumeral(next)) return true;
+  return isPotentialNounHead(next) || isBasePredicateAfter(toks, index);
+}
+
+/** True when a token is a finite third-person predicate in this position.
+ *
+ * This is position evidence, not a verb list. A plural-looking word with no
+ * noun morphology is a predicate when a noun subject immediately precedes it
+ * and it is followed by an object/complement rather than by a base-form
+ * predicate or a noun-phrase boundary. `calcium pumps restore` is therefore a
+ * compound subject plus predicate, while `sensor detects infrared` and
+ * `catalyst remains intact` are clauses. */
+function isSubjectToken(tok: TermToken | undefined): boolean {
+  if (!isWord(tok)) return false;
+  if (STOPWORDS.has(tok.normalized)) return false;
+  if (DETERMINERS.has(tok.normalized) || PREPOSITIONS.has(tok.normalized)) return false;
+  if (COORDINATORS.has(tok.normalized)) return false;
+  if (isAdverbToken(tok)) return false;
+  // `gradient`/`nutrient` end in an adjective suffix but are also strong
+  // singular nouns; the strong noun reading wins in subject position.
+  if (isModifierToken([tok], 0) && !isStrongSingularNoun(tok)) return false;
+  if (isVerbForm(tok) || isThirdPersonLike(tok)) return false;
+  return true;
+}
+
+export function isProvablyFiniteVerbAt(toks: readonly TermToken[], index: number): boolean {
+  const tok = toks[index];
+  if (!isThirdPersonLike(tok)) return false;
+  // Positive noun morphology (`factors`, `junctions`) can make a plural
+  // head, but only when followed by its own predicate or a phrase boundary.
+  // `focuses parallel rays` is still a verb despite the `-us` stem.
+  const evidence = hasNounStemEvidence(tok);
+  const prev = toks[index - 1];
+  const compoundSubject =
+    isModifierToken(toks, index - 1) && isSubjectToken(toks[index - 2]);
+  // A formula is a complete subject (`cofactor NAD+ accepts electrons`); it
+  // cannot be the object of a base-form predicate.
+  if (!isSubjectToken(prev) && !isChemistryToken(prev) && !compoundSubject) return false;
+  const next = toks[index + 1];
+  if (next !== undefined) {
+    const boundary =
+      isRelativePronoun(next) ||
+      isSubordinator(next) ||
+      isPreposition(next) ||
+      isCoordinator(next);
+    if (boundary) {
+      if (evidence) {
+        // `enzyme resides in`: the stem `reside` happens to end in the weak
+        // `-ide` noun ending, but after a singular subject this is still a
+        // 3sg predicate. A stronger noun stem (`inhibitors` -> `-or`) keeps
+        // the compound reading.
+        const prevStrong = isStrongSingularNoun(prev);
+        const weakIde =
+          isPluralLike(tok) &&
+          !isStrongSingularNoun(tok) &&
+          tok.normalized.slice(0, -1).endsWith('ide');
+        if (prevStrong && weakIde) return true;
+        return false;
+      }
+      // `in peat deposits beneath`: a plural object after a preposition is a
+      // compound head followed by its own PP, not a 3sg predicate with a
+      // subject. `sensor detects in` has no preceding preposition.
+      if (isPreposition(toks[index - 2])) return false;
+      // `constant increases with temperature`: a 3sg predicate followed by
+      // its PP. A relative/subordinator boundary is still a noun position. A
+      // coordinator after a productive 3sg stem (`apparatus modifies and`) is
+      // still a predicate; a plural noun (`T cells and`) is not.
+      if (isCoordinator(next)) return hasVerbStem(tok);
+      return isPreposition(next);
+    }
+    if (evidence && (isBaseVerbShape(next) || isBasePredicateAfter(toks, index))) {
+      return false;
+    }
+    if (isBasePredicateAfter(toks, index)) return false;
+  }
+  // A plural-looking word immediately before a 3sg predicate with its own
+  // object is that predicate's subject, not another finite verb
+  // (`the carrier proteins imports ...`). Without this guard the run split
+  // before `proteins` and exposed `carrier` alone.
+  if (
+    next !== undefined &&
+    isThirdPersonLike(next) &&
+    (isNumeral(toks[index + 2]) || hasBaseObjectAhead(toks, index + 1))
+  ) {
+    return false;
+  }
+  // An adjective that is also a base verb (`open`) in predicate position
+  // (`channels open`, `channels open during`, `channels open together`) makes
+  // the preceding plural word the subject, not a finite verb. The set is a
+  // closed ambiguity class, not the whole adjective inventory: `stores`
+  // before `genetic` must stay a predicate.
+  if (
+    next !== undefined &&
+    PREDICATE_ADJECTIVES.has(next.normalized) &&
+    hasPluralSubjectBefore(toks, index + 1)
+  ) {
+    return false;
+  }
+  if (next === undefined) {
+    const beforePair = toks[index - 2];
+    if (beforePair !== undefined) {
+      if (isPreposition(beforePair)) return false;
+      // A 3sg/base predicate before the pair makes it an object (`exports
+      // sodium ions`). A preceding participle is an attributive modifier
+      // (`superconducting qubit`), not a predicate with an object.
+      if (
+        isWord(beforePair) &&
+        !isVerbForm(beforePair) &&
+        (isThirdPersonLike(beforePair) || isBaseVerbShape(beforePair))
+      ) {
+        return false;
+      }
+    }
+    // A plural noun at the end of a clause with positive noun morphology
+    // (`Gap junctions.`) is a term; a bare 3sg form (`catalyst remains.`) is
+    // a finite predicate.
+    return !evidence;
+  }
+  return true;
+}
+
+function isRelativePronoun(tok: TermToken | undefined): boolean {
+  return tok !== undefined && RELATIVE_PRONOUNS.has(tok.normalized);
+}
+
+/** A pair of adjacent content words is a complete compound term unless the
+ * trailing word is a provably finite predicate. The pair proof is deliberately
+ * independent of the first word's sentence role: `lactate dehydrogenase` and
+ * `rice cultivation` are terms even when their first word follows another
+ * noun or verb. This is what lets the full term enter the shadow map so its
+ * halves cannot be blanked alone. */
+function isProvenCompoundPair(
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+  from: number,
+  to: number,
+  enforceThirdPersonDisambiguation = true,
+): boolean {
+  if (to !== from + 1) return false;
+  const first = toks[from];
+  const second = toks[to];
+  if (!isWord(first) || !isWord(second)) return false;
+  if (!gapIsWhitespace(node, first, second)) return false;
+  const firstName = /^\p{Lu}$/u.test(first.text);
+  if (!eligibleWordTok(first) && !firstName) return false;
+  if (!eligibleWordTok(second)) return false;
+  if (STOPWORDS.has(first.normalized) || STOPWORDS.has(second.normalized)) return false;
+  // A counted quantity (`three sodium`) is not a compound term; the term is
+  // the noun it counts.
+  if (isNumeral(first) || isNumeral(second)) return false;
+  if (DETERMINERS.has(first.normalized) || PREPOSITIONS.has(first.normalized)) return false;
+  // A term never starts with a finite 3sg form; that is a predicate, not a
+  // compound head (`exports sodium`, `accepts electrons`).
+  if (isThirdPersonLike(first)) return false;
+  if (isVerbForm(first)) return false;
+  const beforeFirst = toks[from - 1];
+  const firstPositive =
+    hasNounStemEvidence(first) ||
+    isCompoundHeadToken(first) ||
+    isStrongSingularNoun(first) ||
+    first.acronym ||
+    firstName;
+  // `membrane pores regulate apoptosis`: a base-form word with its own object
+  // after a 3sg-looking word that follows a noun is that compound subject's
+  // predicate, never a new compound. This is the pair-level twin of the
+  // `canStartAt` guard, because the compound-pair scan starts pairs that the
+  // ordinary sentence-role rule would suppress.
+  if (
+    from >= 2 &&
+    hasVerbStem(first) &&
+    hasBaseObjectAhead(toks, from) &&
+    isThirdPersonLike(beforeFirst) &&
+    isNounLikeAt(toks, from - 2)
+  ) {
+    return false;
+  }
+  // A base-form word before a plural noun is a predicate, not a compound
+  // modifier (`phosphorylate substrates`, `bind promoters`). The exceptions
+  // are a positive noun first word (`sodium ions`), a strong noun second
+  // (`rice cultivation`), or a prepositional noun position (`at millikelvin
+  // temperatures`).
+  if (
+    isBaseVerbShape(first) &&
+    isPluralLike(second) &&
+    !firstPositive &&
+    !hasNounStemEvidence(second) &&
+    !isPreposition(beforeFirst) &&
+    !isPluralLike(beforeFirst)
+  ) {
+    return false;
+  }
+  if (
+    isBaseVerbShape(first) &&
+    isPluralLike(second) &&
+    isPluralLike(beforeFirst) &&
+    !firstPositive
+  ) {
+    return false;
+  }
+  // A base-form word ending a clause after a noun subject is that subject's
+  // predicate (`sequester calcium`, `regulate glycolysis`), not a compound
+  // modifier. A preceding verb (`supports rice cultivation`) or a positive
+  // noun modifier (`lactate dehydrogenase`) is not a subject.
+  const afterSecond = toks[to + 1];
+  const atBoundary =
+    afterSecond === undefined || !gapIsWhitespace(second.node, second, afterSecond);
+  if (
+    isBaseVerbShape(first) &&
+    atBoundary &&
+    hasNounStemEvidence(beforeFirst)
+  ) {
+    return false;
+  }
+  if (isVerbForm(second)) return false;
+  if (isProvablyFiniteVerbAt(toks, from)) return false;
+  if (isProvablyFiniteVerbAt(toks, to)) return false;
+
+  // Three-letter compound-head endings (`ion`) are too weak to prove a noun
+  // by themselves; `restore ion` is a verb and its object, not a compound.
+  // A base-form first word immediately after a noun is that noun phrase's
+  // predicate (`cells mediate immunity`, `the cell block glycolysis`), not a
+  // new compound. The one productive noun-modifier exception is an `-ate`
+  // noun before a compound head (`lactate dehydrogenase`); a predicate after
+  // a verb or a preposition (`supports rice cultivation`, `in peat deposits`)
+  // is not in this position.
+  if (
+    isBaseVerbShape(first) &&
+    !firstPositive &&
+    isWord(beforeFirst) &&
+    isNounLikeAt(toks, from - 1) &&
+    !isVerbForm(beforeFirst) &&
+    !(first.normalized.endsWith('ate') && isCompoundHeadToken(second))
+  ) {
+    return false;
+  }
+  // An imperative verb at a sentence start followed by its object and a
+  // prepositional phrase (`Incubate lysate with protease`) is a clause, not a
+  // compound. A following predicate (`Lactate dehydrogenase converts`) or
+  // noun continuation keeps the compound reading.
+  if (
+    isBaseVerbShape(first) &&
+    !firstPositive &&
+    first.sentenceStart &&
+    isPreposition(toks[to + 1])
+  ) {
+    return false;
+  }
+  const secondStrong = second.letters >= 4 && hasNounStemEvidence(second);
+  const firstModifier =
+    isModifierToken(toks, from) || firstName || first.acronym;
+  const secondPlural = isPluralLike(second);
+  if (!secondStrong && !(firstModifier && !secondPlural) && !secondPlural) return false;
+  if (secondPlural && !secondStrong) {
+    const before = toks[from - 1];
+    const after = toks[to + 1];
+    const objectContext = before !== undefined && (isPreposition(before) || isVerbForm(before) || isThirdPersonLike(before) || isBaseVerbShape(before));
+    if (!objectContext) {
+      if (after === undefined) return false;
+      if (!isRelativePronoun(after) && !isSubordinator(after) && !isBasePredicateAfter(toks, to)) {
+        return false;
+      }
+    }
+  }
+  if (
+    enforceThirdPersonDisambiguation &&
+    requiresThirdPersonDisambiguation(node, toks, from, to)
+  ) {
+    return false;
+  }
+  return pairRightBoundary(toks, to);
+}
+
+/** A two-word term is complete only at a clause or noun-phrase boundary. A
+ * following determiner/modifier/noun head means the pair is a prefix of a
+ * longer term and would be a truncation. */
+function pairRightBoundary(toks: readonly TermToken[], to: number): boolean {
+  const last = toks[to] as TermToken;
+  const next = toks[to + 1];
+  if (next === undefined) return true;
+  if (!gapIsWhitespace(last.node, last, next)) return true;
+  if (
+    isPreposition(next) ||
+    isCoordinator(next) ||
+    isSubordinator(next) ||
+    isRelativePronoun(next)
+  ) {
+    return true;
+  }
+  if (isThirdPersonLike(next) || isVerbForm(next)) return true;
+  if (isPotentialNounHead(next)) {
+    // A plural compound subject followed by its `-ate` predicate is a
+    // boundary (`rafts concentrate signaling proteins`); a noun head
+    // (`activate adenylyl | cyclase`) is a continuation, not a predicate.
+    if (isPluralLike(last) && isBasePredicateAfter(toks, to)) return true;
+    return false;
+  }
+  if (isBaseVerbShape(next)) return true;
+  if (isSupportingDeterminer(toks, to + 1) || isModifierToken(toks, to + 1)) return false;
+  if (isWord(next) && !STOPWORDS.has(next.normalized)) return false;
+  return true;
+}
+
+const RELATIVE_PRONOUNS = new Set('that which who whom whose where'.split(' '));
+
+function isCompoundRightBoundary(toks: readonly TermToken[], index: number): boolean {
+  const next = toks[index + 1];
+  if (next === undefined) return true;
+  const tok = toks[index] as TermToken;
+  if (!gapIsWhitespace(tok.node, tok, next)) return true;
+  if (isSubordinator(next) || isPreposition(next) || isCoordinator(next)) return true;
+  if (RELATIVE_PRONOUNS.has(next.normalized)) return true;
+  if (next.normalized === 'such' || next.normalized === 'as') return true;
+  if (isSupportingDeterminer(toks, index + 1) || isModifierToken(toks, index + 1)) {
+    return false;
+  }
+  if (isVerbForm(next) || isThirdPersonLike(next)) return true;
+  // A plural noun head followed by a base-form word is a complete subject and
+  // its predicate (`Sodium ions flow`, `Gap junctions seal`), not a truncated
+  // compound. A following noun/determiner would be potential continuation.
+  if (isBaseVerbShape(next) && (isPluralLike(tok) || isStrongSingularNoun(tok))) {
+    return true;
+  }
+  if (isPotentialNounHead(next)) return false;
+  // Another free content word after the pair means the two words are not a
+  // closed term (`charlie delta foxtrot`); only punctuation/stopword tails
+  // close a base-form compound here.
+  if (isWord(next) && !STOPWORDS.has(next.normalized)) return false;
+  return true;
+}
+
+/**
+ * A second content word is a compound head when it cannot be a finite
+ * predicate in this position. The structural tests are:
+ *
+ * - a clear verb form (`-ed`, `-ing`, irregular past) never compounds;
+ * - a plural/3sg-looking word compounds only with noun-stem evidence, or
+ *   when it is a weak plural followed by its own predicate/boundary;
+ * - a base-form word compounds only after a singular head, without an
+ *   auxiliary before that head, and only when the right edge is a clause
+ *   boundary rather than another noun/determiner;
+ * - a plural first head plus a base-form second is a subject + predicate,
+ *   never a compound.
+ */
+function isCompoundSecond(
+  toks: readonly TermToken[],
+  firstHeadIndex: number,
+  index: number,
+  afterCompound: boolean,
+): boolean {
+  const tok = toks[index];
+  if (isChemistryToken(tok)) return true;
+  if (!isWord(tok) || !eligibleWordTok(tok)) return false;
+  if (
+    STOPWORDS.has(tok.normalized) ||
+    (isModifierToken(toks, index) && !isStrongSingularNoun(tok))
+  ) {
+    return false;
+  }
+  if (tok.acronym) return isCompoundRightBoundary(toks, index);
+  if (isVerbForm(tok)) return false;
+  const first = toks[firstHeadIndex];
+  if (!isWord(first)) return false;
+  // Once a compound has been closed, only another positively noun-shaped
+  // head can extend it. This is what stops `sodium pump exports` or
+  // `dehydrogenase family catalyzes redox` from swallowing the predicate.
+  if (afterCompound) {
+    return (
+      (isStrongSingularNoun(tok) || isCompoundHeadToken(tok)) &&
+      isCompoundRightBoundary(toks, index)
+    );
+  }
+  // A finite predicate cannot occur inside an `of`/`in` complement, so a
+  // 3sg-looking word after the complement's head is a plural compound head
+  // (`formation of peptide bonds`), not a predicate. Whether the completed
+  // window is blankable is still decided by the trailing disambiguation rule.
+  const headIntroducer = toks[firstHeadIndex - 1];
+  if (
+    isThirdPersonLike(tok) &&
+    headIntroducer !== undefined &&
+    (headIntroducer.normalized === 'of' || headIntroducer.normalized === 'in')
+  ) {
+    return isCompoundRightBoundary(toks, index);
+  }
+  if (isThirdPersonLike(tok)) {
+    if (hasNounStemEvidence(tok)) return isCompoundRightBoundary(toks, index);
+    if (isPluralLike(first) || isStrongSingularNoun(first)) return false;
+    // A weak plural is only a compound head when it is followed by its own
+    // base predicate (`calcium pumps restore`). A following preposition or
+    // subordinator (`entropy decreases during`) is a clause boundary.
+    return isBasePredicateAfter(toks, index);
+  }
+  if (isPluralLike(first)) return false;
+  if ((isAdjectiveToken(tok) && !isStrongSingularNoun(tok)) || isAdverbToken(tok)) {
+    return false;
+  }
+  if (hasAuxiliaryBefore(toks, firstHeadIndex)) return false;
+  return isCompoundRightBoundary(toks, index);
+}
+
+function isAdjectiveToken(tok: TermToken | undefined): boolean {
+  if (!isWord(tok) || tok.acronym) return false;
+  if (STOPWORDS.has(tok.normalized)) return false;
+  if (isVerbForm(tok)) return false;
+  return ADJECTIVE_WORDS.has(tok.normalized) || ADJECTIVE_SUFFIX_RE.test(tok.normalized);
+}
+
+/** A hyphenated word before a head is a compound modifier (`Sodium-potassium
+ * pumps`, `T-cell receptor`, `protein-coupled receptors`), not a head on its
+ * own. A finite 3sg hyphenate (`co-precipitates`) is still a predicate; the
+ * single-word proof rejects all hyphenates so an unprovable modifier cannot
+ * be blanked alone. */
+function isHyphenatedModifier(tok: TermToken | undefined): boolean {
+  if (!isWord(tok) || tok.acronym) return false;
+  if (!tok.text.includes('-')) return false;
+  if (isThirdPersonLike(tok)) return false;
+  return /\p{L}/u.test(tok.text);
+}
+
+export function isModifierToken(toks: readonly TermToken[], index: number): boolean {
+  const tok = toks[index];
+  return isAdjectiveToken(tok) || isHyphenatedModifier(tok);
+}
+
+/**
+ * The trailing `-s` ambiguity is not resolved by asking what the final word
+ * means. It is resolved only by evidence elsewhere in the span:
+ *
+ * - a determiner occupies the first slot;
+ * - the penultimate slot is provably adjectival (not a participle); or
+ * - the span is contained in a longer proven term whose left edge is
+ *   determiner-led.
+ *
+ * The last check deliberately ignores the ambiguity rule while proving the
+ * longer term, so it can answer "is there a larger nominal frame here?"
+ * without recursing through the same ambiguity decision.
+ */
+function hasLongerDeterminerLedTerm(
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+  from: number,
+  to: number,
+): boolean {
+  if (from <= 0) return false;
+  if (!isSupportingDeterminer(toks, from - 1)) return false;
+  for (let end = to + 1; end < toks.length; end += 1) {
+    const tok = toks[end];
+    if (!isWord(tok) && !isChemistryToken(tok)) break;
+    if (!gapIsWhitespace(node, toks[end - 1] as TermToken, tok as TermToken)) break;
+    if (isProvenNounPhrase(node.text, node, toks, from, end, false)) return true;
+  }
+  return false;
+}
+
+/** Stricter than general adjective detection: for this decision the
+ * penultimate word must be adjective-shaped without the `-ary` ambiguity
+ * shared by nouns such as `boundary`, `library`, and `dictionary`. */
+const PROVABLE_ADJECTIVE_SUFFIX_RE =
+  /(?:ive|ous|ical|ional|ular|ural|ial|ic|ant|ent|able|ible|less|ful|ish|like|ior|ile)$/u;
+
+function isProvablyAdjectival(tok: TermToken | undefined): boolean {
+  if (!isWord(tok) || tok.acronym) return false;
+  if (STOPWORDS.has(tok.normalized) || isVerbForm(tok)) return false;
+  if (ADJECTIVE_WORDS.has(tok.normalized)) return true;
+  return PROVABLE_ADJECTIVE_SUFFIX_RE.test(tok.normalized) && !isStrongSingularNoun(tok);
+}
+
+function hasNominalDisambiguation(
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+  from: number,
+  to: number,
+): boolean {
+  if (isSupportingDeterminer(toks, from)) return true;
+  // A determiner immediately before the span (`The repair enzymes methylate`)
+  // proves the plural head nominal when the span is a subject head immediately
+  // followed by its base-form predicate. It does not rescue a clause such as
+  // `The boundary collides with` or `The ribosome translates mRNA`, where the
+  // trailing word is the predicate rather than the subject head.
+  if (from > 0) {
+    const lead = toks[from - 1] as TermToken;
+    if (
+      isSupportingDeterminer(toks, from - 1) &&
+      gapIsWhitespace(node, lead, toks[from] as TermToken) &&
+      !hasVerbStem(toks[to]) &&
+      isBaseVerbShape(toks[to + 1]) &&
+      hasBaseObjectAhead(toks, to)
+    ) {
+      return true;
+    }
+  }
+  if (to > from && isProvablyAdjectival(toks[to - 1])) return true;
+  return hasLongerDeterminerLedTerm(node, toks, from, to);
+}
+
+/** True when a multiword span ends in a third-person-looking form and the
+ * span contains no independent, non-lexical evidence that the final word is
+ * nominal. Such a span is not blankable and its tokens must be shadowed. */
+export function requiresThirdPersonDisambiguation(
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+  from: number,
+  to: number,
+): boolean {
+  if (to <= from) return false;
+  if (!isThirdPersonLike(toks[to])) return false;
+  return !hasNominalDisambiguation(node, toks, from, to);
+}
+
+/** An adjacent pair that the older structural pair proof would have accepted
+ * before this disambiguation rule existed. It is exactly the shadow unit: a
+ * rejected clause such as `boundary collides` must not re-expose either half.
+ */
+export function isAmbiguousThirdPersonPair(
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+  from: number,
+): boolean {
+  if (!requiresThirdPersonDisambiguation(node, toks, from, from + 1)) return false;
+  return isProvenCompoundPair(node, toks, from, from + 1, false);
+}
+
+function isNameModifier(toks: readonly TermToken[], index: number): boolean {
+  const tok = toks[index];
+  if (!isWord(tok) || !eligibleWordTok(tok)) return false;
+  if (tok.normalized === 'i') return false;
+  // Mid-sentence capitalisation or an acronym is a proper name. A
+  // sentence-initial capital is only a name when the next token is a plural
+  // noun (`Gap junctions`, `Spindle fibers`); otherwise it is a subject head
+  // (`Enzymes lower ...`, `Kinase autophosphorylates ...`).
+  if (tok.acronym) return true;
+  if (/^\p{Lu}/u.test(tok.text)) {
+    if (!tok.sentenceStart) return true;
+    const next = toks[index + 1];
+    if (!isWord(next)) return false;
+    // `Gibbs free energy`: a sentence-initial name followed by an adjective.
+    if (isAdjectiveToken(next)) return true;
+    // `Gap junctions`: a name followed by a plural whose singular is a strong
+    // noun. `Enzymes lower` is a subject and base verb, not a name.
+    if (next.normalized.endsWith('s') && !next.normalized.endsWith('ss')) {
+      const stem = next.normalized.slice(0, -1);
+      return IRREGULAR_PLURALS.has(next.normalized) || NOUN_SUFFIX_RE.test(stem);
+    }
+    return false;
+  }
+  return false;
+}
+
+/** True when the token at `index` is followed by a bare predicate with its
+ * own object (`transporters move sugars`, `transporters use the sodium
+ * gradient`). This is used only to decide that a longer run is ambiguous; it
+ * does not prove the trailing word finite or nominal. */
+export function hasBarePredicateWithObject(
+  toks: readonly TermToken[],
+  index: number,
+): boolean {
+  const verb = toks[index + 1];
+  if (!isWord(verb)) return false;
+  // Do not read across a sentence boundary (`sheets. Gap junctions ...`).
+  if (verb.sentenceStart) return false;
+  if (isNumeral(verb) || isThirdPersonLike(verb)) return false;
+  // A base-form stopword (`use`) still takes an object; function words that
+  // cannot be predicates are excluded before that fallback is considered.
+  if (
+    isPreposition(verb) ||
+    isCoordinator(verb) ||
+    isSubordinator(verb) ||
+    isSupportingDeterminer(toks, index + 1) ||
+    BLOCKING_STOPWORDS.has(verb.normalized)
+  ) {
+    return false;
+  }
+  // The object may be determiner-led (`use the sodium gradient`); skip the
+  // determiner before testing for a noun head. A determiner-led object is
+  // also evidence that a participle-shaped or modifier-shaped word is acting
+  // as a predicate/reduced relative (`transporters need the gradient`,
+  // `transporters activated the channel`), so those forms are safe to accept
+  // for run shadowing here without changing the finite-verb proof.
+  let objectIndex = index + 2;
+  while (isSupportingDeterminer(toks, objectIndex)) objectIndex += 1;
+  const determinerLedObject = objectIndex > index + 2;
+  if ((isVerbForm(verb) || isModifierToken(toks, index + 1) || isAdverbToken(verb)) && !determinerLedObject) {
+    return false;
+  }
+  const basePredicate =
+    isBaseVerbShape(verb) ||
+    BASE_VERB_STOPWORDS.has(verb.normalized) ||
+    (STOPWORDS.has(verb.normalized) && verb.letters >= 3);
+  if (!basePredicate && !determinerLedObject) return false;
+  const object = toks[objectIndex];
+  if (object !== undefined && !isWord(object) && !isChemistryToken(object)) return false;
+  if (object !== undefined) {
+    if (
+      isPotentialNounHead(object) ||
+      isNumeral(object) ||
+      isChemistryToken(object)
+    ) {
+      return true;
+    }
+  }
+  // A predicate followed by a prepositional or adverbial continuation
+  // (`transporters rely on the gradient`) also marks the end of the run.
+  return isBasePredicateAfter(toks, index);
+}
+
+export function isThirdPersonLike(tok: TermToken | undefined): boolean {
+  if (!isWord(tok)) return false;
+  const word = tok.normalized;
+  if (!word.endsWith('s') || word.endsWith('ss') || /(?:us|is|as|ics|os)$/.test(word)) return false;
+  // `news`, `means`, `series` are singular; the closed set is short and these
+  // words are not useful technical verbs.
+  if (/^(?:news|means|series|species|lens|diabetes|measles|rabies|herpes|scabies)$/u.test(word)) {
+    return false;
+  }
+  return true;
+}
+
+function isVerbForm(tok: TermToken | undefined): boolean {
+  if (!isWord(tok)) return false;
+  const word = tok.normalized;
+  // `during` is a preposition, not a participle; treating it as a verb form
+  // hid the base predicate in `clusters expand during ...` and made the plural
+  // head look finite.
+  if (PREPOSITIONS.has(word)) return false;
+  return (
+    (word.endsWith('ing') && word.length > 4) ||
+    (word.endsWith('ed') && word.length > 3) ||
+    IRREGULAR_PAST.has(word)
+  );
+}
+
+function isStrongSingularNoun(tok: TermToken | undefined): boolean {
+  if (!isWord(tok) || tok.acronym) return false;
+  if (STOPWORDS.has(tok.normalized) || isVerbForm(tok) || isThirdPersonLike(tok)) return false;
+  if (ADJECTIVE_WORDS.has(tok.normalized)) return false;
+  return NOUN_SUFFIX_RE.test(tok.normalized);
+}
+
+function isPluralLike(tok: TermToken | undefined): boolean {
+  if (!isWord(tok)) return false;
+  const word = tok.normalized;
+  if (IRREGULAR_PLURALS.has(word)) return true;
+  if (!word.endsWith('s') || word.endsWith('ss')) return false;
+  if (/(?:us|is|as|ics|os)$/.test(word)) return false;
+  return true;
+}
+
+function isCompoundHeadToken(tok: TermToken | undefined): boolean {
+  if (!isWord(tok) || tok.acronym) return false;
+  if (STOPWORDS.has(tok.normalized) || isVerbForm(tok) || isThirdPersonLike(tok)) return false;
+  return COMPOUND_HEAD_SUFFIX_RE.test(tok.normalized);
+}
+
+/** True when a token after a past/participial form can start a new object
+ * phrase. `researchers purified recombinant protein` is a finite predicate
+ * followed by an object; `removes damaged cells` is a participle modifying
+ * the next noun, so its head is not a standalone term. */
+function canStartAfterVerbForm(toks: readonly TermToken[], index: number): boolean {
+  const before = toks[index - 1];
+  if (!isWord(before)) return false;
+  // The verb form itself must have a subject-like noun immediately before it.
+  const subject = toks[index - 2];
+  if (!isWord(subject)) return false;
+  return isNounLikeAt(toks, index - 2);
+}
+
+function isImperativeShape(toks: readonly TermToken[], index: number): boolean {
+  const tok = toks[index];
+  const next = toks[index + 1];
+  if (!isWord(tok)) return false;
+  if (!tok.sentenceStart) return false;
+  if (!isWord(next)) return false;
+  if (DETERMINERS.has(next.normalized) || isNumeral(next)) return true;
+  if (BLOCKING_STOPWORDS.has(next.normalized) && !LINKING_VERBS.has(next.normalized)) {
+    return true;
+  }
+  // `Define entropy`: a sentence-initial non-noun followed by a strong noun
+  // is an imperative. A real subject (`Rubisco fixes`, `Energy is`) is either
+  // a strong noun itself or is followed by a predicate.
+  if (isStrongSingularNoun(next)) {
+    return !isStrongSingularNoun(tok) && !isPluralLike(tok) && !tok.acronym;
+  }
+  return false;
+}
+
+function hasNounSupport(toks: readonly TermToken[], index: number): boolean {
+  const tok = toks[index];
+  if (!isWord(tok)) return false;
+  if (index <= 0) return !isImperativeShape(toks, index);
+  const prev = toks[index - 1] as TermToken;
+  if (!gapIsWhitespace(tok.node, prev, tok)) return tok.sentenceStart;
+  if (isSupportingDeterminer(toks, index - 1)) return true;
+  if (isNumeral(prev) || isPreposition(prev) || isCoordinator(prev)) return true;
+  if (isSubordinator(prev)) return true;
+  if (isModifierToken(toks, index - 1)) return true;
+  if (isNameModifier(toks, index - 1)) {
+    // An acronym is a name modifier for a following noun (`ATP synthase`)
+    // but not for a following 3sg/base verb (`DNA stores`).
+    if (prev.acronym && (isThirdPersonLike(tok) || isVerbForm(tok))) return false;
+    return true;
+  }
+  if (prev.normalized.endsWith('ly') && prev.letters > 3) return false;
+  if (isVerbForm(prev)) return canStartAfterVerbForm(toks, index - 1);
+  if (isNounLikeAt(toks, index - 1)) return false;
+  if (BLOCKING_STOPWORDS.has(prev.normalized)) return false;
+  // A verb-like stopword (`moves`, `carry`, `uses`) or an unknown predicate
+  // opens the object phrase.
+  return true;
+}
+
+/** Noun-likeness is recursively defined (a head is supported by the token before
+ * it), so an uncached walk over a long unpunctuated run doubles at every step.
+ * Tokens are immutable and live for one extraction; cache per token array. */
+const nounLikeCache = new WeakMap<readonly TermToken[], Map<number, boolean>>();
+
+function isNounLikeAt(toks: readonly TermToken[], index: number): boolean {
+  let cache = nounLikeCache.get(toks);
+  if (cache === undefined) {
+    cache = new Map();
+    nounLikeCache.set(toks, cache);
+  }
+  const cached = cache.get(index);
+  if (cached !== undefined) return cached;
+  const result = computeNounLikeAt(toks, index);
+  cache.set(index, result);
+  return result;
+}
+
+function computeNounLikeAt(toks: readonly TermToken[], index: number): boolean {
+  const tok = toks[index];
+  if (!isWord(tok) || !eligibleWordTok(tok)) return false;
+  if (isVerbForm(tok)) return false;
+  if (isAdjectiveToken(tok) || isHyphenatedModifier(tok)) return false;
+  if (isThirdPersonLike(tok)) {
+    // A plural noun needs positive support: a determiner/adjective/numeral/
+    // preposition or a predicate boundary. After another noun this shape is
+    // a subject-verb window (`enzyme methylates`, `channel proteins`), not a
+    // compound.
+    if (isStrongSingularNoun(tok)) return true;
+    return hasNounSupport(toks, index);
+  }
+  if (isStrongSingularNoun(tok)) return true;
+  if (isPluralLike(tok)) return hasNounSupport(toks, index);
+  // A bare singular can close a compound (`sodium pump exports`, `histone
+  // mark that`, `energy currency of`), which then lets the following
+  // predicate be rejected as a new phrase.
+  if (isCompoundHeadInContext(toks, index)) return true;
+  // A bare singular is a noun only in a noun-requiring position.
+  return hasNounSupport(toks, index);
+}
+
+export function gapIsWhitespace(node: ParsedTextNode, a: TermToken, b: TermToken): boolean {
+  const between = node.text.slice(a.end - node.range.start, b.start - node.range.start);
+  return /^\s+$/.test(between);
+}
+
+function canStartAt(
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+  index: number,
+): boolean {
+  if (index <= 0) return true;
+  const prev = toks[index - 1] as TermToken;
+  const tok = toks[index] as TermToken;
+  if (!gapIsWhitespace(node, prev, tok)) return true;
+  // The second word of a proven compound cannot start its own span; the
+  // full term owns both halves (`rice cultivation`, not `cultivation in the
+  // valley`).
+  if (isWord(prev) && isProvenCompoundPair(node, toks, index - 1, index)) return false;
+  if (isSupportingDeterminer(toks, index - 1)) return true;
+  if (isNumeral(prev) || isPreposition(prev) || isCoordinator(prev)) return true;
+  if (isSubordinator(prev)) return true;
+  // A modifier cannot begin a new term in the middle of a content-word run
+  // (`calcium calmodulin dependent kinase II`): the preceding word is part of
+  // the same compound, so starting at `dependent` would truncate it. A
+  // determiner, preposition, numeral, coordinator or predicate before the
+  // modifier is a real phrase boundary and was handled above.
+  if (
+    isModifierToken(toks, index) &&
+    isWord(prev) &&
+    !STOPWORDS.has(prev.normalized) &&
+    !isVerbForm(prev) &&
+    !isThirdPersonLike(prev)
+  ) {
+    return false;
+  }
+  if (isModifierToken(toks, index - 1) || isNameModifier(toks, index - 1)) return false;
+  if (isVerbForm(prev)) return canStartAfterVerbForm(toks, index - 1);
+  // The object of a base-form predicate after a plural subject (`pumps
+  // restore ion gradients`) is a fresh noun phrase; the predicate itself is
+  // rejected at its own start above.
+  if (
+    isBaseVerbShape(prev) &&
+    hasPluralSubjectBefore(toks, index - 1) &&
+    isPotentialNounHead(tok)
+  ) {
+    return true;
+  }
+  // A chemistry head is a complete subject; a 3sg form after it is a
+  // predicate (`NAD+ accepts electrons`), not a new term.
+  if (isChemistryToken(prev) && isThirdPersonLike(tok)) return false;
+  // A base-form word after a 3sg-looking word that is itself preceded by a
+  // noun is the predicate of a compound subject (`membrane pores | regulate`),
+  // so it cannot start a new term either.
+  if (
+    index >= 2 &&
+    hasVerbStem(tok) &&
+    hasBaseObjectAhead(toks, index) &&
+    isThirdPersonLike(prev) &&
+    isNounLikeAt(toks, index - 2)
+  ) {
+    return false;
+  }
+  if (isNounLikeAt(toks, index - 1)) return false;
+  // `... pumps restore ion gradients`, `Sodium ions flow inward`: a base-form
+  // predicate after a likely plural subject is a clause, not a new noun
+  // phrase. The one structurally distinct continuation is a known noun
+  // compound whose first word has positive noun shape (`fixes carbon dioxide`,
+  // `exports sodium ions`); a productive verb-shape word (`phosphorylate`,
+  // `lower`) is still a predicate.
+  if (
+    isBaseVerbShape(tok) &&
+    hasPluralSubjectBefore(toks, index) &&
+    !hasVerbStem(prev)
+  ) {
+    const continuesCompound =
+      (isCompoundHeadToken(tok) || isStrongSingularNoun(tok) || tok.acronym) &&
+      isPotentialNounHead(toks[index + 1]);
+    if (!continuesCompound) return false;
+  }
+  if (BLOCKING_STOPWORDS.has(prev.normalized)) return false;
+  // A verb-like stopword or an unknown predicate opens a new noun phrase.
+  return true;
+}
+
+function rightEdgeAllows(
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+  to: number,
+): boolean {
+  const next = toks[to + 1];
+  if (next === undefined) return true;
+  const last = toks[to] as TermToken;
+  if (!gapIsWhitespace(node, last, next)) return true;
+  if (isCoordinator(next) || isPreposition(next)) {
+    // `of` and `in` extend the term; a window ending before them is only a
+    // complete prefix when the complement is determiner-led (`total heat
+    // content` before `of a system`). A bare complement makes the shorter
+    // window a truncated term.
+    if (next.normalized === 'of' || next.normalized === 'in') {
+      const after = toks[to + 2];
+      if (after === undefined) return false;
+      if (isSupportingDeterminer(toks, to + 2)) return true;
+      return false;
+    }
+    return true;
+  }
+  if (isSupportingDeterminer(toks, to + 1)) return false;
+  if (isModifierToken(toks, to + 1)) return false;
+  if (isThirdPersonLike(next)) {
+    // Only a positionally proven predicate closes the phrase here. A 3sg form
+    // with a following predicate of its own is the subject of that predicate
+    // (`... membrane pores regulate`), so it is a compound head of this noun
+    // phrase; closing would truncate the term into `Mitochondrial outer
+    // membrane`.
+    return isProvablyFiniteVerbAt(toks, to + 1);
+  }
+  if (isPotentialNounHead(next)) {
+    // A plural noun head followed by a productive technical predicate closes
+    // the noun phrase (`protein kinases | phosphorylate substrates`); an
+    // ordinary `-ate` noun (`citrate`) continues the compound instead. A
+    // plain `-ate` predicate with its own object (`rafts concentrate
+    // signaling proteins`) is also a boundary.
+    if (
+      isPluralLike(last) &&
+      isBaseVerbShape(next) &&
+      (PRODUCTIVE_VERB_RE.test(next.normalized) || isBasePredicateAfter(toks, to))
+    ) {
+      return true;
+    }
+    return false;
+  }
+  // A following predicate/participle/unknown word closes the noun phrase.
+  return true;
+}
+
+/**
+ * A span is blankable only when every token fits the closed noun-phrase
+ * grammar and no token is a possible finite/non-finite verb form outside a
+ * noun-requiring position.
+ */
+export function isProvenNounPhrase(
+  source: string,
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+  from: number,
+  to: number,
+  enforceThirdPersonDisambiguation = true,
+): boolean {
+  if (from < 0 || to <= from || to >= toks.length) return false;
+  const first = toks[from] as TermToken;
+  const last = toks[to] as TermToken;
+  if (!isWord(first) || !(isWord(last) || isChemistryToken(last))) return false;
+  const firstName = /^\p{Lu}$/u.test(first.text);
+  if (!eligibleWordTok(first) && !firstName) return false;
+  if (isWord(last) && !eligibleWordTok(last) && !isChemistryToken(last)) return false;
+  if (STOPWORDS.has(first.normalized) || STOPWORDS.has(last.normalized)) return false;
+  if (PREPOSITIONS.has(first.normalized) || COORDINATORS.has(first.normalized)) return false;
+  if (
+    to === from + 1 &&
+    isProvenCompoundPair(node, toks, from, to, enforceThirdPersonDisambiguation)
+  ) {
+    return true;
+  }
+  // A span containing a finite predicate in any position is a clause, never
+  // a term (`ATP synthase produces ATP`, `sensor detects`).
+  for (let i = from; i <= to; i += 1) {
+    if (isProvablyFiniteVerbAt(toks, i)) return false;
+  }
+  if (!canStartAt(node, toks, from)) return false;
+  if (!rightEdgeAllows(node, toks, to)) return false;
+  // An imperative verb opening the sentence followed by its object and a
+  // prepositional phrase (`Incubate lysate with protease`) is a clause, not
+  // a term. A sentence-initial compound followed by its predicate (`Lactate
+  // dehydrogenase converts`) is still a term.
+  if (
+    first.sentenceStart &&
+    isBaseVerbShape(first) &&
+    !hasNounStemEvidence(first) &&
+    isPreposition(toks[to + 1])
+  ) {
+    return false;
+  }
+  if (isModifierToken(toks, to) && !isStrongSingularNoun(last)) return false;
+
+  let seenHead = false;
+  let hasAnyHead = false;
+  let allowedAdjective = true;
+  let afterConnector = false;
+  let firstHeadIndex = from;
+  let compoundSeen = false;
+  let i = from;
+  while (i <= to) {
+    const tok = toks[i] as TermToken;
+    if (isChemistryToken(tok)) {
+      // A formula can complete a term (`histone H3`) but cannot start one or
+      // be followed by more words; those shapes are handled by atomic
+      // chemistry candidates instead.
+      if (!seenHead || i !== to) return false;
+      i += 1;
+      continue;
+    }
+    if (!isWord(tok)) return false;
+    if (
+      STOPWORDS.has(tok.normalized) &&
+      !DETERMINERS.has(tok.normalized) &&
+      tok.normalized !== 'of' &&
+      tok.normalized !== 'in'
+    ) {
+      return false;
+    }
+    if (tok.normalized === 'of' || tok.normalized === 'in') {
+      if (!seenHead || i === to) return false;
+      // Once a compound has closed, a following complement belongs to the
+      // sentence, not to that compound: `energy currency of the cell` keeps
+      // `energy currency` as the term. A non-compound relational head
+      // (`site of aerobic respiration`, `part of the universe`) still extends.
+      if (compoundSeen) return false;
+      if (!isWord(toks[i + 1] as TermToken)) return false;
+      // The complement is a fresh noun phrase: its first head must use the
+      // ordinary head proof, not the compound-head rule.
+      seenHead = false;
+      compoundSeen = false;
+      afterConnector = true;
+      allowedAdjective = true;
+      i += 1;
+      continue;
+    }
+    if (DETERMINERS.has(tok.normalized)) {
+      if (!afterConnector) return false;
+      afterConnector = false;
+      i += 1;
+      continue;
+    }
+    if (seenHead && isCompoundSecond(toks, firstHeadIndex, i, compoundSeen)) {
+      compoundSeen = true;
+      i += 1;
+      continue;
+    }
+    if (isModifierToken(toks, i) || (isNameModifier(toks, i) && !seenHead)) {
+      // A hyphenated participle is structurally a compound modifier for
+      // sentence analysis, but it is still a non-finite verb form and cannot
+      // be part of a blankable term (`protein-coupled receptors`).
+      if (isVerbForm(tok)) return false;
+      if (!allowedAdjective) return false;
+      // A name/acronym can introduce a single head; a modifier must still
+      // leave room for a head at the end.
+      if (isModifierToken(toks, i) && i === to) return false;
+      i += 1;
+      continue;
+    }
+    if (!seenHead) {
+      if (!isNounLikeAt(toks, i)) return false;
+      // After a connector the complement has a new head; compound checks
+      // must use that head, not the pre-connector noun.
+      firstHeadIndex = i;
+      seenHead = true;
+      hasAnyHead = true;
+      allowedAdjective = false;
+      afterConnector = false;
+      i += 1;
+      continue;
+    }
+    return false;
+  }
+  if (
+    enforceThirdPersonDisambiguation &&
+    requiresThirdPersonDisambiguation(node, toks, from, to)
+  ) {
+    return false;
+  }
+  return (
+    hasAnyHead &&
+    seenHead &&
+    (isWord(toks[to] as TermToken) || isChemistryToken(toks[to] as TermToken)) &&
+    (!isWord(toks[to] as TermToken) ||
+      !isModifierToken(toks, to) ||
+      isStrongSingularNoun(toks[to] as TermToken))
+  );
+}
+
+/** A single word is blankable only when it can start a noun phrase, is a noun
+ * in that position, and is not the head of a longer term at this occurrence. */
+export function isProvenNounWord(
+  source: string,
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+  index: number,
+): boolean {
+  const tok = toks[index];
+  if (!isWord(tok) || !eligibleWordTok(tok)) return false;
+  if (STOPWORDS.has(tok.normalized)) return false;
+  if (isVerbForm(tok)) return false;
+  if (isHyphenatedModifier(tok)) return false;
+  if (isAdjectiveToken(tok) && !isStrongSingularNoun(tok)) return false;
+  if (!canStartAt(node, toks, index)) return false;
+  if (!isNounLikeAt(toks, index)) return false;
+  const next = toks[index + 1];
+  if (
+    next !== undefined &&
+    tok.sentenceStart &&
+    isPluralLike(tok) &&
+    isWord(next) &&
+    gapIsWhitespace(node, tok, next) &&
+    !LINKING_VERBS.has(next.normalized) &&
+    !isSupportingDeterminer(toks, index + 1) &&
+    !isPreposition(next) &&
+    !isCoordinator(next) &&
+    !isVerbForm(next) &&
+    !isNounLikeAt(toks, index + 1)
+  ) {
+    return false;
+  }
+  if (next !== undefined && gapIsWhitespace(node, tok, next)) {
+    if (isSupportingDeterminer(toks, index + 1)) return false;
+    if (isModifierToken(toks, index + 1)) return false;
+    // A 3sg-looking neighbour followed by its own base-form predicate is the
+    // head of the longer noun phrase, so this word is its modifier or prefix
+    // (`committee | members preside`), never a standalone term.
+    const afterNext = toks[index + 2];
+    if (
+      isThirdPersonLike(next) &&
+      isWord(afterNext) &&
+      isBaseVerbShape(afterNext) &&
+      !isVerbForm(afterNext)
+    ) {
+      return false;
+    }
+    // Regular participles are attributive modifiers here (`heat added`), so
+    // the bare head before them is only a fragment. Irregular past forms are
+    // treated as finite predicates (`cat sat`), which still lets the subject
+    // noun stand alone.
+    if (
+      isWord(next) &&
+      ((next.normalized.endsWith('ed') || next.normalized.endsWith('ing')) &&
+        !IRREGULAR_PAST.has(next.normalized) ||
+        NOUN_FOLLOWED_BY_PARTICIPLE.has(next.normalized))
+    ) {
+      return false;
+    }
+    if (isNounLikeAt(toks, index + 1)) return false;
+    // A following compound head means this word is a fragment of the longer
+    // term, unless the next word is a predicate/unknown.
+  }
+  return true;
+}
+
+/**
+ * Maximal runs of adjacent content words that end in a third-person-looking
+ * token which cannot be proved finite. The run is the nominal window for that
+ * ambiguity: `mitochondrial outer membrane pores`, `ribosomal protein gene
+ * clusters`. When the complete window cannot be proved blankable, nothing
+ * inside it may be blanked either, so callers shadow every window and token in
+ * the run.
+ */
+export function enumerateNominalAmbiguityRuns(
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+): PhraseWindow[] {
+  const out: PhraseWindow[] = [];
+  for (let to = 1; to < toks.length; to += 1) {
+    const tok = toks[to] as TermToken;
+    if (!isThirdPersonLike(tok)) continue;
+    if (isProvablyFiniteVerbAt(toks, to)) continue;
+    // Only the subject-head ambiguity needs silencing: a plural head followed
+    // by a base predicate and its object (`pores regulate apoptosis`). A
+    // predicate with an object is a clause, not a compound window.
+    if (!hasBaseObjectAhead(toks, to)) continue;
+    const afterTok = toks[to + 1];
+    // `... presentation activates T cells`: a capitalised letter or acronym
+    // starts a compound name, so this is a predicate, not a plural head.
+    if (
+      afterTok !== undefined &&
+      (afterTok.acronym || (afterTok.text.length === 1 && /^\p{Lu}$/u.test(afterTok.text)))
+    ) {
+      continue;
+    }
+    let from = to;
+    while (from > 0) {
+      const prev = toks[from - 1] as TermToken;
+      const curr = toks[from] as TermToken;
+      if (!gapIsWhitespace(node, prev, curr)) break;
+      if (!isWord(prev) && !isChemistryToken(prev)) break;
+      if (!eligibleWordTok(prev) && !/^\p{Lu}$/u.test(prev.text)) break;
+      if (isSupportingDeterminer(toks, from - 1)) break;
+      from -= 1;
+    }
+    if (from === to) continue;
+    // A full window that the disambiguation proof accepts (`Tight junctions`:
+    // adjectival penultimate slot) is blankable as a whole and needs no
+    // silencing; only the windows that fail the proof shadow their fragments.
+    if (!requiresThirdPersonDisambiguation(node, toks, from, to)) continue;
+    // `The repair enzymes methylate ...` is a determiner-led noun phrase; the
+    // term inside it (`repair enzymes`) is proven nominal and stays blankable.
+    const lead = from > 0 ? toks[from - 1] : undefined;
+    if (
+      lead !== undefined &&
+      isWord(lead) &&
+      isSupportingDeterminer(toks, from - 1) &&
+      gapIsWhitespace(node, lead, toks[from] as TermToken)
+    ) {
+      continue;
+    }
+    out.push({ from, to, contentCount: to - from + 1 });
+  }
+  return out;
+}
+
+/**
+ * True when a token is a clause predicate in this position: a proved finite
+ * verb, a 3sg word in subject position with a nominal object, or a base-form
+ * predicate after a plural subject. This is deliberately narrower than
+ * `isClauseBoundaryAt`: verb forms used attributively (`unfolded protein`)
+ * or as nouns (`membrane trafficking`) are not predicates here.
+ */
+export function isClausePredicateAt(
+  toks: readonly TermToken[],
+  index: number,
+): boolean {
+  const tok = toks[index];
+  if (!isWord(tok)) return false;
+  if (isProvablyFiniteVerbAt(toks, index)) return true;
+  // `water cycle drives weather systems`: a 3sg word after a subject and
+  // before a nominal object is the predicate even when the conservative
+  // finite proof reads `drives weather` as a base predicate with an object.
+  // A following third-person word (`proteins imports`) or modifier (`channels
+  // open`) is not this shape.
+  if (isThirdPersonLike(tok)) {
+    const prev = toks[index - 1];
+    const next = toks[index + 1];
+    if (
+      isWord(prev) &&
+      isSubjectToken(prev) &&
+      next !== undefined &&
+      isPotentialNounHead(next) &&
+      !isThirdPersonLike(next) &&
+      !isVerbForm(next)
+    ) {
+      return true;
+    }
+  }
+  // `Entropy increases when ...`: a 3sg-shaped word followed by a subordinator
+  // and preceded by a subject closes the nominal run even when the finite
+  // proof is conservative.
+  if (
+    toks[index + 1] !== undefined &&
+    isSubordinator(toks[index + 1] as TermToken) &&
+    isWord(toks[index - 1]) &&
+    isSubjectToken(toks[index - 1])
+  ) {
+    return true;
+  }
+  if (
+    hasPluralSubjectBefore(toks, index) &&
+    !isStrongSingularNoun(tok) &&
+    !isPluralLike(tok)
+  ) {
+    const next = toks[index + 1];
+    // `channels open during`, `channels open together`, `Enzymes lower
+    // activation energy`: a base-form predicate after a plural subject, with
+    // an object, preposition, adverb or clause end following.
+    if (next === undefined) return true;
+    if (
+      isPreposition(next) ||
+      isAdverbToken(next) ||
+      (isWord(next) && STOPWORDS.has(next.normalized))
+    ) {
+      return true;
+    }
+    if (
+      isPotentialNounHead(next) &&
+      !next.acronym &&
+      !isChemistryToken(next)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * A token that ends a nominal run because it is a predicate rather than part
+ * of the noun phrase. This adds attributive/nominal verb forms to the
+ * predicate test above; those are not predicates by themselves, but they do
+ * terminate a candidate run. `Enzymes lower activation energy` splits before
+ * `lower`; `sodium pump activity` does not split because `pump` is not a
+ * predicate there.
+ */
+function isClauseBoundaryAt(
+  toks: readonly TermToken[],
+  index: number,
+): boolean {
+  if (isClausePredicateAt(toks, index)) return true;
+  const tok = toks[index];
+  return isWord(tok) && isVerbForm(tok);
+}
+
+/**
+ * Maximal nominal runs: adjacent content words (with the two term connectors
+ * `of` and `in`) that no predicate interrupts. A run is the unit of
+ * completeness: if the whole run is not a proven term, no prefix, tail or
+ * interior sub-span of it may be blanked. This is what keeps
+ * `calcium calmodulin dependent kinase II`, `long term potentiation`,
+ * `carrier proteins`, `motor proteins` and `potassium channels` from
+ * leaking a truncated piece. Clause predicates and phrase boundaries split a
+ * run, so an independent term after a verb (`activation energy` in `Enzymes
+ * lower activation energy`) remains its own run.
+ */
+export function enumerateNominalRuns(
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+): PhraseWindow[] {
+  const out: PhraseWindow[] = [];
+  let from = -1;
+  let lastContent = -1;
+  const flush = (): void => {
+    if (from >= 0 && lastContent > from) {
+      out.push({ from, to: lastContent, contentCount: lastContent - from + 1 });
+    }
+    from = -1;
+    lastContent = -1;
+  };
+  for (let i = 0; i < toks.length; i += 1) {
+    const tok = toks[i] as TermToken;
+    if (isClauseBoundaryAt(toks, i)) {
+      flush();
+      continue;
+    }
+    const content =
+      (isWord(tok) && eligibleWordTok(tok)) || isChemistryToken(tok);
+    const connector =
+      isWord(tok) && (tok.normalized === 'of' || tok.normalized === 'in');
+    if (!content && !connector) {
+      flush();
+      continue;
+    }
+    if (from >= 0 && !gapIsWhitespace(node, toks[i - 1] as TermToken, tok)) {
+      flush();
+    }
+    if (from < 0) from = i;
+    if (content) lastContent = i;
+  }
+  flush();
+  return out;
+}
+
+/**
+ * Windows that the closed noun-phrase grammar accepts but that are still not
+ * blankable because their final token could be a third-person predicate and
+ * nothing proves it nominal (see `requiresThirdPersonDisambiguation`).
+ *
+ * This enumeration is deliberately separate from `enumeratePhrases`, which
+ * only yields proven windows. A rejected window such as `concentration of
+ * sodium ions` must shadow its own prefixes: `concentration of sodium` is a
+ * truncation of it exactly as `boundary` would be of `boundary collides`, and
+ * the same rule has to hold for every longer window, not only for pairs.
+ */
+export function enumerateAmbiguousTermWindows(
+  node: ParsedTextNode,
+  toks: readonly TermToken[],
+  maxLen: number,
+): PhraseWindow[] {
+  const out: PhraseWindow[] = [];
+  if (maxLen < 2) return out;
+  for (let from = 0; from < toks.length; from += 1) {
+    const first = toks[from] as TermToken;
+    if (!isWord(first) || !eligibleWordTok(first)) continue;
+    let content = 1;
+    for (let to = from + 1; to < toks.length && to <= from + maxLen - 1; to += 1) {
+      const prev = toks[to - 1] as TermToken;
+      const tok = toks[to] as TermToken;
+      if (!gapIsWhitespace(node, prev, tok)) break;
+      if (!isWord(tok) && !isChemistryToken(tok)) break;
+      if (isChemistryToken(tok) || eligibleWordTok(tok)) content += 1;
+      if (
+        content >= 2 &&
+        isProvenNounPhrase(node.text, node, toks, from, to, false) &&
+        requiresThirdPersonDisambiguation(node, toks, from, to)
+      ) {
+        out.push({ from, to, contentCount: content });
+      }
+      if (isChemistryToken(tok)) break;
+    }
+  }
+  return out;
+}
+
+/** Enumerate windows that could become terms. Proof is applied separately so
+ * this module remains the single owner of eligibility. */
+export function enumeratePhrases(
+  node: ParsedTextNode,
+  toks: TermToken[],
+  maxLen: number,
+): PhraseWindow[] {
+  const out: PhraseWindow[] = [];
+  if (maxLen < 2) return out;
+  const seen = new Set<string>();
+  const push = (from: number, to: number, contentCount: number): void => {
+    const key = `${from}:${to}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ from, to, contentCount });
+  };
+  for (let i = 0; i < toks.length; i += 1) {
+    const first = toks[i] as TermToken;
+    if (!isWord(first) || !eligibleWordTok(first)) continue;
+    if (DETERMINERS.has(first.normalized) || PREPOSITIONS.has(first.normalized)) continue;
+    if (STOPWORDS.has(first.normalized)) continue;
+    // A numeral introduces a quantity phrase (`three sodium ions`); the
+    // compound itself starts at the following head. Starting a term on the
+    // numeral is what produced the `three sodium` truncation.
+    if (isNumeral(first)) continue;
+    if (!canStartAt(first.node, toks, i)) continue;
+    let content = 1;
+    for (let j = i + 1; j < toks.length && j <= i + maxLen - 1; j += 1) {
+      const tok = toks[j] as TermToken;
+      if (!gapIsWhitespace(node, toks[j - 1] as TermToken, tok)) break;
+      if (!isWord(tok) && !isChemistryToken(tok)) break;
+      if (isChemistryToken(tok) || eligibleWordTok(tok)) content += 1;
+      if (content >= 2 && isProvenNounPhrase(node.text, node, toks, i, j)) {
+        push(i, j, content);
+      }
+      // A formula ends the term. Continuing would admit `H3 protein` or a
+      // chemistry token followed by an arbitrary predicate.
+      if (isChemistryToken(tok)) break;
+    }
+  }
+  // A compound pair can start after another noun or verb (`lactate
+  // dehydrogenase`), where the ordinary `canStartAt` rule would suppress the
+  // window. The pair proof is independent of that sentence role so the full
+  // term exists to shadow both halves.
+  for (let i = 0; i + 1 < toks.length; i += 1) {
+    if (i + 1 > i + maxLen - 1) continue;
+    if (!isProvenCompoundPair(node, toks, i, i + 1)) continue;
+    const a = toks[i] as TermToken;
+    const b = toks[i + 1] as TermToken;
+    const content = (eligibleWordTok(a) ? 1 : 0) + (eligibleWordTok(b) ? 1 : 0);
+    push(i, i + 1, content);
+  }
+  return out;
+}

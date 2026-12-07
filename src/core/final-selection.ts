@@ -1,0 +1,429 @@
+import type { ParsedDocument, PreparedCandidate } from './internal.js';
+import type {
+  Candidate,
+  ClozeWarning,
+  GenerationOptions,
+  NormalizationProfile,
+  SourceRange,
+} from './types.js';
+import {
+  candidateIdOf,
+  comparePreparedDocOrder,
+  isRecord,
+  normalizeSurface,
+} from './candidate-utils.js';
+import { createAnswerVisibility } from './leaks.js';
+import { IntervalSet, buildRangeIndex, rangeKeyOf, validSourceRange } from './ranges.js';
+import {
+  DEFAULT_MAX_BLANKS_PER_BLOCK,
+  DEFAULT_MIN_TOKEN_GAP,
+  PARAGRAPH_CAP_CHUNK_WORDS,
+  allowsRepeatedAnswers,
+  difficultyKeepCount,
+  readCounterOption,
+} from './selection-policy.js';
+
+/**
+ * Apply final safety constraints to the selector's output. The selector owns
+ * quality and density; this stage owns forced candidates, explicit targets,
+ * supplied caps, the answer-visibility invariant, and the final difficulty
+ * ramp. Automatic answer groups with a visible occurrence are pruned to a
+ * fixed point; reselecting here would reintroduce candidates the selector
+ * rejected. The ramp runs last because only then is the safe pool known.
+ */
+export function buildFinalSelection(args: {
+  source: string;
+  parsed: ParsedDocument;
+  selectedCandidates: Candidate[];
+  forced: Candidate[];
+  forcedRangeKeys: Set<string>;
+  excludedIds: Set<string>;
+  excludedRanges: SourceRange[];
+  explicitTarget: number | null;
+  /** Density target resolved by the selector; refill never exceeds it. */
+  target: number;
+  /** Slider used to ramp the safe-term pool after constraints settle. */
+  difficulty: number;
+  /** Eligible complete terms the selector did not choose. */
+  backfillCandidates?: Candidate[];
+  /** Lowest score a refill candidate may have; keeps quality above quota. */
+  backfillMinScore?: number;
+  options?: GenerationOptions;
+  normalization?: NormalizationProfile;
+  warnings?: ClozeWarning[];
+}): PreparedCandidate[] {
+  const { source, parsed } = args;
+  const maxPerBlock = readCounterOption(args.options?.maxBlanksPerBlock);
+  const minGap = readCounterOption(args.options?.minTokenGapWithinBlock);
+  // The selector already enforced the default gap. Refill must apply it too,
+  // while an injected/legacy selected list keeps its historical exemptions.
+  const refillMinGap = minGap ?? DEFAULT_MIN_TOKEN_GAP;
+  const allowRepeats = allowsRepeatedAnswers(args.options);
+  const excludedRangeIndex = buildRangeIndex(args.excludedRanges);
+  const protectedIndex = buildRangeIndex(parsed.protectedSpans.map((span) => span.range));
+  const nonMathProtectedIndex = buildRangeIndex(
+    parsed.protectedSpans
+      .filter((span) => span.kind !== 'inline-math' && span.kind !== 'display-math')
+      .map((span) => span.range),
+  );
+  const mathSpanIndex = buildRangeIndex(
+    parsed.protectedSpans
+      .filter((span) => span.kind === 'inline-math' || span.kind === 'display-math')
+      .map((span) => span.range),
+  );
+  const illustrativeIndex = buildRangeIndex(
+    (parsed.illustrativeSpans ?? []).map((span) => span.range),
+  );
+  const tableHeaderBlockIds = new Set(
+    parsed.blocks
+      .filter((block) => block.type === 'table-cell' && block.isTableHeader)
+      .map((block) => block.blockId),
+  );
+  const blockTypeById = new Map(parsed.blocks.map((block) => [block.blockId, block.type]));
+  const blockTokenStarts = new Map<string, number[]>();
+  for (const node of [...parsed.textNodes].sort((a, b) => a.range.start - b.range.start)) {
+    const starts = blockTokenStarts.get(node.blockId) ?? [];
+    for (const match of node.text.matchAll(/[\p{L}\p{N}]+(?:['’ʼ-][\p{L}\p{N}]+)*/gu)) {
+      starts.push(node.range.start + (match.index ?? 0));
+    }
+    blockTokenStarts.set(node.blockId, starts);
+  }
+
+  const capKeyFor = (blockId: string, rangeEnd: number): string => {
+    if (maxPerBlock !== null) return blockId;
+    if (blockTypeById.get(blockId) !== 'paragraph') return blockId;
+    const starts = blockTokenStarts.get(blockId);
+    if (!starts || starts.length === 0) return blockId;
+    let lo = 0;
+    let hi = starts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if ((starts[mid] as number) < rangeEnd) lo = mid + 1;
+      else hi = mid;
+    }
+    return `${blockId}#${Math.floor(lo / PARAGRAPH_CAP_CHUNK_WORDS)}`;
+  };
+
+  const capFor = (blockId: string): number =>
+    maxPerBlock ??
+    DEFAULT_MAX_BLANKS_PER_BLOCK[blockTypeById.get(blockId) ?? 'other'] ??
+    2;
+
+  const isExcluded = (candidate: Candidate): boolean => {
+    if (args.excludedIds.has(candidateIdOf(candidate, source))) return true;
+    const range = validSourceRange(candidate?.range, source);
+    return range !== null && excludedRangeIndex.overlaps(range.start, range.end);
+  };
+
+  const prepare = (candidate: Candidate): PreparedCandidate | null => {
+    if (!isRecord(candidate) || isExcluded(candidate)) return null;
+    const range = validSourceRange(candidate.range, source);
+    if (!range) return null;
+    const answerish = source.slice(range.start, range.end);
+    const surface = typeof candidate.surface === 'string' ? candidate.surface : answerish;
+    if (answerish.trim().length === 0 && surface.trim().length === 0) return null;
+    // Defense in depth: no path, including a forced include, may blank
+    // illustrative content or a structural table header. Override
+    // resolution reports the rejection.
+    if (illustrativeIndex.overlaps(range.start, range.end)) return null;
+    if (typeof candidate.blockId === 'string' && tableHeaderBlockIds.has(candidate.blockId)) {
+      return null;
+    }
+    if (candidate.kind === 'math') {
+      if (nonMathProtectedIndex.overlaps(range.start, range.end)) return null;
+      if (mathSpanIndex.overlapsOther(range.start, range.end, range.start, range.end)) return null;
+    } else if (protectedIndex.overlaps(range.start, range.end)) {
+      return null;
+    }
+    const normalized = normalizeSurface(answerish || surface, args.normalization);
+    return {
+      candidate,
+      range,
+      blockId: typeof candidate.blockId === 'string' && candidate.blockId ? candidate.blockId : 'unknown',
+      candidateId: candidateIdOf(candidate, source),
+      normalizedKey: normalized.toLowerCase(),
+      forced: false,
+    };
+  };
+
+  let final: PreparedCandidate[] = [];
+  let finalIndex = new IntervalSet();
+  let finalByBlock = new Map<string, SourceRange[]>();
+  let blockCounts = new Map<string, number>();
+  let capCounts = new Map<string, number>();
+  let usedNormalized = new Set<string>();
+
+  const insertBlockRange = (blockId: string, range: SourceRange): void => {
+    const list = finalByBlock.get(blockId) ?? [];
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if ((list[mid] as SourceRange).start < range.start) lo = mid + 1;
+      else hi = mid;
+    }
+    list.splice(lo, 0, { start: range.start, end: range.end });
+    finalByBlock.set(blockId, list);
+  };
+
+  const addToFinal = (prepared: PreparedCandidate, forced = false): void => {
+    prepared.forced = forced;
+    final.push(prepared);
+    finalIndex.add(prepared.range.start, prepared.range.end);
+    insertBlockRange(prepared.blockId, prepared.range);
+    blockCounts.set(prepared.blockId, (blockCounts.get(prepared.blockId) ?? 0) + 1);
+    const capKey = capKeyFor(prepared.blockId, prepared.range.end);
+    capCounts.set(capKey, (capCounts.get(capKey) ?? 0) + 1);
+    usedNormalized.add(prepared.normalizedKey);
+  };
+
+  const resetFinal = (entries: readonly PreparedCandidate[]): void => {
+    final = [];
+    finalIndex = new IntervalSet();
+    finalByBlock = new Map<string, SourceRange[]>();
+    blockCounts = new Map<string, number>();
+    capCounts = new Map<string, number>();
+    usedNormalized = new Set<string>();
+    for (const entry of entries) {
+      final.push(entry);
+      finalIndex.add(entry.range.start, entry.range.end);
+      insertBlockRange(entry.blockId, entry.range);
+      blockCounts.set(entry.blockId, (blockCounts.get(entry.blockId) ?? 0) + 1);
+      const capKey = capKeyFor(entry.blockId, entry.range.end);
+      capCounts.set(capKey, (capCounts.get(capKey) ?? 0) + 1);
+      usedNormalized.add(entry.normalizedKey);
+    }
+  };
+
+  const violatesGap = (
+    prepared: PreparedCandidate,
+    gap: number | null = minGap,
+  ): boolean => {
+    if (gap === null || gap <= 0) return false;
+    const list = finalByBlock.get(prepared.blockId);
+    if (!list || list.length === 0) return false;
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if ((list[mid] as SourceRange).start < prepared.range.start) lo = mid + 1;
+      else hi = mid;
+    }
+    const previous = list[lo - 1];
+    const next = list[lo];
+    if (previous && wordsBetween(source, previous, prepared.range) < gap) return true;
+    if (next && wordsBetween(source, prepared.range, next) < gap) return true;
+    return false;
+  };
+
+  const consideredAuto = (prepared: PreparedCandidate): boolean => {
+    if (finalIndex.overlaps(prepared.range.start, prepared.range.end)) return false;
+    if (maxPerBlock !== null && (blockCounts.get(prepared.blockId) ?? 0) >= maxPerBlock) return false;
+    if (!allowRepeats && usedNormalized.has(prepared.normalizedKey)) return false;
+    if (violatesGap(prepared)) return false;
+    if (args.explicitTarget !== null && final.length >= args.explicitTarget) return false;
+    addToFinal(prepared, false);
+    return true;
+  };
+
+  // Forced includes first, in document order. They are exempt from the
+  // target/per-block/repeat/min-gap constraints, but not from overlap
+  // with an earlier forced blank, feasibility, or excludes.
+  const forcedPrepared = args.forced
+    .map(prepare)
+    .filter((entry): entry is PreparedCandidate => entry !== null)
+    .sort(comparePreparedDocOrder);
+  const seenForcedRanges = new Set<string>();
+  for (const prepared of forcedPrepared) {
+    const key = rangeKeyOf(prepared.range);
+    if (
+      seenForcedRanges.has(key) ||
+      finalIndex.overlaps(prepared.range.start, prepared.range.end)
+    ) {
+      continue;
+    }
+    seenForcedRanges.add(key);
+    addToFinal(prepared, true);
+  }
+
+  // Auto-selected candidates next, best score first. The selector is
+  // authoritative for quality/density/spacing: orchestration only caps at an
+  // explicit target and never resurrects candidates it rejected.
+  const autoPool = dedupePrepared(
+    args.selectedCandidates.map(prepare).filter((e): e is PreparedCandidate => e !== null),
+  ).sort(comparePreparedScore);
+  for (const prepared of autoPool) consideredAuto(prepared);
+
+  // A blank is not a question if the answer is still readable elsewhere in
+  // the preserved output. Prune every automatic answer group with a visible
+  // occurrence, then refill from complete terms the selector left behind. A
+  // refill candidate must pass the same block, spacing, and repeat rules and
+  // must not itself answer itself; otherwise it is skipped rather than
+  // silently reintroducing a visible answer.
+  const visibility = createAnswerVisibility(source);
+  const visibilityEntries = (entries: readonly PreparedCandidate[]) =>
+    entries.map((entry) => ({
+      key: entry.normalizedKey,
+      surface: source.slice(entry.range.start, entry.range.end),
+      range: entry.range,
+    }));
+  if (final.length > 0) {
+    // Removing one leaked blank can expose a duplicate that another removed
+    // blank used to cover, so iterate to a fixed point. Each pass removes at
+    // least one entry, which bounds the loop by the initial selection size.
+    while (final.length > 0) {
+      const leaked = visibility.leakedKeys(visibilityEntries(final));
+      if (leaked.size === 0) break;
+      const next = final.filter((entry) => {
+        if (!leaked.has(entry.normalizedKey)) return true;
+        if (entry.forced) {
+          if (args.warnings) {
+            // The include was provisionally applied during selector
+            // resolution, but it is being removed here. Do not leave the
+            // contradictory "applied" warning in the response.
+            for (let i = args.warnings.length - 1; i >= 0; i -= 1) {
+              const warning = args.warnings[i];
+              if (
+                warning?.code === 'MANUAL_OVERRIDE_APPLIED' &&
+                warning.range?.start === entry.range.start &&
+                warning.range.end === entry.range.end
+              ) {
+                args.warnings.splice(i, 1);
+              }
+            }
+          }
+          args.warnings?.push({
+            code: 'ANSWER_VISIBLE',
+            message:
+              'Manual include override was rejected because its answer is still visible elsewhere in the preserved text.',
+            range: entry.range,
+          });
+        }
+        return false;
+      });
+      if (next.length === final.length) break;
+      resetFinal(next);
+    }
+  }
+
+  const backfillFloor =
+    typeof args.backfillMinScore === 'number' && Number.isFinite(args.backfillMinScore)
+      ? args.backfillMinScore
+      : 0;
+  const backfillPool = dedupePrepared(
+    (args.backfillCandidates ?? [])
+      .filter((candidate) => {
+        if (!isRecord(candidate) || candidate.eligible !== true) return false;
+        const score =
+          typeof candidate.score === 'number' && Number.isFinite(candidate.score)
+            ? candidate.score
+            : 0;
+        if (score < backfillFloor) return false;
+        return true;
+      })
+      .map(prepare)
+      .filter((entry): entry is PreparedCandidate => entry !== null),
+  ).sort(comparePreparedScore);
+  // A shorter term inside a complete phrase is a truncation, not an alternate
+  // answer ("concentration" leaving "low" visible inside "low concentration").
+  // Track the longest phrase at each boundary and skip contained candidates.
+  const phraseByStart = new Map<string, number>();
+  const phraseByEnd = new Map<string, number>();
+  for (const entry of backfillPool) {
+    if (entry.candidate.kind !== 'phrase') continue;
+    const startKey = `${entry.blockId}:${entry.range.start}`;
+    phraseByStart.set(startKey, Math.max(phraseByStart.get(startKey) ?? 0, entry.range.end));
+    const endKey = `${entry.blockId}:${entry.range.end}`;
+    const previousStart = phraseByEnd.get(endKey);
+    phraseByEnd.set(
+      endKey,
+      previousStart === undefined ? entry.range.start : Math.min(previousStart, entry.range.start),
+    );
+  }
+  const isTruncatedSubterm = (prepared: PreparedCandidate): boolean => {
+    const startKey = `${prepared.blockId}:${prepared.range.start}`;
+    if ((phraseByStart.get(startKey) ?? 0) > prepared.range.end) return true;
+    const endKey = `${prepared.blockId}:${prepared.range.end}`;
+    const phraseStart = phraseByEnd.get(endKey);
+    return phraseStart !== undefined && phraseStart < prepared.range.start;
+  };
+
+  if (args.target > 0 && final.length < args.target) {
+    for (const prepared of backfillPool) {
+      if (final.length >= args.target) break;
+      if (isTruncatedSubterm(prepared)) continue;
+      if (finalIndex.overlaps(prepared.range.start, prepared.range.end)) continue;
+      // A rejected manual include stays rejected; refill must not resurrect
+      // an override that already produced an ANSWER_VISIBLE warning.
+      if (args.forcedRangeKeys.has(rangeKeyOf(prepared.range))) continue;
+      if (!allowRepeats && usedNormalized.has(prepared.normalizedKey)) continue;
+      const capKey = capKeyFor(prepared.blockId, prepared.range.end);
+      if ((capCounts.get(capKey) ?? 0) >= capFor(prepared.blockId)) continue;
+      if (violatesGap(prepared, refillMinGap)) continue;
+      if (
+        visibility
+          .leakedKeys([
+            ...visibilityEntries(final),
+            {
+              key: prepared.normalizedKey,
+              surface: source.slice(prepared.range.start, prepared.range.end),
+              range: prepared.range,
+            },
+          ])
+          .has(prepared.normalizedKey)
+      ) {
+        continue;
+      }
+      addToFinal(prepared, false);
+    }
+  }
+
+  // The word-density target is aspirational on a normal note: proof, answer
+  // visibility, caps and spacing leave far fewer safe distinct terms than
+  // blanks-per-100-words asks for. Ramp the final count against that safe
+  // pool so difficulty actually changes the quiz size. A caller-supplied
+  // target is an instruction, not a heuristic; an override include is
+  // explicit intent. Both opt out of the automatic ramp entirely.
+  if (args.explicitTarget !== null) return final;
+  if (final.some((entry) => entry.forced)) return final;
+  const keepTotal = difficultyKeepCount(final.length, args.difficulty);
+  if (keepTotal >= final.length) return final;
+  const keepRanges = new Set(
+    [...final]
+      .sort(comparePreparedScore)
+      .slice(0, keepTotal)
+      .map((entry) => rangeKeyOf(entry.range)),
+  );
+  return final.filter((entry) => keepRanges.has(rangeKeyOf(entry.range)));
+}
+
+function comparePreparedScore(a: PreparedCandidate, b: PreparedCandidate): number {
+  const scoreA =
+    typeof a.candidate.score === 'number' && Number.isFinite(a.candidate.score)
+      ? a.candidate.score
+      : 0;
+  const scoreB =
+    typeof b.candidate.score === 'number' && Number.isFinite(b.candidate.score)
+      ? b.candidate.score
+      : 0;
+  return scoreB - scoreA || comparePreparedDocOrder(a, b);
+}
+
+function dedupePrepared(entries: PreparedCandidate[]): PreparedCandidate[] {
+  const seenRanges = new Set<string>();
+  const seenIds = new Set<string>();
+  const result: PreparedCandidate[] = [];
+  for (const entry of entries) {
+    const rk = rangeKeyOf(entry.range);
+    if (seenRanges.has(rk) || seenIds.has(entry.candidateId)) continue;
+    seenRanges.add(rk);
+    seenIds.add(entry.candidateId);
+    result.push(entry);
+  }
+  return result;
+}
+
+function wordsBetween(source: string, left: SourceRange, right: SourceRange): number {
+  const gap = source.slice(left.end, right.start);
+  return gap.match(/\S+/g)?.length ?? 0;
+}
