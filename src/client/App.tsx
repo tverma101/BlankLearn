@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   BlankMetadata,
   GenerateResponse,
@@ -6,11 +6,15 @@ import type {
   GradeResponse,
   ManualOverrides
 } from '../core/types';
-import { normalizeAnswer } from '../core/normalize';
 import { ApiError, fetchCards, fetchHealth, generateCloze, gradeAnswers } from './api';
 import { addBlank, carryAnswers, findInSource, hasOverrides, removeBlank } from './blankEdits';
-import { addCards, notesFromCards, type CardPair, type SetBackup } from './cardIO';
+import { addCards, notesFromCards, plainTerm, type CardPair, type SetBackup } from './cardIO';
 import ImportPanel from './components/ImportPanel';
+import FocusTimer from './components/FocusTimer';
+import NavIcon, { type IconName } from './components/NavIcon';
+import type { AskRequest } from './components/Assistant';
+import { summarizeActivity } from './activity';
+import { loadSettings, saveSettings, type Settings as SettingsValue } from './settings';
 import Review, { type ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, recordOutcomes, today } from './progress';
 import { FileTextError, MAX_DOCUMENT_BYTES, readDocxText, readPdfText } from './fileText';
@@ -18,7 +22,7 @@ import ClozeDocument from './components/ClozeDocument';
 import ScorePanel from './components/ScorePanel';
 import { formatTenths } from './components/Match';
 import { MODES, StudyMode, useStudySet, type Mode } from './components/StudySet';
-import { currentRoute, routeHash, type Route } from './route';
+import { currentRoute, routeHash, type Route, type SettingsSection } from './route';
 import { addAttempt, clearProgress, loadProgress, updateStoredProgress } from './studyStore';
 import { TOP_BOX, type ReviewOutcome } from '../core/review';
 import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
@@ -33,6 +37,12 @@ import {
   upsertRecent,
   type RecentQuiz
 } from './recent';
+
+// Screens most visits never open load on demand, keeping the first screen's download small.
+const Assistant = lazy(() => import('./components/Assistant'));
+const Create = lazy(() => import('./components/Create'));
+const Dashboard = lazy(() => import('./components/Dashboard'));
+const Settings = lazy(() => import('./components/Settings'));
 
 /** Rows in the first screen's "pick up" list; the library shows every saved set. */
 const PICK_UP_ROWS = 5;
@@ -58,7 +68,6 @@ export function describeDifficulty(value: number): { label: string } {
 const SAMPLE_ID = recentIdFor(SAMPLE_MARKDOWN);
 /** Answers to carry over when only the blanks change (UX-1). */
 type KeepAnswers = { blanks: readonly BlankMetadata[]; answers: Readonly<Record<string, string>> };
-const plainTerm = (s: string) => normalizeAnswer(s.replace(/\*\*|__/g, ''));
 const NOTES_FILE_ACCEPT =
   '.md,.markdown,.txt,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -138,7 +147,7 @@ function focusFirstRetry(retryIds: readonly string[]) {
   }
 }
 
-type View = 'home' | 'set' | 'library' | 'review';
+type View = 'home' | 'set' | 'library' | 'review' | 'dashboard' | 'create' | 'settings';
 const hasHash = () => typeof location !== 'undefined' && location.hash.length > 1;
 
 type Theme = 'dark' | 'light';
@@ -189,6 +198,21 @@ function useRailOpen(): [boolean, (open: boolean) => void] {
   return [open, update];
 }
 
+/** Whether a CSS media query matches, following changes (false where there's no matchMedia). */
+function useMediaQuery(query: string): boolean {
+  const read = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
+  const [matches, setMatches] = useState(read);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const list = window.matchMedia(query);
+    const onChange = () => setMatches(list.matches);
+    onChange();
+    list.addEventListener?.('change', onChange);
+    return () => list.removeEventListener?.('change', onChange);
+  }, [query]);
+  return matches;
+}
+
 function Chip({ children }: { children: ReactNode }) {
   return <span className="chip">{children}</span>;
 }
@@ -221,6 +245,8 @@ export default function App() {
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [showRestored] = useState(Boolean(initialSession?.exercise));
   const [theme, toggleTheme] = useTheme();
+  const wideScreen = useMediaQuery('(min-width: 1440px)');
+  const phoneScreen = useMediaQuery('(max-width: 900px)');
   const [railOpen, setRailOpenState] = useRailOpen();
   const railToggleFocus = useRef(false);
   const openRailButton = useRef<HTMLButtonElement>(null);
@@ -236,6 +262,19 @@ export default function App() {
     (railOpen ? closeRailButton : openRailButton).current?.focus();
   }, [railOpen]);
   const [recent, setRecent] = useState<RecentQuiz[]>(() => loadRecent());
+  const [settings, setSettingsState] = useState<SettingsValue>(loadSettings);
+  const updateSettings = useCallback((next: SettingsValue) => {
+    setSettingsState(next);
+    saveSettings(next);
+  }, []);
+  const [librarySearch, setLibrarySearch] = useState('');
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(
+    initialRoute.view === 'settings' ? (initialRoute.section ?? 'general') : 'general'
+  );
+  /** The set Create starts from, when opened from a set. */
+  const [createFrom, setCreateFrom] = useState<string | null>(null);
+  const [askOpen, setAskOpen] = useState(false);
+  const [askRequest, setAskRequest] = useState<AskRequest | null>(null);
   /** Text on the first screen, kept apart from the open set's notes. */
   const [draft, setDraft] = useState(initialSession?.exercise ? '' : initialSession?.sourceMarkdown ?? '');
   const [dragging, setDragging] = useState(false);
@@ -703,6 +742,58 @@ export default function App() {
     [startQuiz, difficulty]
   );
 
+  /** Cards from the AI chat, added to a saved set; cards the set already has are skipped. */
+  const addCardsToSet = useCallback(async (setId: string, pairs: CardPair[]) => {
+    const saved = recent.find((item) => item.id === setId);
+    if (!saved) return;
+    const progress = loadProgress(setId);
+    let have = new Set<string>();
+    try {
+      const { cards } = await fetchCards({ sourceMarkdown: saved.sourceMarkdown, edits: progress.edits });
+      have = new Set(cards.map((c) => plainTerm(c.term)));
+    } catch {
+      // Without the set's cards, add them all; duplicates can be deleted in the card list.
+    }
+    const fresh = pairs.filter((pair) => !have.has(plainTerm(pair.term)));
+    if (fresh.length) updateStoredProgress(setId, (p) => ({ ...p, edits: addCards(p.edits, fresh) }));
+    if (setId === (generationInput ? recentIdFor(generationInput.sourceMarkdown) : null)) studyRef.current.reload();
+  }, [recent, generationInput]);
+
+  // --- AI (bring your own key; optional) ---------------------------------------
+  const askRequestId = useRef(0);
+  /** Open Ask AI and send a question, with a set's notes attached. */
+  const askAi = useCallback((text: string, setId: string | null) => {
+    askRequestId.current += 1;
+    setAskRequest({ id: askRequestId.current, text, setId });
+    setAskOpen(true);
+  }, []);
+  const hasAi = settings.ai.connections.length > 0;
+
+  // ⌘J / Ctrl+J opens and closes Ask AI from any screen.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'j') {
+        event.preventDefault();
+        setAskOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  /** Notes written by AI become a set like pasted notes. */
+  const createNotesSet = useCallback(
+    (markdown: string) => {
+      if (byteLength(markdown) > MAX_SOURCE_BYTES) {
+        setErrorOperation('upload');
+        setError('Those notes are more than 100 KB. Ask for shorter notes.');
+        return;
+      }
+      void startQuiz(markdown);
+    },
+    [startQuiz]
+  );
+
   const restoreBackup = useCallback(
     (backup: SetBackup) => {
       if (byteLength(backup.sourceMarkdown) > MAX_SOURCE_BYTES) {
@@ -759,6 +850,7 @@ export default function App() {
   /** Show what a URL names: a screen, or a saved set (regenerated from its notes). */
   const openRoute = (route: Route) => {
     if (route.view !== 'set') {
+      if (route.view === 'settings') setSettingsSection(route.section ?? 'general');
       goTo(route.view);
       return;
     }
@@ -780,6 +872,19 @@ export default function App() {
   };
   const openRouteRef = useRef(openRoute);
   openRouteRef.current = openRoute;
+  const openSettings = (section: SettingsSection) => {
+    setSettingsSection(section);
+    goTo('settings');
+  };
+  const openCreate = (setId: string | null) => {
+    setCreateFrom(setId);
+    setAskOpen(false);
+    goTo('create');
+  };
+  /** Cards from AI, added to a set, which then opens in flashcards. */
+  const addCardsAndStudy = (setId: string, cards: CardPair[]) => {
+    void addCardsToSet(setId, cards).then(() => openRouteRef.current({ view: 'set', setId, mode: 'flashcards' }));
+  };
 
   // A set named in the address when the page loads, other than the restored one.
   useEffect(() => {
@@ -797,7 +902,13 @@ export default function App() {
 
   // Each screen gets its own history entry. A set gets its address once its notes are known.
   const routeKey =
-    view === 'set' ? (openSetId ? routeHash({ view: 'set', setId: openSetId, mode }) : null) : routeHash({ view });
+    view === 'set'
+      ? openSetId
+        ? routeHash({ view: 'set', setId: openSetId, mode })
+        : null
+      : view === 'settings'
+        ? routeHash({ view, section: settingsSection })
+        : routeHash({ view });
   const firstRouteSync = useRef(true);
   useEffect(() => {
     if (!routeKey || typeof window === 'undefined') return;
@@ -954,6 +1065,11 @@ export default function App() {
           <button type="button" className="btn btn-link is-strong" onClick={() => fileInput.current?.click()}>
             Choose file
           </button>
+          {hasAi && !draft.trim() && (
+            <button type="button" className="btn btn-link" onClick={() => openCreate(null)}>
+              Create from a topic
+            </button>
+          )}
           {optionsToggle}
           {draft && (
             <button type="button" className="btn btn-link" onClick={clearFeedback}>
@@ -1012,14 +1128,51 @@ export default function App() {
     0
   );
   const reviewExitLabel =
-    reviewReturn === 'library' ? 'Back to library' : reviewReturn === 'set' && openSetId ? `Back to ${quizTitle}` : 'Back to new quiz';
+    reviewReturn === 'set' && openSetId
+      ? `Back to ${quizTitle}`
+      : reviewReturn === 'library' || reviewReturn === 'dashboard' || reviewReturn === 'settings'
+        ? `Back to ${reviewReturn}`
+        : reviewReturn === 'create'
+          ? 'Back to create'
+          : 'Back to new quiz';
+  // Only the first screen's summary line needs this, so skip the storage reads elsewhere.
+  const activity =
+    showHome && recent.length > 0 ? summarizeActivity(recent.flatMap((item) => loadProgress(item.id).attempts), day) : null;
+  const query = librarySearch.trim().toLowerCase();
+  const shownSets = query
+    ? recent.filter((item) => item.title.toLowerCase().includes(query) || item.sourceMarkdown.toLowerCase().includes(query))
+    : recent;
+  // Icons only below 1440px unless the learner chose otherwise, and always in the phone top bar.
+  // Labels stay as accessible names and tooltips.
+  const iconRail = phoneScreen || settings.nav === 'icons' || (settings.nav === 'auto' && !wideScreen);
+  const navButton = (
+    target: View,
+    icon: IconName,
+    label: ReactNode,
+    tip: string,
+    extra: ReactNode = null,
+    active = view === target,
+    onClick = () => goTo(target)
+  ) => (
+    <button
+      type="button"
+      className={`nav-item${active ? ' is-active' : ''}`}
+      aria-current={active ? 'page' : undefined}
+      onClick={onClick}
+      title={iconRail ? tip : undefined}
+    >
+      <NavIcon name={icon} />
+      <span className="nav-label">{label}</span>
+      {extra}
+    </button>
+  );
 
   return (
     <div className="frame">
       <a className="skip-link" href="#document-panel">
         Skip to content
       </a>
-      <div className={`stage${railOpen ? '' : ' is-rail-closed'}`}>
+      <div className={`stage${railOpen ? '' : ' is-rail-closed'}${iconRail ? ' is-icon-rail' : ''}${askOpen ? ' has-dock' : ''}`}>
         {/* ── Rail: brand and navigation only ─────────────────────────── */}
         <aside className="rail" id="rail" aria-label="Navigation" hidden={!railOpen}>
           <div className="rail-top">
@@ -1047,31 +1200,53 @@ export default function App() {
           </div>
 
           <nav className="rail-nav" aria-label="Main">
+            {navButton('home', 'new', 'New quiz', 'New quiz', null, homeActive)}
+            {navButton(
+              'create',
+              'create',
+              <>
+                Create<span className="nav-extra"> with AI</span>
+              </>,
+              'Create with AI',
+              null,
+              view === 'create',
+              () => openCreate(null)
+            )}
+            {navButton('dashboard', 'dashboard', 'Dashboard', 'Dashboard')}
+            {navButton(
+              'library',
+              'library',
+              'Library',
+              recent.length ? `Library (${recent.length} sets)` : 'Library',
+              recent.length > 0 && <span className="meta nav-count">{recent.length}</span>
+            )}
+            {navButton(
+              'review',
+              'review',
+              'Review',
+              totalDue > 0 ? `Review (${totalDue} due)` : 'Review',
+              totalDue > 0 && (
+                <span className="meta nav-due">
+                  {totalDue}
+                  <span className="nav-due-word"> due</span>
+                </span>
+              ),
+              reviewOpen,
+              openReview
+            )}
             <button
               type="button"
-              className={`nav-item${homeActive ? ' is-active' : ''}`}
-              aria-current={homeActive ? 'page' : undefined}
-              onClick={() => goTo('home')}
+              className={`nav-item${askOpen ? ' is-active' : ''}`}
+              aria-expanded={askOpen}
+              aria-controls="assistant"
+              onClick={() => setAskOpen((open) => !open)}
+              title={`Ask AI (${MOD_KEY}J)`}
             >
-              New quiz
-            </button>
-            <button
-              type="button"
-              className={`nav-item${libraryOpen ? ' is-active' : ''}`}
-              aria-current={libraryOpen ? 'page' : undefined}
-              onClick={() => goTo('library')}
-            >
-              <span>Library</span>
-              {recent.length > 0 && <span className="meta">{recent.length}</span>}
-            </button>
-            <button
-              type="button"
-              className={`nav-item${reviewOpen ? ' is-active' : ''}`}
-              aria-current={reviewOpen ? 'page' : undefined}
-              onClick={openReview}
-            >
-              <span>Review</span>
-              {totalDue > 0 && <span className="meta nav-due">{totalDue} due</span>}
+              <NavIcon name="ask" />
+              <span className="nav-label">Ask AI</span>
+              <span className="meta nav-kbd" aria-hidden="true">
+                {MOD_KEY}J
+              </span>
             </button>
             {generationInput && (
               <>
@@ -1083,10 +1258,12 @@ export default function App() {
                   className={`nav-item nav-item-set${showSet ? ' is-active' : ''}`}
                   aria-current={showSet ? 'page' : undefined}
                   onClick={() => goTo('set')}
+                  title={iconRail ? quizTitle : undefined}
                 >
-                  <span className="nav-item-title">{quizTitle}</span>
+                  <NavIcon name="set" />
+                  <span className="nav-label nav-item-title">{quizTitle}</span>
                   {blanks.length > 0 && (
-                    <span className="meta">
+                    <span className="meta nav-count">
                       {answeredCount}/{blanks.length}
                     </span>
                   )}
@@ -1099,9 +1276,21 @@ export default function App() {
             {apiOnline === false && (
               <p className="api-status is-offline" role="status">
                 <span className="api-dot" aria-hidden="true" />
-                Service offline: run npm run dev
+                Server offline: quizzes can't be made or checked
               </p>
             )}
+            <FocusTimer />
+            <div className="rail-foot-row">
+            <button
+              type="button"
+              className={`nav-item nav-item-foot${view === 'settings' ? ' is-active' : ''}`}
+              aria-current={view === 'settings' ? 'page' : undefined}
+              onClick={() => openSettings('general')}
+              title="Settings"
+            >
+              <NavIcon name="settings" />
+              <span className="nav-label">Settings</span>
+            </button>
             <button
               type="button"
               className="theme-toggle"
@@ -1111,6 +1300,7 @@ export default function App() {
             >
               <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
             </button>
+            </div>
           </div>
         </aside>
 
@@ -1229,7 +1419,28 @@ export default function App() {
                   onCancel={() => setImportOpen(false)}
                 />
               )}
+              {recent.length > 3 && (
+                <div className="library-search">
+                  <label className="sr-only" htmlFor="library-search">
+                    Search sets
+                  </label>
+                  <input
+                    id="library-search"
+                    className="text-input"
+                    type="search"
+                    value={librarySearch}
+                    placeholder="Search titles and notes"
+                    onChange={(event) => setLibrarySearch(event.target.value)}
+                  />
+                  {query && (
+                    <span className="meta">
+                      {shownSets.length} of {recent.length}
+                    </span>
+                  )}
+                </div>
+              )}
               <div className="rule" aria-hidden="true" />
+              {recent.length > 0 && shownSets.length === 0 && <p className="meta">No set matches “{librarySearch.trim()}”.</p>}
               {recent.length === 0 ? (
                 <div className="btn-row library-empty">
                   <button type="button" className="btn btn-primary" onClick={() => goTo('home')}>
@@ -1238,7 +1449,7 @@ export default function App() {
                 </div>
               ) : (
                 <ul className="lead-list">
-                  {recent.map((item) => {
+                  {shownSets.map((item) => {
                     const progress = loadProgress(item.id);
                     const mastered = Object.values(progress.mastery).filter((level) => level === 3).length;
                     const due = dueCount(progress, day);
@@ -1313,12 +1524,84 @@ export default function App() {
             </section>
           )}
 
+          <Suspense fallback={<p className="meta" role="status">Loading…</p>}>
+            {view === 'dashboard' && (
+              <Dashboard
+                sets={recent}
+                day={day}
+                dailyGoal={settings.dailyGoal}
+                onOpenSet={(id) => openRoute({ view: 'set', setId: id, mode: 'notes' })}
+                onReview={openReview}
+                onNewSet={() => goTo('home')}
+                onSettings={() => openSettings('study')}
+              />
+            )}
+
+            {view === 'create' && (
+              <Create
+                sets={recent}
+                startSetId={createFrom}
+                ai={settings.ai}
+                onAiChange={(ai) => updateSettings({ ...settings, ai })}
+                onManage={() => openSettings('ai')}
+                onPrivacy={() => openSettings('about')}
+                onCreateSet={(cards, title) => void importSet(cards, title)}
+                onAddCards={addCardsAndStudy}
+                onCreateNotes={createNotesSet}
+              />
+            )}
+
+            {view === 'settings' && (
+              <Settings
+                section={settingsSection}
+                onSection={openSettings}
+                settings={settings}
+                onChange={updateSettings}
+                setCount={recent.length}
+                theme={theme}
+                onToggleTheme={toggleTheme}
+                // Storage now holds the restored (or no) data; start over from it.
+                onDataReplaced={() => window.location.reload()}
+              />
+            )}
+          </Suspense>
+
           {showHome && (
             <>
-              <h2 id="empty-heading" className="hero-title">
+              <h2 id="empty-heading" className={`hero-title${recent.length > 0 ? ' is-compact' : ''}`}>
                 paste your notes. <em>get quizzed.</em>
               </h2>
-              <p className="hero-sub">key terms get blanked. fill them in from memory, then check.</p>
+              {recent.length === 0 && <p className="hero-sub">key terms get blanked. fill them in from memory, then check.</p>}
+              {!settings.welcomeDismissed && recent.length === 0 && (
+                <p className="welcome-note" role="note">
+                  <span>
+                    Free and open source, no account. Your work saves automatically in this browser; back it up any time in
+                    Settings.
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-link"
+                    onClick={() => updateSettings({ ...settings, welcomeDismissed: true })}
+                  >
+                    Got it
+                  </button>
+                </p>
+              )}
+              {recent.length > 0 && (
+                <p className="today-strip">
+                  <span>
+                    {totalDue} due · {activity?.streak ?? 0}-day streak · {activity?.todayAnswers ?? 0}/{settings.dailyGoal} today
+                  </span>
+                  <button type="button" className="btn btn-link" onClick={() => goTo('dashboard')}>
+                    Dashboard
+                  </button>
+                  {totalDue > 0 && (
+                    <button type="button" className="btn btn-link is-strong" onClick={openReview}>
+                      Review now
+                    </button>
+                  )}
+                </p>
+              )}
               {dropzone}
               {optionsPanel}
               {recent.length > 0 && (
@@ -1468,6 +1751,20 @@ export default function App() {
                     {editingBlanks ? 'Done editing blanks' : 'Edit blanks'}
                   </button>
                   {optionsToggle}
+                  {hasAi && (
+                    <>
+                      <button type="button" className="btn btn-link" onClick={() => openCreate(openSetId)}>
+                        Make more with AI
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-link"
+                        onClick={() => askAi('Explain the main ideas of these notes simply, then tell me which flashcards mode or test to try first and link to it.', openSetId)}
+                      >
+                        Ask AI
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -1479,6 +1776,7 @@ export default function App() {
                   difficulty={generationInput.difficulty}
                   study={study}
                   onReview={openReview}
+                  onAsk={hasAi ? (text) => askAi(text, openSetId) : undefined}
                 />
               )}
 
@@ -1663,6 +1961,30 @@ export default function App() {
             </>
           )}
         </main>
+        {askOpen && (
+          <Suspense fallback={null}>
+            <div id="assistant" className="assistant-dock">
+              <Assistant
+                sets={recent}
+                contextSetId={showSet ? openSetId : null}
+                ai={settings.ai}
+                onAiChange={(ai) => updateSettings({ ...settings, ai })}
+                onManage={() => {
+                  setAskOpen(false);
+                  openSettings('ai');
+                }}
+                onCreate={() => openCreate(showSet ? openSetId : null)}
+                onCreateSet={(cards, title) => {
+                  setAskOpen(false);
+                  void importSet(cards, title);
+                }}
+                onAddCards={addCardsAndStudy}
+                onClose={() => setAskOpen(false)}
+                request={askRequest}
+              />
+            </div>
+          </Suspense>
+        )}
       </div>
     </div>
   );

@@ -1,0 +1,341 @@
+import { useId, useState } from 'react';
+import {
+  describeModel,
+  modelInfo,
+  newConnection,
+  pickModel,
+  removeConnection,
+  SHORT_NAMES,
+  unpickModel,
+  updateConnection,
+  type AiConnection,
+  type AiSettings
+} from '../ai/connections';
+import { getApiKey, setApiKey, useApiKey } from '../ai/keyStore';
+import { AiError, listModels, PROVIDERS, providerInfo, streamChat, type ProviderId } from '../ai/providers';
+
+/** Ready to send: a key when the provider needs one. */
+export function isReady(connection: AiConnection, key: string): boolean {
+  return key !== '' || !providerInfo(connection.type).keyRequired;
+}
+
+/** The key field. What's typed goes to tab memory only. */
+export function KeyForm({ connection, onManage }: { connection: AiConnection; onManage?: () => void }) {
+  const info = providerInfo(connection.type);
+  const key = useApiKey(connection.id);
+  const [draft, setDraft] = useState('');
+  const inputId = useId();
+  if (key) {
+    return (
+      <p className="ai-key-row">
+        <span className="ai-key-ok">Key added for this tab</span>
+        <button type="button" className="btn btn-link" onClick={() => setApiKey(connection.id, '')}>
+          Forget key
+        </button>
+      </p>
+    );
+  }
+  return (
+    <form
+      className="ai-key-row"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setApiKey(connection.id, draft);
+        setDraft('');
+      }}
+    >
+      <label className="sr-only" htmlFor={inputId}>
+        {connection.name} API key
+      </label>
+      <input
+        id={inputId}
+        className="text-input ai-key-input"
+        type="password"
+        value={draft}
+        placeholder={info.keyRequired ? `${connection.name} key: ${info.keyPlaceholder}` : `${connection.name} key (optional)`}
+        autoComplete="off"
+        spellCheck={false}
+        data-1p-ignore="true"
+        data-lpignore="true"
+        onChange={(event) => setDraft(event.target.value)}
+      />
+      <button type="submit" className="btn btn-primary" disabled={!draft.trim()}>
+        Use key
+      </button>
+      {info.keyUrl && (
+        <a className="btn btn-link" href={info.keyUrl} target="_blank" rel="noreferrer noopener">
+          Get a key
+        </a>
+      )}
+      {onManage && (
+        <button type="button" className="btn btn-link" onClick={onManage}>
+          Connections
+        </button>
+      )}
+    </form>
+  );
+}
+
+/** Buttons that add a connection of each type. */
+export function AddConnection({ ai, onChange, label = 'Add' }: { ai: AiSettings; onChange: (ai: AiSettings) => void; label?: string }) {
+  const add = (type: ProviderId) => {
+    const conn = newConnection(type, ai.connections);
+    onChange({ connections: [...ai.connections, conn], active: ai.active ?? { connectionId: conn.id, model: conn.defaultModel } });
+  };
+  return (
+    <div className="ai-add" role="group" aria-label="Add a connection">
+      <span className="meta">{label}</span>
+      {PROVIDERS.map((p) => (
+        <button key={p.id} type="button" className="btn btn-outline btn-sm" onClick={() => add(p.id)} title={p.note ?? p.label}>
+          {SHORT_NAMES[p.id]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type Status = { state: 'idle' | 'busy' | 'ok' | 'bad'; text?: string };
+
+/**
+ * Every model the provider listed, plus any typed in by name, as one
+ * searchable list: tick a model to put it in the model picker. Lists can run
+ * to hundreds, so the box scrolls and the ones turned on come first.
+ */
+function ModelList({
+  connection,
+  busy,
+  onLoad,
+  onTest,
+  onToggle,
+  onDefault
+}: {
+  connection: AiConnection;
+  busy: boolean;
+  onLoad: () => void;
+  onTest: () => void;
+  onToggle: (model: string, on: boolean) => void;
+  onDefault: (model: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [onlyOn, setOnlyOn] = useState(false);
+  const searchId = useId();
+  const picked = new Set(connection.picked);
+  const ids = [...connection.picked, ...connection.models.map((m) => m.id).filter((id) => !picked.has(id))];
+  const q = query.trim();
+  const rows = ids.filter((id) => (!onlyOn || picked.has(id)) && (!q || id.toLowerCase().includes(q.toLowerCase())));
+  const canAdd = q !== '' && !ids.includes(q);
+  const add = () => {
+    if (!canAdd) return;
+    onToggle(q, true);
+    setQuery('');
+  };
+
+  return (
+    <div className="conn-models">
+      <div className="model-tools">
+        <label className="sr-only" htmlFor={searchId}>
+          Search {connection.name} models
+        </label>
+        <input
+          id={searchId}
+          className="text-input"
+          type="search"
+          value={query}
+          placeholder={connection.models.length ? `Search ${connection.models.length} models…` : 'Type a model name…'}
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              add();
+            }
+          }}
+        />
+        <label className="model-only">
+          <input type="checkbox" checked={onlyOn} onChange={(event) => setOnlyOn(event.target.checked)} /> on only
+        </label>
+        <button type="button" className="btn btn-link" onClick={onLoad} disabled={busy}>
+          {connection.models.length ? 'Refresh list' : 'Load list'}
+        </button>
+        <button type="button" className="btn btn-link" onClick={onTest} disabled={busy}>
+          Test
+        </button>
+      </div>
+      <p className="meta model-count" aria-live="polite">
+        {connection.picked.length} on
+        {connection.models.length > 0 && ` · ${connection.models.length} from ${connection.name}`}
+        {(q || onlyOn) && ` · showing ${rows.length}`}
+      </p>
+      <ul className="model-list" aria-label={`${connection.name} models`}>
+        {canAdd && (
+          <li className="model-row is-add">
+            <button type="button" className="btn btn-link is-strong" onClick={add}>
+              Add “{q}”
+            </button>
+            <span className="meta">by name</span>
+          </li>
+        )}
+        {rows.map((id) => {
+          const on = picked.has(id);
+          const isDefault = id === connection.defaultModel;
+          const detail = describeModel(modelInfo(connection, id));
+          return (
+            <li key={id} className={`model-row${on ? ' is-on' : ''}`}>
+              <label className="model-row-main" title={on && connection.picked.length === 1 ? 'The last model stays on' : undefined}>
+                <input type="checkbox" checked={on} disabled={on && connection.picked.length === 1} onChange={(event) => onToggle(id, event.target.checked)} />
+                <span className="model-id">{id}</span>
+              </label>
+              {detail && <span className="meta model-desc">{detail}</span>}
+              {on &&
+                (isDefault ? (
+                  <span className="model-default">default</span>
+                ) : (
+                  <button type="button" className="btn btn-link model-make-default" aria-label={`Make ${id} the default`} onClick={() => onDefault(id)}>
+                    make default
+                  </button>
+                ))}
+            </li>
+          );
+        })}
+        {rows.length === 0 && !canAdd && (
+          <li className="model-row is-empty meta">{q ? 'No model matches.' : 'Load the list, or type a model name above.'}</li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+/** One connection: address, key, models and a connection test. */
+function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connection: AiConnection; onChange: (ai: AiSettings) => void }) {
+  const info = providerInfo(connection.type);
+  const [status, setStatus] = useState<Status>({ state: 'idle' });
+  const key = useApiKey(connection.id);
+  const change = (fn: (c: AiConnection) => AiConnection) => onChange(updateConnection(ai, connection.id, fn));
+  const isActive = ai.active?.connectionId === connection.id;
+
+  const loadModels = async () => {
+    setStatus({ state: 'busy', text: 'Loading models…' });
+    try {
+      const models = await listModels(connection.type, getApiKey(connection.id), connection.baseUrl);
+      change((c) => ({ ...c, models, fetchedAt: Date.now() }));
+      setStatus({ state: 'ok', text: `${models.length} ${models.length === 1 ? 'model' : 'models'} found. Tick the ones you want in the model picker.` });
+    } catch (err) {
+      setStatus({ state: 'bad', text: err instanceof AiError ? err.message : 'Loading models failed.' });
+    }
+  };
+
+  const test = async () => {
+    setStatus({ state: 'busy', text: 'Testing…' });
+    try {
+      let reply = '';
+      for await (const chunk of streamChat({
+        provider: connection.type,
+        model: connection.defaultModel,
+        apiKey: getApiKey(connection.id),
+        baseUrl: connection.baseUrl,
+        system: 'Reply with the single word OK.',
+        messages: [{ role: 'user', content: 'Say OK.' }],
+        maxTokens: 16
+      })) {
+        reply += chunk;
+      }
+      setStatus({ state: 'ok', text: reply.trim() ? `Connected: ${connection.defaultModel} replied.` : 'Connected, but the reply was empty.' });
+    } catch (err) {
+      setStatus({ state: 'bad', text: err instanceof AiError ? err.message : 'The test failed.' });
+    }
+  };
+
+  return (
+    <li className="conn" aria-label={connection.name}>
+      <div className="conn-head">
+        <input
+          className="conn-name"
+          value={connection.name}
+          aria-label="Connection name"
+          maxLength={60}
+          onChange={(event) => change((c) => ({ ...c, name: event.target.value }))}
+          onBlur={() => !connection.name.trim() && change((c) => ({ ...c, name: SHORT_NAMES[c.type] }))}
+        />
+        {connection.name.trim() !== SHORT_NAMES[connection.type] && <span className="meta">{SHORT_NAMES[connection.type]}</span>}
+        <span className={`conn-dot${isReady(connection, key) ? ' is-ready' : ''}`}>{isReady(connection, key) ? 'ready' : 'needs key'}</span>
+        {isActive ? (
+          <span className="meta">default</span>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-link"
+            onClick={() => onChange({ ...ai, active: { connectionId: connection.id, model: connection.defaultModel } })}
+          >
+            Make default
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn btn-link btn-danger"
+          onClick={() => {
+            setApiKey(connection.id, '');
+            onChange(removeConnection(ai, connection.id));
+          }}
+        >
+          Remove
+        </button>
+      </div>
+      {connection.type === 'custom' && (
+        <label className="conn-row">
+          <span className="conn-label">Server</span>
+          <input
+            className="text-input"
+            value={connection.baseUrl}
+            placeholder="http://localhost:11434/v1"
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(event) => change((c) => ({ ...c, baseUrl: event.target.value.trim() }))}
+          />
+        </label>
+      )}
+      {connection.type === 'custom' && info.note && <p className="meta conn-note">{info.note}</p>}
+      <div className="conn-row">
+        <span className="conn-label">Key</span>
+        <KeyForm connection={connection} />
+      </div>
+      <div className="conn-row is-top">
+        <span className="conn-label">Models</span>
+        <ModelList
+          connection={connection}
+          busy={status.state === 'busy'}
+          onLoad={() => void loadModels()}
+          onTest={() => void test()}
+          onToggle={(m, on) => change((c) => (on ? pickModel(c, m) : unpickModel(c, m)))}
+          onDefault={(m) =>
+            onChange({
+              ...updateConnection(ai, connection.id, (c) => ({ ...c, defaultModel: m })),
+              active: isActive ? { connectionId: connection.id, model: m } : ai.active
+            })
+          }
+        />
+      </div>
+      {status.state !== 'idle' && (
+        <p className={status.state === 'bad' ? 'field-error' : status.state === 'ok' ? 'meta ai-test-ok' : 'meta'} role="status">
+          {status.text}
+        </p>
+      )}
+    </li>
+  );
+}
+
+/** Settings → AI: every connection, and buttons to add more. */
+export default function AiConnections({ ai, onChange }: { ai: AiSettings; onChange: (ai: AiSettings) => void }) {
+  return (
+    <div className="ai-connections">
+      {ai.connections.length > 0 && (
+        <ul className="conn-list">
+          {ai.connections.map((c) => (
+            <ConnectionCard key={c.id} ai={ai} connection={c} onChange={onChange} />
+          ))}
+        </ul>
+      )}
+      <AddConnection ai={ai} onChange={onChange} label={ai.connections.length ? 'Add another:' : 'Connect:'} />
+    </div>
+  );
+}

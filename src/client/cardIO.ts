@@ -3,8 +3,12 @@
  */
 
 import { addedCardId, type CardEdits, type StudyCard } from '../core/facts';
+import { normalizeAnswer } from '../core/normalize';
 
 export type CardPair = { term: string; definition: string };
+
+/** A term as compared for duplicates: no bold markers, case and spacing folded. */
+export const plainTerm = (s: string) => normalizeAnswer(s.replace(/\*\*|__/g, ''));
 export type TermSeparator = 'tab' | 'comma' | 'custom';
 export type CardSeparator = 'newline' | 'semicolon' | 'custom';
 export type ImportOptions = {

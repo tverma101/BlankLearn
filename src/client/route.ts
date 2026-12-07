@@ -5,6 +5,12 @@
  *   #/                      new quiz (first screen)
  *   #/library               saved sets
  *   #/review                due cards from every set
+ *   #/dashboard             streak, daily goal and every set's standing
+ *   #/create                make cards, notes or questions with the learner's own AI
+ *                           (#/chat, its old address, lands here too)
+ *   #/settings              general: theme and menu style
+ *   #/settings/<section>    study, data, ai or about (#/settings/privacy, an
+ *                           older address, lands on about; unknown sections on general)
  *   #/set/<id>              a set's notes
  *   #/set/<id>/<mode>       a set's flashcards, learn, test or match
  *
@@ -18,14 +24,26 @@ export type Route =
   | { view: 'home' }
   | { view: 'library' }
   | { view: 'review' }
+  | { view: 'dashboard' }
+  | { view: 'create' }
+  | { view: 'settings'; section?: SettingsSection }
   | { view: 'set'; setId: string; mode: Mode };
 
+export type SettingsSection = 'general' | 'study' | 'data' | 'ai' | 'about';
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['general', 'study', 'data', 'ai', 'about'];
+
+const TOP_VIEWS = ['library', 'review', 'dashboard', 'create', 'settings'] as const;
 const SET_MODES: readonly Mode[] = ['notes', 'flashcards', 'learn', 'test', 'match'];
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-  if (parts[0] === 'library' && parts.length === 1) return { view: 'library' };
-  if (parts[0] === 'review' && parts.length === 1) return { view: 'review' };
+  const top = TOP_VIEWS.find((v) => v === parts[0]);
+  if (top && parts.length === 1) return { view: top };
+  if (parts[0] === 'chat' && parts.length === 1) return { view: 'create' };
+  if (parts[0] === 'settings' && parts.length === 2) {
+    const section = parts[1] === 'privacy' ? 'about' : SETTINGS_SECTIONS.find((s) => s === parts[1]);
+    return { view: 'settings', section: section ?? 'general' };
+  }
   if (parts[0] === 'set' && parts[1] && /^[0-9a-f]{8}$/.test(parts[1]) && parts.length <= 3) {
     const mode = (parts[2] ?? 'notes') as Mode;
     if (SET_MODES.includes(mode)) return { view: 'set', setId: parts[1], mode };
@@ -38,9 +56,12 @@ export function routeHash(route: Route): string {
     case 'home':
       return '#/';
     case 'library':
-      return '#/library';
     case 'review':
-      return '#/review';
+    case 'dashboard':
+    case 'create':
+      return `#/${route.view}`;
+    case 'settings':
+      return route.section && route.section !== 'general' ? `#/settings/${route.section}` : '#/settings';
     case 'set':
       return route.mode === 'notes' ? `#/set/${route.setId}` : `#/set/${route.setId}/${route.mode}`;
   }

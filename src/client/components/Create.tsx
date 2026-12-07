@@ -1,0 +1,338 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { fetchCards } from '../api';
+import { cardsFromReply, estimateTokens, formatTokens, systemPrompt } from '../ai/chat';
+import { resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
+import { COUNTS, createPrompt, kindInfo, KINDS, loadCreate, notesFromReply, saveCreate, type CreateKind, type CreateState } from '../ai/create';
+import { getApiKey, useKeys } from '../ai/keyStore';
+import { AiError, streamChat } from '../ai/providers';
+import { copyText } from '../exportAnki';
+import type { CardPair } from '../cardIO';
+import { summarize, today } from '../progress';
+import { loadProgress } from '../studyStore';
+import { AddConnection, isReady, KeyForm } from './AiConnections';
+import CardEditor, { type EditorSet } from './CardEditor';
+import Markdown from './Markdown';
+import ModelPicker from './ModelPicker';
+
+type Props = {
+  sets: readonly EditorSet[];
+  /** A set to work from, when the learner came here from that set. */
+  startSetId: string | null;
+  ai: AiSettings;
+  onAiChange: (ai: AiSettings) => void;
+  onManage: () => void;
+  onPrivacy: () => void;
+  onCreateSet: (cards: CardPair[], title: string) => void;
+  onAddCards: (setId: string, cards: CardPair[]) => void;
+  onCreateNotes: (markdown: string) => void;
+};
+
+/**
+ * Create with AI: pick what to make and what from, then check the result and
+ * save it as a set. The learner's own AI does the writing; BlankLearn turns
+ * it into something to study.
+ */
+export default function Create({ sets, startSetId, ai, onAiChange, onManage, onPrivacy, onCreateSet, onAddCards, onCreateNotes }: Props) {
+  const [state, setState] = useState<CreateState>(() => {
+    const saved = loadCreate();
+    const setId = startSetId ?? saved.setId;
+    return { ...saved, setId: setId && sets.some((s) => s.id === setId) ? setId : null };
+  });
+  const [streaming, setStreaming] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [refine, setRefine] = useState('');
+  const [copied, setCopied] = useState(false);
+  const abort = useRef<AbortController | null>(null);
+  useKeys();
+
+  const resolved = resolveChoice(ai);
+  const choice: AiChoice | null = resolved ? { connectionId: resolved.connection.id, model: resolved.model } : null;
+  const ready = resolved ? isReady(resolved.connection, getApiKey(resolved.connection.id)) : false;
+  const set = sets.find((s) => s.id === state.setId) ?? null;
+  const kind = kindInfo(state.kind);
+  const result = [...state.turns].reverse().find((t) => t.role === 'assistant')?.content ?? null;
+  const shown = streaming ?? result;
+  const cards = useMemo(() => (kind.makesCards && shown ? cardsFromReply(shown) : []), [kind.makesCards, shown]);
+  const noteTokens = set ? estimateTokens(set.sourceMarkdown) : 0;
+
+  useEffect(() => saveCreate(state), [state]);
+  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => {
+    if (startSetId && sets.some((s) => s.id === startSetId)) setState((s) => ({ ...s, setId: startSetId }));
+  }, [startSetId, sets]);
+
+  const update = (patch: Partial<CreateState>) => setState((s) => ({ ...s, ...patch }));
+
+  const run = async (turns: CreateState['turns']) => {
+    if (!resolved || streaming !== null) return;
+    setState((s) => ({ ...s, turns }));
+    setError(null);
+    setCopied(false);
+    setStreaming('');
+    const controller = new AbortController();
+    abort.current = controller;
+    let reply = '';
+    try {
+      for await (const chunk of streamChat(
+        {
+          provider: resolved.connection.type,
+          model: resolved.model,
+          apiKey: getApiKey(resolved.connection.id),
+          baseUrl: resolved.connection.baseUrl,
+          system: systemPrompt(set ? { title: set.title, sourceMarkdown: set.sourceMarkdown } : null),
+          messages: turns
+        },
+        controller.signal
+      )) {
+        reply += chunk;
+        setStreaming(reply);
+      }
+      setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply || '(empty reply)' }] }));
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        if (reply) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
+      } else {
+        setError(err instanceof AiError ? err.message : 'The request failed. Please try again.');
+      }
+    } finally {
+      if (abort.current === controller) abort.current = null;
+      setStreaming(null);
+    }
+  };
+
+  const create = async () => {
+    let missed: CardPair[] = [];
+    if (state.kind === 'tricks' && set) {
+      const progress = loadProgress(set.id);
+      try {
+        const { cards: all } = await fetchCards({ sourceMarkdown: set.sourceMarkdown, edits: progress.edits });
+        missed = summarize(progress, all, today()).mostMissed.map(({ card }) => ({ term: card.term, definition: card.definition }));
+      } catch {
+        missed = [];
+      }
+    }
+    void run([{ role: 'user', content: createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null, missed }) }]);
+  };
+
+  const canCreate = ready && streaming === null && Boolean(set || state.topic.trim());
+  const title = set ? `${set.title} (${kind.label.toLowerCase()})` : state.topic.trim().split('\n')[0]?.slice(0, 60) || 'AI cards';
+
+  return (
+    <section className="create" aria-labelledby="create-heading">
+      <h2 id="create-heading" className="page-title">
+        create with ai
+      </h2>
+
+      {!resolved ? (
+        <div className="create-connect card">
+          <p>
+            Connect your own AI account to make flashcards, study notes, practice questions and memory tricks from your notes or any
+            topic. Everything else in BlankLearn works without it.
+          </p>
+          <AddConnection ai={ai} onChange={onAiChange} label="Connect:" />
+          <p className="meta">
+            Keys stay in this tab only.{' '}
+            <button type="button" className="btn btn-link" onClick={onPrivacy}>
+              How this works
+            </button>
+          </p>
+        </div>
+      ) : (
+        <form
+          className="create-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (canCreate) void create();
+          }}
+        >
+          <div className="create-line">
+            <span className="create-word" id="make-label">
+              make
+            </span>
+            <div className="seg" role="radiogroup" aria-labelledby="make-label">
+              {KINDS.map((k) => (
+                <label key={k.id} className={`seg-item${state.kind === k.id ? ' is-on' : ''}`} title={k.hint}>
+                  <input
+                    type="radio"
+                    name="create-kind"
+                    className="sr-only"
+                    checked={state.kind === k.id}
+                    onChange={() => update({ kind: k.id as CreateKind })}
+                  />
+                  {k.label}
+                </label>
+              ))}
+            </div>
+          </div>
+          <div className="create-line">
+            <label className="create-word" htmlFor="create-from">
+              from
+            </label>
+            <select id="create-from" className="text-input create-from" value={state.setId ?? ''} onChange={(event) => update({ setId: event.target.value || null })}>
+              <option value="">A topic or pasted text</option>
+              {sets.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.title}
+                </option>
+              ))}
+            </select>
+            {set && <span className="meta" title="Your notes go to the AI with the request">~{formatTokens(noteTokens)} tokens of notes</span>}
+          </div>
+          <label className="sr-only" htmlFor="create-topic">
+            {set ? 'Focus (optional)' : 'Topic or text'}
+          </label>
+          <textarea
+            id="create-topic"
+            className="feedback-input create-topic"
+            rows={set ? 1 : 3}
+            value={state.topic}
+            placeholder={
+              set ? 'Focus on… (optional, e.g. “only chapter 2” or “the formulas”)' : 'A topic, like “the Krebs cycle”, or paste text to work from'
+            }
+            onChange={(event) => update({ topic: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                if (canCreate) void create();
+              }
+            }}
+          />
+          {!ready && <KeyForm connection={resolved.connection} onManage={onManage} />}
+          <div className="create-bar">
+            {kind.makesCards && (
+              <>
+                <label className="sr-only" htmlFor="create-count">
+                  How many
+                </label>
+                <select id="create-count" className="model-picker" value={state.count} onChange={(event) => update({ count: Number(event.target.value) })}>
+                  {COUNTS.map((n) => (
+                    <option key={n} value={n}>
+                      {n} {state.kind === 'questions' ? 'questions' : 'cards'}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+            <ModelPicker ai={ai} value={choice} onChange={(next) => onAiChange({ ...ai, active: next })} onManage={onManage} />
+            <span className="grow" />
+            {streaming !== null ? (
+              <button type="button" className="btn btn-outline" onClick={() => abort.current?.abort()}>
+                Stop
+              </button>
+            ) : (
+              <button type="submit" className="btn btn-primary" disabled={!canCreate}>
+                Create
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+
+      {error && (
+        <div className="alert alert-error" role="alert">
+          <span>{error}</span>
+          <div className="alert-actions">
+            {state.turns.length > 0 && state.turns[state.turns.length - 1]?.role === 'user' && (
+              <button type="button" className="btn btn-paper" onClick={() => void run(state.turns)}>
+                Try again
+              </button>
+            )}
+            <button type="button" className="btn btn-outline" onClick={onManage}>
+              Check connection
+            </button>
+          </div>
+        </div>
+      )}
+
+      {shown !== null && (
+        <section className="create-result" aria-label="Result" aria-busy={streaming !== null}>
+          <div className="create-result-head">
+            <h3 className="pickup-head">
+              {kind.makesCards ? `${cards.length} ${state.kind === 'questions' ? 'questions' : 'cards'}` : kind.label.toLowerCase()}
+              {streaming !== null && <span className="meta"> · writing…</span>}
+            </h3>
+            {streaming === null && (
+              <button
+                type="button"
+                className="btn btn-link"
+                onClick={() => {
+                  setState((s) => ({ ...s, turns: [] }));
+                  setError(null);
+                }}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          <div className="rule" aria-hidden="true" />
+          {kind.makesCards ? (
+            streaming !== null || cards.length === 0 ? (
+              cards.length ? (
+                <ol className="create-preview">
+                  {cards.map((c, i) => (
+                    <li key={i}>
+                      <strong>{c.term}</strong> <span className="meta">{c.definition}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <Markdown text={shown || '…'} />
+              )
+            ) : (
+              <CardEditor key={state.turns.length} cards={cards} sets={sets} defaultSetId={set?.id ?? null} defaultTitle={title} onCreate={onCreateSet} onAdd={onAddCards} />
+            )
+          ) : (
+            <>
+              <Markdown text={state.kind === 'notes' ? notesFromReply(shown) : shown} />
+              {streaming === null && (
+                <div className="btn-row create-actions">
+                  {state.kind === 'notes' && (
+                    <button type="button" className="btn btn-primary" onClick={() => onCreateNotes(notesFromReply(shown))}>
+                      Save as set &amp; study
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-link"
+                    onClick={() => void copyText(state.kind === 'notes' ? notesFromReply(shown) : shown).then((ok) => setCopied(ok))}
+                  >
+                    {copied ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          {streaming === null && result !== null && ready && (
+            <form
+              className="create-refine"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const ask = refine.trim();
+                if (!ask) return;
+                setRefine('');
+                void run([
+                  ...state.turns,
+                  { role: 'user', content: `${ask}\n\nReply with the full updated result in the same format, nothing else.` }
+                ]);
+              }}
+            >
+              <label className="sr-only" htmlFor="create-refine">
+                Change something
+              </label>
+              <input
+                id="create-refine"
+                className="text-input"
+                value={refine}
+                placeholder="Change something: “shorter definitions”, “add 5 on enzymes”, “simpler words”…"
+                onChange={(event) => setRefine(event.target.value)}
+              />
+              <button type="submit" className="btn btn-outline" disabled={!refine.trim()}>
+                Refine
+              </button>
+            </form>
+          )}
+        </section>
+      )}
+    </section>
+  );
+}

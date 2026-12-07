@@ -1,0 +1,129 @@
+/**
+ * Everything BlankLearn keeps in this browser, as one file the learner can
+ * download and restore on another device. Work is saved in localStorage
+ * (not cookies, which would be sent to the server with every request and
+ * hold only 4 KB). AI keys are never in storage, so never in a backup.
+ */
+
+export const BACKUP_ALL_FORMAT = 'blanklearn-backup-v1';
+const PREFIX = 'blanklearn:';
+/** Keys a backup may restore. Anything else in a file is ignored. */
+const ALLOWED = [
+  /^blanklearn:v1$/,
+  /^blanklearn:recent:v1$/,
+  /^blanklearn:set:v1:[0-9a-f]{8}$/,
+  /^blanklearn:settings:v1$/,
+  /^blanklearn:chat:v1$/,
+  /^blanklearn:create:v1$/,
+  /^blanklearn:theme$/,
+  /^blanklearn:rail$/
+];
+const MAX_VALUE_CHARS = 2_000_000;
+
+type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key'> & { readonly length: number };
+
+function storage(): StorageLike | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Every BlankLearn key in this browser. */
+export function ownKeys(store: StorageLike | null = storage()): string[] {
+  if (!store) return [];
+  const keys: string[] = [];
+  for (let i = 0; i < store.length; i += 1) {
+    const key = store.key(i);
+    if (key?.startsWith(PREFIX)) keys.push(key);
+  }
+  return keys.sort();
+}
+
+export type FullBackup = { format: typeof BACKUP_ALL_FORMAT; exportedAt: string; entries: Record<string, string> };
+
+export function buildFullBackup(now = new Date(), store: StorageLike | null = storage()): string {
+  const entries: Record<string, string> = {};
+  for (const key of ownKeys(store)) {
+    const value = store?.getItem(key);
+    if (typeof value === 'string' && ALLOWED.some((re) => re.test(key))) entries[key] = value;
+  }
+  const backup: FullBackup = { format: BACKUP_ALL_FORMAT, exportedAt: now.toISOString(), entries };
+  return `${JSON.stringify(backup)}\n`;
+}
+
+/** Read a full backup, keeping only keys BlankLearn knows. Null when the text isn't one. */
+export function parseFullBackup(text: string): FullBackup | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Partial<FullBackup>;
+  if (v.format !== BACKUP_ALL_FORMAT || !v.entries || typeof v.entries !== 'object') return null;
+  const entries: Record<string, string> = {};
+  for (const [key, val] of Object.entries(v.entries)) {
+    if (typeof val === 'string' && val.length <= MAX_VALUE_CHARS && ALLOWED.some((re) => re.test(key))) entries[key] = val;
+  }
+  return { format: BACKUP_ALL_FORMAT, exportedAt: typeof v.exportedAt === 'string' ? v.exportedAt : '', entries };
+}
+
+/** Replace this browser's BlankLearn data with a backup. Returns false when storage refused it (the old data is put back). */
+export function restoreFullBackup(backup: FullBackup, store: StorageLike | null = storage()): boolean {
+  if (!store) return false;
+  const before = Object.fromEntries(ownKeys(store).map((k) => [k, store.getItem(k) ?? '']));
+  try {
+    for (const key of Object.keys(before)) store.removeItem(key);
+    for (const [key, value] of Object.entries(backup.entries)) store.setItem(key, value);
+    return true;
+  } catch {
+    for (const key of ownKeys(store)) store.removeItem(key);
+    for (const [key, value] of Object.entries(before)) {
+      try {
+        store.setItem(key, value);
+      } catch {
+        // Best effort.
+      }
+    }
+    return false;
+  }
+}
+
+/** Remove every BlankLearn key from this browser. */
+export function deleteAllData(store: StorageLike | null = storage()): void {
+  for (const key of ownKeys(store)) store?.removeItem(key);
+}
+
+/** Approximate bytes used (localStorage keeps UTF-16). */
+export function usedBytes(store: StorageLike | null = storage()): number {
+  return ownKeys(store).reduce((n, key) => n + (key.length + (store?.getItem(key)?.length ?? 0)) * 2, 0);
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** Ask the browser not to clear this site's storage under pressure. Resolves to whether it agreed. */
+export async function requestPersistence(): Promise<boolean | null> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.storage?.persist) return null;
+    if (await navigator.storage.persisted?.()) return true;
+    return await navigator.storage.persist();
+  } catch {
+    return null;
+  }
+}
+
+export async function isPersisted(): Promise<boolean | null> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.storage?.persisted) return null;
+    return await navigator.storage.persisted();
+  } catch {
+    return null;
+  }
+}

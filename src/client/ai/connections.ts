@@ -1,0 +1,180 @@
+/**
+ * AI connections: the providers a learner registered in Settings, each with
+ * its own models. Only non-secret details live here and in saved settings;
+ * each connection's key is in keyStore.ts, in tab memory, by connection id.
+ */
+
+import { MAX_MODELS, PROVIDERS, providerInfo, type ModelInfo, type ProviderId } from './providers';
+
+export type AiConnection = {
+  /** Stable id, also the key store's key. */
+  id: string;
+  type: ProviderId;
+  name: string;
+  /** OpenAI-compatible servers only. */
+  baseUrl: string;
+  /** Models offered in the chat's picker, in order. */
+  picked: string[];
+  defaultModel: string;
+  /** The provider's last model list, for search, and when it was fetched. */
+  models: ModelInfo[];
+  fetchedAt: number | null;
+};
+
+export type AiChoice = { connectionId: string; model: string };
+
+export type AiSettings = {
+  connections: AiConnection[];
+  /** What a new chat uses. */
+  active: AiChoice | null;
+};
+
+export const MAX_CONNECTIONS = 12;
+export const MAX_PICKED = 50;
+export const DEFAULT_BASE_URL = 'http://localhost:11434/v1';
+
+/** Short names for buttons and the model picker. */
+export const SHORT_NAMES: Record<ProviderId, string> = {
+  openai: 'OpenAI',
+  anthropic: 'Claude',
+  gemini: 'Gemini',
+  openrouter: 'OpenRouter',
+  custom: 'Local server'
+};
+
+export const EMPTY_AI: AiSettings = { connections: [], active: null };
+
+const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const modelName = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= 200;
+const validUrl = (v: unknown): v is string => typeof v === 'string' && v.length <= 300 && /^https?:\/\/\S+$/.test(v);
+
+/** A new connection of a type, with an id no other connection uses. */
+export function newConnection(type: ProviderId, existing: readonly AiConnection[]): AiConnection {
+  const taken = new Set(existing.map((c) => c.id));
+  let id: string = type;
+  for (let n = 2; taken.has(id); n += 1) id = `${type}-${n}`;
+  const count = existing.filter((c) => c.type === type).length;
+  const info = providerInfo(type);
+  return {
+    id,
+    type,
+    name: count ? `${SHORT_NAMES[type]} ${count + 1}` : SHORT_NAMES[type],
+    baseUrl: type === 'custom' ? DEFAULT_BASE_URL : '',
+    picked: [info.defaultModel],
+    defaultModel: info.defaultModel,
+    models: [],
+    fetchedAt: null
+  };
+}
+
+function parseModels(v: unknown): ModelInfo[] {
+  if (!Array.isArray(v)) return [];
+  const out: ModelInfo[] = [];
+  for (const m of v.slice(0, MAX_MODELS)) {
+    if (!isRecord(m) || !modelName(m.id)) continue;
+    const info: ModelInfo = { id: m.id };
+    if (typeof m.context === 'number' && m.context > 0) info.context = m.context;
+    if (typeof m.tools === 'boolean') info.tools = m.tools;
+    if (typeof m.priceIn === 'number' && m.priceIn >= 0) info.priceIn = m.priceIn;
+    if (typeof m.priceOut === 'number' && m.priceOut >= 0) info.priceOut = m.priceOut;
+    out.push(info);
+  }
+  return out;
+}
+
+function parseConnection(v: unknown): AiConnection | null {
+  if (!isRecord(v) || typeof v.id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(v.id)) return null;
+  if (!PROVIDERS.some((p) => p.id === v.type)) return null;
+  const type = v.type as ProviderId;
+  const picked = Array.isArray(v.picked) ? [...new Set(v.picked.filter(modelName).map((m) => m.trim()))].slice(0, MAX_PICKED) : [];
+  const fallback = picked[0] ?? providerInfo(type).defaultModel;
+  return {
+    id: v.id,
+    type,
+    name: typeof v.name === 'string' && v.name.trim() ? v.name.trim().slice(0, 60) : SHORT_NAMES[type],
+    baseUrl: type === 'custom' ? (validUrl(v.baseUrl) ? v.baseUrl : DEFAULT_BASE_URL) : '',
+    picked: picked.length ? picked : [fallback],
+    defaultModel: modelName(v.defaultModel) ? v.defaultModel.trim() : fallback,
+    models: parseModels(v.models),
+    fetchedAt: typeof v.fetchedAt === 'number' && Number.isFinite(v.fetchedAt) ? v.fetchedAt : null
+  };
+}
+
+/**
+ * Saved AI settings. Settings from before connections existed (one provider,
+ * a model per provider) become one connection, if the learner had set one up.
+ */
+export function parseAiSettings(v: unknown): AiSettings {
+  if (!isRecord(v)) return { connections: [], active: null };
+  if (!Array.isArray(v.connections)) {
+    const provider = PROVIDERS.find((p) => p.id === v.provider)?.id;
+    const models = isRecord(v.models) ? v.models : {};
+    const touched = provider && (provider !== 'openai' || Object.keys(models).length > 0);
+    if (!provider || !touched) return { connections: [], active: null };
+    const conn = newConnection(provider, []);
+    const model = models[provider];
+    if (modelName(model)) conn.picked = [(conn.defaultModel = model.trim())];
+    if (provider === 'custom' && validUrl(v.customBaseUrl)) conn.baseUrl = v.customBaseUrl;
+    return { connections: [conn], active: { connectionId: conn.id, model: conn.defaultModel } };
+  }
+  const connections: AiConnection[] = [];
+  for (const raw of v.connections.slice(0, MAX_CONNECTIONS)) {
+    const conn = parseConnection(raw);
+    if (conn && !connections.some((c) => c.id === conn.id)) connections.push(conn);
+  }
+  const a = isRecord(v.active) ? v.active : null;
+  const active =
+    a && typeof a.connectionId === 'string' && modelName(a.model) && connections.some((c) => c.id === a.connectionId)
+      ? { connectionId: a.connectionId, model: a.model.trim() }
+      : null;
+  return { connections, active };
+}
+
+/** The connection and model to use: the asked-for one if it still exists, else the saved choice, else the first connection. */
+export function resolveChoice(ai: AiSettings, wanted?: AiChoice | null): { connection: AiConnection; model: string } | null {
+  for (const choice of [wanted, ai.active]) {
+    const connection = choice && ai.connections.find((c) => c.id === choice.connectionId);
+    if (connection && choice) return { connection, model: choice.model };
+  }
+  const first = ai.connections[0];
+  return first ? { connection: first, model: first.defaultModel } : null;
+}
+
+export function updateConnection(ai: AiSettings, id: string, change: (c: AiConnection) => AiConnection): AiSettings {
+  return { ...ai, connections: ai.connections.map((c) => (c.id === id ? change(c) : c)) };
+}
+
+export function removeConnection(ai: AiSettings, id: string): AiSettings {
+  const connections = ai.connections.filter((c) => c.id !== id);
+  return { connections, active: ai.active?.connectionId === id ? null : ai.active };
+}
+
+/** Add a model to the picker (and make it the default when asked). */
+export function pickModel(c: AiConnection, model: string, makeDefault = false): AiConnection {
+  const id = model.trim();
+  if (!id) return c;
+  const picked = c.picked.includes(id) ? c.picked : [...c.picked, id].slice(-MAX_PICKED);
+  return { ...c, picked, defaultModel: makeDefault ? id : c.defaultModel };
+}
+
+/** Remove a model from the picker; the default moves to the next one. Keeps at least one. */
+export function unpickModel(c: AiConnection, model: string): AiConnection {
+  const picked = c.picked.filter((m) => m !== model);
+  if (!picked.length) return c;
+  return { ...c, picked, defaultModel: c.defaultModel === model ? (picked[0] as string) : c.defaultModel };
+}
+
+/** What the provider said about a model, if its list was fetched. */
+export function modelInfo(c: AiConnection, model: string): ModelInfo | undefined {
+  return c.models.find((m) => m.id === model);
+}
+
+/** "128k ctx · tools · $0.15/$0.60" for a model, from what the provider reported. */
+export function describeModel(m: ModelInfo | undefined): string {
+  if (!m) return '';
+  const parts: string[] = [];
+  if (m.context) parts.push(`${m.context >= 1000 ? `${Math.round(m.context / 1000)}k` : m.context} ctx`);
+  if (m.tools) parts.push('tools');
+  if (m.priceIn !== undefined && m.priceOut !== undefined) parts.push(m.priceIn === 0 && m.priceOut === 0 ? 'free' : `$${m.priceIn}/$${m.priceOut} per M`);
+  return parts.join(' · ');
+}
