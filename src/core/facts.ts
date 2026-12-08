@@ -396,10 +396,19 @@ function trimDefinition(rest: string): string {
   return firstClause.replace(/\s*[.;:!?]+$/u, '').trim();
 }
 
-function isGoodTerm(term: string): boolean {
+/** Longest explicit card term, matching the import/API field limit. */
+const MAX_EXPLICIT_TERM = 1_000;
+
+/**
+ * Confidence rules for an inferred term. An explicit card (`**term**: …` or
+ * an import) is author-chosen, so its length and shape are not evidence
+ * against it; only storage's field limit applies.
+ */
+function isGoodTerm(term: string, explicit = false): boolean {
   const p = plain(term);
   if (!p || hasUnsafe(term) && !/^\$[^$]+\$$/.test(term.trim())) return false;
   const words = p.split(' ');
+  if (explicit) return p.length <= MAX_EXPLICIT_TERM;
   if (words.length > 5 || p.length > 60) return false;
   const first = (words[0] as string).toLowerCase();
   if (LEADING_SKIP.has(first)) return false;
@@ -418,11 +427,17 @@ function cleanTerm(term: string): string {
 }
 
 function definitionFrom(sentence: string): DefinitionCandidate | null {
-  const bold = /^(\*\*|__)(.+?)\1\s*(?:[:–—-]\s+|\s+(?:means|is called|is known as|refers to|is defined as|is|are)\s+)(.+)$/u.exec(sentence);
+  const bold = /^(\*\*|__)(.+?)\1\s*((?:[:–—-])\s+|\s+(?:means|is called|is known as|refers to|is defined as|is|are)\s+)(.+)$/u.exec(sentence);
   if (bold) {
     const term = bold[2] as string;
-    const definition = trimDefinition(bold[3] as string);
-    if (isGoodTerm(term) && wordsIn(definition).length >= 2) {
+    // A colon or dash is the card-list spelling used by notes export; the
+    // definition is the author's text, so keep it verbatim. "**Term** means …"
+    // is prose and still gets the inferred first-clause treatment.
+    const explicit = /^[:–—-]/u.test(bold[3] as string);
+    const definition = explicit
+      ? (bold[4] as string).trim()
+      : trimDefinition(bold[4] as string);
+    if (isGoodTerm(term, explicit) && wordsIn(definition).length >= (explicit ? 1 : 2)) {
       const termIndex = bold[0].indexOf(term);
       const definitionIndex = bold[0].lastIndexOf(definition);
       return {

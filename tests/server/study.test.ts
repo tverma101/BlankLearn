@@ -108,6 +108,22 @@ describe('study endpoints', () => {
     expect(perfectResult?.correct).toBe(true);
   });
 
+  it('POST /api/test fills the requested count when matching would starve it', async () => {
+    const sourceMarkdown = Array.from(
+      { length: 8 },
+      (_value, index) => `- **Term ${index}**: definition ${index}`,
+    ).join('\n');
+    const response = await post('/api/test', {
+      sourceMarkdown,
+      config: { count: 8, types: ['written', 'matching'], answerWith: 'term' },
+      seed: 'short-deck',
+    });
+    expect(response.statusCode).toBe(200);
+    const paper = response.json() as TestPaper;
+    expect(paper.questions).toHaveLength(8);
+    expect(paper.questions.every((question) => question.type === 'written')).toBe(true);
+  });
+
   it('grades by replaying the paper, and rejects a mismatched test id', async () => {
     const request = { sourceMarkdown: SAMPLE_MARKDOWN, config, seed: 'b' };
     const paper = (await post('/api/test', request)).json() as TestPaper;

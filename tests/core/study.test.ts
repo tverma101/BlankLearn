@@ -68,7 +68,7 @@ describe('practice tests', () => {
   });
 
   it('asks each card at most once and mixes the chosen types', () => {
-    const paper = buildTest(cards, ALL_TYPES, 'mix');
+    const paper = buildTest(cards, { ...ALL_TYPES, count: 10 }, 'mix');
     const types = new Set(paper.questions.map((q) => q.type));
     expect(types.has('written')).toBe(true);
     expect(types.has('choice')).toBe(true);
@@ -93,6 +93,31 @@ describe('practice tests', () => {
     );
     const graded = gradeTest(cards, config, 'matching-target', perfectAnswers(paper, cards));
     expect(graded.correct).toBe(graded.total);
+  });
+
+  it('fills the target with singles when matching would starve it', () => {
+    const eight = cards.slice(0, 8);
+    const paper = buildTest(
+      eight,
+      { count: 8, types: ['written', 'matching'], answerWith: 'term' },
+      'short-deck',
+    );
+    expect(paper.questions).toHaveLength(8);
+    expect(paper.questions.every((q) => q.type === 'written')).toBe(true);
+  });
+
+  it('shortens matching to three cues when that preserves the target', () => {
+    const ten = cards.slice(0, 10);
+    const paper = buildTest(
+      ten,
+      { count: 8, types: ['written', 'matching'], answerWith: 'term' },
+      'short-match',
+    );
+    expect(paper.questions).toHaveLength(8);
+    const matching = paper.questions.filter((q) => q.type === 'matching');
+    expect(matching).toHaveLength(1);
+    expect(matching[0]?.type === 'matching' ? matching[0].prompts : []).toHaveLength(3);
+    expect(paper.questions.filter((q) => q.type === 'written')).toHaveLength(7);
   });
 
   it('builds one matching group per paper instead of repeating groups', () => {
