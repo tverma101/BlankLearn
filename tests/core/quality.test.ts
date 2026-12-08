@@ -546,15 +546,39 @@ describe('automatic blank quality', () => {
       const ion = blankTexts('Ion channels function in signalling.', difficulty);
       expect(ion, `ion @${difficulty}`).not.toContain('Ion');
       // A phrase may not start on the predicate of the subject before it.
-      expect(
-        blankTexts('Motor proteins function in transport.', difficulty),
-        `motor @${difficulty}`,
-      ).toEqual(['transport']);
+      // Once the whole subject is provable it is the blank at 50; every
+      // difficulty still blanks a whole term, never the verb tail.
+      const motor = blankTexts('Motor proteins function in transport.', difficulty);
+      expect(motor, `motor @${difficulty}`).not.toContain('function in transport');
+      expect(motor, `motor @${difficulty}`).toEqual(
+        difficulty === 50 ? ['Motor proteins'] : ['transport'],
+      );
       // The proven compound subject keeps its whole span.
       expect(
         blankTexts('Gap junctions function in signalling.', difficulty),
         `gap @${difficulty}`,
       ).toEqual(['Gap junctions']);
+    }
+  });
+
+  it('never blanks a modifier half of a plural subject before its predicate', () => {
+    // A determiner-led or sentence-initial modifier in front of a plural head
+    // is a fragment of the subject, not a term. The copula and the clause-end
+    // predicate both prove the head is a subject, so no half is blankable.
+    for (const difficulty of [50, 70, 85, 100]) {
+      expect(
+        blankTexts('The spindle fibers function.', difficulty),
+        `determiner-led @${difficulty}`,
+      ).toEqual([]);
+      expect(
+        blankTexts('Spindle fibers are dynamic.', difficulty),
+        `copula @${difficulty}`,
+      ).toEqual([]);
+      // The 3sg-verb shape keeps its object: `examines` is not a plural head.
+      expect(
+        blankTexts('The apparatus examines function in cells.', difficulty),
+        `3sg control @${difficulty}`,
+      ).toEqual(['apparatus']);
     }
   });
 
