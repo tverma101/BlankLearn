@@ -7,6 +7,7 @@ import { CHAT_KEY, historyTurns } from '../../src/client/ai/chat';
 import { newConnection, type AiSettings } from '../../src/client/ai/connections';
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
 import Assistant from '../../src/client/components/Assistant';
+import { notesFromCards } from '../../src/client/cardIO';
 import { loadRecent, recentIdFor, type RecentQuiz } from '../../src/client/recent';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { parseSettings, SETTINGS_KEY } from '../../src/client/settings';
@@ -294,18 +295,32 @@ describe('undo in the app (AI-6)', () => {
     expect(card(/^Undone: Add 2 cards/)).toBeTruthy();
   });
 
-  it('creates a confirmed set, and Undo removes only that new, untouched set', async () => {
-    installAi([() => call('c1', 'create_set', { title: 'Organelles', cards: CARDS }), () => say('Made it.')], studyFetch);
+  it('creates a confirmed set, can add to it in the same reply, and Undo removes only that new set', async () => {
+    const newId = recentIdFor(notesFromCards('Organelles', CARDS));
+    installAi(
+      [
+        () => call('c1', 'create_set', { title: 'Organelles', cards: CARDS }),
+        () => call('c2', 'add_cards', { setId: newId, cards: [{ term: 'Golgi apparatus', definition: 'Packages proteins' }] }),
+        () => say('Made it.')
+      ],
+      studyFetch
+    );
     await openAsk();
     const had = loadRecent().map((s) => s.id);
     await ask('Make a set');
     await act(async () => {
       fireEvent.click(within(await screen.findByRole('group', { name: /^Needs your OK: Create set/ })).getByRole('button', { name: 'Create' }));
     });
+    // The second call sees the set the first one made.
+    await act(async () => {
+      fireEvent.click(within(await screen.findByRole('group', { name: /^Needs your OK: Add 1 card to “Organelles”/ })).getByRole('button', { name: 'Add' }));
+    });
     await screen.findByText('Made it.');
     const made = loadRecent().find((s) => !had.includes(s.id));
-    expect(made?.title).toBe('Organelles');
+    expect(made?.id).toBe(newId);
+    expect(loadProgress(newId).edits.added?.map((c) => c.term)).toEqual(['Golgi apparatus']);
     fireEvent.click(within(card(/^Done: Create set “Organelles”/)).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(loadRecent().map((s) => s.id)).toEqual(had));
+    expect(screen.getByText('Deleted Organelles.')).toBeTruthy();
   });
 });

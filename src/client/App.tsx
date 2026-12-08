@@ -343,12 +343,14 @@ export default function App() {
   const [toast, showToast, dismissToast] = useToast();
   const fileInput = useRef<HTMLInputElement | null>(null);
 
+  /** The library as of the last change, ahead of the next render (Ask AI's tools read it mid-reply). */
+  const recentRef = useRef(recent);
+  recentRef.current = recent;
   const updateRecent = useCallback((change: (list: RecentQuiz[]) => RecentQuiz[]) => {
-    setRecent((prev) => {
-      const next = change(prev);
-      saveRecent(next);
-      return next;
-    });
+    const next = change(recentRef.current);
+    recentRef.current = next;
+    saveRecent(next);
+    setRecent(next);
   }, []);
 
   const generateAbort = useRef<AbortController | null>(null);
@@ -990,12 +992,13 @@ export default function App() {
     goTo('create');
   };
   // What Ask AI's tools may read and write (AI-5, AI-6): the same data and paths the screens use.
-  const recentRef = useRef(recent);
-  recentRef.current = recent;
   const openSetIdRef = useRef(openSetId);
   openSetIdRef.current = openSetId;
   const goalRef = useRef(settings.dailyGoal);
   goalRef.current = settings.dailyGoal;
+  // A reply can run for a while: its tools always call the latest app functions, which see sets made since it started.
+  const latest = useRef({ importSet, addCardsToSet, startQuiz, goTo, deleteSets, showToast });
+  latest.current = { importSet, addCardsToSet, startQuiz, goTo, deleteSets, showToast };
   const assistantTools = useMemo<AppTools>(() => {
     const exists = (id: string) => recentRef.current.some((s) => s.id === id);
     return {
@@ -1007,35 +1010,35 @@ export default function App() {
       createSet: async (cards, title) => {
         const id = recentIdFor(notesFromCards(title || 'Imported cards', cards));
         const created = !exists(id);
-        const setId = await importSet(cards, title);
+        const setId = await latest.current.importSet(cards, title);
         if (!setId) throw new Error('The set could not be made. The learner sees why on screen.');
         return { setId, created };
       },
       addCards: async (setId, cards) => {
-        const result = await addCardsToSet(setId, cards);
+        const result = await latest.current.addCardsToSet(setId, cards);
         if (!result) throw new Error(`No saved set has the id ${setId}.`);
         return result;
       },
       createNotesSet: async (markdown) => {
         const created = !exists(recentIdFor(markdown));
-        if (!(await startQuiz(markdown))) throw new Error('Those notes could not be turned into a set. The learner sees why on screen.');
+        if (!(await latest.current.startQuiz(markdown))) throw new Error('Those notes could not be turned into a set. The learner sees why on screen.');
         return { setId: recentIdFor(markdown), created };
       },
       undoCreate: (setId) => {
         if (!exists(setId) || loadProgress(setId).attempts.length) return false;
-        if (openSetIdRef.current === setId) goTo('library');
-        deleteSets([setId]);
+        if (openSetIdRef.current === setId) latest.current.goTo('library');
+        latest.current.deleteSets([setId]);
         return true;
       },
       undoAdd: (setId, before, after) => {
         if (!exists(setId) || JSON.stringify(loadProgress(setId).edits) !== JSON.stringify(after)) return false;
         updateStoredProgress(setId, (p) => ({ ...p, edits: before }));
         if (openSetIdRef.current === setId) studyRef.current.reload();
-        showToast({ text: 'Took the added cards back out.' });
+        latest.current.showToast({ text: 'Took the added cards back out.' });
         return true;
       }
     };
-  }, [importSet, addCardsToSet, startQuiz, goTo, deleteSets, showToast]);
+  }, []);
 
   /** Cards from AI, added to a set, which then opens in flashcards. */
   const addCardsAndStudy = (setId: string, cards: CardPair[]) => {
