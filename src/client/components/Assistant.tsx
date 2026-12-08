@@ -9,6 +9,7 @@ import CardEditor, { type EditorSet } from './CardEditor';
 import Markdown from './Markdown';
 import ModelPicker from './ModelPicker';
 import { useScrollFade } from './useScrollFade';
+import PrivacyNote from './PrivacyNote';
 
 export type AskRequest = { id: number; text: string; setId: string | null };
 
@@ -19,6 +20,8 @@ type Props = {
   ai: AiSettings;
   onAiChange: (ai: AiSettings) => void;
   onManage: () => void;
+  /** Opens Settings → About & privacy. */
+  onPrivacy: () => void;
   onCreate: () => void;
   onCreateSet: (cards: CardPair[], title: string) => void;
   onAddCards: (setId: string, cards: CardPair[]) => void;
@@ -35,7 +38,7 @@ const CONTEXT_TURNS = 20;
  * is studying. Replies can link straight to a set's flashcards, a test or
  * review, and cards in a reply can be saved into a set.
  */
-export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage, onCreate, onCreateSet, onAddCards, onClose, request }: Props) {
+export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage, onPrivacy, onCreate, onCreateSet, onAddCards, onClose, request }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>(loadChat);
   const [draft, setDraft] = useState('');
   const [streaming, setStreaming] = useState<string | null>(null);
@@ -148,7 +151,9 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
       <div ref={fade} className="as-log" aria-live="polite" aria-busy={streaming !== null}>
         {!resolved && (
           <div className="as-empty">
-            <p>Connect your own AI to ask about your notes. Keys stay in this tab only.</p>
+            <p>
+              <PrivacyNote kind="keys" lead="Connect your own AI to ask about your notes." onDetails={onPrivacy} />
+            </p>
             <AddConnection ai={ai} onChange={onAiChange} label="Connect:" />
           </div>
         )}

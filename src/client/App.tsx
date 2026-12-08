@@ -28,6 +28,7 @@ import ClozeDocument from './components/ClozeDocument';
 import ScorePanel from './components/ScorePanel';
 import { formatTenths } from './components/Match';
 import { MODES, MODE_COLOR, ModeGrid, SetCardList, StudyMode, modeLabel as labelForMode, useStudySet, type Mode } from './components/StudySet';
+import PrivacyNote from './components/PrivacyNote';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
 import { addAttempt, clearProgress, loadProgress, saveProgress, updateStoredProgress, type SetProgress } from './studyStore';
 import { TOP_BOX, type ReviewOutcome } from '../core/review';
@@ -1867,8 +1868,7 @@ export default function App() {
               {!settings.welcomeDismissed && recent.length === 0 && (
                 <p className="welcome-note" role="note">
                   <span>
-                    Free and open source, no account. Your work saves automatically in this browser; back it up any time in
-                    Settings.
+                    <PrivacyNote kind="data" lead="Free and open source, no account." onDetails={() => openSettings('about')} />
                   </span>
                   <button
                     type="button"
@@ -2283,6 +2283,10 @@ export default function App() {
                 onManage={() => {
                   setAskOpen(false);
                   openSettings('ai');
+                }}
+                onPrivacy={() => {
+                  setAskOpen(false);
+                  openSettings('about');
                 }}
                 onCreate={() => openCreate(showSet ? openSetId : null)}
                 onCreateSet={(cards, title) => {
