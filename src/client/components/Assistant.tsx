@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { withContext, type AskContext } from '../ai/ask';
 import { cardsFromReply, estimateTokens, formatTokens, loadChat, loadChatChoice, saveChat, saveChatChoice, systemPrompt, type ChatMessage } from '../ai/chat';
 import { resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
 import { getApiKey, useKeys } from '../ai/keyStore';
@@ -11,7 +12,7 @@ import ModelPicker from './ModelPicker';
 import { useScrollFade } from './useScrollFade';
 import PrivacyNote from './PrivacyNote';
 
-export type AskRequest = { id: number; text: string; setId: string | null };
+export type AskRequest = { id: number; text: string; setId: string | null; context?: AskContext };
 
 type Props = {
   sets: readonly EditorSet[];
@@ -46,6 +47,8 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
   const [attachedId, setAttachedId] = useState<string>(contextSetId ?? '');
   const [editing, setEditing] = useState<number | null>(null);
   const [choice, setChoice] = useState<AiChoice | null>(loadChatChoice);
+  /** Context from a study screen (a card, a missed answer), sent with the next message unless removed. */
+  const [context, setContext] = useState<AskContext | null>(null);
   const abort = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -111,16 +114,25 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
   const sendRef = useRef(send);
   sendRef.current = send;
 
-  // A question from elsewhere: attach its set, then ask (or leave it in the box until a key is added).
+  // A question from elsewhere: put it in the box with its set and context as chips. Nothing is sent until the learner sends.
   const handled = useRef(0);
   useEffect(() => {
     if (!request || request.id === handled.current) return;
     handled.current = request.id;
     const notes = request.setId ? (sets.find((s) => s.id === request.setId) ?? null) : null;
     if (notes) setAttachedId(notes.id);
-    if (ready) void sendRef.current(request.text, undefined, notes ?? attached);
-    else setDraft(request.text);
-  }, [request, ready, sets, attached]);
+    setDraft(request.text);
+    setContext(request.context ?? null);
+    inputRef.current?.focus();
+  }, [request, sets]);
+
+  const canSend = ready && streaming === null && (draft.trim() !== '' || context !== null);
+  const submit = () => {
+    if (!canSend) return;
+    const text = withContext(draft, context);
+    setContext(null);
+    void send(text);
+  };
 
   const lastUser = [...messages].reverse().find((m) => m.role === 'user');
   const suggestions = attached
@@ -143,6 +155,7 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
               setEditing(null);
               setError(null);
               setChoice(null);
+              setContext(null);
             }}
           >
             New chat
@@ -248,7 +261,7 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
           className="as-composer"
           onSubmit={(event) => {
             event.preventDefault();
-            void send(draft);
+            submit();
           }}
         >
           {fellBack && (
@@ -257,6 +270,26 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
             </p>
           )}
           {!ready && <KeyForm connection={resolved.connection} onManage={onManage} />}
+          {(attached || context) && (
+            <ul className="as-chips" aria-label="Sent with your message">
+              {attached && (
+                <li className="as-chip" title={`~${formatTokens(estimateTokens(attached.sourceMarkdown))} tokens of notes`}>
+                  <span className="as-chip-text">Notes: {attached.title}</span>
+                  <button type="button" className="as-chip-x" aria-label={`Don't send the notes “${attached.title}”`} onClick={() => setAttachedId('')}>
+                    ×
+                  </button>
+                </li>
+              )}
+              {context && (
+                <li className="as-chip" title={context.text}>
+                  <span className="as-chip-text">{context.label}</span>
+                  <button type="button" className="as-chip-x" aria-label={`Don't send ${context.label}`} onClick={() => setContext(null)}>
+                    ×
+                  </button>
+                </li>
+              )}
+            </ul>
+          )}
           <label className="sr-only" htmlFor="as-input">
             Message
           </label>
@@ -272,25 +305,21 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
-                void send(draft);
+                submit();
               }
             }}
           />
           <div className="as-bar">
-            <select
-              className="model-picker as-notes"
-              aria-label="Notes"
-              value={attachedId}
-              title={attached ? `~${formatTokens(estimateTokens(attached.sourceMarkdown))} tokens sent with each message` : undefined}
-              onChange={(event) => setAttachedId(event.target.value)}
-            >
-              <option value="">No notes</option>
-              {sets.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title}
-                </option>
-              ))}
-            </select>
+            {!attached && sets.length > 0 && (
+              <select className="model-picker as-notes" aria-label="Notes" value="" onChange={(event) => setAttachedId(event.target.value)}>
+                <option value="">Add notes…</option>
+                {sets.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title}
+                  </option>
+                ))}
+              </select>
+            )}
             <ModelPicker
               ai={ai}
               value={{ connectionId: resolved.connection.id, model: resolved.model }}
@@ -307,7 +336,7 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
                 Stop
               </button>
             ) : (
-              <button type="submit" className="btn btn-primary btn-sm" disabled={!ready || !draft.trim()}>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={!canSend}>
                 Send
               </button>
             )}

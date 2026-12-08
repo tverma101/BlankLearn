@@ -4,6 +4,7 @@ import type { LearnCheck, LearnQuestion, LearnState } from '../../core/study';
 import type { ReviewOutcome } from '../../core/review';
 import { ApiError, checkLearnAnswer, fetchLearnRound, type StudySource } from '../api';
 import Md from './Md';
+import { missContext, WHY_WRONG, type OnAsk } from '../ai/ask';
 
 type Mastery = LearnState['mastery'];
 type Props = {
@@ -15,12 +16,14 @@ type Props = {
   onAnswered?: (cardId: string, outcome: ReviewOutcome) => void;
   /** A finished round, for progress. */
   onRoundDone?: (round: { correct: number; total: number; missed: string[] }) => void;
+  /** Ask the learner's AI why an answer was wrong; absent when no AI is connected. */
+  onAsk?: OnAsk;
 };
 
 const LEVELS = ['new', 'recognised', 'recalled', 'mastered'] as const;
 
 /** Learn: rounds of up to seven, choice until recognised, then written until mastered. */
-export default function Learn({ source, cards, mastery, onMastery, onAnswered, onRoundDone }: Props) {
+export default function Learn({ source, cards, mastery, onMastery, onAnswered, onRoundDone, onAsk }: Props) {
   const [round, setRound] = useState<LearnQuestion[] | null>(null);
   const [index, setIndex] = useState(0);
   const [done, setDone] = useState(false);
@@ -257,6 +260,17 @@ export default function Learn({ source, cards, mastery, onMastery, onAnswered, o
                 {!check.correct && question.type === 'written' && check.response.trim() !== '' && (
                   <button type="button" className="btn btn-link" onClick={() => void answer(check.response, true)} disabled={busy}>
                     I was right
+                  </button>
+                )}
+                {!check.correct && onAsk && (
+                  <button
+                    type="button"
+                    className="btn btn-link"
+                    onClick={() =>
+                      onAsk(WHY_WRONG, missContext({ prompt: question.prompt, response: check.response, expected: check.expected, context: check.context }))
+                    }
+                  >
+                    Why was I wrong?
                   </button>
                 )}
                 <button

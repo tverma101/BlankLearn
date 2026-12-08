@@ -15,6 +15,7 @@ import NavIcon from './NavIcon';
 import PracticeTest from './PracticeTest';
 import ProgressPanel from './ProgressPanel';
 import SetCards from './SetCards';
+import type { OnAsk } from '../ai/ask';
 
 /** A set's home (overview) or one of its study modes, each on its own page. */
 export type Mode = 'overview' | 'blanks' | 'flashcards' | 'learn' | 'test' | 'match';
@@ -161,8 +162,8 @@ type ModeProps = {
   title: string;
   difficulty: number;
   study: StudySetState;
-  /** Ask the learner's AI about a card; absent when no AI is connected. */
-  onAsk?: (question: string) => void;
+  /** Ask the learner's AI about a card or a miss; absent when no AI is connected. */
+  onAsk?: OnAsk;
 };
 
 function CardsLoading() {
@@ -320,6 +321,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk }: ModeProps) 
         onMastery={(mastery) => updateProgress((p) => ({ ...p, mastery }))}
         onAnswered={answered}
         onRoundDone={(round) => updateProgress((p) => addAttempt(p, { at: Date.now(), mode: 'learn', ...round }))}
+        onAsk={onAsk}
       />
     );
   }
@@ -328,6 +330,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk }: ModeProps) 
       <PracticeTest
         source={source}
         cardCount={cards.length}
+        onAsk={onAsk}
         onGraded={(result, retake) => {
           const { outcomes, missed } = testOutcomes(result);
           updateProgress((p) => {
