@@ -3,7 +3,9 @@
 Each file here is the full write-up of a GitHub issue with the same ID in its
 title. The plan that orders them is [`docs/ROADMAP.md`](../ROADMAP.md).
 
-Baseline: `src/client/sample.ts`, `generateCloze`, algorithm at commit `ddfef25`.
+Historical baseline: `src/client/sample.ts`, `generateCloze`, algorithm at commit `ddfef25`. Current quality is measured by `npm run quality`: **89/138 key-fact recall (0.645)**, zero target violations, 8/8 monotonic fixtures, about 0.3 s.
+
+Status on main `d48ff88` (2026-12-08): ENG-1 through ENG-4 completed; ENG-5 partial; ENG-6 and ENG-7 open; ENG-8 partial; REV-1 open (100 KiB budget).
 
 | Difficulty | Blanks | Per 100 words | In headings | Answer visible elsewhere | Repeated answers |
 |---:|---:|---:|---:|---:|---:|
@@ -20,14 +22,15 @@ be answered by scanning the page rather than from memory.
 
 ## Order of work
 
-1. [ENG-1](ENG-1-quality-benchmark.md): quality benchmark and metrics. This gates everything else.
-2. [ENG-2](ENG-2-answer-leakage.md): don't blank answers that stay visible.
-3. [ENG-3](ENG-3-duplicate-answers.md): one blank per answer.
-4. [ENG-4](ENG-4-headings.md): stop blanking headings.
-5. [ENG-5](ENG-5-phrase-boundaries.md): phrase boundaries.
-6. [ENG-6](ENG-6-what-to-test.md): blank the facts, not the filler.
-7. [ENG-7](ENG-7-difficulty-curve.md): difficulty curve.
-8. [UX-1](UX-1-manual-curation.md): let learners remove and add blanks (next UX session).
+1. [ENG-1](ENG-1-quality-benchmark.md): quality benchmark and metrics. **Done.**
+2. [ENG-2](ENG-2-answer-leakage.md): don't blank answers that stay visible. **Done.**
+3. [ENG-3](ENG-3-duplicate-answers.md): one blank per answer. **Done.**
+4. [ENG-4](ENG-4-headings.md): stop blanking headings. **Done.**
+5. [ENG-5](ENG-5-phrase-boundaries.md): phrase boundaries. **Partial:** boundary failures are zero, but `electron transport chain` is not selected.
+6. [ENG-6](ENG-6-what-to-test.md): blank the facts, not the filler. **Open:** 89/138 recall against 0.80.
+7. [ENG-7](ENG-7-difficulty-curve.md): difficulty curve. **Open:** named levels are not implemented.
+8. [UX-1](UX-1-manual-curation.md): let learners remove and add blanks. **Done.**
+9. [ENG-8](ENG-8-fact-extraction.md): extract facts and cards. **Partial:** cards ship, acceptance harness missing.
 
 ## Product and UX by milestone
 

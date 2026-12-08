@@ -1,5 +1,7 @@
 # ENG-4: Stop blanking headings
 
+**Status: Completed (2026-12-08).** The heading cap is zero by default and headings are protected from automatic blanks; the quality gate reports zero heading blanks on all eight fixtures. Closed as #5.
+
 **Labels:** engine, quality · **Depends on:** ENG-1
 
 ## Problem

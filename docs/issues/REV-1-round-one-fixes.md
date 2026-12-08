@@ -1,5 +1,7 @@
 # REV-1: Close the open round-one review findings
 
+**Status: Open (2026-12-08).** Most checklist items now have regression tests on main: surrogate ranges, entities/front matter/image alt text, removal of cloze `shuffle`/`seed`, fractions/currency/math whitespace, shared override normalization and visible 4xx refusals, SPA/charset handling, and unmocked end-to-end contracts. The acceptance budget is still red: `npm run benchmark:100k` on `d48ff88` reports 102,400 bytes, 400 blanks and 16,407 candidates, with medians of 531-934 ms across three runs against a `<500 ms` budget. The HTTP schemas also still accept `targetBlankCount`/`maxBlanksPerBlock` up to 100,000 even though the core caps selected blanks at 4,000. Keep REV-1 open until the budget passes and those residual caps are resolved.
+
 **Labels:** engine, server, security · **Milestone:** M0 · **Source:** [`docs/REVIEW_ROUND_1.md`](../REVIEW_ROUND_1.md)
 
 ## Problem

@@ -1,5 +1,7 @@
 # ENG-6: Blank the facts, not the filler
 
+**Status: Open (2026-12-08).** Filler rate is **0** and every zero-target invariant holds, but key-fact recall at difficulty >= 50 is **89/138 (0.645)**, below the 0.80 target. Per fixture: acid-base 0.80, binary-search 1.00, cell-energy 0.50, derivatives 0.50, french-revolution 0.80, neural-synapse 0.50, spanish-preterite 0.333, thermodynamics 0.429. Misses concentrate in compound subjects (`electron transport chain`), sentence-initial common-noun subjects, and single-word selection losses. Do not close until `npm run quality` reports recall >= 0.80 with filler <= 0.05.
+
 **Labels:** engine, quality · **Depends on:** ENG-1
 
 ## Problem

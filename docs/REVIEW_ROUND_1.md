@@ -1,99 +1,96 @@
 # BlankLearn review round 1 synthesis
 
-Updated: 2026-12-06 17:23 EST
+Updated: 2026-12-08
 
-Round 1 consisted of four read-only review lanes: core correctness, server/security, UX/accessibility, and adversarial edge cases. This document consolidates their findings and the current paused status.
+Round 1 consisted of four read-only review lanes: core correctness, server/security, UX/accessibility, and adversarial edge cases. This document keeps those findings but records their current state on main at `d48ff88`, after the 801-test suite and the ENG-1 quality gate were re-run.
+
+Tracker at a glance: **REV-1 is open** because the 100 KiB budget fails; **ENG-1 through ENG-4 are closed**; **ENG-5 is partial**; **ENG-6 and ENG-7 are open**; **ENG-8 is partial**.
 
 Status legend:
 
-- **Fixed/checkpointed** — implemented in the current checkout and covered by passing tests, though still subject to normal review.
-- **Partial** — some layers or cases are addressed, but important paths remain open.
-- **Open** — not yet implemented.
-- **Decision needed** — product/threat-model choice required before implementation.
+- **Fixed** — implemented on main and covered by a regression test.
+- **Partial** — some paths are addressed, but an acceptance condition remains unmet.
+- **Open** — not yet implemented or measured.
+- **Accepted tradeoff** — deliberate product/security choice, documented rather than treated as a bug.
 
 ## Highest-priority unresolved items
 
-| Priority | Status | Finding | Required direction |
+| Priority | Status | Finding | Current state |
 |---|---|---|---|
-| Critical | Fixed/checkpointed | CPU-bound generation can monopolize the Fastify event loop. Dense valid input and deeply nested emphasis can take seconds or longer. | Added parser/selection complexity budgets, candidate and blank caps, indexed range lookups, fixed-shape candidate ids, and memoized term/verb/pair verdicts. The acceptance probe first measured 531 ms; clean six-run samples improved from a 379 ms median on `ef229bc` to 235 ms on the rebased `f2b803b` tree, with every clean run under 500 ms. Worker isolation and per-client rate limiting remain deployment concerns, documented in the README. |
-| Critical | Open | Manual ranges can split UTF-16 surrogate pairs and create malformed Unicode. Grapheme boundaries can also be split. | Reject invalid range boundaries in core and API; add well-formedness defenses and Unicode tests. |
-| High | Partial | Placeholder-shaped user text can still corrupt **core** Anki export. Generation skips colliding numbers and the client renderer/exporter now leave unmatched tokens literal, but core export still reasons textually/numerically. | Make export occurrence-aware or fail closed on unmatched placeholder-shaped text; test duplicate literals and literals in code/math. |
-| High | Open | Valid HTML entities such as `&amp;` are tokenized as ordinary words, so `amp` can be blanked and the entity corrupted. | Protect valid named/numeric character reference spans before candidate extraction. |
-| High | Open | YAML/TOML front matter is not actually protected because front-matter parsing is not enabled or pre-scanned. Metadata can be blanked across structural lines. | Enable `remark-frontmatter` or pre-scan/protect front matter; consider rejecting phrase candidates across newlines. |
-| High | Open | Image alt text can be blanked, but placeholders inside an `<img alt>` attribute cannot become answer inputs. | Protect image alt text in v1, or design a visible caption-based editing surface. |
-| High | Decision needed | Answer concealment is not a real security boundary: generate exposes source ranges, the client knows the source, and grading reveals expected answers after submission. Empty submissions currently expose all answers. | Either document local self-study cheatability explicitly or redesign with server-side opaque exercise storage and completion policies. Immediate mitigation: reject empty submissions or avoid revealing untouched answers. |
+| Critical | **Partial / red budget** | CPU-bound generation can monopolise the Fastify event loop. | Complexity budgets, candidate/blank caps, indexed range lookups and memoized term proofs are merged (PR #90), but `npm run benchmark:100k` on `d48ff88` reports 102,400 bytes, 400 blanks and 16,407 candidates with medians of **531-934 ms** across three runs against a `<500 ms` budget. The probe is not part of CI. REV-1 stays open. |
+| Critical | Fixed | Manual ranges could split UTF-16 surrogate pairs or graphemes. | Ranges are expanded outward in `src/core/ranges.ts`; core and HTTP coverage is in `tests/core/robustness.test.ts` and `tests/server/study-guide.e2e.test.ts`. |
+| High | Fixed | Placeholder-shaped user text could corrupt core Anki export. | Core export resolves placeholders by matching real blank ids and leaves unmatched literals alone (`src/core/export.ts`, `tests/core/export.test.ts`). |
+| High | Fixed | HTML entities were tokenized as ordinary words. | Entities are protected spans; `tests/core/markdown.test.ts` and `tests/core/candidates.test.ts` cover them. |
+| High | Fixed | YAML/TOML front matter was not protected. | Metadata-shaped front matter is a protected range; prose that merely starts with `---` stays ordinary content (`tests/core/markdown.test.ts`, `tests/core/facts.test.ts`). |
+| High | Fixed | Image alt text could be blanked but could not become an answer input. | Alt text is protected; the client/export tests keep it literal. |
+| High | Accepted tradeoff | Answer concealment is not a real security boundary. | Documented in `docs/SECURITY_MODEL.md`: this is local self-study, not cheat-proof; the server returns expected answers only after submission. |
 
 ## Core correctness findings
 
-| Status | Finding | Notes |
+| Status | Finding | Current state |
 |---|---|---|
-| Fixed/checkpointed | `shuffle` and `seed` were accepted cloze options with no effect. | Removed from `GenerationOptions`; the strict HTTP schemas now reject both with `400 VALIDATION` for generate, analyze and grade. Study endpoints keep their real, required `seed`. |
-| Fixed/checkpointed | Math grading was exact about whitespace around operators: `$x+1$` accepted `x+1` but not `x + 1`. | `normalizeAnswer` now canonicalizes spacing around binary operators and common multiplication spellings, with must-accept and must-reject coverage. Fraction/decimal equivalence remains out of scope because no documented rule makes it safe. |
-| Open | Fraction tokenization is unreachable: `1/2` becomes `1` and `2` because the broader numeric alternative wins first. | Reorder/restructure the numeric regex; test fractions, dates, ratios, and grading expectations. |
-| Open | A single currency amount such as `$5` is treated as unclosed math and suppresses the rest of its text node. | Extend the currency heuristic before unclosed-math fallback. |
-| Partial | Visible link labels are protected, which prevents leakage but is over-broad when the URL does not contain the answer. | Current blanket protection is safe. Decide whether to make protection conditional on normalized destination overlap or document the quality tradeoff. |
-| Open | Manual include ranges can cross structural Markdown boundaries or entities/escapes even when technically inside a text node. | Add structural boundary validation beyond surrogate safety. |
-| Open | Difficulty 0 can produce zero blanks on short inputs even when eligible candidates exist. | Decide whether density rounding should guarantee one blank when quality candidates exist; preserve explicit `targetBlankCount: 0`. |
-| Open | Most orchestration unit tests mock parser/selector boundaries. | Add more unmocked end-to-end contract tests for cross-layer offset/protection/normalization behavior. |
+| Fixed | `shuffle` and `seed` were accepted cloze options with no effect. | Removed from `GenerationOptions`; strict HTTP schemas reject both with `400 VALIDATION` for generate, analyze and grade. Study endpoints keep their real required `seed` (`tests/server/rev1-contract.test.ts`). |
+| Fixed | Math grading rejected whitespace variants such as `x+1` vs `x + 1`. | `normalizeAnswer` canonicalizes spacing around binary operators (PR #100, `tests/core/answer-formatting.test.ts`). |
+| Fixed | Fraction tokenization was unreachable. | Prose fractions such as `1/2` stay one quantity token (PR #89, `tests/core/candidates.test.ts`, `tests/core/quantity.test.ts`). |
+| Fixed | A lone currency amount such as `$5` was treated as unclosed math. | Currency is distinguished from unclosed math (`tests/core/markdown.test.ts`). |
+| Accepted tradeoff | Visible link labels are blanket-protected. | Safe against destination leakage; may protect a label whose URL would not reveal the answer. Documented API behavior. |
+| Fixed | Manual include ranges could cross structural Markdown boundaries. | Shared override validation refuses protected or structurally invalid ranges with `PROTECTED_OVERRIDE` / `OVERRIDE_NOT_FOUND` (HTTP 422); see `docs/API.md` and `tests/server/study-guide.e2e.test.ts`. |
+| Open | Difficulty 0 can produce zero blanks on short inputs even when eligible candidates exist. | The quality fixtures legitimately yield zero blanks at difficulty 0; no rule guarantees one when the score floor rejects the pool. This remains a product decision, not a quality-gate failure. |
+| Fixed | Most orchestration tests mocked parser/selector boundaries. | Unmocked end-to-end contracts now cover parser, selector, grader and HTTP replay (`tests/core/end-to-end.contract.test.ts`, `tests/server/study-guide.e2e.test.ts`). |
 
 ## Server/API findings
 
-| Status | Finding | Required direction |
+| Status | Finding | Current state |
 |---|---|---|
-| Open | Server override validation uses weaker normalization than the core. Valid selectors like `300°C` vs `300 °C`, `1000` vs `1,000`, and `H2O` vs `H₂O` can be rejected before core generation. | Use one shared core normalization/selector-resolution implementation; add unmocked server integration tests. |
-| Open | Invalid or unresolvable range includes can be accepted and silently ignored while generation returns 200. | Validate bounds and synthesizability; return visible 400/422 semantic failures rather than warnings only. |
-| Open | Synthetic range includes can bypass candidate/text excludes because the synthetic candidate has a different id/range. | Resolve synthetic candidates before conflict validation and apply excludes by overlap as well as id. |
-| Fixed/checkpointed | Non-UTF-8 JSON charsets were accepted while decoded as UTF-8. | The shared JSON media-type check now rejects any declared charset other than `utf-8`/`utf8`, and malformed or duplicate charset parameters, with `415` before parsing. Fastify and the Worker use the same check. |
-| Fixed/checkpointed | SPA fallback returned successful HTML for missing assets and `/api` paths; HEAD behavior was inconsistent. | Fallback now requires `GET`/`HEAD`, an HTML `Accept`, and an extensionless application path. Missing assets, asset-directory paths, non-document requests, and traversal-like paths return `404` problem+json with `Cache-Control: no-store`; HEAD matches GET without a body. The Worker enforces the same policy around `ASSETS`. |
-| Fixed/checkpointed | The global content-type hook masked routing errors. | The JSON media-type check now runs only on matched POST API routes, so unknown routes answer `404` regardless of body content type while real routes still reject non-JSON bodies with `415`. |
-| Open | Schema caps are far too permissive (`targetBlankCount`/`maxBlanksPerBlock` up to 100,000, token gap 0). | Derive caps from input size/word count and enforce a maximum selected blank count. |
-| Positive | Strict schemas reject client-supplied answer keys; unknown errors are masked; localhost-only CORS and loopback default host are sensible. | Preserve these properties. |
+| Fixed | Server override validation used weaker normalization than the core. | Override validation shares core normalization and selector resolution; `tests/server/study-guide.e2e.test.ts` covers normalization-equivalent includes. |
+| Fixed | Invalid or unresolvable range includes were accepted and silently ignored. | Invalid selectors now fail with a visible `422` (`OVERRIDE_NOT_FOUND`, `OVERRIDE_FRAGMENT` or `PROTECTED_OVERRIDE`) instead of returning 200 with a warning. |
+| Partial | Synthetic range includes could bypass candidate/text excludes. | Shared override validation now applies conflict and protected-span rules; the dedicated synthetic-range/exclude interaction has less coverage than the ordinary include/exclude paths. |
+| Fixed | Non-UTF-8 JSON charsets were accepted while decoded as UTF-8. | Explicit non-UTF-8 or ambiguous charsets are `415` before parsing; unknown routes stay `404` (`tests/server/http-contract.test.ts`, `tests/server/worker.test.ts`). |
+| Fixed | SPA fallback returned HTML for missing assets and `/api` paths. | Missing assets, unknown routes and non-document requests return 404 problem+json; the Worker applies the same policy (PR #91). |
+| Fixed | The global content-type hook masked routing errors. | Media-type validation runs only on matched POST API routes. |
+| Open | Schema caps are still permissive (`targetBlankCount` / `maxBlanksPerBlock` up to 100,000). | The core caps selected blanks at 4,000, but the HTTP schemas still accept the larger request values. Tighten the schemas or explicitly document the core clamp. |
+| Positive | Strict schemas reject client-supplied answer keys; unknown errors are masked; CORS and default host are loopback-safe. | Preserve these properties. |
 
 ## UX/accessibility findings
 
-| Status | Finding | Notes |
+| Status | Finding | Current state |
 |---|---|---|
-| Fixed/checkpointed | “Try again” after grading failure regenerated the exercise and could erase typed work. | Retry operation is now tracked and grading errors retry grading. |
-| Fixed/checkpointed | The unblanked source remained visible beside the exercise. | The editor is now hidden behind an explicit **Edit feedback** disclosure after generation. |
-| Fixed/checkpointed | `hintLevel: "none"` still exposed lengths through the word bank and input widths. | Client now suppresses length text/length-derived sizing for no-hint mode. The underlying public API still exposes `hint.length`, so the contract should still be clarified. |
-| Fixed/checkpointed | Correct answers were disabled and removed from keyboard/focus review. | They are now read-only and focusable. |
-| Fixed/checkpointed | New exercise/reset did not invalidate in-flight requests. | Requests are aborted/invalidated with an epoch guard. |
-| Fixed/checkpointed | Client Anki export stripped braces and corrupted `$x^{10}$`. | Client export now preserves ordinary math braces and escapes Anki-sensitive sequences more conservatively. Core export still needs review. |
-| Fixed/checkpointed | Session restore ignored algorithm-version changes. | Mismatched algorithm versions are dropped while retaining pasted source. |
-| Fixed/checkpointed | Low placeholder contrast, missing logical `h1`, IME Enter handling, narrow-width overflow, and unrealistic difficulty fixture. | Addressed in the checkpoint with tests. |
-| Open | Manual include/exclude repair UX is absent even though the API supports overrides. | Add an analyze-driven secondary repair flow after core override semantics are fixed. |
-| Open | Placeholder collisions require end-to-end browser verification with duplicates, code/math literals, and export. | Some unit coverage exists, but integration coverage remains incomplete. |
+| Fixed | Grading retry regenerated the exercise and could erase typed work. | Retry now retries grading. |
+| Fixed | The unblanked source remained visible beside the exercise. | Source is behind an explicit edit disclosure. |
+| Fixed | No-hint mode leaked lengths through the word bank and input widths. | Client suppresses length text and length-derived sizing. |
+| Fixed | Correct answers were removed from keyboard/focus review. | They are read-only and focusable. |
+| Fixed | New/reset did not invalidate in-flight requests. | Requests are aborted/invalidated with an epoch guard. |
+| Fixed | Client Anki export stripped braces and corrupted `$x^{10}$`. | Client export preserves ordinary math braces and escapes Anki-sensitive sequences. |
+| Fixed | Session restore ignored algorithm-version changes. | Mismatched algorithm versions are dropped while source and difficulty are retained. |
+| Fixed | Low placeholder contrast, missing logical `h1`, IME Enter, narrow-width overflow. | Addressed with tests. |
+| Partial | Manual include/exclude repair UX is absent. | UX-1 shipped remove/add-blank curation, but there is still no analyze-driven repair flow for arbitrary bad candidates. |
+| Fixed | Placeholder collisions needed end-to-end proof. | Core/client export and rendering tests cover duplicates, code/math literals, front matter, tables and alt text. |
 
-## Adversarial inputs reproduced during review
+## Adversarial inputs
 
-Representative inputs that must become regression tests:
+Representative inputs from the original review now have regression coverage across `tests/core/markdown.test.ts`, `tests/core/candidates.test.ts`, `tests/core/export.test.ts`, `tests/core/robustness.test.ts`, `tests/core/study-corpus.test.ts` and `tests/server/study-guide.e2e.test.ts`:
 
-- `Use &amp; carefully in markdown text with enough additional words.`
-- YAML front matter beginning with `---` followed by metadata and prose.
-- `Emoji 😀 photosynthesis happens in chloroplasts during daylight hours.` with manual ranges around every neighboring UTF-16 offset.
-- `![photosynthesis chloroplast diagram details](pic.png)` plus prose.
-- `It costs $5 and needs water today for everyone here.`
-- `The reaction uses 1/2 mole and 3/4 volume with enough other content words here.`
-- `Literal token ⟦BL000001⟧ remains visible. Photosynthesis happens in chloroplasts during daylight hours.`
-- Dense 25–80 KiB prose with permissive blank caps.
-- Deep emphasis nesting formed by thousands of repeated `*` delimiters.
+- HTML entities such as `&amp;` in prose.
+- YAML/TOML front matter followed by ordinary lesson content.
+- Emoji and manual ranges around UTF-16 offsets.
+- Image alt text and ordinary prose.
+- Lone currency amounts and fractions with or without units.
+- Literal `⟦BL000001⟧` tokens mixed with real blanks.
+- Dense 25-100 KiB prose and deep emphasis nesting.
 
 ## Positive findings that should be preserved
 
 - Generation is deterministic across repeated calls in ordinary tested corpora.
-- Public generate responses explicitly omit direct answer-key fields.
-- Closed math, inline/fenced code, tables, links, Unicode prose, and normal Markdown structure generally survive replacement.
+- Public generate responses omit direct answer-key fields.
+- Closed math, inline/fenced code, tables, links, Unicode prose and normal Markdown structure generally survive replacement.
 - Raw HTML is skipped in the client; tested script/image injection paths did not produce direct XSS.
-- `javascript:` links were sanitized to empty hrefs by the Markdown renderer.
 - Grading rejects duplicate/unknown blank IDs and strict schemas reject client-provided answer keys.
-- Numeric, unit-spacing, chemistry, case, punctuation, and Unicode normalization infrastructure is substantial and well-tested in isolation.
+- Numeric, unit-spacing, chemistry, case, punctuation and Unicode normalization infrastructure is substantial and tested.
 
-## Recommended implementation order after resuming
+## Recommended implementation order
 
-1. **Safety/correctness first:** Unicode boundaries, entities, front matter, image alt text, literal-placeholder core export behavior.
-2. **Override contract:** shared normalization, range validation, exclude precedence, semantic error visibility.
-3. **Performance:** input complexity limits, caps, indexed overlap/protected-span checks, worker/rate-limit decision.
-4. **Learning quality:** math whitespace grading, fractions, currency, short-input density policy, link-label quality tradeoff.
-5. **Product clarity:** answer-concealment threat model and API documentation.
-6. **Manual repair UX:** analyze/include/exclude workflow after the underlying override contract is trustworthy.
-7. **Round 2 review** only after the above are integrated and verified.
+1. **Restore the 100 KiB budget** and make `npm run benchmark:100k` a reviewed, reproducible gate; keep REV-1 open until it passes.
+2. **ENG-5 / ENG-6 recall:** prove or select compound subjects such as `electron transport chain`, then close the remaining key-fact gap toward 80%.
+3. **ENG-7:** replace the single difficulty scalar with named levels that differ on every fixture.
+4. **ENG-8 acceptance:** add labelled expected facts and a precision/recall harness, or explicitly re-scope the acceptance.
+5. **Residual hardening:** decide the schema cap policy and the difficulty-0 zero-blank rule; keep the manual repair UX as its own product issue.

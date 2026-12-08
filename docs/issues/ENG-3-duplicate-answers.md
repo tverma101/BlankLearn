@@ -1,5 +1,7 @@
 # ENG-3: One blank per answer by default
 
+**Status: Completed (2026-12-08).** Automatic selection is one blank per normalized answer by default; `allowRepeatAnswers: true` is the explicit opt-in. The quality gate reports zero duplicate-answer violations. Closed as #4.
+
 **Labels:** engine, quality · **Depends on:** ENG-1 · **Related:** ENG-2
 
 ## Problem
