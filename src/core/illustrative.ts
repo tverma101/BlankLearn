@@ -59,7 +59,40 @@ const POINTER_TARGET = new RegExp(
   'iu',
 );
 const POINTER_VERB = new RegExp(`^(?:${POINTER_VERBS})\\b`, 'iu');
-const FIRST_LINKING_VERB = /\b(?:is|are|was|were|becomes?|remains?|seems?)\s+/iu;
+const ANY_POINTER_VERB = new RegExp(`\\b(?:${POINTER_VERBS})\\b`, 'iu');
+const LINKING_VERB = /\b(?:is|are|was|were|becomes?|remains?|seems?)\s+/giu;
+
+/** Clause openers that make the following predicate dependant. A pointer
+ * predicate inside one (`When light is available, …`) does not make the
+ * sentence a cross-reference; the main clause decides. */
+const SUBORDINATE_STARTERS = new Set([
+  'after', 'although', 'as', 'because', 'before', 'if', 'once', 'since',
+  'though', 'unless', 'until', 'when', 'where', 'whereas', 'whether', 'while',
+  'which', 'who', 'whom', 'whose',
+]);
+
+/** Split at top-level commas and semicolons, ignoring brackets. */
+function sentenceClauses(sentence: string): string[] {
+  const clauses: string[] = [];
+  let start = 0;
+  let depth = 0;
+  for (let i = 0; i < sentence.length; i += 1) {
+    const ch = sentence[i];
+    if (ch === '(' || ch === '[') depth += 1;
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+    else if ((ch === ',' || ch === ';') && depth === 0) {
+      clauses.push(sentence.slice(start, i));
+      start = i + 1;
+    }
+  }
+  clauses.push(sentence.slice(start));
+  return clauses;
+}
+
+function isSubordinateClause(clause: string): boolean {
+  const first = /^[\s"'“”‘’«»]*([\p{L}]+)/u.exec(clause)?.[1]?.toLowerCase() ?? '';
+  return SUBORDINATE_STARTERS.has(first);
+}
 
 export function isPointerDefinition(definition: string): boolean {
   // Sentence-form facts keep the linking verb in their predicate text
@@ -72,12 +105,23 @@ export function isPointerDefinition(definition: string): boolean {
   return POINTER_TARGET.test(text.slice(verb[0].length).trimStart());
 }
 
-/** Only the first predicate can make the sentence navigation. A real
- * definition followed by `and is discussed in …` keeps its card and blanks. */
+/** A sentence is navigation only when its main-clause predicates are all
+ * pointers. A real definition before or after a pointer (`is defined as … and
+ * is discussed in …`) keeps its card and blanks; a pointer inside a dependant
+ * clause (`When light is available, … is discussed in Chapter 2`) does not
+ * hide the main-clause pointer. */
 export function isPointerSentence(sentence: string): boolean {
-  const link = FIRST_LINKING_VERB.exec(sentence);
-  if (!link) return false;
-  return isPointerDefinition(sentence.slice(link.index + link[0].length));
+  if (!ANY_POINTER_VERB.test(sentence)) return false;
+  let pointer = false;
+  for (const clause of sentenceClauses(sentence)) {
+    if (isSubordinateClause(clause)) continue;
+    for (const link of clause.matchAll(LINKING_VERB)) {
+      const rest = clause.slice((link.index ?? 0) + link[0].length);
+      if (isPointerDefinition(rest)) pointer = true;
+      else return false;
+    }
+  }
+  return pointer;
 }
 
 /** Row-label columns carry no subject matter. They are protected only when

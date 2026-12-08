@@ -385,6 +385,9 @@ describe('extractCards', () => {
       'The pathway is covered in the next section.',
       'The reaction is shown in Figure 2.',
       'The term is defined in the glossary.',
+      'When light is available, photosynthesis is discussed in Chapter 2.',
+      'After the reaction is complete, photosynthesis is discussed in Section 3.',
+      'Because light is available, the pathway is covered in the next section.',
     ];
     for (const sentence of pointers) {
       expect(extractCards(sentence), sentence).toEqual([]);
@@ -405,6 +408,13 @@ describe('extractCards', () => {
     expect(
       extractCards('The enzyme is described by a two-step mechanism.').map((card) => card.term),
     ).toEqual(['enzyme']);
+    // A genuine definition that also points elsewhere keeps its card; the
+    // pointer clause does not turn the whole sentence into navigation.
+    expect(
+      extractCards(
+        'Photosynthesis is defined as the conversion of light, and is discussed in Chapter 2.',
+      ).map((card) => [card.term, card.definition]),
+    ).toEqual([['Photosynthesis', 'the conversion of light']]);
   });
 
   it('skips an Example table column but keeps an ordinary two-column table', () => {
