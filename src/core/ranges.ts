@@ -191,12 +191,74 @@ function alignEndToCodePoint(source: string, index: number): number {
   return index;
 }
 
+/** Visible-glyph continuations that a blank must never split: combining
+ * marks and variation selectors, emoji modifiers and tag sequences. ZWJ and
+ * regional-indicator pairs are handled in `boundaryIsInsideGrapheme` because
+ * their join rule needs the surrounding code points. */
+function isGraphemeExtend(code: number): boolean {
+  if (code < 0x300) return false;
+  if (code >= 0x1f3fb && code <= 0x1f3ff) return true;
+  if (code >= 0xe0020 && code <= 0xe007f) return true;
+  return /\p{M}/u.test(String.fromCodePoint(code));
+}
+
+function isRegionalIndicator(code: number): boolean {
+  return code >= 0x1f1e6 && code <= 0x1f1ff;
+}
+
+function isExtendedPictographic(code: number): boolean {
+  return /\p{Extended_Pictographic}/u.test(String.fromCodePoint(code));
+}
+
+function codePointBefore(source: string, index: number): number {
+  const low = source.charCodeAt(index - 1);
+  const high = index >= 2 ? source.charCodeAt(index - 2) : 0;
+  if (isLowSurrogate(low) && isHighSurrogate(high)) {
+    return ((high - 0xd800) << 10) + (low - 0xdc00) + 0x10000;
+  }
+  return low;
+}
+
+/** True when `index` falls inside one visible glyph, using the UAX #29 rules
+ * that matter for proven text: no break before an extend, no break across a
+ * ZWJ sequence, and no break inside a regional-indicator flag. */
+function boundaryIsInsideGrapheme(source: string, index: number): boolean {
+  if (index <= 0 || index >= source.length) return false;
+  const before = codePointBefore(source, index);
+  const after = source.codePointAt(index) as number;
+  if (after === 0x200d || isGraphemeExtend(after)) return true;
+  if (before === 0x200d && isExtendedPictographic(after)) return true;
+  if (!isRegionalIndicator(before) || !isRegionalIndicator(after)) return false;
+  let count = 0;
+  for (let cursor = index; cursor > 0; ) {
+    const previous = codePointBefore(source, cursor);
+    if (!isRegionalIndicator(previous)) break;
+    count += 1;
+    cursor -= previous > 0xffff ? 2 : 1;
+  }
+  return count % 2 === 1;
+}
+
+/**
+ * True when a caller-supplied range starts or ends inside one grapheme
+ * cluster. A manual include may blank a whole emoji, never one code point of
+ * a ZWJ family or half of a regional-indicator flag.
+ */
+export function rangeSplitsGraphemeCluster(source: string, range: SourceRange): boolean {
+  return (
+    boundaryIsInsideGrapheme(source, range.start) ||
+    boundaryIsInsideGrapheme(source, range.end)
+  );
+}
+
 /**
  * Validate and integer-normalize a caller-supplied range against the source.
  *
  * Boundaries are moved outward to complete a split surrogate pair. This is
  * deliberately permissive: malformed manual ranges degrade to the smallest
  * surrounding code-point-safe range rather than producing invalid text.
+ * Grapheme-cluster boundaries are checked by `rangeSplitsGraphemeCluster`
+ * where a range can become a blank.
  */
 export function validSourceRange(raw: unknown, source: string): SourceRange | null {
   if (typeof raw !== 'object' || raw === null) return null;
