@@ -65,8 +65,12 @@ export type ExpectedFactPoint = {
   difficulty: QualityDifficulty;
   /** Blanks whose range lies wholly inside one expected fact's cue or answer. */
   answerHits: number;
-  /** Blanks outside every expected fact; the answer-precision false positives. */
+  /**
+   * Blanks outside every expected fact and outside labelled ordinary prose;
+   * the answer-precision false positives.
+   */
   answerFalsePositiveCount: number;
+  /** Answer hits divided by scored blanks; labelled ordinary prose is excluded. */
   answerPrecision: number;
   /** Facts with at least one blank in their cue or answer range. */
   factsWithAnswer: number;
@@ -99,6 +103,7 @@ export type ExpectedFactTotals = {
   cuePrecision: number;
   cueRecall: number;
   defaultDifficulty: 50;
+  /** Scored blanks at default difficulty; labelled ordinary prose is excluded. */
   defaultBlankCount: number;
   defaultAnswerHits: number;
   defaultAnswerFalsePositiveCount: number;
@@ -490,34 +495,32 @@ function evaluatePoint(args: {
 
   let expectedFact: ExpectedFactPoint | undefined;
   if (args.expectedFacts.length > 0) {
-    const answerHits = response.blanks.filter((blank) =>
-      args.expectedFacts.some(
-        (fact) =>
-          rangeContains(fact.cueRange, blank.range) ||
-          rangeContains(fact.answerRange, blank.range),
-      ),
+    const blankInFact = (blank: { range: SourceRange }, fact: LocatedExpectedFact): boolean =>
+      rangeContains(fact.cueRange, blank.range) || rangeContains(fact.answerRange, blank.range);
+    const isExpectedBlank = (blank: { range: SourceRange }): boolean =>
+      args.expectedFacts.some((fact) => blankInFact(blank, fact));
+    // Ordinary prose is content-bearing and may be quizzed; its own metric
+    // already caps it against the baseline. Do not count an allowed narrative
+    // blank as a missed expected fact, or the definition label set would
+    // double-penalize content the product explicitly permits.
+    const ordinaryProseOnlyBlanks = response.blanks.filter(
+      (blank) =>
+        args.ordinaryProseIndex.overlaps(blank.range.start, blank.range.end) &&
+        !isExpectedBlank(blank),
     ).length;
-    const factsWithAnswer = args.expectedFacts.filter((fact) =>
-      response.blanks.some(
-        (blank) =>
-          rangeContains(fact.cueRange, blank.range) ||
-          rangeContains(fact.answerRange, blank.range),
-      ),
-    ).length;
+    const scoredBlanks = total - ordinaryProseOnlyBlanks;
+    const answerHits = response.blanks.filter(isExpectedBlank).length;
+    const factHasAnswer = (fact: LocatedExpectedFact): boolean =>
+      response.blanks.some((blank) => blankInFact(blank, fact));
+    const factsWithAnswer = args.expectedFacts.filter(factHasAnswer).length;
     const factsWithCueAndAnswer = args.expectedFacts.filter(
-      (fact) =>
-        fact.cueMatched &&
-        response.blanks.some(
-          (blank) =>
-            rangeContains(fact.cueRange, blank.range) ||
-            rangeContains(fact.answerRange, blank.range),
-        ),
+      (fact) => fact.cueMatched && factHasAnswer(fact),
     ).length;
     expectedFact = {
       difficulty,
       answerHits,
-      answerFalsePositiveCount: total - answerHits,
-      answerPrecision: rate(answerHits, total),
+      answerFalsePositiveCount: scoredBlanks - answerHits,
+      answerPrecision: rate(answerHits, scoredBlanks),
       factsWithAnswer,
       answerRecall: rate(factsWithAnswer, args.expectedFacts.length),
       factsWithCueAndAnswer,

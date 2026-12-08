@@ -60,10 +60,10 @@ single card extraction, so it adds no second extraction pass.
 | `mustNotCardViolationCount` | Cards whose answer range overlaps a sidecar `mustNotCard` excerpt. | must be 0 |
 | `expectedCuePrecision` | Cards matching an `expectedFacts` cue/answer/kind/sentence pair, divided by all cards. Printed per fixture and in aggregate. | may not fall below the committed baseline; current 1.000 |
 | `expectedCueRecall` | Expected facts with a matching card, divided by all expected facts. | may not fall below the committed baseline; current 1.000 |
-| `expectedAnswerPrecision` | Blanks wholly inside an expected fact's cue or answer range, divided by all blanks at that difficulty. | may not fall below the committed baseline; #110 floor 0.80 at default difficulty 50 |
+| `expectedAnswerPrecision` | Blanks wholly inside an expected fact's cue or answer range, divided by scored blanks at that difficulty. Scored blanks exclude labelled ordinary prose, which has its own ceiling. | may not fall below the committed baseline; #110 floor 0.80 at default difficulty 50 |
 | `expectedAnswerRecall` | Expected facts with at least one blank in their cue or answer range, divided by all expected facts. | may not fall below the committed baseline; #110 floor 0.70 at default difficulty 50 |
 | `expectedFactRecall` | Expected facts where the cue matched and the answer is also reachable as a blank. | may not fall below the committed baseline; #110 floor 0.70 at default difficulty 50 |
-| `expectedAnswerFalsePositiveCount` | Blanks outside every expected fact at that difficulty. | may not exceed the committed baseline |
+| `expectedAnswerFalsePositiveCount` | Blanks outside every expected fact and outside labelled ordinary prose at that difficulty. | may not exceed the committed baseline |
 | `blankCount` | Blanks produced at each difficulty. | may not fall below 80% of the baseline count (minimum 1) |
 | `monotonicityViolations` | A decrease, or a plateau before the fixture's maximum blank count, once blanks have started. A zero count at the easiest settings is allowed when no candidate clears the score floor. | may not exceed baseline |
 
@@ -74,22 +74,24 @@ accepting them.
 
 ## Baseline
 
-The committed baseline is the gate's recorded floor, not a target. The
-expected-fact entries are current measurements; the pre-existing key-fact point
-thresholds were left untouched by this harness change. At the time of writing:
+The committed baseline is the gate's recorded floor, not a target. The stored
+key-fact values now match the live run, and the expected-fact entries are current
+measurements. At the time of writing:
 
-- key-fact recall at difficulty >= 50: **115 / 138 (0.833)** in the current run;
-  the committed gate baseline still records 112/138 and fails only on a
-  regression beyond its tolerance, so the harness did not rewrite old thresholds
+- key-fact recall at difficulty >= 50: **115 / 138 (0.833)**; the committed gate
+  baseline records the same value, so a 3-point regression is caught
 - card precision: **32 / 32 (1.000)**; no labelled must-not-card span yields a
   card
 - expected facts: **8 fixtures, 32 labelled cue/answer pairs**; cue precision
   and recall are **32/32 (1.000)**; at default difficulty 50, answer precision
-  is **52/54 (0.963)**, answer recall and fact recall are **28/32 (0.875)**, and
-  there are **2** expected-answer false positives (narrative blanks in the
-  French Revolution fixture). The gate pins the per-fixture and per-difficulty
-  measured values in the baseline; the #110 floors are 0.80 precision and 0.70
-  recall at default settings, so the current run passes both.
+  is **52/52 (1.000)**, answer recall and fact recall are **28/32 (0.875)**, and
+  there are **0** expected-answer false positives. The French Revolution
+  fixture's two ordinary-prose blanks (`Paris`, `short timeline`) are excluded
+  from expected-answer precision and remain capped by the separate
+  `ordinaryProseBlankCount` baseline at 2. The gate pins the per-fixture and
+  per-difficulty measured values in the baseline; the #110 floors are 0.80
+  precision and 0.70 recall at default settings, so the current run passes
+  both.
 - zero visible-answer, duplicate, heading, phrase-boundary, filler, example and
   must-not-blank violations
 - all **8/8** fixtures monotonic
