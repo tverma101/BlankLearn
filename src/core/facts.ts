@@ -49,6 +49,38 @@ export type StudyCard = {
 
 const DEFINITION_VERB =
   /^(?<term>.+?)\s+(?<verb>means|is called|is known as|refers to|is defined as|is|are)\s+(?<rest>.+)$/u;
+
+const LINKING_VERBS = new Set([
+  'is', 'are', 'was', 'were', 'becomes', 'become', 'remains', 'remain', 'seems', 'seem',
+]);
+
+/** Irregular past forms a sentence-fact predicate may start with. Regular
+ * `-ed` predicates are detected by shape. */
+const IRREGULAR_PAST = new Set([
+  'was', 'were', 'became', 'began', 'bred', 'brought', 'built', 'chose', 'came', 'did',
+  'drew', 'drove', 'fell', 'felt', 'found', 'gave', 'got', 'grew', 'had', 'heard', 'held',
+  'kept', 'knew', 'led', 'left', 'lost', 'made', 'meant', 'met', 'paid', 'ran', 'read',
+  'rose', 'said', 'saw', 'sent', 'set', 'shone', 'showed', 'spoke', 'spent', 'stood',
+  'told', 'took', 'understood', 'went', 'won', 'wore', 'wrote',
+]);
+
+/** Determiners and possessives that commonly open a predicate's object. */
+const OBJECT_STARTERS = new Set([
+  'a', 'an', 'the', 'this', 'that', 'these', 'those', 'its', 'their', 'his', 'her',
+  'our', 'your', 'my', 'some', 'any', 'each', 'every', 'most', 'many', 'several',
+  'two', 'three', 'four', 'five', 'both', 'all',
+]);
+
+/** Function words that can follow a plural subject without being its predicate.
+ * A base-form predicate (`verbs take…`) is the remaining content word. */
+const NON_PREDICATE_BASE = new Set([
+  ...OBJECT_STARTERS,
+  ...LINKING_VERBS,
+  'that', 'which', 'who', 'whom', 'whose', 'where', 'when', 'why', 'how', 'whether',
+  'if', 'such', 'because', 'while', 'although', 'though', 'since', 'unless', 'until',
+  'than', 'as', 'so', 'but', 'and', 'or', 'nor', 'not', 'also', 'then', 'there', 'here',
+  'it', 'they', 'we', 'you', 'he', 'she',
+]);
 const LEADING_SKIP = new Set([
   'it', 'this', 'that', 'these', 'those', 'there', 'here', 'they', 'he', 'she', 'we', 'you', 'i',
   'when', 'if', 'while', 'because', 'although', 'so', 'but', 'and', 'or', 'then', 'first', 'next',
@@ -388,6 +420,106 @@ function definitionFrom(sentence: string): DefinitionCandidate | null {
   return null;
 }
 
+/** A proper noun survives inside a subject after its leading article. Lower-
+ * case sentence-initial words do not count: `Students` is not a proper name. */
+function hasProperSubject(subject: string): boolean {
+  const core = subject.replace(/^(?:The|A|An)\s+/u, '');
+  return /[\p{Lu}]/u.test(core.slice(1));
+}
+
+function isPastPredicate(word: string): boolean {
+  return IRREGULAR_PAST.has(word) || /ed$/u.test(word);
+}
+
+function isPluralLooking(word: string): boolean {
+  return /s$/u.test(word) && !/ss$/u.test(word);
+}
+
+/**
+ * A sentence-form fact: `Term <finite predicate> …`, where the subject is a
+ * short noun phrase. This is the shape most notes use for key facts
+ * (`Glycolysis splits glucose…`, `A buffer resists pH change…`), and it is
+ * deliberately narrower than a clause parser:
+ *
+ * - Present-tense predicates are facts.
+ * - Past-tense predicates are narrative unless the subject is a proper name
+ *   (`The Third Estate declared itself…` is history; `The class worked…` is
+ *   not a fact card).
+ * - A plural subject followed by a base-form predicate (`verbs take…`,
+ *   `Neurotransmitters cross…`) splits before the predicate, not the plural.
+ */
+function sentenceFact(sentence: string): DefinitionCandidate | null {
+  const text = sentence.trim();
+  // A fragment is not a fact sentence; it has no complete predicate.
+  if (!text || !/[.!?]["'”’)\]]?$/u.test(text)) return null;
+  if (text.includes('**') || text.includes('__')) return null;
+  const words = [...text.matchAll(/\S+/g)].map((m) => ({
+    text: m[0] as string,
+    start: m.index ?? 0,
+  }));
+  if (words.length < 4) return null;
+
+  const bare = (i: number): string =>
+    (words[i]?.text ?? '').replace(/[^\p{L}'-]/gu, '').toLowerCase();
+  const splitAt = (index: number): DefinitionCandidate | null => {
+    const subjectText = text.slice(0, words[index]?.start ?? 0).trim();
+    const predicateText = text.slice(words[index]?.start ?? 0).trim();
+    const term = cleanTerm(subjectText);
+    const definition = trimDefinition(predicateText);
+    if (!isGoodTerm(term) || wordsIn(definition).length < 2) return null;
+    if (GENERIC_SENTENCE_TERMS.has(normalizeAnswer(term))) return null;
+    return {
+      term,
+      definition,
+      termIndex: text.indexOf(term),
+      definitionIndex: text.lastIndexOf(definition),
+    };
+  };
+
+  for (let i = 1; i < words.length - 1; i += 1) {
+    const word = bare(i);
+    if (!word) continue;
+    // A capitalised word after the first token is a name or adjective, not a
+    // sentence-initial past predicate (`A Brønsted acid…`).
+    if (/^\p{Lu}/u.test(words[i]?.text ?? '')) continue;
+    const subject = text.slice(0, words[i]?.start ?? 0).trim();
+    const proper = hasProperSubject(subject);
+
+    if (LINKING_VERBS.has(word)) {
+      if ((word === 'was' || word === 'were') && !proper) return null;
+      return splitAt(i);
+    }
+    if (isPastPredicate(word)) {
+      return proper ? splitAt(i) : null;
+    }
+    if (isPluralLooking(word)) {
+      const next = bare(i + 1);
+      // `The readings were recorded`: a plural subject head, not a predicate.
+      // `Regular -ar verbs take a set`: same, with a base-form predicate.
+      if (LINKING_VERBS.has(next)) continue;
+      const nextIsBase =
+        !NON_PREDICATE_BASE.has(next) &&
+        !isPastPredicate(next) &&
+        !isPluralLooking(next) &&
+        !/ing$/u.test(next);
+      if (nextIsBase && i + 2 < words.length && OBJECT_STARTERS.has(bare(i + 2))) {
+        continue;
+      }
+      return splitAt(i);
+    }
+    // Present-tense plural subjects take a base-form predicate (`verbs take…`).
+    if (
+      isPluralLooking(bare(i - 1)) &&
+      !NON_PREDICATE_BASE.has(word) &&
+      i + 1 < words.length &&
+      OBJECT_STARTERS.has(bare(i + 1))
+    ) {
+      return splitAt(i);
+    }
+  }
+  return null;
+}
+
 function listDefinition(text: string): DefinitionCandidate | null {
   const m = /^(.{2,60}?)\s*(?::|\s[–—-])\s+(.+)$/u.exec(text);
   if (!m) return null;
@@ -547,7 +679,7 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
         for (const sentence of sentencesOf(block.text)) {
           const range = mappedRange(block, sentence.start, sentence.end);
           if (!range || isIllustrative(range) || isUnsafeContext(range)) continue;
-          const def = definitionFrom(sentence.text);
+          const def = definitionFrom(sentence.text) ?? sentenceFact(sentence.text);
           if (def) {
             const termRange = sentenceRange(block, sentence, def.termIndex, def.term.length);
             const definitionRange = sentenceRange(
