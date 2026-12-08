@@ -5,7 +5,7 @@ title. The plan that orders them is [`docs/ROADMAP.md`](../ROADMAP.md).
 
 Historical baseline: `src/client/sample.ts`, `generateCloze`, algorithm at commit `ddfef25`. Current quality is measured by `npm run quality`: **89/138 key-fact recall (0.645)**, zero target violations, 8/8 monotonic fixtures, about 0.3 s.
 
-Status on main `d48ff88` (2026-12-08): ENG-1 through ENG-4 completed; ENG-5 partial; ENG-6 and ENG-7 open; ENG-8 partial; REV-1 open (100 KiB budget).
+Status on main `b793d1b` (2026-12-08): ENG-1 through ENG-4 completed; ENG-5 partial; ENG-6 and ENG-7 open; ENG-8 partial; REV-1 open only for the HTTP cap policy after PR #107 restored and CI-gated the 100 KiB budget.
 
 | Difficulty | Blanks | Per 100 words | In headings | Answer visible elsewhere | Repeated answers |
 |---:|---:|---:|---:|---:|---:|

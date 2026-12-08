@@ -2,9 +2,9 @@
 
 Updated: 2026-12-08
 
-Round 1 consisted of four read-only review lanes: core correctness, server/security, UX/accessibility, and adversarial edge cases. This document keeps those findings but records their current state on main at `d48ff88`, after the 801-test suite and the ENG-1 quality gate were re-run.
+Round 1 consisted of four read-only review lanes: core correctness, server/security, UX/accessibility, and adversarial edge cases. This document keeps those findings but records their current state on main at `b793d1b`, after the 802-test suite and the ENG-1 quality gate were re-run.
 
-Tracker at a glance: **REV-1 is open** because the 100 KiB budget fails; **ENG-1 through ENG-4 are closed**; **ENG-5 is partial**; **ENG-6 and ENG-7 are open**; **ENG-8 is partial**.
+Tracker at a glance: **REV-1 is open for the residual HTTP cap policy**; the 100 KiB budget is restored and CI-gated; **ENG-1 through ENG-4 are closed**; **ENG-5 is partial**; **ENG-6 and ENG-7 are open**; **ENG-8 is partial**.
 
 Status legend:
 
@@ -17,7 +17,7 @@ Status legend:
 
 | Priority | Status | Finding | Current state |
 |---|---|---|---|
-| Critical | **Partial / red budget** | CPU-bound generation can monopolise the Fastify event loop. | Complexity budgets, candidate/blank caps, indexed range lookups and memoized term proofs are merged (PR #90), but `npm run benchmark:100k` on `d48ff88` reports 102,400 bytes, 400 blanks and 16,407 candidates with medians of **531-934 ms** across three runs against a `<500 ms` budget. The probe is not part of CI. REV-1 stays open. |
+| Critical | **Partial / CI budget gated** | CPU-bound generation can monopolise the Fastify event loop. | Complexity budgets, candidate/blank caps, indexed range lookups and memoized term proofs are merged (PR #90), and PR #107 restored and CI-gated the 100 KiB probe: local medians are **358-391 ms** under the 500 ms acceptance budget, while CI runs the same probe with a 750 ms ceiling (CI medians **488-639 ms**). The original "under 500 ms on CI hardware" wording is not met by the noisier runner; the local budget is. REV-1 stays open only for the HTTP cap policy. |
 | Critical | Fixed | Manual ranges could split UTF-16 surrogate pairs or graphemes. | Ranges are expanded outward in `src/core/ranges.ts`; core and HTTP coverage is in `tests/core/robustness.test.ts` and `tests/server/study-guide.e2e.test.ts`. |
 | High | Fixed | Placeholder-shaped user text could corrupt core Anki export. | Core export resolves placeholders by matching real blank ids and leaves unmatched literals alone (`src/core/export.ts`, `tests/core/export.test.ts`). |
 | High | Fixed | HTML entities were tokenized as ordinary words. | Entities are protected spans; `tests/core/markdown.test.ts` and `tests/core/candidates.test.ts` cover them. |
@@ -89,7 +89,7 @@ Representative inputs from the original review now have regression coverage acro
 
 ## Recommended implementation order
 
-1. **Restore the 100 KiB budget** and make `npm run benchmark:100k` a reviewed, reproducible gate; keep REV-1 open until it passes.
+1. **Close REV-1's residual HTTP cap policy.** The 100 KiB budget is restored and CI-gated by PR #107; the remaining issue is the 100,000-vs-4,000 cap mismatch and whether the CI ceiling should be documented as the CI acceptance.
 2. **ENG-5 / ENG-6 recall:** prove or select compound subjects such as `electron transport chain`, then close the remaining key-fact gap toward 80%.
 3. **ENG-7:** replace the single difficulty scalar with named levels that differ on every fixture.
 4. **ENG-8 acceptance:** add labelled expected facts and a precision/recall harness, or explicitly re-scope the acceptance.

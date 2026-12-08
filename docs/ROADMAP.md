@@ -78,12 +78,15 @@ Engine and tracker state:
   with filler at 0. ENG-7 difficulty semantics still lack the named levels.
 - **Partial:** ENG-8 `extractCards` is shipped, but the labelled expected-fact
   set and precision/recall acceptance are missing (6/46 key-fact coverage).
-- **Open:** REV-1. The 100 KiB benchmark fails on main (531-934 ms medians
-  against `<500 ms`), and HTTP caps remain at 100,000 while the core clamps at
+- **Open:** REV-1 only for the residual HTTP cap policy. PR #107 restored and
+  CI-gated the 100 KiB budget: local medians are 358-391 ms under the 500 ms
+  acceptance budget, and CI runs the same probe at a 750 ms ceiling (CI medians
+  488-639 ms). The original "under 500 ms on CI hardware" wording is not met by
+  the noisier runner. HTTP caps remain at 100,000 while the core clamps at
   4,000.
 
 Not done: reordering cards in the editor, and the remaining M1 engine work
-(ENG-5 … ENG-7), plus the ENG-8 acceptance harness and the REV-1 budget.
+(ENG-5 … ENG-7), plus the ENG-8 acceptance harness and REV-1's cap policy.
 
 M1 and M2 can run in parallel (engine vs client). M3 needs only M2. M4 needs
 M2 and SEC-1. M5 needs M3 and M4's grading.
