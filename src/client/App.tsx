@@ -29,6 +29,7 @@ import ScorePanel from './components/ScorePanel';
 import { formatTenths } from './components/Match';
 import { MODES, MODE_COLOR, ModeGrid, SetCardList, StudyMode, modeLabel as labelForMode, useStudySet, type Mode } from './components/StudySet';
 import PrivacyNote from './components/PrivacyNote';
+import { enabledConnections } from './ai/connections';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
 import { addAttempt, clearProgress, loadProgress, saveProgress, updateStoredProgress, type SetProgress } from './studyStore';
 import { TOP_BOX, type ReviewOutcome } from '../core/review';
@@ -841,7 +842,7 @@ export default function App() {
     setAskRequest({ id: askRequestId.current, text, setId });
     setAskOpen(true);
   }, []);
-  const hasAi = settings.ai.connections.length > 0;
+  const hasAi = enabledConnections(settings.ai).length > 0;
 
   // ⌘J / Ctrl+J opens and closes Ask AI from any screen; ⌘K / Ctrl+K the palette.
   useEffect(() => {

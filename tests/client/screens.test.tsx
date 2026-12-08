@@ -268,6 +268,32 @@ describe('settings', () => {
     expect(location.hash).toBe('#/settings/about');
   });
 
+  it('switches a connection off without removing it, and keeps its last test (not its key) across a reload', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/ai');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'OpenAI' }));
+    fireEvent.change(screen.getByLabelText('OpenAI API key'), { target: { value: KEY } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use key' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+    expect(await screen.findByText(/Connected: gpt-5-mini replied\./)).toBeTruthy();
+    const toggle = screen.getByRole('switch', { name: 'Use OpenAI' }) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    fireEvent.click(toggle);
+    const saved = JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}');
+    expect(saved.ai.connections[0]).toMatchObject({ id: 'openai', disabled: true, test: { state: 'ok', message: 'Connected: gpt-5-mini replied.' } });
+    expect(JSON.stringify(saved)).not.toContain(KEY);
+    // Reload: tab memory (the key) is gone, the connection, its switch and its test are not.
+    cleanup();
+    forgetAllKeys();
+    render(<App />);
+    const card = within(await screen.findByRole('listitem', { name: 'OpenAI' }));
+    expect((card.getByRole('switch', { name: 'Use OpenAI' }) as HTMLInputElement).checked).toBe(false);
+    expect(card.getByText(/Connected: gpt-5-mini replied\./)).toBeTruthy();
+    expect(card.getByText(/tested just now/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeTruthy();
+  });
+
   it('falls back to General for unknown sections, keeps the old privacy address, and follows Back', async () => {
     installFetch();
     history.replaceState(null, '', '/#/settings/nope');

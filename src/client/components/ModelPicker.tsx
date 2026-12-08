@@ -1,4 +1,4 @@
-import { describeModel, modelInfo, type AiChoice, type AiSettings } from '../ai/connections';
+import { describeModel, enabledConnections, modelInfo, type AiChoice, type AiSettings } from '../ai/connections';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { isReady } from './AiConnections';
 import Combobox, { type ComboOption } from './Combobox';
@@ -19,7 +19,7 @@ export default function ModelPicker({ ai, value, onChange, onManage, up }: Props
   useKeys();
   const current = value ? `${value.connectionId}${SEP}${value.model}` : '';
   const conn = value ? ai.connections.find((c) => c.id === value.connectionId) : undefined;
-  const options: ComboOption[] = ai.connections.flatMap((c) => {
+  const options: ComboOption[] = enabledConnections(ai).flatMap((c) => {
     const group = isReady(c, getApiKey(c.id)) ? c.name : `${c.name} (needs key)`;
     const models = c.picked.includes(value?.model ?? '') || value?.connectionId !== c.id ? c.picked : [...c.picked, value.model];
     return models.map((m) => ({ value: `${c.id}${SEP}${m}`, label: m, group }));

@@ -6,6 +6,7 @@ import {
   pickModel,
   removeConnection,
   SHORT_NAMES,
+  testResult,
   unpickModel,
   updateConnection,
   type AiConnection,
@@ -14,6 +15,15 @@ import {
 import { getApiKey, setApiKey, useApiKey } from '../ai/keyStore';
 import { useScrollFade } from './useScrollFade';
 import { AiError, listModels, PROVIDERS, providerInfo, streamChat, type ProviderId } from '../ai/providers';
+
+/** "just now", "5 min ago", "3 h ago", or a date, for when a connection was last tested. */
+export function testedAgo(at: number, now: number): string {
+  const min = Math.round((now - at) / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  if (min < 24 * 60) return `${Math.round(min / 60)} h ago`;
+  return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
 
 /** Ready to send: a key when the provider needs one. */
 export function isReady(connection: AiConnection, key: string): boolean {
@@ -242,15 +252,29 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
       })) {
         reply += chunk;
       }
-      setStatus({ state: 'ok', text: reply.trim() ? `Connected: ${connection.defaultModel} replied.` : 'Connected, but the reply was empty.' });
+      const text = reply.trim() ? `Connected: ${connection.defaultModel} replied.` : 'Connected, but the reply was empty.';
+      setStatus({ state: 'idle' });
+      change((c) => ({ ...c, test: testResult('ok', text, Date.now()) }));
     } catch (err) {
-      setStatus({ state: 'bad', text: err instanceof AiError ? err.message : 'The test failed.' });
+      setStatus({ state: 'idle' });
+      change((c) => ({ ...c, test: testResult('bad', err instanceof AiError ? err.message : 'The test failed.', Date.now()) }));
     }
   };
+  const lastTest = connection.test;
 
   return (
-    <li className="conn" aria-label={connection.name}>
+    <li className={`conn${connection.disabled ? ' is-off' : ''}`} aria-label={connection.name}>
       <div className="conn-head">
+        <label className="conn-switch">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={!connection.disabled}
+            aria-label={`Use ${connection.name}`}
+            onChange={(event) => change((c) => ({ ...c, disabled: !event.target.checked }))}
+          />
+          <span aria-hidden="true">{connection.disabled ? 'Off' : 'On'}</span>
+        </label>
         <input
           className="conn-name"
           value={connection.name}
@@ -260,8 +284,10 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
           onBlur={() => !connection.name.trim() && change((c) => ({ ...c, name: SHORT_NAMES[c.type] }))}
         />
         {connection.name.trim() !== SHORT_NAMES[connection.type] && <span className="meta">{SHORT_NAMES[connection.type]}</span>}
-        <span className={`conn-dot${isReady(connection, key) ? ' is-ready' : ''}`}>{isReady(connection, key) ? 'ready' : 'needs key'}</span>
-        {isActive ? (
+        <span className={`conn-dot${!connection.disabled && isReady(connection, key) ? ' is-ready' : ''}`}>
+          {connection.disabled ? 'off' : isReady(connection, key) ? 'ready' : 'needs key'}
+        </span>
+        {connection.disabled ? null : isActive ? (
           <span className="meta">default</span>
         ) : (
           <button
@@ -317,10 +343,16 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
           }
         />
       </div>
-      {status.state !== 'idle' && (
+      {status.state !== 'idle' ? (
         <p className={status.state === 'bad' ? 'field-error' : status.state === 'ok' ? 'meta ai-test-ok' : 'meta'} role="status">
           {status.text}
         </p>
+      ) : (
+        lastTest && (
+          <p className={lastTest.state === 'bad' ? 'field-error' : 'meta ai-test-ok'} role="status">
+            {lastTest.message} <span className="meta">· tested {testedAgo(lastTest.at, Date.now())}</span>
+          </p>
+        )
       )}
     </li>
   );

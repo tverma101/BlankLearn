@@ -1580,6 +1580,10 @@ select.text-input { appearance: auto; cursor: pointer; }
 .conn-dot { font-size: 12px; color: var(--warn-ink); }
 .conn-dot::before { content: '● '; }
 .conn-dot.is-ready { color: var(--ok-ink); }
+.conn.is-off .conn-dot { color: var(--fg-3); }
+.conn.is-off > :not(.conn-head) { opacity: 0.55; }
+.conn-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-2); cursor: pointer; }
+.conn-switch input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .conn-row { display: flex; align-items: center; gap: 12px; }
 .conn-row.is-top { align-items: flex-start; }
 .conn-row > .text-input, .conn-row > .ai-key-row { flex: 1 1 auto; }
