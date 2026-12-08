@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
+import Flashcards from '../../src/client/components/Flashcards';
 import Match from '../../src/client/components/Match';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { recentIdFor } from '../../src/client/recent';
@@ -153,6 +154,37 @@ describe('study set page', () => {
     goHome();
     expect(screen.getByRole('heading', { name: /^Cards/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: `Star ${first.term}` }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('flashcards: a cloze card opens on its sentence whichever side is in front, and the flip is announced (#113)', () => {
+    const cloze = CARDS.find((c) => c.kind === 'cloze')!;
+    const definition = CARDS.find((c) => c.kind === 'definition')!;
+    const props = { starred: [], known: [], learning: [], onSort: () => {}, onToggleStar: () => {}, onRestart: () => {} };
+    const announced = () => screen.getByTestId('flash-announce').textContent;
+
+    const { unmount } = render(<Flashcards cards={[cloze, definition]} {...props} />);
+    const front = screen.getByRole('button', { name: 'Flip card' });
+    expect(front.textContent).not.toContain(plainTerm(cloze.term));
+    expect(document.querySelector('.flash-tag')?.textContent).toBe('sentence');
+    expect(announced()).toMatch(/^sentence: .*blank/);
+
+    fireEvent.click(front);
+    const back = screen.getByRole('button', { name: 'Show front' });
+    expect(back.textContent).toContain(plainTerm(cloze.term));
+    expect(document.querySelector('.flash-tag')?.textContent).toBe('answer');
+    expect(announced()).toBe(`answer: ${plainTerm(cloze.term)}`);
+    unmount();
+
+    // The front-side setting still decides definition cards; a cloze card opens on its sentence either way.
+    const { rerender } = render(<Flashcards cards={[definition, cloze]} {...props} />);
+    expect(document.querySelector('.flash-tag')?.textContent).toBe('term');
+    fireEvent.click(screen.getByRole('button', { name: 'Front: term' }));
+    expect(screen.getByRole('button', { name: 'Front: definition' }).getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector('.flash-tag')?.textContent).toBe('definition');
+    expect(announced()).toMatch(/^definition: /);
+    rerender(<Flashcards cards={[definition, cloze]} {...props} known={[definition.id]} />);
+    expect(screen.getByRole('button', { name: 'Flip card' }).textContent).not.toContain(plainTerm(cloze.term));
+    expect(document.querySelector('.flash-tag')?.textContent).toBe('sentence');
   });
 
   it('test: builds a paper with no answer key, grades it, and records the best score', async () => {
