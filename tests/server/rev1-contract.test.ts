@@ -161,4 +161,20 @@ describe('REV-1 HTTP contract', () => {
       'Energy the cell can spend.',
     );
   });
+
+  it('never offers a verb tail after an unblankable inline span', async () => {
+    const sourceMarkdown = [
+      'The **electron transport chain** produces ATP.',
+      'The `membrane` exports protons.',
+      'The **cell membrane** regulates transport.',
+    ].join('\n\n');
+    const response = await post('/api/generate', { sourceMarkdown, difficulty: 100 });
+    expect(response.statusCode).toBe(200);
+    const texts = (
+      response.json() as { blanks: { range: { start: number; end: number } }[] }
+    ).blanks.map((blank) => sourceMarkdown.slice(blank.range.start, blank.range.end));
+    expect(texts).not.toContain('produces ATP');
+    expect(texts).not.toContain('exports protons');
+    expect(texts).toContain('cell membrane');
+  });
 });
