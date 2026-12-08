@@ -15,6 +15,13 @@ type Props = {
   onAsk?: OnAsk;
 };
 
+/** Card Markdown as it is read aloud: emphasis marks dropped, a blank spoken as "blank". */
+const spoken = (md: string) =>
+  md
+    .replace(/(?:\\_){2,}/g, 'blank')
+    .replace(/\*\*|__|`|\$/g, '')
+    .replace(/\\(.)/g, '$1')
+    .trim();
 
 /**
  * One card at a time. Space flips, ← still learning, → know, S stars, Z undoes.
@@ -75,13 +82,23 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
 
   const learningInDeck = deck.filter((c) => learning.includes(c.id)).length;
   const knownInDeck = deck.filter((c) => known.includes(c.id)).length;
-  const front = card && (termFirst || card.kind === 'cloze' ? 'term' : 'definition');
+  // A cloze card's term is the answer to its sentence, so it always opens on the
+  // sentence: showing the answer first would give it away (#113).
+  const front = card && (termFirst && card.kind !== 'cloze' ? 'term' : 'definition');
   const showing = card && ((front === 'term') !== flipped ? 'term' : 'definition');
+  const tag = (side: 'term' | 'definition', kind: StudyCard['kind']) =>
+    side === 'term' ? (kind === 'cloze' ? 'answer' : 'term') : kind === 'cloze' ? 'sentence' : 'definition';
 
   return (
     <section className="flash" aria-label="Flashcards">
       <div className="page-tools">
-        <button type="button" className="btn btn-link" onClick={() => setTermFirst((t) => !t)} aria-pressed={!termFirst}>
+        <button
+          type="button"
+          className="btn btn-link"
+          onClick={() => setTermFirst((t) => !t)}
+          aria-pressed={!termFirst}
+          title="Fill-in-the-blank cards always start on the sentence."
+        >
           {termFirst ? 'Front: term' : 'Front: definition'}
         </button>
         <button type="button" className="btn btn-link" onClick={toggleShuffle} aria-pressed={order !== null}>
@@ -114,7 +131,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
       {card && showing ? (
         <>
           <div className="flash-wrap">
-            <span className="flash-tag">{showing === 'term' ? (card.kind === 'cloze' ? 'answer' : 'term') : card.kind === 'cloze' ? 'sentence' : 'definition'}</span>
+            <span className="flash-tag">{tag(showing, card.kind)}</span>
             <button
               type="button"
               className={`flash-star star${starred.includes(card.id) ? ' is-on' : ''}`}
@@ -127,13 +144,20 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
             <button type="button" className="flash-card" onClick={() => setFlipped((f) => !f)} aria-label={flipped ? 'Show front' : 'Flip card'}>
               <span key={`${card.id}:${showing}`} className={`flash-face ${showing === 'term' ? 'flash-front' : 'flash-back'}`}>
                 <Md>{showing === 'term' ? card.term : card.definition}</Md>
-                {flipped && showing === 'definition' && card.kind === 'definition' && card.context !== card.definition && (
-                  <span className="flash-context">
-                    <Md>{card.context}</Md>
-                  </span>
-                )}
+                {flipped &&
+                  card.context &&
+                  ((showing === 'definition' && card.kind === 'definition' && card.context !== card.definition) ||
+                    (showing === 'term' && card.kind === 'cloze')) && (
+                    <span className="flash-context">
+                      <Md>{card.context}</Md>
+                    </span>
+                  )}
               </span>
             </button>
+            {/* The flip button is labelled by its action, so the side showing is read out here: each new card, and its back on flip (PRD-6). */}
+            <p className="sr-only" aria-live="polite" data-testid="flash-announce">
+              {`${tag(showing, card.kind)}: ${spoken(showing === 'term' ? card.term : card.definition)}`}
+            </p>
           </div>
           <div className="meter flash-meter" aria-hidden="true">
             <div className="meter-fill" style={{ width: `${deck.length ? (done / deck.length) * 100 : 0}%` }} />

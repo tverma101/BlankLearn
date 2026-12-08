@@ -32,6 +32,36 @@ describe('extractCards', () => {
     ]);
   });
 
+  it('turns a noun phrase and its predicate into a fact card', () => {
+    const cards = extractCards(
+      [
+        'Glycolysis splits glucose into two pyruvate molecules.',
+        'A buffer resists pH change when small amounts of acid or base are added.',
+        'The derivative of a function measures its instantaneous rate of change.',
+        'Regular -ar verbs take a set of endings in the preterite.',
+        'Neurotransmitters cross the synaptic cleft and bind receptors.',
+      ].join('\n\n'),
+    );
+    expect(cards.map((c) => [c.term, c.definition])).toEqual([
+      ['Glycolysis', 'splits glucose into two pyruvate molecules'],
+      ['buffer', 'resists pH change when small amounts of acid or base are added'],
+      ['derivative of a function', 'measures its instantaneous rate of change'],
+      ['Regular -ar verbs', 'take a set of endings in the preterite'],
+      ['Neurotransmitters', 'cross the synaptic cleft and bind receptors'],
+    ]);
+  });
+
+  it('keeps narrative prose and examples out of sentence-form facts', () => {
+    const notes = [
+      'The Third Estate declared itself the National Assembly in 1789.',
+      'The class worked through the examples slowly.',
+      'The sample was left overnight before the reading was recorded.',
+      'The diagram showed three cells and two arrows.',
+      'For example, a muscle cell converts glycogen to lactate during sprinting.',
+    ].join('\n\n');
+    expect(extractCards(notes).map((card) => card.term)).toEqual(['Third Estate']);
+  });
+
   it('hides a bold key term in its sentence for cloze cards', () => {
     const [card] = extractCards('Glycolysis splits glucose in half and makes about **2 ATP** in the cytoplasm.');
     expect(card?.kind).toBe('cloze');
