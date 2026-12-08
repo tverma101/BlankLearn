@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_SOURCE_BYTES } from '../core/constants.js';
+import { MAX_BLANKS_PER_GENERATION, MAX_SOURCE_BYTES } from '../core/constants.js';
 import type {
   AnalyzeRequest,
   CandidateSelector,
@@ -72,8 +72,10 @@ const includeSelectorSchema = z.union([
 ]);
 
 const generationOptionsSchema = z.strictObject({
-  targetBlankCount: z.number().int().min(0).max(100_000).nullable().optional(),
-  maxBlanksPerBlock: z.number().int().min(0).max(100_000).optional(),
+  // Selection never exceeds the core generation ceiling. Reject larger HTTP
+  // values here rather than accepting work the engine will clamp anyway.
+  targetBlankCount: z.number().int().min(0).max(MAX_BLANKS_PER_GENERATION).nullable().optional(),
+  maxBlanksPerBlock: z.number().int().min(0).max(MAX_BLANKS_PER_GENERATION).optional(),
   minTokenGapWithinBlock: z.number().int().min(0).max(100_000).optional(),
   allowPhrases: z.boolean().optional(),
   includeMathExpressions: z.boolean().optional(),

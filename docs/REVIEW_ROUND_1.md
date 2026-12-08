@@ -4,7 +4,7 @@ Updated: 2026-12-08
 
 Round 1 consisted of four read-only review lanes: core correctness, server/security, UX/accessibility, and adversarial edge cases. This document keeps those findings but records their current state on main at `b793d1b`, after the 802-test suite and the ENG-1 quality gate were re-run.
 
-Tracker at a glance: **REV-1 is open for the residual HTTP cap policy**; the 100 KiB budget is restored and CI-gated; **ENG-1 through ENG-4 are closed**; **ENG-5 is partial**; **ENG-6's 0.80 target is met at 112/138 (0.812)**; **ENG-7 is open**; **ENG-8 is partial**.
+Tracker at a glance: **REV-1 is closed**: the 100 KiB budget is restored and CI-gated, and the HTTP schemas now match the core 4,000-blank ceiling; **ENG-1 through ENG-4 are closed**; **ENG-5 is partial**; **ENG-6's 0.80 target is met at 112/138 (0.812)**; **ENG-7 is open**; **ENG-8 is partial**.
 
 Status legend:
 
@@ -17,7 +17,7 @@ Status legend:
 
 | Priority | Status | Finding | Current state |
 |---|---|---|---|
-| Critical | **Partial / CI budget gated** | CPU-bound generation can monopolise the Fastify event loop. | Complexity budgets, candidate/blank caps, indexed range lookups and memoized term proofs are merged (PR #90), and PR #107 restored and CI-gated the 100 KiB probe: local medians are **358-391 ms** under the 500 ms acceptance budget, while CI runs the same probe with a 750 ms ceiling (CI medians **488-639 ms**). The original "under 500 ms on CI hardware" wording is not met by the noisier runner; the local budget is. REV-1 stays open only for the HTTP cap policy. |
+| Critical | **Fixed / CI budget gated** | CPU-bound generation can monopolise the Fastify event loop. | Complexity budgets, candidate/blank caps, indexed range lookups and memoized term proofs are merged (PR #90), and PR #107 restored and CI-gated the 100 KiB probe: local medians are **336 ms** under the 500 ms acceptance budget, while CI runs the same probe with a documented best-of-three 1000 ms gate (CI medians **575-588 ms**). The original "under 500 ms on CI hardware" wording is not met by the noisier runner; the local budget is. The HTTP cap policy is fixed, so REV-1 is closed. |
 | Critical | Fixed | Manual ranges could split UTF-16 surrogate pairs or graphemes. | Ranges are expanded outward in `src/core/ranges.ts`; core and HTTP coverage is in `tests/core/robustness.test.ts` and `tests/server/study-guide.e2e.test.ts`. |
 | High | Fixed | Placeholder-shaped user text could corrupt core Anki export. | Core export resolves placeholders by matching real blank ids and leaves unmatched literals alone (`src/core/export.ts`, `tests/core/export.test.ts`). |
 | High | Fixed | HTML entities were tokenized as ordinary words. | Entities are protected spans; `tests/core/markdown.test.ts` and `tests/core/candidates.test.ts` cover them. |
@@ -48,7 +48,7 @@ Status legend:
 | Fixed | Non-UTF-8 JSON charsets were accepted while decoded as UTF-8. | Explicit non-UTF-8 or ambiguous charsets are `415` before parsing; unknown routes stay `404` (`tests/server/http-contract.test.ts`, `tests/server/worker.test.ts`). |
 | Fixed | SPA fallback returned HTML for missing assets and `/api` paths. | Missing assets, unknown routes and non-document requests return 404 problem+json; the Worker applies the same policy (PR #91). |
 | Fixed | The global content-type hook masked routing errors. | Media-type validation runs only on matched POST API routes. |
-| Open | Schema caps are still permissive (`targetBlankCount` / `maxBlanksPerBlock` up to 100,000). | The core caps selected blanks at 4,000, but the HTTP schemas still accept the larger request values. Tighten the schemas or explicitly document the core clamp. |
+| Fixed | Schema caps were permissive (`targetBlankCount` / `maxBlanksPerBlock` up to 100,000). | HTTP schemas now cap both at the core 4,000-blank ceiling and reject larger values with `400 VALIDATION`; direct core callers still clamp with `TARGET_CLAMPED` (`tests/server/rev1-contract.test.ts`). |
 | Positive | Strict schemas reject client-supplied answer keys; unknown errors are masked; CORS and default host are loopback-safe. | Preserve these properties. |
 
 ## UX/accessibility findings
@@ -89,8 +89,8 @@ Representative inputs from the original review now have regression coverage acro
 
 ## Recommended implementation order
 
-1. **Close REV-1's residual HTTP cap policy.** The 100 KiB budget is restored and CI-gated by PR #107; the remaining issue is the 100,000-vs-4,000 cap mismatch and whether the CI ceiling should be documented as the CI acceptance.
+1. **REV-1 is closed.** The 100 KiB budget is restored and CI-gated by PR #107; the HTTP schemas now match the core 4,000-blank ceiling, and the CI budget is documented as a best-of-three 1000 ms gate.
 2. **ENG-5 recall:** prove or select compound subjects such as `electron transport chain`; ENG-6's 0.80 target is met, and the remaining misses are spacing/position-blocked rather than selector gaps.
 3. **ENG-7:** replace the single difficulty scalar with named levels that differ on every fixture.
 4. **ENG-8 acceptance:** add labelled expected facts and a precision/recall harness, or explicitly re-scope the acceptance.
-5. **Residual hardening:** decide the schema cap policy and the difficulty-0 zero-blank rule; keep the manual repair UX as its own product issue.
+5. **Residual hardening:** decide the difficulty-0 zero-blank rule; keep the manual repair UX as its own product issue.
