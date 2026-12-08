@@ -561,6 +561,24 @@ describe('automatic blank quality', () => {
     }
   });
 
+  it('never blanks a productive verb tail after a plural subject', () => {
+    // `phosphorylate` is a productive `-ate` verb, so the pair is a clause, not
+    // a compound. The subject and its predicate stay whole: nothing is
+    // blanked rather than offering the verb phrase as a term.
+    for (const difficulty of [50, 70, 85, 100]) {
+      expect(
+        blankTexts('Protein kinases phosphorylate substrates.', difficulty),
+        `verb tail @${difficulty}`,
+      ).toEqual([]);
+      // The same productive class after a sentence-initial plural subject
+      // still blanks its object, so the pair rule did not over-fire.
+      expect(
+        blankTexts('Enzymes decarboxylate pyruvate.', difficulty),
+        `object @${difficulty}`,
+      ).toEqual(difficulty === 50 ? [] : ['pyruvate']);
+    }
+  });
+
   it('never blanks a modifier half of a plural subject before its predicate', () => {
     // A determiner-led or sentence-initial modifier in front of a plural head
     // is a fragment of the subject, not a term. The copula and the clause-end
