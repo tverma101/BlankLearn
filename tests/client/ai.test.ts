@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { appGuide, cardsFromReply, internalRoute, parseChat, systemPrompt } from '../../src/client/ai/chat';
-import { newConnection, parseAiSettings, pickModel, removeConnection, resolveChoice, unpickModel } from '../../src/client/ai/connections';
+import { enabledConnections, newConnection, parseAiSettings, pickModel, removeConnection, resolveChoice, testResult, unpickModel } from '../../src/client/ai/connections';
+import { loadSettings, saveSettings } from '../../src/client/settings';
+import { testedAgo } from '../../src/client/components/AiConnections';
 import { createPrompt, notesFromReply, parseCreate } from '../../src/client/ai/create';
 import { forgetAllKeys, getApiKey, setApiKey } from '../../src/client/ai/keyStore';
 import {
@@ -165,6 +167,44 @@ describe('AI connections', () => {
     expect(ai.active).toBeNull();
     expect(resolveChoice(ai)).toEqual({ connection: ai.connections[0], model: conn.defaultModel });
     expect(resolveChoice(removeConnection(ai, 'anthropic'))?.connection.id).toBe('apikey');
+  });
+
+  it('skips switched-off connections when choosing one, but keeps them saved', () => {
+    const a = newConnection('openai', []);
+    const b = newConnection('openai', [a]);
+    const ai = parseAiSettings({ connections: [{ ...a, disabled: true }, b], active: { connectionId: a.id, model: a.defaultModel } });
+    expect(ai.connections.map((c) => [c.id, c.disabled])).toEqual([['openai', true], ['openai-2', false]]);
+    expect(enabledConnections(ai).map((c) => c.id)).toEqual(['openai-2']);
+    expect(resolveChoice(ai)?.connection.id).toBe('openai-2');
+    expect(resolveChoice(ai, { connectionId: a.id, model: 'x' })?.connection.id).toBe('openai-2');
+    expect(resolveChoice({ ...ai, connections: ai.connections.map((c) => ({ ...c, disabled: true })) })).toBeNull();
+  });
+
+  it('keeps the last test result across a reload, but never the key', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) });
+    setApiKey('openai', KEY);
+    const conn = { ...newConnection('openai', []), test: testResult('bad', 'OpenAI: invalid key (401).', 1_700_000_000_000) };
+    const settings = loadSettings();
+    saveSettings({ ...settings, ai: { connections: [conn], active: null } });
+    const raw = [...store.values()].join('\n');
+    expect(raw).toContain('invalid key (401)');
+    expect(raw).not.toContain(KEY);
+    forgetAllKeys(); // a reload empties tab memory
+    const back = loadSettings().ai.connections[0];
+    expect(back?.test).toEqual({ state: 'bad', message: 'OpenAI: invalid key (401).', at: 1_700_000_000_000 });
+    expect(getApiKey('openai')).toBe('');
+    expect(testResult('ok', 'x'.repeat(500), 1).message).toHaveLength(200);
+    expect(parseAiSettings({ connections: [{ ...conn, test: { state: 'maybe', message: 'm', at: 1 } }] }).connections[0]?.test).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('says how long ago a connection was tested', () => {
+    const now = Date.UTC(2026, 0, 10, 12);
+    expect(testedAgo(now - 10_000, now)).toBe('just now');
+    expect(testedAgo(now - 5 * 60_000, now)).toBe('5 min ago');
+    expect(testedAgo(now - 3 * 3_600_000, now)).toBe('3 h ago');
+    expect(testedAgo(now - 3 * 86_400_000, now)).toMatch(/Jan/);
   });
 
   it('adds and removes picker models, keeping one and moving the default', () => {

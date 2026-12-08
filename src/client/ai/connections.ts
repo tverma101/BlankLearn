@@ -19,7 +19,13 @@ export type AiConnection = {
   /** The provider's last model list, for search, and when it was fetched. */
   models: ModelInfo[];
   fetchedAt: number | null;
+  /** Switched off: kept with its models, but nothing sends to it. */
+  disabled: boolean;
+  /** The last connection test. Never holds the key. */
+  test: ConnectionTest | null;
 };
+
+export type ConnectionTest = { state: 'ok' | 'bad'; message: string; at: number };
 
 export type AiChoice = { connectionId: string; model: string };
 
@@ -63,8 +69,23 @@ export function newConnection(type: ProviderId, existing: readonly AiConnection[
     picked: [info.defaultModel],
     defaultModel: info.defaultModel,
     models: [],
-    fetchedAt: null
+    fetchedAt: null,
+    disabled: false,
+    test: null
   };
+}
+
+const MAX_TEST_MESSAGE = 200;
+
+/** A test result to save: the message is already free of the key (provider errors are redacted), and capped. */
+export function testResult(state: ConnectionTest['state'], message: string, at: number): ConnectionTest {
+  return { state, message: message.slice(0, MAX_TEST_MESSAGE), at };
+}
+
+function parseTest(v: unknown): ConnectionTest | null {
+  if (!isRecord(v) || (v.state !== 'ok' && v.state !== 'bad')) return null;
+  if (typeof v.message !== 'string' || typeof v.at !== 'number' || !Number.isFinite(v.at)) return null;
+  return testResult(v.state, v.message, v.at);
 }
 
 function parseModels(v: unknown): ModelInfo[] {
@@ -96,7 +117,9 @@ function parseConnection(v: unknown): AiConnection | null {
     picked: picked.length ? picked : [fallback],
     defaultModel: modelName(v.defaultModel) ? v.defaultModel.trim() : fallback,
     models: parseModels(v.models),
-    fetchedAt: typeof v.fetchedAt === 'number' && Number.isFinite(v.fetchedAt) ? v.fetchedAt : null
+    fetchedAt: typeof v.fetchedAt === 'number' && Number.isFinite(v.fetchedAt) ? v.fetchedAt : null,
+    disabled: v.disabled === true,
+    test: parseTest(v.test)
   };
 }
 
@@ -130,13 +153,22 @@ export function parseAiSettings(v: unknown): AiSettings {
   return { connections, active };
 }
 
-/** The connection and model to use: the asked-for one if it still exists, else the saved choice, else the first connection. */
+/** Connections that are switched on. */
+export function enabledConnections(ai: AiSettings): AiConnection[] {
+  return ai.connections.filter((c) => !c.disabled);
+}
+
+/**
+ * The connection and model to use: the asked-for one if it still exists and is
+ * on, else the saved choice, else the first connection that is on.
+ */
 export function resolveChoice(ai: AiSettings, wanted?: AiChoice | null): { connection: AiConnection; model: string } | null {
+  const on = enabledConnections(ai);
   for (const choice of [wanted, ai.active]) {
-    const connection = choice && ai.connections.find((c) => c.id === choice.connectionId);
+    const connection = choice && on.find((c) => c.id === choice.connectionId);
     if (connection && choice) return { connection, model: choice.model };
   }
-  const first = ai.connections[0];
+  const first = on[0];
   return first ? { connection: first, model: first.defaultModel } : null;
 }
 
