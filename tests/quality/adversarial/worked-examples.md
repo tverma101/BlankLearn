@@ -4,6 +4,8 @@ Glycolysis splits glucose into two pyruvate molecules.
 
 ATP synthase uses the proton gradient to phosphorylate ADP.
 
+Fermentation regenerates NAD+ when oxygen is unavailable, allowing glycolysis to continue.
+
 ## Worked example: card-shaped content
 
 For example, the enzyme **hexokinase** phosphorylates glucose.

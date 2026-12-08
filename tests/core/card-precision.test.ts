@@ -107,8 +107,9 @@ describe('adversarial card precision', () => {
       expect(extractCards(fixture.sourceMarkdown).map((card) => card.term), id).toEqual([
         'Glycolysis',
         'ATP synthase',
+        'Fermentation',
       ]);
-      expect(report.cardCount, id).toBe(2);
+      expect(report.cardCount, id).toBe(3);
       expect(report.mustNotCardViolationCount, id).toBe(0);
       expect(report.cardPrecision, id).toBe(1);
       for (const point of report.points) {
@@ -117,8 +118,8 @@ describe('adversarial card precision', () => {
       }
       cards += report.cardCount;
     }
-    // Eight baseline fixtures (32 cards) plus the adversarial guide (2 cards).
-    expect(cards + 32).toBe(34);
+    // Eight baseline fixtures (32 cards) plus the adversarial guide (3 cards).
+    expect(cards + 32).toBe(35);
   });
 
   it('fails the gate when the worked example is treated as ordinary prose', () => {

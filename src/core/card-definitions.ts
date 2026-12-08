@@ -9,7 +9,7 @@ import { STOPWORDS, tokenizeNode } from './candidates.js';
 import { COMMON_CLAUSE_VERBS } from './illustrative.js';
 import type { ParsedTextNode } from './internal.js';
 import { normalizeAnswer } from './normalize.js';
-import { enumerateNominalAmbiguityRuns } from './term-proof.js';
+import { enumerateNominalAmbiguityRuns, isProvablyFiniteVerbAt } from './term-proof.js';
 import { hasUnsafe, plain, wordsIn } from './card-text.js';
 
 const DEFINITION_VERB =
@@ -73,6 +73,16 @@ const LEADING_SKIP = new Set([
   'it', 'this', 'that', 'these', 'those', 'there', 'here', 'they', 'he', 'she', 'we', 'you', 'i',
   'when', 'if', 'while', 'because', 'although', 'so', 'but', 'and', 'or', 'then', 'first', 'next',
   'what', 'which', 'who', 'why', 'how', 'rule', 'note', 'remember', 'tip'
+]);
+
+/** Relative and subordinate markers that introduce a dependant clause. A
+ * term containing one is a clause fragment, not the subject of a definition:
+ * `Fermentation regenerates NAD+ when oxygen` must not be split at the `is`
+ * inside `when oxygen is unavailable`. */
+const CLAUSE_MARKERS = new Set([
+  'when', 'if', 'that', 'which', 'who', 'whom', 'whose', 'where', 'why', 'how',
+  'because', 'while', 'although', 'though', 'since', 'unless', 'until',
+  'whether', 'whereas',
 ]);
 
 /** Coordinators and subordinators that cannot end a complete term. */
@@ -144,6 +154,39 @@ export function isGoodTerm(term: string): boolean {
   return true;
 }
 
+/** An inferred term must be a noun phrase, not a clause that happens to end
+ * before a linking verb. `Fermentation regenerates NAD+ when oxygen is
+ * unavailable…` and `The enzyme that is encoded…` both contain a predicate or
+ * a dependent-clause marker before the cue; the definition sentence splitter
+ * may not treat that cue as the card's definition. */
+function hasClauseBoundary(term: string): boolean {
+  const words = plain(term).split(' ').filter(Boolean);
+  if (words.some((word, index) => index > 0 && CLAUSE_MARKERS.has(word.toLowerCase()))) {
+    return true;
+  }
+  const node: ParsedTextNode = {
+    nodeId: 'term-proof',
+    blockId: 'term-proof',
+    text: term,
+    range: { start: 0, end: term.length },
+    context: {
+      inStrong: false,
+      inEmphasis: false,
+      inLink: false,
+      inListItem: false,
+      inBlockquote: false,
+      inTableCell: false,
+    },
+  };
+  const tokens = tokenizeNode(node);
+  // The final token is the term's head. A plural head can look finite to the
+  // prover's positional check (`Regular -ar verbs`), so only an internal
+  // predicate proves the term is a clause.
+  return tokens.some(
+    (_token, index) => index > 0 && index < tokens.length - 1 && isProvablyFiniteVerbAt(tokens, index),
+  );
+}
+
 export function cleanTerm(term: string): string {
   return term.trim().replace(/^(the|a|an)\s+/i, '').replace(/[:,]$/, '').trim();
 }
@@ -183,6 +226,7 @@ export function definitionFrom(sentence: string): DefinitionCandidate | null {
     if (
       startsCapital &&
       isGoodTerm(term) &&
+      !hasClauseBoundary(term) &&
       !/[,;]/.test(term) &&
       !GENERIC_SENTENCE_TERMS.has(normalizeAnswer(term)) &&
       wordsIn(definition).length >= 2
@@ -297,7 +341,7 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
     const predicateText = text.slice(words[index]?.start ?? 0).trim();
     const term = cleanTerm(subjectText);
     const definition = trimDefinition(predicateText);
-    if (!isGoodTerm(term) || wordsIn(definition).length < 2) return null;
+    if (!isGoodTerm(term) || hasClauseBoundary(term) || wordsIn(definition).length < 2) return null;
     if (GENERIC_SENTENCE_TERMS.has(normalizeAnswer(term))) return null;
     return {
       term,
