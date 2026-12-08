@@ -1306,11 +1306,15 @@ function isVerbHeadedPredicatePair(
   // (`phosphorylate substrates`, `Entropy increases`). Noun evidence on the
   // plural, a preposition, or a plural phrase boundary keeps the pair nominal
   // (`in peat deposits`); the pair-initial noun evidence was settled above.
+  // A productive technical verb keeps its predicate reading even after a
+  // plural subject (`Protein kinases phosphorylate substrates`): that ending
+  // class is unambiguous, so the subject is what the plural before it says it
+  // is, not a modifier of a compound.
   if (
     isPluralLike(second) &&
     !hasNounStemEvidence(second) &&
     !isPreposition(beforeFirst) &&
-    !isPluralLike(beforeFirst)
+    (!isPluralLike(beforeFirst) || PRODUCTIVE_VERB_RE.test(first.normalized))
   ) {
     return true;
   }
