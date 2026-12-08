@@ -1,5 +1,7 @@
 # ENG-1: Cloze quality benchmark and metrics
 
+**Status: Completed (2026-12-08).** The eight-fixture benchmark, committed baseline and CI gate are on main. `npm run quality` reports 89/138 key-fact recall, zero target violations and 8/8 monotonic fixtures in about 0.3 s. Closed as #2.
+
 **Labels:** engine, testing · **Blocks:** ENG-2 to ENG-7
 
 ## Problem

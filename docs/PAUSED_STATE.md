@@ -4,6 +4,10 @@
 
 Updated: 2026-12-06 17:23 EST
 
+## Current status (2026-12-08)
+
+The checklist below is the 2026-12-06 pause snapshot, not the current backlog. On main `b793d1b`: ENG-1 through ENG-4 are closed; ENG-5 is partial (phrase-boundary failures are 0, but `electron transport chain` is still not selected); ENG-6 is open at 89/138 key-fact recall (0.645) against 0.80; ENG-7 is open because named difficulty levels are not implemented; ENG-8 is partial (cards ship, but the expected-fact precision/recall harness is missing); and REV-1 remains open only for the HTTP cap policy after PR #107 restored the 100 KiB budget (local 500 ms acceptance, CI 750 ms gate). The other round-one hardening items listed below have tests on main. Use [`REVIEW_ROUND_1.md`](REVIEW_ROUND_1.md) and the issue files for current status.
+
 ## Pause status
 
 Work is intentionally paused by user request. No implementation or review agents are active. The two round-one fix agents were cancelled after partial client work had already landed in the shared checkout; that partial work was verified and committed as a checkpoint.

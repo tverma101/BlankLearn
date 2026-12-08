@@ -54,7 +54,7 @@ improving the engine improves every mode at once.
 | M5 | Learn and review | [ENG-11](issues/ENG-11-learn-scheduler.md), [PRD-7](issues/PRD-7-learn-mode.md), [UX-6](issues/UX-6-learn.md), [PRD-3](issues/PRD-3-spaced-review.md), [PRD-4](issues/PRD-4-progress.md) | Adaptive learn rounds; missed items come back on a schedule; honest progress. |
 | M6 | Extras | [PRD-9](issues/PRD-9-match.md), PRD-1 phase 2 | Match game; PDF and Word upload. |
 
-### Status (2026-12-07)
+### Status (2026-12-08)
 
 Shipped as first slices: ENG-8 (card extraction), PRD-2 / UX-3 (library and
 set page with mode tabs; sets kept in localStorage), PRD-6 / UX-4
@@ -67,8 +67,26 @@ boxes), UX-1 (edit blanks: remove, blank a phrase or selection, undo, reset)
 and PRD-1 phase 2 (.pdf via pdf.js 6.5.438, loaded only when a PDF is opened:
 444 KB / 134 KB gzip plus a 1.27 MB worker; .docx with no dependency).
 
-Not done: reordering cards in the editor, and the rest of the M1 engine work
-(ENG-2 … ENG-7).
+Engine and tracker state:
+
+- **Completed and closed:** ENG-1 quality benchmark, ENG-2 visible answers,
+  ENG-3 duplicate answers, ENG-4 headings.
+- **Partial:** ENG-5 phrase boundaries. Boundary failures are 0 and
+  `final electron acceptor` is selected, but `electron transport chain` still
+  has no eligible candidate and is not blanked.
+- **Open:** ENG-6 key-fact recall is 89/138 (0.645) against the 0.80 target,
+  with filler at 0. ENG-7 difficulty semantics still lack the named levels.
+- **Partial:** ENG-8 `extractCards` is shipped, but the labelled expected-fact
+  set and precision/recall acceptance are missing (6/46 key-fact coverage).
+- **Open:** REV-1 only for the residual HTTP cap policy. PR #107 restored and
+  CI-gated the 100 KiB budget: local medians are 358-391 ms under the 500 ms
+  acceptance budget, and CI runs the same probe at a 750 ms ceiling (CI medians
+  488-639 ms). The original "under 500 ms on CI hardware" wording is not met by
+  the noisier runner. HTTP caps remain at 100,000 while the core clamps at
+  4,000.
+
+Not done: reordering cards in the editor, and the remaining M1 engine work
+(ENG-5 … ENG-7), plus the ENG-8 acceptance harness and REV-1's cap policy.
 
 M1 and M2 can run in parallel (engine vs client). M3 needs only M2. M4 needs
 M2 and SEC-1. M5 needs M3 and M4's grading.

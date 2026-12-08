@@ -1,5 +1,7 @@
 # ENG-8: Extract facts and cards from notes
 
+**Status: Partial (2026-12-08).** `extractCards` is shipped and deterministic, and it honors protected spans: code-only, math-only and front-matter-only inputs produce no cards. The acceptance measurement is missing. Using the quality fixtures' `keyFacts` as the only labels, it covers 6/46 key facts (0.13), returns zero cards on 4/8 fixtures, and has no precision figure; the required precision >= 0.8 and recall >= 0.7 are unmet. Remaining work is the labelled expected-fact set plus a precision/recall harness, or an explicit re-scope of this acceptance.
+
 **Labels:** engine, core · **Milestone:** M2 · **Depends on:** ENG-1 · **Blocks:** PRD-6, ENG-9, ENG-11
 
 ## Problem

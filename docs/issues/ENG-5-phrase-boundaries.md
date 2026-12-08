@@ -1,5 +1,7 @@
 # ENG-5: Phrase answers must be whole terms
 
+**Status: Partial (2026-12-08).** Phrase-boundary failures are **0** on all eight fixtures, and `final electron acceptor` is selected at difficulties 50, 75 and 100. The second acceptance bullet is not met: `electron transport chain` has no eligible phrase candidate and is never selected, including when its sentence is generated in isolation. Remaining work is noun-proof/candidate selection for that compound subject; keep this open until it is selected and boundary failures stay at zero.
+
 **Labels:** engine, quality · **Depends on:** ENG-1
 
 ## Problem

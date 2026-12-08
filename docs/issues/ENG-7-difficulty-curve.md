@@ -1,5 +1,7 @@
 # ENG-7: Make the difficulty slider meaningful
 
+**Status: Open (2026-12-08).** The ENG-1 gate is monotonic on 8/8 fixtures, though the Spanish fixture has zero blanks at difficulty 25 and plateaus at 4 blanks at 75 and 100. But the named Gentle/Focused/Demanding/Expert levels are still not implemented: `resolveDifficulty` maps one slider to density, phrase gate, math, hints and minimum score. The acceptance target for a gentle exercise (<= 5 blanks per 100 words with zero visible answers) has not been measured as a named level. Keep open.
+
 **Labels:** engine, quality · **Depends on:** ENG-2 to ENG-6
 
 ## Problem

@@ -1,5 +1,7 @@
 # ENG-2: Don't blank answers that remain visible on the page
 
+**Status: Completed (2026-12-08).** The quality gate reports zero visible-answer violations on all eight fixtures at every difficulty. The visibility matcher and pruning live in `src/core/leaks.ts` and `src/core/final-selection.ts`; coverage is in `tests/core/leaks.test.ts` and `tests/quality`. Closed as #3.
+
 **Labels:** engine, quality · **Depends on:** ENG-1
 
 ## Problem
