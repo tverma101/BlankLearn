@@ -19,13 +19,15 @@
  * create a blank inside content the cloze engine would preserve.
  */
 
-import { STOPWORDS } from './candidates.js';
+import { STOPWORDS, tokenizeNode } from './candidates.js';
 import { sha256Hex } from './hash.js';
 import { createAnswerVisibility } from './leaks.js';
 import type { ParsedDocument, ParsedTextNode } from './internal.js';
 import { parseMarkdownDocument } from './markdown.js';
 import { normalizeAnswer } from './normalize.js';
 import { buildRangeIndex } from './ranges.js';
+import { COMMON_CLAUSE_VERBS } from './illustrative.js';
+import { enumerateNominalAmbiguityRuns } from './term-proof.js';
 import type { SourceRange } from './types.js';
 
 export const FACTS_VERSION = 'blanklearn-facts-v1';
@@ -464,6 +466,54 @@ function sentenceFact(sentence: string): DefinitionCandidate | null {
   }));
   if (words.length < 4) return null;
 
+  let sentenceTokens: ReturnType<typeof tokenizeNode> | null = null;
+  let ambiguityRuns: ReturnType<typeof enumerateNominalAmbiguityRuns> | null = null;
+  /** Split before the predicate of a plural-headed subject. The term-proof
+   * layer already marks a compound head's complete window
+   * (`… membrane proteins`); a plain head (`… glucose transporters`) needs a
+   * known base-form predicate to prove the next word is not its object.
+   * Nothing is split when neither signal is present. */
+  const subjectSplit = (i: number): DefinitionCandidate | null => {
+    if (sentenceTokens === null) {
+      const node: ParsedTextNode = {
+        nodeId: 'sentence-fact',
+        blockId: 'sentence-fact',
+        text,
+        range: { start: 0, end: text.length },
+        context: {
+          inStrong: false,
+          inEmphasis: false,
+          inLink: false,
+          inListItem: false,
+          inBlockquote: false,
+          inTableCell: false,
+        },
+      };
+      sentenceTokens = tokenizeNode(node);
+      ambiguityRuns = enumerateNominalAmbiguityRuns(node, sentenceTokens);
+    }
+    const token = sentenceTokens.find(
+      (candidate) => candidate.start === words[i]?.start,
+    );
+    if (token === undefined) return null;
+    const run = ambiguityRuns?.find((candidate) => candidate.from === 0 && candidate.to >= token.idx);
+    const end = run?.to ?? token.idx;
+    const predicate = sentenceTokens[end + 1];
+    if (predicate === undefined) return null;
+    // A plain plural head needs a known base-form predicate (`transporters
+    // move`); without one the following noun is more likely an object
+    // (`pathway moves cargo`), so keep the existing split at the head.
+    if (run === undefined && !COMMON_CLAUSE_VERBS.has(predicate.normalized)) return null;
+    if (
+      isPastPredicate(predicate.normalized) &&
+      !hasProperSubject(text.slice(0, predicate.start).trim())
+    ) {
+      return null;
+    }
+    const at = words.findIndex((candidate) => candidate.start === predicate.start);
+    return at > 0 ? splitAt(at) : null;
+  };
+
   const bare = (i: number): string =>
     (words[i]?.text ?? '').replace(/[^\p{L}'-]/gu, '').toLowerCase();
   const splitAt = (index: number): DefinitionCandidate | null => {
@@ -500,15 +550,24 @@ function sentenceFact(sentence: string): DefinitionCandidate | null {
     if (isPluralLooking(word)) {
       const next = bare(i + 1);
       // `The readings were recorded`: a plural subject head, not a predicate.
-      // `Regular -ar verbs take a set`: same, with a base-form predicate.
       if (LINKING_VERBS.has(next)) continue;
+      // A plural head followed by a base-form predicate is the subject of that
+      // predicate (`… proteins regulate…`, `… transporters move…`). Split
+      // before the predicate so the seed keeps the complete subject instead
+      // of cutting the head noun off.
       const nextIsBase =
+        next !== '' &&
         !NON_PREDICATE_BASE.has(next) &&
         !isPastPredicate(next) &&
         !isPluralLooking(next) &&
         !/ing$/u.test(next);
-      if (nextIsBase && i + 2 < words.length && OBJECT_STARTERS.has(bare(i + 2))) {
-        continue;
+      if (nextIsBase) {
+        const subject = subjectSplit(i);
+        if (subject) return subject;
+        // `Regular -ar verbs take a set`: the base predicate's determiner-led
+        // object is evidence for the plural head, so split at the predicate on
+        // the next iteration instead of at the head.
+        if (i + 2 < words.length && OBJECT_STARTERS.has(bare(i + 2))) continue;
       }
       return splitAt(i);
     }

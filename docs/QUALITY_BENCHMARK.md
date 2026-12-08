@@ -70,8 +70,9 @@ instead of the exact sidecar wording), and the fixture set is small. Future
 engine work should move this number, and every PR should report the delta.
 
 The current number includes fact-card seeds: after normal selection and
-backfill, `generate.ts` offers the answer-side ranges of the cards extracted
-from the same parsed document as fill-only late candidates. Card terms are the
+backfill, `fact-seeds.ts` offers the answer-side ranges of the cards extracted
+from the same parsed document as fill-only late candidates, marked with a
+typed `fact-seed` origin. Card terms are the
 notes' own answer side (`Glycolysis`, `electron transport chain`,
 `Stem-changing verbs`), so this covers compounds the noun-phrase prover
 deliberately rejects without re-parsing the document. Seeds never displace a

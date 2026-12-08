@@ -79,6 +79,11 @@ export type CandidateKind =
   | 'math'
   | 'explicit';
 
+/** Where a candidate came from, when that changes how selection may use it.
+ * Fact seeds are fill-only, so consumers ask `isFactSeed` instead of reading
+ * selection bookkeeping strings. */
+export type CandidateOrigin = 'fact-seed';
+
 export type Candidate = {
   candidateId: string;
   surface: string;
@@ -91,6 +96,7 @@ export type Candidate = {
   eligible: boolean;
   ineligibleReasons: string[];
   occurrence: number;
+  origin?: CandidateOrigin;
 };
 
 export type ProtectedSpanKind =

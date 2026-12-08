@@ -143,7 +143,7 @@ const BOUNDARY_STARTERS = new Set([
 
 // Verbs that commonly close a comma-delimited example phrase and start the
 // claim being illustrated: "Metals, e.g. copper, conduct electricity."
-const COMMON_CLAUSE_VERBS = new Set([
+export const COMMON_CLAUSE_VERBS = new Set([
   'absorb',
   'accelerate',
   'accept',

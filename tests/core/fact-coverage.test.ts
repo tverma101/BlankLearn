@@ -108,6 +108,34 @@ describe('card coverage on the ENG-1 fixtures', () => {
     expect(generateCloze(input)).toEqual(seeded);
   });
 
+  // Audit regression: these exact sentences previously produced card terms
+  // cut at the plural head (`Mitochondrial outer membrane`, `Sodium dependent
+  // glucose`) and a truncated fragment blank. The subject must stay whole.
+  it('keeps a compound plural subject whole in cards and never blanks a prefix', () => {
+    const subjects = [
+      ['Mitochondrial outer membrane proteins regulate transport.', 'Mitochondrial outer membrane proteins'],
+      ['Mitochondrial outer membrane proteins regulate apoptosis.', 'Mitochondrial outer membrane proteins'],
+      ['Sodium dependent glucose transporters move sugars.', 'Sodium dependent glucose transporters'],
+      ['Hypoxia inducible factor target proteins bind dna.', 'Hypoxia inducible factor target proteins'],
+    ] as const;
+    const prefixes = [
+      'Mitochondrial outer membrane',
+      'Sodium dependent glucose',
+      'Hypoxia inducible factor target',
+    ];
+    for (const [subject, expected] of subjects) {
+      const source = `# Probe\n\n${subject}\n`;
+      const term = extractCards(source)[0]?.term;
+      expect(term, subject).toBe(expected);
+      const surfaces = generateCloze({ sourceMarkdown: source, difficulty: 85 }).blanks.map(
+        (blank) => source.slice(blank.range.start, blank.range.end),
+      );
+      for (const prefix of prefixes) {
+        expect(surfaces, `${subject}: blanked ${prefix}`).not.toContain(prefix);
+      }
+    }
+  });
+
   it('does not let a fact seed bypass the difficulty phrase cap', () => {
     const { source } = fixture('spanish-preterite');
     const result = generateCloze({ sourceMarkdown: source, difficulty: 0 });
