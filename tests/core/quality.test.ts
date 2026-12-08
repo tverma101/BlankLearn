@@ -536,6 +536,28 @@ describe('automatic blank quality', () => {
     }
   });
 
+  it('keeps an unproven plural subject whole before a noun-shaped predicate', () => {
+    // `fibers` and `proteins` carry no noun-suffix morphology, so they read as
+    // 3sg predicates and cut the subject, exposing `Spindle` or `Motor` as a
+    // half-term. `function` is spelled like a noun but is the predicate here.
+    for (const difficulty of [50, 70, 85, 100]) {
+      const spindle = blankTexts('Spindle fibers function during mitosis.', difficulty);
+      expect(spindle, `spindle @${difficulty}`).not.toContain('Spindle');
+      const ion = blankTexts('Ion channels function in signalling.', difficulty);
+      expect(ion, `ion @${difficulty}`).not.toContain('Ion');
+      // A phrase may not start on the predicate of the subject before it.
+      expect(
+        blankTexts('Motor proteins function in transport.', difficulty),
+        `motor @${difficulty}`,
+      ).toEqual(['transport']);
+      // The proven compound subject keeps its whole span.
+      expect(
+        blankTexts('Gap junctions function in signalling.', difficulty),
+        `gap @${difficulty}`,
+      ).toEqual(['Gap junctions']);
+    }
+  });
+
   it('keeps quantities with their units instead of blanking a bare numeral', () => {
     const cases: Array<[string, string]> = [
       ['The membrane potential is about -70 mV in a resting neuron.', '-70 mV'],
