@@ -14,6 +14,7 @@ import {
   allowsRepeatedAnswers,
   buildBlockTokenIndex,
   createBlockCapPolicy,
+  duplicateProseBlockIndex,
   isBareInfinitive,
   readCounterOption,
 } from './selection-policy.js';
@@ -90,6 +91,15 @@ export function selectCandidates(
   // Each blank should test a different term by default. Callers can opt in
   // to repeated surfaces with `allowRepeatAnswers: true`.
   const allowRepeatAnswers = allowsRepeatedAnswers(options);
+
+  // Identical prose blocks are duplicate content, not two facts. A term that
+  // repeats only because its paragraph was pasted twice must still be blanked
+  // in every copy; otherwise the default repeat rule erases the exercise (and
+  // leaving one copy visible would leak the answer).
+  const { textOf: proseBlockText, repeated: repeatedBlockTexts } = duplicateProseBlockIndex(
+    parsed,
+    source,
+  );
 
   let targetSpecified = false;
   let rawTarget: number | null = null;
@@ -229,6 +239,7 @@ export function selectCandidates(
   // ---- Greedy acceptance ----------------------------------------------------
   const accepted: Candidate[] = [];
   const usedAnswers = new Set<string>();
+  const firstAnswerBlock = new Map<string, { blockId: string; text: string | null }>();
   const acceptedIndex = new IntervalSet();
   const acceptedByBlock = new Map<string, SourceRange[]>();
   const acceptedCountByBlock = new Map<string, number>();
@@ -269,13 +280,29 @@ export function selectCandidates(
     const cap = blockCaps.capFor(c.blockId);
     const capKey = blockCaps.keyFor(c.blockId, c.range.end);
     if ((acceptedCountByBlock.get(capKey) ?? 0) >= cap) return false;
-    if (!allowRepeatAnswers && usedAnswers.has(normKey(c))) return false;
+    const answerKey = normKey(c);
+    if (!allowRepeatAnswers && usedAnswers.has(answerKey)) {
+      const first = firstAnswerBlock.get(answerKey);
+      const text = proseBlockText(c.blockId);
+      if (
+        first === undefined ||
+        first.blockId === c.blockId ||
+        text === null ||
+        text !== first.text ||
+        !repeatedBlockTexts.has(text)
+      ) {
+        return false;
+      }
+    }
     if (violatesGap(c.blockId, c.range)) return false;
     accepted.push(c);
     acceptedIndex.add(c.range.start, c.range.end);
     insertAcceptedRange(c.blockId, c.range);
     acceptedCountByBlock.set(capKey, (acceptedCountByBlock.get(capKey) ?? 0) + 1);
-    usedAnswers.add(normKey(c));
+    usedAnswers.add(answerKey);
+    if (!firstAnswerBlock.has(answerKey)) {
+      firstAnswerBlock.set(answerKey, { blockId: c.blockId, text: proseBlockText(c.blockId) });
+    }
     return true;
   }
 
