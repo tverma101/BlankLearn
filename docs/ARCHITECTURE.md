@@ -89,8 +89,14 @@ that knows every policy:
   resolves overrides once and then selects with overrides stripped, so an
   include is never applied twice.
 - `select.ts` owns automatic quality, density, spacing, and per-block caps.
-- `selection-policy.ts` owns the cap/spacing defaults and the safe-pool
-  difficulty share.
+  A bare infinitive after `to` or a modal is a predicate, not a study term:
+  `selection-policy.ts` removes it from the pool before automatic selection
+  and backfill, so a sentence such as `... allowing glycolysis to continue`
+  blanks `glycolysis` rather than the verb. The closed verb lexicon is the
+  same one illustrative detection uses; nouns after `to` outside that closed
+  lexicon remain eligible.
+- `selection-policy.ts` owns the cap/spacing defaults, the bare-infinitive
+  filter, and the safe-pool difficulty share.
 - `final-selection.ts` owns forced candidates, explicit targets, supplied
   caps, the answer-visibility pruning invariant, and application of the
   difficulty ramp after the safe pool is known.

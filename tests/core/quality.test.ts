@@ -55,6 +55,36 @@ describe('automatic blank quality', () => {
     expect(blankTexts(source, 85)).toEqual(expect.arrayContaining(['carrier', 'electrons']));
   });
 
+  it('never blanks a bare infinitive after to', () => {
+    // The candidate extractor accepts a noun after `to` (`to school`) and can
+    // also accept the verb in `to continue`; selection must not turn that
+    // predicate into a blank. The noun in the first sentence is the concept.
+    const cases = [
+      {
+        source: '# Mitosis\n\nMitosis produces cells.\n\nMitosis needs to divide.\n',
+        noun: 'cells',
+        verb: 'divide',
+      },
+      {
+        source: '# Regulation\n\nGlycolysis produces ATP.\n\nGlycolysis needs to continue.\n',
+        noun: 'ATP',
+        verb: 'continue',
+      },
+      {
+        source: '# Catalysis\n\nEnzymes lower energy.\n\nEnzymes need to accelerate.\n',
+        noun: 'energy',
+        verb: 'accelerate',
+      },
+    ];
+    for (const { source, noun, verb } of cases) {
+      for (const difficulty of [75, 100]) {
+        const blanks = blankTexts(source, difficulty);
+        expect(blanks, source).not.toContain(verb);
+        expect(blanks, source).toContain(noun);
+      }
+    }
+  });
+
   it('keeps a definition cue out of the blank at every position in the span', () => {
     const cueWords = new Set([
       'mean',

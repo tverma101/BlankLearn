@@ -17,6 +17,7 @@ import { selectCandidates } from './select.js';
 import { resolveOverrides } from './overrides.js';
 import { validateOverrides, overrideRefusal } from './override-validation.js';
 import { buildFinalSelection } from './final-selection.js';
+import { isBareInfinitive } from './selection-policy.js';
 import {
   canonicalOptions,
   normalizeGenerationRequest,
@@ -253,7 +254,8 @@ export function generateClozeInternal(
     ...extractionCandidates.filter(
       (candidate) =>
         !resolved.excludedIds.has(candidateIdOf(candidate, source)) &&
-        !seeds.shadowedRangeKeys.has(rangeKeyOf(candidate.range)),
+        !seeds.shadowedRangeKeys.has(rangeKeyOf(candidate.range)) &&
+        !isBareInfinitive(candidate, source),
     ),
     ...seeds.factCandidates,
     ...seeds.objectCandidates,

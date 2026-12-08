@@ -1,5 +1,19 @@
 import type { ParsedTextNode } from './internal.js';
-import type { GenerationOptions } from './types.js';
+import type { Candidate, GenerationOptions } from './types.js';
+import { COMMON_CLAUSE_VERBS } from './illustrative.js';
+
+/** A bare infinitive is a predicate, not a content noun: `… to continue`,
+ * `… can divide`. The candidate extractor can accept it after `to` because a
+ * preposition also introduces nouns (`to school`), so selection applies the
+ * closed verb lexicon in the positions where a bare verb is the only reading. */
+export function isBareInfinitive(candidate: Candidate, source: string): boolean {
+  if (candidate.kind !== 'word') return false;
+  if (!COMMON_CLAUSE_VERBS.has(candidate.normalizedSurface.trim().toLowerCase())) return false;
+  const before = source.slice(Math.max(0, candidate.range.start - 16), candidate.range.start);
+  return /(?:^|[^\p{L}\p{N}_])(?:to|can|could|may|might|must|shall|should|will|would)\s+$/u.test(
+    before,
+  );
+}
 
 /** Per-block automatic caps used when the caller does not supply one. */
 export const DEFAULT_MAX_BLANKS_PER_BLOCK: Readonly<Record<string, number>> = {
