@@ -567,4 +567,46 @@ describe('automatic blank quality', () => {
       'For instance, the electron transport chain pumps protons',
     );
   });
+
+  it('never blanks bare modifiers, adverb tails, or clause fragments', () => {
+    const cases: Array<{ source: string; banned: string[] }> = [
+      {
+        source:
+          'The sodium-potassium pump exports three sodium ions for every two potassium ions imported.',
+        banned: ['every'],
+      },
+      {
+        source: 'Enzymes lower activation energy, so reactions proceed faster.',
+        banned: ['faster'],
+      },
+      {
+        source: 'Record the initial burette reading, then add titrant slowly while swirling.',
+        banned: ['titrant slowly'],
+      },
+      {
+        source: 'A stationary point occurs where the derivative equals zero.',
+        banned: ['derivative equals'],
+      },
+      {
+        source: 'Correlation does not imply causation, and outliers can distort the mean.',
+        banned: ['imply causation'],
+      },
+      {
+        source: 'The power rule says that the derivative of xⁿ is n·xⁿ⁻¹.',
+        banned: ['xⁿ⁻'],
+      },
+      {
+        source: 'Neurons transmit electrical signals along axons.',
+        banned: ['Neurons transmit electrical'],
+      },
+    ];
+    for (const { source, banned } of cases) {
+      const blanks = generateCloze({ sourceMarkdown: source, difficulty: 100 }).blanks.map(
+        (blank) => source.slice(blank.range.start, blank.range.end),
+      );
+      for (const surface of banned) {
+        expect(blanks, source).not.toContain(surface);
+      }
+    }
+  });
 });

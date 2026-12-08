@@ -88,14 +88,42 @@ const NON_PREDICATE_BASE = new Set([
   'than', 'as', 'so', 'but', 'and', 'or', 'nor', 'not', 'also', 'then', 'there', 'here',
   'it', 'they', 'we', 'you', 'he', 'she',
 ]);
+
+/** Common base-form predicates. A plural subject followed by one of these is
+ * a complete sentence fact even when its object opens with a content word
+ * rather than a determiner (`Neurons transmit electrical signals`). The list
+ * only disambiguates the word after a plural subject; noun compounds are not
+ * affected because the branch is unreachable unless the previous word already
+ * looks plural. */
+const PLURAL_SUBJECT_PREDICATES = new Set([
+  'absorb', 'accelerate', 'accept', 'account', 'add', 'affect', 'alter', 'apply',
+  'attach', 'bind', 'break', 'build', 'calculate', 'capture', 'carry', 'cause',
+  'change', 'combine', 'compare', 'conduct', 'connect', 'consist', 'contain',
+  'continue', 'control', 'convert', 'create', 'decrease', 'define', 'depend',
+  'describe', 'determine', 'diffuse', 'display', 'divide', 'emit', 'enable',
+  'enter', 'equal', 'exchange', 'export', 'express', 'form', 'generate', 'give',
+  'grow', 'help', 'hold', 'import', 'improve', 'include', 'increase', 'inhibit',
+  'involve', 'keep', 'lack', 'lead', 'lower', 'maintain', 'make', 'mean',
+  'measure', 'mediate', 'move', 'need', 'occur', 'open', 'operate', 'pass',
+  'prevent', 'produce', 'provide', 'pump', 'raise', 'reach', 'receive', 'record',
+  'reduce', 'regulate', 'release', 'remain', 'remove', 'require', 'resist',
+  'respond', 'result', 'retain', 'return', 'send', 'show', 'signal', 'store',
+  'supply', 'support', 'synthesize', 'take', 'transfer', 'transmit', 'transport',
+  'trigger', 'use', 'work',
+]);
 const LEADING_SKIP = new Set([
   'it', 'this', 'that', 'these', 'those', 'there', 'here', 'they', 'he', 'she', 'we', 'you', 'i',
   'when', 'if', 'while', 'because', 'although', 'so', 'but', 'and', 'or', 'then', 'first', 'next',
   'what', 'which', 'who', 'why', 'how', 'rule', 'note', 'remember', 'tip'
 ]);
 
-/**
- * Closed list of generic sentence subjects. This only applies to definition
+/** Coordinators and subordinators that cannot end a complete term. */
+const CLAUSE_CONNECTORS = new Set([
+  'and', 'or', 'but', 'so', 'yet', 'nor', 'then', 'while', 'whereas', 'because',
+  'although', 'though',
+]);
+
+/** Closed list of generic sentence subjects. This only applies to definition
  * sentences whose term was inferred from grammar (`A process is spontaneous…`),
  * never to an explicitly marked term (`**Process** is…`, a list entry or a
  * table cell). Those markers mean the author chose the term deliberately.
@@ -360,7 +388,11 @@ const wordsIn = (s: string) => plain(s).split(' ').filter(Boolean);
 
 function trimDefinition(rest: string): string {
   // Keep the first clause: "X means A, while Y means B" teaches A for X.
-  const firstClause = rest.split(/;\s+|,\s+(?=(?:while|whereas|but|so|which)\b)/u)[0] as string;
+  // A comma plus a coordinator starts a new clause too; keeping it would make
+  // the card say `vacuole => stores water, and the chloroplast captures light`.
+  const firstClause = rest.split(
+    /;\s+|,\s+(?=(?:and|then|while|whereas|but|so|which)\b)/u,
+  )[0] as string;
   return firstClause.replace(/\s*[.;:!?]+$/u, '').trim();
 }
 
@@ -371,6 +403,12 @@ function isGoodTerm(term: string): boolean {
   if (words.length > 5 || p.length > 60) return false;
   const first = (words[0] as string).toLowerCase();
   if (LEADING_SKIP.has(first)) return false;
+  // A term ending in a coordinator is the tail of a clause, not a subject:
+  // `Mitochondria produce ATP, and` and `Enzymes lower activation energy, so`
+  // are sentence fragments the card must never create.
+  if (words.length > 1 && CLAUSE_CONNECTORS.has(words[words.length - 1] as string)) {
+    return false;
+  }
   if (words.length === 1 && (STOPWORDS.has(first) || [...p].filter((c) => /\p{L}|\p{N}/u.test(c)).length < 2)) return false;
   return true;
 }
@@ -532,6 +570,11 @@ function sentenceFact(sentence: string): DefinitionCandidate | null {
   };
 
   for (let i = 1; i < words.length - 1; i += 1) {
+    // An apostrophe token is a possessive or a foreign contraction
+    // (`d’états`), never the finite predicate this English sentence splitter
+    // is looking for. Splitting there produced half a French clause as the
+    // card term (`L’entropie mesure le nombre`).
+    if (/['’]/u.test(words[i]?.text ?? '')) continue;
     const word = bare(i);
     if (!word) continue;
     // A capitalised word after the first token is a name or adjective, not a
@@ -572,11 +615,14 @@ function sentenceFact(sentence: string): DefinitionCandidate | null {
       return splitAt(i);
     }
     // Present-tense plural subjects take a base-form predicate (`verbs take…`).
+    // A listed predicate is enough even when its object is a bare content
+    // word (`Neurons transmit electrical signals`); requiring a determiner
+    // made the loop continue into the object and split at its plural head.
     if (
       isPluralLooking(bare(i - 1)) &&
       !NON_PREDICATE_BASE.has(word) &&
       i + 1 < words.length &&
-      OBJECT_STARTERS.has(bare(i + 1))
+      (OBJECT_STARTERS.has(bare(i + 1)) || PLURAL_SUBJECT_PREDICATES.has(word))
     ) {
       return splitAt(i);
     }

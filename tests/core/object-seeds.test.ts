@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { generateCloze } from '../../src/core/generate.js';
+import { parseMarkdownDocument } from '../../src/core/markdown.js';
+import { buildObjectSeeds } from '../../src/core/object-seeds.js';
 
 function fixture(id: string): string {
   return readFileSync(new URL(`../quality/fixtures/${id}.md`, import.meta.url), 'utf8');
@@ -75,5 +77,25 @@ describe('object/complement seeds', () => {
     expect(generateCloze({ sourceMarkdown: source, difficulty: 50 })).toEqual(
       generateCloze({ sourceMarkdown: source, difficulty: 50 }),
     );
+  });
+
+  it('never reads an object from the next clause after punctuation', () => {
+    const objectSurfaces = (sourceMarkdown: string): string[] =>
+      buildObjectSeeds(parseMarkdownDocument(sourceMarkdown), 4, []).candidates.map(
+        (candidate) => candidate.surface,
+      );
+    expect(
+      objectSurfaces('ATP synthase uses the proton gradient, and the vacuole stores water.'),
+    ).toEqual(['proton gradient']);
+    expect(
+      objectSurfaces('ATP synthase uses the proton gradient; the vacuole stores water.'),
+    ).toEqual(['proton gradient']);
+    expect(
+      objectSurfaces('ATP synthase uses the proton gradient: the vacuole stores water.'),
+    ).toEqual(['proton gradient']);
+    // The infinitive path is not a clause boundary: both objects are real.
+    expect(
+      objectSurfaces('ATP synthase uses the proton gradient to phosphorylate ADP.'),
+    ).toEqual(['proton gradient', 'ADP']);
   });
 });
