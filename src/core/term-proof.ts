@@ -135,6 +135,15 @@ const LINKING_VERBS = new Set(
   ),
 );
 
+/** Base-form predicates whose spelling carries unambiguous noun morphology.
+ * `function` ends in `-tion`, so `isStrongSingularNoun` reads it as a noun
+ * head in every position. After a plural subject at a clause boundary it is
+ * the predicate (`Spindle fibers function during mitosis`); the noun reading
+ * splits the subject and exposes its modifier as a half-term or the verb
+ * phrase as a blank. The set is deliberately closed: it holds only the
+ * spellings that positional evidence alone cannot disambiguate. */
+const NOUN_SHAPED_BASE_PREDICATES = new Set(['function']);
+
 /** Auxiliaries that can put a subject before a base-form predicate in a
  * question (`Why does the membrane depolarize?`). Linking verbs are excluded:
  * `ATP is the energy currency` is a noun phrase after a copula, not a clause. */
@@ -738,6 +747,35 @@ function hasPluralSubjectBefore(toks: readonly TermToken[], index: number): bool
   return true;
 }
 
+/** True when `toks[index]` is a noun-shaped base predicate in predicate
+ * position: immediately after a plural word and followed by a clause boundary.
+ * The noun reading still wins where no plural word precedes it (`cell
+ * function`) and after a determiner, pronoun or verb form (`the function is
+ * conserved`). */
+function isNounShapedPredicateAt(toks: readonly TermToken[], index: number): boolean {
+  const tok = toks[index];
+  if (!isWord(tok) || !NOUN_SHAPED_BASE_PREDICATES.has(tok.normalized)) return false;
+  if (!hasPluralSubjectBefore(toks, index)) return false;
+  const next = toks[index + 1];
+  if (
+    next !== undefined &&
+    !isPreposition(next) &&
+    !isAdverbToken(next) &&
+    !isSubordinator(next)
+  ) {
+    return false;
+  }
+  // The plural word must be preceded by a content word: a determiner,
+  // pronoun or verb form leaves the noun reading in place (`This measures
+  // function`, `examines function`).
+  const subjectBefore = toks[index - 2];
+  return (
+    isWord(subjectBefore) &&
+    !isBareFunctionWord(subjectBefore) &&
+    !isVerbForm(subjectBefore)
+  );
+}
+
 /** A broad noun-head test used only for the right edge of a compound. It is
  * deliberately not the full word proof: it asks whether the next token could
  * continue or start a noun phrase, which is enough to reject a truncated
@@ -1073,6 +1111,11 @@ function computeProvablyFiniteVerbAt(toks: readonly TermToken[], index: number):
     return false;
   }
   const next = toks[index + 1];
+  // A plural-looking word before a noun-shaped base predicate in predicate
+  // position is that predicate's subject head, not a finite verb of its own
+  // (`Spindle fibers function`, `Motor proteins function`). Without this the
+  // subject splits and its first word is exposed as a half-term.
+  if (!evidence && isNounShapedPredicateAt(toks, index + 1)) return false;
   if (next !== undefined) {
     const boundary =
       isRelativePronoun(next) ||
@@ -2112,6 +2155,11 @@ function rightEdgeAllows(
     // term into `Mitochondrial outer membrane`.
     return false;
   }
+  // A plural head immediately before a noun-shaped base predicate is that
+  // predicate's subject, so the subject window is complete (`Spindle fibers |
+  // function during mitosis`) even though `function` is noun-shaped and would
+  // otherwise read as a compound head that continues the term.
+  if (isPluralLike(last) && isNounShapedPredicateAt(toks, to + 1)) return true;
   if (isPotentialNounHead(next)) {
     // A plural noun head followed by a productive technical predicate closes
     // the noun phrase (`protein kinases | phosphorylate substrates`); an
@@ -2320,6 +2368,12 @@ function proveNounPhrase(
   if (to === from + 1 && isClausePredicateAt(toks, from)) {
     return false;
   }
+  // A span that starts on the predicate of a preceding plural subject is a
+  // clause tail, not a term (`function in transport`). Only the closed set of
+  // noun-shaped predicates is rejected here: an ordinary `-s`-shaped word
+  // before a noun (`regulates blood sugar`) is not proof of a subject, and its
+  // object stays blankable.
+  if (isWord(first) && isNounShapedPredicateAt(toks, from)) return false;
   // A span containing a finite predicate in any position is a clause, never
   // a term (`ATP synthase produces ATP`, `sensor detects`).
   for (let i = from; i <= to; i += 1) {
