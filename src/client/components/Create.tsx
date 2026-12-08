@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchCards } from '../api';
-import { cardsFromReply, estimateTokens, formatTokens, systemPrompt } from '../ai/chat';
+import { cardsFromReply, cardsSoFar, estimateTokens, formatTokens, systemPrompt } from '../ai/chat';
 import { resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
 import { COUNTS, createPrompt, kindInfo, KINDS, loadCreate, notesFromReply, saveCreate, type CreateKind, type CreateState } from '../ai/create';
 import { getApiKey, useKeys } from '../ai/keyStore';
@@ -54,7 +54,7 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
   const kind = kindInfo(state.kind);
   const result = [...state.turns].reverse().find((t) => t.role === 'assistant')?.content ?? null;
   const shown = streaming ?? result;
-  const cards = useMemo(() => (kind.makesCards && shown ? cardsFromReply(shown) : []), [kind.makesCards, shown]);
+  const cards = useMemo(() => (kind.makesCards && shown ? (streaming !== null ? cardsSoFar(shown) : cardsFromReply(shown)) : []), [kind.makesCards, shown, streaming]);
   const noteTokens = set ? estimateTokens(set.sourceMarkdown) : 0;
 
   useEffect(() => saveCreate(state), [state]);
@@ -268,20 +268,20 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
           </div>
           <div className="rule" aria-hidden="true" />
           {kind.makesCards ? (
-            streaming !== null || cards.length === 0 ? (
-              cards.length ? (
-                <ol className="create-preview">
-                  {cards.map((c, i) => (
-                    <li key={i}>
-                      <strong>{c.term}</strong> <span className="meta">{c.definition}</span>
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <Markdown text={shown || '…'} />
-              )
+            cards.length === 0 ? (
+              <Markdown text={shown || '…'} />
             ) : (
-              <CardEditor key={state.turns.length} cards={cards} sets={sets} defaultSetId={set?.id ?? null} defaultTitle={title} onCreate={onCreateSet} onAdd={onAddCards} />
+              // One editor per request, kept from the first streamed row to the end so edits survive.
+              <CardEditor
+                key={state.turns.filter((t) => t.role === 'user').length}
+                cards={cards}
+                sets={sets}
+                defaultSetId={set?.id ?? null}
+                defaultTitle={title}
+                onCreate={onCreateSet}
+                onAdd={onAddCards}
+                streaming={streaming !== null}
+              />
             )
           ) : (
             <>
