@@ -54,6 +54,13 @@ describe('Worker entry matches the Fastify server', () => {
     ['wrong media type', { method: 'POST', url: '/api/generate', body: 'sourceMarkdown=x', contentType: 'application/x-www-form-urlencoded' }],
     ['malformed JSON', { method: 'POST', url: '/api/generate', body: '{"sourceMarkdown":' }],
     ['unknown route', { method: 'GET', url: '/api/nope?x=1' }],
+    ['unknown route text/plain', { method: 'POST', url: '/api/nope', body: 'hello', contentType: 'text/plain' }],
+    ['unknown route form', { method: 'POST', url: '/api/nope', body: 'a=b', contentType: 'application/x-www-form-urlencoded' }],
+    ['unknown non-api text/plain', { method: 'POST', url: '/missing-asset.js', body: 'hello', contentType: 'text/plain' }],
+    ['unknown route wrong charset', { method: 'POST', url: '/api/nope', body: '{}', contentType: 'application/json; charset=iso-8859-1' }],
+    ['wrong charset', { method: 'POST', url: '/api/generate', body: json({ sourceMarkdown: SAMPLE_MARKDOWN, difficulty: 50 }), contentType: 'application/json; charset=iso-8859-1' }],
+    ['malformed charset', { method: 'POST', url: '/api/generate', body: json({ sourceMarkdown: SAMPLE_MARKDOWN, difficulty: 50 }), contentType: 'application/json; charset="utf-8' }],
+    ['utf8 charset', { method: 'POST', url: '/api/generate', body: json({ sourceMarkdown: SAMPLE_MARKDOWN, difficulty: 50 }), contentType: 'application/json; charset=utf-8' }],
     ['wrong method', { method: 'GET', url: '/api/generate' }]
   ])('%s', async (_name, call) => {
     const { fastify, worker: fromWorker } = await both(call);
@@ -88,5 +95,114 @@ describe('Worker entry matches the Fastify server', () => {
     await worker.fetch(new Request(`${ORIGIN}/assets/index.js`), env);
     await worker.fetch(new Request(`${ORIGIN}/apix`), env);
     expect(assetRequests).toEqual(['/', '/assets/index.js', '/apix']);
+  });
+});
+
+describe('Worker static fallback policy', () => {
+  const HTML_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
+
+  function staticEnv(): Env {
+    return {
+      ASSETS: {
+        fetch: async (request) => {
+          const path = new URL(request.url).pathname;
+          const shell = () =>
+            new Response(request.method === 'HEAD' ? null : '<!doctype html><title>worker shell</title>', {
+              headers: { 'content-type': 'text/html; charset=utf-8' }
+            });
+          if (path === '/app.js') {
+            return new Response(request.method === 'HEAD' ? null : 'console.log(1)', {
+              headers: { 'content-type': 'application/javascript' }
+            });
+          }
+          if (path === '/forbidden') return new Response('forbidden', { status: 403 });
+          // Emulate an SPA rewrite: every other path gets the shell, including
+          // missing assets and non-navigational requests.
+          return shell();
+        }
+      }
+    };
+  }
+
+  async function get(path: string, headers: Record<string, string> = {}) {
+    return worker.fetch(new Request(ORIGIN + path, { headers }), staticEnv());
+  }
+
+  it('serves the shell only to navigational HTML requests', async () => {
+    const page = await get('/library', { accept: HTML_ACCEPT });
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toContain('text/html');
+    expect(await page.text()).toContain('worker shell');
+
+    const head = await worker.fetch(
+      new Request(`${ORIGIN}/library`, { method: 'HEAD', headers: { accept: HTML_ACCEPT } }),
+      staticEnv()
+    );
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
+
+    const xhtml = await get('/library', { accept: 'application/xhtml+xml' });
+    expect(xhtml.status).toBe(200);
+
+    for (const accept of ['*/*', 'application/json', 'text/html;q=0']) {
+      const response = await get('/library', { accept });
+      expect(response.status, accept).toBe(404);
+      expect(response.headers.get('content-type')).toContain('application/problem+json');
+      expect(response.headers.get('cache-control')).toContain('no-store');
+      expect(await response.text()).not.toContain('worker shell');
+    }
+  });
+
+  it('never serves the shell for missing assets, even with an SPA rewrite', async () => {
+    const paths = [
+      '/missing-asset.js',
+      '/missing-asset.JS',
+      '/missing.css',
+      '/missing.png',
+      '/missing.json',
+      '/nested/missing.js',
+      '/assets/missing',
+      '/.env'
+    ];
+    for (const path of paths) {
+      const response = await get(path, { accept: HTML_ACCEPT });
+      expect(response.status, path).toBe(404);
+      expect(response.headers.get('content-type'), path).toContain('application/problem+json');
+      expect(response.headers.get('cache-control'), path).toContain('no-store');
+      const body = (await response.json()) as { code?: string };
+      expect(body.code, path).toBe('NOT_FOUND');
+    }
+  });
+
+  it('passes real assets and explicit HTML files through', async () => {
+    const asset = await get('/app.js', { accept: '*/*' });
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get('content-type')).toContain('javascript');
+    expect(await asset.text()).toBe('console.log(1)');
+
+    const page = await get('/privacy.html', { accept: '*/*' });
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toContain('text/html');
+
+    const root = await get('/');
+    expect(root.status).toBe(200);
+    expect(await root.text()).toContain('worker shell');
+  });
+
+  it('turns malformed or forbidden asset paths into 404', async () => {
+    const paths = ['/%5c..%5cetc%5cpasswd', '//evil.example/library', '/%00', '/foo//bar', '/forbidden'];
+    for (const path of paths) {
+      const response = await get(path, { accept: HTML_ACCEPT });
+      expect(response.status, path).toBe(404);
+      expect(response.headers.get('cache-control'), path).toContain('no-store');
+      expect(await response.text(), path).not.toContain('worker shell');
+    }
+
+    const head = await worker.fetch(
+      new Request(`${ORIGIN}/missing-asset.js`, { method: 'HEAD', headers: { accept: HTML_ACCEPT } }),
+      staticEnv()
+    );
+    expect(head.status).toBe(404);
+    expect(await head.text()).toBe('');
   });
 });

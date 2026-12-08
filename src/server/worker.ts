@@ -4,7 +4,15 @@
  * served from the ASSETS binding. No Node APIs, so it runs in workerd.
  */
 import { ProblemError, problemFromUnknown } from './errors.js';
-import { API_ROUTES, BODY_LIMIT_BYTES, isJsonMediaType } from './routes.js';
+import {
+  isApiPath,
+  isAssetLikePath,
+  isExplicitHtmlPath,
+  isHtmlContentType,
+  isSpaFallbackRequest,
+  rawPathname
+} from './http-policy.js';
+import { API_ROUTES, BODY_LIMIT_BYTES, jsonContentTypeProblem } from './routes.js';
 
 export type Env = {
   /** The built client (dist/), injected by the platform. */
@@ -13,8 +21,8 @@ export type Env = {
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 
-function problemResponse(error: ProblemError, instance: string): Response {
-  return new Response(JSON.stringify(error.toProblem(instance)), {
+function problemResponse(error: ProblemError, instance: string, head = false): Response {
+  return new Response(head ? null : JSON.stringify(error.toProblem(instance)), {
     status: error.status,
     headers: { ...JSON_HEADERS, 'content-type': 'application/problem+json; charset=utf-8' }
   });
@@ -41,16 +49,27 @@ async function readJsonBody(request: Request): Promise<unknown> {
   }
 }
 
+function notFound(request: Request, url: URL): Response {
+  return problemResponse(
+    new ProblemError('NOT_FOUND', `Route ${request.method} ${url.pathname}${url.search} was not found.`),
+    url.pathname + url.search,
+    request.method === 'HEAD'
+  );
+}
+
 export async function handleApi(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const instance = url.pathname + url.search;
   try {
-    if (request.method === 'POST' && !isJsonMediaType(request.headers.get('content-type'))) {
-      throw new ProblemError('UNSUPPORTED_MEDIA_TYPE', 'Content-Type must be application/json.');
-    }
     const route = API_ROUTES.find((r) => r.path === url.pathname && r.method === request.method);
     if (!route) {
       throw new ProblemError('NOT_FOUND', `Route ${request.method} ${instance} was not found.`);
+    }
+    if (route.method === 'POST') {
+      const detail = jsonContentTypeProblem(request.headers.get('content-type'));
+      if (detail) {
+        throw new ProblemError('UNSUPPORTED_MEDIA_TYPE', detail);
+      }
     }
     const body = route.method === 'POST' ? await readJsonBody(request) : undefined;
     return new Response(JSON.stringify(await route.handle(body)), { status: 200, headers: JSON_HEADERS });
@@ -59,16 +78,44 @@ export async function handleApi(request: Request): Promise<Response> {
     if (problem.code === 'INTERNAL_ERROR') {
       console.error(error);
     }
-    return problemResponse(problem, instance);
+    return problemResponse(problem, instance, request.method === 'HEAD');
   }
+}
+
+/**
+ * The ASSETS binding may have an SPA rewrite configured. Keep the same
+ * document-only fallback contract as the Node server: an HTML reply for a
+ * missing asset or a non-navigational request is a 404, not a page.
+ */
+function rejectHtmlFallback(request: Request, pathname: string, response: Response): boolean {
+  if (!isHtmlContentType(response.headers.get('content-type'))) return false;
+  if (pathname === '/' || isExplicitHtmlPath(pathname)) return false;
+  return (
+    isAssetLikePath(pathname) ||
+    !isSpaFallbackRequest(request.method, pathname, request.headers.get('accept'))
+  );
+}
+
+async function serveAssets(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const pathname = rawPathname(request.url);
+  const response = await env.ASSETS.fetch(request);
+  if (
+    response.status === 403 ||
+    response.status === 404 ||
+    rejectHtmlFallback(request, pathname, response)
+  ) {
+    return notFound(request, url);
+  }
+  return response;
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url);
-    if (pathname === '/api' || pathname.startsWith('/api/')) {
+    if (isApiPath(pathname)) {
       return handleApi(request);
     }
-    return env.ASSETS.fetch(request);
+    return serveAssets(request, env);
   }
 };
