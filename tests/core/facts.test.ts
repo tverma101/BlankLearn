@@ -197,6 +197,42 @@ describe('extractCards', () => {
     ).toEqual(['Cell']);
   });
 
+  it('splits a plural subject before a bare-object predicate', () => {
+    expect(
+      extractCards('Neurons transmit electrical signals along axons.').map((card) => [
+        card.term,
+        card.definition,
+      ]),
+    ).toEqual([['Neurons', 'transmit electrical signals along axons']]);
+  });
+
+  it('keeps the first clause only and never leaves a coordinator in the term', () => {
+    expect(
+      extractCards('The vacuole stores water, and the chloroplast captures light.').map((card) => [
+        card.term,
+        card.definition,
+      ]),
+    ).toEqual([['vacuole', 'stores water']]);
+    expect(
+      extractCards('The cell membrane exports sodium ions, and the pump imports potassium.').map(
+        (card) => [card.term, card.definition],
+      ),
+    ).toEqual([['cell membrane', 'exports sodium ions']]);
+    expect(
+      extractCards('Enzymes lower activation energy, so reactions proceed faster.').map((card) => [
+        card.term,
+        card.definition,
+      ]),
+    ).toEqual([['Enzymes', 'lower activation energy']]);
+    // A split at the second clause's plural head would create the fragment
+    // term `Mitochondria produce ATP, and`; no card is better than that.
+    expect(extractCards('Mitochondria produce ATP, and chloroplasts capture sunlight.')).toEqual([]);
+  });
+
+  it('does not split a foreign sentence at an apostrophe token', () => {
+    expect(extractCards('L’entropie mesure le nombre d’états accessibles.')).toEqual([]);
+  });
+
   it('skips an Example table column but keeps an ordinary two-column table', () => {
     const notes = [
       '| Process | Example |',

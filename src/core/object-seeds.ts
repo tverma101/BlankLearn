@@ -90,7 +90,14 @@ function completeSingleWord(token: TermToken): boolean {
   return true;
 }
 
-type Chunk = { from: number; to: number; next: number };
+type Chunk = {
+  from: number;
+  to: number;
+  next: number;
+  /** The complement ended at a real clause boundary (punctuation or sentence
+   * end), so no further object may be read from this predicate. */
+  closed: boolean;
+};
 
 /**
  * Read one nominal chunk. Returns null when the complement opens with a
@@ -116,20 +123,23 @@ function readChunk(
   let to = from;
   for (let index = from + 1; index < tokens.length; index += 1) {
     const token = tokens[index] as TermToken;
-    if (token.sentenceStart) return { from, to, next: index };
+    if (token.sentenceStart) return { from, to, next: index, closed: true };
     const previous = tokens[index - 1] as TermToken;
     const gap = node.text.slice(
       previous.end - node.range.start,
       token.start - node.range.start,
     );
-    if (/[,;:—–]/u.test(gap)) return { from, to, next: index };
+    // A comma, semicolon or colon ends this predicate's complement. Resuming
+    // after it turned the next clause's subject into an object of the previous
+    // verb (`The pump uses ATP, and the vacuole stores water` seeded `vacuole`).
+    if (/[,;:—–]/u.test(gap)) return { from, to, next: index, closed: true };
     if (isBoundaryToken(token) || isClausePredicateAt(tokens, index)) {
-      return { from, to, next: index };
+      return { from, to, next: index, closed: false };
     }
-    if (!isWordLike(token)) return { from, to, next: index };
+    if (!isWordLike(token)) return { from, to, next: index, closed: false };
     to = index;
   }
-  return { from, to, next: tokens.length };
+  return { from, to, next: tokens.length, closed: true };
 }
 
 function candidateSurface(
@@ -228,6 +238,7 @@ function collectChunks(
       break;
     }
     out.push({ from: chunk.from, to: chunk.to, surface });
+    if (chunk.closed) break;
     cursor = chunk.next;
   }
   return out;

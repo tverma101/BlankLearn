@@ -8,6 +8,7 @@ import {
 } from './substantive.js';
 import { buildRangeIndex, rangeKeyOf, type RangeIndex } from './ranges.js';
 import { MAX_CANDIDATES, MAX_SOURCE_BYTES } from './constants.js';
+import { COMMON_CLAUSE_VERBS } from './illustrative.js';
 import {
   STOPWORDS,
   TERM_SHADOW_MAX_WORDS,
@@ -23,6 +24,7 @@ import {
   enumeratePhrases,
   enumerateNominalRuns,
   hasBarePredicateWithObject,
+  isBareFunctionWord,
   isSupportingDeterminer,
   isThirdPersonLike,
   requiresThirdPersonDisambiguation,
@@ -81,11 +83,19 @@ const SINGLE_SEGMENT_OK = new Set(['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br'
 // Fractions come before plain decimals so `3/4` is one number token, not `3`
 // followed by `4`.
 const TOKEN_RE =
-  /((?:[A-Z][a-z]?\d*)+\((?:[A-Z][a-z]?\d*)+\)\d*)|(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\/\d+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\.\d+)|([\p{L}\p{N}]+(?:['’ʼ-][\p{L}\p{N}]+)*(?:[+＋⁺]|[−⁻])?)/gu;
+  /((?:[A-Z][a-z]?\d*)+\((?:[A-Z][a-z]?\d*)+\)\d*)|(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\/\d+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\.\d+)|([\p{L}\p{N}]+(?:['’ʼ-][\p{L}\p{N}]+)*(?:[+＋⁺]|[−⁻][\u00B9\u00B2\u00B3\u2070-\u2079]*\d*)?)/gu;
 
 /** Charge-bearing tokens are atomic: `NAD+`, `K+`, `Ca2+`, `O2−`. A blank
  * must never stop before the charge and leave `+` visible in the answer. */
 const CHARGE_SUFFIX_RE = /[+＋⁺−⁻]$/u;
+/** Bare modifiers that read as a comparison, not the fact being tested. They
+ * are not in the noun-proof adverb list because `-er` is also a noun suffix
+ * (`buffer`, `receptor`), so only the closed bare-adverb shapes are rejected. */
+const BARE_MODIFIER_WORDS = new Set([
+  'faster', 'slower', 'quicker', 'sooner', 'better', 'worse', 'higher', 'lower',
+  'greater', 'lesser', 'larger', 'smaller', 'earlier', 'later', 'stronger',
+  'weaker', 'closer', 'farther', 'further',
+]);
 /** All-caps gene/protein symbols such as `GLUT4` are names, not arbitrary
  * alphanumeric debris. `Word2` deliberately remains mixed/ineligible. */
 const GENE_SYMBOL_RE = /^\p{Lu}{2,}\d+[A-Za-z]*$/u;
@@ -991,6 +1001,13 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         ineligible.push('predicate-verb');
       }
       if (substantiveReason) ineligible.push(substantiveReason);
+      // A bare function word or comparative modifier is never the concept a
+      // card asks about (`every` in `for every two ions`, `faster` in
+      // `reactions proceed faster`). Multiword terms that merely contain one
+      // are unaffected.
+      if (isBareFunctionWord(tok) || BARE_MODIFIER_WORDS.has(tok.normalized)) {
+        ineligible.push('predicate-verb');
+      }
       if (protectedIndex.overlaps(tok.start, tok.end)) ineligible.push('protected-overlap');
       if (illustrativeIndex.overlaps(tok.start, tok.end)) ineligible.push('illustrative-example');
       // Headings are navigation, not recall content; `nonSubstantiveReason`
@@ -1065,6 +1082,32 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
           ineligibleReasons.push('structural-label');
         }
         if (!isProvenNounPhrase(source, node, toks, w.from, w.to)) {
+          ineligibleReasons.push('predicate-clause');
+        }
+        // A phrase may not end in an adverbial modifier (`add titrant slowly`).
+        // Noun-like `-ly` words are exempt (`family`, `assembly`).
+        if (
+          lastTok.cls === 'word' &&
+          /ly$/u.test(lastTok.normalized) &&
+          isBareFunctionWord(lastTok)
+        ) {
+          ineligibleReasons.push('predicate-clause');
+        }
+        // A phrase may not end in a common third-person predicate
+        // (`derivative equals`) or start after a negation (`not imply
+        // causation`); those are clause fragments, not terms.
+        if (
+          w.to > w.from &&
+          lastTok.cls === 'word' &&
+          /s$/u.test(lastTok.normalized) &&
+          !/ss$/u.test(lastTok.normalized)
+        ) {
+          const stem = lastTok.normalized.slice(0, -1);
+          if (COMMON_CLAUSE_VERBS.has(stem) || COMMON_CLAUSE_VERBS.has(lastTok.normalized)) {
+            ineligibleReasons.push('predicate-clause');
+          }
+        }
+        if (w.from > 0 && toks[w.from - 1]?.normalized === 'not') {
           ineligibleReasons.push('predicate-clause');
         }
         if (
