@@ -13,6 +13,7 @@ saved library. A learner who peeks should have to go looking.
 | Learn | one round of questions (prompt, and options for choice) | server only; `/api/learn/answer` checks each answer |
 | Flashcards | both sides of every card (`/api/cards`) | none: self-graded |
 | Match | term/definition pairs from `/api/cards` | client, by design: instant feedback is the game |
+| Recall | term/definition pairs from `/api/cards` | none: the learner's write-up is compared with the terms in the browser (`src/core/recall.ts`) and never sent to the server; only the score and missed card ids are saved |
 
 Rules that hold for every mode:
 

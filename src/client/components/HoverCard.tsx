@@ -76,7 +76,8 @@ const PEEK_MODES: ReadonlyArray<[Mode, string]> = [
   ['flashcards', 'Flashcards'],
   ['learn', 'Learn'],
   ['test', 'Test'],
-  ['match', 'Match']
+  ['match', 'Match'],
+  ['recall', 'Recall']
 ];
 
 /** A set's standing at a glance, with a way straight into each mode. */

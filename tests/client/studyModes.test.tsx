@@ -97,7 +97,7 @@ beforeEach(() => {
 });
 
 describe('study set page', () => {
-  it("opens new notes in blanks, with the set's home one step back listing all five modes", async () => {
+  it("opens new notes in blanks, with the set's home one step back listing all six modes", async () => {
     installStudyFetch();
     await openSet();
     expect(modeHeading('Fill in blanks')).toBeTruthy();
@@ -106,7 +106,8 @@ describe('study set page', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Cellular respiration feedback' })).toBeTruthy();
     expect(await screen.findByText(new RegExp(`${CARDS.length} cards`))).toBeTruthy();
     const modes = within(screen.getByRole('navigation', { name: 'Study modes' })).getAllByRole('button');
-    expect(modes.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Fill in blanks', 'Flashcards', 'Learn', 'Test', 'Match']);
+    expect(modes.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Fill in blanks', 'Flashcards', 'Learn', 'Test', 'Match', 'Recall']);
+    expect(modes.map((m) => m.querySelector('.mode-card-method')?.textContent)).toEqual(['Cloze deletion', 'Active recall', 'Mastery learning', 'Retrieval practice', 'Speed drill', 'Free recall']);
     // The cards and progress sit on the home, under the modes.
     expect(screen.getByRole('heading', { name: /^Cards/ })).toBeTruthy();
   });
@@ -515,5 +516,33 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     expect(await screen.findByText("That set isn't saved in this browser.")).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Library' })).toBeTruthy();
     await waitFor(() => expect(location.hash).toBe('#/library'));
+  });
+
+  it('recall checks what the learner wrote in the browser and sends the misses to flashcards', async () => {
+    const calls = installStudyFetch();
+    await openSet();
+    goToMode('Recall');
+    const box = await screen.findByLabelText('Everything you remember');
+    const check = screen.getByRole('button', { name: 'Check what I recalled' }) as HTMLButtonElement;
+    expect(check.disabled).toBe(true);
+    const sent = calls.length;
+    fireEvent.change(box, { target: { value: 'Exergonic reactions release energy. Glycolysis makes 2 ATP; anabolic ones build.' } });
+    fireEvent.click(check);
+    const recalled = ['Exergonic', 'Anabolic', '2 ATP'];
+    expect(document.querySelector('.recall .display-num')?.textContent).toBe(`${recalled.length} / ${CARDS.length}`);
+    // The write-up is checked locally: nothing new goes to the server.
+    expect(calls.length).toBe(sent);
+    const progress = loadProgress(recentIdFor(NOTES));
+    const missed = CARDS.filter((c) => !recalled.includes(plainTerm(c.term))).map((c) => c.id);
+    expect(progress.attempts).toEqual([expect.objectContaining({ mode: 'recall', correct: recalled.length, total: CARDS.length, missed })]);
+    fireEvent.click(screen.getByRole('button', { name: `Study the ${missed.length} left out` }));
+    expect(modeHeading('Flashcards')).toBeTruthy();
+    const after = loadProgress(recentIdFor(NOTES));
+    expect(after.learning).toEqual([]);
+    expect(after.known).toEqual(CARDS.map((c) => c.id).filter((id) => !missed.includes(id)));
+    // The pass continues with only the cards left out to sort.
+    expect(screen.getByText(`${recalled.length + 1} / ${CARDS.length}`)).toBeTruthy();
+    goHome();
+    expect(screen.getByRole('button', { name: /^Recall/ }).textContent).toContain(`best ${Math.round((recalled.length / CARDS.length) * 100)}%`);
   });
 });

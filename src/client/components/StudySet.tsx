@@ -13,19 +13,25 @@ import Learn from './Learn';
 import Match, { formatTenths } from './Match';
 import NavIcon from './NavIcon';
 import PracticeTest from './PracticeTest';
+import Recall from './Recall';
 import ProgressPanel from './ProgressPanel';
 import SetCards from './SetCards';
 import type { OnAsk } from '../ai/ask';
 
 /** A set's home (overview) or one of its study modes, each on its own page. */
-export type Mode = 'overview' | 'blanks' | 'flashcards' | 'learn' | 'test' | 'match';
+export type Mode = 'overview' | 'blanks' | 'flashcards' | 'learn' | 'test' | 'match' | 'recall';
 export type StudyModeId = Exclude<Mode, 'overview'>;
-export const MODES: ReadonlyArray<{ id: StudyModeId; label: string; blurb: string }> = [
-  { id: 'blanks', label: 'Fill in blanks', blurb: 'Type the missing words in your own notes.' },
-  { id: 'flashcards', label: 'Flashcards', blurb: 'Flip cards and sort what you know.' },
-  { id: 'learn', label: 'Learn', blurb: 'Short rounds until every card is mastered.' },
-  { id: 'test', label: 'Test', blurb: 'A practice test, graded at the end.' },
-  { id: 'match', label: 'Match', blurb: 'Pair terms and definitions against the clock.' }
+/**
+ * The study modes, each named with the learning method it uses. Spaced review
+ * (the Review screen) schedules what every mode records.
+ */
+export const MODES: ReadonlyArray<{ id: StudyModeId; label: string; blurb: string; method: string; why: string }> = [
+  { id: 'blanks', label: 'Fill in blanks', blurb: 'Type the missing words in your own notes.', method: 'Cloze deletion', why: 'Recalling a word in its own sentence ties it to the context you will need it in.' },
+  { id: 'flashcards', label: 'Flashcards', blurb: 'Flip cards and sort what you know.', method: 'Active recall', why: 'Answering before you flip is what makes a memory stick, more than rereading.' },
+  { id: 'learn', label: 'Learn', blurb: 'Short rounds until every card is mastered.', method: 'Mastery learning', why: 'Cards move from multiple choice to typed answers, and missed ones come back until you get them.' },
+  { id: 'test', label: 'Test', blurb: 'A practice test, graded at the end.', method: 'Retrieval practice', why: 'Mixed question types under test conditions show what you actually know.' },
+  { id: 'match', label: 'Match', blurb: 'Pair terms and definitions against the clock.', method: 'Speed drill', why: 'Fast pairing builds quick, automatic links between a term and its meaning.' },
+  { id: 'recall', label: 'Recall', blurb: 'Write all you remember, then see what you left out.', method: 'Free recall', why: 'Pulling everything from memory with no cues is the hardest and most durable kind of practice.' }
 ];
 /** One colour per mode, the same as on the project page (styles.css .c-*). */
 export const MODE_COLOR: Record<StudyModeId, string> = {
@@ -33,7 +39,8 @@ export const MODE_COLOR: Record<StudyModeId, string> = {
   flashcards: 'c-cobalt',
   learn: 'c-violet',
   test: 'c-mint',
-  match: 'c-amber'
+  match: 'c-amber',
+  recall: 'c-coral'
 };
 export const modeLabel = (mode: Mode): string => (mode === 'overview' ? 'Overview' : MODES.find((m) => m.id === mode)?.label ?? 'Overview');
 
@@ -159,6 +166,8 @@ function testOutcomes(result: TestResult): { outcomes: Array<[string, ReviewOutc
 
 type ModeProps = {
   mode: Exclude<StudyModeId, 'blanks'>;
+  /** Open another of this set's modes (Recall hands its misses to flashcards). */
+  onOpenMode?: (mode: StudyModeId) => void;
   title: string;
   difficulty: number;
   study: StudySetState;
@@ -211,6 +220,12 @@ export function SetCardList({ title, difficulty, study }: { title: string; diffi
   );
 }
 
+/** Best free-recall score, as a percentage of the set's terms, from stored attempts. */
+export function recallBest(progress: SetProgress): number | null {
+  const scores = progress.attempts.filter((a) => a.mode === 'recall' && a.total > 0).map((a) => Math.round((a.correct / a.total) * 100));
+  return scores.length ? Math.max(...scores) : null;
+}
+
 /** What the set home shows under each mode: where the learner stands in it. */
 function modeStat(id: StudyModeId, study: StudySetState, blanks: { answered: number; total: number; score: string | null }): string | null {
   const { cards, progress } = study;
@@ -227,6 +242,10 @@ function modeStat(id: StudyModeId, study: StudySetState, blanks: { answered: num
       return progress.testBest === null ? 'not taken yet' : `best ${progress.testBest}%`;
     case 'match':
       return progress.matchBest === null ? 'not played yet' : `best ${formatTenths(progress.matchBest)}`;
+    case 'recall': {
+      const best = recallBest(progress);
+      return best === null ? 'not tried yet' : `best ${best}%`;
+    }
   }
 }
 
@@ -255,6 +274,9 @@ export function ModeGrid({ study, blanks, onOpen, onReview }: HomeProps) {
                 <span className="mode-num">{String(i + 1).padStart(2, '0')}</span>
               </span>
               <span className="mode-card-title">{m.label}</span>
+              <span className="mode-card-method" title={m.why}>
+                {m.method}
+              </span>
               <span className="mode-card-blurb">{m.id !== 'blanks' && noCards ? 'Needs cards first.' : m.blurb}</span>
               {stat && <span className="mode-card-stat">{stat}</span>}
             </button>
@@ -267,7 +289,7 @@ export function ModeGrid({ study, blanks, onOpen, onReview }: HomeProps) {
 }
 
 /** The study screen for one card-based mode. */
-export function StudyMode({ mode, title, difficulty, study, onAsk }: ModeProps) {
+export function StudyMode({ mode, title, difficulty, study, onAsk, onOpenMode }: ModeProps) {
   const { cards, cardsError, progress, updateProgress, source } = study;
   const toggleStar = useCallback((id: string) => updateProgress((p) => ({ ...p, starred: toggle(p.starred, id) })), [updateProgress]);
   const answered = useCallback(
@@ -339,6 +361,28 @@ export function StudyMode({ mode, title, difficulty, study, onAsk }: ModeProps) 
             const withAttempt = addAttempt({ ...p, testBest: best }, { at: Date.now(), mode: 'test', correct: result.correct, total: result.total, missed });
             return recordOutcomes(withAttempt, outcomes, today());
           });
+        }}
+      />
+    );
+  }
+  if (mode === 'recall') {
+    return (
+      <Recall
+        title={title}
+        cards={cards}
+        best={recallBest(progress)}
+        onAsk={onAsk}
+        onChecked={({ recalled, missed }) =>
+          updateProgress((p) => {
+            const withAttempt = addAttempt(p, { at: Date.now(), mode: 'recall', correct: recalled.length, total: cards.length, missed });
+            const outcomes = [...recalled.map((id) => [id, 'self-known'] as [string, ReviewOutcome]), ...missed.map((id) => [id, 'self-learning'] as [string, ReviewOutcome])];
+            return recordOutcomes(withAttempt, outcomes, today());
+          })
+        }
+        onStudyMissed={(ids) => {
+          // A new flashcards pass with only the missed cards left to sort: the recalled ones count as known.
+          updateProgress((p) => ({ ...p, known: cards.map((c) => c.id).filter((id) => !ids.includes(id)), learning: [] }));
+          onOpenMode?.('flashcards');
         }}
       />
     );

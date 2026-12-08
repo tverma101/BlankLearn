@@ -10,7 +10,7 @@ type Props = {
   onReview?: () => void;
 };
 
-const MODE_LABEL = { notes: 'Blanks', learn: 'Learn', test: 'Test', review: 'Review' } as const;
+const MODE_LABEL = { notes: 'Blanks', learn: 'Learn', test: 'Test', review: 'Review', recall: 'Recall' } as const;
 
 /** PRD-4: what is due, what is memorized (top review box), recent accuracy and the cards missed most. All derived from stored attempts. */
 export default function ProgressPanel({ progress, cards, day, onReview }: Props) {

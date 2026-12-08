@@ -8,7 +8,7 @@
     <title>BlankLearn: paste your notes, get quizzed</title>
     <meta
       name="description"
-      content="BlankLearn turns Markdown and LaTeX notes into fill-in-the-blank practice, flashcards, learn rounds, practice tests, a match game and spaced review. Free and open source."
+      content="BlankLearn turns Markdown and LaTeX notes into fill-in-the-blank practice, flashcards, learn rounds, practice tests, a match game, free recall and spaced review. Free and open source."
     />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="BlankLearn: paste your notes, get quizzed" />
@@ -51,6 +51,7 @@
         --violet: #a45bff; --violet-soft: #f8f1ff;
         --mint: #17d69e; --mint-soft: #e9fbf5;
         --amber: #ffc81f; --amber-soft: #fff9e5;
+        --coral: #ff6b4a; --coral-soft: #fff1ed;
 
         --sans: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
         --mono: 'Geist Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
@@ -84,6 +85,7 @@
         --violet-soft: #230f40;
         --mint-soft: #06291f;
         --amber-soft: #2b2106;
+        --coral-soft: #2e100a;
       }
 
       * { box-sizing: border-box; }
@@ -235,11 +237,16 @@
       .modes .block .icon { width: 20px; height: 20px; }
       .modes h3 { margin: auto 0 0; padding-top: 28px; font-size: 24px; font-weight: 500; letter-spacing: -0.03em; }
       .modes p { margin: 0; min-height: 3.1em; color: var(--fg-2); font-size: 15px; }
+      .modes .method { color: var(--fg-3); font: 500 11px/1.3 var(--mono, ui-monospace, monospace); letter-spacing: 0.08em; text-transform: uppercase; }
+      /* Seven cards: review, which schedules all the others, takes the last row. */
+      .modes li:last-child { grid-column: 1 / -1; min-height: 0; }
+      @media (max-width: 560px) { .modes li:last-child { grid-column: auto; } }
       .c-lime { --c: var(--lime); --soft: var(--lime-soft); }
       .c-cobalt { --c: var(--cobalt); --soft: var(--cobalt-soft); }
       .c-violet { --c: var(--violet); --soft: var(--violet-soft); }
       .c-mint { --c: var(--mint); --soft: var(--mint-soft); }
       .c-amber { --c: var(--amber); --soft: var(--amber-soft); }
+      .c-coral { --c: var(--coral); --soft: var(--coral-soft); }
       .c-ink { --c: var(--line-strong); --soft: var(--card); }
 
       /* features */
@@ -324,6 +331,7 @@
       <symbol id="i-cards" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></symbol>
       <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /></symbol>
       <symbol id="i-clipboard" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><path d="m9 14 2 2 4-4" /></symbol>
+      <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6" /><path d="M10 21h4" /><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3z" /></symbol>
       <symbol id="i-timer" viewBox="0 0 24 24"><path d="M10 2h4" /><path d="m12 14 3-3" /><circle cx="12" cy="14" r="8" /></symbol>
       <symbol id="i-calendar" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M16 2v4" /><path d="M8 2v4" /><path d="M3 10h18" /><path d="m9 16 2 2 4-4" /></symbol>
       <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 18a6 6 0 0 0 0-12v12z" /></symbol>
@@ -401,7 +409,7 @@
         <div class="statement">
           <div><span class="tag"><i></i>What it does</span></div>
           <p class="say">
-            BlankLearn turns <b>your own notes</b> into <b>six ways to study</b>, blanks <b>the words worth
+            BlankLearn turns <b>your own notes</b> into <b>seven ways to study</b>, blanks <b>the words worth
             knowing</b> and brings each card back <b>just before you'd forget it</b>.
           </p>
         </div>
@@ -414,7 +422,7 @@
           <li class="step solid">
             <div class="head"><span class="meta">02.</span><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-pencil" /></svg></span></div>
             <h3>Practice</h3>
-            <p>Fill in the blanks, flip flashcards, work through learn rounds, take a test or race the match timer.</p>
+            <p>Fill in the blanks, flip flashcards, work through learn rounds, take a test, race the match timer or write out all you remember.</p>
           </li>
           <li class="step c-violet">
             <div class="head"><span class="meta">03.</span><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-calendar" /></svg></span></div>
@@ -428,39 +436,51 @@
         <div class="wrap">
           <span class="tag" style="--c: var(--cobalt)"><i></i>01 · Study modes</span>
           <div class="sec-head">
-            <h2>One set. <span class="dim">Six ways to study.</span></h2>
+            <h2>One set. <span class="dim">Seven ways to study.</span></h2>
             <p class="sub">Cards come from your definitions, <code>Term: definition</code> lists, tables and bold key terms. Edit them or import more.</p>
           </div>
           <ul class="modes">
             <li class="c-lime">
               <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-pencil" /></svg></span><span class="meta">01</span></div>
               <h3>Fill in the blanks</h3>
+              <span class="method">Cloze deletion</span>
               <p>Your own notes with the key terms taken out. A slider sets how many.</p>
             </li>
             <li class="c-cobalt">
               <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-cards" /></svg></span><span class="meta">02</span></div>
               <h3>Flashcards</h3>
+              <span class="method">Active recall</span>
               <p>Flip, sort into know and still learning, shuffle.</p>
             </li>
             <li class="c-violet">
               <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-target" /></svg></span><span class="meta">03</span></div>
               <h3>Learn</h3>
+              <span class="method">Mastery learning</span>
               <p>Short rounds that move from multiple choice to typed answers.</p>
             </li>
             <li class="c-mint">
               <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-clipboard" /></svg></span><span class="meta">04</span></div>
               <h3>Test</h3>
+              <span class="method">Retrieval practice</span>
               <p>A practice paper: written, multiple choice, true/false and matching.</p>
             </li>
             <li class="c-amber">
               <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-timer" /></svg></span><span class="meta">05</span></div>
               <h3>Match</h3>
+              <span class="method">Speed drill</span>
               <p>A timed game pairing terms with their definitions.</p>
             </li>
+            <li class="c-coral">
+              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-bulb" /></svg></span><span class="meta">06</span></div>
+              <h3>Recall</h3>
+              <span class="method">Free recall</span>
+              <p>Write everything you remember, then see which terms you left out. Checked in your browser.</p>
+            </li>
             <li class="c-ink">
-              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-calendar" /></svg></span><span class="meta">06</span></div>
+              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-calendar" /></svg></span><span class="meta">07</span></div>
               <h3>Review</h3>
-              <p>Spaced repetition across every set, at 1, 2, 4, 8 and 16 days.</p>
+              <span class="method">Spaced, interleaved repetition</span>
+              <p>Every set's due cards, mixed together, at 1, 2, 4, 8 and 16 days.</p>
             </li>
           </ul>
         </div>

@@ -41,7 +41,7 @@ export const SETTINGS_LABELS: Readonly<Record<SettingsSection, string>> = {
 };
 
 const TOP_VIEWS = ['library', 'review', 'dashboard', 'create', 'settings'] as const;
-const SET_MODES: readonly Mode[] = ['blanks', 'flashcards', 'learn', 'test', 'match'];
+const SET_MODES: readonly Mode[] = ['blanks', 'flashcards', 'learn', 'test', 'match', 'recall'];
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);

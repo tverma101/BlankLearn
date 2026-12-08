@@ -41,7 +41,9 @@ afterEach(cleanup);
 
 describe('chat study actions', () => {
   it('matches actions by any word prefix', () => {
-    expect(matchActions('').map((a) => a.id)).toEqual(['flashcards', 'explain', 'tricks', 'quiz', 'notes']);
+    expect(matchActions('').map((a) => a.id)).toEqual(['flashcards', 'explain', 'tricks', 'quiz', 'teach', 'why', 'plan', 'notes']);
+    expect(matchActions('te').map((a) => a.id)).toEqual(['teach']);
+    expect(matchActions('why').map((a) => a.id)).toEqual(['why']);
     expect(matchActions('qu').map((a) => a.id)).toEqual(['quiz']);
     expect(matchActions('tr').map((a) => a.id)).toEqual(['tricks']);
     expect(matchActions('NOTES').map((a) => a.id)).toEqual(['notes']);
@@ -52,6 +54,9 @@ describe('chat study actions', () => {
     expect(actionPrompt('flashcards', true)).toBe('Make 10 flashcards from my notes.');
     expect(actionPrompt('flashcards', false)).toBe('Make 10 flashcards about ');
     expect(actionPrompt('quiz', false).endsWith('about ')).toBe(true);
+    expect(actionPrompt('teach', true).endsWith('My explanation: ')).toBe(true);
+    expect(actionPrompt('why', false).endsWith('about ')).toBe(true);
+    expect(actionPrompt('plan', true)).toMatch(/recall, review\)\. My exam is in $/);
   });
 
   it('drops the cards block from the reading flow', () => {
@@ -68,7 +73,7 @@ describe('chat study actions', () => {
     expect(plus.getAttribute('aria-expanded')).toBe('true');
     const menu = screen.getByRole('menu', { name: 'Study actions' });
     const items = within(menu).getAllByRole('menuitem');
-    expect(items.map((i) => i.querySelector('.as-menu-label')?.textContent)).toEqual(['Make flashcards', 'Explain simply', 'Memory tricks', 'Quiz me', 'Attach notes']);
+    expect(items.map((i) => i.querySelector('.as-menu-label')?.textContent)).toEqual(['Make flashcards', 'Explain simply', 'Memory tricks', 'Quiz me', 'Teach it back', 'Ask me why', 'Study plan', 'Attach notes']);
     expect(document.activeElement).toBe(items[0]);
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
@@ -76,7 +81,7 @@ describe('chat study actions', () => {
     expect(document.activeElement).toBe(items[3]);
     fireEvent.keyDown(menu, { key: 'ArrowUp' });
     fireEvent.keyDown(menu, { key: 'End' });
-    expect(document.activeElement).toBe(items[4]);
+    expect(document.activeElement).toBe(items[7]);
     fireEvent.click(items[3]!);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(box().value).toBe(actionPrompt('quiz', false));
@@ -110,7 +115,7 @@ describe('chat study actions', () => {
     render(<Assistant {...props(onClose)} contextSetId="set1" />);
     fireEvent.change(box(), { target: { value: '/' } });
     const list = screen.getByRole('listbox', { name: 'Study actions' });
-    expect(within(list).getAllByRole('option')).toHaveLength(5);
+    expect(within(list).getAllByRole('option')).toHaveLength(8);
     expect(box().getAttribute('aria-controls')).toBe(list.id);
     expect(box().getAttribute('aria-activedescendant')).toBe(within(list).getAllByRole('option')[0]!.id);
 
@@ -120,7 +125,7 @@ describe('chat study actions', () => {
 
     fireEvent.change(box(), { target: { value: '/m' } });
     const options = within(screen.getByRole('listbox')).getAllByRole('option');
-    expect(options.map((o) => o.querySelector('.as-menu-label')?.textContent)).toEqual(['Make flashcards', 'Memory tricks', 'Quiz me']);
+    expect(options.map((o) => o.querySelector('.as-menu-label')?.textContent)).toEqual(['Make flashcards', 'Memory tricks', 'Quiz me', 'Ask me why']);
     fireEvent.keyDown(box(), { key: 'ArrowDown' });
     expect(box().getAttribute('aria-activedescendant')).toBe(options[1]!.id);
     fireEvent.keyDown(box(), { key: 'Enter' });

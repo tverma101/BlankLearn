@@ -50,12 +50,19 @@ sidebar, or pick System in Settings to follow your device.
 - Edit blanks: remove a blank or blank any word or phrase; answers you typed are kept.
 - Open .md, .txt, .pdf or .docx files; PDF and Word text is read in the browser.
 - Study sets: cards are extracted from your notes (definitions, `Term: definition`
-  lists, tables and bold key terms) and studied in five modes: notes (cloze),
-  flashcards, learn, practice test and a timed match game.
+  lists, tables and bold key terms) and studied in six modes, each built on a
+  well-tested learning method: notes (cloze deletion), flashcards (active
+  recall), learn (mastery learning), practice test (retrieval practice), a
+  timed match game (speed drill) and recall (free recall: write everything you
+  remember, then see which terms you left out, checked in the browser).
 - Edit, add and delete cards; import from a spreadsheet, Quizlet or Anki export;
   export as .csv, tab-separated text or a set backup.
 - Spaced review: missed cards come back tomorrow, known ones 2, 4, 8 and 16 days later,
-  across every set.
+  across every set, with sets interleaved so a sitting mixes topics.
+- Optional Ask AI study actions (with your own key): make flashcards, explain
+  simply, memory tricks, quiz me, teach it back (Feynman technique), ask me why
+  (elaborative questioning) and a spaced study plan, from `/` or `+` in the
+  composer.
 - A library of saved sets with honest progress (due today, memorized, recent
   scores, most-missed cards), a progress ring per set, and a hover card with
   each set's stats and modes.
