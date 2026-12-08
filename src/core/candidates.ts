@@ -530,6 +530,25 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
   const shadowPhraseMax = Math.max(TERM_SHADOW_MAX_WORDS, phraseMax);
   for (const node of parsed.textNodes) {
     const toks = nodeToks.get(node) ?? [];
+    // The name owner is consulted once per node. The same runs decide which
+    // spans are shadowed and whether a nominal run starts with a complete
+    // name subject; repeated `enumerateNameRuns` calls could disagree if the
+    // helper changes, and would repeat the phrase proof for every run.
+    const nameRuns = enumerateNameRuns(toks);
+    const nameRunByStart = new Map(nameRuns.map((run) => [run.start, run]));
+    const provenNameRunStarts = new Set(
+      nameRuns
+        .filter((run) => isProvenNounPhrase(source, node, toks, run.start, run.head))
+        .map((run) => run.start),
+    );
+    const hasCompleteNamePrefix = (from: number, to: number): boolean => {
+      const prefix = nameRunByStart.get(from);
+      return (
+        prefix !== undefined &&
+        prefix.head === to - 1 &&
+        provenNameRunStarts.has(prefix.start)
+      );
+    };
     for (const w of enumeratePhrases(node, toks, shadowPhraseMax)) {
       if (!isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
       // A cue-containing window is not a term, so it cannot shadow the
@@ -615,9 +634,9 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     // fragment. Shadow the run and every sub-span, including the first name
     // word: `Watson` is not a term inside `Watson and Crick model`, and
     // `Van der`/`force` are not terms inside `Van der Waals force`.
-    for (const run of enumerateNameRuns(toks)) {
+    for (const run of nameRuns) {
       if (hasDefinitionCue(toks, run.start, run.head)) continue;
-      if (isProvenNounPhrase(source, node, toks, run.start, run.head)) continue;
+      if (provenNameRunStarts.has(run.start)) continue;
       for (let i = run.start; i <= run.head; i += 1) {
         const tok = toks[i] as Tok;
         shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
@@ -661,6 +680,12 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     // tokens: the term is blanked whole or not at all.
     for (const w of enumerateNominalRuns(node, toks)) {
       if (hasDefinitionCue(toks, w.from, w.to)) continue;
+      // A proven name prefix is a complete subject; the trailing word is its
+      // predicate, not the rest of a longer term. This is the same verdict
+      // the name shadowing above consumes, so the name is never silenced as
+      // a prefix of `Van der Waals force functions` or `Nernst equation
+      // functions`.
+      if (hasCompleteNamePrefix(w.from, w.to)) continue;
       if (w.to - w.from + 1 <= phraseMax) continue;
       // A proven run longer than the phrase cap cannot be blanked whole, so
       // every fragment of it is truncation. Silence all tokens and sub-spans.
@@ -704,6 +729,9 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
       if (isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
       const firstTok = toks[w.from] as Tok;
       const ambiguousTail = requiresThirdPersonDisambiguation(node, toks, w.from, w.to);
+      // A proven name subject followed by an ambiguous predicate is a
+      // complete subject, not the prefix of a nominal run.
+      if (hasCompleteNamePrefix(w.from, w.to)) continue;
       // Sentence-start capitalisation is ordinary orthography, not a proper
       // name. Only a mid-sentence capital or an acronym is a name signal.
       const namedStart =
@@ -712,7 +740,8 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
           (!firstTok.sentenceStart && /^\p{Lu}/u.test(firstTok.text)));
       // A proven term that is only a prefix of the run (`sodium potassium` in
       // `sodium potassium pump`) is a truncation too; silence the entire run
-      // rather than emitting the prefix.
+      // rather than emitting the prefix. A proven name prefix was handled
+      // above as a complete subject.
       let provenPrefix = false;
       for (let end = w.from + 1; end < w.to; end += 1) {
         if (isProvenNounPhrase(source, node, toks, w.from, end)) {
@@ -742,6 +771,11 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     // truncations, so shadow every window and token in the run at this
     // occurrence rather than emitting a head or interior slice.
     for (const w of enumerateNominalAmbiguityRuns(node, toks)) {
+      // A proven window is a complete term, not an ambiguous truncation. A
+      // plural name head such as `interactions` can appear here even though
+      // the complete name span is already proven; shadowing it would silence
+      // `Van der Waals interactions functions` and its siblings.
+      if (isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
       for (let i = w.from; i <= w.to; i += 1) {
         const tok = toks[i] as Tok;
         shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));

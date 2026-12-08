@@ -456,6 +456,36 @@ describe('automatic blank quality', () => {
     }
   });
 
+  it('keeps plural name heads whole and never blanks the predicate', () => {
+    const cases: Array<[string, string]> = [
+      // A single-word name with a singular head and an intransitive predicate
+      // must not be silenced by the trailing `-s` ambiguity.
+      ['Nernst equation functions.', 'Nernst equation'],
+      // A multiword name whose head is separated from its predicate by no
+      // positive noun morphology still owns the whole head.
+      ['Van der Waals force functions.', 'Van der Waals force'],
+      ['Van der Waals interactions functions.', 'Van der Waals interactions'],
+      ['Van der Waals forces functions.', 'Van der Waals forces'],
+      ['Van der Waals forces are weak.', 'Van der Waals forces'],
+      ['Lineweaver Burk plots function.', 'Lineweaver Burk plots'],
+      ['Hardy Weinberg principles describe allele frequencies.', 'Hardy Weinberg principles'],
+      ['Watson and Crick models function.', 'Watson and Crick models'],
+      // The name stops before the predicate; `works` and `well` stay visible.
+      ['Hardy Weinberg works well.', 'Hardy Weinberg'],
+    ];
+    for (const [source, expected] of cases) {
+      for (const difficulty of [70, 85]) {
+        const texts = blankTexts(source, difficulty);
+        expect(texts, `${source} @${difficulty}`).toContain(expected);
+        for (const fragment of ['well', 'functions', 'function', 'works', 'Van der']) {
+          expect(texts, `${source} @${difficulty} fragment ${fragment}`).not.toContain(
+            fragment,
+          );
+        }
+      }
+    }
+  });
+
   it('keeps quantities with their units instead of blanking a bare numeral', () => {
     const cases: Array<[string, string]> = [
       ['The membrane potential is about -70 mV in a resting neuron.', '-70 mV'],
