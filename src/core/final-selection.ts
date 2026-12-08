@@ -16,6 +16,7 @@ import { createAnswerVisibility } from './leaks.js';
 import { IntervalSet, buildRangeIndex, rangeKeyOf, validSourceRange } from './ranges.js';
 import {
   DEFAULT_MIN_TOKEN_GAP,
+  OBJECT_SEED_MIN_TOKEN_GAP,
   allowsRepeatedAnswers,
   buildBlockTokenIndex,
   createBlockCapPolicy,
@@ -61,6 +62,12 @@ export function buildFinalSelection(args: {
   // The selector already enforced the default gap. Refill must apply it too,
   // while an injected/legacy selected list keeps its historical exemptions.
   const refillMinGap = minGap ?? DEFAULT_MIN_TOKEN_GAP;
+  // An object seed is the direct object of the predicate that follows its
+  // sentence's subject term. One visible word between the two is that
+  // predicate (`tense describes actions`), not a clue to either answer, so
+  // both sides of a definition can be tested. Two or more words remain a
+  // genuine adjacency risk and keep the configured gap.
+  const objectSeedMinGap = Math.min(refillMinGap, OBJECT_SEED_MIN_TOKEN_GAP);
   const allowRepeats = allowsRepeatedAnswers(args.options);
   const excludedRangeIndex = buildRangeIndex(args.excludedRanges);
   const protectedIndex = buildRangeIndex(parsed.protectedSpans.map((span) => span.range));
@@ -424,7 +431,7 @@ export function buildFinalSelection(args: {
     ).sort(comparePreparedScore);
     for (const prepared of objectPool) {
       if (final.length >= args.target) break;
-      tryRefill(prepared, refillMinGap, false);
+      tryRefill(prepared, objectSeedMinGap, false);
     }
     result = final;
   }

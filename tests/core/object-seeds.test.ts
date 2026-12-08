@@ -24,6 +24,27 @@ describe('object/complement seeds', () => {
     expect(blankTexts(fixture('spanish-preterite'), 75)).toContain('habitual past actions');
   });
 
+  it('tests both sides of a definition when one visible predicate separates them', () => {
+    const source = fixture('spanish-preterite');
+    for (const difficulty of [50, 75, 100]) {
+      const result = generateCloze({ sourceMarkdown: source, difficulty });
+      const blanks = result.blanks.map((blank) =>
+        source.slice(blank.range.start, blank.range.end),
+      );
+      expect(blanks, `@${difficulty}`).toEqual(
+        expect.arrayContaining(['preterite tense', 'completed actions']),
+      );
+      const subject = result.blanks.find(
+        (blank) => source.slice(blank.range.start, blank.range.end) === 'preterite tense',
+      );
+      const object = result.blanks.find(
+        (blank) => source.slice(blank.range.start, blank.range.end) === 'completed actions',
+      );
+      expect(subject && object, `@${difficulty}`).toBeTruthy();
+      expect(source.slice(subject!.range.end, object!.range.start).trim()).toBe('describes');
+    }
+  });
+
   it('never fills the interior tail of a complete object term', () => {
     const source = fixture('spanish-preterite');
     for (const difficulty of [50, 75, 100]) {
