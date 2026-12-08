@@ -80,7 +80,7 @@ that knows every policy:
   non-nominal words are never objects or standalone blanks. This rule shipped
   in `blanklearn-cloze-v36`; `npm run quality` and `GET /api/health` are the
   source of truth for the current engine version (they printed
-  `blanklearn-cloze-v39` in the 2026-12-08 acceptance run). The word proof
+  `blanklearn-cloze-v40` in the 2026-12-08 acceptance run). The word proof
   consumes the finite-verb verdict too, so a bare predicate can never be a
   standalone blank.
 - `substantive.ts` owns whether a candidate is study content: a heading or a

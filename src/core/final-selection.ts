@@ -372,23 +372,32 @@ export function buildFinalSelection(args: {
   };
 
   if (args.target > 0 && final.length < args.target) {
+    const latePool = dedupePrepared(
+      (args.lateCandidates ?? [])
+        .filter((candidate) => isRecord(candidate) && candidate.eligible === true)
+        .map(prepare)
+        .filter((entry): entry is PreparedCandidate => entry !== null),
+    ).sort(comparePreparedScore);
+    // Compound and hyphenated card terms outrank generic refill: they are
+    // exactly the answer side the extractor often scores below threshold
+    // (`sorted array`, `stationary point`, `Estates-General`), while refill
+    // is sub-threshold prose. A one-word card subject (`writer`) is only the
+    // sentence subject, so it keeps the old last-resort role below.
+    const isCompoundCardTerm = (candidate: Candidate): boolean =>
+      candidate.kind === 'phrase' || /[-/]/u.test(candidate.surface);
+    const priorityLate = latePool.filter((entry) => isCompoundCardTerm(entry.candidate));
+    const deferredLate = latePool.filter((entry) => !isCompoundCardTerm(entry.candidate));
+    for (const prepared of priorityLate) {
+      if (final.length >= args.target) break;
+      tryRefill(prepared, refillMinGap, false);
+    }
     for (const prepared of backfillPool) {
       if (final.length >= args.target) break;
       tryRefill(prepared, refillMinGap, true);
     }
-    // Card terms are the last ordinary resort: they may use quota normal
-    // selection and normal refill could not fill, but never displace either.
-    if (args.lateCandidates?.length && final.length < args.target) {
-      const latePool = dedupePrepared(
-        args.lateCandidates
-          .filter((candidate) => isRecord(candidate) && candidate.eligible === true)
-          .map(prepare)
-          .filter((entry): entry is PreparedCandidate => entry !== null),
-      ).sort(comparePreparedScore);
-      for (const prepared of latePool) {
-        if (final.length >= args.target) break;
-        tryRefill(prepared, refillMinGap, false);
-      }
+    for (const prepared of deferredLate) {
+      if (final.length >= args.target) break;
+      tryRefill(prepared, refillMinGap, false);
     }
   }
 

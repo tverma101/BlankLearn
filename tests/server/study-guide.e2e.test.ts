@@ -313,15 +313,9 @@ describe('study-guide generation end to end', () => {
             overrides: { exclude: [{ text: term }] },
           },
         });
-        if (difficulty === 45 && term === 'protein quality control') {
-          // Shadowing the `dependent glucose` prefix leaves `control system`
-          // as the only 45 blank; excluding its containing phrase correctly
-          // leaves no usable blank. The request must fail closed, not emit a
-          // fragment of the excluded phrase.
-          expect(excluded.statusCode, `exclude ${term} @${difficulty}`).toBe(422);
-          expect(excluded.json()).toMatchObject({ code: 'NO_ELIGIBLE_CANDIDATES' });
-          continue;
-        }
+        // Excluding this phrase no longer empties the document: the sodium
+        // dependent glucose transporters card is a complete usable blank at
+        // every difficulty, so the request succeeds without a fragment.
         expect(excluded.statusCode, `exclude ${term} @${difficulty}`).toBe(200);
         const excludedBody = excluded.json() as GenerateResponse;
         const excludedTexts = excludedBody.blanks.map((blank) =>

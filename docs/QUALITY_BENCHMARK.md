@@ -78,17 +78,17 @@ The committed baseline is the gate's recorded floor, not a target. The stored
 key-fact values now match the live run, and the expected-fact entries are current
 measurements. At the time of writing:
 
-- key-fact recall at difficulty >= 50: **115 / 138 (0.833)**; the committed gate
+- key-fact recall at difficulty >= 50: **119 / 138 (0.862)**; the committed gate
   baseline records the same value, so a 3-point regression is caught
 - card precision: **32 / 32 (1.000)**; no labelled must-not-card span yields a
   card
 - expected facts: **8 fixtures, 32 labelled cue/answer pairs**; cue precision
   and recall are **32/32 (1.000)**; at default difficulty 50, answer precision
-  is **52/52 (1.000)**, answer recall and fact recall are **28/32 (0.875)**, and
+  is **55/55 (1.000)**, answer recall and fact recall are **32/32 (1.000)**, and
   there are **0** expected-answer false positives. The French Revolution
-  fixture's two ordinary-prose blanks (`Paris`, `short timeline`) are excluded
-  from expected-answer precision and remain capped by the separate
-  `ordinaryProseBlankCount` baseline at 2. The gate pins the per-fixture and
+  fixture's one ordinary-prose blank (`Paris`) is excluded from expected-answer
+  precision and remains capped by the separate `ordinaryProseBlankCount`
+  baseline at 1. The gate pins the per-fixture and
   per-difficulty measured values in the baseline; the #110 floors are 0.80
   precision and 0.70 recall at default settings, so the current run passes
   both.
