@@ -117,6 +117,52 @@ export function cardsFromReply(text: string): CardPair[] {
   return out.slice(0, 200);
 }
 
+/** Study actions offered by the chat's + menu and / commands. */
+export type ChatActionId = 'flashcards' | 'explain' | 'tricks' | 'quiz' | 'notes';
+export type ChatAction = { id: ChatActionId; label: string; hint: string };
+
+export const CHAT_ACTIONS: readonly ChatAction[] = [
+  { id: 'flashcards', label: 'Make flashcards', hint: 'Cards you can save to a set' },
+  { id: 'explain', label: 'Explain simply', hint: 'The hardest idea, in plain words' },
+  { id: 'tricks', label: 'Memory tricks', hint: 'Mnemonics for what keeps slipping' },
+  { id: 'quiz', label: 'Quiz me', hint: 'Five questions, one at a time' },
+  { id: 'notes', label: 'Attach notes', hint: "Send a set's notes with your message" }
+];
+
+/** Actions whose name starts with what follows the slash ("/qu" → Quiz me); every word counts. */
+export function matchActions(query: string): ChatAction[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...CHAT_ACTIONS];
+  return CHAT_ACTIONS.filter((a) => a.label.toLowerCase().split(' ').some((w) => w.startsWith(q)) || a.label.toLowerCase().startsWith(q));
+}
+
+/** The request an action puts in the box, ready to edit. Without notes, it ends where the topic goes. */
+export function actionPrompt(id: Exclude<ChatActionId, 'notes'>, hasNotes: boolean): string {
+  const from = hasNotes ? 'from my notes.' : 'about ';
+  switch (id) {
+    case 'flashcards':
+      return `Make 10 flashcards ${from}`;
+    case 'explain':
+      return hasNotes ? 'Explain the hardest idea in my notes simply.' : 'Explain simply: ';
+    case 'tricks':
+      return hasNotes ? 'Give me memory tricks for the hardest terms in my notes.' : 'Give me memory tricks for ';
+    case 'quiz':
+      return hasNotes ? 'Quiz me on my notes with 5 quick questions, one at a time.' : 'Quiz me with 5 quick questions, one at a time, about ';
+  }
+}
+
+/**
+ * A reply split around its first ```cards block, which the chat shows as a
+ * compact preview in that place. Later cards blocks are dropped from the text.
+ */
+export function splitAtCards(text: string): { before: string; after: string } {
+  const block = /```cards[^\n]*\n[\s\S]*?(?:```|$)/;
+  const at = block.exec(text);
+  if (!at) return { before: text.trim(), after: '' };
+  const after = text.slice(at.index + at[0].length).replace(new RegExp(block.source, 'g'), '');
+  return { before: text.slice(0, at.index).trim(), after: after.trim() };
+}
+
 /** Cards in a reply that is still arriving: only lines that have ended, so a half-written row never shows. */
 export function cardsSoFar(text: string): CardPair[] {
   const end = text.lastIndexOf('\n');
