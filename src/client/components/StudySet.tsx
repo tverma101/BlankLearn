@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CardEdits, StudyCard } from '../../core/facts';
 import type { ReviewOutcome } from '../../core/review';
 import type { TestResult } from '../../core/study';
@@ -44,6 +44,8 @@ export type StudySetState = {
   cardsError: string | null;
   progress: SetProgress;
   updateProgress: (change: (progress: SetProgress) => SetProgress) => void;
+  /** Resolve this set's cards, waiting for the in-flight request if needed. */
+  waitForCards: () => Promise<StudyCard[] | null>;
   /** Re-read progress written by another screen (review). */
   reload: () => void;
 };
@@ -64,6 +66,20 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
     setCards(null);
     setCardsError(null);
   }
+
+  const cardsRef = useRef(cards);
+  cardsRef.current = cards;
+  const cardsErrorRef = useRef(cardsError);
+  cardsErrorRef.current = cardsError;
+  const cardsRequest = useRef<{ setId: string; promise: Promise<StudyCard[] | null> } | null>(null);
+
+  const waitForCards = useCallback((): Promise<StudyCard[] | null> => {
+    if (cardsRef.current !== null || cardsErrorRef.current !== null) {
+      return Promise.resolve(cardsRef.current);
+    }
+    const request = cardsRequest.current;
+    return request?.setId === setId ? request.promise : Promise.resolve(null);
+  }, [setId]);
 
   const editsKey = JSON.stringify(progress.edits);
   const source = useMemo<StudySource | null>(() => {
@@ -86,9 +102,9 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
   useEffect(() => {
     if (!source || !setId) return;
     const controller = new AbortController();
-    fetchCards(source, controller.signal)
+    const request = fetchCards(source, controller.signal)
       .then(({ cards: next }) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) return null;
         setCards(next);
         setCardsError(null);
         // Forget sorting for cards that no longer exist. Deleted cards keep their
@@ -106,9 +122,10 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
             mastery: Object.fromEntries(Object.entries(p.mastery).filter(([id]) => keep(id)))
           };
         });
+        return next;
       })
       .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) return null;
         setCards([]);
         setCardsError(
           err instanceof ApiError && err.status === 422
@@ -117,11 +134,16 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
               ? err.message
               : 'Could not load cards. Please try again.'
         );
+        return null;
       });
-    return () => controller.abort();
+    cardsRequest.current = { setId, promise: request };
+    return () => {
+      controller.abort();
+      if (cardsRequest.current?.promise === request) cardsRequest.current = null;
+    };
   }, [source, setId, updateProgress]);
 
-  return { setId, source, cards, cardsError, progress, updateProgress, reload };
+  return { setId, source, cards, cardsError, progress, updateProgress, waitForCards, reload };
 }
 
 const toggle = (list: readonly string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
