@@ -79,14 +79,15 @@ describe('practice tests', () => {
     );
   });
 
-  it('asks each card at most once and mixes the chosen types', () => {
+  it('does not reuse cards when the deck is large enough for matching and singles', () => {
     const paper = buildTest(cards, { ...ALL_TYPES, count: 10 }, 'mix');
+    // SAMPLE_MARKDOWN has enough cards to keep matching and singles disjoint.
     const types = new Set(paper.questions.map((q) => q.type));
     expect(types.has('written')).toBe(true);
     expect(types.has('choice')).toBe(true);
     expect(types.has('matching')).toBe(true);
     const asked = paper.questions.reduce((n, q) => n + (q.type === 'matching' ? q.prompts.length : 1), 0);
-    expect(asked).toBeLessThanOrEqual(cards.length);
+    expect(asked).toBe(cards.length);
     paper.questions.forEach((q, i) => expect(q.id).toBe(`q${i + 1}`));
   });
 
@@ -107,7 +108,10 @@ describe('practice tests', () => {
     expect(graded.correct).toBe(graded.total);
   });
 
-  it('fills the target with singles when matching would starve it', () => {
+  it('keeps a matching group and fills the target when the deck has exactly the count', () => {
+    // The old rule dropped matching when the deck could not supply a group
+    // and every single question from distinct cards. The requested type wins:
+    // matching cards are reused as singles instead of dropping matching.
     const eight = cards.slice(0, 8);
     const paper = buildTest(
       eight,
@@ -115,7 +119,45 @@ describe('practice tests', () => {
       'short-deck',
     );
     expect(paper.questions).toHaveLength(8);
-    expect(paper.questions.every((q) => q.type === 'written')).toBe(true);
+    const matching = paper.questions.filter((q) => q.type === 'matching');
+    expect(matching).toHaveLength(1);
+    const matchingPrompts = matching[0]?.type === 'matching' ? matching[0].prompts : [];
+    expect(matchingPrompts).toHaveLength(3);
+    const written = paper.questions.filter(
+      (q): q is Extract<(typeof paper.questions)[number], { type: 'written' }> => q.type === 'written',
+    );
+    expect(written).toHaveLength(7);
+    expect(new Set(written.map((q) => q.prompt)).size).toBe(written.length);
+    // The deck has five cards outside the group; two matching cards are reused
+    // as singles to reach eight questions. The overlap is cross-mode only.
+    expect(written.filter((q) => matchingPrompts.includes(q.prompt))).toHaveLength(2);
+    expect(paper.warnings).toEqual([]);
+  });
+
+  it('keeps matching in a two-single-type paper on an eight-card deck', () => {
+    const eight = cards.slice(0, 8);
+    const paper = buildTest(
+      eight,
+      { count: 8, types: ['written', 'choice', 'matching'], answerWith: 'term' },
+      'short-deck-two-types',
+    );
+    expect(paper.questions).toHaveLength(8);
+    expect(paper.questions.filter((q) => q.type === 'matching')).toHaveLength(1);
+    expect(paper.questions.filter((q) => q.type === 'written')).toHaveLength(4);
+    expect(paper.questions.filter((q) => q.type === 'choice')).toHaveLength(3);
+    expect(paper.warnings).toEqual([]);
+  });
+
+  it('uses a possible matching group even when it is the only question slot', () => {
+    const three = cards.slice(0, 3);
+    const paper = buildTest(
+      three,
+      { count: 1, types: ['written', 'matching'], answerWith: 'term' },
+      'one-slot',
+    );
+    expect(paper.questions).toHaveLength(1);
+    expect(paper.questions[0]?.type).toBe('matching');
+    expect(paper.warnings).toEqual([]);
   });
 
   it('shortens matching to three cues when that preserves the target', () => {
@@ -168,11 +210,14 @@ describe('practice tests', () => {
     expect(new Set(prompts).size).toBe(10);
   });
 
-  it('falls back to the other requested types when three matching cues cannot be formed', () => {
-    const few = cards.slice(0, 3);
-    const paper = buildTest(few, { count: 3, types: ['written', 'matching'], answerWith: 'term' }, 'few');
-    expect(paper.questions).toHaveLength(3);
+  it('falls back to the other requested types and reports the dropped type when three cues cannot be formed', () => {
+    const few = cards.slice(0, 2);
+    const paper = buildTest(few, { count: 2, types: ['written', 'matching'], answerWith: 'term' }, 'few');
+    expect(paper.questions).toHaveLength(2);
     expect(paper.questions.every((q) => q.type === 'written')).toBe(true);
+    expect(paper.warnings).toEqual([
+      expect.objectContaining({ code: 'MATCHING_UNAVAILABLE' }),
+    ]);
   });
 
   it('never emits a matching question with duplicate answer options', () => {

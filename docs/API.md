@@ -58,24 +58,33 @@ list entry or table cell is still honoured.
   content. `422 NO_ELIGIBLE_CANDIDATES` when the notes (with edits) give no
   cards.
 - `POST /api/test` `{ sourceMarkdown, config: { count, types, answerWith }, seed, cardIds? }`
-  → `{ testId, questions }`. Types are `written`, `choice`, `true-false` and
-  `matching`. `count` is the target number of questions (1–50). A matching
-  question combines three or four cards with distinct answer surfaces. When
-  the paper also requests single types, matching keeps one group and the paper
-  draws the extra cards it needs so the singles still fill `count`. A
-  matching-only paper builds disjoint groups until `count` is reached. Its hard
-  maximum is `floor(distinct matching cues / 3)`: when fewer than three new
-  cues remain, it returns fewer questions rather than repeating a cue or
-  emitting an ambiguous match. Test and learn generation
-  also deduplicate direct card input, so two cards sharing a prompt can never
-  become two questions with identical prompts and competing correct options.
-  No answer key:
-  options are unlabelled and seeded-shuffled. `cardIds` restricts the paper
-  (retake missed). `testId` is content-addressed:
-  it covers `STUDY_VERSION`, the seed, the config, and every card's
-  kind/term/definition in source order. Editing a graded card changes the id
-  even though the card id survives for progress. This is a contract change:
-  ids from the old card-id-only scheme are invalid.
+  → `{ testId, questions, warnings }`. Types are `written`, `choice`,
+  `true-false` and `matching`. `count` is the target number of questions
+  (1–50). A matching question combines three or four cards with distinct
+  answer surfaces. When the paper also requests single types, matching keeps
+  one disjoint group whenever three distinct cues exist; it uses four cues
+  when the deck can spare distinct cards, otherwise three. The other
+  `count - 1` slots use the requested single types. If the deck is too small
+  to supply the group and every single question from distinct cards, the
+  matching cards are also used as singles so `count` is still exact; the
+  matching group itself remains disjoint. Those reused cards keep the same
+  prompt, so a cue can appear once in the matching group and once as a single;
+  single prompts and matching cues remain unique within their own modes. With
+  `count: 1`, a possible matching group takes the only slot. When three
+  distinct cues cannot be formed,
+  matching is omitted and `warnings` contains `MATCHING_UNAVAILABLE` while the
+  other requested types fill the paper. A matching-only paper builds disjoint groups
+  until `count` is reached. Its hard maximum is
+  `floor(distinct matching cues / 3)`: when fewer than three new cues remain,
+  it returns fewer questions rather than repeating a cue or emitting an
+  ambiguous match. Test and learn generation also deduplicate direct card
+  input, so two cards sharing a prompt can never become two questions with
+  identical prompts and competing correct options. No answer key: options are
+  unlabelled and seeded-shuffled. `cardIds` restricts the paper (retake
+  missed). `testId` is content-addressed: it covers `STUDY_VERSION`, the seed,
+  the config, and every card's kind/term/definition in source order. Editing a
+  graded card changes the id even though the card id survives for progress.
+  This is a contract change: ids from the old card-id-only scheme are invalid.
 - `POST /api/test/grade` the same fields plus `testId` and `answers` (keyed by
   question id) → `{ correct, total, results }` with expected answers and the
   source sentence. Matching answers are arrays of option indexes in cue order;
