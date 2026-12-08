@@ -686,6 +686,14 @@ function isNameCompoundSubject(toks: readonly TermToken[], index: number): boole
     break;
   }
   const compound = nameCompoundAt(toks, start);
+  if (
+    compound !== null &&
+    compound.head === head &&
+    compound.predicate === index &&
+    isWeakPluralCompoundSubjectHead(toks, index)
+  ) {
+    return false;
+  }
   return compound !== null && compound.head === head && compound.predicate === index;
 }
 
@@ -1075,6 +1083,46 @@ function hasBaseObjectAhead(toks: readonly TermToken[], index: number): boolean 
   return isPotentialNounHead(next) || isBasePredicateAfter(toks, index);
 }
 
+/**
+ * A weak plural/3sg-shaped word followed by a base-form predicate that already
+ * has its own object is the compound subject head, not a finite verb:
+ * `Electron transport chains produce ATP`. The following base predicate owns
+ * the clause, so the plural cannot also be its 3sg predicate. This reuses the
+ * existing base-predicate and object signals; it adds no noun list.
+ */
+function isWeakPluralCompoundSubjectHead(
+  toks: readonly TermToken[],
+  index: number,
+): boolean {
+  const tok = toks[index];
+  if (!isThirdPersonLike(tok) || hasNounStemEvidence(tok)) return false;
+  // This is the name-led compound shape (`Electron transport chains`), not
+  // every plural before a base predicate. The capitalized lead and the two
+  // whitespace-joined lowercase words are the same name/compound signals the
+  // extractor already uses.
+  const modifier = toks[index - 1];
+  const lead = toks[index - 2];
+  if (
+    !isWord(modifier) ||
+    !isWord(lead) ||
+    !/^\p{Lu}/u.test(lead.text) ||
+    !gapIsWhitespace(lead.node, lead, modifier) ||
+    !gapIsWhitespace(modifier.node, modifier, tok)
+  ) {
+    return false;
+  }
+  const next = toks[index + 1];
+  return (
+    isWord(next) &&
+    // A potential noun head (`messenger` in `synthesizes messenger RNA`) is
+    // not the base predicate that would make the plural a subject. Reuse the
+    // existing noun-head morphology rather than adding a verb list.
+    !isPotentialNounHead(next) &&
+    isBaseVerbShape(next) &&
+    hasBaseObjectAhead(toks, index + 1)
+  );
+}
+
 /** True when a token is a finite third-person predicate in this position.
  *
  * This is position evidence, not a verb list. A plural-looking word with no
@@ -1125,6 +1173,10 @@ function computeProvablyFiniteVerbAt(toks: readonly TermToken[], index: number):
   const compoundSubject =
     (isModifierToken(toks, index - 1) && isSubjectToken(toks[index - 2])) ||
     nameSubject;
+  // A weak plural before a base predicate with its own object is a compound
+  // subject head, not the name's predicate (`Electron transport chains
+  // produce ATP`). Check this before the name verdict can claim the token.
+  if (isWeakPluralCompoundSubjectHead(toks, index)) return false;
   // The name verdict owns the subject and predicate together. Once it says
   // this token is the predicate, no complement-shaped ambiguity may reinterpret
   // it as a base verb (`Nernst equation calculates membrane potential`).
@@ -1529,6 +1581,10 @@ function isCompoundSecond(
   // head can extend it. This is what stops `sodium pump exports` or
   // `dehydrogenase family catalyzes redox` from swallowing the predicate.
   if (afterCompound) {
+    // A name-led weak plural head after a closed compound is still the
+    // compound head when the next word is its base-form predicate with an
+    // object (`Electron transport chains produce ATP`).
+    if (isWeakPluralCompoundSubjectHead(toks, index)) return true;
     return (
       (isStrongSingularNoun(tok) || isCompoundHeadToken(tok)) &&
       isCompoundRightBoundary(toks, index)
@@ -1678,6 +1734,10 @@ function hasNominalDisambiguation(
     }
   }
   if (to > from && isProvablyAdjectival(toks[to - 1])) return true;
+  // A name-led weak plural head followed by its own base predicate and object
+  // is the nominal head of this span (`Electron transport chains produce
+  // ATP`), even when the span begins with a name.
+  if (isWeakPluralCompoundSubjectHead(toks, to)) return true;
   return hasLongerDeterminerLedTerm(node, toks, from, to);
 }
 
@@ -2831,6 +2891,10 @@ export function isClausePredicateAt(
     ) {
       return true;
     }
+    // A base-form predicate with an object is still the clause predicate when
+    // the object is an acronym or formula (`chains produce ATP`), not only an
+    // ordinary noun head.
+    if (isBaseVerbShape(tok) && hasBaseObjectAhead(toks, index)) return true;
     if (
       isPotentialNounHead(next) &&
       !next.acronym &&

@@ -110,11 +110,11 @@ export function isFragmentRange(source: string, range: SourceRange): boolean {
   return run.start < range.start || run.end > range.end;
 }
 
-/** A single visible word followed by a proven clause predicate is the
+/** A visible word or phrase followed by a proven clause predicate is the
  * subject of that clause, not a truncated phrase: `Coffee serves energy` must
- * not make `Coffee` a fragment of `Coffee serves`. The word before it must
- * start the clause or be a determiner, so `Ames test` still refuses `test` as
- * a fragment of the compound subject. */
+ * not make `Coffee` a fragment of `Coffee serves`. The span must start the
+ * clause, or follow a determiner or stopword, so a tail such as `test` in
+ * `Ames test detects` is still a fragment of the compound subject. */
 export function rangeIsClauseSubject(
   parsed: ParsedDocument,
   source: string,
@@ -123,35 +123,45 @@ export function rangeIsClauseSubject(
   for (const node of parsed.textNodes) {
     if (range.start < node.range.start || range.end > node.range.end) continue;
     const toks = tokenizeNode(node);
-    let index = -1;
+    let firstIndex = -1;
+    let lastIndex = -1;
     for (let i = 0; i < toks.length; i += 1) {
       const tok = toks[i];
-      if (tok !== undefined && tok.start >= range.start && tok.end <= range.end) index = i;
+      if (tok !== undefined && tok.start >= range.start && tok.end <= range.end) {
+        if (firstIndex < 0) firstIndex = i;
+        lastIndex = i;
+      }
     }
-    const last = toks[index];
-    const next = toks[index + 1];
-    if (last === undefined || next === undefined || next.start <= range.end) return false;
+    const first = toks[firstIndex];
+    const last = toks[lastIndex];
+    const next = toks[lastIndex + 1];
+    if (first === undefined || last === undefined || next === undefined) return false;
+    if (next.start <= range.end) return false;
     if (!/^\s+$/u.test(source.slice(range.end, next.start))) return false;
-    if (!isClausePredicateAt(toks, index + 1)) return false;
+    if (!isClausePredicateAt(toks, lastIndex + 1)) return false;
     // `membrane proteins anchor the ...`: the selected word modifies a plural
     // compound subject, and the following predicate belongs to that subject.
     // `Café serves coffee.` has no predicate after its object, so the subject
     // reading stays. This keeps `membrane` a fragment of `membrane proteins`
     // without a word list.
-    const afterNext = toks[index + 2];
+    const afterNext = toks[lastIndex + 2];
     if (
       afterNext !== undefined &&
-      isClausePredicateAt(toks, index + 2) &&
-      toks[index + 3] !== undefined
+      isClausePredicateAt(toks, lastIndex + 2) &&
+      toks[lastIndex + 3] !== undefined
     ) {
       return false;
     }
-    const previous = index > 0 ? toks[index - 1] : undefined;
+    // A multiword subject starts at its first token: `Electron transport
+    // chains` is sentence-initial even though its last token is not. The
+    // earlier single-token check looked only at the token before the last one,
+    // so any multiword subject was treated as a fragment.
+    const beforeFirst = firstIndex > 0 ? toks[firstIndex - 1] : undefined;
     return (
-      previous === undefined ||
-      last.sentenceStart ||
-      isSupportingDeterminer(toks, index - 1) ||
-      isStopword(previous)
+      beforeFirst === undefined ||
+      first.sentenceStart ||
+      isSupportingDeterminer(toks, firstIndex - 1) ||
+      isStopword(beforeFirst)
     );
   }
   return false;
