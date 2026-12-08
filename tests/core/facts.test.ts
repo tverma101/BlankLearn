@@ -51,6 +51,22 @@ describe('extractCards', () => {
     ]);
   });
 
+  it('splits a linking verb inside a dependant clause at the real subject', () => {
+    const notes = [
+      'Fermentation regenerates NAD+ when oxygen is unavailable, allowing glycolysis to continue.',
+      'Respiration releases energy when oxygen is available, allowing cells to divide.',
+      'Enzymes lower activation energy when a substrate is present, allowing reactions to proceed.',
+    ].join('\n\n');
+    expect(extractCards(notes).map((c) => [c.term, c.definition])).toEqual([
+      ['Fermentation', 'regenerates NAD+ when oxygen is unavailable, allowing glycolysis to continue'],
+      ['Respiration', 'releases energy when oxygen is available, allowing cells to divide'],
+      ['Enzymes', 'lower activation energy when a substrate is present, allowing reactions to proceed'],
+    ]);
+    // A relative clause before the cue is a clause-shaped term too; no card is
+    // better than a card whose "term" is half a sentence.
+    expect(extractCards('The enzyme that is encoded by this gene catalyzes the reaction.')).toEqual([]);
+  });
+
   it('keeps narrative prose and examples out of sentence-form facts', () => {
     const notes = [
       'The Third Estate declared itself the National Assembly in 1789.',

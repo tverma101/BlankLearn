@@ -3,7 +3,8 @@
   "subject": "biology",
   "keyFacts": [
     "Glycolysis",
-    "ATP synthase"
+    "ATP synthase",
+    "Fermentation"
   ],
   "mustNotBlank": [
     "For example, the enzyme **hexokinase** phosphorylates glucose.",

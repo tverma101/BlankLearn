@@ -80,16 +80,18 @@ engine work should move this number, and every PR should report the delta.
 ## Adversarial precision stress set
 
 `tests/quality/adversarial/worked-examples.md` is a separate fixture, not part
-of `tests/quality/fixtures` or the committed quality baseline. It contains two
-ordinary definition cards plus an example section full of content a naive
-extractor would card: bolded terms, colon definitions, nested list examples,
-inline code and math, a fenced block with `term: definition` lines, a footnote,
-an Example table column, and image/link captions.
+of `tests/quality/fixtures` or the committed quality baseline. It contains
+three ordinary definition cards (including a subject followed by a `when`
+clause with an `is` inside that dependant clause) plus an example section
+full of content a naive extractor would card: bolded terms, colon definitions,
+nested list examples, inline code and math, a fenced block with
+`term: definition` lines, a footnote, an Example table column, and image/link
+captions.
 
-The fixture measured **2/2 cards (precision 1.000)**, zero must-not-card
+The fixture measured **3/3 cards (precision 1.000)**, zero must-not-card
 violations, and zero example/must-not-blank violations at every difficulty.
 Together with the eight baseline fixtures the enlarged precision set is
-**34/34**. It is pinned by `tests/core/card-precision.test.ts`, which also
+**35/35**. It is pinned by `tests/core/card-precision.test.ts`, which also
 removes the worked-example heading and grounds the labels as ordinary prose to
 simulate a lost example boundary; that naive extraction yields cards from the
 labelled spans and makes `qualityGateIssues` report `mustNotCardViolationCount`.
