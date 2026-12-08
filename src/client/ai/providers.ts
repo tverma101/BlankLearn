@@ -53,6 +53,29 @@ export function providerInfo(id: ProviderId): ProviderInfo {
 
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 
+/** A tool the model may call, described once and mapped to each provider's wire format. */
+export type AssistantTool = {
+  name: string;
+  description: string;
+  /** JSON Schema for the arguments: type, properties, required, items, enum and bounds only, so every provider accepts it. */
+  parameters: Record<string, unknown>;
+};
+
+/** One tool call the model made. `arguments` is the raw JSON text, parsed once by the caller. */
+export type ToolCall = {
+  id: string;
+  name: string;
+  arguments: string;
+  /** Gemini's thought signature for this call, sent back unchanged. */
+  signature?: string;
+};
+
+/** A turn in a tool-using conversation: plain turns, a reply that called tools, or one tool's result. */
+export type AgentTurn =
+  | ChatTurn
+  | { role: 'assistant'; content: string; toolCalls: readonly ToolCall[] }
+  | { role: 'tool'; callId: string; name: string; content: string };
+
 export type ChatRequest = {
   provider: ProviderId;
   model: string;
@@ -60,7 +83,9 @@ export type ChatRequest = {
   /** OpenAI-compatible base URL, used by `custom` only. */
   baseUrl?: string;
   system: string;
-  messages: readonly ChatTurn[];
+  messages: readonly AgentTurn[];
+  /** Tools offered to the model; omitted or empty for a plain chat. */
+  tools?: readonly AssistantTool[];
   maxTokens?: number;
 };
 
@@ -76,9 +101,93 @@ export class AiError extends Error {
 
 const trimSlash = (url: string) => url.replace(/\/+$/, '');
 
+const callsOf = (turn: AgentTurn): readonly ToolCall[] => ('toolCalls' in turn ? turn.toolCalls : []);
+
+/** A call's arguments as an object for providers that want one; malformed JSON becomes {}. */
+function argsObject(raw: string): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(raw || '{}');
+    return isRecord(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Gemini ids this app made up (Gemini sent none), which are not sent back. */
+const GEMINI_LOCAL_ID = 'gc-';
+
+function openAiMessages(system: string, turns: readonly AgentTurn[]): unknown[] {
+  const out: unknown[] = [{ role: 'system', content: system }];
+  for (const t of turns) {
+    if (t.role === 'tool') out.push({ role: 'tool', tool_call_id: t.callId, content: t.content });
+    else if (callsOf(t).length)
+      out.push({
+        role: 'assistant',
+        content: t.content || null,
+        tool_calls: callsOf(t).map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments || '{}' } }))
+      });
+    else out.push({ role: t.role, content: t.content });
+  }
+  return out;
+}
+
+type Block = Record<string, unknown>;
+type AnthropicMessage = { role: 'user' | 'assistant'; content: string | Block[] };
+
+/** Anthropic: tool calls are tool_use blocks; results are tool_result blocks in the next user turn. */
+function anthropicMessages(turns: readonly AgentTurn[]): AnthropicMessage[] {
+  const out: AnthropicMessage[] = [];
+  const add = (role: 'user' | 'assistant', blocks: Block[]) => {
+    const last = out[out.length - 1];
+    if (last && last.role === role) {
+      const before = typeof last.content === 'string' ? (last.content ? [{ type: 'text', text: last.content }] : []) : last.content;
+      last.content = [...before, ...blocks];
+    } else out.push({ role, content: blocks });
+  };
+  for (const t of turns) {
+    if (t.role === 'tool') add('user', [{ type: 'tool_result', tool_use_id: t.callId, content: t.content }]);
+    else if (callsOf(t).length)
+      add('assistant', [
+        ...(t.content ? [{ type: 'text', text: t.content }] : []),
+        ...callsOf(t).map((c) => ({ type: 'tool_use', id: c.id, name: c.name, input: argsObject(c.arguments) }))
+      ]);
+    else if (out[out.length - 1]?.role === t.role) add(t.role, [{ type: 'text', text: t.content }]);
+    else out.push({ role: t.role, content: t.content });
+  }
+  return out;
+}
+
+type GeminiContent = { role: 'user' | 'model'; parts: Block[] };
+
+/** Gemini: calls are functionCall parts of a model turn; results are functionResponse parts of a user turn. */
+function geminiContents(turns: readonly AgentTurn[]): GeminiContent[] {
+  const out: GeminiContent[] = [];
+  const add = (role: 'user' | 'model', parts: Block[]) => {
+    const last = out[out.length - 1];
+    if (last && last.role === role && parts.some((p) => 'functionResponse' in p) && last.parts.every((p) => 'functionResponse' in p)) last.parts.push(...parts);
+    else out.push({ role, parts });
+  };
+  for (const t of turns) {
+    if (t.role === 'tool') {
+      const id = t.callId.startsWith(GEMINI_LOCAL_ID) ? {} : { id: t.callId };
+      add('user', [{ functionResponse: { ...id, name: t.name, response: { result: t.content } } }]);
+    } else if (callsOf(t).length)
+      add('model', [
+        ...(t.content ? [{ text: t.content }] : []),
+        ...callsOf(t).map((c) => ({
+          functionCall: { ...(c.id.startsWith(GEMINI_LOCAL_ID) ? {} : { id: c.id }), name: c.name, args: argsObject(c.arguments) },
+          ...(c.signature ? { thoughtSignature: c.signature } : {})
+        }))
+      ]);
+    else add(t.role === 'assistant' ? 'model' : 'user', [{ text: t.content }]);
+  }
+  return out;
+}
+
 /** The HTTP request for one streamed chat reply. Keys go in headers, never in the URL. */
 export function buildRequest(req: ChatRequest): { url: string; init: { method: 'POST'; headers: Record<string, string>; body: string } } {
   const model = req.model.trim() || providerInfo(req.provider).defaultModel;
+  const tools = req.tools ?? [];
   const json = { 'content-type': 'application/json' };
   switch (req.provider) {
     case 'anthropic':
@@ -93,7 +202,14 @@ export function buildRequest(req: ChatRequest): { url: string; init: { method: '
             // Anthropic asks browser callers to opt in: the key is the learner's own, in their own tab.
             'anthropic-dangerous-direct-browser-access': 'true'
           },
-          body: JSON.stringify({ model, max_tokens: req.maxTokens ?? 4096, system: req.system, messages: req.messages, stream: true })
+          body: JSON.stringify({
+            model,
+            max_tokens: req.maxTokens ?? 4096,
+            system: req.system,
+            messages: anthropicMessages(req.messages),
+            ...(tools.length ? { tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) } : {}),
+            stream: true
+          })
         }
       };
     case 'gemini':
@@ -104,7 +220,10 @@ export function buildRequest(req: ChatRequest): { url: string; init: { method: '
           headers: { ...json, 'x-goog-api-key': req.apiKey },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: req.system }] },
-            contents: req.messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+            contents: geminiContents(req.messages),
+            ...(tools.length
+              ? { tools: [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }] }
+              : {}),
             generationConfig: { maxOutputTokens: req.maxTokens ?? 4096 }
           })
         }
@@ -124,7 +243,14 @@ export function buildRequest(req: ChatRequest): { url: string; init: { method: '
         init: {
           method: 'POST',
           headers,
-          body: JSON.stringify({ model, stream: true, messages: [{ role: 'system', content: req.system }, ...req.messages] })
+          body: JSON.stringify({
+            model,
+            stream: true,
+            messages: openAiMessages(req.system, req.messages),
+            ...(tools.length
+              ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) }
+              : {})
+          })
         }
       };
     }
@@ -181,6 +307,127 @@ export function readDelta(provider: ProviderId, event: SseEvent): { text?: strin
   return typeof content === 'string' && content ? { text: content } : {};
 }
 
+/** What a streamed reply carries, the same for every provider. */
+export type StreamEvent =
+  | { type: 'text'; text: string }
+  | { type: 'tool-call-start'; id: string; name: string }
+  | { type: 'tool-call-arguments'; id: string; delta: string }
+  | { type: 'tool-call-end'; call: ToolCall }
+  | { type: 'error'; message: string }
+  | { type: 'done' };
+
+type OpenCall = { id: string; name: string; args: string; signature?: string };
+
+/**
+ * Reads one reply's events in order. Tool-call arguments arrive in pieces
+ * (by index for OpenAI-style streams, by content block for Anthropic) and
+ * are joined here; Gemini sends each call whole. `finish` closes any call
+ * still open when the stream ends.
+ */
+export function createStreamReader(provider: ProviderId): { read: (event: SseEvent) => StreamEvent[]; finish: () => StreamEvent[] } {
+  const open = new Map<number, OpenCall>();
+  let geminiCount = 0;
+  let finished = false;
+  const end = (key: number): StreamEvent[] => {
+    const call = open.get(key);
+    if (!call) return [];
+    open.delete(key);
+    return [{ type: 'tool-call-end', call: { id: call.id, name: call.name, arguments: call.args || '{}', ...(call.signature ? { signature: call.signature } : {}) } }];
+  };
+  const endAll = (): StreamEvent[] => [...open.keys()].sort((a, b) => a - b).flatMap(end);
+  const finish = (): StreamEvent[] => {
+    if (finished) return [];
+    finished = true;
+    return endAll();
+  };
+
+  const read = (event: SseEvent): StreamEvent[] => {
+    if (event.data === '[DONE]') return [...finish(), { type: 'done' }];
+    let value: unknown;
+    try {
+      value = JSON.parse(event.data);
+    } catch {
+      return [];
+    }
+    if (!isRecord(value)) return [];
+    const error = isRecord(value.error) && typeof value.error.message === 'string' ? value.error.message : undefined;
+    if (error) return [{ type: 'error', message: error }];
+    const out: StreamEvent[] = [];
+
+    if (provider === 'anthropic') {
+      const index = typeof value.index === 'number' ? value.index : -1;
+      if (value.type === 'content_block_start' && isRecord(value.content_block) && value.content_block.type === 'tool_use') {
+        const id = typeof value.content_block.id === 'string' ? value.content_block.id : `toolu_${index}`;
+        const name = typeof value.content_block.name === 'string' ? value.content_block.name : '';
+        open.set(index, { id, name, args: '' });
+        out.push({ type: 'tool-call-start', id, name });
+      } else if (value.type === 'content_block_delta' && isRecord(value.delta)) {
+        const delta = value.delta;
+        if (delta.type === 'text_delta' && typeof delta.text === 'string' && delta.text) out.push({ type: 'text', text: delta.text });
+        const call = open.get(index);
+        if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string' && call && delta.partial_json) {
+          call.args += delta.partial_json;
+          out.push({ type: 'tool-call-arguments', id: call.id, delta: delta.partial_json });
+        }
+      } else if (value.type === 'content_block_stop') out.push(...end(index));
+      else if (value.type === 'message_stop') out.push(...finish(), { type: 'done' });
+      return out;
+    }
+
+    if (provider === 'gemini') {
+      const candidate = Array.isArray(value.candidates) ? value.candidates[0] : undefined;
+      const parts = isRecord(candidate) && isRecord(candidate.content) && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
+      for (const part of parts) {
+        if (!isRecord(part)) continue;
+        if (typeof part.text === 'string' && part.text && part.thought !== true) out.push({ type: 'text', text: part.text });
+        const fc = part.functionCall;
+        if (isRecord(fc) && typeof fc.name === 'string') {
+          const id = typeof fc.id === 'string' && fc.id ? fc.id : `${GEMINI_LOCAL_ID}${geminiCount}`;
+          geminiCount += 1;
+          const args = JSON.stringify(isRecord(fc.args) ? fc.args : {});
+          const signature = typeof part.thoughtSignature === 'string' ? part.thoughtSignature : undefined;
+          out.push(
+            { type: 'tool-call-start', id, name: fc.name },
+            { type: 'tool-call-arguments', id, delta: args },
+            { type: 'tool-call-end', call: { id, name: fc.name, arguments: args, ...(signature ? { signature } : {}) } }
+          );
+        }
+      }
+      return out;
+    }
+
+    const choices = Array.isArray(value.choices) ? value.choices : [];
+    const choice = choices[0];
+    if (!isRecord(choice)) return out;
+    const delta = isRecord(choice.delta) ? choice.delta : isRecord(choice.message) ? choice.message : {};
+    if (typeof delta.content === 'string' && delta.content) out.push({ type: 'text', text: delta.content });
+    const calls = Array.isArray(delta.tool_calls) ? delta.tool_calls : [];
+    calls.forEach((raw: unknown, position: number) => {
+      if (!isRecord(raw)) return;
+      const index = typeof raw.index === 'number' ? raw.index : position;
+      const fn = isRecord(raw.function) ? raw.function : {};
+      let call = open.get(index);
+      if (!call) {
+        call = { id: typeof raw.id === 'string' && raw.id ? raw.id : `call_${index}`, name: typeof fn.name === 'string' ? fn.name : '', args: '' };
+        open.set(index, call);
+        out.push({ type: 'tool-call-start', id: call.id, name: call.name });
+      } else if (!call.name && typeof fn.name === 'string') call.name = fn.name;
+      if (typeof fn.arguments === 'string' && fn.arguments) {
+        call.args += fn.arguments;
+        out.push({ type: 'tool-call-arguments', id: call.id, delta: fn.arguments });
+      } else if (isRecord(fn.arguments)) {
+        // Some compatible servers send the arguments as an object, whole.
+        const whole = JSON.stringify(fn.arguments);
+        call.args += whole;
+        out.push({ type: 'tool-call-arguments', id: call.id, delta: whole });
+      }
+    });
+    if (typeof choice.finish_reason === 'string' && choice.finish_reason) out.push(...endAll());
+    return out;
+  };
+  return { read, finish };
+}
+
 /** Remove the key from any text that might be shown or kept. */
 export function redact(text: string, apiKey: string): string {
   return apiKey && apiKey.length >= 6 ? text.split(apiKey).join('[your key]') : text;
@@ -218,10 +465,11 @@ export async function describeFailure(res: Pick<Response, 'status' | 'text'>, re
 }
 
 /**
- * Stream one reply, yielding text as it arrives. Throws AiError with a
- * readable message; an abort ends quietly with an AbortError.
+ * Stream one reply as events: text, and any tool calls with their arguments
+ * joined. Throws AiError with a readable message; an abort ends with an
+ * AbortError. A stream that stops mid-call still closes that call.
  */
-export async function* streamChat(req: ChatRequest, signal?: AbortSignal, fetchImpl: typeof fetch = fetch): AsyncGenerator<string> {
+export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetchImpl: typeof fetch = fetch): AsyncGenerator<StreamEvent> {
   const info = providerInfo(req.provider);
   if (info.keyRequired && !req.apiKey.trim()) throw new AiError(`Add your ${info.label} key in Settings first.`);
   if (req.provider === 'custom' && !/^https?:\/\//.test(req.baseUrl ?? '')) throw new AiError('Set the server address in Settings first.');
@@ -239,37 +487,47 @@ export async function* streamChat(req: ChatRequest, signal?: AbortSignal, fetchI
   }
   if (!res.ok) throw new AiError(await describeFailure(res, req), res.status);
 
+  const reader = createStreamReader(req.provider);
   const decoder = new TextDecoder();
   let buffer = '';
-  const handle = function* (events: SseEvent[]): Generator<string, boolean> {
+  /** Yields the events; true once the reply has said it is done. */
+  const handle = function* (events: readonly StreamEvent[]): Generator<StreamEvent, boolean> {
     for (const event of events) {
-      const delta = readDelta(req.provider, event);
-      if (delta.error) throw new AiError(redact(`${info.label}: ${delta.error}`, req.apiKey));
-      if (delta.text) yield delta.text;
-      if (delta.done) return true;
+      if (event.type === 'error') throw new AiError(redact(`${info.label}: ${event.message}`, req.apiKey));
+      if (event.type === 'done') return true;
+      yield event;
     }
     return false;
   };
+  const drain = (sse: readonly SseEvent[]) => sse.flatMap((e) => reader.read(e));
 
   if (!res.body) {
     const { events } = parseSse(`${await res.text()}\n\n`);
-    yield* handle(events);
+    yield* handle([...drain(events), ...reader.finish()]);
     return;
   }
-  const reader = res.body.getReader();
+  const body = res.body.getReader();
   try {
     for (;;) {
-      const { value, done } = await reader.read();
+      const { value, done } = await body.read();
       buffer += decoder.decode(value, { stream: !done });
       const { events, rest } = parseSse(done ? `${buffer}\n\n` : buffer);
       buffer = rest;
-      if (yield* handle(events)) return;
-      if (done) return;
+      if (yield* handle(drain(events))) return;
+      if (done) {
+        yield* handle(reader.finish());
+        return;
+      }
     }
   } finally {
     // Stop the download when the reply ends early (done event, abort or error).
-    void reader.cancel().catch(() => undefined);
+    void body.cancel().catch(() => undefined);
   }
+}
+
+/** Stream one reply's text, for callers that offer no tools. */
+export async function* streamChat(req: ChatRequest, signal?: AbortSignal, fetchImpl: typeof fetch = fetch): AsyncGenerator<string> {
+  for await (const event of streamEvents(req, signal, fetchImpl)) if (event.type === 'text') yield event.text;
 }
 
 /** One model a connection offers. Prices are US dollars per million tokens. */

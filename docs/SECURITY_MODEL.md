@@ -71,9 +71,17 @@ never touches the cloze engine, grading or answer keys.
   with `noopener`. Following a link only changes the screen. Nothing is saved
   or changed until the learner presses a button: cards from a reply go through
   an editor and the same card import path as a pasted list.
-- **Tool calling is not implemented yet** (issues #46–#48). When it is, notes
-  and replies stay untrusted (prompt injection), so writes need confirmation;
-  see #54.
+- **Tool calling (AI-4, #46)** runs in the browser (`src/client/ai/agent.ts`).
+  Tools go only to models known to support them (`toolSupport` in
+  `src/client/ai/connections.ts`; OpenRouter and custom servers must report
+  it). Every request, including tool results, goes to the learner's chosen
+  provider and nowhere else. Calls in one reply run one at a time, in order;
+  malformed arguments and tool failures go back to the model as errors;
+  results are cut to 8,000 characters with the key removed; Stop aborts the
+  whole loop; and a request stops after six rounds of tool use. Which tools
+  exist, and confirming writes before they happen, are #47 and #48: notes and
+  replies stay untrusted (prompt injection), so writes need confirmation; see
+  #54.
 - Tests: `tests/client/ai.test.ts` and `tests/client/screens.test.tsx` check
   that the key is never in storage, cookies, the address or any `/api/` request.
 
