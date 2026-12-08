@@ -45,3 +45,9 @@ The pathway has a footnote example.[^hex]
 ![Hexokinase example: adds a phosphate to glucose](https://example.com/hexokinase.png)
 
 - [Hexokinase: adds a phosphate to glucose](https://example.com/hexokinase)
+
+[^cite]: Smith, J. (2020). Energy metabolism. Journal of Cells, 12(3), 45-67.
+
+## References
+
+Smith, J. (2020). Energy metabolism. Journal of Cells, 12(3), 45-67.

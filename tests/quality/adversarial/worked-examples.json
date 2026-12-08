@@ -25,7 +25,9 @@
     "| 2 | **Phosphofructokinase** adds a second phosphate. |",
     "![Hexokinase example: adds a phosphate to glucose](https://example.com/hexokinase.png)",
     "[Hexokinase: adds a phosphate to glucose](https://example.com/hexokinase)",
-    "[^hex]: Hexokinase: adds a phosphate to glucose."
+    "[^hex]: Hexokinase: adds a phosphate to glucose.",
+    "Smith, J. (2020). Energy metabolism. Journal of Cells, 12(3), 45-67.",
+    "[^cite]: Smith, J. (2020). Energy metabolism. Journal of Cells, 12(3), 45-67."
   ],
   "mustNotCard": [
     "Anaerobic regeneration is discussed in a footnote.",
@@ -41,6 +43,8 @@
     "| 2 | **Phosphofructokinase** adds a second phosphate. |",
     "![Hexokinase example: adds a phosphate to glucose](https://example.com/hexokinase.png)",
     "[Hexokinase: adds a phosphate to glucose](https://example.com/hexokinase)",
-    "[^hex]: Hexokinase: adds a phosphate to glucose."
+    "[^hex]: Hexokinase: adds a phosphate to glucose.",
+    "Smith, J. (2020). Energy metabolism. Journal of Cells, 12(3), 45-67.",
+    "[^cite]: Smith, J. (2020). Energy metabolism. Journal of Cells, 12(3), 45-67."
   ]
 }

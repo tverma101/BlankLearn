@@ -110,7 +110,8 @@ export type ProtectedSpanKind =
   | 'image-alt'
   | 'frontmatter'
   | 'html'
-  | 'url';
+  | 'url'
+  | 'citation';
 
 export type ProtectedSpan = {
   kind: ProtectedSpanKind;

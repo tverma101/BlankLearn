@@ -348,6 +348,108 @@ describe('illustrative content detection', () => {
     assertNoBlankTouchesSpan(source);
   });
 
+  it('protects a References section until the next same-level heading', () => {
+    const source = [
+      '# Cell energy',
+      '',
+      'Glycolysis splits glucose into two pyruvate molecules.',
+      '',
+      '## References',
+      '',
+      'Smith, J. (2020). Energy metabolism. Journal of Cells, 12(3), 45-67.',
+      'Doe, A. (2019). Glycolysis. https://example.com/glycolysis',
+      '',
+      '## Key terms',
+      '',
+      '**ATP** is the energy currency of the cell.',
+    ].join('\n');
+
+    expect(spansOf(source).some((span) => span.kind === 'reference-section')).toBe(true);
+    expect(covered(source, '45-67')).toBe(true);
+    expect(covered(source, 'Energy metabolism')).toBe(true);
+    expect(covered(source, '**ATP**')).toBe(false);
+
+    const generated = generateCloze({ sourceMarkdown: source, difficulty: 90 });
+    const blankTexts = generated.blanks.map((blank) =>
+      source.slice(blank.range.start, blank.range.end),
+    );
+    expect(blankTexts).not.toContain('45-67');
+    expect(blankTexts).not.toContain('Energy metabolism');
+    expect(blankTexts).not.toContain('2019');
+    expect(generated.blanks.some((blank) => blank.range.start > source.indexOf('## Key terms'))).toBe(
+      true,
+    );
+    expect(generated.clozeMarkdown).toContain('Journal of Cells, 12(3), 45-67.');
+    assertNoBlankTouchesSpan(source);
+  });
+
+  it('recognizes the common bibliography heading aliases', () => {
+    for (const title of [
+      'References',
+      'Bibliography',
+      'Works cited',
+      'Further reading',
+      'Citations',
+      'Sources',
+      'Literature cited',
+    ]) {
+      const source = [
+        '# Notes',
+        '',
+        `## ${title}`,
+        '',
+        'Smith, J. (2020). Energy metabolism. Journal of Cells, 12(3), 45-67.',
+        '',
+        '## Key terms',
+        '',
+        '**ATP** is the energy currency of the cell.',
+      ].join('\n');
+      expect(
+        spansOf(source).some((span) => span.kind === 'reference-section'),
+        title,
+      ).toBe(true);
+    }
+  });
+
+  it('protects a citation footnote but keeps an explanatory footnote studyable', () => {
+    const source = [
+      '# Notes',
+      '',
+      'Glycolysis splits glucose into pyruvate.[^cite]',
+      '',
+      '[^cite]: Smith, J. (2020). Energy metabolism. Journal of Cells, 12(3), 45-67.',
+      '',
+      'ATP is the energy currency of the cell.[^note]',
+      '',
+      '[^note]: The enzyme binds ATP with high affinity.',
+    ].join('\n');
+
+    const parsed = parseMarkdownDocument(source);
+    const citation = parsed.protectedSpans.find((span) => span.kind === 'citation');
+    expect(citation?.raw).toContain('Energy metabolism');
+    expect(
+      parsed.protectedSpans.some(
+        (span) => span.kind === 'citation' && span.raw.includes('high affinity'),
+      ),
+    ).toBe(false);
+
+    const blanks = blanksOf(source, 90);
+    expect(blanks).not.toContain('Energy metabolism');
+    expect(blanks).not.toContain('45-67');
+    expect(blanks.some((blank) => blank.includes('affinity'))).toBe(true);
+  });
+
+  it('does not treat a heading that only starts with a bibliography word as one', () => {
+    for (const title of ['Reference values', 'Sources of error', 'Notes']) {
+      const source = `## ${title}\n\nEnthalpy is the total heat content of a system.`;
+      expect(
+        spansOf(source).some((span) => span.kind === 'reference-section'),
+        title,
+      ).toBe(false);
+      expect(blanksOf(source, 90).length, title).toBeGreaterThan(0);
+    }
+  });
+
   it('does not blank generic structural headings or document titles', () => {
     const source = [
       '# Thermodynamics study guide',

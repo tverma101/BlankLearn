@@ -124,6 +124,26 @@ function detectFrontMatterRange(source: string): SourceRange | null {
 }
 
 /**
+ * A footnote definition is bibliographic when it carries a citation identity:
+ * a DOI/URL, or a parenthesized year plus a source marker (journal, volume,
+ * pages, issue) or a page range. Explanatory footnotes such as `ATP is made
+ * in mitochondria` keep their ordinary prose treatment and remain studyable.
+ */
+function looksLikeCitation(text: string): boolean {
+  const value = text.trim();
+  if (!value) return false;
+  if (/\b(?:doi|https?:\/\/|www\.)\b/i.test(value)) return true;
+  if (!/\((?:19|20)\d{2}[a-z]?\)/i.test(value)) return false;
+  return (
+    /\b(?:journal|volume|vol\.|issue|pp?\.|pages?|press|springer|elsevier|wiley|jstor|pubmed)\b/i.test(
+      value,
+    ) ||
+    /\b\d+\s*[-–]\s*\d+\b/.test(value) ||
+    /\b\d+\(\d+\)/.test(value)
+  );
+}
+
+/**
  * Parse Markdown into structural blocks, prose text nodes (with absolute
  * ranges into the *original* source), protected spans, and warnings.
  *
@@ -509,6 +529,9 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
       case 'footnoteDefinition': {
         if (!range) return;
         const block = newBlock('other', range);
+        if (looksLikeCitation(source.slice(range.start, range.end))) {
+          addProtected('citation', range, block.blockId);
+        }
         walkChildren(node, { ...ctx, blockId: block.blockId });
         return;
       }

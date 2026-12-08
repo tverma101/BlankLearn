@@ -90,8 +90,8 @@ clause with an `is` inside that dependant clause, and a multi-word subject
 whose head is the singular noun `apparatus`) plus an example section
 full of content a naive extractor would card: bolded terms, colon definitions,
 nested list examples, inline code and math, a fenced block with
-`term: definition` lines, a footnote, an Example table column, and image/link
-captions.
+`term: definition` lines, an explanatory footnote, a citation footnote, a
+reference list, an Example table column, and image/link captions.
 
 The fixture measured **4/4 cards (precision 1.000)**, zero must-not-card
 violations, and zero example/must-not-blank violations at every difficulty.
@@ -100,7 +100,7 @@ Together with the eight baseline fixtures the enlarged precision set is
 removes the worked-example heading and grounds the labels as ordinary prose to
 simulate a lost example boundary; that naive extraction yields cards from the
 labelled spans and makes `qualityGateIssues` report `mustNotCardViolationCount`.
-The committed quality baseline, its 112/138 recall and its 32/32 precision are
+The committed quality baseline, its recall and its 32/32 precision are
 untouched because this fixture is loaded only by that focused test.
 
 The current number includes fact-card seeds: after normal selection and
