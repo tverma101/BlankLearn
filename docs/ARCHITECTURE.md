@@ -77,9 +77,12 @@ that knows every policy:
   object (`Calvin cycle fixes carbon`, `Golgi apparatus modifies proteins`),
   though a longer proven object can still win selection (`Calvin cycle fixes
   carbon dioxide` -> `carbon dioxide`). Adverbs such as `well` and short
-  non-nominal words are never objects or standalone blanks. This rule is
-  `blanklearn-cloze-v36`. The word proof consumes the finite-verb verdict too,
-  so a bare predicate can never be a standalone blank.
+  non-nominal words are never objects or standalone blanks. This rule shipped
+  in `blanklearn-cloze-v36`; `npm run quality` and `GET /api/health` are the
+  source of truth for the current engine version (they printed
+  `blanklearn-cloze-v39` in the 2026-12-08 acceptance run). The word proof
+  consumes the finite-verb verdict too, so a bare predicate can never be a
+  standalone blank.
 - `substantive.ts` owns whether a candidate is study content: a heading or a
   definition cue anywhere in the span is ineligible, and the noun proof uses
   the same cue predicate as a boundary so the concept beside the cue
@@ -162,5 +165,5 @@ Agents must not edit `src/core/types.ts`, package files, or files outside their 
 - Sources above `MAX_SOURCE_BYTES` (100 KiB) return the source unchanged with a `SOURCE_TOO_LARGE` warning from the core; the server rejects them with 413 before the engine runs.
 - Candidate extraction stops at 120,000 candidates and reports `INPUT_LIMIT_REACHED`; selected blanks are capped at 4,000 per exercise with `TARGET_CLAMPED`.
 - Protected/illustrative span and text-node lookups use sorted range indexes rather than per-candidate scans, so dense 100 KiB documents stay linear-ish instead of quadratic. Candidate ids use a deterministic non-cryptographic 96-bit hash; exercise ids remain SHA-256.
-- `npm run benchmark:100k` measures a deterministic 102,400-byte source that produces 400 blanks, so parsing, proof, selection, answer-visibility pruning and replacement are all on the measured path. The local acceptance budget is 500 ms. CI runs the same probe with a 750 ms ceiling (1.5x) because shared runners are slower and noisier; the ceiling still fails a real regression without treating runner variance as one. Answer-visibility pruning skips generated inflection variants whose words do not occur in the source, and range indexes merge already-sorted normalized intervals instead of sorting them twice.
+- `npm run benchmark:100k` measures a deterministic 102,400-byte source that produces 400 blanks, so parsing, proof, selection, answer-visibility pruning and replacement are all on the measured path. The local acceptance budget is 500 ms. CI runs the same probe with a 1000 ms ceiling and takes the best of three attempts, each a median of three runs; `.github/workflows/ci.yml` is the source of truth for those settings. The 1000 ms ceiling absorbs shared-runner variance while still failing a sustained regression at twice the local budget. Answer-visibility pruning skips generated inflection variants whose words do not occur in the source, and range indexes merge already-sorted normalized intervals instead of sorting them twice.
 - Manual ranges are normalized against the source and expanded outward across UTF-16 surrogate pairs, so a range never emits half a Unicode code point.

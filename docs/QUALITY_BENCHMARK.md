@@ -33,7 +33,9 @@ with a fenced code block, language learning, physics, and neuroscience. Each
   ceiling rather than demanding zero. A new blank in ordinary prose fails.
 
 Every difficulty in `QUALITY_DIFFICULTIES` (0, 25, 50, 75, 100) is generated for
-every fixture. Running the whole benchmark takes about 0.2-0.3 seconds.
+every fixture. Running the whole benchmark is a few hundred milliseconds; the
+CLI prints its own host-dependent `Runtime:` line (162 ms in the 2026-12-08
+acceptance run), not a fixed budget.
 
 ## Metrics
 
