@@ -78,7 +78,7 @@ that knows every policy:
   though a longer proven object can still win selection (`Calvin cycle fixes
   carbon dioxide` -> `carbon dioxide`). Adverbs such as `well` and short
   non-nominal words are never objects or standalone blanks. This rule is
-  `blanklearn-cloze-v35`. The word proof consumes the finite-verb verdict too,
+  `blanklearn-cloze-v36`. The word proof consumes the finite-verb verdict too,
   so a bare predicate can never be a standalone blank.
 - `substantive.ts` owns whether a candidate is study content: a heading or a
   definition cue anywhere in the span is ineligible, and the noun proof uses
