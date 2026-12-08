@@ -17,3 +17,7 @@ Meanwhile the fact being taught is missed. In "makes about **2 ATP**" the engine
 
 ## Acceptance
 - ENG-1 filler rate ≤ 5%, and key-fact recall ≥ 80% at difficulty 50 across fixtures.
+
+## Status on main 847620c (2026-12-07)
+
+**Open.** Filler rate is 0.000, but key-fact recall at difficulty 50 is 23/46 (0.500) across the eight fixtures, below the >= 0.80 acceptance (the difficulty >= 50 aggregate is 89/138 = 0.645).

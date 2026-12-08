@@ -35,3 +35,7 @@ Patterns, in priority order:
 - ENG-1 fixtures get labelled expected facts; precision ≥ 0.8 and recall ≥ 0.7 at default settings.
 - Never emits a fact whose answer sits inside code, math, a URL, or front matter.
 - Same input gives byte-identical output; `ALGORITHM_VERSION` covers facts too.
+
+## Status on main 847620c (2026-12-07)
+
+**Re-opened.** Shipped as `extractCards` returning `StudyCard` rather than `extractFacts` returning `Fact`; it is deterministic and protected-span safe (0 cards from code-only, math-only or front-matter-only input), but the acceptance's labelled expected-fact corpus and precision/recall targets are absent: no labels or harness exist, and using the quality fixtures' `keyFacts` as the only labels gives 6/46 facts covered (recall 0.13) with 0 cards on 4 of 8 fixtures.

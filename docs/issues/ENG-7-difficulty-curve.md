@@ -19,3 +19,7 @@
 ## Acceptance
 - ENG-1 monotonicity holds, and each named level differs on every fixture.
 - Gentle is ≤ 5 per 100 words with 0% visible answers.
+
+## Status on main 847620c (2026-12-07)
+
+**Open.** Monotonicity holds (0 violations) and Gentle stays under 5 blanks per 100 words, but the named levels are only UI labels over one density slider: counts are identical at Demanding/Expert (80/95) on acid-base (8/8) and spanish-preterite (4/4), and difficulty 10 produces 0 blanks on all eight fixtures.

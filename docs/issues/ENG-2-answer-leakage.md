@@ -19,3 +19,7 @@ The repeated-term bonus (`repeatedBonus` in `src/core/candidates.ts`) makes this
 ## Acceptance
 - ENG-1 visible-answer rate is 0% on all fixtures at all difficulties.
 - No safety tests regress. `ALGORITHM_VERSION` is bumped.
+
+## Status on main 847620c (2026-12-07)
+
+**Closed.** `npm run quality` reports `visibleAnswerRate 0.000` at all 40 fixture-by-difficulty points (8 fixtures x 0/25/50/75/100). `npx vitest run tests/core/leaks.test.ts` -> 102 passed, including an `enzyme`/`enzymes` source where only `biological catalyst` is blanked. `ALGORITHM_VERSION` is `blanklearn-cloze-v36`; full suite 801 passed. Evidence: PR #102 (merge `847620c`).

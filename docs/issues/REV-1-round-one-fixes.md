@@ -20,3 +20,7 @@ The first adversarial review left findings open. Two are critical, and new modes
 ## Acceptance
 - Each item has a regression test, and `docs/REVIEW_ROUND_1.md` marks it fixed with the commit.
 - A 100 KB worst-case input generates in under 500 ms on CI hardware.
+
+## Status on main 847620c (2026-12-07)
+
+**Open.** Every REV-1 bullet except Unicode boundaries is now demonstrated: entities, YAML/TOML front matter and image alt text are protected (`3eca563`); placeholder-shaped text round-trips through Anki export (`0b24215`, PR #85); fractions and math whitespace work (`d324a73`, PR #100; quantity/fraction candidates in `f2b803b`, PR #89) and lone currency no longer suppresses its text node (`b9d5298`); structural manual ranges are rejected (`e39610e`); invalid ranges return 422; `shuffle`/`seed` are rejected with 400; SPA fallback, 404s and 415s are fixed (PR #91); and a 100 KiB worst-case input generates in 225-304 ms. Remaining: a manual range inside a ZWJ grapheme is aligned to code points but accepted rather than rejected, so `👨‍👩‍👧‍👦` can be blanked as `👨`.

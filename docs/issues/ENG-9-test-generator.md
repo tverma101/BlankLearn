@@ -26,3 +26,7 @@ type TestConfig = {
 - Deterministic: same cards, config and seed give an identical paper.
 - Property tests: every choice question has exactly one correct option, no duplicate options, and distractors of the same kind.
 - A response-walking test proves the paper has no answer key.
+
+## Status on main 847620c (2026-12-07)
+
+**Closed; re-verified.** `buildTest` returns identical papers for the same cards/config/seed and different ids for different seeds; the paper JSON contains no answer or expected fields, and choice options are unique. `tests/core/study.test.ts` includes the SEC-1 answer-key walkthrough. Full suite 801 passed. Evidence: PR #79 (merge `07d2c53`) for the matching-paper fixes, plus the existing study tests.

@@ -24,3 +24,7 @@ Nobody can recall an arbitrary verb-tailed fragment, so these blanks feel random
 ## Acceptance
 - ENG-1 phrase-boundary failures = 0 on fixtures.
 - `electron transport chain` and `final electron acceptor` are still selected.
+
+## Status on main 847620c (2026-12-07)
+
+**Open.** Phrase-boundary failures are 0 on all fixtures and `final electron acceptor` is selected, but `electron transport chain` is not extracted as a candidate at all (`analyzeCandidates` at difficulty 100 returns only `final electron acceptor`), so the acceptance's second named phrase cannot be selected.

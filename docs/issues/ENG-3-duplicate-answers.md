@@ -11,3 +11,7 @@
 
 ## Acceptance
 - ENG-1 duplicate-answer rate is 0 by default, and the option still allows repeats when set explicitly.
+
+## Status on main 847620c (2026-12-07)
+
+**Closed.** `npm run quality` reports `duplicateAnswerRate 0.000` at all 40 fixture-by-difficulty points. The explicit opt-in still works: `generateCloze` on `SAMPLE_MARKDOWN` at difficulty 100 with `options.allowRepeatAnswers: true` produced 19 blanks over 17 unique surfaces. Full suite 801 passed.

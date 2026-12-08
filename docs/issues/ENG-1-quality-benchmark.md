@@ -20,3 +20,7 @@ Tests check safety (Markdown, math, no answer leakage in responses, determinism)
 ## Acceptance
 - `npm run quality` runs in under 2 seconds with deterministic output.
 - The baseline numbers for the current engine are committed, so later issues can show deltas.
+
+## Status on main 847620c (2026-12-07)
+
+**Closed.** `npm run quality` -> `QUALITY GATE: PASS`, runtime 184 ms, 8 fixtures x difficulties 0/25/50/75/100, deterministic JSON across repeated reports. `tests/quality/baseline.json` is committed at `blanklearn-cloze-v36`, and CI runs the same gate. Full suite: 801 passed. Evidence: PR #95 (merge `724c6cb`).

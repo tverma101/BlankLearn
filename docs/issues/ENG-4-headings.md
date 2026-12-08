@@ -13,3 +13,7 @@ Headings are the retrieval cues that give the learner context. Blanking them rem
 
 ## Acceptance
 - ENG-1 heading blanks = 0 by default. Key-fact recall does not drop.
+
+## Status on main 847620c (2026-12-07)
+
+**Closed.** `npm run quality` reports `headingBlankCount 0` at all 40 fixture-by-difficulty points, and a heading source (`# Cellular respiration` plus a body sentence) blanks only the body term. `QUALITY GATE: PASS` with key-fact recall at difficulty >= 50 of 89/138 (0.645), matching the committed baseline. Full suite 801 passed.
