@@ -40,7 +40,8 @@ export type ParsedTextNode = {
 export type IllustrativeSpanKind =
   | 'example-section'
   | 'example-block'
-  | 'example-sentence';
+  | 'example-sentence'
+  | 'reference-section';
 
 export type IllustrativeSpan = {
   range: SourceRange;

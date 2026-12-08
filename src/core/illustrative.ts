@@ -16,6 +16,9 @@ import { buildRangeIndex } from './ranges.js';
  * produces identical spans:
  * - a heading whose first word is Example/Sample/Illustration/Demo protects
  *   that whole section until the next heading of the same or higher level;
+ * - a References/Bibliography/Works cited heading protects that whole section
+ *   the same way: bibliographic entries are pointers to sources, not study
+ *   content, and must never be blanked or carded;
  * - a block that starts with an example/sample label ("Example 1:",
  *   "Sample problem:", "e.g.", "For example,") protects that whole block;
  * - an example marker inside a sentence protects the whole sentence when it
@@ -30,6 +33,16 @@ const LABEL_KINDS =
 
 const HEADING_EXAMPLE_RE = new RegExp(
   `^[ \\t]*(?:(?:worked|annotated|full|guided|simple|concrete|classic|following)[ \\t]+)*${EXAMPLE_LABEL}\\b`,
+  'i',
+);
+
+/** Bibliographic headings introduce source lists, not material to learn. The
+ * match is whole-heading and deliberately narrow: `Reference values` and
+ * `Sources of error` stay ordinary content. */
+const HEADING_REFERENCE_RE = new RegExp(
+  '^[ \\t]*(?:(?:chapter|unit|section|part|module)[ \\t]+[0-9ivx]+[.:)]?[ \\t]*)?' +
+    '(?:references?|bibliography|works[ \\t]+cited|literature[ \\t]+cited|' +
+    'citations?|sources|further[ \\t]+reading)[ \\t]*:?[ \\t]*$',
   'i',
 );
 
@@ -680,12 +693,18 @@ export function detectIllustrativeContent(args: {
 
   for (const heading of headings) {
     const visible = visibleByBlock.get(heading.blockId);
-    if (!visible || !HEADING_EXAMPLE_RE.test(visible.text)) continue;
+    if (!visible) continue;
+    const kind = HEADING_REFERENCE_RE.test(visible.text)
+      ? 'reference-section'
+      : HEADING_EXAMPLE_RE.test(visible.text)
+        ? 'example-section'
+        : null;
+    if (kind === null) continue;
     const end = nextSectionBoundary.get(heading.blockId) ?? sourceLength;
     if (end > heading.range.start) {
       spans.push({
         range: { start: heading.range.start, end },
-        kind: 'example-section',
+        kind,
         blockId: heading.blockId,
       });
     }
