@@ -39,6 +39,27 @@ describe('study endpoints', () => {
     expect(response.json()).toMatchObject({ code: 'NO_ELIGIBLE_CANDIDATES' });
   });
 
+  it('POST /api/test drops an edited card whose prompt states its answer', async () => {
+    const added = { term: 'Osmosis', definition: 'Osmosis is water moving across a membrane' };
+    const cardsResponse = await post('/api/cards', { sourceMarkdown: SAMPLE_MARKDOWN, edits: { added: [added] } });
+    expect(cardsResponse.statusCode).toBe(200);
+    expect((cardsResponse.json().cards as Array<{ term: string }>).some((card) => card.term === 'Osmosis')).toBe(false);
+
+    const response = await post('/api/test', {
+      sourceMarkdown: SAMPLE_MARKDOWN,
+      edits: { added: [added] },
+      config: { ...config, types: ['written'] },
+      seed: 'edited-leak',
+    });
+    expect(response.statusCode).toBe(200);
+    const paper = response.json() as TestPaper;
+    expect(paper.questions).toHaveLength(8);
+    for (const question of paper.questions) {
+      if (question.type === 'matching') continue;
+      expect(question.prompt).not.toContain('Osmosis');
+    }
+  });
+
   it('POST /api/test returns a paper whose written questions never include their answer (SEC-1)', async () => {
     const response = await post('/api/test', { sourceMarkdown: SAMPLE_MARKDOWN, config: { ...config, types: ['written'] }, seed: 'a' });
     expect(response.statusCode).toBe(200);

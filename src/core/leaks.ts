@@ -217,3 +217,21 @@ export function createAnswerVisibility(source: string): AnswerVisibility {
     },
   };
 }
+
+/**
+ * True when `prompt` already states `answer` as a whole word (or an accepted
+ * inflection). A card built this way can never make a fair question, so card
+ * validity rejects it instead of letting each study mode rediscover it.
+ */
+export function promptStatesAnswer(
+  prompt: string,
+  answer: string,
+  visibility?: ReturnType<typeof createAnswerVisibility>,
+): boolean {
+  const text = prompt.trim();
+  const surface = answer.trim();
+  if (!text || !surface) return false;
+  return (visibility ?? createAnswerVisibility(text))
+    .leakedKeys([{ key: 'card-answer', surface, range: { start: 0, end: 0 } }])
+    .has('card-answer');
+}

@@ -21,7 +21,7 @@
 
 import { STOPWORDS, tokenizeNode } from './candidates.js';
 import { sha256Hex } from './hash.js';
-import { createAnswerVisibility } from './leaks.js';
+import { createAnswerVisibility, promptStatesAnswer } from './leaks.js';
 import type { ParsedDocument, ParsedTextNode } from './internal.js';
 import { parseMarkdownDocument } from './markdown.js';
 import { normalizeAnswer } from './normalize.js';
@@ -671,6 +671,17 @@ function cardId(kind: CardKind, term: string, definition: string): string {
   return `card_${sha256Hex(`${FACTS_VERSION}\u0000${kind}\u0000${term}\u0000${definition}`).slice(0, 16)}`;
 }
 
+/** A card whose own prompt already states the answer cannot make a fair
+ * question in either direction. Extraction applies the same rule while it
+ * builds a card; this covers edited, added and directly supplied cards. */
+function cardStatesItsAnswer(card: StudyCard): boolean {
+  const term = plain(card.term);
+  const definition = plain(card.definition);
+  return (
+    promptStatesAnswer(definition, term) || promptStatesAnswer(term, definition)
+  );
+}
+
 /**
  * One card per normalized term and one per normalized prompt/definition.
  * Two cards that share either side can only produce identical prompts or
@@ -686,6 +697,7 @@ export function dedupeCards(cards: readonly StudyCard[]): StudyCard[] {
     const definition = normalizeAnswer(plain(card.definition));
     if (!term || !definition) continue;
     if (seenTerms.has(term) || seenDefinitions.has(definition)) continue;
+    if (cardStatesItsAnswer(card)) continue;
     seenTerms.add(term);
     seenDefinitions.add(definition);
     out.push(card);
@@ -740,11 +752,7 @@ function extractCardRecords(
     // prompt would still answer it. This mirrors the cloze passage rule
     // without treating unrelated occurrences elsewhere in the notes as a
     // leak, because a card review shows only its prompt.
-    return visibility
-      .leakedKeys([
-        { key: 'card-answer', surface: answer, range: { start: 0, end: 0 } },
-      ])
-      .has('card-answer');
+    return promptStatesAnswer(text, answer, visibility);
   };
   const add = (
     kind: CardKind,
@@ -909,6 +917,10 @@ export function applyCardEdits(cards: readonly StudyCard[], edits: CardEdits | u
     const term = normalizeAnswer(plain(card.term));
     const definition = normalizeAnswer(plain(card.definition));
     if (!term || !definition || seenTerms.has(term) || seenDefinitions.has(definition)) return;
+    // Edited and added cards bypass extraction, so the same answer-visibility
+    // rule has to live here too; otherwise `/api/test` can print the answer in
+    // the question.
+    if (cardStatesItsAnswer(card)) return;
     if (out.length >= MAX_CARDS) return;
     seenTerms.add(term);
     seenDefinitions.add(definition);

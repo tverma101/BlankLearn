@@ -281,6 +281,21 @@ describe('applyCardEdits', () => {
     expect(added.id).toMatch(/^card_[0-9a-f]{16}$/);
   });
 
+  it('drops edited cards whose prompt states the answer', () => {
+    const changed = applyCardEdits(cards, {
+      changed: {
+        [a.id]: { term: 'Osmosis', definition: 'Osmosis is water moving across a membrane' }
+      }
+    });
+    expect(changed.find((c) => c.id === a.id)).toBeUndefined();
+    expect(changed).toHaveLength(cards.length - 1);
+    expect(
+      applyCardEdits([], {
+        added: [{ term: 'Osmosis', definition: 'Osmosis is water moving across a membrane' }]
+      })
+    ).toEqual([]);
+  });
+
   it('skips an added card whose term already exists, and blank text', () => {
     const out = applyCardEdits(cards, {
       added: [
