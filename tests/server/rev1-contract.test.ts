@@ -119,4 +119,46 @@ describe('REV-1 HTTP contract', () => {
     ).blanks.map((blank) => quantitySource.slice(blank.range.start, blank.range.end));
     expect(quantityTexts).toContain('4 °C');
   });
+
+  it('keeps a saved card edit whose extracted id no longer exists', async () => {
+    const sourceMarkdown = '**ATP**: cellular energy currency.';
+    const staleId = 'card_00000000000000ff';
+
+    // Card ids are content-derived: a refreshed extraction re-keys the card
+    // and leaves the saved edit pointing at the old id. The learner's text
+    // must survive as a card, not vanish from a 200 response.
+    const stale = await post('/api/cards', {
+      sourceMarkdown,
+      edits: {
+        changed: { [staleId]: { term: 'Learner term', definition: 'Learner definition.' } },
+      },
+    });
+    expect(stale.statusCode).toBe(200);
+    const kept = (stale.json() as { cards: { id: string; term: string; definition: string }[] })
+      .cards;
+    expect(
+      kept.some(
+        (card) => card.term === 'Learner term' && card.definition === 'Learner definition.',
+      ),
+    ).toBe(true);
+    expect(kept.some((card) => card.id === staleId)).toBe(false);
+
+    // A refreshed card with the same term still gets one card, and the
+    // learner's edited text wins the dedupe against the new extraction.
+    const fresh = (await post('/api/cards', { sourceMarkdown })).json() as {
+      cards: { term: string }[];
+    };
+    const term = fresh.cards[0]?.term as string;
+    const refreshed = await post('/api/cards', {
+      sourceMarkdown,
+      edits: { changed: { [staleId]: { term, definition: 'Energy the cell can spend.' } } },
+    });
+    const cards = (
+      refreshed.json() as { cards: { term: string; definition: string }[] }
+    ).cards;
+    expect(cards.filter((card) => card.term === term)).toHaveLength(1);
+    expect(cards.find((card) => card.term === term)?.definition).toBe(
+      'Energy the cell can spend.',
+    );
+  });
 });
