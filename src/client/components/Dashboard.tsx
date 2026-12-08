@@ -59,11 +59,6 @@ export default function Dashboard({ sets, day, dailyGoal, onOpenSet, onOpenMode,
           Dashboard
         </h2>
         <div className="page-tools">
-          {totalDue > 0 && (
-            <button type="button" className="btn btn-link is-strong" onClick={onReview}>
-              Review {totalDue} due
-            </button>
-          )}
           <button type="button" className="btn btn-link" onClick={onNewSet}>
             New set
           </button>

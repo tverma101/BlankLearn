@@ -14,6 +14,7 @@ import CardEditor, { type EditorSet } from './CardEditor';
 import Markdown from './Markdown';
 import Combobox from './Combobox';
 import ModelPicker from './ModelPicker';
+import PrivacyNote from './PrivacyNote';
 
 type Props = {
   sets: readonly EditorSet[];
@@ -132,10 +133,7 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
           </p>
           <AddConnection ai={ai} onChange={onAiChange} label="Connect:" />
           <p className="meta">
-            Keys stay in this tab only.{' '}
-            <button type="button" className="btn btn-link" onClick={onPrivacy}>
-              How this works
-            </button>
+            <PrivacyNote kind="keys" onDetails={onPrivacy} />
           </p>
         </div>
       ) : (

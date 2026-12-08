@@ -114,7 +114,7 @@ describe('home and library', () => {
   it('keeps the first-visit note until dismissed, and shows returning learners a one-line summary', () => {
     installFetch();
     render(<App />);
-    expect(screen.getByRole('note').textContent).toMatch(/saves automatically in this browser/);
+    expect(screen.getByRole('note').textContent).toMatch(/saves in this browser, not on a server/);
     fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
     expect(screen.queryByRole('note')).toBeNull();
     cleanup();

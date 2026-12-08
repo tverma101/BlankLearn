@@ -14,6 +14,7 @@ import { downloadTextFile } from '../exportAnki';
 import { routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from '../route';
 import type { Appearance, NavStyle, Settings as SettingsValue } from '../settings';
 import AiConnections from './AiConnections';
+import PrivacyNote from './PrivacyNote';
 
 const SECTIONS = SETTINGS_SECTIONS.map((id) => ({ id, label: SETTINGS_LABELS[id] }));
 
@@ -198,15 +199,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               <Row
                 label="Storage"
                 hint={
-                  <>
-                    Saved in this browser, not on a server.{' '}
-                    <a className="btn btn-link" href={routeHash({ view: 'settings', section: 'about' })} onClick={(event) => {
-                      event.preventDefault();
-                      onSection('about');
-                    }}>
-                      Details
-                    </a>
-                  </>
+                  <PrivacyNote kind="data" onDetails={() => onSection('about')} />
                 }
               >
                 <span className="meta settings-usage">
@@ -327,17 +320,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
           {section === 'ai' && (
             <section aria-label="AI connections">
               <p className="settings-hint settings-lead">
-                Optional: your own AI accounts for Create and Ask AI. Keys stay in this tab only.{' '}
-                <a
-                  className="btn btn-link"
-                  href={routeHash({ view: 'settings', section: 'about' })}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    onSection('about');
-                  }}
-                >
-                  How keys are handled
-                </a>
+                <PrivacyNote kind="keys" lead="Optional: your own AI accounts for Create and Ask AI." onDetails={() => onSection('about')} />
               </p>
               <AiConnections ai={settings.ai} onChange={(ai) => onChange({ ...settings, ai })} />
             </section>

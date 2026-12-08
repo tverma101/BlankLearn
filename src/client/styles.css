@@ -64,7 +64,7 @@
   --font-display: var(--font-sans);
   --font-body: var(--font-sans);
 
-  --rail-w: 212px;
+  --rail-w: 200px;
   /* One reading column for every screen: about 75 characters of notes per line. */
   --col: 768px;
   --radius: 0;
@@ -495,7 +495,7 @@ kbd + kbd { margin-left: 2px; }
 
 .main {
   min-width: 0;
-  padding: 16px 40px 48px;
+  padding: 16px 16px 48px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1279,10 +1279,6 @@ kbd + kbd { margin-left: 2px; }
 
 /* ── Responsive ──────────────────────────────────────────────────── */
 
-@media (max-width: 1279px) {
-  .main { padding-left: 32px; padding-right: 32px; }
-}
-
 /* Coarse pointers have no keyboard shortcuts to advertise. */
 @media (pointer: coarse) {
   .kbd-hint, .flash-keys { display: none; }
@@ -1503,14 +1499,14 @@ textarea.text-input { resize: vertical; }
 .dashboard > .meter:has(.is-done) { color: var(--ok); }
 .dash-goal { margin: 6px 0 14px; }
 .dash-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
-.dash-block { margin: 0 0 18px; min-width: 0; }
+.dash-block { margin: 0 0 14px; min-width: 0; }
 .dash-block .lead-list { margin-top: 0; }
 .heat {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
-  max-width: 260px;
-  margin: 10px 0 6px;
+  max-width: 224px;
+  margin: 8px 0 6px;
   padding: 0;
   list-style: none;
 }
@@ -1524,7 +1520,7 @@ textarea.text-input { resize: vertical; }
 .heat-legend { display: flex; align-items: center; gap: 4px; margin: 0; font-size: 11px; }
 .heat-legend .heat-cell { width: 10px; height: 10px; }
 .dash-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.dash-table th, .dash-table td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dash-table th, .dash-table td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dash-table thead th { color: var(--fg-2); font-weight: 500; font-size: 12px; }
 .dash-table tbody th { font-weight: 600; white-space: normal; width: 45%; }
 .dash-table .is-due { color: var(--warn-ink); font-weight: 600; }
