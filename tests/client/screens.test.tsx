@@ -396,6 +396,7 @@ async function connectOpenAi() {
 function keyNowhereButMemory(calls: Array<{ url: string; init?: RequestInit }>) {
   const stored = [...Object.keys(localStorage)].map((k) => localStorage.getItem(k)).join('\n');
   expect(stored).not.toContain(KEY);
+  // The downloadable backup is built from the same storage and must stay key-free.
   expect(buildFullBackup()).not.toContain(KEY);
   expect(Object.keys(sessionStorage)).toHaveLength(0);
   expect(document.cookie).not.toContain(KEY);
