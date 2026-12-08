@@ -27,7 +27,7 @@ import { FileTextError, MAX_DOCUMENT_BYTES, readDocxText, readPdfText } from './
 import ClozeDocument from './components/ClozeDocument';
 import ScorePanel from './components/ScorePanel';
 import { formatTenths } from './components/Match';
-import { MODES, MODE_COLOR, ModeGrid, SetCardList, StudyMode, modeLabel as labelForMode, useStudySet, type Mode } from './components/StudySet';
+import { MODES, MODE_COLOR, ModeGrid, SetCardList, StudyMode, modeLabel as labelForMode, useStudySet, type Mode, type StudySetState } from './components/StudySet';
 import PrivacyNote from './components/PrivacyNote';
 import { enabledConnections } from './ai/connections';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
@@ -645,20 +645,22 @@ export default function App() {
   // Graded notes blanks that match a card's term feed that card's review schedule (PRD-3, PRD-4).
   const studyRef = useRef(study);
   studyRef.current = study;
-  const recordNotesAttempt = useCallback((result: GradeResponse) => {
-    const { cards, updateProgress } = studyRef.current;
-    if (!result.score.total) return;
-    const ids = cards ? cardsForAnswers(cards, result.results.map((r) => r.expected)) : [];
-    const outcomes = new Map<string, ReviewOutcome>();
-    result.results.forEach((r, i) => {
-      const id = ids[i];
-      if (id) outcomes.set(id, r.status === 'correct' && outcomes.get(id) !== 'missed' ? 'correct' : 'missed');
-    });
-    const missed = [...outcomes].filter(([, o]) => o === 'missed').map(([id]) => id);
-    updateProgress((p) =>
-      recordOutcomes(addAttempt(p, { at: Date.now(), mode: 'notes', correct: result.score.correct, total: result.score.total, missed }), [...outcomes], today())
-    );
-  }, []);
+  const recordNotesAttempt = useCallback(
+    (result: GradeResponse, cards: StudySetState['cards'], study: StudySetState) => {
+      if (!result.score.total) return;
+      const ids = cards ? cardsForAnswers(cards, result.results.map((r) => r.expected)) : [];
+      const outcomes = new Map<string, ReviewOutcome>();
+      result.results.forEach((r, i) => {
+        const id = ids[i];
+        if (id) outcomes.set(id, r.status === 'correct' && outcomes.get(id) !== 'missed' ? 'correct' : 'missed');
+      });
+      const missed = [...outcomes].filter(([, o]) => o === 'missed').map(([id]) => id);
+      study.updateProgress((p) =>
+        recordOutcomes(addAttempt(p, { at: Date.now(), mode: 'notes', correct: result.score.correct, total: result.score.total, missed }), [...outcomes], today())
+      );
+    },
+    []
+  );
 
   const handleGrade = useCallback(async () => {
     if (!exercise || !generationInput || busy) return;
@@ -666,6 +668,7 @@ export default function App() {
     const epoch = requestEpoch.current;
     const controller = new AbortController();
     gradeAbort.current = controller;
+    const notesStudy = studyRef.current;
     setBusy('grading');
     setError(null);
     setErrorOperation(null);
@@ -681,7 +684,12 @@ export default function App() {
       if (epoch !== requestEpoch.current) return;
       justGraded.current = true;
       setGrade(result);
-      recordNotesAttempt(result);
+      // The cards map each answer to a card for review. Record once they arrive, so
+      // a grade that lands mid-load still feeds the missed card into review; showing
+      // the result never waits on them.
+      void notesStudy.waitForCards().then((cards) => {
+        if (epoch === requestEpoch.current) recordNotesAttempt(result, cards, notesStudy);
+      });
       updateRecent((list) =>
         recordRecentScore(
           list,

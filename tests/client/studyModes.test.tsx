@@ -23,14 +23,22 @@ const plainTerm = (term: string) => term.replace(/\*\*/g, '');
 let gradeFor: (body: any) => unknown = () => makeGradeResponse();
 
 /** A fetch that answers the study endpoints with the real core functions. */
-function installStudyFetch() {
+function installStudyFetch(options: { holdCards?: boolean } = {}) {
   const calls: Array<{ url: string; body: any }> = [];
+  let releaseCards = () => {};
+  const cardsGate = options.holdCards
+    ? new Promise<void>((resolve) => {
+        releaseCards = resolve;
+      })
+    : null;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown, init?: { body?: string }) => {
       const url = String(input);
       const body = init?.body ? JSON.parse(init.body) : undefined;
       calls.push({ url, body });
+      // A test can hold /api/cards open to prove another action waits for it.
+      if (url === '/api/cards' && cardsGate) await cardsGate;
       const cardsFor = () => {
         const all = applyCardEdits(extractCards(body.sourceMarkdown), body.edits);
         return body.cardIds ? all.filter((c) => body.cardIds.includes(c.id)) : all;
@@ -58,7 +66,7 @@ function installStudyFetch() {
       }
     })
   );
-  return calls;
+  return Object.assign(calls, { releaseCards: () => releaseCards() });
 }
 
 async function openSet() {
@@ -324,6 +332,30 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]!);
     });
     await screen.findByRole('heading', { name: '1 of 2 correct' });
+    const progress = loadProgress(recentIdFor(NOTES));
+    expect(progress.attempts).toEqual([expect.objectContaining({ mode: 'notes', correct: 1, total: 2, missed: [CARDS[0]!.id] })]);
+    expect(progress.review[CARDS[0]!.id]).toMatchObject({ box: 1, misses: 1 });
+  });
+
+  it('records a quick notes grade only after the cards can map its missed answers', async () => {
+    const calls = installStudyFetch({ holdCards: true });
+    const term = plainTerm(CARDS[0]!.term);
+    gradeFor = () =>
+      makeGradeResponse({
+        results: makeGradeResponse().results.map((r, i) => (i === 1 ? { ...r, expected: term, normalizedExpected: term.toLowerCase() } : r))
+      });
+    await openSet();
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]!);
+    });
+    // The grade arrived while /api/cards is still in flight: the result shows, but
+    // an attempt recorded now would lose the card that the missed answer belongs to.
+    expect(await screen.findByRole('heading', { name: '1 of 2 correct' })).toBeTruthy();
+    expect(loadProgress(recentIdFor(NOTES)).attempts).toEqual([]);
+    await act(async () => {
+      calls.releaseCards();
+    });
+    await waitFor(() => expect(loadProgress(recentIdFor(NOTES)).attempts).toHaveLength(1));
     const progress = loadProgress(recentIdFor(NOTES));
     expect(progress.attempts).toEqual([expect.objectContaining({ mode: 'notes', correct: 1, total: 2, missed: [CARDS[0]!.id] })]);
     expect(progress.review[CARDS[0]!.id]).toMatchObject({ box: 1, misses: 1 });
