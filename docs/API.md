@@ -59,12 +59,14 @@ list entry or table cell is still honoured.
   cards.
 - `POST /api/test` `{ sourceMarkdown, config: { count, types, answerWith }, seed, cardIds? }`
   → `{ testId, questions }`. Types are `written`, `choice`, `true-false` and
-  `matching`. `count` is the target number of questions (1–50, capped by the
-  available cards). A matching question keeps the documented one-group-per-paper
-  shape and combines three or four cards into one question; the paper draws the
-  extra cards it needs so a requested matching section is never silently
-  dropped. If a set is too small to build every requested shape, the paper is
-  shorter rather than emitting an ambiguous match. Test and learn generation
+  `matching`. `count` is the target number of questions (1–50). A matching
+  question combines three or four cards with distinct answer surfaces. When
+  the paper also requests single types, matching keeps one group and the paper
+  draws the extra cards it needs so the singles still fill `count`. A
+  matching-only paper builds disjoint groups until `count` is reached. Its hard
+  maximum is `floor(distinct matching cues / 3)`: when fewer than three new
+  cues remain, it returns fewer questions rather than repeating a cue or
+  emitting an ambiguous match. Test and learn generation
   also deduplicate direct card input, so two cards sharing a prompt can never
   become two questions with identical prompts and competing correct options.
   No answer key:
