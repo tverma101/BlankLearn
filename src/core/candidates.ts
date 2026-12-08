@@ -912,14 +912,20 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         // A number that is part of an atomic quantity must never be selected
         // alone; the whole span is the one blank. A number attached to a
         // chemistry formula (`6 O2`) is the quantity half of that term, not a
-        // standalone blank. A number that labels a heading is navigation.
+        // standalone blank. A number that labels a heading is navigation, and
+        // a digit wrapped in parentheses is an enumeration label (`(1) Add the
+        // enzyme`), not a fact to recall.
+        const enumerationLabel =
+          source[tok.start - 1] === '(' && source[tok.end] === ')';
         const numberIneligible = headingBlock
           ? ['section-title']
           : quantityParts.has(ti)
             ? ['quantity-part']
             : attachedChemistry
               ? ['bare-number']
-              : [];
+              : enumerationLabel
+                ? ['structural-label']
+                : [];
         pushTokenCandidate(tok, 'number', numberStart, tok.end, score, reasons, numberIneligible);
         if (quantity) {
           pushTokenCandidate(
