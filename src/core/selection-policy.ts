@@ -129,6 +129,16 @@ export function difficultyKeepCount(available: number, slider: number): number {
 
 export const DEFAULT_MIN_TOKEN_GAP = 2;
 
+/**
+ * A direct-object seed and the subject term it defines are the two answer
+ * sides of one definition sentence. When they are separated by a single
+ * visible token, that token is the predicate itself (`The preterite tense
+ * describes completed actions`), so testing both does not reveal either
+ * answer. Ordinary candidates keep the default gap; this relaxation applies
+ * only to object seeds in the late selection pass.
+ */
+export const OBJECT_SEED_MIN_TOKEN_GAP = 1;
+
 /** Each blank should test a different term unless the caller opts in. */
 export function allowsRepeatedAnswers(options?: GenerationOptions): boolean {
   return options?.allowRepeatAnswers === true;

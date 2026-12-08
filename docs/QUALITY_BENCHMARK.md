@@ -65,7 +65,9 @@ accepting them.
 The committed baseline is the current engine's honest starting point, not a
 target. At the time of writing:
 
-- key-fact recall at difficulty >= 50: **112 / 138 (0.812)**
+- key-fact recall at difficulty >= 50: **115 / 138 (0.833)** in the current
+  run; the committed gate baseline records 112/138 and fails only on a
+  regression beyond its tolerance, so a recall rise needs no baseline edit
 - card precision: **32 / 32 (1.000)**; no labelled must-not-card span yields a
   card
 - zero visible-answer, duplicate, heading, phrase-boundary, filler, example and
@@ -98,7 +100,7 @@ Together with the eight baseline fixtures the enlarged precision set is
 removes the worked-example heading and grounds the labels as ordinary prose to
 simulate a lost example boundary; that naive extraction yields cards from the
 labelled spans and makes `qualityGateIssues` report `mustNotCardViolationCount`.
-The baseline quality run, its 112/138 recall and its 32/32 precision are
+The committed quality baseline, its 112/138 recall and its 32/32 precision are
 untouched because this fixture is loaded only by that focused test.
 
 The current number includes fact-card seeds: after normal selection and
@@ -117,12 +119,15 @@ predicate and end at a real clause boundary — so a predicate phrase
 (`packages proteins`) or an interior tail (`actions in the past`, the tail of
 `completed actions in the past`) is never emitted. Object seeds run after the
 difficulty ramp and only when card seeds exist, so they never displace a
-settled blank and add no cost to a non-study document. The remaining misses
-are structurally blocked by spacing or position: `completed actions` sits one
-word after the selected `preterite tense`; `spontaneous` sits one word before
-`constant temperature`; `catalyst` sits one word before `activation energy`;
-`third-person forms` is inside a prepositional phrase. The 0.80 target is met
-at this baseline.
+settled blank and add no cost to a non-study document. A definition's subject
+term and its direct object may both be blanked when the only visible token
+between them is the predicate itself (`preterite tense describes completed
+actions`), because that verb reveals neither answer; the rule also covers
+`protons` in cell-energy and `activation energy` in thermodynamics. The
+remaining misses are structurally blocked by spacing or position: `spontaneous`
+sits one word before `constant temperature`; `catalyst` sits one word before
+`activation energy`; `third-person forms` is inside a prepositional phrase.
+The 0.80 target is met at this baseline.
 
 ## CI strategy
 
