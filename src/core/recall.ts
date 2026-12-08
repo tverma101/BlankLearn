@@ -69,3 +69,74 @@ export function checkRecall(cards: readonly StudyCard[], text: string): RecallRe
   }
   return { recalled, missed };
 }
+
+/** A part of the notes to recall on its own: a heading and what follows it. */
+export type RecallSection = {
+  /** The heading's text as written (inline Markdown and math). */
+  title: string;
+  /** 1-based lines in the notes, inclusive; cards whose line falls here belong to it. */
+  startLine: number;
+  endLine: number;
+  /** The section's own Markdown, heading included, for a quick re-read. */
+  markdown: string;
+};
+
+const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
+const HEADING = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/;
+
+/**
+ * The notes split at their headings, for recalling one part at a time. Uses
+ * the highest heading level that appears at least twice, so a single "# Title"
+ * over "## Parts" splits at the parts. Text before the first split heading is
+ * its own section, titled by any heading above it. Fewer than two sections
+ * means the notes are recalled whole.
+ */
+export function recallSections(markdown: string): RecallSection[] {
+  const lines = markdown.split(/\r?\n/);
+  const headings: Array<{ line: number; level: number; title: string }> = [];
+  let fence: string | null = null;
+  let i = 0;
+  // Front matter at the very top is not notes.
+  if (/^(---|\+\+\+)\s*$/.test(lines[0] ?? '')) {
+    const close = lines.findIndex((l, n) => n > 0 && l.trim() === lines[0]?.trim());
+    if (close > 0) i = close + 1;
+  }
+  const bodyStart = i + 1;
+  for (; i < lines.length; i += 1) {
+    const line = lines[i] as string;
+    const f = FENCE.exec(line);
+    if (f) {
+      const mark = (f[1] as string)[0] as string;
+      if (fence === null) fence = mark;
+      else if (fence === mark) fence = null;
+      continue;
+    }
+    if (fence !== null) continue;
+    const h = HEADING.exec(line);
+    if (h) headings.push({ line: i + 1, level: (h[1] as string).length, title: (h[2] as string).replace(/\s+/g, ' ').trim() });
+  }
+  let level = 0;
+  for (let l = 1; l <= 6 && !level; l += 1) if (headings.filter((h) => h.level === l).length >= 2) level = l;
+  if (!level) return [];
+  const splits = headings.filter((h) => h.level === level);
+  const out: RecallSection[] = [];
+  const slice = (start: number, end: number) => lines.slice(start - 1, end).join('\n').trim();
+  const first = splits[0] as { line: number };
+  const lead = slice(bodyStart, first.line - 1);
+  // Lead text counts as a section only when it says something beyond a title.
+  const leadBody = lead.split('\n').filter((l) => l.trim() && !HEADING.test(l)).join('').trim();
+  if (leadBody) {
+    const above = headings.find((h) => h.line < first.line);
+    out.push({ title: above?.title || 'Introduction', startLine: bodyStart, endLine: first.line - 1, markdown: lead });
+  }
+  splits.forEach((h, n) => {
+    const end = n + 1 < splits.length ? (splits[n + 1] as { line: number }).line - 1 : lines.length;
+    out.push({ title: h.title || `Part ${n + 1}`, startLine: h.line, endLine: end, markdown: slice(h.line, end) });
+  });
+  return out.length >= 2 ? out : [];
+}
+
+/** The cards from one section of the notes; cards the learner added (line 0) are only in the whole notes. */
+export function cardsInSection<T extends { line: number }>(cards: readonly T[], section: RecallSection | null): T[] {
+  return section ? cards.filter((c) => c.line >= section.startLine && c.line <= section.endLine) : [...cards];
+}

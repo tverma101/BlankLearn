@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StudyCard } from '../../src/core/facts';
-import { checkRecall } from '../../src/core/recall';
+import { cardsInSection, checkRecall, recallSections } from '../../src/core/recall';
 
 const card = (id: string, term: string): StudyCard => ({ id, kind: 'definition', term, definition: 'x', context: 'x', line: 1 });
 const CARDS = [
@@ -40,5 +40,32 @@ describe('free recall check', () => {
     expect(checkRecall(CARDS, '   ')).toEqual({ recalled: [], missed: ['a', 'b', 'c', 'd', 'e', 'f'] });
     const text = 'Enzymes and mitochondria';
     expect(checkRecall(CARDS, text)).toEqual(checkRecall(CARDS, text));
+  });
+});
+
+describe('recall sections', () => {
+  const NOTES = ['# Biology', '', 'Intro line.', '', '## Cells', 'A', '```', '## not a heading', '```', '## Energy $E=mc^2$', 'B', 'C'].join('\n');
+
+  it('splits at the level that repeats, keeps lead text, and skips code fences', () => {
+    const parts = recallSections(NOTES);
+    expect(parts.map((p) => [p.title, p.startLine, p.endLine])).toEqual([
+      ['Biology', 1, 4],
+      ['Cells', 5, 9],
+      ['Energy $E=mc^2$', 10, 12]
+    ]);
+    expect(parts[1]!.markdown).toBe('## Cells\nA\n```\n## not a heading\n```');
+  });
+
+  it('recalls notes whole when there are not two parts, and drops a bare title', () => {
+    expect(recallSections('# Only\n\ntext')).toEqual([]);
+    expect(recallSections('# T\n## A\nx\n## B\ny').map((p) => p.title)).toEqual(['A', 'B']);
+    expect(recallSections('---\ntitle: x\n---\n## A\nx\n## B\ny').map((p) => p.startLine)).toEqual([4, 6]);
+  });
+
+  it('picks the cards whose line falls in a part; added cards stay in the whole notes', () => {
+    const cards = [{ line: 6 }, { line: 11 }, { line: 0 }];
+    const [, cells] = recallSections(NOTES);
+    expect(cardsInSection(cards, cells!)).toEqual([{ line: 6 }]);
+    expect(cardsInSection(cards, null)).toHaveLength(3);
   });
 });

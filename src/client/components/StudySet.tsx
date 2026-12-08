@@ -369,12 +369,13 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, onOpenMode }:
     return (
       <Recall
         title={title}
+        notes={source.sourceMarkdown}
         cards={cards}
         best={recallBest(progress)}
         onAsk={onAsk}
         onChecked={({ recalled, missed }) =>
           updateProgress((p) => {
-            const withAttempt = addAttempt(p, { at: Date.now(), mode: 'recall', correct: recalled.length, total: cards.length, missed });
+            const withAttempt = addAttempt(p, { at: Date.now(), mode: 'recall', correct: recalled.length, total: recalled.length + missed.length, missed });
             const outcomes = [...recalled.map((id) => [id, 'self-known'] as [string, ReviewOutcome]), ...missed.map((id) => [id, 'self-learning'] as [string, ReviewOutcome])];
             return recordOutcomes(withAttempt, outcomes, today());
           })

@@ -53,8 +53,9 @@ sidebar, or pick System in Settings to follow your device.
   lists, tables and bold key terms) and studied in six modes, each built on a
   well-tested learning method: notes (cloze deletion), flashcards (active
   recall), learn (mastery learning), practice test (retrieval practice), a
-  timed match game (speed drill) and recall (free recall: write everything you
-  remember, then see which terms you left out, checked in the browser).
+  timed match game (speed drill) and recall (free recall: pick a part of your notes,
+  read it once, hide it and write what you remember, then re-read only what you
+  left out and rewrite until nothing is left; checked in the browser).
 - Edit, add and delete cards; import from a spreadsheet, Quizlet or Anki export;
   export as .csv, tab-separated text or a set backup.
 - Spaced review: missed cards come back tomorrow, known ones 2, 4, 8 and 16 days later,
