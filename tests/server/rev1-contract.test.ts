@@ -177,4 +177,36 @@ describe('REV-1 HTTP contract', () => {
     expect(texts).not.toContain('exports protons');
     expect(texts).toContain('cell membrane');
   });
+
+  it('never blanks a modifier prefix of a determiner-less compound subject', async () => {
+    const cases = [
+      'Electron transport chains produce ATP in mitochondria.',
+      'Electron transport chain produces water.',
+    ];
+    for (const sourceMarkdown of cases) {
+      for (const difficulty of [50, 75, 100]) {
+        const response = await post('/api/generate', { sourceMarkdown, difficulty });
+        if (response.statusCode === 200) {
+          const texts = (
+            response.json() as { blanks: { range: { start: number; end: number } }[] }
+          ).blanks.map((blank) => sourceMarkdown.slice(blank.range.start, blank.range.end));
+          // `Electron transport` is the modifier half of `electron transport
+          // chain`, never a whole term at any difficulty.
+          expect(texts, `${sourceMarkdown} @${difficulty}`).not.toContain('Electron transport');
+        } else {
+          // No whole term is provable at this difficulty: the route reports
+          // that instead of emitting the half-term.
+          expect(response.statusCode, `${sourceMarkdown} @${difficulty}`).toBe(422);
+        }
+      }
+    }
+
+    const control = 'Gap junctions function in signalling.';
+    const controlTexts = (
+      (await post('/api/generate', { sourceMarkdown: control, difficulty: 75 })).json() as {
+        blanks: { range: { start: number; end: number } }[];
+      }
+    ).blanks.map((blank) => control.slice(blank.range.start, blank.range.end));
+    expect(controlTexts).toContain('Gap junctions');
+  });
 });

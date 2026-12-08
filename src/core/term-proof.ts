@@ -1028,7 +1028,10 @@ function isBasePredicateAfter(toks: readonly TermToken[], index: number): boolea
   // compound head (`histone H3`, `messenger RNA`), not the object of a base
   // verb.
   if (isChemistryToken(after)) return false;
-  if (isWord(after) && after.acronym) return false;
+  // A base-form predicate takes an acronym object (`chains produce ATP`);
+  // without a base predicate, an acronym is the compound head it modifies
+  // (`histone H3`, `messenger RNA`).
+  if (isWord(after) && after.acronym && !isBaseVerbShape(next)) return false;
   if (isPotentialNounHead(after)) return true;
   // An unknown noun as the direct object at the end of the clause
   // (`transporters import sugar`) still proves a base predicate; otherwise a
@@ -2320,6 +2323,37 @@ function proveNounPhrase(
   // force`, and `Watson and Crick` is a fragment of `Watson and Crick model`.
   const nameSpan = nameSpanAt(toks, from);
   if (nameSpan !== null && to < nameSpan.head) return false;
+  // A name run that ends on its head is the modifier prefix of a longer
+  // compound subject when the next word continues that compound and carries
+  // its own predicate:
+  //
+  //   Electron transport | chain produces
+  //   Electron transport | chains produce
+  //
+  // The fragment is not a term, so no sub-span of it may be blanked. Two
+  // base-form verbs cannot be adjacent (`chain produces`), so the singular
+  // middle word is a noun head; in the plural shape a productive 3sg verb
+  // (`calculates`) is the name's predicate, while a non-productive plural
+  // (`chains`) before a base predicate is the compound head.
+  if (nameSpan !== null && to === nameSpan.head) {
+    const next = toks[nameSpan.head + 1];
+    if (
+      nameSpan.predicate === null &&
+      isBaseVerbShape(next) &&
+      isProvablyFiniteVerbAt(toks, nameSpan.head + 2)
+    ) {
+      return false;
+    }
+    if (
+      nameSpan.head === from + 1 &&
+      isBaseVerbShape(toks[nameSpan.head]) &&
+      isPluralLike(next) &&
+      !hasVerbStem(next) &&
+      isBasePredicateAfter(toks, nameSpan.head + 1)
+    ) {
+      return false;
+    }
+  }
   // An exact name run is a complete term. When the predicate has a proven
   // object, the object may still win selection (`Watson and Crick model moves
   // glucose`), but no proper sub-span of the name is ever blankable. This also
