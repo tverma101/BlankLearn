@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CLOZE_GAP, type StudyCard } from '../../core/facts';
+import type { StudyCard } from '../../core/facts';
+import { cardContext, EXPLAIN_CARD, type OnAsk } from '../ai/ask';
 import Md from './Md';
 
 type Props = {
@@ -11,16 +12,9 @@ type Props = {
   onToggleStar: (cardId: string) => void;
   onRestart: (cardIds: string[]) => void;
   /** Ask the learner's AI about a card; absent when no AI is connected. */
-  onAsk?: (question: string) => void;
+  onAsk?: OnAsk;
 };
 
-/** A card as plain words for a question to the AI. */
-export function explainPrompt(card: StudyCard): string {
-  const sentence = card.definition.split(CLOZE_GAP).join('___');
-  return card.kind === 'cloze'
-    ? `Explain this fact from my notes and give me a quick way to remember the missing word.\nSentence: ${sentence}\nMissing word: ${card.term}`
-    : `Explain this flashcard simply and give me a quick way to remember it.\nTerm: ${card.term}\nDefinition: ${sentence}`;
-}
 
 /**
  * One card at a time. Space flips, ← still learning, → know, S stars, Z undoes.
@@ -108,8 +102,8 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
           Restart
         </button>
         {onAsk && card && (
-          <button type="button" className="btn btn-link" onClick={() => onAsk(explainPrompt(card))}>
-            Explain card
+          <button type="button" className="btn btn-link" onClick={() => onAsk(EXPLAIN_CARD, cardContext(card))}>
+            Explain this card
           </button>
         )}
         <span className="meta flash-count" aria-live="polite">

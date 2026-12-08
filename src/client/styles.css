@@ -1737,6 +1737,11 @@ select.text-input { appearance: auto; cursor: pointer; }
 }
 .as-input:focus { outline: none; }
 .as-bar { display: flex; align-items: center; gap: 6px; }
+.as-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; padding: 0; list-style: none; }
+.as-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; padding: 2px 2px 2px 8px; font-size: 12px; color: var(--fg-2); background: var(--card-strong); }
+.as-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-chip-x { flex: none; width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: var(--fg-3); font-size: 14px; line-height: 1; cursor: pointer; }
+.as-chip-x:hover, .as-chip-x:focus-visible { color: var(--fg); background: var(--card); }
 .as-bar .model-picker, .as-bar .model-combo { min-width: 0; flex: 0 1 auto; }
 .as-notes { max-width: 140px; }
 .nav-kbd { font-size: 11px; }

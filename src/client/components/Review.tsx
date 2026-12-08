@@ -6,6 +6,7 @@ import { dueCount, formatDay, today } from '../progress';
 import { addAttempt, loadProgress, updateStoredProgress } from '../studyStore';
 import Md from './Md';
 import EmptyState from './EmptyState';
+import { EXPLAIN_MISSES, missContext, missesContext, WHY_WRONG, type OnAsk } from '../ai/ask';
 
 export type ReviewSet = { id: string; title: string; sourceMarkdown: string };
 type Item = { setId: string; title: string; source: StudySource; card: StudyCard; review: ReviewItem };
@@ -55,10 +56,12 @@ type Props = {
   /** Names where onExit goes, e.g. "Back to library". */
   exitLabel?: string;
   onOpenSet: (set: ReviewSet) => void;
+  /** Ask the learner's AI about a miss; absent when no AI is connected. */
+  onAsk?: OnAsk;
 };
 
 /** PRD-3: written recall of every due card across all sets. Answers are checked on the server. */
-export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet }: Props) {
+export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, onAsk }: Props) {
   const [day] = useState(() => today());
   const [queue, setQueue] = useState<Item[] | null>(null);
   const [index, setIndex] = useState(0);
@@ -202,6 +205,11 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet }: 
             <button type="button" className={`btn ${more > 0 ? 'btn-link' : 'btn-primary'}`} autoFocus={more === 0} onClick={onExit}>
               Done
             </button>
+            {onAsk && missed.length > 0 && (
+              <button type="button" className="btn btn-link" onClick={() => onAsk(EXPLAIN_MISSES, missesContext(missed.map((it) => it.card)))}>
+                Ask AI about these
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -294,6 +302,17 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet }: 
               {!check.correct && check.response.trim() !== '' && (
                 <button type="button" className="btn btn-link" onClick={() => void answer(check.response, true)} disabled={busy}>
                   I was right
+                </button>
+              )}
+              {!check.correct && onAsk && (
+                <button
+                  type="button"
+                  className="btn btn-link"
+                  onClick={() =>
+                    onAsk(WHY_WRONG, missContext({ prompt: current.card.definition, response: check.response, expected: check.expected, context: check.context }))
+                  }
+                >
+                  Why was I wrong?
                 </button>
               )}
               <button ref={continueRef} type="button" className="btn btn-primary" onClick={advance}>

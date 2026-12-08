@@ -30,6 +30,7 @@ import { formatTenths } from './components/Match';
 import { MODES, MODE_COLOR, ModeGrid, SetCardList, StudyMode, modeLabel as labelForMode, useStudySet, type Mode, type StudySetState } from './components/StudySet';
 import PrivacyNote from './components/PrivacyNote';
 import { enabledConnections } from './ai/connections';
+import type { AskContext } from './ai/ask';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
 import { addAttempt, clearProgress, loadProgress, saveProgress, updateStoredProgress, type SetProgress } from './studyStore';
 import { TOP_BOX, type ReviewOutcome } from '../core/review';
@@ -844,20 +845,20 @@ export default function App() {
 
   // --- AI (bring your own key; optional) ---------------------------------------
   const askRequestId = useRef(0);
-  /** Open Ask AI and send a question, with a set's notes attached. */
-  const askAi = useCallback((text: string, setId: string | null) => {
+  /** Open Ask AI with a question ready to edit and send, a set's notes and any context shown as chips. */
+  const askAi = useCallback((text: string, setId: string | null, context?: AskContext) => {
     askRequestId.current += 1;
-    setAskRequest({ id: askRequestId.current, text, setId });
+    setAskRequest({ id: askRequestId.current, text, setId, context });
     setAskOpen(true);
   }, []);
   const hasAi = enabledConnections(settings.ai).length > 0;
 
-  // ⌘J / Ctrl+J opens and closes Ask AI from any screen; ⌘K / Ctrl+K the palette.
+  // ⌘J or ⌘. (Ctrl on Windows and Linux) opens and closes Ask AI from any screen; ⌘K the palette.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
       const key = event.key.toLowerCase();
-      if (key === 'j') {
+      if (key === 'j' || key === '.') {
         event.preventDefault();
         setAskOpen((open) => !open);
       } else if (key === 'k') {
@@ -1808,6 +1809,7 @@ export default function App() {
                 sets={reviewSets}
                 onExit={closeReview}
                 exitLabel={reviewExitLabel}
+                onAsk={hasAi ? (text, context) => askAi(text, null, context) : undefined}
                 onOpenSet={(set) => {
                   const saved = recent.find((item) => item.id === set.id);
                   void startQuiz(set.sourceMarkdown, saved?.difficulty ?? difficulty, saved?.overrides, 'flashcards');
@@ -2095,7 +2097,7 @@ export default function App() {
                   title={quizTitle}
                   difficulty={generationInput.difficulty}
                   study={study}
-                  onAsk={hasAi ? (text) => askAi(text, openSetId) : undefined}
+                  onAsk={hasAi ? (text, context) => askAi(text, openSetId, context) : undefined}
                 />
               )}
 

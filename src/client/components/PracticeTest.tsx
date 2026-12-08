@@ -2,12 +2,15 @@ import { useState } from 'react';
 import type { AnswerWith, PublicQuestion, QuestionType, TestAnswer, TestConfig, TestPaper, TestResult } from '../../core/study';
 import { ApiError, fetchTest, gradeTest, type StudySource, type TestRequest } from '../api';
 import Md from './Md';
+import { missContext, WHY_WRONG, type OnAsk } from '../ai/ask';
 
 type Props = {
   source: StudySource;
   cardCount: number;
   /** A graded paper; `retake` is true for "retake missed" papers. */
   onGraded: (result: TestResult, retake: boolean) => void;
+  /** Ask the learner's AI why an answer was wrong; absent when no AI is connected. */
+  onAsk?: OnAsk;
 };
 
 const TYPE_LABEL: Record<QuestionType, string> = {
@@ -28,7 +31,7 @@ function isAnswered(answer: TestAnswer | undefined): boolean {
 }
 
 /** Practice test: options, a numbered paper, one submit, then results with the missed ones explained. */
-export default function PracticeTest({ source, cardCount, onGraded }: Props) {
+export default function PracticeTest({ source, cardCount, onGraded, onAsk }: Props) {
   const [config, setConfig] = useState<TestConfig>({
     count: Math.min(20, cardCount),
     types: ['written', 'choice', 'true-false', 'matching'],
@@ -160,7 +163,7 @@ export default function PracticeTest({ source, cardCount, onGraded }: Props) {
       )}
       <section className="card sheet test-paper" aria-label="Practice test">
         {paper.questions.map((q, index) => (
-          <Question key={q.id} q={q} number={index + 1} answer={answers[q.id]} result={byId.get(q.id)} onAnswer={(v) => set(q.id, v)} />
+          <Question key={q.id} q={q} number={index + 1} answer={answers[q.id]} result={byId.get(q.id)} onAnswer={(v) => set(q.id, v)} onAsk={onAsk} />
         ))}
       </section>
       {error && <p className="field-error" role="alert">{error}</p>}
@@ -184,9 +187,17 @@ type QuestionProps = {
   answer: TestAnswer | undefined;
   result: TestResult['results'][number] | undefined;
   onAnswer: (value: TestAnswer) => void;
+  onAsk?: OnAsk;
 };
 
-function Question({ q, number, answer, result, onAnswer }: QuestionProps) {
+/** What the learner gave for a question, in words. */
+function responseText(q: PublicQuestion, answer: TestAnswer | undefined): string {
+  if (q.type === 'choice') return typeof answer === 'number' ? (q.options[answer] ?? '') : '';
+  if (q.type === 'true-false') return typeof answer === 'boolean' ? (answer ? 'True' : 'False') : '';
+  return typeof answer === 'string' ? answer : '';
+}
+
+function Question({ q, number, answer, result, onAnswer, onAsk }: QuestionProps) {
   const graded = Boolean(result);
   const headId = `${q.id}-text`;
   const ask = q.answerSide === 'term' ? 'term' : 'definition';
@@ -282,6 +293,25 @@ function Question({ q, number, answer, result, onAnswer }: QuestionProps) {
             <p className="q-context">
               “<Md>{result.context[0]}</Md>”
             </p>
+          )}
+          {q.type !== 'matching' && onAsk && (
+            <button
+              type="button"
+              className="btn btn-link"
+              onClick={() =>
+                onAsk(
+                  WHY_WRONG,
+                  missContext({
+                    prompt: q.type === 'true-false' ? `${q.prompt} — ${q.shown}` : q.prompt,
+                    response: responseText(q, answer),
+                    expected: result.expected[0] ?? '',
+                    context: result.context[0]
+                  })
+                )
+              }
+            >
+              Why was I wrong?
+            </button>
           )}
         </div>
       )}
