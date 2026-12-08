@@ -80,9 +80,9 @@ export type CandidateKind =
   | 'explicit';
 
 /** Where a candidate came from, when that changes how selection may use it.
- * Fact seeds are fill-only, so consumers ask `isFactSeed` instead of reading
- * selection bookkeeping strings. */
-export type CandidateOrigin = 'fact-seed';
+ * Seed origins are fill-only, so consumers ask `isFillOnlySeed` instead of
+ * reading selection bookkeeping strings. */
+export type CandidateOrigin = 'fact-seed' | 'object-seed';
 
 export type Candidate = {
   candidateId: string;

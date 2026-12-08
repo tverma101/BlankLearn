@@ -57,7 +57,7 @@ accepting them.
 The committed baseline is the current engine's honest starting point, not a
 target. At the time of writing:
 
-- key-fact recall at difficulty >= 50: **97 / 138 (0.703)**
+- key-fact recall at difficulty >= 50: **112 / 138 (0.812)**
 - zero visible-answer, duplicate, heading, phrase-boundary, filler, example and
   must-not-blank violations
 - all **8/8** fixtures monotonic
@@ -78,9 +78,19 @@ notes' own answer side (`Glycolysis`, `electron transport chain`,
 deliberately rejects without re-parsing the document. Seeds never displace a
 normally selected blank; each is still subject to the same visible-answer,
 duplicate, heading, example, spacing and cap checks as every other candidate.
-The remaining recall gap is object/complement facts (`completed actions`,
-`hydrogen ion concentration`, `concavity`), which card extraction does not
-own.
+`object-seeds.ts` then covers the other side of the same definition
+sentences: the direct object of an explanatory present-tense predicate (`hydrogen ion
+concentration`, `concavity`, `ADP`, `habitual past actions`). Position is the proof — the term must start after a
+predicate and end at a real clause boundary — so a predicate phrase
+(`packages proteins`) or an interior tail (`actions in the past`, the tail of
+`completed actions in the past`) is never emitted. Object seeds run after the
+difficulty ramp and only when card seeds exist, so they never displace a
+settled blank and add no cost to a non-study document. The remaining misses
+are structurally blocked by spacing or position: `completed actions` sits one
+word after the selected `preterite tense`; `spontaneous` sits one word before
+`constant temperature`; `catalyst` sits one word before `activation energy`;
+`third-person forms` is inside a prepositional phrase. The 0.80 target is met
+at this baseline.
 
 ## CI strategy
 

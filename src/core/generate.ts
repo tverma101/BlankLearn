@@ -1,9 +1,17 @@
 import { ALGORITHM_VERSION, MAX_SOURCE_BYTES } from './constants.js';
 import { extractCandidates } from './candidates.js';
-import { candidateIdOf, isRecord, stableCandidateId } from './candidate-utils.js';
+import {
+  candidateIdOf,
+  isFillOnlySeed,
+  isRecord,
+  stableCandidateId,
+} from './candidate-utils.js';
 import { computeExerciseId } from './hash.js';
 import { resolveDifficulty } from './difficulty.js';
-import { buildFactSeeds, isFactSeed } from './fact-seeds.js';
+import { extractFactTermRanges } from './facts.js';
+import { buildFactSeeds } from './fact-seeds.js';
+import { buildObjectSeeds } from './object-seeds.js';
+import { rangeKeyOf } from './ranges.js';
 import { parseMarkdownDocument } from './markdown.js';
 import { selectCandidates } from './select.js';
 import { resolveOverrides } from './overrides.js';
@@ -213,15 +221,42 @@ export function generateClozeInternal(
   // owner for selector intent and avoids applying the same include twice.
   // Fact seeds join only after override resolution, so a manual include keeps
   // the extractor's exact candidate behaviour.
-  const factSeeds =
+  const seeds =
     internals.factCandidates === false
-      ? []
-      : buildFactSeeds(parsed, difficulty.phraseMaxWords, extractionCandidates);
+      ? {
+          factCandidates: [] as Candidate[],
+          objectCandidates: [] as Candidate[],
+          shadowedRangeKeys: new Set<string>(),
+        }
+      : (() => {
+          const termRanges = extractFactTermRanges(parsed);
+          const factSeeds = buildFactSeeds(
+            parsed,
+            difficulty.phraseMaxWords,
+            extractionCandidates,
+            termRanges,
+          );
+          // Object promotion is a companion to the card owner: with no
+          // valid card seeds there is no study-term evidence to extend, and
+          // scanning a non-study document for object positions is pure cost.
+          const objectSeeds =
+            difficulty.phraseMaxWords < 2 || factSeeds.length === 0
+              ? { candidates: [] as Candidate[], shadowedRangeKeys: new Set<string>() }
+              : buildObjectSeeds(parsed, difficulty.phraseMaxWords, extractionCandidates);
+          return {
+            factCandidates: factSeeds,
+            objectCandidates: objectSeeds.candidates,
+            shadowedRangeKeys: objectSeeds.shadowedRangeKeys,
+          };
+        })();
   const extractionForSelect = [
     ...extractionCandidates.filter(
-      (candidate) => !resolved.excludedIds.has(candidateIdOf(candidate, source)),
+      (candidate) =>
+        !resolved.excludedIds.has(candidateIdOf(candidate, source)) &&
+        !seeds.shadowedRangeKeys.has(rangeKeyOf(candidate.range)),
     ),
-    ...factSeeds,
+    ...seeds.factCandidates,
+    ...seeds.objectCandidates,
   ];
   let selectedCandidates: Candidate[] = [];
   let selectWarnedTargetClamped = false;
@@ -258,8 +293,9 @@ export function generateClozeInternal(
     explicitTarget,
     target: selectionTarget,
     difficulty: request.difficultyValue,
-    backfillCandidates: extractionForSelect.filter((candidate) => !isFactSeed(candidate)),
-    lateCandidates: extractionForSelect.filter(isFactSeed),
+    backfillCandidates: extractionForSelect.filter((candidate) => !isFillOnlySeed(candidate)),
+    lateCandidates: seeds.factCandidates,
+    objectCandidates: seeds.objectCandidates,
     backfillMinScore: difficulty.minCandidateScore - 1.25,
     options,
     normalization,

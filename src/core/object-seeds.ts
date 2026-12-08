@@ -1,0 +1,334 @@
+/**
+ * Object terms as fill-only cloze candidates.
+ *
+ * Definition sentences carry two kinds of answer: the subject being defined
+ * and the thing the definition says about it (`The preterite tense describes
+ * completed actions`). The subject side is already covered by extraction,
+ * fact cards and fact seeds. This module owns the other side: the direct
+ * object of an explanatory present-tense predicate.
+ *
+ * Position is the proof. The term must sit immediately after a predicate,
+ * end at a real clause boundary (a preposition, conjunction, punctuation,
+ * another predicate or the sentence end) and never cross a boundary. That
+ * is what keeps a prefix such as `Mitochondrial outer membrane` from being
+ * emitted as an object, and it lets the owner accept complete terms the
+ * noun-phrase prover rejects as verb-shaped (`hydrogen ion concentration`,
+ * `concavity`, `ADP`).
+ *
+ * Seeds are built only when fact-card seeds exist, and they enter final
+ * selection after the difficulty ramp, so they can never displace an
+ * established blank and add no scan cost to a non-study document. The one
+ * selection-side job this module has is precision: when it recognises a
+ * complete object term, a candidate that starts inside that term (the
+ * `actions in the past` tail of `completed actions in the past`) is a
+ * fragment, and it is removed from the backfill pool before selection.
+ */
+
+import { STOPWORDS, tokenizeNode } from './candidates.js';
+import type { ParsedDocument, ParsedTextNode } from './internal.js';
+import { normalizeAnswer } from './normalize.js';
+import { buildRangeIndex, rangeKeyOf } from './ranges.js';
+import {
+  hasBarePredicateWithObject,
+  isBareFunctionWordSurface,
+  isClausePredicateAt,
+  isProvablyFiniteVerbAt,
+  isThirdPersonLike,
+  type TermToken,
+} from './term-proof.js';
+import type { Candidate, CandidateOrigin } from './types.js';
+
+export const OBJECT_SEED_ORIGIN: CandidateOrigin = 'object-seed';
+
+/** Deterministic score: a complete object term is as valuable as a card term. */
+const OBJECT_SEED_SCORE = 12;
+
+const DETERMINERS = new Set(
+  (
+    'a an the this that these those its their his her our my your some any each every ' +
+    'such another both all most many few several no'
+  ).split(' '),
+);
+
+const CONJUNCTIONS = new Set(['and', 'or', 'but', 'nor']);
+
+/** Words that end a nominal complement rather than continue it. */
+const BOUNDARIES = new Set(
+  (
+    'of in on at by to from with without within into onto upon over under above below ' +
+    'between through during before after against about around behind beside beyond across ' +
+    'per via as than when where which that who whom whose while because although though ' +
+    'since unless until if whether then so yet for'
+  ).split(' '),
+);
+
+function isWordLike(token: TermToken | undefined): boolean {
+  return token?.cls === 'word' || token?.cls === 'chemistry';
+}
+
+function isBoundaryToken(token: TermToken): boolean {
+  if (BOUNDARIES.has(token.normalized)) return true;
+  if (token.cls === 'word' && /ing$/u.test(token.normalized)) return true;
+  return false;
+}
+
+function isAdverbLike(token: TermToken): boolean {
+  return token.cls === 'word' && /ly$/u.test(token.normalized);
+}
+
+function contentToken(token: TermToken): boolean {
+  return isWordLike(token) && !STOPWORDS.has(token.normalized) && !DETERMINERS.has(token.normalized);
+}
+
+/** A complete single-word object: specific enough to be a fact, not `point`. */
+function completeSingleWord(token: TermToken): boolean {
+  if (!contentToken(token)) return false;
+  if (token.cls === 'chemistry') return true;
+  if (token.acronym) return token.letters >= 2;
+  if (token.letters < 6) return false;
+  if (/(?:ing|ed|ly)$/u.test(token.normalized)) return false;
+  return true;
+}
+
+type Chunk = { from: number; to: number; next: number };
+
+/**
+ * Read one nominal chunk. Returns null when the complement opens with a
+ * boundary (`of`, `whether`, `to`) instead of a noun phrase.
+ */
+function readChunk(
+  node: ParsedTextNode,
+  tokens: readonly TermToken[],
+  start: number,
+): Chunk | null {
+  let from = start;
+  while (from < tokens.length) {
+    const token = tokens[from] as TermToken;
+    if (DETERMINERS.has(token.normalized) || isAdverbLike(token) || token.normalized === 'not') {
+      from += 1;
+      continue;
+    }
+    break;
+  }
+  if (from >= tokens.length) return null;
+  const first = tokens[from] as TermToken;
+  if (!contentToken(first) || isBoundaryToken(first)) return null;
+  let to = from;
+  for (let index = from + 1; index < tokens.length; index += 1) {
+    const token = tokens[index] as TermToken;
+    if (token.sentenceStart) return { from, to, next: index };
+    const previous = tokens[index - 1] as TermToken;
+    const gap = node.text.slice(
+      previous.end - node.range.start,
+      token.start - node.range.start,
+    );
+    if (/[,;:—–]/u.test(gap)) return { from, to, next: index };
+    if (isBoundaryToken(token) || isClausePredicateAt(tokens, index)) {
+      return { from, to, next: index };
+    }
+    if (!isWordLike(token)) return { from, to, next: index };
+    to = index;
+  }
+  return { from, to, next: tokens.length };
+}
+
+function candidateSurface(
+  node: ParsedTextNode,
+  tokens: readonly TermToken[],
+  from: number,
+  to: number,
+  phraseMaxWords: number,
+): string | null {
+  if (to < from || to - from + 1 > phraseMaxWords) return null;
+  const span = tokens.slice(from, to + 1);
+  const first = span[0] as TermToken;
+  const last = span[to - from] as TermToken;
+  if (!contentToken(first) || !contentToken(last) || !isWordLike(last)) return null;
+  // A chunk that starts with a verb is a predicate phrase, not its object:
+  // `modifies and packages proteins` must never emit `packages proteins`.
+  if (isProvablyFiniteVerbAt(tokens, from)) return null;
+  const previous = tokens[from - 1];
+  if (
+    previous &&
+    CONJUNCTIONS.has(previous.normalized) &&
+    (isClausePredicateAt(tokens, from) || isThirdPersonLike(first))
+  ) {
+    return null;
+  }
+  // A plural subject followed by a base-form predicate is a clause
+  // (`B cells mediate immunity`), not a noun phrase whose head is `mediate`.
+  if (
+    previous &&
+    isThirdPersonLike(previous) &&
+    !isProvablyFiniteVerbAt(tokens, from - 1) &&
+    hasBarePredicateWithObject(tokens, from - 1)
+  ) {
+    return null;
+  }
+  // Interior function words turn a nominal complement into a clause or a PP;
+  // those belong to other owners, not this fill-only source.
+  for (let index = 1; index < span.length; index += 1) {
+    if (STOPWORDS.has((span[index] as TermToken).normalized)) return null;
+  }
+  if (span.length === 1 && !completeSingleWord(first)) return null;
+  if (span.length > 1 && span.filter(contentToken).length < 2) return null;
+  const surface = node.text.slice(
+    first.start - node.range.start,
+    last.end - node.range.start,
+  );
+  if (surface.trim() !== surface || isBareFunctionWordSurface(surface)) return null;
+  if (surface.length === 0) return null;
+  return surface;
+}
+
+/** Collect object/complement chunks for one predicate anchor. */
+function collectChunks(
+  node: ParsedTextNode,
+  tokens: readonly TermToken[],
+  anchor: number,
+  phraseMaxWords: number,
+): Array<{ from: number; to: number; surface: string }> {
+  const out: Array<{ from: number; to: number; surface: string }> = [];
+  let cursor = anchor + 1;
+  while (cursor < tokens.length) {
+    const token = tokens[cursor] as TermToken;
+    if (token.sentenceStart) break;
+    // Infinitive complement (`uses the gradient to phosphorylate ADP`): skip
+    // the infinitive and read its object. A preposition before a determiner
+    // (`to a base`) is a PP, not an infinitive, and ends the complement.
+    if (token.normalized === 'to') {
+      const next = tokens[cursor + 1];
+      if (next && contentToken(next) && !isBoundaryToken(next)) {
+        cursor += 2;
+        continue;
+      }
+      break;
+    }
+    if (CONJUNCTIONS.has(token.normalized)) {
+      cursor += 1;
+      continue;
+    }
+    if (token.cls === 'word' && /ing$/u.test(token.normalized)) {
+      cursor += 1;
+      continue;
+    }
+    const chunk = readChunk(node, tokens, cursor);
+    if (!chunk) break;
+    const surface = candidateSurface(node, tokens, chunk.from, chunk.to, phraseMaxWords);
+    if (surface === null) {
+      // A rejected prefix can be a determiner-like word whose real head is the
+      // next token (`pH | change`). Only a participial boundary opens a fresh
+      // complement; otherwise the run is one incomplete NP and stopping here
+      // is what prevents `change` from being seeded as a fragment.
+      const boundary = tokens[chunk.next] as TermToken | undefined;
+      if (boundary && boundary.cls === 'word' && /ing$/u.test(boundary.normalized)) {
+        cursor = chunk.next + 1;
+        continue;
+      }
+      break;
+    }
+    out.push({ from: chunk.from, to: chunk.to, surface });
+    cursor = chunk.next;
+  }
+  return out;
+}
+
+export function buildObjectSeeds(
+  parsed: ParsedDocument,
+  phraseMaxWords: number,
+  extracted: readonly Candidate[],
+): { candidates: Candidate[]; shadowedRangeKeys: Set<string> } {
+  const source = parsed.sourceMarkdown;
+  const protectedIndex = buildRangeIndex(parsed.protectedSpans.map((span) => span.range));
+  const illustrativeIndex = buildRangeIndex(parsed.illustrativeSpans.map((span) => span.range));
+  const skippedBlocks = new Set(
+    parsed.blocks
+      .filter((block) => block.type === 'heading' || block.isTableHeader === true)
+      .map((block) => block.blockId),
+  );
+  const pending: Candidate[] = [];
+  for (const node of parsed.textNodes) {
+    if (skippedBlocks.has(node.blockId)) continue;
+    const tokens = tokenizeNode(node);
+    for (let index = 0; index < tokens.length; index += 1) {
+      const anchor = tokens[index] as TermToken;
+      if (anchor.cls !== 'word') continue;
+      if (!isClausePredicateAt(tokens, index)) continue;
+      if (!/s$/u.test(anchor.normalized)) continue;
+      for (const chunk of collectChunks(node, tokens, index, phraseMaxWords)) {
+        const surface = chunk.surface;
+        const range = {
+          start: (tokens[chunk.from] as TermToken).start,
+          end: (tokens[chunk.to] as TermToken).end,
+        };
+        if (range.start < 0 || range.end > source.length || range.end <= range.start) continue;
+        if (protectedIndex.overlaps(range.start, range.end)) continue;
+        if (illustrativeIndex.overlaps(range.start, range.end)) continue;
+        const normalizedSurface = normalizeAnswer(surface);
+        if (!normalizedSurface || normalizedSurface === '') continue;
+        pending.push({
+          candidateId: `object-${range.start}-${range.end}`,
+          surface,
+          normalizedSurface,
+          kind: /\s/u.test(surface) ? 'phrase' : 'word',
+          range,
+          blockId: node.blockId,
+          score: OBJECT_SEED_SCORE,
+          reasons: [],
+          eligible: true,
+          ineligibleReasons: [],
+          occurrence: 0,
+          origin: OBJECT_SEED_ORIGIN,
+        });
+      }
+    }
+  }
+
+  // A predicate-shaped token inside a nominal run (`hydrogen` in `hydrogen
+  // ion concentration`) can anchor a second, shorter seed. Keep the longest
+  // term at each start position and drop any seed contained in another.
+  pending.sort(
+    (a, b) => a.range.start - b.range.start || b.range.end - a.range.end,
+  );
+  const candidates: Candidate[] = [];
+  for (const seed of pending) {
+    const contained = candidates.some(
+      (kept) => kept.range.start <= seed.range.start && kept.range.end >= seed.range.end,
+    );
+    if (contained) continue;
+    // The extractor may already own a longer complete phrase at this start
+    // (`instantaneous rate of change`). A shorter object core is then a
+    // truncated prefix, not a term; the proven phrase keeps the slot.
+    const truncatedByProven = extracted.some(
+      (candidate) =>
+        candidate.eligible === true &&
+        candidate.range.start === seed.range.start &&
+        candidate.range.end > seed.range.end,
+    );
+    if (!truncatedByProven) candidates.push(seed);
+  }
+
+  // Precision hand-off: a candidate that starts inside a complete object term
+  // is a fragment of it. Supersets that begin at the same token are complete
+  // longer terms and stay eligible.
+  const shadowedRangeKeys = new Set<string>();
+  const seedIndex =
+    candidates.length === 0
+      ? null
+      : buildRangeIndex(candidates.map((seed) => seed.range));
+  if (seedIndex) {
+    for (const candidate of extracted) {
+      const range = candidate.range;
+      if (!range || !seedIndex.overlaps(range.start, range.end)) continue;
+      for (const seed of candidates) {
+        if (range.end <= seed.range.start || range.start >= seed.range.end) continue;
+        const completeSuperset =
+          range.start === seed.range.start && range.end >= seed.range.end;
+        if (completeSuperset) continue;
+        shadowedRangeKeys.add(rangeKeyOf(range));
+        break;
+      }
+    }
+  }
+  return { candidates, shadowedRangeKeys };
+}

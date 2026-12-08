@@ -10,6 +10,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+/** Fill-only seed sources enter final selection after normal blanking. */
+export function isFillOnlySeed(candidate: Candidate): boolean {
+  return candidate.origin === 'fact-seed' || candidate.origin === 'object-seed';
+}
+
 /**
  * Stable content-hash candidate id. This is the only place the descriptor
  * shape lives.
