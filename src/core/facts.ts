@@ -19,13 +19,15 @@
  * create a blank inside content the cloze engine would preserve.
  */
 
-import { STOPWORDS } from './candidates.js';
+import { STOPWORDS, tokenizeNode } from './candidates.js';
 import { sha256Hex } from './hash.js';
 import { createAnswerVisibility } from './leaks.js';
 import type { ParsedDocument, ParsedTextNode } from './internal.js';
 import { parseMarkdownDocument } from './markdown.js';
 import { normalizeAnswer } from './normalize.js';
 import { buildRangeIndex } from './ranges.js';
+import { COMMON_CLAUSE_VERBS } from './illustrative.js';
+import { enumerateNominalAmbiguityRuns } from './term-proof.js';
 import type { SourceRange } from './types.js';
 
 export const FACTS_VERSION = 'blanklearn-facts-v1';
@@ -46,6 +48,11 @@ export type StudyCard = {
   /** 1-based line in the notes. */
   line: number;
 };
+
+/** A card plus the exact source range of its answer side. The range is kept
+ * internal so cloze selection can reuse the same fact terms without changing
+ * the public card shape. */
+type ExtractedCard = { card: StudyCard; termRange: SourceRange };
 
 const DEFINITION_VERB =
   /^(?<term>.+?)\s+(?<verb>means|is called|is known as|refers to|is defined as|is|are)\s+(?<rest>.+)$/u;
@@ -459,6 +466,54 @@ function sentenceFact(sentence: string): DefinitionCandidate | null {
   }));
   if (words.length < 4) return null;
 
+  let sentenceTokens: ReturnType<typeof tokenizeNode> | null = null;
+  let ambiguityRuns: ReturnType<typeof enumerateNominalAmbiguityRuns> | null = null;
+  /** Split before the predicate of a plural-headed subject. The term-proof
+   * layer already marks a compound head's complete window
+   * (`… membrane proteins`); a plain head (`… glucose transporters`) needs a
+   * known base-form predicate to prove the next word is not its object.
+   * Nothing is split when neither signal is present. */
+  const subjectSplit = (i: number): DefinitionCandidate | null => {
+    if (sentenceTokens === null) {
+      const node: ParsedTextNode = {
+        nodeId: 'sentence-fact',
+        blockId: 'sentence-fact',
+        text,
+        range: { start: 0, end: text.length },
+        context: {
+          inStrong: false,
+          inEmphasis: false,
+          inLink: false,
+          inListItem: false,
+          inBlockquote: false,
+          inTableCell: false,
+        },
+      };
+      sentenceTokens = tokenizeNode(node);
+      ambiguityRuns = enumerateNominalAmbiguityRuns(node, sentenceTokens);
+    }
+    const token = sentenceTokens.find(
+      (candidate) => candidate.start === words[i]?.start,
+    );
+    if (token === undefined) return null;
+    const run = ambiguityRuns?.find((candidate) => candidate.from === 0 && candidate.to >= token.idx);
+    const end = run?.to ?? token.idx;
+    const predicate = sentenceTokens[end + 1];
+    if (predicate === undefined) return null;
+    // A plain plural head needs a known base-form predicate (`transporters
+    // move`); without one the following noun is more likely an object
+    // (`pathway moves cargo`), so keep the existing split at the head.
+    if (run === undefined && !COMMON_CLAUSE_VERBS.has(predicate.normalized)) return null;
+    if (
+      isPastPredicate(predicate.normalized) &&
+      !hasProperSubject(text.slice(0, predicate.start).trim())
+    ) {
+      return null;
+    }
+    const at = words.findIndex((candidate) => candidate.start === predicate.start);
+    return at > 0 ? splitAt(at) : null;
+  };
+
   const bare = (i: number): string =>
     (words[i]?.text ?? '').replace(/[^\p{L}'-]/gu, '').toLowerCase();
   const splitAt = (index: number): DefinitionCandidate | null => {
@@ -495,15 +550,24 @@ function sentenceFact(sentence: string): DefinitionCandidate | null {
     if (isPluralLooking(word)) {
       const next = bare(i + 1);
       // `The readings were recorded`: a plural subject head, not a predicate.
-      // `Regular -ar verbs take a set`: same, with a base-form predicate.
       if (LINKING_VERBS.has(next)) continue;
+      // A plural head followed by a base-form predicate is the subject of that
+      // predicate (`… proteins regulate…`, `… transporters move…`). Split
+      // before the predicate so the seed keeps the complete subject instead
+      // of cutting the head noun off.
       const nextIsBase =
+        next !== '' &&
         !NON_PREDICATE_BASE.has(next) &&
         !isPastPredicate(next) &&
         !isPluralLooking(next) &&
         !/ing$/u.test(next);
-      if (nextIsBase && i + 2 < words.length && OBJECT_STARTERS.has(bare(i + 2))) {
-        continue;
+      if (nextIsBase) {
+        const subject = subjectSplit(i);
+        if (subject) return subject;
+        // `Regular -ar verbs take a set`: the base predicate's determiner-led
+        // object is evidence for the plural head, so split at the predicate on
+        // the next iteration instead of at the head.
+        if (i + 2 < words.length && OBJECT_STARTERS.has(bare(i + 2))) continue;
       }
       return splitAt(i);
     }
@@ -583,9 +647,11 @@ export function dedupeCards(cards: readonly StudyCard[]): StudyCard[] {
   return out;
 }
 
-/** Extract study cards from Markdown notes. Same input, same cards, same order. */
-export function extractCards(sourceMarkdown: string): StudyCard[] {
-  const parsed = parseMarkdownDocument(sourceMarkdown);
+function extractCardRecords(
+  sourceMarkdown: string,
+  parsedInput?: ParsedDocument,
+): ExtractedCard[] {
+  const parsed = parsedInput ?? parseMarkdownDocument(sourceMarkdown);
   const nodesByBlock = textNodesByBlock(parsed);
   const prose = proseUnits(parsed, nodesByBlock);
   const rows = tableRows(parsed, nodesByBlock);
@@ -611,7 +677,7 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
   const entirelyProtected = (range: SourceRange): boolean =>
     protectedIndex.covers(range.start, range.end);
 
-  const cards: StudyCard[] = [];
+  const records: ExtractedCard[] = [];
   const seenTerms = new Set<string>();
   const seenDefinitions = new Set<string>();
   const promptVisibility = new Map<string, ReturnType<typeof createAnswerVisibility>>();
@@ -634,16 +700,26 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
       ])
       .has('card-answer');
   };
-  const add = (kind: CardKind, term: string, definition: string, context: string, line: number) => {
+  const add = (
+    kind: CardKind,
+    term: string,
+    definition: string,
+    context: string,
+    line: number,
+    termRange: SourceRange,
+  ) => {
     const termKey = normalizeAnswer(plain(term));
     const definitionKey = normalizeAnswer(plain(definition));
     if (!termKey || !definitionKey || termKey === definitionKey) return;
     if (answerVisibleInPrompt(definition, term)) return;
     if (seenTerms.has(termKey) || seenDefinitions.has(definitionKey)) return;
-    if (cards.length >= MAX_CARDS) return;
+    if (records.length >= MAX_CARDS) return;
     seenTerms.add(termKey);
     seenDefinitions.add(definitionKey);
-    cards.push({ id: cardId(kind, term, definition), kind, term: term.trim(), definition: definition.trim(), context, line });
+    records.push({
+      card: { id: cardId(kind, term, definition), kind, term: term.trim(), definition: definition.trim(), context, line },
+      termRange,
+    });
   };
 
   // Walk prose and tables in source order.
@@ -670,7 +746,7 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
                 !entirelyProtected(definitionRange) &&
                 !hasProtectedMarkup(def.definition)
               ) {
-                add('definition', def.term, def.definition, block.text, block.line);
+                add('definition', def.term, def.definition, block.text, block.line, termRange);
                 return;
               }
             }
@@ -695,7 +771,7 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
               !entirelyProtected(definitionRange) &&
               !hasProtectedMarkup(def.definition)
             ) {
-              add('definition', def.term, def.definition, sentence.text, block.line);
+              add('definition', def.term, def.definition, sentence.text, block.line, termRange);
             }
             continue;
           }
@@ -712,7 +788,7 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
             const after = sentence.text.slice((b.index ?? 0) + (b[0] as string).length);
             const prompt = `${before}${CLOZE_GAP}${after}`;
             if (wordsIn(prompt).length < 4) continue;
-            add('cloze', answer, prompt, sentence.text, block.line);
+            add('cloze', answer, prompt, sentence.text, block.line, answerRange);
             break;
           }
         }
@@ -734,13 +810,24 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
           !hasProtectedMarkup(definition) &&
           wordsIn(definition).length >= 1
         ) {
-          add('definition', cleanTerm(term), trimDefinition(definition), `${term} — ${definition}`, row.line);
+          add('definition', cleanTerm(term), trimDefinition(definition), `${term} — ${definition}`, row.line, row.termRange);
         }
       }
     });
   }
   items.sort((a, b) => a.line - b.line).forEach((item) => item.run());
-  return cards;
+  return records;
+}
+
+/** Extract study cards from Markdown notes. Same input, same cards, same order. */
+export function extractCards(sourceMarkdown: string): StudyCard[] {
+  return extractCardRecords(sourceMarkdown).map((record) => record.card);
+}
+
+/** Exact source ranges of the answer side of every extracted fact card. The
+ * caller must pass the document it already parsed; this never re-parses. */
+export function extractFactTermRanges(parsed: ParsedDocument): SourceRange[] {
+  return extractCardRecords(parsed.sourceMarkdown, parsed).map((record) => record.termRange);
 }
 
 // ── Card edits (PRD-10) ───────────────────────────────────────────────────────

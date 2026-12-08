@@ -3,6 +3,7 @@ import { extractCandidates } from './candidates.js';
 import { candidateIdOf, isRecord, stableCandidateId } from './candidate-utils.js';
 import { computeExerciseId } from './hash.js';
 import { resolveDifficulty } from './difficulty.js';
+import { buildFactSeeds, isFactSeed } from './fact-seeds.js';
 import { parseMarkdownDocument } from './markdown.js';
 import { selectCandidates } from './select.js';
 import { resolveOverrides } from './overrides.js';
@@ -71,6 +72,9 @@ export type GenerateInternalsOptions = {
    * Markdown extraction.
    */
   validateOverrides?: boolean;
+  /** Include fact-card terms as high-value candidates. Internal on/off hook
+   * for tests and same-host cost measurements; public generation enables it. */
+  factCandidates?: boolean;
 };
 
 export function generateClozeInternal(
@@ -207,9 +211,18 @@ export function generateClozeInternal(
   // ---- Select ----------------------------------------------------------
   // Overrides are already resolved above; stripping them here keeps one
   // owner for selector intent and avoids applying the same include twice.
-  const extractionForSelect = extractionCandidates.filter(
-    (candidate) => !resolved.excludedIds.has(candidateIdOf(candidate, source)),
-  );
+  // Fact seeds join only after override resolution, so a manual include keeps
+  // the extractor's exact candidate behaviour.
+  const factSeeds =
+    internals.factCandidates === false
+      ? []
+      : buildFactSeeds(parsed, difficulty.phraseMaxWords, extractionCandidates);
+  const extractionForSelect = [
+    ...extractionCandidates.filter(
+      (candidate) => !resolved.excludedIds.has(candidateIdOf(candidate, source)),
+    ),
+    ...factSeeds,
+  ];
   let selectedCandidates: Candidate[] = [];
   let selectWarnedTargetClamped = false;
   let selectionTarget = explicitTarget ?? 0;
@@ -245,7 +258,8 @@ export function generateClozeInternal(
     explicitTarget,
     target: selectionTarget,
     difficulty: request.difficultyValue,
-    backfillCandidates: extractionForSelect,
+    backfillCandidates: extractionForSelect.filter((candidate) => !isFactSeed(candidate)),
+    lateCandidates: extractionForSelect.filter(isFactSeed),
     backfillMinScore: difficulty.minCandidateScore - 1.25,
     options,
     normalization,
