@@ -296,6 +296,25 @@ describe('automatic blank quality', () => {
     ).toEqual(['Electron transport chains']);
   });
 
+  it('keeps the name-led plural compound whole before release and generate', () => {
+    for (const source of [
+      'Electron transport chains release energy.',
+      'Electron transport chains generate energy.',
+    ]) {
+      for (const difficulty of [50, 75, 100]) {
+        expect(blankTexts(source, difficulty)).toEqual(['Electron transport chains']);
+      }
+      const included = generateCloze({
+        sourceMarkdown: source,
+        difficulty: 50,
+        overrides: { include: [{ text: 'Electron transport' }] },
+      });
+      expect(
+        included.blanks.map((blank) => source.slice(blank.range.start, blank.range.end)),
+      ).toEqual(['Electron transport chains']);
+    }
+  });
+
   it('keeps illustrative examples intact while blanking the surrounding concept', () => {
     const source =
       '**Entropy** measures the number of accessible microstates. ' +
