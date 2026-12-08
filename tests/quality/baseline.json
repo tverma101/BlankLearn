@@ -74,7 +74,68 @@
         }
       ],
       "monotonicityViolations": 0,
-      "maxBlankCount": 9
+      "maxBlankCount": 9,
+      "expectedFacts": {
+        "factCount": 4,
+        "cardCount": 4,
+        "cueMatchedCount": 4,
+        "cueMatchedCardCount": 4,
+        "cueFalsePositiveCount": 0,
+        "cuePrecision": 1,
+        "cueRecall": 1,
+        "points": [
+          {
+            "difficulty": 0,
+            "answerHits": 1,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 1,
+            "answerRecall": 0.25,
+            "factsWithCueAndAnswer": 1,
+            "factRecall": 0.25
+          },
+          {
+            "difficulty": 25,
+            "answerHits": 4,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 3,
+            "answerRecall": 0.75,
+            "factsWithCueAndAnswer": 3,
+            "factRecall": 0.75
+          },
+          {
+            "difficulty": 50,
+            "answerHits": 6,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          },
+          {
+            "difficulty": 75,
+            "answerHits": 7,
+            "answerFalsePositiveCount": 1,
+            "answerPrecision": 0.875,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          },
+          {
+            "difficulty": 100,
+            "answerHits": 7,
+            "answerFalsePositiveCount": 2,
+            "answerPrecision": 0.7778,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          }
+        ]
+      }
     },
     {
       "id": "binary-search",
@@ -148,7 +209,68 @@
         }
       ],
       "monotonicityViolations": 0,
-      "maxBlankCount": 12
+      "maxBlankCount": 12,
+      "expectedFacts": {
+        "factCount": 4,
+        "cardCount": 4,
+        "cueMatchedCount": 4,
+        "cueMatchedCardCount": 4,
+        "cueFalsePositiveCount": 0,
+        "cuePrecision": 1,
+        "cueRecall": 1,
+        "points": [
+          {
+            "difficulty": 0,
+            "answerHits": 0,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 0,
+            "factsWithAnswer": 0,
+            "answerRecall": 0,
+            "factsWithCueAndAnswer": 0,
+            "factRecall": 0
+          },
+          {
+            "difficulty": 25,
+            "answerHits": 2,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 2,
+            "answerRecall": 0.5,
+            "factsWithCueAndAnswer": 2,
+            "factRecall": 0.5
+          },
+          {
+            "difficulty": 50,
+            "answerHits": 7,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 3,
+            "answerRecall": 0.75,
+            "factsWithCueAndAnswer": 3,
+            "factRecall": 0.75
+          },
+          {
+            "difficulty": 75,
+            "answerHits": 9,
+            "answerFalsePositiveCount": 2,
+            "answerPrecision": 0.8182,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          },
+          {
+            "difficulty": 100,
+            "answerHits": 9,
+            "answerFalsePositiveCount": 3,
+            "answerPrecision": 0.75,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          }
+        ]
+      }
     },
     {
       "id": "cell-energy",
@@ -222,7 +344,68 @@
         }
       ],
       "monotonicityViolations": 0,
-      "maxBlankCount": 11
+      "maxBlankCount": 11,
+      "expectedFacts": {
+        "factCount": 4,
+        "cardCount": 4,
+        "cueMatchedCount": 4,
+        "cueMatchedCardCount": 4,
+        "cueFalsePositiveCount": 0,
+        "cuePrecision": 1,
+        "cueRecall": 1,
+        "points": [
+          {
+            "difficulty": 0,
+            "answerHits": 0,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 0,
+            "factsWithAnswer": 0,
+            "answerRecall": 0,
+            "factsWithCueAndAnswer": 0,
+            "factRecall": 0
+          },
+          {
+            "difficulty": 25,
+            "answerHits": 6,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          },
+          {
+            "difficulty": 50,
+            "answerHits": 9,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          },
+          {
+            "difficulty": 75,
+            "answerHits": 8,
+            "answerFalsePositiveCount": 2,
+            "answerPrecision": 0.8,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          },
+          {
+            "difficulty": 100,
+            "answerHits": 8,
+            "answerFalsePositiveCount": 3,
+            "answerPrecision": 0.7273,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          }
+        ]
+      }
     },
     {
       "id": "derivatives",
@@ -296,7 +479,68 @@
         }
       ],
       "monotonicityViolations": 0,
-      "maxBlankCount": 11
+      "maxBlankCount": 11,
+      "expectedFacts": {
+        "factCount": 4,
+        "cardCount": 4,
+        "cueMatchedCount": 4,
+        "cueMatchedCardCount": 4,
+        "cueFalsePositiveCount": 0,
+        "cuePrecision": 1,
+        "cueRecall": 1,
+        "points": [
+          {
+            "difficulty": 0,
+            "answerHits": 0,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 0,
+            "factsWithAnswer": 0,
+            "answerRecall": 0,
+            "factsWithCueAndAnswer": 0,
+            "factRecall": 0
+          },
+          {
+            "difficulty": 25,
+            "answerHits": 4,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 3,
+            "answerRecall": 0.75,
+            "factsWithCueAndAnswer": 3,
+            "factRecall": 0.75
+          },
+          {
+            "difficulty": 50,
+            "answerHits": 7,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 3,
+            "answerRecall": 0.75,
+            "factsWithCueAndAnswer": 3,
+            "factRecall": 0.75
+          },
+          {
+            "difficulty": 75,
+            "answerHits": 8,
+            "answerFalsePositiveCount": 2,
+            "answerPrecision": 0.8,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          },
+          {
+            "difficulty": 100,
+            "answerHits": 8,
+            "answerFalsePositiveCount": 3,
+            "answerPrecision": 0.7273,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          }
+        ]
+      }
     },
     {
       "id": "french-revolution",
@@ -370,7 +614,68 @@
         }
       ],
       "monotonicityViolations": 0,
-      "maxBlankCount": 11
+      "maxBlankCount": 11,
+      "expectedFacts": {
+        "factCount": 4,
+        "cardCount": 4,
+        "cueMatchedCount": 4,
+        "cueMatchedCardCount": 4,
+        "cueFalsePositiveCount": 0,
+        "cuePrecision": 1,
+        "cueRecall": 1,
+        "points": [
+          {
+            "difficulty": 0,
+            "answerHits": 1,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 1,
+            "answerRecall": 0.25,
+            "factsWithCueAndAnswer": 1,
+            "factRecall": 0.25
+          },
+          {
+            "difficulty": 25,
+            "answerHits": 4,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 3,
+            "answerRecall": 0.75,
+            "factsWithCueAndAnswer": 3,
+            "factRecall": 0.75
+          },
+          {
+            "difficulty": 50,
+            "answerHits": 5,
+            "answerFalsePositiveCount": 2,
+            "answerPrecision": 0.7143,
+            "factsWithAnswer": 3,
+            "answerRecall": 0.75,
+            "factsWithCueAndAnswer": 3,
+            "factRecall": 0.75
+          },
+          {
+            "difficulty": 75,
+            "answerHits": 6,
+            "answerFalsePositiveCount": 4,
+            "answerPrecision": 0.6,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          },
+          {
+            "difficulty": 100,
+            "answerHits": 6,
+            "answerFalsePositiveCount": 5,
+            "answerPrecision": 0.5455,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          }
+        ]
+      }
     },
     {
       "id": "neural-synapse",
@@ -444,7 +749,68 @@
         }
       ],
       "monotonicityViolations": 0,
-      "maxBlankCount": 12
+      "maxBlankCount": 12,
+      "expectedFacts": {
+        "factCount": 4,
+        "cardCount": 4,
+        "cueMatchedCount": 4,
+        "cueMatchedCardCount": 4,
+        "cueFalsePositiveCount": 0,
+        "cuePrecision": 1,
+        "cueRecall": 1,
+        "points": [
+          {
+            "difficulty": 0,
+            "answerHits": 1,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 1,
+            "answerRecall": 0.25,
+            "factsWithCueAndAnswer": 1,
+            "factRecall": 0.25
+          },
+          {
+            "difficulty": 25,
+            "answerHits": 2,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 2,
+            "answerRecall": 0.5,
+            "factsWithCueAndAnswer": 2,
+            "factRecall": 0.5
+          },
+          {
+            "difficulty": 50,
+            "answerHits": 5,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          },
+          {
+            "difficulty": 75,
+            "answerHits": 8,
+            "answerFalsePositiveCount": 2,
+            "answerPrecision": 0.8,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          },
+          {
+            "difficulty": 100,
+            "answerHits": 8,
+            "answerFalsePositiveCount": 3,
+            "answerPrecision": 0.7273,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          }
+        ]
+      }
     },
     {
       "id": "spanish-preterite",
@@ -518,7 +884,68 @@
         }
       ],
       "monotonicityViolations": 0,
-      "maxBlankCount": 5
+      "maxBlankCount": 5,
+      "expectedFacts": {
+        "factCount": 4,
+        "cardCount": 4,
+        "cueMatchedCount": 4,
+        "cueMatchedCardCount": 4,
+        "cueFalsePositiveCount": 0,
+        "cuePrecision": 1,
+        "cueRecall": 1,
+        "points": [
+          {
+            "difficulty": 0,
+            "answerHits": 0,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 0,
+            "factsWithAnswer": 0,
+            "answerRecall": 0,
+            "factsWithCueAndAnswer": 0,
+            "factRecall": 0
+          },
+          {
+            "difficulty": 25,
+            "answerHits": 3,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 3,
+            "answerRecall": 0.75,
+            "factsWithCueAndAnswer": 3,
+            "factRecall": 0.75
+          },
+          {
+            "difficulty": 50,
+            "answerHits": 5,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 3,
+            "answerRecall": 0.75,
+            "factsWithCueAndAnswer": 3,
+            "factRecall": 0.75
+          },
+          {
+            "difficulty": 75,
+            "answerHits": 5,
+            "answerFalsePositiveCount": 1,
+            "answerPrecision": 0.8333,
+            "factsWithAnswer": 3,
+            "answerRecall": 0.75,
+            "factsWithCueAndAnswer": 3,
+            "factRecall": 0.75
+          },
+          {
+            "difficulty": 100,
+            "answerHits": 5,
+            "answerFalsePositiveCount": 1,
+            "answerPrecision": 0.8333,
+            "factsWithAnswer": 3,
+            "answerRecall": 0.75,
+            "factsWithCueAndAnswer": 3,
+            "factRecall": 0.75
+          }
+        ]
+      }
     },
     {
       "id": "thermodynamics",
@@ -592,7 +1019,68 @@
         }
       ],
       "monotonicityViolations": 0,
-      "maxBlankCount": 13
+      "maxBlankCount": 13,
+      "expectedFacts": {
+        "factCount": 4,
+        "cardCount": 4,
+        "cueMatchedCount": 4,
+        "cueMatchedCardCount": 4,
+        "cueFalsePositiveCount": 0,
+        "cuePrecision": 1,
+        "cueRecall": 1,
+        "points": [
+          {
+            "difficulty": 0,
+            "answerHits": 2,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 2,
+            "answerRecall": 0.5,
+            "factsWithCueAndAnswer": 2,
+            "factRecall": 0.5
+          },
+          {
+            "difficulty": 25,
+            "answerHits": 5,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          },
+          {
+            "difficulty": 50,
+            "answerHits": 8,
+            "answerFalsePositiveCount": 0,
+            "answerPrecision": 1,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          },
+          {
+            "difficulty": 75,
+            "answerHits": 9,
+            "answerFalsePositiveCount": 3,
+            "answerPrecision": 0.75,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          },
+          {
+            "difficulty": 100,
+            "answerHits": 9,
+            "answerFalsePositiveCount": 4,
+            "answerPrecision": 0.6923,
+            "factsWithAnswer": 4,
+            "answerRecall": 1,
+            "factsWithCueAndAnswer": 4,
+            "factRecall": 1
+          }
+        ]
+      }
     }
   ]
 }

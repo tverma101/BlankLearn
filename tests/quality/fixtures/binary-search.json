@@ -23,5 +23,31 @@
     "Sample problem: trace `binarySearch([2, 4, 8, 16], 8)`.",
     "The tutor traced the pointers on the whiteboard.",
     "Students then wrote their own version in the editor."
+  ],
+  "expectedFacts": [
+    {
+      "cue": "Binary search",
+      "answer": "finds a target in an ordered sequence by repeatedly halving the search interval",
+      "kind": "definition",
+      "sentence": "Binary search finds a target in an ordered sequence by repeatedly halving the search interval."
+    },
+    {
+      "cue": "midpoint index",
+      "answer": "the floor of the average of the low and high bounds",
+      "kind": "definition",
+      "sentence": "The midpoint index is the floor of the average of the low and high bounds."
+    },
+    {
+      "cue": "loop invariant",
+      "answer": "states that the target lies within the current bounds",
+      "kind": "definition",
+      "sentence": "The loop invariant states that the target lies within the current bounds."
+    },
+    {
+      "cue": "sorted array",
+      "answer": "required because the algorithm discards half the remaining elements",
+      "kind": "definition",
+      "sentence": "A sorted array is required because the algorithm discards half the remaining elements."
+    }
   ]
 }

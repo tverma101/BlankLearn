@@ -4,6 +4,10 @@ import { fileURLToPath } from 'node:url';
 import {
   buildQualityReport,
   qualityGateIssues,
+  QUALITY_DIFFICULTIES,
+  type ExpectedFact,
+  type ExpectedFactFixtureReport,
+  type ExpectedFactPoint,
   type QualityBaseline,
   type QualityFixture,
   type QualityPoint,
@@ -18,6 +22,7 @@ type Sidecar = {
   title: string;
   subject: string;
   keyFacts: string[];
+  expectedFacts: ExpectedFact[];
   mustNotBlank: string[];
   mustNotCard: string[];
   ordinaryProse?: string[];
@@ -60,10 +65,35 @@ function readSidecar(id: string, path: string): Sidecar {
   if (record.ordinaryProse !== undefined && !isStringArray(record.ordinaryProse)) {
     fail(`quality fixture ${id}: sidecar.ordinaryProse must be a string array`);
   }
+  if (!Array.isArray(record.expectedFacts) || record.expectedFacts.length === 0) {
+    fail(`quality fixture ${id}: sidecar.expectedFacts must be a non-empty array`);
+  }
+  const expectedFacts: ExpectedFact[] = record.expectedFacts.map((item, index) => {
+    if (typeof item !== 'object' || item === null) {
+      fail(`quality fixture ${id}: expectedFacts[${index}] must be an object`);
+    }
+    const fact = item as Record<string, unknown>;
+    for (const field of ['cue', 'answer', 'sentence'] as const) {
+      if (typeof fact[field] !== 'string' || fact[field].trim() === '') {
+        fail(`quality fixture ${id}: expectedFacts[${index}].${field} must be a non-empty string`);
+      }
+    }
+    const kind = fact.kind;
+    if (kind !== 'definition' && kind !== 'cloze') {
+      fail(`quality fixture ${id}: expectedFacts[${index}].kind must be definition or cloze`);
+    }
+    return {
+      cue: fact.cue as string,
+      answer: fact.answer as string,
+      kind: kind === 'cloze' ? 'cloze' : 'definition',
+      sentence: fact.sentence as string,
+    };
+  });
   return {
     title: record.title,
     subject: record.subject,
     keyFacts: record.keyFacts,
+    expectedFacts,
     mustNotBlank: record.mustNotBlank,
     mustNotCard: record.mustNotCard,
     ordinaryProse: record.ordinaryProse,
@@ -93,6 +123,7 @@ function loadFixtures(): QualityFixture[] {
       subject: sidecar.subject,
       sourceMarkdown: readFileSync(join(FIXTURES_DIR, name), 'utf8'),
       keyFacts: sidecar.keyFacts,
+      expectedFacts: sidecar.expectedFacts,
       mustNotBlank: sidecar.mustNotBlank,
       mustNotCard: sidecar.mustNotCard,
       ordinaryProse: sidecar.ordinaryProse,
@@ -143,6 +174,29 @@ function formatPoint(point: QualityPoint): string {
   ].join(' ');
 }
 
+function formatExpectedPoint(point: ExpectedFactPoint, factCount: number): string {
+  return [
+    `d${String(point.difficulty).padStart(3)}`,
+    `answerP=${formatRate(point.answerPrecision)}`,
+    `answerR=${point.factsWithAnswer}/${factCount}`,
+    `factR=${point.factsWithCueAndAnswer}/${factCount}`,
+    `answerFP=${point.answerFalsePositiveCount}`,
+  ].join(' ');
+}
+
+function printExpectedFacts(expected: ExpectedFactFixtureReport): void {
+  console.log(
+    `${''.padEnd(20)} expected facts: ${expected.factCount}; cue matches ` +
+      `${expected.cueMatchedCount}/${expected.factCount} (recall ${formatRate(expected.cueRecall)}); ` +
+      `cards ${expected.cueMatchedCardCount}/${expected.cardCount} ` +
+      `(precision ${formatRate(expected.cuePrecision)}); ` +
+      `cue false positives: ${expected.cueFalsePositiveCount}`,
+  );
+  for (const point of expected.points) {
+    console.log(`${''.padEnd(20)}   ${formatExpectedPoint(point, expected.factCount)}`);
+  }
+}
+
 function printReport(report: QualityReport): void {
   console.log(`ENG-1 quality benchmark (${report.algorithmVersion})`);
   console.log(
@@ -177,6 +231,7 @@ function printReport(report: QualityReport): void {
         `(${fixture.cardCount - fixture.mustNotCardViolationCount}/${fixture.cardCount} cards); ` +
         `must-not-card violations: ${fixture.mustNotCardViolationCount}`,
     );
+    if (fixture.expectedFacts) printExpectedFacts(fixture.expectedFacts);
   }
   const totals = report.totals;
   console.log('');
@@ -193,6 +248,20 @@ function printReport(report: QualityReport): void {
     `Zero-target metric violations: ${totals.zeroTargetViolations}; ` +
       `monotonic fixtures: ${totals.monotonicFixtures}/${totals.fixtureCount}`,
   );
+  const expected = totals.expectedFacts;
+  if (expected) {
+    console.log(
+      `Expected facts at default difficulty 50: cue precision ` +
+        `${formatRate(expected.cuePrecision)} ` +
+        `(${expected.cueMatchedCardCount}/${expected.cardCount}), cue recall ` +
+        `${formatRate(expected.cueRecall)} (${expected.cueMatchedCount}/${expected.factCount}); ` +
+        `answer precision ${formatRate(expected.defaultAnswerPrecision)} ` +
+        `(${expected.defaultAnswerHits}/${expected.defaultBlankCount}), answer recall ` +
+        `${formatRate(expected.defaultAnswerRecall)}, fact recall ` +
+        `${formatRate(expected.defaultFactRecall)}; answer false positives ` +
+        `${expected.defaultAnswerFalsePositiveCount}`,
+    );
+  }
 }
 
 function main(): void {

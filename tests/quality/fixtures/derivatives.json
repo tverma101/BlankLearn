@@ -24,5 +24,31 @@
     "Sample problem: find the slope of $\\sin(3x)$ at the origin.",
     "The class worked through the examples slowly and asked questions.",
     "The tutor drew a graph on the board before the break."
+  ],
+  "expectedFacts": [
+    {
+      "cue": "derivative of a function",
+      "answer": "measures its instantaneous rate of change",
+      "kind": "definition",
+      "sentence": "The derivative of a function measures its instantaneous rate of change."
+    },
+    {
+      "cue": "chain rule",
+      "answer": "differentiates a composition by multiplying the outer derivative by the inner derivative",
+      "kind": "definition",
+      "sentence": "The chain rule differentiates a composition by multiplying the outer derivative by the inner derivative."
+    },
+    {
+      "cue": "stationary point",
+      "answer": "occurs where the first derivative is zero or undefined",
+      "kind": "definition",
+      "sentence": "A stationary point occurs where the first derivative is zero or undefined."
+    },
+    {
+      "cue": "second derivative test",
+      "answer": "classifies such a point using concavity",
+      "kind": "definition",
+      "sentence": "The second derivative test classifies such a point using concavity."
+    }
   ]
 }
