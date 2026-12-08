@@ -65,11 +65,14 @@ that knows every policy:
   predicate (`Van der Waals forces functions`, `Hardy Weinberg principles
   describe allele frequencies`); otherwise the name ends at its last
   capitalized word, so `Van der Waals forces in water` cannot expose the
-  particle fragment `Van der`. When a real object follows, the run may yield
-  that object instead (`Van der Waals force explains adhesion` -> `adhesion`,
-  `Van der Waals interactions mediate adhesion` -> `adhesion`), but never a
-  particle fragment. The established object-first eponyms (`Ames test detects
-  mutations`, `Krebs cycle produces ATP`) keep their object; newly recognized
+  particle fragment `Van der`. The ambiguity shadow is scoped to the proven
+  name run: an ordinary plural such as `Gap junctions connect cells` is not a
+  name compound and keeps its object blank (`cells`), never the subject. When
+  a real object follows, the run may yield that object instead (`Van der Waals
+  force explains adhesion` -> `adhesion`, `Van der Waals interactions mediate
+  adhesion` -> `adhesion`), but never a particle fragment. The established
+  object-first eponyms (`Ames test detects mutations`, `Krebs cycle produces
+  ATP`) keep their object; newly recognized
   single-word name subjects remain eligible when the predicate has a proven
   object (`Calvin cycle fixes carbon`, `Golgi apparatus modifies proteins`),
   though a longer proven object can still win selection (`Calvin cycle fixes
