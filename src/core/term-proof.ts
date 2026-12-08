@@ -300,6 +300,82 @@ function isNameParticle(tok: TermToken | undefined): boolean {
   );
 }
 
+/** Capitalized ordinals are name atoms in historical and legal names
+ * (`Third Estate`, `First Republic`), even though the lowercase forms are
+ * ordinary function words. */
+const CAPITALIZED_ORDINAL_NAMES = new Set(
+  'first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth'.split(' '),
+);
+
+/** Lowercase ordinals are quantity modifiers (`second derivative test`), not
+ * standalone content words. They can start a phrase only when a content head
+ * follows, and they never count as the phrase head themselves. */
+const ORDINAL_MODIFIERS = new Set([...CAPITALIZED_ORDINAL_NAMES]);
+
+function isProperNameAtom(tok: TermToken | undefined): boolean {
+  if (!isWord(tok)) return false;
+  if (isNameWord(tok)) return true;
+  return (
+    /^\p{Lu}/u.test(tok.text) &&
+    CAPITALIZED_ORDINAL_NAMES.has(tok.normalized) &&
+    tok.letters >= 3
+  );
+}
+
+/** True when `index` is a continuation of a proper-name run rather than a
+ * fresh term: `Estate` in `Third Estate` and `Bastille` in `Storming of the
+ * Bastille` are fragments, not standalone names. */
+function startsInsideProperName(toks: readonly TermToken[], index: number): boolean {
+  if (index <= 0) return false;
+  const prev = toks[index - 1] as TermToken;
+  if (isProperNameAtom(prev)) return true;
+  if (prev.normalized === 'of') {
+    return index >= 2 && isProperNameAtom(toks[index - 2]);
+  }
+  if (
+    DETERMINERS.has(prev.normalized) &&
+    index >= 2 &&
+    (toks[index - 2] as TermToken).normalized === 'of'
+  ) {
+    return index >= 3 && isProperNameAtom(toks[index - 3]);
+  }
+  return false;
+}
+
+/** A capitalized name run with an optional `of` complement (`Third Estate`,
+ * `Reign of Terror`, `Storming of the Bastille`) is a complete term when its
+ * final atom is followed by its finite predicate. The ordinary phrase grammar
+ * rejects these because an ordinal is a stopword and `Storming` is
+ * participle-shaped. */
+function isProperNamePhrase(
+  toks: readonly TermToken[],
+  from: number,
+  to: number,
+): boolean {
+  if (!isProperNameAtom(toks[from])) return false;
+  for (let i = from; i <= to; i += 1) {
+    const tok = toks[i] as TermToken;
+    if (isProperNameAtom(tok)) continue;
+    if (tok.normalized === 'of' && i > from && i < to) continue;
+    if (
+      DETERMINERS.has(tok.normalized) &&
+      i > from &&
+      (toks[i - 1] as TermToken).normalized === 'of'
+    ) {
+      continue;
+    }
+    return false;
+  }
+  if (!isProperNameAtom(toks[to])) return false;
+  const predicate = toks[to + 1];
+  return (
+    predicate !== undefined &&
+    isWord(predicate) &&
+    gapIsWhitespace((toks[to] as TermToken).node, toks[to] as TermToken, predicate) &&
+    isNamePredicateAt(toks, to + 1)
+  );
+}
+
 /** A name run starts on a name word, or on a leading lowercase particle such
  * as `van` in `van der Waals` (the particle must lead to a name word). */
 function isNameRunStart(toks: readonly TermToken[], index: number): boolean {
@@ -688,7 +764,7 @@ const ADVERB_NOUN_EXCEPTIONS = new Set(
  * the `-ly`/`-ward` morphology test. `well` is the important one: it otherwise
  * reads as the object of `works well` and suppresses the real subject. */
 const NON_NOMINAL_ADVERBS = new Set(
-  'well however therefore thus hence nevertheless nonetheless moreover furthermore meanwhile otherwise instead indeed perhaps maybe soon later again once twice together'.split(
+  'well however therefore thus hence nevertheless nonetheless moreover furthermore meanwhile otherwise instead indeed perhaps maybe soon later again once twice together overnight'.split(
     ' ',
   ),
 );
@@ -1684,6 +1760,31 @@ function isVerbForm(tok: TermToken | undefined): boolean {
   );
 }
 
+/** A past participle used attributively before a noun (`sorted array`,
+ * `completed actions`). It is a verb form morphologically, but it is not a
+ * finite predicate here, and the noun head that follows owns the term. This
+ * is deliberately limited to past-participle spellings; an `-ing` form is
+ * left to the existing predicate/compound rules. */
+function isAttributiveParticipleAt(
+  toks: readonly TermToken[],
+  index: number,
+  headIndex: number,
+): boolean {
+  const tok = toks[index];
+  if (!isWord(tok) || !isVerbForm(tok)) return false;
+  if (isProvablyFiniteVerbAt(toks, index)) return false;
+  // Only the immediate noun head is licensed. A phrase such as
+  // `unfolded protein response` keeps its existing compound proof; this
+  // modifier rule exists for `sorted array` and `completed actions`.
+  if (headIndex !== index + 1) return false;
+  const next = toks[headIndex];
+  if (next === undefined || !isWord(next)) return false;
+  if (STOPWORDS.has(next.normalized) || DETERMINERS.has(next.normalized)) return false;
+  if (isVerbForm(next) || isThirdPersonLike(next) || isAdverbToken(next)) return false;
+  if (isModifierToken(toks, index + 1) && !isStrongSingularNoun(next)) return false;
+  return tok.normalized.endsWith('ed') || IRREGULAR_PAST.has(tok.normalized);
+}
+
 function isStrongSingularNoun(tok: TermToken | undefined): boolean {
   if (!isWord(tok) || tok.acronym) return false;
   if (STOPWORDS.has(tok.normalized) || isVerbForm(tok) || isThirdPersonLike(tok)) return false;
@@ -1805,7 +1906,12 @@ function hasNounSupport(toks: readonly TermToken[], index: number): boolean {
     return true;
   }
   if (prev.normalized.endsWith('ly') && prev.letters > 3) return false;
-  if (isVerbForm(prev)) return canStartAfterVerbForm(toks, index - 1);
+  if (isVerbForm(prev)) {
+    return (
+      isAttributiveParticipleAt(toks, index - 1, index) ||
+      canStartAfterVerbForm(toks, index - 1)
+    );
+  }
   if (isNounLikeAt(toks, index - 1)) return false;
   if (BLOCKING_STOPWORDS.has(prev.normalized)) return false;
   // A verb-like stopword (`moves`, `carry`, `uses`) or an unknown predicate
@@ -1994,12 +2100,17 @@ function rightEdgeAllows(
   if (isSupportingDeterminer(toks, to + 1)) return false;
   if (isModifierToken(toks, to + 1)) return false;
   if (isThirdPersonLike(next)) {
-    // Only a positionally proven predicate closes the phrase here. A 3sg form
-    // with a following predicate of its own is the subject of that predicate
-    // (`... membrane pores regulate`), so it is a compound head of this noun
-    // phrase; closing would truncate the term into `Mitochondrial outer
-    // membrane`.
-    return isProvablyFiniteVerbAt(toks, to + 1);
+    // Only a positionally proven predicate closes the phrase here, except
+    // when the phrase ends in an adjective-shaped nominal head
+    // (`loop invariant states`, `equilibrium constant depends`). The final
+    // adjective is what makes `loop invariant` the term instead of the
+    // predicate `invariant states`.
+    if (isProvablyFiniteVerbAt(toks, to + 1)) return true;
+    if (isWord(last) && isAdjectiveToken(last) && !hasNounStemEvidence(next)) return true;
+    // A 3sg form with a following predicate of its own is the subject of that
+    // predicate (`... membrane pores regulate`), so closing would truncate the
+    // term into `Mitochondrial outer membrane`.
+    return false;
   }
   if (isPotentialNounHead(next)) {
     // A plural noun head followed by a productive technical predicate closes
@@ -2101,6 +2212,22 @@ function proveNounPhrase(
   const first = toks[from] as TermToken;
   const last = toks[to] as TermToken;
   if (!isWord(first) || !(isWord(last) || isChemistryToken(last))) return false;
+  if (startsInsideProperName(toks, from)) return false;
+  if (isProperNamePhrase(toks, from, to)) return true;
+  // A determiner-led noun + adjective-shaped head (`loop invariant`,
+  // `action potential`, `equilibrium constant`) is a nominal compound, not a
+  // noun followed by a predicate. The right edge must still be a predicate or
+  // term boundary, and the first token must already be noun-supported.
+  if (
+    to === from + 1 &&
+    from > 0 &&
+    isSupportingDeterminer(toks, from - 1) &&
+    isNounLikeAt(toks, from) &&
+    isAdjectiveToken(toks[to]) &&
+    rightEdgeAllows(node, toks, to)
+  ) {
+    return true;
+  }
   // A capitalized name word can be shorter than the ordinary three-letter
   // content floor (`Le Chatelier`); the name verdict below still decides
   // whether the span is a subject.
@@ -2125,9 +2252,15 @@ function proveNounPhrase(
     return true;
   }
   const firstName = isNameWord(first) || /^\p{Lu}$/u.test(first.text);
-  if (!eligibleWordTok(first) && !firstName) return false;
+  const ordinalModifierFirst = ORDINAL_MODIFIERS.has(first.normalized) && to > from;
+  if (!eligibleWordTok(first) && !firstName && !ordinalModifierFirst) return false;
   if (isWord(last) && !eligibleWordTok(last) && !isChemistryToken(last)) return false;
-  if (STOPWORDS.has(first.normalized) || STOPWORDS.has(last.normalized)) return false;
+  if (
+    (STOPWORDS.has(first.normalized) && !ordinalModifierFirst) ||
+    STOPWORDS.has(last.normalized)
+  ) {
+    return false;
+  }
   if (PREPOSITIONS.has(first.normalized) || COORDINATORS.has(first.normalized)) return false;
   // An infinitive marker directly before a two-word base-verb + object span
   // (`to release energy`) makes the span a predicate, not a term. This runs
@@ -2226,6 +2359,12 @@ function proveNounPhrase(
       continue;
     }
     if (!isWord(tok)) return false;
+    // An ordinal before a content head is a quantity modifier, not the term
+    // (`second derivative test`). It cannot be the final token.
+    if (ORDINAL_MODIFIERS.has(tok.normalized) && i < to) {
+      i += 1;
+      continue;
+    }
     if (
       STOPWORDS.has(tok.normalized) &&
       !DETERMINERS.has(tok.normalized) &&
@@ -2262,15 +2401,32 @@ function proveNounPhrase(
       i += 1;
       continue;
     }
+    // A past participle modifying the following noun (`sorted array`,
+    // `completed actions`) is a modifier, not the predicate of the span.
+    if (!seenHead && isAttributiveParticipleAt(toks, i, to)) {
+      i += 1;
+      continue;
+    }
     if (isModifierToken(toks, i) || (isNameModifier(toks, i) && !seenHead)) {
       // A hyphenated participle is structurally a compound modifier for
       // sentence analysis, but it is still a non-finite verb form and cannot
       // be part of a blankable term (`protein-coupled receptors`).
       if (isVerbForm(tok)) return false;
-      if (!allowedAdjective) return false;
+      const adjectiveHead =
+        i === to &&
+        i > from &&
+        isAdjectiveToken(tok) &&
+        isNounLikeAt(toks, i - 1);
+      if (!allowedAdjective && !adjectiveHead) return false;
       // A name/acronym can introduce a single head; a modifier must still
-      // leave room for a head at the end.
-      if (isModifierToken(toks, i) && i === to) return false;
+      // leave room for a head at the end. A noun + adjective-shaped head
+      // (`loop invariant`, `action potential`, `equilibrium constant`) is the
+      // exception: the adjective is the nominal head after a proven noun.
+      if (isModifierToken(toks, i) && i === to) {
+        if (!(i > from && isAdjectiveToken(tok) && isNounLikeAt(toks, i - 1))) {
+          return false;
+        }
+      }
       i += 1;
       continue;
     }
@@ -2300,7 +2456,10 @@ function proveNounPhrase(
     (isWord(toks[to] as TermToken) || isChemistryToken(toks[to] as TermToken)) &&
     (!isWord(toks[to] as TermToken) ||
       !isModifierToken(toks, to) ||
-      isStrongSingularNoun(toks[to] as TermToken))
+      isStrongSingularNoun(toks[to] as TermToken) ||
+      (to > from &&
+        isAdjectiveToken(toks[to]) &&
+        isNounLikeAt(toks, to - 1)))
   );
 }
 
@@ -2314,6 +2473,18 @@ export function isProvenNounWord(
   isCueBoundary?: (tok: TermToken) => boolean,
 ): boolean {  const tok = toks[index];
   if (!isWord(tok) || !eligibleWordTok(tok)) return false;
+  if (startsInsideProperName(toks, index)) return false;
+  // A hyphenated proper name can be a complete term on its own when the
+  // finite predicate follows it (`Estates-General was ...`). Ordinary
+  // sentence-initial capitalized nouns are not names here; that distinction
+  // is what keeps `Glycolysis splits glucose` from losing its object.
+  if (
+    isProperNameAtom(tok) &&
+    (tok.text.includes('-') || CAPITALIZED_ORDINAL_NAMES.has(tok.normalized)) &&
+    isNamePredicateAt(toks, index + 1)
+  ) {
+    return true;
+  }
   if (startsInsideName(toks, index)) return false;
   if (STOPWORDS.has(tok.normalized)) return false;
 
@@ -2671,26 +2842,44 @@ export function enumeratePhrases(
     // particle is too short for the ordinary content floor, but the name
     // verdict on the complete run is the proof.
     const particleLedName = isNameParticle(first) && isNameRunStart(toks, i);
+    const nextNameAtom = toks[i + 1];
+    const capitalizedOrdinalName =
+      /^\p{Lu}/u.test(first.text) &&
+      CAPITALIZED_ORDINAL_NAMES.has(first.normalized) &&
+      isWord(nextNameAtom) &&
+      isProperNameAtom(nextNameAtom) &&
+      gapIsWhitespace(first.node, first, nextNameAtom);
+    const ordinalModifierStart = ORDINAL_MODIFIERS.has(first.normalized);
     if (
       !isWord(first) ||
-      (!eligibleWordTok(first) && !isNameWord(first) && !particleLedName)
+      (!eligibleWordTok(first) &&
+        !isNameWord(first) &&
+        !particleLedName &&
+        !capitalizedOrdinalName &&
+        !ordinalModifierStart)
     ) {
       continue;
     }
     if (DETERMINERS.has(first.normalized) || PREPOSITIONS.has(first.normalized)) continue;
-    if (STOPWORDS.has(first.normalized)) continue;
+    if (STOPWORDS.has(first.normalized) && !capitalizedOrdinalName && !ordinalModifierStart) continue;
     // A numeral introduces a quantity phrase (`three sodium ions`); the
     // compound itself starts at the following head. Starting a term on the
-    // numeral is what produced the `three sodium` truncation.
-    if (isNumeral(first)) continue;
-    if (!particleLedName && !canStartAt(first.node, toks, i)) continue;
+    // numeral is what produced the `three sodium` truncation. A capitalized
+    // ordinal is a name atom (`Third Estate`), and a lowercase ordinal is a
+    // modifier (`second derivative test`), not a quantity.
+    if (isNumeral(first) && !capitalizedOrdinalName && !ordinalModifierStart) continue;
+    if (!particleLedName && !capitalizedOrdinalName && !canStartAt(first.node, toks, i)) continue;
     let content = 1;
     for (let j = i + 1; j < toks.length && j <= i + maxLen - 1; j += 1) {
       const tok = toks[j] as TermToken;
       if (!gapIsWhitespace(node, toks[j - 1] as TermToken, tok)) break;
       if (!isWord(tok) && !isChemistryToken(tok)) break;
       if (isChemistryToken(tok) || eligibleWordTok(tok)) content += 1;
-      if (content >= 2 && isProvenNounPhrase(node.text, node, toks, i, j)) {
+      if (
+        content >= 2 &&
+        !(ordinalModifierStart && !capitalizedOrdinalName && j === i + 1) &&
+        isProvenNounPhrase(node.text, node, toks, i, j)
+      ) {
         push(i, j, content);
       }
       // A formula ends the term. Continuing would admit `H3 protein` or a

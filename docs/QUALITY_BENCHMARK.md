@@ -57,7 +57,7 @@ accepting them.
 The committed baseline is the current engine's honest starting point, not a
 target. At the time of writing:
 
-- key-fact recall at difficulty >= 50: **60 / 138 (0.435)**
+- key-fact recall at difficulty >= 50: **89 / 138 (0.645)**
 - zero visible-answer, duplicate, heading, phrase-boundary, filler, example and
   must-not-blank violations
 - all **8/8** fixtures monotonic
