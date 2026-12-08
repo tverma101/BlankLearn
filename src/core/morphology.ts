@@ -18,6 +18,7 @@
 const IRREGULAR_PLURALS = new Map<string, readonly string[]>([
   ['addendum', ['addenda', 'addendums']],
   ['alga', ['algae']],
+  ['alumna', ['alumnae', 'alumnas']],
   ['alumnus', ['alumni']],
   ['amoeba', ['amoebae', 'amoebas']],
   ['analysis', ['analyses']],
@@ -26,9 +27,11 @@ const IRREGULAR_PLURALS = new Map<string, readonly string[]>([
   ['axis', ['axes']],
   ['basis', ['bases']],
   ['bacterium', ['bacteria']],
-  ['cactus', ['cacti']],
+  ['cactus', ['cacti', 'cactuses']],
+  ['carcinoma', ['carcinomas', 'carcinomata']],
   ['calf', ['calves']],
   ['child', ['children']],
+  ['cornea', ['corneas', 'corneae']],
   ['corpus', ['corpora', 'corpuses']],
   ['cortex', ['cortices', 'cortexes']],
   ['criterion', ['criteria']],
@@ -37,7 +40,8 @@ const IRREGULAR_PLURALS = new Map<string, readonly string[]>([
   ['curve', ['curves']],
   ['datum', ['data']],
   ['diagnosis', ['diagnoses']],
-  ['die', ['dice']],
+  ['die', ['dice', 'dies']],
+  ['dogma', ['dogmas', 'dogmata']],
   ['elf', ['elves']],
   ['emphasis', ['emphases']],
   ['erratum', ['errata']],
@@ -45,8 +49,8 @@ const IRREGULAR_PLURALS = new Map<string, readonly string[]>([
   ['foot', ['feet']],
   ['formula', ['formulas', 'formulae']],
   ['forum', ['fora', 'forums']],
-  ['fungus', ['fungi']],
-  ['genus', ['genera']],
+  ['fungus', ['fungi', 'funguses']],
+  ['genus', ['genera', 'genuses']],
   ['goose', ['geese']],
   ['half', ['halves']],
   ['helix', ['helices']],
@@ -56,41 +60,51 @@ const IRREGULAR_PLURALS = new Map<string, readonly string[]>([
   ['knife', ['knives']],
   ['larva', ['larvae']],
   ['leaf', ['leaves']],
+  ['lemma', ['lemmas', 'lemmata']],
   ['life', ['lives']],
   ['loaf', ['loaves']],
-  ['locus', ['loci']],
+  ['locus', ['loci', 'locuses']],
   ['louse', ['lice']],
   ['man', ['men']],
   ['matrix', ['matrices']],
   ['maximum', ['maxima', 'maximums']],
-  ['medium', ['media']],
+  ['medium', ['media', 'mediums']],
+  ['melanoma', ['melanomas', 'melanomata']],
   ['memorandum', ['memoranda', 'memorandums']],
   ['metastasis', ['metastases']],
   ['minimum', ['minima', 'minimums']],
+  ['minutia', ['minutiae', 'minutias']],
   ['mitochondrion', ['mitochondria']],
   ['mouse', ['mice']],
   ['nebula', ['nebulae', 'nebulas']],
   ['nemesis', ['nemeses']],
-  ['nucleus', ['nuclei']],
+  ['nucleus', ['nuclei', 'nucleuses']],
   ['oasis', ['oases']],
   ['octopus', ['octopi', 'octopuses']],
+  ['persona', ['personae', 'personas']],
   ['optimum', ['optima', 'optimums']],
   ['ovum', ['ova']],
   ['ox', ['oxen']],
   ['parenthesis', ['parentheses']],
   ['pelvis', ['pelves', 'pelvises']],
-  ['person', ['people']],
+  ['person', ['people', 'persons']],
   ['phenomenon', ['phenomena']],
   ['prognosis', ['prognoses']],
   ['pupa', ['pupae']],
   ['quantum', ['quanta', 'quantums']],
-  ['radius', ['radii']],
+  ['radius', ['radii', 'radiuses']],
+  ['retina', ['retinas', 'retinae']],
+  ['sarcoma', ['sarcomas', 'sarcomata']],
   ['scarf', ['scarves', 'scarfs']],
+  ['schema', ['schemas', 'schemata']],
   ['self', ['selves']],
   ['shelf', ['shelves']],
+  ['soma', ['somas', 'somata']],
   ['spectrum', ['spectra', 'spectrums']],
   ['stasis', ['stases']],
-  ['stimulus', ['stimuli']],
+  ['stigma', ['stigmas', 'stigmata']],
+  ['stimulus', ['stimuli', 'stimuluses']],
+  ['stoma', ['stomas', 'stomata']],
   ['stratum', ['strata', 'stratums']],
   ['syllabus', ['syllabi', 'syllabuses']],
   ['synopsis', ['synopses']],
@@ -99,8 +113,10 @@ const IRREGULAR_PLURALS = new Map<string, readonly string[]>([
   ['thesis', ['theses']],
   ['thief', ['thieves']],
   ['tooth', ['teeth']],
+  ['trauma', ['traumas', 'traumata']],
   ['vertebra', ['vertebrae']],
   ['vertex', ['vertices']],
+  ['vita', ['vitae', 'vitas']],
   ['wharf', ['wharves', 'wharfs']],
   ['wife', ['wives']],
   ['wolf', ['wolves']],
@@ -336,27 +352,6 @@ function wordBases(raw: string): string[] {
   ) {
     out.add(base.slice(0, -1));
   }
-
-  // Latin/Greek plural endings are closed inflectional patterns, not general
-  // stemming rules. They let a plural answer (`wives`, `oases`, `matrices`)
-  // find its singular without stripping word-forming suffixes.
-  if (base.endsWith('ves') && base.length > 3) {
-    const stem = base.slice(0, -3);
-    out.add(`${stem}f`);
-    out.add(`${stem}fe`);
-  }
-  if (base.endsWith('ae') && base.length > 2) out.add(`${base.slice(0, -2)}a`);
-  if (base.endsWith('i') && base.length > 2) out.add(`${base.slice(0, -1)}us`);
-  if (base.endsWith('a') && base.length > 2) {
-    out.add(`${base.slice(0, -1)}um`);
-    out.add(`${base.slice(0, -1)}on`);
-  }
-  if (base.endsWith('ices') && base.length > 4) {
-    const stem = base.slice(0, -4);
-    out.add(`${stem}ex`);
-    out.add(`${stem}ix`);
-  }
-  if (base.endsWith('ses') && base.length > 3) out.add(`${base.slice(0, -3)}sis`);
 
   if (base.endsWith('ing') && base.length > 4) {
     const stem = base.slice(0, -3);
