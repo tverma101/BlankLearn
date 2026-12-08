@@ -1,12 +1,29 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { withContext, type AskContext } from '../ai/ask';
-import { cardsFromReply, cardsSoFar, estimateTokens, formatTokens, loadChat, loadChatChoice, saveChat, saveChatChoice, systemPrompt, type ChatMessage } from '../ai/chat';
+import {
+  actionPrompt,
+  CHAT_ACTIONS,
+  cardsFromReply,
+  cardsSoFar,
+  estimateTokens,
+  formatTokens,
+  loadChat,
+  loadChatChoice,
+  matchActions,
+  saveChat,
+  saveChatChoice,
+  systemPrompt,
+  splitAtCards,
+  type ChatActionId,
+  type ChatMessage
+} from '../ai/chat';
 import { resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, streamChat } from '../ai/providers';
 import type { CardPair } from '../cardIO';
 import { AddConnection, isReady, KeyForm } from './AiConnections';
 import CardEditor, { type EditorSet } from './CardEditor';
+import { PlusMenu, SlashList } from './ChatMenu';
 import Markdown from './Markdown';
 import ModelPicker from './ModelPicker';
 import { useScrollFade } from './useScrollFade';
@@ -34,6 +51,37 @@ type Props = {
 /** Turns sent with each request: enough for a conversation, without resending a long history. */
 const CONTEXT_TURNS = 20;
 
+/** Rows a cards preview shows before "+N more". */
+const PREVIEW_ROWS = 3;
+
+/** A reply's cards as a short preview: count, first rows, and what to do with them. */
+function CardsPreview({ cards, streaming, onSave }: { cards: readonly CardPair[]; streaming?: boolean; onSave?: () => void }) {
+  const more = cards.length - PREVIEW_ROWS;
+  return (
+    <div className="chat-cards" role="group" aria-label={`${cards.length} cards`}>
+      <ul className="chat-cards-rows">
+        {cards.slice(0, PREVIEW_ROWS).map((c, i) => (
+          <li key={i}>
+            <span className="chat-cards-term">{c.term}</span>
+            <span className="chat-cards-def">{c.definition}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="chat-cards-foot">
+        <span className="meta" aria-live={streaming ? 'polite' : undefined}>
+          {cards.length} cards{streaming ? ' so far…' : ''}
+          {more > 0 && ` · +${more} more`}
+        </span>
+        {onSave && (
+          <button type="button" className="btn btn-link is-strong" onClick={onSave}>
+            Save to a set
+          </button>
+        )}
+      </p>
+    </div>
+  );
+}
+
 /**
  * Ask AI: a side panel on every screen for questions about what the learner
  * is studying. Replies can link straight to a set's flashcards, a test or
@@ -49,6 +97,11 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
   const [choice, setChoice] = useState<AiChoice | null>(loadChatChoice);
   /** Context from a study screen (a card, a missed answer), sent with the next message unless removed. */
   const [context, setContext] = useState<AskContext | null>(null);
+  /** The + menu: closed, its study actions, or the sets "Attach notes" lists. */
+  const [plus, setPlus] = useState<'closed' | 'actions' | 'notes'>('closed');
+  const [slashActive, setSlashActive] = useState(0);
+  const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
+  const slashId = useId();
   const abort = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -135,9 +188,35 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
   };
 
   const lastUser = [...messages].reverse().find((m) => m.role === 'user');
-  const suggestions = attached
-    ? ['Explain the hardest idea in these notes simply', 'Quiz me with 5 quick questions, one at a time', 'Which flashcards mode should I use next, and why?']
-    : ['What should I study next?', 'Make me a 20-minute study plan for today'];
+
+  // "/" alone in the box opens the study actions; what follows filters them.
+  const slashQuery = /^\/(\S*)$/.exec(draft)?.[1] ?? null;
+  const slashItems = slashQuery === null ? [] : matchActions(slashQuery);
+  const slashOpen = ready && slashQuery !== null && slashDismissed !== draft;
+  const slashAt = Math.min(slashActive, Math.max(slashItems.length - 1, 0));
+
+  /** An action fills the box with an editable request; nothing is sent until the learner sends. */
+  const runAction = (id: ChatActionId) => {
+    if (id === 'notes') {
+      setDraft('');
+      setPlus('notes');
+      return;
+    }
+    setPlus('closed');
+    setDraft(actionPrompt(id, Boolean(attached)));
+    requestAnimationFrame(() => {
+      const box = inputRef.current;
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    });
+  };
+  const plusItems =
+    plus === 'notes'
+      ? sets.length
+        ? sets.map((s) => ({ key: s.id, label: s.title }))
+        : [{ key: '', label: 'No sets yet', hint: 'Create one first' }]
+      : CHAT_ACTIONS.map((a) => ({ key: a.id, label: a.label, hint: a.hint }));
 
   return (
     <aside className="assistant" aria-labelledby="assistant-heading" onKeyDown={(event) => event.key === 'Escape' && onClose()}>
@@ -177,31 +256,27 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
         )}
         {resolved && messages.length === 0 && streaming === null && (
           <div className="as-empty">
-            <p className="meta">
-              {attached ? `Ask about “${attached.title}”.` : 'Ask anything about what you study.'} Answers can open your sets. To make a whole set,
-              use{' '}
+            <p className="meta as-hint">
+              {attached ? `Ask about “${attached.title}”` : 'Ask about what you study'}, type / for study actions, or{' '}
               <button type="button" className="btn btn-link" onClick={onCreate}>
-                Create
+                create a set
               </button>
+              .
             </p>
-            {ready && (
-              <ul className="as-suggest">
-                {suggestions.map((s) => (
-                  <li key={s}>
-                    <button type="button" className="btn btn-outline btn-sm" onClick={() => void send(s)}>
-                      {s}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
           </div>
         )}
         {messages.map((m, i) => {
           const cards = m.role === 'assistant' ? cardsFromReply(m.content) : [];
+          const split = splitAtCards(m.content);
           return (
             <article key={`${m.at}-${i}`} className={`chat-msg is-${m.role}`} aria-label={m.role === 'user' ? 'You' : 'AI'}>
-              {m.role === 'user' ? <p className="chat-user-text">{m.content}</p> : <Markdown text={m.content} />}
+              {m.role === 'user' ? (
+                <p className="chat-user-text">{m.content}</p>
+              ) : cards.length >= 2 ? (
+                split.before && <Markdown text={split.before} />
+              ) : (
+                <Markdown text={m.content} />
+              )}
               {cards.length >= 2 &&
                 (editing === i ? (
                   <CardEditor
@@ -219,26 +294,24 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
                     }}
                   />
                 ) : (
-                  <p className="chat-cards">
-                    <span className="meta">{cards.length} cards</span>
-                    <button type="button" className="btn btn-link is-strong" onClick={() => setEditing(i)}>
-                      Save to a set
-                    </button>
-                  </p>
+                  <CardsPreview cards={cards} onSave={() => setEditing(i)} />
                 ))}
+              {cards.length >= 2 && split.after && <Markdown text={split.after} />}
             </article>
           );
         })}
-        {streaming !== null && (
-          <article className="chat-msg is-assistant" aria-label="AI">
-            {streaming ? <Markdown text={streaming} /> : <p className="meta">Thinking…</p>}
-            {cardsSoFar(streaming).length >= 2 && (
-              <p className="chat-cards meta" aria-live="polite">
-                {cardsSoFar(streaming).length} cards so far…
-              </p>
-            )}
-          </article>
-        )}
+        {streaming !== null &&
+          (() => {
+            const sofar = cardsSoFar(streaming);
+            const split = sofar.length >= 2 ? splitAtCards(streaming) : { before: streaming, after: '' };
+            return (
+              <article className="chat-msg is-assistant" aria-label="AI">
+                {split.before ? <Markdown text={split.before} /> : sofar.length < 2 && <p className="meta">Thinking…</p>}
+                {sofar.length >= 2 && <CardsPreview cards={sofar} streaming />}
+                {split.after && <Markdown text={split.after} />}
+              </article>
+            );
+          })()}
         {error && (
           <div className="alert alert-error" role="alert">
             <span>{error}</span>
@@ -305,25 +378,68 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
             rows={2}
             value={draft}
             disabled={!ready}
-            placeholder={ready ? (attached ? `Ask about ${attached.title}…` : 'Ask anything…') : 'Add a key above to start'}
-            onChange={(event) => setDraft(event.target.value)}
+            placeholder={ready ? 'Ask, or type / for actions (Shift+Enter for a new line)' : 'Add a key above to start'}
+            role={slashOpen ? 'combobox' : undefined}
+            aria-autocomplete={slashOpen ? 'list' : undefined}
+            aria-expanded={slashOpen ? true : undefined}
+            aria-controls={slashOpen ? slashId : undefined}
+            aria-activedescendant={slashOpen && slashItems.length ? `${slashId}-${slashAt}` : undefined}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setSlashActive(0);
+            }}
             onKeyDown={(event) => {
+              if (slashOpen) {
+                const n = slashItems.length;
+                if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && n) {
+                  event.preventDefault();
+                  setSlashActive((slashAt + (event.key === 'ArrowDown' ? 1 : -1) + n) % n);
+                  return;
+                }
+                if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && n) {
+                  event.preventDefault();
+                  runAction(slashItems[slashAt].id);
+                  return;
+                }
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setSlashDismissed(draft);
+                  return;
+                }
+              }
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 submit();
               }
             }}
           />
+          {slashOpen && (
+            <SlashList
+              id={slashId}
+              title="Study actions"
+              items={slashItems.map((a) => ({ key: a.id, label: a.label, hint: a.hint }))}
+              active={slashAt}
+              onActive={setSlashActive}
+              onPick={(key) => runAction(key as ChatActionId)}
+            />
+          )}
           <div className="as-bar">
-            {!attached && sets.length > 0 && (
-              <select className="model-picker as-notes" aria-label="Notes" value="" onChange={(event) => setAttachedId(event.target.value)}>
-                <option value="">Add notes…</option>
-                {sets.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title}
-                  </option>
-                ))}
-              </select>
+            {ready && (
+              <PlusMenu
+                open={plus !== 'closed'}
+                title={plus === 'notes' ? 'Attach notes' : 'Study actions'}
+                items={plusItems}
+                onToggle={() => setPlus((p) => (p === 'closed' ? 'actions' : 'closed'))}
+                onClose={() => setPlus('closed')}
+                onPick={(key) => {
+                  if (plus === 'notes') {
+                    setPlus('closed');
+                    if (key) setAttachedId(key);
+                    inputRef.current?.focus();
+                  } else runAction(key as ChatActionId);
+                }}
+              />
             )}
             <ModelPicker
               ai={ai}
