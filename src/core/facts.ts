@@ -160,6 +160,10 @@ type DefinitionCandidate = {
   /** Offsets of the kept text inside the sentence/unit it was read from. */
   termIndex: number;
   definitionIndex: number;
+  /** The author wrote `**term**: definition` or `**term** — definition`.
+   * Unlike a term inferred from prose, this card is explicit and its text is
+   * preserved even when it contains protected Markdown. */
+  explicit?: boolean;
 };
 
 function lineStartsOf(source: string): number[] {
@@ -288,8 +292,14 @@ function proseUnits(parsed: ParsedDocument, nodesByBlock: Map<string, ParsedText
     if (!nodes || nodes.length === 0) continue;
     // Stop at the block's own last node. A containing list item's range can
     // include nested items; only its own nodes belong to this card unit.
+    // A trailing protected span (math-only definition, link destination) has
+    // no text node of its own. Keep it when it is on the same source line: a
+    // nested list item always starts on a new line, so this cannot pull a
+    // child block into its parent's card unit.
     const last = nodes[nodes.length - 1] as ParsedTextNode;
-    const mapped = mappedSlice(parsed.sourceMarkdown, block.range.start, last.range.end, {
+    const tail = parsed.sourceMarkdown.slice(last.range.end, block.range.end).replace(/\s+$/u, '');
+    const end = tail === '' || tail.includes('\n') ? last.range.end : block.range.end;
+    const mapped = mappedSlice(parsed.sourceMarkdown, block.range.start, end, {
       list: block.type === 'list-item',
       quote: block.type === 'blockquote' || block.type === 'list-item',
     });
@@ -406,7 +416,10 @@ const MAX_EXPLICIT_TERM = 1_000;
  */
 function isGoodTerm(term: string, explicit = false): boolean {
   const p = plain(term);
-  if (!p || hasUnsafe(term) && !/^\$[^$]+\$$/.test(term.trim())) return false;
+  if (!p) return false;
+  // Explicit cards may contain code, links or math; inferred terms may not,
+  // except for a term that is itself a complete math span.
+  if (!explicit && hasUnsafe(term) && !/^\$[^$]+\$$/.test(term.trim())) return false;
   const words = p.split(' ');
   if (explicit) return p.length <= MAX_EXPLICIT_TERM;
   if (words.length > 5 || p.length > 60) return false;
@@ -443,6 +456,7 @@ function definitionFrom(sentence: string): DefinitionCandidate | null {
       return {
         term,
         definition,
+        explicit,
         termIndex: termIndex >= 0 ? termIndex : 0,
         definitionIndex:
           definitionIndex >= 0
@@ -799,24 +813,33 @@ function extractCardRecords(
       run: () => {
         if (block.list) {
           const whole = mappedRange(block);
-          if (whole && !isIllustrative(whole) && !isUnsafeContext(whole)) {
+          if (whole) {
             const def = definitionFrom(block.text) ?? listDefinition(block.text);
             if (def) {
-              const termRange = mappedRange(block, def.termIndex, def.termIndex + def.term.length);
-              const definitionRange = mappedRange(
-                block,
-                def.definitionIndex,
-                def.definitionIndex + def.definition.length,
-              );
-              if (
-                termRange &&
-                definitionRange &&
-                !isProtected(termRange) &&
-                !entirelyProtected(definitionRange) &&
-                !hasProtectedMarkup(def.definition)
-              ) {
-                add('definition', def.term, def.definition, block.text, block.line, termRange);
-                return;
+              const explicit = def.explicit === true;
+              // An explicit `**term**: definition` is authored content, not a
+              // candidate inferred from prose. Keep its protected Markdown
+              // and example-section placement intact; inferred list entries
+              // still obey both parser guards. Fact seeds re-check protected
+              // and illustrative spans, so this cannot blank either one.
+              if (explicit || (!isIllustrative(whole) && !isUnsafeContext(whole))) {
+                const termRange = mappedRange(block, def.termIndex, def.termIndex + def.term.length);
+                const definitionRange = mappedRange(
+                  block,
+                  def.definitionIndex,
+                  def.definitionIndex + def.definition.length,
+                );
+                if (
+                  termRange &&
+                  definitionRange &&
+                  (explicit ||
+                    (!isProtected(termRange) &&
+                      !entirelyProtected(definitionRange) &&
+                      !hasProtectedMarkup(def.definition)))
+                ) {
+                  add('definition', def.term, def.definition, block.text, block.line, termRange);
+                  return;
+                }
               }
             }
           }
