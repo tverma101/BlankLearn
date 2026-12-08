@@ -138,14 +138,21 @@ function hasCardSubject(
   anchor: number,
   termRanges: readonly SourceRange[],
 ): boolean {
+  if (termRanges.length === 0) return false;
   const predicate = tokens[anchor] as TermToken;
-  for (const range of termRanges) {
-    if (range.start < node.range.start || range.end > node.range.end) continue;
-    if (range.end > predicate.start) continue;
-    const gap = node.text.slice(range.end - node.range.start, predicate.start - node.range.start);
-    if (/^\s*$/u.test(gap)) return true;
+  // Ranges are sorted by end. The nearest one is the only candidate: any
+  // earlier term would have more words before the predicate, not whitespace.
+  let lo = 0;
+  let hi = termRanges.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((termRanges[mid] as SourceRange).end <= predicate.start) lo = mid + 1;
+    else hi = mid;
   }
-  return false;
+  const range = termRanges[lo - 1];
+  if (!range) return false;
+  const gap = node.text.slice(range.end - node.range.start, predicate.start - node.range.start);
+  return /^\s*$/u.test(gap);
 }
 
 type Chunk = {
@@ -411,6 +418,21 @@ export function buildObjectSeeds(
       .filter((block) => block.type === 'heading' || block.isTableHeader === true)
       .map((block) => block.blockId),
   );
+  // One index per node keeps the copula subject proof logarithmic instead of
+  // scanning every card term for every copula in a 100 KiB document.
+  const termRangesByNode = new Map<ParsedTextNode, SourceRange[]>();
+  for (const range of termRanges) {
+    const node = parsed.textNodes.find(
+      (textNode) => textNode.range.start <= range.start && range.end <= textNode.range.end,
+    );
+    if (!node) continue;
+    const list = termRangesByNode.get(node) ?? [];
+    list.push(range);
+    termRangesByNode.set(node, list);
+  }
+  for (const list of termRangesByNode.values()) {
+    list.sort((a, b) => a.end - b.end || a.start - b.start);
+  }
   const pending: Candidate[] = [];
   for (const node of parsed.textNodes) {
     if (skippedBlocks.has(node.blockId)) continue;
@@ -421,7 +443,7 @@ export function buildObjectSeeds(
       const verbObject = isClausePredicateAt(tokens, index);
       const copulaDefinition =
         DEFINITION_COPULAS.has(anchor.normalized) &&
-        hasCardSubject(node, tokens, index, termRanges);
+        hasCardSubject(node, tokens, index, termRangesByNode.get(node) ?? []);
       if (!verbObject && !copulaDefinition) continue;
       if (verbObject && !/s$/u.test(anchor.normalized)) continue;
       const chunks = copulaDefinition
