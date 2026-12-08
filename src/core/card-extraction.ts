@@ -1,0 +1,282 @@
+/**
+ * Card extraction from Markdown notes (ENG-8).
+ *
+ * Deterministic, rule-based, no model. Each card keeps its Markdown so the
+ * client can render math and emphasis, and its source line for context.
+ *
+ * Patterns, in priority order per sentence:
+ *   1. definition: a bold term, or a short capitalised subject, followed by
+ *      "means / is / are / refers to / is called / is known as" and a rest;
+ *   2. list or table definition: "Term: definition", "Term – definition",
+ *      or a two-column table row;
+ *   3. key term in context: the first usable bold span becomes the answer and
+ *      the sentence, with that span hidden, becomes the prompt.
+ *
+ * The safety boundary is the parsed document from `markdown.ts`. Cards
+ * inferred from prose are taken only outside protected spans (code, math,
+ * links, raw HTML, entities, front matter) and illustrative spans (worked
+ * examples, sample problems, `for example` sentences). A `**term**: ...` card
+ * is author-supplied, so it keeps its protected Markdown and example-section
+ * placement; fact seeds separately re-check both span sets, so an explicit
+ * card can never make the cloze engine blank protected or example content.
+ */
+
+import { createAnswerVisibility, promptStatesAnswer } from './leaks.js';
+import type { ParsedDocument } from './internal.js';
+import { parseMarkdownDocument } from './markdown.js';
+import { normalizeAnswer } from './normalize.js';
+import { buildRangeIndex } from './ranges.js';
+import type { SourceRange } from './types.js';
+import { hasUnsafe, plain, wordsIn } from './card-text.js';
+import {
+  CLOZE_GAP,
+  MAX_CARDS,
+  cardId,
+  type CardKind,
+  type StudyCard,
+} from './card-model.js';
+import {
+  cleanTerm,
+  definitionFrom,
+  hasProtectedMarkup,
+  isExplicitTerm,
+  isGoodTerm,
+  listDefinition,
+  sentenceFact,
+  trimDefinition,
+  type DefinitionCandidate,
+} from './card-definitions.js';
+import {
+  collectUnits,
+  mappedRange,
+  sentenceRange,
+  sentencesOf,
+} from './card-units.js';
+
+/** A card plus the exact source range of its answer side. The range is kept
+ * internal so cloze selection can reuse the same fact terms without changing
+ * the public card shape. */
+type ExtractedCard = { card: StudyCard; termRange: SourceRange };
+
+function extractCardRecords(
+  sourceMarkdown: string,
+  parsedInput?: ParsedDocument,
+): ExtractedCard[] {
+  const parsed = parsedInput ?? parseMarkdownDocument(sourceMarkdown);
+  const { prose, rows } = collectUnits(parsed);
+
+  const protectedIndex = buildRangeIndex(parsed.protectedSpans.map((span) => span.range));
+  const illustrativeIndex = buildRangeIndex(
+    parsed.illustrativeSpans.map((span) => span.range),
+  );
+  // Math may stay visible in a cloze prompt, as it does in the cloze passage.
+  // Code, links, HTML, entities and front matter disqualify the whole sentence
+  // because they are not prose a card should be built from.
+  const nonMathProtectedIndex = buildRangeIndex(
+    parsed.protectedSpans
+      .filter((span) => span.kind !== 'inline-math' && span.kind !== 'display-math')
+      .map((span) => span.range),
+  );
+  const isProtected = (range: SourceRange): boolean =>
+    protectedIndex.overlaps(range.start, range.end);
+  const isUnsafeContext = (range: SourceRange): boolean =>
+    nonMathProtectedIndex.overlaps(range.start, range.end);
+  const isIllustrative = (range: SourceRange): boolean =>
+    illustrativeIndex.overlaps(range.start, range.end);
+  const entirelyProtected = (range: SourceRange): boolean =>
+    protectedIndex.covers(range.start, range.end);
+
+  const records: ExtractedCard[] = [];
+  const seenTerms = new Set<string>();
+  const seenDefinitions = new Set<string>();
+  const promptVisibility = new Map<string, ReturnType<typeof createAnswerVisibility>>();
+  const answerVisibleInPrompt = (prompt: string, term: string): boolean => {
+    const text = prompt.trim();
+    const answer = plain(term).trim();
+    if (!text || !answer) return false;
+    let visibility = promptVisibility.get(text);
+    if (!visibility) {
+      visibility = createAnswerVisibility(text);
+      promptVisibility.set(text, visibility);
+    }
+    // The card itself hides the term; any grammatical variant left in the
+    // prompt would still answer it. This mirrors the cloze passage rule
+    // without treating unrelated occurrences elsewhere in the notes as a
+    // leak, because a card review shows only its prompt.
+    return promptStatesAnswer(text, answer, visibility);
+  };
+  const add = (
+    kind: CardKind,
+    term: string,
+    definition: string,
+    context: string,
+    line: number,
+    termRange: SourceRange,
+  ) => {
+    const termKey = normalizeAnswer(plain(term));
+    const definitionKey = normalizeAnswer(plain(definition));
+    if (!termKey || !definitionKey || termKey === definitionKey) return;
+    if (answerVisibleInPrompt(definition, term)) return;
+    if (seenTerms.has(termKey) || seenDefinitions.has(definitionKey)) return;
+    if (records.length >= MAX_CARDS) return;
+    seenTerms.add(termKey);
+    seenDefinitions.add(definitionKey);
+    records.push({
+      card: { id: cardId(kind, term, definition), kind, term: term.trim(), definition: definition.trim(), context, line },
+      termRange,
+    });
+  };
+
+  // One admission rule for definition cards: an explicit `**term**: ...` card
+  // is author-supplied and keeps protected Markdown and example placement;
+  // an inferred card must stay outside protected/illustrative spans and must
+  // not put protected Markdown in its definition.
+  const definitionAllowed = (
+    def: DefinitionCandidate,
+    contextRange: SourceRange,
+    termRange: SourceRange,
+    definitionRange: SourceRange,
+  ): boolean => {
+    if (def.explicit === true) {
+      return isExplicitTerm(def.term) && wordsIn(def.definition).length >= 1;
+    }
+    return (
+      !isIllustrative(contextRange) &&
+      !isUnsafeContext(contextRange) &&
+      !isProtected(termRange) &&
+      !entirelyProtected(definitionRange) &&
+      !hasProtectedMarkup(def.definition)
+    );
+  };
+
+  // Walk prose and tables in source order.
+  const items: Array<{ line: number; run: () => void }> = [];
+  for (const block of prose) {
+    items.push({
+      line: block.line,
+      run: () => {
+        const whole = mappedRange(block);
+        if (block.list) {
+          const explicitDef = definitionFrom(block.text);
+          if (explicitDef?.explicit) {
+            if (whole) {
+              const termRange = mappedRange(
+                block,
+                explicitDef.termIndex,
+                explicitDef.termIndex + explicitDef.term.length,
+              );
+              const definitionRange = mappedRange(
+                block,
+                explicitDef.definitionIndex,
+                explicitDef.definitionIndex + explicitDef.definition.length,
+              );
+              if (
+                termRange &&
+                definitionRange &&
+                definitionAllowed(explicitDef, whole, termRange, definitionRange)
+              ) {
+                add(
+                  'definition',
+                  explicitDef.term,
+                  explicitDef.definition,
+                  block.text,
+                  block.line,
+                  termRange,
+                );
+              }
+            }
+            return;
+          }
+          const def = listDefinition(block.text);
+          if (whole && def) {
+            const termRange = mappedRange(block, def.termIndex, def.termIndex + def.term.length);
+            const definitionRange = mappedRange(
+              block,
+              def.definitionIndex,
+              def.definitionIndex + def.definition.length,
+            );
+            if (
+              termRange &&
+              definitionRange &&
+              definitionAllowed(def, whole, termRange, definitionRange)
+            ) {
+              add('definition', def.term, def.definition, block.text, block.line, termRange);
+            }
+          }
+        }
+        for (const sentence of sentencesOf(block.text)) {
+          const range = mappedRange(block, sentence.start, sentence.end);
+          if (!range) continue;
+          const def = definitionFrom(sentence.text) ?? sentenceFact(sentence.text);
+          if (def) {
+            const termRange = sentenceRange(block, sentence, def.termIndex, def.term.length);
+            const definitionRange = sentenceRange(
+              block,
+              sentence,
+              def.definitionIndex,
+              def.definition.length,
+            );
+            if (
+              termRange &&
+              definitionRange &&
+              definitionAllowed(def, range, termRange, definitionRange)
+            ) {
+              add('definition', def.term, def.definition, sentence.text, block.line, termRange);
+            }
+            continue;
+          }
+          if (isIllustrative(range) || isUnsafeContext(range)) continue;
+          // One key term per sentence, so a prompt never shows another card's answer from the same sentence.
+          for (const b of sentence.text.matchAll(/(\*\*|__)(.+?)\1/g)) {
+            const answer = b[2] as string;
+            if (!isGoodTerm(answer) || hasUnsafe(answer)) continue;
+            const answerStart = (b.index ?? 0) + (b[1] as string).length;
+            const answerRange = sentenceRange(block, sentence, answerStart, answer.length);
+            // A cloze prompt may show a protected span as visible context; the
+            // answer itself must never come from one.
+            if (!answerRange || isProtected(answerRange)) continue;
+            const before = sentence.text.slice(0, b.index);
+            const after = sentence.text.slice((b.index ?? 0) + (b[0] as string).length);
+            const prompt = `${before}${CLOZE_GAP}${after}`;
+            if (wordsIn(prompt).length < 4) continue;
+            add('cloze', answer, prompt, sentence.text, block.line, answerRange);
+            break;
+          }
+        }
+      }
+    });
+  }
+  for (const row of rows) {
+    items.push({
+      line: row.line,
+      run: () => {
+        if (isIllustrative(row.termRange) || isIllustrative(row.definitionRange)) return;
+        if (isUnsafeContext(row.termRange) || isUnsafeContext(row.definitionRange)) return;
+        if (isProtected(row.termRange) || entirelyProtected(row.definitionRange)) return;
+        const term = row.term;
+        const definition = row.definition;
+        if (
+          isGoodTerm(term) &&
+          !hasUnsafe(term) &&
+          !hasProtectedMarkup(definition) &&
+          wordsIn(definition).length >= 1
+        ) {
+          add('definition', cleanTerm(term), trimDefinition(definition), `${term} — ${definition}`, row.line, row.termRange);
+        }
+      }
+    });
+  }
+  items.sort((a, b) => a.line - b.line).forEach((item) => item.run());
+  return records;
+}
+
+/** Extract study cards from Markdown notes. Same input, same cards, same order. */
+export function extractCards(sourceMarkdown: string): StudyCard[] {
+  return extractCardRecords(sourceMarkdown).map((record) => record.card);
+}
+
+/** Exact source ranges of the answer side of every extracted fact card. The
+ * caller must pass the document it already parsed; this never re-parses. */
+export function extractFactTermRanges(parsed: ParsedDocument): SourceRange[] {
+  return extractCardRecords(parsed.sourceMarkdown, parsed).map((record) => record.termRange);
+}

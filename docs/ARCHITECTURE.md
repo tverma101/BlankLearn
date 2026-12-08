@@ -102,10 +102,34 @@ that knows every policy:
 All imports flow along that pipeline. Selection/policy modules do not import
 HTTP, React, or rendering code, and the client only sees the server API.
 
+## Card extraction modules
+
+`facts.ts` is the stable public facade for cards. The implementation is split
+by concern so definition rules, source offsets, admission policy, and card
+identity can change independently:
+
+- `card-model.ts` owns the public `StudyCard`/`CardEdits` shapes, stable ids,
+  deduplication, answer-visibility on edited/added cards, and edit application.
+- `card-units.ts` owns source-to-unit adaptation: mapped prose units, two-column
+  tables, sentence ranges, and table/list/blockquote prefixes. It knows parser
+  structure and offsets, not what a definition is.
+- `card-definitions.ts` owns term confidence and definition recognition for
+  sentences, list entries, bold runs and tables. It has no admission policy.
+- `card-extraction.ts` owns source-context admission (`definitionAllowed`),
+  protected/illustrative checks, cloze-key-term selection, and the public
+  `extractCards` / `extractFactTermRanges` entry points.
+- `card-text.ts` owns the shared plain-text normalization used by the model and
+  definition rules.
+
+Data flows one way: parser blocks -> `card-units.ts` -> `card-definitions.ts`
+-> `card-extraction.ts`; `card-model.ts` is the shape used by extraction and
+public callers. None of these modules imports the server, client, or a renderer.
+
 ## File ownership for parallel implementation
 
 - Core request/difficulty: `src/core/request.ts`, `src/core/difficulty.ts`, `src/core/selection-policy.ts`, related tests.
 - Core parsing/selection: `src/core/markdown.ts`, `src/core/illustrative.ts`, `src/core/term-proof.ts`, `src/core/candidates.ts`, `src/core/overrides.ts`, `src/core/select.ts`, `src/core/final-selection.ts`, `src/core/output.ts`, `src/core/fact-seeds.ts`, `src/core/object-seeds.ts`, `src/core/generate.ts`, related tests.
+- Card extraction: `src/core/facts.ts` (public facade), `src/core/card-model.ts`, `src/core/card-units.ts`, `src/core/card-definitions.ts`, `src/core/card-extraction.ts`, `src/core/card-text.ts`, related tests.
 - Core grading/export/utilities: `src/core/normalize.ts`, `src/core/grade.ts`, `src/core/export.ts`, `src/core/hash.ts`, `src/core/candidate-utils.ts`, `src/core/ranges.ts`, `src/core/leaks.ts`, `src/core/warnings.ts`, related tests.
 - Quality benchmark: `src/core/quality.ts` (pure metrics and gate), `src/cli/quality.ts` (I/O), `tests/quality/*`, `docs/QUALITY_BENCHMARK.md`.
 - API: `src/server/*`, `tests/server/*`.
