@@ -78,10 +78,25 @@ never touches the cloze engine, grading or answer keys.
   provider and nowhere else. Calls in one reply run one at a time, in order;
   malformed arguments and tool failures go back to the model as errors;
   results are cut to 8,000 characters with the key removed; Stop aborts the
-  whole loop; and a request stops after six rounds of tool use. Which tools
-  exist, and confirming writes before they happen, are #47 and #48: notes and
-  replies stay untrusted (prompt injection), so writes need confirmation; see
-  #54.
+  whole loop; and a request stops after six rounds of tool use.
+- **Tools and confirmation (AI-5 #47, AI-6 #48).** The tools
+  (`src/client/ai/tools.ts`) read only what the browser already holds (saved
+  sets, notes, flashcard pairs from `/api/cards`, stored progress) and never
+  return test or learn answer keys. Every call is checked against the registry
+  (`prepareCall`, zod) before anything runs; unknown tools and bad arguments go
+  back to the model as errors. Notes, cards and replies stay untrusted (prompt
+  injection), so every write is an action card in the chat
+  (`src/client/components/ActionCard.tsx`) and runs only when the learner
+  presses Create/Add, after editing or retargeting the cards if they like; the
+  confirmed input is checked against the registry again. Cancelling tells the
+  model not to retry. Per-tool auto-approve (Settings → AI → Assistant
+  actions) is stored as plain settings, is off for every tool by default, and
+  only covers creating a set or adding cards: nothing that deletes or
+  overwrites data can run without a card. Creating a set and adding cards
+  offer Undo for a minute: Undo removes only a set this chat just created that
+  has no study attempts, and restores a set's card edits only while they are
+  exactly what the add left; otherwise it says it can't. A card still waiting
+  when the panel closes or the page reloads comes back as cancelled.
 - Tests: `tests/client/ai.test.ts` and `tests/client/screens.test.tsx` check
   that the key is never in storage, cookies, the address or any `/api/` request.
 
