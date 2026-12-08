@@ -6,7 +6,7 @@
  */
 
 import { STOPWORDS, tokenizeNode } from './candidates.js';
-import { COMMON_CLAUSE_VERBS } from './illustrative.js';
+import { COMMON_CLAUSE_VERBS, isPointerDefinition } from './illustrative.js';
 import type { ParsedTextNode } from './internal.js';
 import { normalizeAnswer } from './normalize.js';
 import { enumerateNominalAmbiguityRuns, isProvablyFiniteVerbAt } from './term-proof.js';
@@ -202,6 +202,7 @@ export function definitionFrom(sentence: string): DefinitionCandidate | null {
     const definition = explicit
       ? (bold[4] as string).trim()
       : trimDefinition(bold[4] as string);
+    if (!explicit && isPointerDefinition(definition)) return null;
     if ((explicit || isGoodTerm(term)) && wordsIn(definition).length >= (explicit ? 1 : 2)) {
       const termIndex = bold[0].indexOf(term);
       const definitionIndex = bold[0].lastIndexOf(definition);
@@ -229,6 +230,7 @@ export function definitionFrom(sentence: string): DefinitionCandidate | null {
       !hasClauseBoundary(term) &&
       !/[,;]/.test(term) &&
       !GENERIC_SENTENCE_TERMS.has(normalizeAnswer(term)) &&
+      !isPointerDefinition(definition) &&
       wordsIn(definition).length >= 2
     ) {
       const termIndex = rawTerm.indexOf(term);
@@ -341,6 +343,7 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
     const predicateText = text.slice(words[index]?.start ?? 0).trim();
     const term = cleanTerm(subjectText);
     const definition = trimDefinition(predicateText);
+    if (isPointerDefinition(definition)) return null;
     if (!isGoodTerm(term) || hasClauseBoundary(term) || wordsIn(definition).length < 2) return null;
     if (GENERIC_SENTENCE_TERMS.has(normalizeAnswer(term))) return null;
     return {

@@ -74,6 +74,45 @@ describe('illustrative content detection', () => {
     assertNoBlankTouchesSpan(source);
   });
 
+  it('protects a pointer-only sentence from cloze blanks', () => {
+    const source = [
+      'Anaerobic regeneration is discussed in a footnote.',
+      '',
+      'Glycolysis is the breakdown of glucose into two pyruvate molecules.',
+    ].join('\n');
+
+    expect(
+      spansOf(source).some((span) => span.text.includes('Anaerobic regeneration is discussed')),
+    ).toBe(true);
+    expect(blanksOf(source, 90)).not.toContain('Anaerobic regeneration');
+  });
+
+  it('protects structural Step labels in a table that has an Example column', () => {
+    const source = [
+      '## Laboratory note',
+      '',
+      '| Step | Example |',
+      '| --- | --- |',
+      '| 1 | **Hexokinase** adds a phosphate to glucose. |',
+      '| 2 | **Phosphofructokinase** adds a second phosphate. |',
+    ].join('\n');
+
+    expect(covered(source, '| 1 |')).toBe(true);
+    expect(covered(source, '| 2 |')).toBe(true);
+    const blankTexts = blanksOf(source, 90);
+    expect(blankTexts).not.toContain('1');
+    expect(blankTexts).not.toContain('2');
+
+    // A Step column is only structural when the same table identifies an
+    // Example column; an ordinary notes table keeps its first column.
+    const ordinary = [
+      '| Step | Meaning |',
+      '| --- | --- |',
+      '| 1 | cellular energy currency |',
+    ].join('\n');
+    expect(spansOf(ordinary).map((span) => span.text.trim())).not.toContain('1');
+  });
+
   it('rejects manual includes inside illustrative content and reports it', () => {
     const source = [
       '## Example: phase changes',

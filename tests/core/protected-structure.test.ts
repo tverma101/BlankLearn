@@ -90,9 +90,12 @@ describe('illustrative content detection', () => {
     );
   });
 
-  it('protects example table columns and leaves other columns blankable', () => {
+  it('protects example table columns and structural Step labels', () => {
+    // A Step/No./Index column is a row label, not subject matter, so it is
+    // protected alongside the Example column. Other columns stay blankable.
     const source =
-      '| Step | Example |\n| --- | --- |\n| 1 | ice melts |\n| 2 | water boils |';
+      '| Step | Example |\n| --- | --- |\n| 1 | ice melts |\n| 2 | water boils |\n\n' +
+      '| Process | Example |\n| --- | --- |\n| Osmosis | water crosses a membrane. |';
     const spans = spansFor(source);
     const protectedText = spans
       .map((span) => source.slice(span.range.start, span.range.end))
@@ -100,7 +103,8 @@ describe('illustrative content detection', () => {
 
     expect(protectedText).toContain('ice melts');
     expect(protectedText).toContain('water boils');
-    expect(protectedText).not.toContain('| Step |');
-    expect(protectedText).not.toContain('| 1 |');
+    expect(protectedText).toContain('| Step |');
+    expect(protectedText).toContain('| 1 |');
+    expect(protectedText).not.toContain('| Osmosis |');
   });
 });

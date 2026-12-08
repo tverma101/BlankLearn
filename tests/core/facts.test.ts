@@ -356,6 +356,36 @@ describe('extractCards', () => {
     expect(extractCards('L’entropie mesure le nombre d’états accessibles.')).toEqual([]);
   });
 
+  it('rejects pointer predicates instead of turning them into definitions', () => {
+    const pointers = [
+      'Anaerobic regeneration is discussed in a footnote.',
+      'The citric acid cycle is mentioned in the summary.',
+      'This enzyme is described in Chapter 4.',
+      'The pathway is covered in the next section.',
+      'The reaction is shown in Figure 2.',
+      'The term is defined in the glossary.',
+    ];
+    for (const sentence of pointers) {
+      expect(extractCards(sentence), sentence).toEqual([]);
+    }
+    // An author-supplied explicit card is not an inferred definition and keeps
+    // its text even when it points elsewhere.
+    expect(
+      extractCards('- **Anaerobic regeneration**: discussed in a footnote.').map((card) => [
+        card.term,
+        card.definition,
+      ]),
+    ).toEqual([['Anaerobic regeneration', 'discussed in a footnote.']]);
+    // "Covered in" and "described by" are ordinary descriptive predicates here,
+    // not pointers to another part of the document.
+    expect(extractCards('The membrane is covered in proteins.').map((card) => card.term)).toEqual([
+      'membrane',
+    ]);
+    expect(
+      extractCards('The enzyme is described by a two-step mechanism.').map((card) => card.term),
+    ).toEqual(['enzyme']);
+  });
+
   it('skips an Example table column but keeps an ordinary two-column table', () => {
     const notes = [
       '| Process | Example |',
