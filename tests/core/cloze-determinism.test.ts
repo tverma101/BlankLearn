@@ -45,16 +45,29 @@ const DIFFICULTIES = [25, 50, 75, 100] as const;
  * bin adds `rapid change`; thermodynamics d25 adds `total heat content` and
  * `constant pressure`. No blank moved or disappeared. The expected-fact gate
  * stays at answer precision 1.000 with 60/60 answer hits.
+ *
+ * v41 stops blanking narrative prose and gives every card-evidence term the
+ * definition gap object seeds already use. The 32-pair surface diff removes
+ * only staging words from the anecdote blocks (`flask`, `endpoint`,
+ * `whiteboard`, `editor`, `room temperature`, `clear result`, `sample`,
+ * `tutor`, `graph`, `board`, `Paris`, `lecture`, `short timeline`,
+ * `portraits`, `discussion`, `arrows`, `parts`, `quiz`, `short story`,
+ * `small beaker`, `thermometer`, `readings`, `thirty`) and adds two real
+ * terms: `catalyst` (thermodynamics d50 and above) and
+ * `electron transport chain` (cell-energy d100, where it had fallen out).
+ * No subject-matter blank disappeared: key-fact recall rises 119 -> 123/138.
+ * Every hash changed because ALGORITHM_VERSION is part of the hashed
+ * response.
  */
 const GOLDEN: Record<string, readonly string[]> = {
-  'acid-base': ['a5285d24851cf460', 'c520441fa39765ff', '4e31559a6afabe46', '5aef3b81a277a0f2'],
-  'binary-search': ['970925659f4acad6', '17c6ec980e8cf77c', '6811ca52d5ffe38d', '2ea0cf9892f4bda9'],
-  'cell-energy': ['3f49974b8d3f4b8e', '4ff35f3649cea462', '3e0a057745a26e4f', 'c401e8fed974501f'],
-  derivatives: ['70e9a42eedaa5896', 'bc73f47e55191943', '63b3615c513c50d6', 'b67ee6447e5dcb21'],
-  'french-revolution': ['f0de12df6f390eb1', 'c5d701bc3bf6013b', 'c571f75eb914be03', 'c6b1fc02e418a8e7'],
-  'neural-synapse': ['65bea56dbaf0359f', '527a4aaabf0187db', '84ecc74a7868be92', '3fb97712aa1d6bbf'],
-  'spanish-preterite': ['aa938127dc272e67', '3941cd582d786024', '7f24a08c683e7648', '2a14fa18523bcab2'],
-  thermodynamics: ['07f76ad015ffa2bd', 'd8897c62d1de33c3', '791e0ef58ff2d2f8', '0159fc8ec5fc5426'],
+  'acid-base': ['2305a6a2c0afdbdf', '937e36b65ad16987', '87e0b6d53fb27508', '8135328b6c18229e'],
+  'binary-search': ['c49d540e457c9324', 'f16382a36d8885c9', '8d8ef76566ccd180', 'd56d2c1e2ea0ec08'],
+  'cell-energy': ['feb75bd306d0b852', '55506e8ae8d8eaa9', '88bd76784000cd3c', 'dbf5c8242ad2ad93'],
+  derivatives: ['dd65fe15112f5072', '2839dbae6dbcc443', '709e81d96ccb49d6', 'eef80004da156efa'],
+  'french-revolution': ['7ead52d0d4a0ec3f', '22fd73c492577028', 'caac97a9aa102add', '5179c13b7694edea'],
+  'neural-synapse': ['d78fc8fcb82363e8', '08ef6d85e652663a', 'a00e0f7faa78c1c6', 'e91e6711710f36c9'],
+  'spanish-preterite': ['1020935601deef54', '359022138955a50c', '3e5ddac36500ced9', 'a1ea679ef4687f36'],
+  thermodynamics: ['8934312d24363116', '0fa621040fe82188', 'ec7cf382cd1245ca', 'd2e41139fe2007d3'],
 };
 
 describe('deterministic cloze output', () => {
