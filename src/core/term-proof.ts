@@ -284,32 +284,63 @@ function isNameWord(tok: TermToken | undefined): boolean {
   return result;
 }
 
-/** A finite predicate after a name compound. A plural noun with noun
- * morphology (`proteins`, `mutations`) is an object, not the predicate; this
- * is what keeps `Proteins produce proteins` from becoming a name compound. */
-/** A span must not start in the middle of a multiword name: `Weinberg
- * equilibrium` is a fragment of `Hardy Weinberg equilibrium`, and `Weinberg`
- * alone is not a term at that occurrence. */
-function startsInsideName(toks: readonly TermToken[], index: number): boolean {
-  if (index <= 0 || !isNameWord(toks[index])) return false;
-  const previous = toks[index - 1];
-  if (isNameWord(previous)) {
-    return gapIsWhitespace(
-      previous.node,
-      previous,
-      toks[index] as TermToken,
-    );
-  }
-  // The second half of a coordinated name (`Crick` in `Watson and Crick`)
-  // is not a separate term either.
-  const beforePrevious = toks[index - 2];
+/** Lowercase particles that sit inside a capitalized name. They are never
+ * names on their own; they are consumed only between name words, so
+ * `Van der Waals force` is one run rather than the fragment `Van der`. */
+const NAME_PARTICLES = new Set(
+  'al bin da das de del della der di dos du el ibn la le ter ten van von'.split(' '),
+);
+
+function isNameParticle(tok: TermToken | undefined): boolean {
   return (
-    index >= 2 &&
-    isWord(previous) &&
-    previous.normalized === 'and' &&
-    isNameWord(beforePrevious) &&
-    gapIsWhitespace(previous.node, previous, toks[index] as TermToken)
+    isWord(tok) &&
+    !tok.acronym &&
+    tok.text === tok.normalized &&
+    NAME_PARTICLES.has(tok.normalized)
   );
+}
+
+/** A name run starts on a name word, or on a leading lowercase particle such
+ * as `van` in `van der Waals` (the particle must lead to a name word). */
+function isNameRunStart(toks: readonly TermToken[], index: number): boolean {
+  if (isNameWord(toks[index])) return true;
+  if (!isNameParticle(toks[index])) return false;
+  let cursor = index + 1;
+  while (isNameParticle(toks[cursor])) cursor += 1;
+  return isNameWord(toks[cursor]);
+}
+
+/** A span must not start in the middle of a multiword name: `Weinberg`
+ * equilibrium` is a fragment of `Hardy Weinberg equilibrium`, and `Weinberg`
+ * alone is not a term at that occurrence. The backward scan walks over name
+ * words, lowercase particles and coordinators, then asks the one name verdict
+ * whether the resulting run covers this token. That includes the run's head,
+ * so `force` in `Van der Waals force` and `cycle` in `Krebs cycle` are not
+ * standalone terms. */
+function startsInsideName(toks: readonly TermToken[], index: number): boolean {
+  if (index <= 0) return false;
+  let start = index;
+  while (start > 0) {
+    const prev = toks[start - 1];
+    if (isNameWord(prev) || isNameParticle(prev)) {
+      start -= 1;
+      continue;
+    }
+    if (
+      start >= 2 &&
+      isWord(prev) &&
+      prev.normalized === 'and' &&
+      isNameWord(toks[start - 2]) &&
+      gapIsWhitespace(prev.node, prev, toks[start] as TermToken)
+    ) {
+      start -= 2;
+      continue;
+    }
+    break;
+  }
+  if (!isNameRunStart(toks, start)) return false;
+  const span = nameSpanAt(toks, start);
+  return span !== null && index > start && index <= span.head;
 }
 
 function isNamePredicateAt(toks: readonly TermToken[], index: number): boolean {
@@ -323,22 +354,24 @@ function isNamePredicateAt(toks: readonly TermToken[], index: number): boolean {
   return isVerbForm(tok) || (isThirdPersonLike(tok) && !hasNounStemEvidence(tok));
 }
 
-/** The one owner of "is this a capitalized name compound subject?". A name
- * starts at a capitalized word, may contain several capitalized name words
- * (`Hardy Weinberg`, `Le Chatelier`), and is followed by a singular head and a
- * finite predicate. The verdict stops at the head; it never looks at the
- * predicate's object, so `Krebs cycle occurs`, `Krebs cycle works well` and
- * `Krebs cycle produces ATP` agree. */
-function nameCompoundAt(
+type NameSpan = { head: number; predicate: number | null };
+
+/** The complete run of a capitalized name and its noun head, whether the head
+ * is singular or plural. This is the shadowing and phrase-proof unit: every
+ * proper sub-span of `Van der Waals interactions` is a fragment, even though
+ * the plural head is not a singular name subject. */
+function nameSpanAt(
   toks: readonly TermToken[],
   start: number,
-): { head: number; predicate: number } | null {
-  if (!isNameWord(toks[start])) return null;
+): NameSpan | null {
+  if (!isNameRunStart(toks, start)) return null;
   // Starting inside a longer name would expose `Weinberg principle` as if it
-  // were the whole term. Only the first capitalized name word starts a span.
+  // were the whole term. Only the first name word or leading particle starts
+  // a span.
   const before = toks[start - 1];
   if (
-    isNameWord(before) &&
+    (isNameWord(before) ||
+      (isNameParticle(before) && isNameWord(toks[start - 2]))) &&
     gapIsWhitespace(before.node, before, toks[start] as TermToken)
   ) {
     return null;
@@ -370,19 +403,68 @@ function nameCompoundAt(
       nameEnd += 2;
       continue;
     }
+    // `Van der Waals force`: the lowercase particle is inside the name, so
+    // the run continues through it instead of stopping at `Van der`.
+    const afterParticle = toks[nameEnd + 2];
+    if (
+      isNameParticle(next) &&
+      isNameWord(afterParticle) &&
+      gapIsWhitespace(toks[nameEnd]!.node, toks[nameEnd] as TermToken, next) &&
+      gapIsWhitespace(next.node, next, afterParticle)
+    ) {
+      nameEnd += 2;
+      continue;
+    }
     break;
   }
   const head = nameEnd + 1;
   const headTok = toks[head];
-  if (!isWord(headTok) || !gapIsWhitespace(headTok.node, toks[nameEnd] as TermToken, headTok)) {
+  if (
+    !isWord(headTok) ||
+    !gapIsWhitespace(headTok.node, toks[nameEnd] as TermToken, headTok) ||
+    isAdverbToken(headTok) ||
+    isVerbForm(headTok)
+  ) {
     return null;
   }
+  // A 3sg-shaped head is a plural noun only with positive noun morphology
+  // (`Van der Waals interactions`), never a predicate (`Photosynthesis
+  // converts`). Base-form heads (`cycle`, `test`, `model`) keep their noun
+  // reading; a single-word starter still has to pass the standalone-name
+  // spelling check, which is what keeps `Cells produce` on the clause path.
+  if (isThirdPersonLike(headTok) && !hasNounStemEvidence(headTok)) return null;
+  if (nameEnd === start && !isStandaloneNameWord(toks[start])) return null;
+  const predicate = head + 1;
+  const predicateTok = toks[predicate];
+  if (
+    predicateTok !== undefined &&
+    isWord(predicateTok) &&
+    gapIsWhitespace(predicateTok.node, headTok, predicateTok) &&
+    isNamePredicateAt(toks, predicate)
+  ) {
+    return { head, predicate };
+  }
+  return { head, predicate: null };
+}
+
+/** The one owner of "is this a capitalized name compound subject?". A name
+ * starts at a capitalized word, may contain several capitalized name words
+ * (`Hardy Weinberg`, `Le Chatelier`), and is followed by a singular head and a
+ * finite predicate. The verdict stops at the head; it never looks at the
+ * predicate's object, so `Krebs cycle occurs`, `Krebs cycle works well` and
+ * `Krebs cycle produces ATP` agree. */
+function nameCompoundAt(
+  toks: readonly TermToken[],
+  start: number,
+): { head: number; predicate: number } | null {
+  const span = nameSpanAt(toks, start);
+  if (span === null || span.predicate === null) return null;
+  const headTok = toks[span.head];
   // A plural head (`Spindle fibers`, `Gap junctions`) is a plural subject or
   // compound, not a singular name subject.
   if (isPluralLike(headTok) || isThirdPersonLike(headTok) || isVerbForm(headTok)) {
     return null;
   }
-  if (isAdverbToken(headTok)) return null;
   // A single capitalized word is a name when its own spelling is not an
   // ordinary chemistry, verb or noun form. This keeps sentence-initial
   // compounds such as `Sodium pump`, `Lactate dehydrogenase` and
@@ -390,17 +472,8 @@ function nameCompoundAt(
   // eponyms the old fixed head list missed (`Zeta potential`). Multiword
   // names (`Hardy Weinberg`, `Le Chatelier`, `Watson and Crick`) are
   // unambiguous and skip this check.
-  if (nameEnd === start && !isStandaloneNameWord(toks[start])) return null;
-  const predicate = head + 1;
-  const predicateTok = toks[predicate];
-  if (
-    !isWord(predicateTok) ||
-    !gapIsWhitespace(predicateTok.node, headTok, predicateTok) ||
-    !isNamePredicateAt(toks, predicate)
-  ) {
-    return null;
-  }
-  return { head, predicate };
+  if (span.head - 1 === start && !isStandaloneNameWord(toks[start])) return null;
+  return { head: span.head, predicate: span.predicate };
 }
 
 /** Name words whose established #76 behavior is object-first (`Ames test
@@ -438,19 +511,67 @@ function isNameCompoundSubject(toks: readonly TermToken[], index: number): boole
   const head = index - 1;
   if (!isWord(toks[head])) return false;
   let start = head - 1;
-  if (start < 0 || !isNameWord(toks[start])) return false;
+  if (start < 0 || (!isNameWord(toks[start]) && !isNameParticle(toks[start]))) return false;
   while (start > 0) {
     const prev = toks[start - 1];
     if (
-      !isNameWord(prev) ||
-      !gapIsWhitespace(prev.node, prev, toks[start] as TermToken)
+      (isNameWord(prev) || isNameParticle(prev)) &&
+      gapIsWhitespace(prev.node, prev, toks[start] as TermToken)
     ) {
-      break;
+      start -= 1;
+      continue;
     }
-    start -= 1;
+    // Include the first half of a coordinated name (`Watson` in `Watson and
+    // Crick`) so the backward scan reaches the real start of the run.
+    if (
+      start >= 2 &&
+      isWord(prev) &&
+      prev.normalized === 'and' &&
+      isNameWord(toks[start - 2]) &&
+      gapIsWhitespace(prev.node, prev, toks[start] as TermToken)
+    ) {
+      start -= 2;
+      continue;
+    }
+    break;
   }
   const compound = nameCompoundAt(toks, start);
   return compound !== null && compound.head === head && compound.predicate === index;
+}
+
+/** True when the proven window [from, to] is exactly a name-compound subject.
+ * Candidate shadowing consumes this verdict: an ambiguous predicate after a
+ * proven name (`Zeta potential measures ...`) must not turn the name into a
+ * truncation run. */
+export function isProvenNameSubject(
+  toks: readonly TermToken[],
+  from: number,
+  to: number,
+): boolean {
+  const compound = nameCompoundAt(toks, from);
+  return compound !== null && compound.head === to;
+}
+
+export type NameRun = {
+  start: number;
+  head: number;
+  predicate: number | null;
+};
+
+/** Every recognized name run in this text node, using the same verdict as
+ * subject, phrase and modifier proof. Callers use the run for shadowing;
+ * `start` is the first name word or leading particle, `head` is the compound
+ * head (singular or plural), and `predicate` is the finite word after it when
+ * there is one. */
+export function enumerateNameRuns(toks: readonly TermToken[]): NameRun[] {
+  const out: NameRun[] = [];
+  for (let index = 0; index < toks.length; index += 1) {
+    const span = nameSpanAt(toks, index);
+    if (span === null) continue;
+    out.push({ start: index, head: span.head, predicate: span.predicate });
+    index = span.head;
+  }
+  return out;
 }
 
 /** A plural-looking token immediately before `index` is likely the subject of
@@ -1919,6 +2040,25 @@ function proveNounPhrase(
   // content floor (`Le Chatelier`); the name verdict below still decides
   // whether the span is a subject.
   if (startsInsideName(toks, from)) return false;
+  // A span that starts at a name but stops before its head is a prefix, not
+  // a term: `Van der` and `Van der Waals` are fragments of `Van der Waals
+  // force`, and `Watson and Crick` is a fragment of `Watson and Crick model`.
+  const nameSpan = nameSpanAt(toks, from);
+  if (nameSpan !== null && to < nameSpan.head) return false;
+  // An exact name run is a complete term. When the predicate has a proven
+  // object, the object may still win selection (`Watson and Crick model moves
+  // glucose`), but no proper sub-span of the name is ever blankable. This also
+  // covers a name led by a lowercase particle (`de la Cruz model`) and a
+  // plural head (`Van der Waals interactions`), both of which the ordinary
+  // first-word proof rejects.
+  if (
+    nameSpan !== null &&
+    nameSpan.head === to &&
+    (nameSpan.predicate === null ||
+      !hasProvenObjectAfter(source, node, toks, nameSpan.predicate))
+  ) {
+    return true;
+  }
   const firstName = isNameWord(first) || /^\p{Lu}$/u.test(first.text);
   if (!eligibleWordTok(first) && !firstName) return false;
   if (isWord(last) && !eligibleWordTok(last) && !isChemistryToken(last)) return false;
@@ -2432,6 +2572,10 @@ export function enumerateAmbiguousTermWindows(
         isProvenNounPhrase(node.text, node, toks, from, to, false) &&
         requiresThirdPersonDisambiguation(node, toks, from, to)
       ) {
+        // A complete name span is not an ambiguous truncation, even when its
+        // head is plural and looks third-person (`Van der Waals interactions`).
+        const span = nameSpanAt(toks, from);
+        if (span !== null && span.head === to) continue;
         out.push({ from, to, contentCount: content });
       }
       if (isChemistryToken(tok)) break;
@@ -2458,14 +2602,23 @@ export function enumeratePhrases(
   };
   for (let i = 0; i < toks.length; i += 1) {
     const first = toks[i] as TermToken;
-    if (!isWord(first) || (!eligibleWordTok(first) && !isNameWord(first))) continue;
+    // A name may begin with a lowercase particle (`de la Cruz model`). The
+    // particle is too short for the ordinary content floor, but the name
+    // verdict on the complete run is the proof.
+    const particleLedName = isNameParticle(first) && isNameRunStart(toks, i);
+    if (
+      !isWord(first) ||
+      (!eligibleWordTok(first) && !isNameWord(first) && !particleLedName)
+    ) {
+      continue;
+    }
     if (DETERMINERS.has(first.normalized) || PREPOSITIONS.has(first.normalized)) continue;
     if (STOPWORDS.has(first.normalized)) continue;
     // A numeral introduces a quantity phrase (`three sodium ions`); the
     // compound itself starts at the following head. Starting a term on the
     // numeral is what produced the `three sodium` truncation.
     if (isNumeral(first)) continue;
-    if (!canStartAt(first.node, toks, i)) continue;
+    if (!particleLedName && !canStartAt(first.node, toks, i)) continue;
     let content = 1;
     for (let j = i + 1; j < toks.length && j <= i + maxLen - 1; j += 1) {
       const tok = toks[j] as TermToken;

@@ -16,6 +16,8 @@ import {
   gapIsWhitespace,
   isProvenNounWord,
   isProvenNounPhrase,
+  isProvenNameSubject,
+  enumerateNameRuns,
   enumerateAmbiguousTermWindows,
   enumerateNominalAmbiguityRuns,
   enumeratePhrases,
@@ -556,6 +558,11 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     for (const w of enumeratePhrases(node, toks, shadowPhraseMax)) {
       if (!isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
       if (hasDefinitionCue(toks, w.from, w.to)) continue;
+      // A proven name subject followed by an ambiguous predicate is a
+      // complete subject, not the prefix of a nominal run. Without this,
+      // `Zeta potential measures surface charge` shadows `Zeta potential`
+      // and the whole definitional sentence yields no blank.
+      if (isProvenNameSubject(toks, w.from, w.to)) continue;
       let runTo = w.to;
       while (runTo + 1 < toks.length) {
         // If the current end is already the ambiguous 3sg-looking head of a
@@ -596,6 +603,27 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
       }
       for (let start = w.from; start <= runTo; start += 1) {
         for (let end = start; end <= runTo; end += 1) {
+          const first = toks[start] as Tok;
+          const last = toks[end] as Tok;
+          shadowedPhraseRanges.add(rangeKeyOf({ start: first.start, end: last.end }));
+        }
+      }
+    }
+
+    // A recognized name run that the phrase proof rejects (object-first
+    // eponyms, or a name whose predicate is ambiguous) has no blankable
+    // fragment. Shadow the run and every sub-span, including the first name
+    // word: `Watson` is not a term inside `Watson and Crick model`, and
+    // `Van der`/`force` are not terms inside `Van der Waals force`.
+    for (const run of enumerateNameRuns(toks)) {
+      if (hasDefinitionCue(toks, run.start, run.head)) continue;
+      if (isProvenNounPhrase(source, node, toks, run.start, run.head)) continue;
+      for (let i = run.start; i <= run.head; i += 1) {
+        const tok = toks[i] as Tok;
+        shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
+      }
+      for (let start = run.start; start <= run.head; start += 1) {
+        for (let end = start; end <= run.head; end += 1) {
           const first = toks[start] as Tok;
           const last = toks[end] as Tok;
           shadowedPhraseRanges.add(rangeKeyOf({ start: first.start, end: last.end }));

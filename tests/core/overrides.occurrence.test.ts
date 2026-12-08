@@ -256,4 +256,24 @@ describe('occurrence-based manual overrides', () => {
       ).toBe('OVERRIDE_FRAGMENT');
     }
   });
+
+  it('keeps the canonical refusal of an object include after a term subject', () => {
+    // `4c98cf4` and `8c9bc2b` both refuse this selector. The sentence-initial
+    // term owns the clause, so the object is not an independently includable
+    // term at this occurrence; this is not a #88 regression.
+    const source = 'Facilitated diffusion moves glucose.';
+    for (const difficulty of [70, 85]) {
+      expect(
+        refusalCode(() =>
+          generateCloze({
+            sourceMarkdown: source,
+            difficulty,
+            options: { targetBlankCount: 0 },
+            overrides: { include: [{ text: 'glucose' }] },
+          }),
+        ),
+        `glucose @${difficulty}`,
+      ).toBe('OVERRIDE_FRAGMENT');
+    }
+  });
 });
