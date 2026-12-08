@@ -466,7 +466,11 @@ describe('Create with AI (bring your own key)', () => {
     expect(
       await screen.findByRole('button', { name: 'Save 2 cards & study' }, { timeout: 5000 }),
     ).toBeTruthy();
-    expect(JSON.parse(localStorage.getItem('blanklearn:create:v1') ?? '{}').turns).toHaveLength(2);
+    // The save button renders before the Create state's passive effect writes.
+    // Wait for the persisted turns, not just the DOM that depends on them (#123).
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem('blanklearn:create:v1') ?? '{}').turns).toHaveLength(2),
+    );
     expect((screen.getByLabelText('New set title') as HTMLInputElement).value).toBe('cell transport');
     fireEvent.click(screen.getByRole('button', { name: 'Save 2 cards & study' }));
     await waitFor(() => expect(location.hash).toMatch(/^#\/set\/[0-9a-f]{8}\/flashcards$/));
