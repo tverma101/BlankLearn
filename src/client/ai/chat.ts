@@ -15,7 +15,7 @@ const MAX_MESSAGE_CHARS = 40_000;
 export type ChatMessage = ChatTurn & { at: number };
 
 export const SYSTEM_PROMPT = [
-  'You are the study assistant inside BlankLearn, an open-source app for memorizing notes with cloze blanks, flashcards, learn rounds, practice tests, a matching game and spaced review.',
+  'You are the study assistant inside BlankLearn, an open-source app for memorizing notes with cloze blanks, flashcards, learn rounds, practice tests, a matching game, free recall and spaced review.',
   'Help the learner understand and remember their own material. Be accurate, concise and concrete; say so when you are unsure.',
   'Write Markdown. Write math as $inline$ or $$display$$ LaTeX.',
   'Whenever you give flashcards, put them in one fenced code block whose language is `cards`, one card per line as `term | definition`, with no header row and no numbering. The app turns that block into a study set.'
@@ -36,7 +36,7 @@ const MAX_LINKED_SETS = 40;
 export function appGuide(sets: readonly SetRef[]): string {
   const lines = [
     'You can send the learner to a screen with a Markdown link to one of these addresses, e.g. [Practise with flashcards](#/set/1a2b3c4d/flashcards). Use only these addresses:',
-    '- #/set/<id> (the notes as fill-in blanks), #/set/<id>/flashcards, #/set/<id>/learn, #/set/<id>/test, #/set/<id>/match',
+    '- #/set/<id> (the notes as fill-in blanks), #/set/<id>/flashcards, #/set/<id>/learn, #/set/<id>/test, #/set/<id>/match, #/set/<id>/recall',
     '- #/review (cards due from every set), #/dashboard (streak and progress), #/library (all sets), #/create (make cards or notes with AI), #/ (paste new notes)'
   ];
   if (sets.length) {
@@ -118,7 +118,7 @@ export function cardsFromReply(text: string): CardPair[] {
 }
 
 /** Study actions offered by the chat's + menu and / commands. */
-export type ChatActionId = 'flashcards' | 'explain' | 'tricks' | 'quiz' | 'notes';
+export type ChatActionId = 'flashcards' | 'explain' | 'tricks' | 'quiz' | 'teach' | 'why' | 'plan' | 'notes';
 export type ChatAction = { id: ChatActionId; label: string; hint: string };
 
 export const CHAT_ACTIONS: readonly ChatAction[] = [
@@ -126,6 +126,9 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
   { id: 'explain', label: 'Explain simply', hint: 'The hardest idea, in plain words' },
   { id: 'tricks', label: 'Memory tricks', hint: 'Mnemonics for what keeps slipping' },
   { id: 'quiz', label: 'Quiz me', hint: 'Five questions, one at a time' },
+  { id: 'teach', label: 'Teach it back', hint: 'Explain it yourself; AI finds the gaps' },
+  { id: 'why', label: 'Ask me why', hint: 'Why and how questions that make you think' },
+  { id: 'plan', label: 'Study plan', hint: 'Spaced sessions until your exam' },
   { id: 'notes', label: 'Attach notes', hint: "Send a set's notes with your message" }
 ];
 
@@ -148,6 +151,16 @@ export function actionPrompt(id: Exclude<ChatActionId, 'notes'>, hasNotes: boole
       return hasNotes ? 'Give me memory tricks for the hardest terms in my notes.' : 'Give me memory tricks for ';
     case 'quiz':
       return hasNotes ? 'Quiz me on my notes with 5 quick questions, one at a time.' : 'Quiz me with 5 quick questions, one at a time, about ';
+    case 'teach':
+      return `I'll explain ${hasNotes ? 'an idea from my notes' : 'a topic'} in my own words, as if teaching a friend. Point out anything wrong, vague or missing, then ask me one follow-up question. My explanation: `;
+    case 'why':
+      return hasNotes
+        ? 'Ask me "why" and "how" questions about my notes, one at a time. Wait for my answer, then tell me what I got right and push back on vague answers.'
+        : 'Ask me "why" and "how" questions, one at a time, about ';
+    case 'plan':
+      return hasNotes
+        ? 'Make me a spaced study plan for my notes: short sessions spread over the days before my exam, mixing topics, each using a BlankLearn mode (blanks, flashcards, learn, test, match, recall, review). My exam is in '
+        : 'Make me a spaced study plan, with short sessions spread over the days before my exam and topics mixed, for ';
   }
 }
 

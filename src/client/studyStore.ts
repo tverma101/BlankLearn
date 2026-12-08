@@ -2,7 +2,7 @@ import type { CardEdits } from '../core/facts';
 import type { ReviewItem } from '../core/review';
 import type { LearnState } from '../core/study';
 
-export type AttemptMode = 'notes' | 'learn' | 'test' | 'review';
+export type AttemptMode = 'notes' | 'learn' | 'test' | 'review' | 'recall';
 /** One graded sitting. Missed holds card ids only, never answer text. */
 export type Attempt = { at: number; mode: AttemptMode; correct: number; total: number; missed: string[] };
 export const MAX_ATTEMPTS = 60;
@@ -72,7 +72,7 @@ function reviewOf(value: unknown): Record<string, ReviewItem> {
 
 function attemptsOf(value: unknown): Attempt[] {
   if (!Array.isArray(value)) return [];
-  const modes: AttemptMode[] = ['notes', 'learn', 'test', 'review'];
+  const modes: AttemptMode[] = ['notes', 'learn', 'test', 'review', 'recall'];
   return value
     .filter(
       (a): a is Attempt =>

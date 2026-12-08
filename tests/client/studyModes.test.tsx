@@ -97,7 +97,7 @@ beforeEach(() => {
 });
 
 describe('study set page', () => {
-  it("opens new notes in blanks, with the set's home one step back listing all five modes", async () => {
+  it("opens new notes in blanks, with the set's home one step back listing all six modes", async () => {
     installStudyFetch();
     await openSet();
     expect(modeHeading('Fill in blanks')).toBeTruthy();
@@ -106,7 +106,8 @@ describe('study set page', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Cellular respiration feedback' })).toBeTruthy();
     expect(await screen.findByText(new RegExp(`${CARDS.length} cards`))).toBeTruthy();
     const modes = within(screen.getByRole('navigation', { name: 'Study modes' })).getAllByRole('button');
-    expect(modes.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Fill in blanks', 'Flashcards', 'Learn', 'Test', 'Match']);
+    expect(modes.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Fill in blanks', 'Flashcards', 'Learn', 'Test', 'Match', 'Recall']);
+    expect(modes.map((m) => m.querySelector('.mode-card-method')?.textContent)).toEqual(['Cloze deletion', 'Active recall', 'Mastery learning', 'Retrieval practice', 'Speed drill', 'Free recall']);
     // The cards and progress sit on the home, under the modes.
     expect(screen.getByRole('heading', { name: /^Cards/ })).toBeTruthy();
   });
@@ -515,5 +516,76 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     expect(await screen.findByText("That set isn't saved in this browser.")).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Library' })).toBeTruthy();
     await waitFor(() => expect(location.hash).toBe('#/library'));
+  });
+
+  it('recall loops: pick a part, read, write, re-read only what was left out, rewrite until done', async () => {
+    const calls = installStudyFetch();
+    await openSet();
+    goToMode('Recall');
+    // The sample's four numbered sections, plus the whole note.
+    const parts = await screen.findAllByRole('button', { name: /terms$/ });
+    expect(parts.map((b) => b.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      expect.stringMatching(/^All of .*11 terms$/),
+      expect.stringMatching(/^1\. Exergonic.*4 terms$/),
+      expect.stringMatching(/^2\..*2 terms$/),
+      expect.stringMatching(/^3\. ATP yield by stage3 terms$/),
+      expect.stringMatching(/^4\. What oxygen becomes2 terms$/)
+    ]);
+    fireEvent.click(parts[1]!);
+    // Read once: the part's own notes, then hide them.
+    expect(screen.getByLabelText(/^Notes: 1\. Exergonic/).textContent).toContain('Exergonic');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide it and write' }));
+    expect(screen.queryByLabelText(/^Notes:/)).toBeNull();
+    const sent = calls.length;
+    const check = () => fireEvent.click(screen.getByRole('button', { name: 'Check what I recalled' }));
+    fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'Exergonic reactions release energy; anabolic ones build.' } });
+    check();
+    const score = () => document.querySelector('.recall .display-num')?.textContent;
+    expect(score()).toBe('2 / 4');
+    // Checked in the browser: nothing new goes to the server.
+    expect(calls.length).toBe(sent);
+    const section = CARDS.filter((c) => ['Exergonic', 'Catabolic', 'Endergonic', 'Anabolic'].includes(c.term));
+    const missed = section.filter((c) => ['Catabolic', 'Endergonic'].includes(c.term)).map((c) => c.id);
+    expect(loadProgress(recentIdFor(NOTES)).attempts).toEqual([expect.objectContaining({ mode: 'recall', correct: 2, total: 4, missed })]);
+
+    // Re-read only what was left out, then rewrite.
+    fireEvent.click(screen.getByRole('button', { name: "Show what's left" }));
+    expect(screen.getByRole('heading', { name: 'Re-read the 2 you left out' })).toBeTruthy();
+    const left = document.querySelectorAll('.recall-left li');
+    expect([...left].map((li) => li.querySelector('strong')?.textContent)).toEqual(['Catabolic', 'Endergonic']);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide it and rewrite' }));
+    expect(screen.getByRole('heading', { name: 'Write the 2 you left out' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'catabolic' } });
+    check();
+    expect(score()).toBe('3 / 4');
+    expect(screen.getByRole('heading', { name: '1 more this round. 1 to go.' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: "Show what's left" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide it and rewrite' }));
+    fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'Endergonic' } });
+    check();
+    expect(screen.getByRole('heading', { name: 'Everything recalled, in 3 rounds.' })).toBeTruthy();
+    // Only the first, cold try is saved as an attempt.
+    expect(loadProgress(recentIdFor(NOTES)).attempts).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Recall another part' }));
+    expect(screen.getByRole('heading', { name: 'What do you want to recall?' })).toBeTruthy();
+    goHome();
+    expect(screen.getByRole('button', { name: /^Recall/ }).textContent).toContain('best 50%');
+  });
+
+  it('recall can send what is left to a flashcards pass', async () => {
+    installStudyFetch();
+    await openSet();
+    goToMode('Recall');
+    fireEvent.click((await screen.findAllByRole('button', { name: /terms$/ }))[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide it and write' }));
+    fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'Exergonic, anabolic, 2 ATP' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check what I recalled' }));
+    expect(document.querySelector('.recall .display-num')?.textContent).toBe(`3 / ${CARDS.length}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Study them as flashcards' }));
+    expect(modeHeading('Flashcards')).toBeTruthy();
+    const recalled = CARDS.filter((c) => ['Exergonic', 'Anabolic', '2 ATP'].includes(c.term)).map((c) => c.id);
+    expect(loadProgress(recentIdFor(NOTES)).known).toEqual(recalled);
+    // The pass continues with only the cards left out to sort.
+    expect(screen.getByText(`4 / ${CARDS.length}`)).toBeTruthy();
   });
 });

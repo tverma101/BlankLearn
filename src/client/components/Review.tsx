@@ -34,7 +34,29 @@ async function loadDue(sets: readonly ReviewSet[], day: number, signal: AbortSig
       // A set whose notes no longer make cards is skipped.
     }
   }
-  return items.sort((a, b) => a.review.due - b.review.due || a.review.box - b.review.box).slice(0, MAX_REVIEW);
+  return interleave(items).slice(0, MAX_REVIEW);
+}
+
+/**
+ * Oldest due first, lowest box next, and among cards due alike the sets take
+ * turns, so a sitting mixes topics (interleaving) instead of running one set
+ * after another. Deterministic: ties keep each set's card order.
+ */
+export function interleave<T extends { setId: string; review: Pick<ReviewItem, 'due' | 'box'> }>(items: readonly T[]): T[] {
+  const sorted = [...items].sort((a, b) => a.review.due - b.review.due || a.review.box - b.review.box);
+  const turn = new Map<string, number>();
+  let group = '';
+  const ranked = sorted.map((item, i) => {
+    const key = `${item.review.due}:${item.review.box}`;
+    if (key !== group) {
+      group = key;
+      turn.clear();
+    }
+    const n = turn.get(item.setId) ?? 0;
+    turn.set(item.setId, n + 1);
+    return { item, key, n, i };
+  });
+  return ranked.sort((a, b) => (a.key === b.key ? a.n - b.n || a.i - b.i : a.i - b.i)).map((r) => r.item);
 }
 
 /** Earliest future review across the sets, or null when nothing has been studied. */
