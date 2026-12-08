@@ -59,6 +59,31 @@ describe('REV-1 HTTP contract', () => {
     expect(grade.json()).toMatchObject({ code: 'VALIDATION' });
   });
 
+  it('rejects generation counts above the core blank ceiling at the HTTP boundary', async () => {
+    const base = { sourceMarkdown: SAMPLE_MARKDOWN, difficulty: 60 };
+    const cases = [
+      { options: { targetBlankCount: 4_001 }, path: 'options.targetBlankCount' },
+      { options: { maxBlanksPerBlock: 4_001 }, path: 'options.maxBlanksPerBlock' },
+    ] as const;
+
+    for (const testCase of cases) {
+      const response = await post('/api/generate', { ...base, options: testCase.options });
+      expect(response.statusCode, testCase.path).toBe(400);
+      expect(response.headers['content-type']).toContain('application/problem+json');
+      const problem = response.json() as { code: string; errors?: { path: string }[] };
+      expect(problem.code).toBe('VALIDATION');
+      expect(problem.errors?.map((issue) => issue.path)).toContain(testCase.path);
+    }
+
+    // The ceiling itself remains a valid request and is served normally.
+    const allowed = await post('/api/generate', {
+      ...base,
+      options: { targetBlankCount: 4_000, maxBlanksPerBlock: 4_000 },
+    });
+    expect(allowed.statusCode).toBe(200);
+    expect((allowed.json() as { blanks: unknown[] }).blanks.length).toBeGreaterThan(0);
+  });
+
   it('keeps the real study seed deterministic at the HTTP boundary', async () => {
     const first = await post('/api/test', testRequest);
     const second = await post('/api/test', testRequest);
