@@ -20,18 +20,22 @@ type Props = {
   onAsk?: OnAsk;
 };
 
-type Phase = 'pick' | 'read' | 'write' | 'checked' | 'review';
+type Phase = 'pick' | 'read' | 'copy' | 'write' | 'checked' | 'review';
 
 /** A heading's text as inline Markdown: "1. Cells" stays a title, not a list. */
 const inlineTitle = (title: string) => title.replace(/^(\d+)([.)])(\s)/, '$1\\$2$3');
 
 const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
+/** What the copy step shows: the part being recalled, or only the sentences still missing. */
+const leftMarkdown = (cards: readonly StudyCard[]) => cards.map((c) => `- ${c.context || `**${c.term}**: ${c.definition}`}`).join('\n');
+
 /**
- * Recall, as a loop: pick a part of the notes, read it once, hide it and
- * write everything you remember, check, re-read only what you left out, and
- * write again until nothing is left. Checked in the browser
- * (core/recall.ts); the writing is never sent to the server.
+ * Recall, as a loop: pick a part of the notes, read it, type it out while it
+ * is still on screen, then hide it and write everything you remember. Check,
+ * re-read (and optionally type out) only what you left out, and write again
+ * until nothing is left. Checked in the browser (core/recall.ts); nothing
+ * typed is sent to the server.
  */
 export default function Recall({ title, notes, cards, best, onChecked, onStudyMissed, onAsk }: Props) {
   const sections = useMemo(() => recallSections(notes).filter((s) => cardsInSection(cards, s).length > 0), [notes, cards]);
@@ -39,11 +43,14 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
   const [phase, setPhase] = useState<Phase>(picking ? 'pick' : 'read');
   const [section, setSection] = useState<RecallSection | null>(null);
   const [text, setText] = useState('');
+  /** The typed-out copy: practice with the notes on screen, never scored. */
+  const [copy, setCopy] = useState('');
   /** Checks so far this sitting; the next write is round checks + 1. */
   const [checks, setChecks] = useState(0);
   const [recalled, setRecalled] = useState<string[]>([]);
   const [fresh, setFresh] = useState<string[]>([]);
   const inputId = useId();
+  const copyId = useId();
 
   const scope = useMemo(() => cardsInSection(cards, section), [cards, section]);
   const left = scope.filter((c) => !recalled.includes(c.id));
@@ -52,6 +59,7 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
 
   const reset = (next: Phase) => {
     setText('');
+    setCopy('');
     setChecks(0);
     setRecalled([]);
     setFresh([]);
@@ -64,6 +72,10 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
   const write = () => {
     setText('');
     setPhase('write');
+  };
+  const typeOut = () => {
+    setCopy('');
+    setPhase('copy');
   };
   const check = () => {
     if (!text.trim()) return;
@@ -110,9 +122,9 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
   if (phase === 'read') {
     return (
       <section className="recall card sheet c-coral" aria-labelledby="recall-heading">
-        <p className="recall-step meta">{checks ? 'Read it again' : 'Step 1 of 2 · Read'}</p>
+        <p className="recall-step meta">{checks ? 'Read it again' : 'Step 1 of 3 · Read'}</p>
         <h3 id="recall-heading" className="card-title">
-          Read it once, then hide it
+          Read it through
         </h3>
         <div className="recall-read" tabIndex={0} aria-label={`Notes: ${name}`}>
           <Markdown text={section?.markdown ?? notes} />
@@ -125,8 +137,66 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
           ) : (
             <span className="meta">{scope.length} terms to recall</span>
           )}
-          <button type="button" className="btn btn-primary" autoFocus onClick={write}>
-            Hide it and write
+          <div className="btn-row">
+            <button type="button" className="btn btn-link" onClick={write}>
+              Skip to writing from memory
+            </button>
+            <button type="button" className="btn btn-primary" autoFocus onClick={typeOut}>
+              Type it out
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (phase === 'copy') {
+    const later = checks > 0;
+    const shown = later ? leftMarkdown(left) : (section?.markdown ?? notes);
+    const pool = later ? left : scope;
+    const typed = copy.trim() ? checkRecall(pool, copy).recalled.length : 0;
+    return (
+      <section className="recall card sheet c-coral" aria-labelledby="recall-heading">
+        <p className="recall-step meta">{later ? `Round ${checks + 1} · Type it out` : 'Step 2 of 3 · Type it out'}</p>
+        <h3 id="recall-heading" className="card-title">
+          {later ? `Type out the ${left.length} you left out` : 'Type it out while you look'}
+        </h3>
+        <p className="meta">Copy it word for word or in your own words. Typing it once makes it easier to write from memory next.</p>
+        <div className="recall-copy">
+          <div className="recall-read" tabIndex={0} aria-label={`Notes: ${later ? 'what you left out' : name}`}>
+            <Markdown text={shown} />
+          </div>
+          <div className="recall-copy-input">
+            <label className="sr-only" htmlFor={copyId}>
+              Type the notes out
+            </label>
+            <textarea
+              id={copyId}
+              className="recall-input"
+              value={copy}
+              rows={10}
+              autoFocus
+              spellCheck
+              placeholder="Type while you read…"
+              onChange={(event) => setCopy(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                  event.preventDefault();
+                  write();
+                }
+              }}
+            />
+            <div className="meter recall-meter" aria-hidden="true">
+              <div className="meter-fill" style={{ width: `${pool.length ? (typed / pool.length) * 100 : 0}%` }} />
+            </div>
+          </div>
+        </div>
+        <div className="card-foot">
+          <span className="meta" aria-live="polite">
+            {typed} of {pool.length} {pool.length === 1 ? 'term' : 'terms'} typed
+          </span>
+          <button type="button" className="btn btn-primary" onClick={write}>
+            Hide it and write from memory
           </button>
         </div>
       </section>
@@ -137,13 +207,13 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
     const round = checks + 1;
     return (
       <section className="recall card sheet c-coral" aria-labelledby="recall-heading">
-        <p className="recall-step meta">{round === 1 ? 'Step 2 of 2 · Write' : `Round ${round} · ${recalled.length} of ${scope.length} recalled`}</p>
+        <p className="recall-step meta">{round === 1 ? 'Step 3 of 3 · From memory' : `Round ${round} · ${recalled.length} of ${scope.length} recalled`}</p>
         <h3 id="recall-heading" className="card-title">
           {round === 1 ? 'Write what you remember' : `Write the ${left.length} you left out`}
         </h3>
         <p className="meta">
           {round === 1
-            ? `Without looking, write down everything you remember about ${name}: terms, what they mean, how they connect.`
+            ? `The notes are hidden now. Write down everything you remember about ${name}: terms, what they mean, how they connect.`
             : 'Only what was missing last time needs writing. What you already recalled still counts.'}
         </p>
         <label className="sr-only" htmlFor={inputId}>
@@ -207,9 +277,14 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
           <button type="button" className="btn btn-link" onClick={() => setPhase('read')}>
             Read the whole {section ? 'part' : 'note'} again
           </button>
-          <button type="button" className="btn btn-primary" autoFocus onClick={write}>
-            Hide it and rewrite
-          </button>
+          <div className="btn-row">
+            <button type="button" className="btn btn-link" onClick={typeOut}>
+              Type them out first
+            </button>
+            <button type="button" className="btn btn-primary" autoFocus onClick={write}>
+              Hide it and rewrite
+            </button>
+          </div>
         </div>
       </section>
     );

@@ -2090,3 +2090,12 @@ select.text-input { appearance: auto; cursor: pointer; }
 .recall-left li { padding: 10px 12px; background: var(--stage); box-shadow: inset 3px 0 0 var(--coral); overflow-wrap: anywhere; }
 .recall-left li p { display: inline; margin: 0; }
 .recall-hits li.is-new { box-shadow: inset 0 0 0 1.5px var(--coral); }
+.recall-copy { display: grid; gap: 12px; }
+.recall-copy .recall-read { max-height: min(50vh, 480px); }
+.recall-copy-input { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.recall-meter { color: var(--coral); }
+@media (min-width: 900px) {
+  .recall-copy { grid-template-columns: 1fr 1fr; align-items: stretch; }
+  .recall-copy .recall-read { max-height: 520px; }
+  .recall-copy .recall-input { flex: 1; min-height: 320px; }
+}
