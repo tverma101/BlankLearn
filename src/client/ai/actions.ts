@@ -4,6 +4,9 @@
  * about to be written, confirms or cancels it, and can see afterwards what
  * happened. Pure: no storage or network here.
  */
+import type { CardEdits } from '../../core/facts';
+import type { CardPair } from '../cardIO';
+import type { ToolContext } from './tools';
 
 /** proposed → running → done / failed / cancelled. Reads skip "proposed". */
 export type ActionState = 'proposed' | 'running' | 'done' | 'failed' | 'cancelled';
@@ -90,4 +93,35 @@ export function actionNotes(actions: readonly ActionRecord[] | undefined): strin
   return actions
     .map((a) => `(Action: ${a.summary}: ${a.undone ? 'done, then undone by the learner' : STATE_LABEL[a.state].toLowerCase()}${a.detail && !a.undone ? `. ${a.detail}` : ''})`)
     .join('\n');
+}
+
+/** What adding cards changed, so Undo can put the set back exactly. */
+export type AddResult = { added: number; skipped: number; before: CardEdits; after: CardEdits };
+
+/**
+ * What App gives the assistant: the tool context, with writes that also
+ * report what Undo needs, and the two undo paths. An undo returns false
+ * when it would touch anything the learner has done since.
+ */
+export type AppTools = Omit<ToolContext, 'createSet' | 'addCards' | 'createNotesSet'> & {
+  createSet: (cards: CardPair[], title: string) => Promise<{ setId: string; created: boolean }>;
+  addCards: (setId: string, cards: CardPair[]) => Promise<AddResult>;
+  createNotesSet: (markdown: string) => Promise<{ setId: string; created: boolean }>;
+  /** Remove a set this chat created, if it's still untouched. */
+  undoCreate: (setId: string) => boolean;
+  /** Put a set's edits back to `before`, if they are still exactly `after`. */
+  undoAdd: (setId: string, before: CardEdits, after: CardEdits) => boolean;
+};
+
+const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+
+/** The line a finished write shows under its summary. */
+export function resultDetail(tool: string, result: unknown): string | undefined {
+  const r = (result && typeof result === 'object' ? result : {}) as Record<string, unknown>;
+  if (tool === 'add_cards' && typeof r.added === 'number') {
+    const skipped = typeof r.skipped === 'number' && r.skipped ? ` (${r.skipped} already there)` : '';
+    return r.added ? `Added ${count(r.added, 'card')}${skipped}.` : `Nothing new to add${skipped}.`;
+  }
+  if (tool === 'create_set' || tool === 'create_notes_set') return 'Saved as a set.';
+  return undefined;
 }

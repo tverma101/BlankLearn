@@ -1,0 +1,311 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import App from '../../src/client/App';
+import { actionNotes, parseActions, resultDetail, type AppTools } from '../../src/client/ai/actions';
+import { CHAT_KEY, historyTurns } from '../../src/client/ai/chat';
+import { newConnection, type AiSettings } from '../../src/client/ai/connections';
+import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
+import Assistant from '../../src/client/components/Assistant';
+import { loadRecent, recentIdFor, type RecentQuiz } from '../../src/client/recent';
+import { SAMPLE_MARKDOWN } from '../../src/client/sample';
+import { parseSettings, SETTINGS_KEY } from '../../src/client/settings';
+import { loadProgress } from '../../src/client/studyStore';
+import { applyCardEdits, extractCards } from '../../src/core/facts';
+import { makeGenerateResponse } from './fixtures';
+
+const KEY = 'sk-test-abcdef1234567890';
+const SET: RecentQuiz = { id: 'ab12cd34', title: 'Cell biology', sourceMarkdown: '# Cells\n\n- **Mitochondria**: makes ATP\n', difficulty: 50, blankCount: 1, updatedAt: 1, score: null };
+const CARDS = [
+  { term: 'Ribosome', definition: 'Makes proteins' },
+  { term: 'Nucleus', definition: 'Holds DNA' }
+];
+
+const data = (v: unknown) => `data: ${JSON.stringify(v)}\n\n`;
+function sse(chunks: string[]): Response {
+  return new Response(new ReadableStream({ start: (c) => (chunks.forEach((x) => c.enqueue(new TextEncoder().encode(x))), c.close()) }), { status: 200 });
+}
+/** An OpenAI reply that calls one tool. */
+const call = (id: string, name: string, args: unknown) =>
+  sse([
+    data({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } }] }),
+    data({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }),
+    'data: [DONE]\n\n'
+  ]);
+const say = (text: string) => sse([data({ choices: [{ index: 0, delta: { content: text } }] }), data({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }), 'data: [DONE]\n\n']);
+
+/** Model replies in order; every request body is kept. */
+function installAi(replies: Array<() => Response>, other: (url: string, body: any) => Response | null = () => null) {
+  const sent: any[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: unknown, init?: { body?: string }) => {
+      const url = String(input);
+      const body = init?.body ? JSON.parse(init.body) : undefined;
+      if (url.startsWith('https://api.openai.com/')) {
+        sent.push(body);
+        const next = replies.shift();
+        return next ? next() : say('(no more replies)');
+      }
+      return other(url, body) ?? new Response('{}', { status: 404 });
+    })
+  );
+  return sent;
+}
+
+function fakeTools(over: Partial<AppTools> = {}): AppTools {
+  return {
+    sets: () => [SET],
+    progress: () => loadProgress(SET.id),
+    cards: async () => [],
+    today: () => 20_000,
+    dailyGoal: () => 20,
+    createSet: vi.fn(async () => ({ setId: 'new00001', created: true })),
+    addCards: vi.fn(async () => ({ added: 2, skipped: 0, before: {}, after: { added: [] } })),
+    createNotesSet: vi.fn(async () => ({ setId: 'notes001', created: true })),
+    undoCreate: vi.fn(() => true),
+    undoAdd: vi.fn(() => true),
+    ...over
+  };
+}
+
+function props(tools: AppTools, autoApprove: readonly ('create_set' | 'add_cards' | 'create_notes_set')[] = []) {
+  setApiKey('openai', KEY);
+  const conn = newConnection('openai', []);
+  const ai: AiSettings = { connections: [conn], active: { connectionId: conn.id, model: 'gpt-4.1-mini' } };
+  return {
+    sets: [SET],
+    contextSetId: null,
+    ai,
+    onAiChange: () => {},
+    onManage: () => {},
+    onPrivacy: () => {},
+    onCreate: () => {},
+    onCreateSet: () => {},
+    onAddCards: () => {},
+    onClose: () => {},
+    request: null,
+    tools,
+    autoApprove
+  };
+}
+
+async function ask(text: string) {
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: text } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  });
+}
+const card = (name: RegExp) => screen.getByRole('group', { name });
+/** What the model was sent back for its call. */
+const toolResult = (body: any) => JSON.parse(body.messages.find((m: any) => m.role === 'tool').content);
+
+beforeEach(() => {
+  localStorage.clear();
+  forgetAllKeys();
+  vi.unstubAllGlobals();
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => (fn(0), 0));
+});
+afterEach(cleanup);
+
+describe('assistant action cards (AI-6)', () => {
+  it('shows a write as a card and changes nothing until the learner confirms', async () => {
+    const tools = fakeTools();
+    const sent = installAi([() => call('c1', 'create_set', { title: 'Organelles', cards: CARDS }), () => say('Saved your set.')]);
+    render(<Assistant {...props(tools)} />);
+    await ask('Make me a set on organelles');
+    // The model sees the tools; the learner sees a card waiting for them.
+    expect(sent[0].tools.map((t: any) => t.function.name)).toContain('create_set');
+    const proposed = card(/^Needs your OK: Create set “Organelles” with 2 cards/);
+    expect(proposed.className).toContain('is-proposed');
+    expect(within(proposed).getByText('Ribosome')).toBeTruthy();
+    expect(tools.createSet).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
+
+    await act(async () => {
+      fireEvent.click(within(proposed).getByRole('button', { name: 'Create' }));
+    });
+    expect(tools.createSet).toHaveBeenCalledWith(CARDS, 'Organelles');
+    await screen.findByText('Saved your set.');
+    const done = card(/^Done: Create set “Organelles”/);
+    expect(done.className).toContain('is-done');
+    expect(within(done).getByText('Saved as a set.')).toBeTruthy();
+    expect(toolResult(sent[1])).toEqual({ setId: 'new00001', title: 'Organelles', cards: 2 });
+
+    // Undo, while it's offered, uses the app's own undo and stays in the transcript.
+    fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
+    expect(tools.undoCreate).toHaveBeenCalledWith('new00001');
+    const undone = card(/^Undone: Create set “Organelles”/);
+    expect(undone.className).toContain('is-undone');
+    expect(within(undone).queryByRole('button', { name: 'Undo' })).toBeNull();
+    // The next request tells the model what happened.
+    expect(JSON.parse(localStorage.getItem(CHAT_KEY)!).at(-1).actions[0]).toMatchObject({ state: 'done', undone: true });
+  });
+
+  it('cancelling writes nothing and tells the model not to retry', async () => {
+    const tools = fakeTools();
+    const sent = installAi([() => call('c1', 'add_cards', { setId: SET.id, cards: CARDS }), () => say('OK, nothing added.')]);
+    render(<Assistant {...props(tools)} />);
+    await ask('Add these to my set');
+    const proposed = card(/^Needs your OK: Add 2 cards to “Cell biology”/);
+    await act(async () => {
+      fireEvent.click(within(proposed).getByRole('button', { name: 'Cancel' }));
+    });
+    await screen.findByText('OK, nothing added.');
+    expect(tools.addCards).not.toHaveBeenCalled();
+    expect(card(/^Cancelled: Add 2 cards/).className).toContain('is-cancelled');
+    expect(toolResult(sent[1])).toMatchObject({ cancelled: true });
+  });
+
+  it('edits cards in the card editor and can move them to another set before anything is saved', async () => {
+    const tools = fakeTools();
+    installAi([() => call('c1', 'create_set', { title: 'Organelles', cards: CARDS }), () => say('Done.')]);
+    render(<Assistant {...props(tools)} />);
+    await ask('Make me a set');
+    fireEvent.click(within(card(/^Needs your OK/)).getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Term 1'), { target: { value: 'Ribosomes' } });
+    fireEvent.click(screen.getByLabelText('Keep card 2'));
+    fireEvent.change(screen.getByLabelText('Save to'), { target: { value: SET.id } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add 1 card' }));
+    });
+    await screen.findByText('Done.');
+    expect(tools.createSet).not.toHaveBeenCalled();
+    expect(tools.addCards).toHaveBeenCalledWith(SET.id, [{ term: 'Ribosomes', definition: 'Makes proteins' }]);
+    expect(card(/^Done: Add 1 card to “Cell biology”/)).toBeTruthy();
+  });
+
+  it('runs reads at once, and auto-approve is off until the learner turns it on', async () => {
+    expect(parseSettings(null).autoApprove).toEqual([]);
+    expect(parseSettings('{}').autoApprove).toEqual([]);
+    expect(parseSettings(JSON.stringify({ autoApprove: ['create_set', 'delete_set', 'add_cards', 7] })).autoApprove).toEqual(['create_set', 'add_cards']);
+
+    const tools = fakeTools();
+    installAi([() => call('r1', 'list_sets', {}), () => call('c1', 'add_cards', { setId: SET.id, cards: CARDS }), () => say('Added.')]);
+    render(<Assistant {...props(tools, ['add_cards'])} />);
+    await ask('Add to my cell set');
+    await screen.findByText('Added.');
+    expect(screen.getByText('Look at your sets').closest('.action-read')?.className).toContain('is-done');
+    expect(tools.addCards).toHaveBeenCalledTimes(1);
+    expect(card(/^Done: Add 2 cards/)).toBeTruthy();
+    expect(screen.queryByText('Needs your OK')).toBeNull();
+  });
+
+  it('shows failures, and never runs unknown tools or bad input', async () => {
+    const tools = fakeTools({ createSet: vi.fn(async () => Promise.reject(new Error('Those cards make more than 100 KB of notes.'))) });
+    const sent = installAi([
+      () => call('x1', 'delete_set', { setId: SET.id }),
+      () => call('x2', 'add_cards', { setId: '../../javascript:alert(1)', cards: CARDS }),
+      () => call('c1', 'create_set', { title: 'Big', cards: CARDS }),
+      () => say('That failed.')
+    ]);
+    render(<Assistant {...props(tools, ['create_set'])} />);
+    await ask('Do things');
+    await screen.findByText('That failed.');
+    expect(tools.addCards).not.toHaveBeenCalled();
+    expect(screen.getByText('Use delete_set').closest('.action-read')?.className).toContain('is-failed');
+    expect(screen.getByText('Use add_cards').closest('.action-read')?.className).toContain('is-failed');
+    expect(toolResult(sent[1]).error).toMatch(/no tool called delete_set/);
+    const failed = card(/^Failed: Create set “Big”/);
+    expect(failed.className).toContain('is-failed');
+    expect(within(failed).getByText('Those cards make more than 100 KB of notes.')).toBeTruthy();
+  });
+
+  it('says so when Undo would touch later changes', async () => {
+    const tools = fakeTools({ undoAdd: vi.fn(() => false) });
+    installAi([() => call('c1', 'add_cards', { setId: SET.id, cards: CARDS }), () => say('Added.')]);
+    render(<Assistant {...props(tools, ['add_cards'])} />);
+    await ask('Add');
+    await screen.findByText('Added.');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(within(card(/^Done: Add 2 cards/)).getByText("Couldn't undo: the set has changed since.")).toBeTruthy();
+  });
+
+  it('keeps the transcript, draft and card states when the panel closes and reopens', async () => {
+    const tools = fakeTools();
+    installAi([() => call('c1', 'create_set', { title: 'Organelles', cards: CARDS })]);
+    const first = render(<Assistant {...props(tools)} />);
+    await ask('Make me a set');
+    expect(card(/^Needs your OK/)).toBeTruthy();
+    first.unmount();
+    // A card left waiting can't finish any more: it comes back as cancelled, and nothing ran.
+    render(<Assistant {...props(tools)} />);
+    expect(card(/^Cancelled: Create set “Organelles”/)).toBeTruthy();
+    expect(screen.getByText('Stopped: Ask AI was closed before this finished.')).toBeTruthy();
+    expect(tools.createSet).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'half a thought' } });
+    cleanup();
+    render(<Assistant {...props(tools)} />);
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('half a thought');
+  });
+
+  it('records parse defensively and tell the model what happened', () => {
+    expect(parseActions([{ id: 'a', tool: 'create_set', summary: 'Create set', state: 'running', write: true }, { id: 'b' }, 'x'])).toEqual([
+      { id: 'a', tool: 'create_set', summary: 'Create set', write: true, state: 'cancelled', detail: 'Interrupted: the chat was closed before this finished.' }
+    ]);
+    expect(actionNotes([{ id: 'a', tool: 'add_cards', summary: 'Add 2 cards to “Cells”', write: true, state: 'done', detail: 'Added 2 cards.' }])).toBe(
+      '(Action: Add 2 cards to “Cells”: done. Added 2 cards.)'
+    );
+    expect(historyTurns([{ role: 'assistant', content: '', at: 1, actions: [{ id: 'a', tool: 'create_set', summary: 'Create set “X”', write: true, state: 'cancelled' }] }])).toEqual([
+      { role: 'assistant', content: '(Action: Create set “X”: cancelled)' }
+    ]);
+    expect(resultDetail('add_cards', { added: 0, skipped: 2 })).toBe('Nothing new to add (2 already there).');
+  });
+});
+
+describe('undo in the app (AI-6)', () => {
+  const NOTES = `${SAMPLE_MARKDOWN}\n`;
+  const studyFetch = (url: string, body: any): Response | null => {
+    const json = (v: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(v) }) as Response;
+    if (url === '/api/health') return json({ status: 'ok' });
+    if (url === '/api/generate') return json(makeGenerateResponse());
+    if (url === '/api/cards') return json({ cards: applyCardEdits(extractCards(body.sourceMarkdown), body.edits) });
+    return null;
+  };
+  const openAsk = async () => {
+    setApiKey('openai', KEY);
+    const conn = newConnection('openai', []);
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ welcomeDismissed: true, ai: { connections: [conn], active: { connectionId: conn.id, model: 'gpt-4.1-mini' } } }));
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: NOTES } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    await screen.findByLabelText('Blank 1');
+    fireEvent.keyDown(window, { key: 'j', metaKey: true });
+    await screen.findByLabelText('Message');
+  };
+
+  beforeEach(() => history.replaceState(null, '', '/'));
+
+  it('adds confirmed cards to stored progress, and Undo puts the edits back exactly', async () => {
+    const id = recentIdFor(NOTES);
+    installAi([() => call('c1', 'add_cards', { setId: id, cards: CARDS }), () => say('Added them.')], studyFetch);
+    await openAsk();
+    const before = loadProgress(id).edits;
+    await ask('Add two cards');
+    const proposed = await screen.findByRole('group', { name: /^Needs your OK: Add 2 cards/ });
+    expect(loadProgress(id).edits).toEqual(before);
+    await act(async () => {
+      fireEvent.click(within(proposed).getByRole('button', { name: 'Add' }));
+    });
+    await screen.findByText('Added them.');
+    expect(loadProgress(id).edits.added?.map((c) => c.term)).toEqual(['Ribosome', 'Nucleus']);
+    fireEvent.click(within(card(/^Done: Add 2 cards/)).getByRole('button', { name: 'Undo' }));
+    expect(loadProgress(id).edits).toEqual(before);
+    expect(card(/^Undone: Add 2 cards/)).toBeTruthy();
+  });
+
+  it('creates a confirmed set, and Undo removes only that new, untouched set', async () => {
+    installAi([() => call('c1', 'create_set', { title: 'Organelles', cards: CARDS }), () => say('Made it.')], studyFetch);
+    await openAsk();
+    const had = loadRecent().map((s) => s.id);
+    await ask('Make a set');
+    await act(async () => {
+      fireEvent.click(within(await screen.findByRole('group', { name: /^Needs your OK: Create set/ })).getByRole('button', { name: 'Create' }));
+    });
+    await screen.findByText('Made it.');
+    const made = loadRecent().find((s) => !had.includes(s.id));
+    expect(made?.title).toBe('Organelles');
+    fireEvent.click(within(card(/^Done: Create set “Organelles”/)).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(loadRecent().map((s) => s.id)).toEqual(had));
+  });
+});
