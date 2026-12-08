@@ -24,7 +24,7 @@ export type PublicQuestion =
   | { id: string; type: 'matching'; answerSide: Side; prompts: string[]; options: string[] };
 
 export type TestPaperWarning = {
-  code: 'MATCHING_UNAVAILABLE';
+  code: 'MATCHING_UNAVAILABLE' | 'MATCHING_SHORTFALL';
   message: string;
 };
 export type TestPaper = {
@@ -213,6 +213,12 @@ function buildKeyed(
           });
           offset += size;
         }
+        if (matchingGroups.length < target) {
+          warnings.push({
+            code: 'MATCHING_SHORTFALL',
+            message: `Matching-only paper requested ${target} questions but can build only ${matchingGroups.length} disjoint groups from ${matchingPool.length} distinct cues.`
+          });
+        }
       } else {
         singleCards = deck.slice(0, target);
       }
@@ -312,6 +318,7 @@ export function gradeTest(
   answers: Record<string, TestAnswer>
 ): TestResult {
   const { testId, questions } = buildKeyed(cards, config, seed);
+  const uniqueCards = dedupeCards(cards);
   const results = questions.map((q): QuestionResult => {
     const given = answers[q.id] ?? null;
     const context = q.cards.map((c) => c.context);
@@ -328,7 +335,13 @@ export function gradeTest(
       const card = q.cards[0] as StudyCard;
       return { id: q.id, cardIds, correct: given === q.key, close: false, expected: [answerOf(card, q.answerSide)], context };
     }
-    const match = typeof given === 'string' ? matchTypedAnswer(q.key as string, given, q.answerSide) : { correct: false, close: false };
+    const used = new Set(q.cards.map((card) => card.id));
+    const otherAnswers = uniqueCards
+      .filter((card) => !used.has(card.id))
+      .map((card) => answerOf(card, q.answerSide));
+    const match = typeof given === 'string'
+      ? matchTypedAnswer(q.key as string, given, q.answerSide, otherAnswers)
+      : { correct: false, close: false };
     return { id: q.id, cardIds, correct: match.correct, close: match.close, expected: [q.key as string], context };
   });
   return { testId, correct: results.filter((r) => r.correct).length, total: results.length, results };
@@ -369,9 +382,25 @@ const contentWords = (s: string) => s.split(' ').filter((w) => w.length > 2 && !
  * parentheticals optional, small typos on letter-only words of 5+ letters.
  * Definitions: also accept answers that keep at least 80% of the content words.
  */
-export function matchTypedAnswer(expected: string, submitted: string, side: Side = 'term'): { correct: boolean; close: boolean } {
+export function matchTypedAnswer(
+  expected: string,
+  submitted: string,
+  side: Side = 'term',
+  /** Other cards' real answers on the same side; a typo of one of those is ambiguous. */
+  otherAnswers: readonly string[] = [],
+): { correct: boolean; close: boolean } {
   const given = normalizeAnswer(submitted).replace(ARTICLE, '');
   if (!given) return { correct: false, close: false };
+  // The exact expected surface always wins, even if another card lists the same
+  // text as an alternative; the card being asked is the unambiguous key.
+  if (given === normalizeAnswer(plain(expected)).replace(ARTICLE, '')) {
+    return { correct: true, close: false };
+  }
+  // Typo tolerance and definition paraphrasing must not accept another card's
+  // real answer. Otherwise `Alpha` accepting `Alphb` silently marks the wrong
+  // card correct, and a learner can answer a different card by mistake.
+  const conflicts = new Set(otherAnswers.flatMap((answer) => variantsOf(answer)).filter(Boolean));
+  if (conflicts.has(given)) return { correct: false, close: false };
   const variants = variantsOf(expected);
   if (variants.includes(given)) return { correct: true, close: false };
   if (variants.some((v) => typoMatch(v, given))) return { correct: true, close: true };
@@ -436,11 +465,14 @@ export function checkLearnAnswer(
 ): LearnCheck | null {
   const card = cards.find((c) => c.id === cardId);
   if (!card) return null;
+  const otherTerms = dedupeCards(cards)
+    .filter((entry) => entry.id !== cardId)
+    .map((entry) => entry.term);
   const match = override
     ? { correct: true, close: false }
     : type === 'choice'
       ? { correct: norm(response) !== '' && norm(response) === norm(card.term), close: false }
-      : matchTypedAnswer(card.term, response, 'term');
+      : matchTypedAnswer(card.term, response, 'term', otherTerms);
   const level = levelOf(state, cardId);
   let next: Mastery = level;
   if (match.correct) {

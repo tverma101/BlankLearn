@@ -77,19 +77,22 @@ list entry or table cell is still honoured.
   until `count` is reached. Its hard maximum is
   `floor(distinct matching cues / 3)`: when fewer than three new cues remain,
   it returns fewer questions rather than repeating a cue or emitting an
-  ambiguous match. Test and learn generation also deduplicate direct card
-  input, so two cards sharing a prompt can never become two questions with
-  identical prompts and competing correct options. No answer key: options are
-  unlabelled and seeded-shuffled. `cardIds` restricts the paper (retake
-  missed). `testId` is content-addressed: it covers `STUDY_VERSION`, the seed,
+  ambiguous match and reports `MATCHING_SHORTFALL`. Test and learn generation
+  also deduplicate direct card input, so two cards sharing a prompt can never
+  become two questions with identical prompts and competing correct options.
+  No answer key: options are unlabelled and seeded-shuffled. `cardIds`
+  restricts the paper (retake missed). `testId` is content-addressed: it covers
+  `STUDY_VERSION`, the seed,
   the config, and every card's kind/term/definition in source order. Editing a
   graded card changes the id even though the card id survives for progress.
   This is a contract change: ids from the old card-id-only scheme are invalid.
 - `POST /api/test/grade` the same fields plus `testId` and `answers` (keyed by
   question id) → `{ correct, total, results }` with expected answers and the
   source sentence. Matching answers are arrays of option indexes in cue order;
-  `-1` marks a cue the learner has not answered. `409 EXERCISE_MISMATCH` when the
-  replayed paper differs.
+  `-1` marks a cue the learner has not answered. Typo and definition-paraphrase
+  tolerance never accepts another card's real answer on the same side, so
+  near-identical terms cannot mark the wrong card correct. `409
+  EXERCISE_MISMATCH` when the replayed paper differs.
 - `POST /api/learn/round` `{ sourceMarkdown, mastery, seed }` → up to seven
   questions (choice for new cards, written after) and the mastery counts.
 - `POST /api/learn/answer` `{ sourceMarkdown, mastery, cardId, type, response, override? }`

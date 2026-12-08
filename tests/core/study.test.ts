@@ -208,6 +208,9 @@ describe('practice tests', () => {
     const prompts = paper.questions.flatMap((q) => (q.type === 'matching' ? q.prompts : []));
     expect(prompts).toHaveLength(10);
     expect(new Set(prompts).size).toBe(10);
+    expect(paper.warnings).toEqual([
+      expect.objectContaining({ code: 'MATCHING_SHORTFALL' }),
+    ]);
   });
 
   it('falls back to the other requested types and reports the dropped type when three cues cannot be formed', () => {
@@ -302,6 +305,18 @@ describe('typed answers', () => {
     expect(matchTypedAnswer('2 ATP', '3 ATP').correct).toBe(false);
   });
 
+  it('does not accept another card answer as a typo', () => {
+    // Alpha and Alphb are both real cards in this deck; the one-letter edit is
+    // a valid typo of the first only when it is not also the second's answer.
+    expect(matchTypedAnswer('Alpha', 'Alphb', 'term', ['Alphb']).correct).toBe(false);
+    expect(matchTypedAnswer('Alpha', 'Alpha', 'term', ['Alphb']).correct).toBe(true);
+    expect(
+      matchTypedAnswer('alpha beta gamma delta epsilon', 'alpha beta gamma delta zeta', 'definition', [
+        'alpha beta gamma delta zeta',
+      ]).correct,
+    ).toBe(false);
+  });
+
   it('accepts a definition that keeps most content words', () => {
     expect(matchTypedAnswer('water moving across a membrane', 'water moving across membrane', 'definition').correct).toBe(true);
     expect(matchTypedAnswer('water moving across a membrane', 'water', 'definition').correct).toBe(false);
@@ -344,5 +359,15 @@ describe('learn mode', () => {
     const all = Object.fromEntries(cards.map((c) => [c.id, 3 as const]));
     expect(learnRound(cards, { mastery: all }, 'done')).toMatchObject({ done: true, questions: [] });
     expect(checkLearnAnswer(cards, { mastery: {} }, 'card_0000000000000000', 'written', 'x')).toBeNull();
+  });
+
+  it('does not credit a near-identical term from another card', () => {
+    const near = [
+      { id: 'card_0000000000000011', kind: 'definition' as const, term: 'Alpha', definition: 'First.', context: '', line: 1 },
+      { id: 'card_0000000000000012', kind: 'definition' as const, term: 'Alphb', definition: 'Second.', context: '', line: 2 },
+    ];
+    const miss = checkLearnAnswer(near, { mastery: {} }, near[0]!.id, 'written', 'Alphb');
+    expect(miss?.correct).toBe(false);
+    expect(miss?.state.mastery[near[0]!.id]).toBe(0);
   });
 });

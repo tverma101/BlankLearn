@@ -149,6 +149,25 @@ describe('study endpoints', () => {
     expect(new Set(cues).size).toBe(cues.length);
   });
 
+  it('POST /api/test reports a matching-only shortfall when distinct groups run out', async () => {
+    const sourceMarkdown = Array.from(
+      { length: 10 },
+      (_value, index) => `- **Term ${index}**: definition ${index}`,
+    ).join('\n');
+    const response = await post('/api/test', {
+      sourceMarkdown,
+      config: { count: 5, types: ['matching'], answerWith: 'term' },
+      seed: 'matching-shortfall',
+    });
+    expect(response.statusCode).toBe(200);
+    const paper = response.json() as TestPaper;
+    expect(paper.questions).toHaveLength(3);
+    expect(paper.questions.every((question) => question.type === 'matching')).toBe(true);
+    expect(paper.warnings).toEqual([
+      expect.objectContaining({ code: 'MATCHING_SHORTFALL' }),
+    ]);
+  });
+
   it('POST /api/test keeps a requested matching group on an eight-card deck and grades it', async () => {
     const sourceMarkdown = Array.from(
       { length: 8 },
