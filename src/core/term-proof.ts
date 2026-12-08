@@ -776,6 +776,21 @@ function isNounShapedPredicateAt(toks: readonly TermToken[], index: number): boo
   );
 }
 
+/** True when `toks[index]` is a plural-looking subject head with its own
+ * predicate immediately after it: a copula (`fibers are dynamic`) or the
+ * closed set of noun-shaped base predicates at the clause end (`fibers
+ * function.`). A copula cannot be a noun, so the plural word before it is its
+ * subject even when the finite proof is conservative; a predicate followed by
+ * more words (`examines function in cells`) is the 3sg-verb shape instead. */
+function isPluralSubjectHeadAt(toks: readonly TermToken[], index: number): boolean {
+  const tok = toks[index];
+  if (!isWord(tok) || !isPluralLike(tok)) return false;
+  const next = toks[index + 1];
+  if (next === undefined) return false;
+  if (LINKING_VERBS.has(next.normalized)) return true;
+  return isNounShapedPredicateAt(toks, index + 1) && toks[index + 2] === undefined;
+}
+
 /** A broad noun-head test used only for the right edge of a compound. It is
  * deliberately not the full word proof: it asks whether the next token could
  * continue or start a noun phrase, which is enough to reject a truncated
@@ -2550,6 +2565,11 @@ export function isProvenNounWord(
   // same owner the clause and pair proofs consume, so `regulates` in a
   // possessive sentence cannot slip through as a word candidate.
   if (isProvablyFiniteVerbAt(toks, index)) return false;
+  // A word immediately before a plural subject head and its own predicate is a
+  // modifier half of that subject, never a standalone term (`spindle fibers
+  // are`, `spindle fibers function.`). The whole phrase is the term; when the
+  // noun proof cannot span it, the fragment must stay unblanked.
+  if (isPluralSubjectHeadAt(toks, index + 1)) return false;
   if (!canStartAt(node, toks, index, isCueBoundary)) return false;
   if (!isNounLikeAt(toks, index)) return false;
   const next = toks[index + 1];
@@ -2705,6 +2725,10 @@ export function isClausePredicateAt(
   // content-stopword set.
   if (isNumeral(tok) || isBareFunctionWord(tok) || isAdverbToken(tok)) return false;
   if (isProvablyFiniteVerbAt(toks, index)) return true;
+  // The closed set of noun-shaped base predicates is the clause predicate at
+  // the end of its clause (`Spindle fibers function.`), so a card or phrase
+  // window that stops before it is a modifier half, not a subject.
+  if (isNounShapedPredicateAt(toks, index)) return true;
   // `water cycle drives weather systems`: a 3sg word after a subject and
   // before a nominal object is the predicate even when the conservative
   // finite proof reads `drives weather` as a base predicate with an object.
