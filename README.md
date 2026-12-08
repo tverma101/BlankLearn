@@ -19,12 +19,31 @@ key; nothing needs it.
 in any mode ("cell fl" → Cell biology flashcards), a screen, a settings page or
 an action.
 
+![A set's home: six study modes, each named for the learning method behind it, and the set's progress](docs/screenshots/set-home.png)
+
+Each set has a home with its six study modes, each named for the learning
+method behind it, and honest progress: due today, memorized, recent scores and
+the cards you miss most.
+
 | | |
 |---|---|
 | ![Library with progress rings and a hover card](docs/screenshots/library-hover-card.png) | ![Dashboard with goal, streak, calendar and each set's progress](docs/screenshots/dashboard.png) |
 | **Library**: a ring per set shows how much is memorized. Rest the pointer on a set for its stats and a shortcut into each mode. | **Dashboard**: today against your goal, streak, a four-week calendar, what to study next and every set's standing. |
 | ![Deleting a set shows a toast with Undo](docs/screenshots/undo-toast.png) | ![Create with AI: choice cards and a searchable model picker](docs/screenshots/create-with-ai.png) |
 | **Undo, not "are you sure?"**: deletes happen at once and a toast offers Undo, progress included. Tick several sets to merge, download or delete them together. | **Create with AI** (optional): pick what to make from cards that say what each is, and search your models by name. |
+
+![Recall: type over your notes like a typing tutor, then write them from memory](docs/screenshots/recall-typing.png)
+
+**Recall** (free recall): pick a part of your notes, read it, type over it
+like a typing tutor (each letter turns solid, or red when it's wrong), then
+hide it and write what you remember. Only what you left out comes back for the
+next round.
+
+![Ask AI proposing a new set: a card with the cards it will create and Create, Edit and Cancel](docs/screenshots/ask-ai-actions.png)
+
+**Ask AI** (optional, your own key) can act on your library. Reads show as a
+quiet line; anything that changes your sets waits on a card you can create,
+edit or cancel, and a finished change can be undone for a minute.
 
 On phones the destinations move to a bottom bar and the study buttons float
 above it, within thumb reach. The app starts light; switch to dark from the
@@ -96,6 +115,10 @@ sidebar, or pick System in Settings to follow your device.
   - **Ask AI** (`⌘J` / `Ctrl+J`, on every screen): a side panel for questions
     about what you're studying. Answers can link straight to a set's
     flashcards, a test or review. Flashcards have an "Explain card" button.
+    With a provider that supports tools it can look at your sets, make a new
+    set or add cards; each change shows as a card you approve, edit or
+    cancel, and can be undone for a minute. Settings → Assistant actions can
+    let chosen actions run without asking.
   - Keys stay in the tab's memory only and the browser calls the provider
     directly; see
     [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md#bring-your-own-key-ai).
@@ -132,10 +155,12 @@ The quality benchmark is documented in
 
 Local-first and usable end to end: notes, flashcards, learn, practice tests,
 match, spaced review, card editing and import, the library, the dashboard and
-optional AI. Remaining engine work is planned in
-[`docs/ROADMAP.md`](docs/ROADMAP.md), with one GitHub issue per item (full
-write-ups in [`docs/issues/`](docs/issues/README.md)). Known open findings from
-the first review are in `docs/REVIEW_ROUND_1.md` and tracked as REV-1.
+optional AI. Remaining work is tracked as
+[GitHub issues](https://github.com/tverma101/BlankLearn/issues), with the plan
+in the roadmap issues [#29](https://github.com/tverma101/BlankLearn/issues/29)
+and [#59](https://github.com/tverma101/BlankLearn/issues/59). Known open
+findings from the first review are in `docs/REVIEW_ROUND_1.md` and tracked as
+REV-1.
 
 ## Self-hosting
 

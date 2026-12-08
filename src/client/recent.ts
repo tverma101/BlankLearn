@@ -1,7 +1,7 @@
 /**
  * Saved sets: the first screen's "pick up" list and the library.
  *
- * Interim slice of the library (docs/issues/PRD-2): only the source text and
+ * Interim slice of the library (PRD-2, issue #21): only the source text and
  * difficulty are kept, because generation is deterministic — reopening a
  * recent quiz regenerates the identical exercise. Answers are not stored here.
  */

@@ -1,6 +1,6 @@
 # BlankLearn paused state
 
-> **Historical (2026-12-06).** Work resumed the same day: the UX was rebuilt and the repo was published. Current plan: [`ROADMAP.md`](ROADMAP.md).
+> **Historical (2026-12-06).** Work resumed the same day: the UX was rebuilt and the repo was published. Current plan: the roadmap issues [#29](https://github.com/tverma101/BlankLearn/issues/29) and [#59](https://github.com/tverma101/BlankLearn/issues/59).
 
 Updated: 2026-12-06 17:23 EST
 
