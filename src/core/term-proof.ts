@@ -791,6 +791,22 @@ function isPluralSubjectHeadAt(toks: readonly TermToken[], index: number): boole
   return isNounShapedPredicateAt(toks, index + 1) && toks[index + 2] === undefined;
 }
 
+/** A text node can begin after an inline emphasis, code or math span, so its
+ * first token has no predecessor in the node. A 3sg-shaped word there with a
+ * nominal object is still the clause predicate (`**...** produces ATP`),
+ * while a plural head keeps its own proof (`...** chains produce`, `...**
+ * fibers are`). Without this, a verb after an unblankable span was offered as
+ * a two-word term. */
+function isNodeInitialPredicateAt(toks: readonly TermToken[], index: number): boolean {
+  if (index !== 0) return false;
+  const tok = toks[0];
+  if (!isThirdPersonLike(tok)) return false;
+  if (isPluralSubjectHeadAt(toks, 0) || isBasePredicateAfter(toks, 0)) return false;
+  const next = toks[1];
+  if (next === undefined) return false;
+  return isPotentialNounHead(next) && !isThirdPersonLike(next) && !isVerbForm(next);
+}
+
 /** A broad noun-head test used only for the right edge of a compound. It is
  * deliberately not the full word proof: it asks whether the next token could
  * continue or start a noun phrase, which is enough to reject a truncated
@@ -2729,6 +2745,7 @@ export function isClausePredicateAt(
   // content-stopword set.
   if (isNumeral(tok) || isBareFunctionWord(tok) || isAdverbToken(tok)) return false;
   if (isProvablyFiniteVerbAt(toks, index)) return true;
+  if (isNodeInitialPredicateAt(toks, index)) return true;
   // The closed set of noun-shaped base predicates is the clause predicate at
   // the end of its clause (`Spindle fibers function.`), so a card or phrase
   // window that stops before it is a modifier half, not a subject.
