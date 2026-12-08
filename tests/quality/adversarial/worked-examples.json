@@ -8,10 +8,12 @@
     "Golgi apparatus"
   ],
   "ordinaryProse": [
-    "Anaerobic regeneration is discussed in a footnote."
+    "Anaerobic regeneration is discussed in a footnote.",
+    "When light is available, photosynthesis is discussed in Chapter 2."
   ],
   "mustNotBlank": [
     "Anaerobic regeneration is discussed in a footnote.",
+    "When light is available, photosynthesis is discussed in Chapter 2.",
     "For example, the enzyme **hexokinase** phosphorylates glucose.",
     "Hexokinase: adds a phosphate to glucose.",
     "Phosphofructokinase: adds a second phosphate.",
@@ -27,6 +29,7 @@
   ],
   "mustNotCard": [
     "Anaerobic regeneration is discussed in a footnote.",
+    "When light is available, photosynthesis is discussed in Chapter 2.",
     "For example, the enzyme **hexokinase** phosphorylates glucose.",
     "Hexokinase: adds a phosphate to glucose.",
     "Phosphofructokinase: adds a second phosphate.",

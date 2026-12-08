@@ -8,6 +8,8 @@ Fermentation regenerates NAD+ when oxygen is unavailable, allowing glycolysis to
 
 Anaerobic regeneration is discussed in a footnote.
 
+When light is available, photosynthesis is discussed in Chapter 2.
+
 The Golgi apparatus modifies and packages proteins for secretion.
 
 ## Worked example: card-shaped content

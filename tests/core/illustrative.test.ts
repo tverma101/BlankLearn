@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeCandidates, generateCloze } from '../../src/core/index.js';
+import { isPointerSentence } from '../../src/core/illustrative.js';
 import { parseMarkdownDocument } from '../../src/core/markdown.js';
 import type { GenerationInput } from '../../src/core/types.js';
 
@@ -37,6 +38,21 @@ function assertNoBlankTouchesSpan(source: string): void {
 }
 
 describe('illustrative content detection', () => {
+  it('classifies only main-clause pointer sentences as navigation', () => {
+    expect(
+      isPointerSentence('When light is available, photosynthesis is discussed in Chapter 2.'),
+    ).toBe(true);
+    expect(isPointerSentence('After the reaction is complete, it is described in Section 3.')).toBe(
+      true,
+    );
+    expect(
+      isPointerSentence(
+        'Photosynthesis is defined as the conversion of light, and is discussed in Chapter 2.',
+      ),
+    ).toBe(false);
+    expect(isPointerSentence('The membrane is covered in proteins.')).toBe(false);
+  });
+
   it('protects only an Example table column and keeps later content blankable', () => {
     const source = [
       '# Cell transport',
@@ -77,14 +93,24 @@ describe('illustrative content detection', () => {
   it('protects a pointer-only sentence from cloze blanks', () => {
     const source = [
       'Anaerobic regeneration is discussed in a footnote.',
+      'When light is available, photosynthesis is discussed in Chapter 2.',
+      'After the reaction is complete, photosynthesis is described in Section 3.',
       '',
       'Glycolysis is the breakdown of glucose into two pyruvate molecules.',
     ].join('\n');
 
-    expect(
-      spansOf(source).some((span) => span.text.includes('Anaerobic regeneration is discussed')),
-    ).toBe(true);
-    expect(blanksOf(source, 90)).not.toContain('Anaerobic regeneration');
+    for (const sentence of [
+      'Anaerobic regeneration is discussed',
+      'When light is available, photosynthesis is discussed',
+      'After the reaction is complete, photosynthesis is described',
+    ]) {
+      expect(spansOf(source).some((span) => span.text.includes(sentence)), sentence).toBe(true);
+    }
+    const blanks = blanksOf(source, 90);
+    expect(blanks).not.toContain('Anaerobic regeneration');
+    expect(blanks).not.toContain('photosynthesis');
+    expect(blanks).not.toContain('Chapter');
+    expect(blanks).not.toContain('Section');
   });
 
   it('protects structural Step labels in a table that has an Example column', () => {

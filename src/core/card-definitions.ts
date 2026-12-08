@@ -6,7 +6,7 @@
  */
 
 import { STOPWORDS, tokenizeNode } from './candidates.js';
-import { COMMON_CLAUSE_VERBS, isPointerDefinition } from './illustrative.js';
+import { COMMON_CLAUSE_VERBS, isPointerDefinition, isPointerSentence } from './illustrative.js';
 import type { ParsedTextNode } from './internal.js';
 import { normalizeAnswer } from './normalize.js';
 import { enumerateNominalAmbiguityRuns, isProvablyFiniteVerbAt } from './term-proof.js';
@@ -218,6 +218,11 @@ export function definitionFrom(sentence: string): DefinitionCandidate | null {
       };
     }
   }
+  // A pointer can be the main predicate even when a dependant clause gives
+  // the sentence an earlier linking verb (`When light is available, … is
+  // discussed in Chapter 2`). Reject it at the inferred-definition boundary,
+  // not only when the pointer happens to open the definition text.
+  if (isPointerSentence(sentence)) return null;
   const m = DEFINITION_VERB.exec(sentence);
   if (m?.groups) {
     const rawTerm = m.groups.term as string;
@@ -286,6 +291,7 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
   // A fragment is not a fact sentence; it has no complete predicate.
   if (!text || !/[.!?]["'”’)\]]?$/u.test(text)) return null;
   if (text.includes('**') || text.includes('__')) return null;
+  if (isPointerSentence(text)) return null;
   const words = [...text.matchAll(/\S+/g)].map((m) => ({
     text: m[0] as string,
     start: m.index ?? 0,
