@@ -525,10 +525,10 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     // The sample's four numbered sections, plus the whole note.
     const parts = await screen.findAllByRole('button', { name: /terms$/ });
     expect(parts.map((b) => b.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
-      expect.stringMatching(/^All of .*11 terms$/),
+      expect.stringMatching(/^All of .*12 terms$/),
       expect.stringMatching(/^1\. Exergonic.*4 terms$/),
       expect.stringMatching(/^2\..*2 terms$/),
-      expect.stringMatching(/^3\. ATP yield by stage3 terms$/),
+      expect.stringMatching(/^3\. ATP yield by stage4 terms$/),
       expect.stringMatching(/^4\. What oxygen becomes2 terms$/)
     ]);
     fireEvent.click(parts[1]!);

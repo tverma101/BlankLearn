@@ -402,6 +402,26 @@ function keyNowhereButMemory(calls: Array<{ url: string; init?: RequestInit }>) 
 }
 
 describe('Create with AI (bring your own key)', () => {
+  it('renders the key field without nesting forms, and Enter in it saves only the key (#114)', async () => {
+    const calls = installFetch();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    history.replaceState(null, '', '/#/create');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'OpenAI' }));
+    fireEvent.change(screen.getByLabelText('Topic or text'), { target: { value: 'the Krebs cycle' } });
+    const key = screen.getByLabelText('OpenAI API key');
+    expect(document.querySelector('form form')).toBeNull();
+    fireEvent.change(key, { target: { value: KEY } });
+    fireEvent.keyDown(key, { key: 'Enter' });
+    // The key is in tab memory, so Create is ready and no longer asks for it.
+    expect(screen.queryByLabelText('OpenAI API key')).toBeNull();
+    // Saving the key sent nothing: the Create form did not submit.
+    expect(calls.filter((c) => !c.url.startsWith('/api/'))).toHaveLength(0);
+    expect(errors.mock.calls.flat().join(' ')).not.toMatch(/cannot be a descendant of <form>/);
+    errors.mockRestore();
+    keyNowhereButMemory(calls);
+  });
+
   it('makes cards from a set, flags ones the set has, and adds the rest', async () => {
     const calls = installFetch();
     const id = saveSet(NOTES);
