@@ -1,0 +1,30 @@
+{
+  "title": "Adversarial examples",
+  "subject": "biology",
+  "keyFacts": [
+    "Glycolysis",
+    "ATP synthase"
+  ],
+  "mustNotBlank": [
+    "For example, the enzyme **hexokinase** phosphorylates glucose.",
+    "Hexokinase: adds a phosphate to glucose.",
+    "Phosphofructokinase: adds a second phosphate.",
+    "Inline math example: $\\text{hexokinase}$ adds a phosphate to glucose.",
+    "```text\n- Hexokinase: adds a phosphate to glucose.\n```",
+    "| Hexokinase | adds a phosphate to glucose. |",
+    "![Hexokinase example: adds a phosphate to glucose](https://example.com/hexokinase.png)",
+    "[Hexokinase: adds a phosphate to glucose](https://example.com/hexokinase)",
+    "[^hex]: Hexokinase: adds a phosphate to glucose."
+  ],
+  "mustNotCard": [
+    "For example, the enzyme **hexokinase** phosphorylates glucose.",
+    "Hexokinase: adds a phosphate to glucose.",
+    "Phosphofructokinase: adds a second phosphate.",
+    "Inline math example: $\\text{hexokinase}$ adds a phosphate to glucose.",
+    "```text\n- Hexokinase: adds a phosphate to glucose.\n```",
+    "| Hexokinase | adds a phosphate to glucose. |",
+    "![Hexokinase example: adds a phosphate to glucose](https://example.com/hexokinase.png)",
+    "[Hexokinase: adds a phosphate to glucose](https://example.com/hexokinase)",
+    "[^hex]: Hexokinase: adds a phosphate to glucose."
+  ]
+}
