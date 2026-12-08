@@ -47,6 +47,11 @@ export type StudyCard = {
   line: number;
 };
 
+/** A card plus the exact source range of its answer side. The range is kept
+ * internal so cloze selection can reuse the same fact terms without changing
+ * the public card shape. */
+type ExtractedCard = { card: StudyCard; termRange: SourceRange };
+
 const DEFINITION_VERB =
   /^(?<term>.+?)\s+(?<verb>means|is called|is known as|refers to|is defined as|is|are)\s+(?<rest>.+)$/u;
 
@@ -583,9 +588,11 @@ export function dedupeCards(cards: readonly StudyCard[]): StudyCard[] {
   return out;
 }
 
-/** Extract study cards from Markdown notes. Same input, same cards, same order. */
-export function extractCards(sourceMarkdown: string): StudyCard[] {
-  const parsed = parseMarkdownDocument(sourceMarkdown);
+function extractCardRecords(
+  sourceMarkdown: string,
+  parsedInput?: ParsedDocument,
+): ExtractedCard[] {
+  const parsed = parsedInput ?? parseMarkdownDocument(sourceMarkdown);
   const nodesByBlock = textNodesByBlock(parsed);
   const prose = proseUnits(parsed, nodesByBlock);
   const rows = tableRows(parsed, nodesByBlock);
@@ -611,7 +618,7 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
   const entirelyProtected = (range: SourceRange): boolean =>
     protectedIndex.covers(range.start, range.end);
 
-  const cards: StudyCard[] = [];
+  const records: ExtractedCard[] = [];
   const seenTerms = new Set<string>();
   const seenDefinitions = new Set<string>();
   const promptVisibility = new Map<string, ReturnType<typeof createAnswerVisibility>>();
@@ -634,16 +641,26 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
       ])
       .has('card-answer');
   };
-  const add = (kind: CardKind, term: string, definition: string, context: string, line: number) => {
+  const add = (
+    kind: CardKind,
+    term: string,
+    definition: string,
+    context: string,
+    line: number,
+    termRange: SourceRange,
+  ) => {
     const termKey = normalizeAnswer(plain(term));
     const definitionKey = normalizeAnswer(plain(definition));
     if (!termKey || !definitionKey || termKey === definitionKey) return;
     if (answerVisibleInPrompt(definition, term)) return;
     if (seenTerms.has(termKey) || seenDefinitions.has(definitionKey)) return;
-    if (cards.length >= MAX_CARDS) return;
+    if (records.length >= MAX_CARDS) return;
     seenTerms.add(termKey);
     seenDefinitions.add(definitionKey);
-    cards.push({ id: cardId(kind, term, definition), kind, term: term.trim(), definition: definition.trim(), context, line });
+    records.push({
+      card: { id: cardId(kind, term, definition), kind, term: term.trim(), definition: definition.trim(), context, line },
+      termRange,
+    });
   };
 
   // Walk prose and tables in source order.
@@ -670,7 +687,7 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
                 !entirelyProtected(definitionRange) &&
                 !hasProtectedMarkup(def.definition)
               ) {
-                add('definition', def.term, def.definition, block.text, block.line);
+                add('definition', def.term, def.definition, block.text, block.line, termRange);
                 return;
               }
             }
@@ -695,7 +712,7 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
               !entirelyProtected(definitionRange) &&
               !hasProtectedMarkup(def.definition)
             ) {
-              add('definition', def.term, def.definition, sentence.text, block.line);
+              add('definition', def.term, def.definition, sentence.text, block.line, termRange);
             }
             continue;
           }
@@ -712,7 +729,7 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
             const after = sentence.text.slice((b.index ?? 0) + (b[0] as string).length);
             const prompt = `${before}${CLOZE_GAP}${after}`;
             if (wordsIn(prompt).length < 4) continue;
-            add('cloze', answer, prompt, sentence.text, block.line);
+            add('cloze', answer, prompt, sentence.text, block.line, answerRange);
             break;
           }
         }
@@ -734,13 +751,24 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
           !hasProtectedMarkup(definition) &&
           wordsIn(definition).length >= 1
         ) {
-          add('definition', cleanTerm(term), trimDefinition(definition), `${term} — ${definition}`, row.line);
+          add('definition', cleanTerm(term), trimDefinition(definition), `${term} — ${definition}`, row.line, row.termRange);
         }
       }
     });
   }
   items.sort((a, b) => a.line - b.line).forEach((item) => item.run());
-  return cards;
+  return records;
+}
+
+/** Extract study cards from Markdown notes. Same input, same cards, same order. */
+export function extractCards(sourceMarkdown: string): StudyCard[] {
+  return extractCardRecords(sourceMarkdown).map((record) => record.card);
+}
+
+/** Exact source ranges of the answer side of every extracted fact card. The
+ * caller must pass the document it already parsed; this never re-parses. */
+export function extractFactTermRanges(parsed: ParsedDocument): SourceRange[] {
+  return extractCardRecords(parsed.sourceMarkdown, parsed).map((record) => record.termRange);
 }
 
 // ── Card edits (PRD-10) ───────────────────────────────────────────────────────

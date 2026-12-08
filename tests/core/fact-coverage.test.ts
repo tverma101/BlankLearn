@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { extractCards } from '../../src/core/facts.js';
+import { extractCards, extractFactTermRanges } from '../../src/core/facts.js';
+import { generateCloze, generateClozeInternal } from '../../src/core/generate.js';
+import { parseMarkdownDocument } from '../../src/core/markdown.js';
 
 type Sidecar = {
   keyFacts: string[];
@@ -54,5 +56,63 @@ describe('card coverage on the ENG-1 fixtures', () => {
         );
       }
     }
+  });
+
+  it('exposes card answers as exact source ranges without a second parse', () => {
+    const { source } = fixture('cell-energy');
+    const parsed = parseMarkdownDocument(source);
+    const terms = extractFactTermRanges(parsed).map((range) => source.slice(range.start, range.end));
+    expect(terms).toEqual(extractCards(source).map((card) => card.term));
+    expect(terms).toContain('Glycolysis');
+    expect(terms).toContain('electron transport chain');
+  });
+
+  it('seeds cloze selection with fact terms but still protects examples', () => {
+    const { source, sidecar } = fixture('cell-energy');
+    const result = generateCloze({ sourceMarkdown: source, difficulty: 50 });
+    const surfaces = result.blanks.map((blank) => source.slice(blank.range.start, blank.range.end));
+    // Glycolysis shares a block with the already-selected facts and stays out
+    // under the spacing/block caps; the seed path is still exercised here by
+    // the compound the normal prover leaves unselected.
+    expect(surfaces).toContain('electron transport chain');
+
+    const occurrences: Array<{ start: number; end: number }> = [];
+    for (const excerpt of sidecar.mustNotBlank) {
+      let from = 0;
+      while (from <= source.length - excerpt.length) {
+        const at = source.indexOf(excerpt, from);
+        if (at < 0) break;
+        occurrences.push({ start: at, end: at + excerpt.length });
+        from = at + 1;
+      }
+    }
+    for (const blank of result.blanks) {
+      for (const span of occurrences) {
+        expect(
+          blank.range.start >= span.end || span.start >= blank.range.end,
+          `blank ${JSON.stringify(source.slice(blank.range.start, blank.range.end))} overlaps an example`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('can disable fact seeding for an isolated cost measurement', () => {
+    const { source } = fixture('cell-energy');
+    const input = { sourceMarkdown: source, difficulty: 50 };
+    const seeded = generateCloze(input);
+    const plain = generateClozeInternal(input, { factCandidates: false });
+    const seededSurfaces = seeded.blanks.map((blank) => source.slice(blank.range.start, blank.range.end));
+    const plainSurfaces = plain.blanks.map((blank) => source.slice(blank.range.start, blank.range.end));
+    expect(seededSurfaces).toContain('electron transport chain');
+    expect(plainSurfaces).not.toContain('electron transport chain');
+    expect(generateCloze(input)).toEqual(seeded);
+  });
+
+  it('does not let a fact seed bypass the difficulty phrase cap', () => {
+    const { source } = fixture('spanish-preterite');
+    const result = generateCloze({ sourceMarkdown: source, difficulty: 0 });
+    const surfaces = result.blanks.map((blank) => source.slice(blank.range.start, blank.range.end));
+    expect(surfaces).not.toContain('preterite tense');
+    expect(surfaces).not.toContain('Stem-changing verbs');
   });
 });

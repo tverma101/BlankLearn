@@ -1,9 +1,19 @@
 import { ALGORITHM_VERSION, MAX_SOURCE_BYTES } from './constants.js';
-import { extractCandidates } from './candidates.js';
+import { STOPWORDS, extractCandidates, tokenizeNode } from './candidates.js';
 import { candidateIdOf, isRecord, stableCandidateId } from './candidate-utils.js';
 import { computeExerciseId } from './hash.js';
 import { resolveDifficulty } from './difficulty.js';
+import { extractFactTermRanges } from './facts.js';
 import { parseMarkdownDocument } from './markdown.js';
+import { normalizeAnswer } from './normalize.js';
+import { buildRangeIndex } from './ranges.js';
+import {
+  isBareFunctionWordSurface,
+  isClausePredicateAt,
+  isProvenNounPhrase,
+  isProvenNounWord,
+  type TermToken,
+} from './term-proof.js';
 import { selectCandidates } from './select.js';
 import { resolveOverrides } from './overrides.js';
 import { validateOverrides, overrideRefusal } from './override-validation.js';
@@ -71,7 +81,103 @@ export type GenerateInternalsOptions = {
    * Markdown extraction.
    */
   validateOverrides?: boolean;
+  /** Include fact-card terms as high-value candidates. Internal on/off hook
+   * for tests and same-host cost measurements; public generation enables it. */
+  factCandidates?: boolean;
 };
+
+/**
+ * Fact-card terms are the notes' own answer side: the subject the card mode
+ * already asks about. Seeding them into cloze selection lets both modes share
+ * one definition of what is worth testing, and covers compound or hyphenated
+ * terms the noun-phrase prover deliberately rejects. The ranges come from the
+ * parsed document the generator already holds, so this adds no second parse.
+ */
+function buildFactCandidates(parsed: ParsedDocument, phraseMaxWords: number): Candidate[] {
+  const source = parsed.sourceMarkdown;
+  const protectedIndex = buildRangeIndex(parsed.protectedSpans.map((span) => span.range));
+  const illustrativeIndex = buildRangeIndex(parsed.illustrativeSpans.map((span) => span.range));
+  const skippedBlocks = new Set(
+    parsed.blocks
+      .filter((block) => block.type === 'heading' || block.isTableHeader === true)
+      .map((block) => block.blockId),
+  );
+  const tokensByNode = new Map<ParsedDocument['textNodes'][number], TermToken[]>();
+  const tokensFor = (node: ParsedDocument['textNodes'][number]): TermToken[] => {
+    let tokens = tokensByNode.get(node);
+    if (tokens === undefined) {
+      tokens = tokenizeNode(node);
+      tokensByNode.set(node, tokens);
+    }
+    return tokens;
+  };
+  const isCompleteSubject = (
+    node: ParsedDocument['textNodes'][number],
+    range: { start: number; end: number },
+  ): boolean => {
+    const tokens = tokensFor(node);
+    const from = tokens.findIndex((token) => token.start === range.start);
+    const to = tokens.findIndex((token) => token.end === range.end);
+    if (from < 0 || to < from || to >= tokens.length) return false;
+    // A card term that contains its own predicate is a clause, not a term.
+    for (let index = from + 1; index <= to; index += 1) {
+      if (isClausePredicateAt(tokens, index)) return false;
+    }
+    const next = tokens[to + 1];
+    // A subject card is complete only when its predicate follows it. A card
+    // term before another content word is a truncated or clause-shaped
+    // window (`Mitochondrial outer membrane` before `pores`), not a term.
+    if (next !== undefined) {
+      if (isClausePredicateAt(tokens, to + 1)) {
+        // A plural-looking word followed by another predicate is the head of
+        // the next subject (`… membrane pores regulate …`), so this term is a
+        // truncated prefix rather than the sentence subject.
+        if (isClausePredicateAt(tokens, to + 2)) return false;
+        return true;
+      }
+      if (next.cls === 'word' && !STOPWORDS.has(next.normalized)) return false;
+    }
+    // A bold key term inside a sentence may be an object instead, so accept
+    // the ordinary noun-phrase proof at a phrase boundary.
+    return (
+      isProvenNounPhrase(source, node, tokens, from, to) ||
+      (from === to && isProvenNounWord(source, node, tokens, from))
+    );
+  };
+  const out: Candidate[] = [];
+  for (const range of extractFactTermRanges(parsed)) {
+    if (range.start < 0 || range.end > source.length || range.end <= range.start) continue;
+    const surface = source.slice(range.start, range.end);
+    if (surface.trim() !== surface || isBareFunctionWordSurface(surface)) continue;
+    // The difficulty's phrase cap is a product setting, not a fallback. The
+    // final-selection refill does not re-check it, so enforce it here too.
+    if (phraseMaxWords < 2 && surface.includes(' ')) continue;
+    const node = parsed.textNodes.find(
+      (candidate) =>
+        candidate.range.start <= range.start && range.end <= candidate.range.end,
+    );
+    if (!node || skippedBlocks.has(node.blockId)) continue;
+    if (protectedIndex.overlaps(range.start, range.end)) continue;
+    if (illustrativeIndex.overlaps(range.start, range.end)) continue;
+    if (!isCompleteSubject(node, range)) continue;
+    const normalizedSurface = normalizeAnswer(surface);
+    if (!normalizedSurface) continue;
+    out.push({
+      candidateId: `fact-${range.start}-${range.end}`,
+      surface,
+      normalizedSurface,
+      kind: /\s/u.test(surface) ? 'phrase' : 'word',
+      range,
+      blockId: node.blockId,
+      score: 12,
+      reasons: ['fact-term'],
+      eligible: true,
+      ineligibleReasons: [],
+      occurrence: 0,
+    });
+  }
+  return out;
+}
 
 export function generateClozeInternal(
   input: GenerationInput,
@@ -207,9 +313,18 @@ export function generateClozeInternal(
   // ---- Select ----------------------------------------------------------
   // Overrides are already resolved above; stripping them here keeps one
   // owner for selector intent and avoids applying the same include twice.
-  const extractionForSelect = extractionCandidates.filter(
-    (candidate) => !resolved.excludedIds.has(candidateIdOf(candidate, source)),
-  );
+  // Fact seeds join only after override resolution, so a manual include keeps
+  // the extractor's exact candidate behaviour.
+  const factCandidates =
+    internals.factCandidates === false
+      ? []
+      : buildFactCandidates(parsed, difficulty.phraseMaxWords);
+  const extractionForSelect = [
+    ...extractionCandidates.filter(
+      (candidate) => !resolved.excludedIds.has(candidateIdOf(candidate, source)),
+    ),
+    ...factCandidates,
+  ];
   let selectedCandidates: Candidate[] = [];
   let selectWarnedTargetClamped = false;
   let selectionTarget = explicitTarget ?? 0;
@@ -245,7 +360,12 @@ export function generateClozeInternal(
     explicitTarget,
     target: selectionTarget,
     difficulty: request.difficultyValue,
-    backfillCandidates: extractionForSelect,
+    backfillCandidates: extractionForSelect.filter((candidate) =>
+      !candidate.reasons.includes('fact-term'),
+    ),
+    lateCandidates: extractionForSelect.filter((candidate) =>
+      candidate.reasons.includes('fact-term'),
+    ),
     backfillMinScore: difficulty.minCandidateScore - 1.25,
     options,
     normalization,

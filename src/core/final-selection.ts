@@ -48,6 +48,8 @@ export function buildFinalSelection(args: {
   backfillCandidates?: Candidate[];
   /** Lowest score a refill candidate may have; keeps quality above quota. */
   backfillMinScore?: number;
+  /** Fill-only candidates used after ordinary refill cannot reach target. */
+  lateCandidates?: Candidate[];
   options?: GenerationOptions;
   normalization?: NormalizationProfile;
   warnings?: ClozeWarning[];
@@ -327,33 +329,59 @@ export function buildFinalSelection(args: {
     return phraseStart !== undefined && phraseStart < prepared.range.start;
   };
 
+  const tryRefill = (
+    prepared: PreparedCandidate,
+    gap: number,
+    skipTruncated: boolean,
+  ): boolean => {
+    if (final.length >= args.target) return false;
+    if (skipTruncated && isTruncatedSubterm(prepared)) return false;
+    if (finalIndex.overlaps(prepared.range.start, prepared.range.end)) return false;
+    // A rejected manual include stays rejected; refill must not resurrect
+    // an override that already produced an ANSWER_VISIBLE warning.
+    if (args.forcedRangeKeys.has(rangeKeyOf(prepared.range))) return false;
+    if (!allowRepeats && usedNormalized.has(prepared.normalizedKey)) return false;
+    const capKey = blockCaps.keyFor(prepared.blockId, prepared.range.end);
+    if ((capCounts.get(capKey) ?? 0) >= blockCaps.capFor(prepared.blockId)) return false;
+    if (violatesGap(prepared, gap)) return false;
+    if (
+      visibility
+        .leakedKeys([
+          ...visibilityEntries(final),
+          {
+            key: prepared.normalizedKey,
+            surface: source.slice(prepared.range.start, prepared.range.end),
+            range: prepared.range,
+          },
+        ])
+        .has(prepared.normalizedKey)
+    ) {
+      return false;
+    }
+    addToFinal(prepared, false);
+    return true;
+  };
+
   if (args.target > 0 && final.length < args.target) {
     for (const prepared of backfillPool) {
       if (final.length >= args.target) break;
-      if (isTruncatedSubterm(prepared)) continue;
-      if (finalIndex.overlaps(prepared.range.start, prepared.range.end)) continue;
-      // A rejected manual include stays rejected; refill must not resurrect
-      // an override that already produced an ANSWER_VISIBLE warning.
-      if (args.forcedRangeKeys.has(rangeKeyOf(prepared.range))) continue;
-      if (!allowRepeats && usedNormalized.has(prepared.normalizedKey)) continue;
-      const capKey = blockCaps.keyFor(prepared.blockId, prepared.range.end);
-      if ((capCounts.get(capKey) ?? 0) >= blockCaps.capFor(prepared.blockId)) continue;
-      if (violatesGap(prepared, refillMinGap)) continue;
-      if (
-        visibility
-          .leakedKeys([
-            ...visibilityEntries(final),
-            {
-              key: prepared.normalizedKey,
-              surface: source.slice(prepared.range.start, prepared.range.end),
-              range: prepared.range,
-            },
-          ])
-          .has(prepared.normalizedKey)
-      ) {
-        continue;
+      tryRefill(prepared, refillMinGap, true);
+    }
+    // Fact seeds are the last resort: they may use quota normal selection and
+    // normal refill could not fill, but never displace either. A fact term is
+    // already a complete answer from the card owner, so the subterm guard does
+    // not apply; spacing, caps, repeats and visibility still do.
+    if (args.lateCandidates?.length && final.length < args.target) {
+      const latePool = dedupePrepared(
+        args.lateCandidates
+          .filter((candidate) => isRecord(candidate) && candidate.eligible === true)
+          .map(prepare)
+          .filter((entry): entry is PreparedCandidate => entry !== null),
+      ).sort(comparePreparedScore);
+      for (const prepared of latePool) {
+        if (final.length >= args.target) break;
+        tryRefill(prepared, refillMinGap, false);
       }
-      addToFinal(prepared, false);
     }
   }
 

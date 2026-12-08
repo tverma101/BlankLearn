@@ -208,6 +208,9 @@ export function selectCandidates(
   };
 
   const pool = allCandidates.filter((c) => {
+    // Fact seeds are fill-only; final selection offers them after normal
+    // selection and backfill, so they never displace a normal blank.
+    if (c.reasons.includes('fact-term')) return false;
     if (!c.eligible) return false;
     if (scoreOf(c) < resolved.minCandidateScore) return false;
     if (isContainedByPhrase(c)) return false;

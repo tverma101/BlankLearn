@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "algorithmVersion": "blanklearn-cloze-v36",
+  "algorithmVersion": "blanklearn-cloze-v37",
   "fixtures": [
     {
       "id": "acid-base",
@@ -9,20 +9,7 @@
       "points": [
         {
           "difficulty": 0,
-          "blankCount": 0,
-          "visibleAnswerRate": 0,
-          "duplicateAnswerRate": 0,
-          "headingBlankCount": 0,
-          "phraseBoundaryFailureCount": 0,
-          "keyFactRecall": 0,
-          "fillerRate": 0,
-          "exampleBlankCount": 0,
-          "mustNotBlankViolationCount": 0,
-          "ordinaryProseBlankCount": 0
-        },
-        {
-          "difficulty": 25,
-          "blankCount": 2,
+          "blankCount": 1,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
@@ -34,13 +21,26 @@
           "ordinaryProseBlankCount": 0
         },
         {
-          "difficulty": 50,
+          "difficulty": 25,
           "blankCount": 3,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
           "phraseBoundaryFailureCount": 0,
-          "keyFactRecall": 0.4,
+          "keyFactRecall": 0.6,
+          "fillerRate": 0,
+          "exampleBlankCount": 0,
+          "mustNotBlankViolationCount": 0,
+          "ordinaryProseBlankCount": 0
+        },
+        {
+          "difficulty": 50,
+          "blankCount": 4,
+          "visibleAnswerRate": 0,
+          "duplicateAnswerRate": 0,
+          "headingBlankCount": 0,
+          "phraseBoundaryFailureCount": 0,
+          "keyFactRecall": 0.6,
           "fillerRate": 0,
           "exampleBlankCount": 0,
           "mustNotBlankViolationCount": 0,
@@ -170,12 +170,12 @@
         },
         {
           "difficulty": 25,
-          "blankCount": 2,
+          "blankCount": 3,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
           "phraseBoundaryFailureCount": 0,
-          "keyFactRecall": 0.3333,
+          "keyFactRecall": 0.5,
           "fillerRate": 0,
           "exampleBlankCount": 0,
           "mustNotBlankViolationCount": 0,
@@ -183,12 +183,12 @@
         },
         {
           "difficulty": 50,
-          "blankCount": 5,
+          "blankCount": 6,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
           "phraseBoundaryFailureCount": 0,
-          "keyFactRecall": 0.3333,
+          "keyFactRecall": 0.5,
           "fillerRate": 0,
           "exampleBlankCount": 0,
           "mustNotBlankViolationCount": 0,
@@ -244,7 +244,7 @@
         },
         {
           "difficulty": 25,
-          "blankCount": 2,
+          "blankCount": 3,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
@@ -270,7 +270,7 @@
         },
         {
           "difficulty": 75,
-          "blankCount": 8,
+          "blankCount": 9,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
@@ -283,7 +283,7 @@
         },
         {
           "difficulty": 100,
-          "blankCount": 9,
+          "blankCount": 10,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
@@ -296,7 +296,7 @@
         }
       ],
       "monotonicityViolations": 0,
-      "maxBlankCount": 9
+      "maxBlankCount": 10
     },
     {
       "id": "french-revolution",
@@ -305,12 +305,12 @@
       "points": [
         {
           "difficulty": 0,
-          "blankCount": 0,
+          "blankCount": 1,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
           "phraseBoundaryFailureCount": 0,
-          "keyFactRecall": 0,
+          "keyFactRecall": 0.2,
           "fillerRate": 0,
           "exampleBlankCount": 0,
           "mustNotBlankViolationCount": 0,
@@ -318,12 +318,12 @@
         },
         {
           "difficulty": 25,
-          "blankCount": 3,
+          "blankCount": 4,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
           "phraseBoundaryFailureCount": 0,
-          "keyFactRecall": 0.6,
+          "keyFactRecall": 0.8,
           "fillerRate": 0,
           "exampleBlankCount": 0,
           "mustNotBlankViolationCount": 0,
@@ -379,12 +379,12 @@
       "points": [
         {
           "difficulty": 0,
-          "blankCount": 0,
+          "blankCount": 1,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
           "phraseBoundaryFailureCount": 0,
-          "keyFactRecall": 0,
+          "keyFactRecall": 0.1667,
           "fillerRate": 0,
           "exampleBlankCount": 0,
           "mustNotBlankViolationCount": 0,
@@ -418,12 +418,12 @@
         },
         {
           "difficulty": 75,
-          "blankCount": 10,
+          "blankCount": 11,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
           "phraseBoundaryFailureCount": 0,
-          "keyFactRecall": 0.8333,
+          "keyFactRecall": 1,
           "fillerRate": 0,
           "exampleBlankCount": 0,
           "mustNotBlankViolationCount": 0,
@@ -431,12 +431,12 @@
         },
         {
           "difficulty": 100,
-          "blankCount": 11,
+          "blankCount": 12,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
           "phraseBoundaryFailureCount": 0,
-          "keyFactRecall": 0.8333,
+          "keyFactRecall": 1,
           "fillerRate": 0,
           "exampleBlankCount": 0,
           "mustNotBlankViolationCount": 0,
@@ -444,7 +444,7 @@
         }
       ],
       "monotonicityViolations": 0,
-      "maxBlankCount": 11
+      "maxBlankCount": 12
     },
     {
       "id": "spanish-preterite",
@@ -466,12 +466,12 @@
         },
         {
           "difficulty": 25,
-          "blankCount": 0,
+          "blankCount": 1,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
           "phraseBoundaryFailureCount": 0,
-          "keyFactRecall": 0,
+          "keyFactRecall": 0.1667,
           "fillerRate": 0,
           "exampleBlankCount": 0,
           "mustNotBlankViolationCount": 0,
@@ -479,12 +479,12 @@
         },
         {
           "difficulty": 50,
-          "blankCount": 3,
+          "blankCount": 4,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
           "phraseBoundaryFailureCount": 0,
-          "keyFactRecall": 0.3333,
+          "keyFactRecall": 0.5,
           "fillerRate": 0,
           "exampleBlankCount": 0,
           "mustNotBlankViolationCount": 0,
@@ -492,12 +492,12 @@
         },
         {
           "difficulty": 75,
-          "blankCount": 4,
+          "blankCount": 5,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
           "phraseBoundaryFailureCount": 0,
-          "keyFactRecall": 0.3333,
+          "keyFactRecall": 0.5,
           "fillerRate": 0,
           "exampleBlankCount": 0,
           "mustNotBlankViolationCount": 0,
@@ -505,12 +505,12 @@
         },
         {
           "difficulty": 100,
-          "blankCount": 4,
+          "blankCount": 5,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
           "phraseBoundaryFailureCount": 0,
-          "keyFactRecall": 0.3333,
+          "keyFactRecall": 0.5,
           "fillerRate": 0,
           "exampleBlankCount": 0,
           "mustNotBlankViolationCount": 0,
@@ -518,7 +518,7 @@
         }
       ],
       "monotonicityViolations": 0,
-      "maxBlankCount": 4
+      "maxBlankCount": 5
     },
     {
       "id": "thermodynamics",
@@ -527,20 +527,7 @@
       "points": [
         {
           "difficulty": 0,
-          "blankCount": 0,
-          "visibleAnswerRate": 0,
-          "duplicateAnswerRate": 0,
-          "headingBlankCount": 0,
-          "phraseBoundaryFailureCount": 0,
-          "keyFactRecall": 0,
-          "fillerRate": 0,
-          "exampleBlankCount": 0,
-          "mustNotBlankViolationCount": 0,
-          "ordinaryProseBlankCount": 0
-        },
-        {
-          "difficulty": 25,
-          "blankCount": 3,
+          "blankCount": 2,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
@@ -552,13 +539,26 @@
           "ordinaryProseBlankCount": 0
         },
         {
-          "difficulty": 50,
-          "blankCount": 7,
+          "difficulty": 25,
+          "blankCount": 4,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
           "phraseBoundaryFailureCount": 0,
-          "keyFactRecall": 0.4286,
+          "keyFactRecall": 0.5714,
+          "fillerRate": 0,
+          "exampleBlankCount": 0,
+          "mustNotBlankViolationCount": 0,
+          "ordinaryProseBlankCount": 0
+        },
+        {
+          "difficulty": 50,
+          "blankCount": 8,
+          "visibleAnswerRate": 0,
+          "duplicateAnswerRate": 0,
+          "headingBlankCount": 0,
+          "phraseBoundaryFailureCount": 0,
+          "keyFactRecall": 0.5714,
           "fillerRate": 0,
           "exampleBlankCount": 0,
           "mustNotBlankViolationCount": 0,

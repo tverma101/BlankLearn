@@ -57,7 +57,7 @@ accepting them.
 The committed baseline is the current engine's honest starting point, not a
 target. At the time of writing:
 
-- key-fact recall at difficulty >= 50: **89 / 138 (0.645)**
+- key-fact recall at difficulty >= 50: **97 / 138 (0.703)**
 - zero visible-answer, duplicate, heading, phrase-boundary, filler, example and
   must-not-blank violations
 - all **8/8** fixtures monotonic
@@ -68,6 +68,18 @@ The key-fact number is intentionally reported as-is. Some definitions are
 paraphrased by the engine (for example, it may blank a related noun phrase
 instead of the exact sidecar wording), and the fixture set is small. Future
 engine work should move this number, and every PR should report the delta.
+
+The current number includes fact-card seeds: after normal selection and
+backfill, `generate.ts` offers the answer-side ranges of the cards extracted
+from the same parsed document as fill-only late candidates. Card terms are the
+notes' own answer side (`Glycolysis`, `electron transport chain`,
+`Stem-changing verbs`), so this covers compounds the noun-phrase prover
+deliberately rejects without re-parsing the document. Seeds never displace a
+normally selected blank; each is still subject to the same visible-answer,
+duplicate, heading, example, spacing and cap checks as every other candidate.
+The remaining recall gap is object/complement facts (`completed actions`,
+`hydrogen ion concentration`, `concavity`), which card extraction does not
+own.
 
 ## CI strategy
 

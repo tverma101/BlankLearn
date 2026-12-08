@@ -48,12 +48,16 @@ vi.mock('../../src/core/markdown.js', () => ({
   },
 }));
 
-vi.mock('../../src/core/candidates.js', () => ({
-  extractCandidates: () => ({
-    candidates: state.candidates,
-    warnings: state.extractWarnings,
-  }),
-}));
+vi.mock('../../src/core/candidates.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/core/candidates.js')>();
+  return {
+    ...actual,
+    extractCandidates: () => ({
+      candidates: state.candidates,
+      warnings: state.extractWarnings,
+    }),
+  };
+});
 
 vi.mock('../../src/core/select.js', () => ({
   selectCandidates: (extraction: CandidateExtraction) =>
