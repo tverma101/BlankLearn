@@ -107,6 +107,10 @@ describe('markup cards', () => {
       { term: 'Chemiosmosis', definition: 'Uses the molecule `ATP` to carry energy.' },
       { term: '[mitochondria](https://example.com)', definition: 'The powerhouse of the cell.' },
       { term: 'Mitochondrion', definition: 'See [the cell](https://example.com) for its role.' },
+      { term: 'LinkOnly', definition: '[cell](https://example.com)' },
+      { term: 'LinkAtEnd', definition: 'See [the cell](https://example.com)' },
+      { term: 'CodeOnly', definition: '`ATP`' },
+      { term: 'MathOnly', definition: '$x$' },
       {
         term: 'Quadratic formula',
         definition: 'The roots are given by $x = (-b \\pm \\sqrt{b^2-4ac})/2a$.',

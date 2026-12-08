@@ -113,6 +113,10 @@ describe('extractCards', () => {
       { term: 'Chemiosmosis', definition: 'Uses the molecule `ATP` to carry energy.' },
       { term: '[mitochondria](https://example.com)', definition: 'The powerhouse of the cell.' },
       { term: 'Mitochondrion', definition: 'See [the cell](https://example.com) for its role.' },
+      { term: 'LinkOnly', definition: '[cell](https://example.com)' },
+      { term: 'LinkAtEnd', definition: 'See [the cell](https://example.com)' },
+      { term: 'CodeOnly', definition: '`ATP`' },
+      { term: 'MathOnly', definition: '$x$' },
       {
         term: 'Quadratic formula',
         definition: 'The roots are given by $x = (-b \\pm \\sqrt{b^2-4ac})/2a$.',
@@ -128,6 +132,43 @@ describe('extractCards', () => {
     }
   });
 
+  it('uses one explicit-card rule for paragraphs, flat lists and nested lists', () => {
+    expect(extractCards('**ParaCode**: uses `ATP` to carry energy.')).toMatchObject([
+      { term: 'ParaCode', definition: 'uses `ATP` to carry energy.' },
+    ]);
+    expect(extractCards('**ParaMath**: $x$')).toMatchObject([
+      { term: 'ParaMath', definition: '$x$' },
+    ]);
+    expect(extractCards('**ParaLink**: [cell](https://example.com)')).toMatchObject([
+      { term: 'ParaLink', definition: '[cell](https://example.com)' },
+    ]);
+    expect(
+      extractCards('**ParaCode**: uses `ATP` to carry energy. Glycolysis splits glucose in half.'),
+    ).toMatchObject([
+      { term: 'ParaCode', definition: 'uses `ATP` to carry energy.' },
+      { term: 'Glycolysis', definition: 'splits glucose in half' },
+    ]);
+    expect(extractCards('- **FlatLink**: see [the cell](https://example.com) for its role.')).toMatchObject([
+      { term: 'FlatLink', definition: 'see [the cell](https://example.com) for its role.' },
+    ]);
+    expect(
+      extractCards(
+        ['- **OuterMath**: $x$', '  - **InnerCode**: uses `ATP` to carry energy.'].join('\n'),
+      ),
+    ).toMatchObject([
+      { term: 'OuterMath', definition: '$x$' },
+      { term: 'InnerCode', definition: 'uses `ATP` to carry energy.' },
+    ]);
+    expect(
+      extractCards(
+        ['- **OuterLink**: [cell](https://example.com)', '  - **InnerMath**: $x$'].join('\n'),
+      ),
+    ).toMatchObject([
+      { term: 'OuterLink', definition: '[cell](https://example.com)' },
+      { term: 'InnerMath', definition: '$x$' },
+    ]);
+  });
+
   it('still refuses inferred cards whose prose contains protected Markdown', () => {
     expect(extractCards('- Photosynthesis: converts $CO_2$ and water into glucose.')).toEqual([]);
     expect(extractCards('Photosynthesis converts $CO_2$ and water into glucose.')).toEqual([]);
@@ -135,6 +176,10 @@ describe('extractCards', () => {
       extractCards('- **Photosynthesis** means converting $CO_2$ and water into glucose.'),
     ).toEqual([]);
     expect(extractCards('- **Chemiosmosis** is using `ATP` to carry energy.')).toEqual([]);
+    expect(extractCards('- Chemiosmosis: uses `ATP` to carry energy.')).toEqual([]);
+    expect(
+      extractCards('Photosynthesis converts [light energy](https://example.com) into glucose.'),
+    ).toEqual([]);
   });
 
   it('keeps an explicit card inside an example section while inferred content stays protected', () => {
