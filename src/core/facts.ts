@@ -12,11 +12,13 @@
  *   3. key term in context: the first usable bold span becomes the answer and
  *      the sentence, with that span hidden, becomes the prompt.
  *
- * The safety boundary is the parsed document from `markdown.ts`: cards are
- * taken only from prose outside that parser's protected spans (code, math,
+ * The safety boundary is the parsed document from `markdown.ts`. Cards
+ * inferred from prose are taken only outside protected spans (code, math,
  * links, raw HTML, entities, front matter) and illustrative spans (worked
- * examples, sample problems, `for example` sentences). A card can never
- * create a blank inside content the cloze engine would preserve.
+ * examples, sample problems, `for example` sentences). A `**term**: ...` card
+ * is author-supplied, so it keeps its protected Markdown and example-section
+ * placement; fact seeds separately re-check both span sets, so an explicit
+ * card can never make the cloze engine blank protected or example content.
  */
 
 import { STOPWORDS, tokenizeNode } from './candidates.js';
@@ -283,6 +285,27 @@ function textNodesByBlock(parsed: ParsedDocument): Map<string, ParsedTextNode[]>
  */
 function proseUnits(parsed: ParsedDocument, nodesByBlock: Map<string, ParsedTextNode[]>): ProseUnit[] {
   const starts = lineStartsOf(parsed.sourceMarkdown);
+  const protectedByStart = [...parsed.protectedSpans].sort(
+    (a, b) => a.range.start - b.range.start || a.range.end - b.range.end,
+  );
+  const firstProtectedAtOrAfter = (offset: number): number => {
+    let lo = 0;
+    let hi = protectedByStart.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if ((protectedByStart[mid] as (typeof protectedByStart)[number]).range.start < offset) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  };
+  // Link text and its destination are separate protected spans; the syntax
+  // between them (`](`, `][`, a title quote) is not prose. Allow only those
+  // delimiters when bridging spans, never a word or a nested-list marker.
+  const isMarkupGap = (gap: string): boolean =>
+    /^[\s\]\[\(\)<>"'`*_{}~|.,;:!?]*$/u.test(gap);
   const units: ProseUnit[] = [];
   for (const block of parsed.blocks) {
     if (block.type !== 'paragraph' && block.type !== 'list-item' && block.type !== 'blockquote') {
@@ -293,12 +316,23 @@ function proseUnits(parsed: ParsedDocument, nodesByBlock: Map<string, ParsedText
     // Stop at the block's own last node. A containing list item's range can
     // include nested items; only its own nodes belong to this card unit.
     // A trailing protected span (math-only definition, link destination) has
-    // no text node of its own. Keep it when it is on the same source line: a
-    // nested list item always starts on a new line, so this cannot pull a
-    // child block into its parent's card unit.
+    // no text node of its own. Include those spans, but stop at a line break:
+    // a child block or a different source line is not this unit's text.
     const last = nodes[nodes.length - 1] as ParsedTextNode;
-    const tail = parsed.sourceMarkdown.slice(last.range.end, block.range.end).replace(/\s+$/u, '');
-    const end = tail === '' || tail.includes('\n') ? last.range.end : block.range.end;
+    let end = last.range.end;
+    for (let i = firstProtectedAtOrAfter(end); i < protectedByStart.length; i += 1) {
+      const span = protectedByStart[i] as (typeof protectedByStart)[number];
+      if (span.range.start >= block.range.end) break;
+      const gap = parsed.sourceMarkdown.slice(end, span.range.start);
+      if (/[\r\n]/u.test(gap) || !isMarkupGap(gap)) break;
+      const spanEnd = Math.min(block.range.end, span.range.end);
+      if (spanEnd > end) end = spanEnd;
+    }
+    // A nested item can make the block range cover later lines; only extend
+    // over delimiter characters on the card's own line (e.g. the closing `)`).
+    const lineTail =
+      parsed.sourceMarkdown.slice(end, block.range.end).split(/[\r\n]/u, 1)[0] ?? '';
+    if (isMarkupGap(lineTail)) end += lineTail.length;
     const mapped = mappedSlice(parsed.sourceMarkdown, block.range.start, end, {
       list: block.type === 'list-item',
       quote: block.type === 'blockquote' || block.type === 'list-item',
@@ -409,19 +443,20 @@ function trimDefinition(rest: string): string {
 /** Longest explicit card term, matching the import/API field limit. */
 const MAX_EXPLICIT_TERM = 1_000;
 
-/**
- * Confidence rules for an inferred term. An explicit card (`**term**: …` or
- * an import) is author-chosen, so its length and shape are not evidence
- * against it; only storage's field limit applies.
- */
-function isGoodTerm(term: string, explicit = false): boolean {
+/** An explicit card is author-chosen; only storage's field limit applies. */
+function isExplicitTerm(term: string): boolean {
+  const p = plain(term);
+  return p.length > 0 && p.length <= MAX_EXPLICIT_TERM;
+}
+
+/** Confidence rules for a term inferred from prose. */
+function isGoodTerm(term: string): boolean {
   const p = plain(term);
   if (!p) return false;
-  // Explicit cards may contain code, links or math; inferred terms may not,
-  // except for a term that is itself a complete math span.
-  if (!explicit && hasUnsafe(term) && !/^\$[^$]+\$$/.test(term.trim())) return false;
+  // Inferred terms may contain code, links or math only when the term is a
+  // complete math span; explicit cards are handled by isExplicitTerm instead.
+  if (hasUnsafe(term) && !/^\$[^$]+\$$/.test(term.trim())) return false;
   const words = p.split(' ');
-  if (explicit) return p.length <= MAX_EXPLICIT_TERM;
   if (words.length > 5 || p.length > 60) return false;
   const first = (words[0] as string).toLowerCase();
   if (LEADING_SKIP.has(first)) return false;
@@ -450,7 +485,7 @@ function definitionFrom(sentence: string): DefinitionCandidate | null {
     const definition = explicit
       ? (bold[4] as string).trim()
       : trimDefinition(bold[4] as string);
-    if (isGoodTerm(term, explicit) && wordsIn(definition).length >= (explicit ? 1 : 2)) {
+    if ((explicit || isGoodTerm(term)) && wordsIn(definition).length >= (explicit ? 1 : 2)) {
       const termIndex = bold[0].indexOf(term);
       const definitionIndex = bold[0].lastIndexOf(definition);
       return {
@@ -805,48 +840,86 @@ function extractCardRecords(
     });
   };
 
+  // One admission rule for definition cards: an explicit `**term**: ...` card
+  // is author-supplied and keeps protected Markdown and example placement;
+  // an inferred card must stay outside protected/illustrative spans and must
+  // not put protected Markdown in its definition.
+  const definitionAllowed = (
+    def: DefinitionCandidate,
+    contextRange: SourceRange,
+    termRange: SourceRange,
+    definitionRange: SourceRange,
+  ): boolean => {
+    if (def.explicit === true) {
+      return isExplicitTerm(def.term) && wordsIn(def.definition).length >= 1;
+    }
+    return (
+      !isIllustrative(contextRange) &&
+      !isUnsafeContext(contextRange) &&
+      !isProtected(termRange) &&
+      !entirelyProtected(definitionRange) &&
+      !hasProtectedMarkup(def.definition)
+    );
+  };
+
   // Walk prose and tables in source order.
   const items: Array<{ line: number; run: () => void }> = [];
   for (const block of prose) {
     items.push({
       line: block.line,
       run: () => {
+        const whole = mappedRange(block);
         if (block.list) {
-          const whole = mappedRange(block);
-          if (whole) {
-            const def = definitionFrom(block.text) ?? listDefinition(block.text);
-            if (def) {
-              const explicit = def.explicit === true;
-              // An explicit `**term**: definition` is authored content, not a
-              // candidate inferred from prose. Keep its protected Markdown
-              // and example-section placement intact; inferred list entries
-              // still obey both parser guards. Fact seeds re-check protected
-              // and illustrative spans, so this cannot blank either one.
-              if (explicit || (!isIllustrative(whole) && !isUnsafeContext(whole))) {
-                const termRange = mappedRange(block, def.termIndex, def.termIndex + def.term.length);
-                const definitionRange = mappedRange(
-                  block,
-                  def.definitionIndex,
-                  def.definitionIndex + def.definition.length,
+          const explicitDef = definitionFrom(block.text);
+          if (explicitDef?.explicit) {
+            if (whole) {
+              const termRange = mappedRange(
+                block,
+                explicitDef.termIndex,
+                explicitDef.termIndex + explicitDef.term.length,
+              );
+              const definitionRange = mappedRange(
+                block,
+                explicitDef.definitionIndex,
+                explicitDef.definitionIndex + explicitDef.definition.length,
+              );
+              if (
+                termRange &&
+                definitionRange &&
+                definitionAllowed(explicitDef, whole, termRange, definitionRange)
+              ) {
+                add(
+                  'definition',
+                  explicitDef.term,
+                  explicitDef.definition,
+                  block.text,
+                  block.line,
+                  termRange,
                 );
-                if (
-                  termRange &&
-                  definitionRange &&
-                  (explicit ||
-                    (!isProtected(termRange) &&
-                      !entirelyProtected(definitionRange) &&
-                      !hasProtectedMarkup(def.definition)))
-                ) {
-                  add('definition', def.term, def.definition, block.text, block.line, termRange);
-                  return;
-                }
               }
+            }
+            return;
+          }
+          const def = listDefinition(block.text);
+          if (whole && def) {
+            const termRange = mappedRange(block, def.termIndex, def.termIndex + def.term.length);
+            const definitionRange = mappedRange(
+              block,
+              def.definitionIndex,
+              def.definitionIndex + def.definition.length,
+            );
+            if (
+              termRange &&
+              definitionRange &&
+              definitionAllowed(def, whole, termRange, definitionRange)
+            ) {
+              add('definition', def.term, def.definition, block.text, block.line, termRange);
             }
           }
         }
         for (const sentence of sentencesOf(block.text)) {
           const range = mappedRange(block, sentence.start, sentence.end);
-          if (!range || isIllustrative(range) || isUnsafeContext(range)) continue;
+          if (!range) continue;
           const def = definitionFrom(sentence.text) ?? sentenceFact(sentence.text);
           if (def) {
             const termRange = sentenceRange(block, sentence, def.termIndex, def.term.length);
@@ -859,14 +932,13 @@ function extractCardRecords(
             if (
               termRange &&
               definitionRange &&
-              !isProtected(termRange) &&
-              !entirelyProtected(definitionRange) &&
-              !hasProtectedMarkup(def.definition)
+              definitionAllowed(def, range, termRange, definitionRange)
             ) {
               add('definition', def.term, def.definition, sentence.text, block.line, termRange);
             }
             continue;
           }
+          if (isIllustrative(range) || isUnsafeContext(range)) continue;
           // One key term per sentence, so a prompt never shows another card's answer from the same sentence.
           for (const b of sentence.text.matchAll(/(\*\*|__)(.+?)\1/g)) {
             const answer = b[2] as string;
