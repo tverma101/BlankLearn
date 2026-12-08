@@ -13,7 +13,13 @@ import {
   normalizeSurface,
 } from './candidate-utils.js';
 import { createAnswerVisibility } from './leaks.js';
-import { IntervalSet, buildRangeIndex, rangeKeyOf, validSourceRange } from './ranges.js';
+import {
+  IntervalSet,
+  buildRangeIndex,
+  rangeKeyOf,
+  validSourceRange,
+  type RangeIndex,
+} from './ranges.js';
 import {
   DEFAULT_MIN_TOKEN_GAP,
   OBJECT_SEED_MIN_TOKEN_GAP,
@@ -53,6 +59,10 @@ export function buildFinalSelection(args: {
   lateCandidates?: Candidate[];
   /** Object/complement terms offered after the difficulty ramp. */
   objectCandidates?: Candidate[];
+  /** Sentences that carry narrative, not subject-matter, content. Automatic
+   * blanks inside them are removed after the ramp and their slots are refilled
+   * from non-narrative terms; manual includes are never overridden. */
+  narrativeIndex?: RangeIndex;
   options?: GenerationOptions;
   normalization?: NormalizationProfile;
   warnings?: ClozeWarning[];
@@ -371,33 +381,52 @@ export function buildFinalSelection(args: {
     return true;
   };
 
+  // Card terms carry the extractor's own study evidence. They are the answer
+  // side of a definition the guide already asks about, so one visible predicate
+  // between them and an existing blank is a definition relation, not a
+  // closeness leak. This is the same one-token rule object seeds already use:
+  // `A catalyst lowers activation energy` and `the electron transport chain
+  // pumps protons` are definition sentences whose two sides may both be tested.
+  //
+  // Compound and hyphenated card terms outrank generic refill: they are
+  // exactly the answer side the extractor often scores below threshold
+  // (`sorted array`, `stationary point`, `Estates-General`), while refill
+  // is sub-threshold prose. A one-word card subject (`writer`) is only the
+  // sentence subject, so it keeps the old last-resort order below, but it is
+  // still card evidence and takes the definition gap when it is used.
+  //
+  // Pools are materialized on first use. A quiz that already met its target
+  // and selected no narrative blank must not pay to prepare every late and
+  // object candidate, which on a 100 KiB source is most of a second pass.
+  const isCompoundCardTerm = (candidate: Candidate): boolean =>
+    candidate.kind === 'phrase' || /[-/]/u.test(candidate.surface);
+  let latePool: { priority: PreparedCandidate[]; deferred: PreparedCandidate[] } | null = null;
+  const late = () =>
+    (latePool ??= (() => {
+      const pool = dedupePrepared(
+        (args.lateCandidates ?? [])
+          .filter((candidate) => isRecord(candidate) && candidate.eligible === true)
+          .map(prepare)
+          .filter((entry): entry is PreparedCandidate => entry !== null),
+      ).sort(comparePreparedScore);
+      return {
+        priority: pool.filter((entry) => isCompoundCardTerm(entry.candidate)),
+        deferred: pool.filter((entry) => !isCompoundCardTerm(entry.candidate)),
+      };
+    })());
+
   if (args.target > 0 && final.length < args.target) {
-    const latePool = dedupePrepared(
-      (args.lateCandidates ?? [])
-        .filter((candidate) => isRecord(candidate) && candidate.eligible === true)
-        .map(prepare)
-        .filter((entry): entry is PreparedCandidate => entry !== null),
-    ).sort(comparePreparedScore);
-    // Compound and hyphenated card terms outrank generic refill: they are
-    // exactly the answer side the extractor often scores below threshold
-    // (`sorted array`, `stationary point`, `Estates-General`), while refill
-    // is sub-threshold prose. A one-word card subject (`writer`) is only the
-    // sentence subject, so it keeps the old last-resort role below.
-    const isCompoundCardTerm = (candidate: Candidate): boolean =>
-      candidate.kind === 'phrase' || /[-/]/u.test(candidate.surface);
-    const priorityLate = latePool.filter((entry) => isCompoundCardTerm(entry.candidate));
-    const deferredLate = latePool.filter((entry) => !isCompoundCardTerm(entry.candidate));
-    for (const prepared of priorityLate) {
+    for (const prepared of late().priority) {
       if (final.length >= args.target) break;
-      tryRefill(prepared, refillMinGap, false);
+      tryRefill(prepared, objectSeedMinGap, false);
     }
     for (const prepared of backfillPool) {
       if (final.length >= args.target) break;
       tryRefill(prepared, refillMinGap, true);
     }
-    for (const prepared of deferredLate) {
+    for (const prepared of late().deferred) {
       if (final.length >= args.target) break;
-      tryRefill(prepared, refillMinGap, false);
+      tryRefill(prepared, objectSeedMinGap, false);
     }
   }
 
@@ -426,23 +455,54 @@ export function buildFinalSelection(args: {
   // spacing the ramp actually kept — not a slot that a lower-scored backfill
   // is about to lose. A seed is a complete answer from its owner, so the
   // subterm guard does not apply; spacing, caps, repeats and visibility do.
-  if (
-    args.target > 0 &&
-    result.length < args.target &&
-    args.objectCandidates?.length
-  ) {
-    resetFinal(result);
-    const objectPool = dedupePrepared(
-      args.objectCandidates
+  let objectPoolCache: PreparedCandidate[] | null = null;
+  const objectPool = () =>
+    (objectPoolCache ??= dedupePrepared(
+      (args.objectCandidates ?? [])
         .filter((candidate) => isRecord(candidate) && candidate.eligible === true)
         .map(prepare)
         .filter((entry): entry is PreparedCandidate => entry !== null),
-    ).sort(comparePreparedScore);
-    for (const prepared of objectPool) {
+    ).sort(comparePreparedScore));
+  if (args.target > 0 && result.length < args.target && objectPool().length > 0) {
+    resetFinal(result);
+    for (const prepared of objectPool()) {
       if (final.length >= args.target) break;
       tryRefill(prepared, objectSeedMinGap, false);
     }
     result = final;
+  }
+
+  // Narrative prose is not a question. Remove automatic narrative blanks
+  // after the ramp and object pass have settled the quiz, then refill those
+  // exact slots from non-narrative terms. A manual include stays
+  // user-controlled. Filtering after the ramp preserves the real blanks the
+  // ramp kept instead of shrinking the whole exercise with the filler.
+  const narrativeIndex = args.narrativeIndex;
+  if (narrativeIndex !== undefined) {
+    const settledCount = result.length;
+    const narrativeFree = (entry: PreparedCandidate): boolean =>
+      !narrativeIndex.overlaps(entry.range.start, entry.range.end);
+    const withoutNarrative = result.filter((entry) => entry.forced || narrativeFree(entry));
+    if (withoutNarrative.length < result.length) {
+      resetFinal(withoutNarrative);
+      for (const prepared of late().priority.filter(narrativeFree)) {
+        if (final.length >= settledCount) break;
+        tryRefill(prepared, objectSeedMinGap, false);
+      }
+      for (const prepared of backfillPool.filter(narrativeFree)) {
+        if (final.length >= settledCount) break;
+        tryRefill(prepared, refillMinGap, true);
+      }
+      for (const prepared of late().deferred.filter(narrativeFree)) {
+        if (final.length >= settledCount) break;
+        tryRefill(prepared, objectSeedMinGap, false);
+      }
+      for (const prepared of objectPool().filter(narrativeFree)) {
+        if (final.length >= settledCount) break;
+        tryRefill(prepared, objectSeedMinGap, false);
+      }
+      result = final;
+    }
   }
   return result;
 }

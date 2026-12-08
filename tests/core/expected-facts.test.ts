@@ -75,8 +75,8 @@ describe('expected-fact gate', () => {
       cuePrecision: 1,
       cueRecall: 1,
       defaultDifficulty: 50,
-      defaultBlankCount: 60,
-      defaultAnswerHits: 60,
+      defaultBlankCount: 61,
+      defaultAnswerHits: 61,
       defaultAnswerFalsePositiveCount: 0,
       defaultAnswerPrecision: 1,
       defaultAnswerRecall: 1,
@@ -139,12 +139,12 @@ describe('expected-fact gate', () => {
     expect(issues.map((issue) => issue.metric)).toContain('expectedAnswerFalsePositiveCount');
   });
 
-  it('pins live key-fact recall at 119/138 and keeps the baseline there', () => {
+  it('pins live key-fact recall at 123/138 and keeps the baseline there', () => {
     const report = buildQualityReport(FIXTURES.map(loadFixture));
     expect({
       blanked: report.totals.keyFactsBlanked,
       total: report.totals.keyFactCount,
-    }).toEqual({ blanked: 119, total: 138 });
+    }).toEqual({ blanked: 123, total: 138 });
 
     const baseline = JSON.parse(
       readFileSync(new URL('../quality/baseline.json', import.meta.url), 'utf8'),
@@ -176,10 +176,11 @@ describe('expected-fact gate', () => {
     const report = evaluateQualityFixture(loadFixture('french-revolution'));
     const point = report.points.find((entry) => entry.difficulty === 50);
     const expected = report.expectedFacts?.points.find((entry) => entry.difficulty === 50);
-    // The Estates-General card seed now outranks one sub-threshold refill
-    // prose blank, so the labelled ordinary-prose count drops to one while
-    // every definition still has an answer.
-    expect(point?.ordinaryProseBlankCount).toBe(1);
+    // Narrative eligibility removes the anecdote blanks (`Paris`,
+    // `short timeline` at d75/d100, `lecture`, `portraits`, `discussion`),
+    // so the labelled ordinary-prose count is zero and every definition
+    // still has an answer.
+    expect(point?.ordinaryProseBlankCount).toBe(0);
     // All four definitions, `symbol of royal authority` (inside the
     // Storming-of-the-Bastille answer), the `Estates-General` cue, and the
     // copula complements `representative assembly`, `three estates`,

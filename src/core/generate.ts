@@ -11,6 +11,7 @@ import { resolveDifficulty } from './difficulty.js';
 import { extractFactTermRanges } from './facts.js';
 import { buildFactSeeds } from './fact-seeds.js';
 import { buildObjectSeeds } from './object-seeds.js';
+import { buildNarrativeRangeIndex } from './narrative.js';
 import { rangeKeyOf } from './ranges.js';
 import { parseMarkdownDocument } from './markdown.js';
 import { selectCandidates } from './select.js';
@@ -255,6 +256,11 @@ export function generateClozeInternal(
             shadowedRangeKeys: objectSeeds.shadowedRangeKeys,
           };
         })();
+  // Narrative sentences are not cloze content. Final selection owns the
+  // filter because it runs after the difficulty ramp: removing a narrative
+  // blank from the settled set and refilling that slot preserves the ramp's
+  // real blanks instead of shrinking the whole quiz with the filler.
+  const narrativeIndex = buildNarrativeRangeIndex(parsed);
   const extractionForSelect = [
     ...extractionCandidates.filter(
       (candidate) =>
@@ -307,6 +313,7 @@ export function generateClozeInternal(
     options,
     normalization,
     warnings,
+    narrativeIndex,
   });
 
   if (

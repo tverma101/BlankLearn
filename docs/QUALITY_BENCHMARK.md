@@ -32,10 +32,14 @@ with a fenced code block, language learning, physics, and neuroscience. Each
   must never become a study card. Every label must overlap an illustrative,
   protected, or `ordinaryProse` span already produced by the parser; the
   harness rejects a label that is not grounded that way.
-- `ordinaryProse`: narrative sentences outside the definitions. The product
-  contract protects examples and headings outright; ordinary prose is content-
-  bearing and can be quizzed, so this metric uses the committed baseline as a
-  ceiling rather than demanding zero. A new blank in ordinary prose fails.
+- `ordinaryProse`: narrative sentences outside the definitions (`The lecture
+  began with a map of Paris and a short timeline.`). `src/core/narrative.ts`
+  treats a declarative as narrative when its first finite predicate is past
+  tense and its clause subject has no proven proper name; selection removes
+  those blanks after the difficulty ramp and refills the slot from
+  non-narrative terms. The measured count is **0 at every fixture and
+  difficulty**, so the committed baseline records 0 and any narrative blank
+  fails the gate. Example and heading protection is separate and unchanged.
 
 Every difficulty in `QUALITY_DIFFICULTIES` (0, 25, 50, 75, 100) is generated for
 every fixture. Running the whole benchmark is a few hundred milliseconds; the
@@ -78,25 +82,28 @@ The committed baseline is the gate's recorded floor, not a target. The stored
 key-fact values now match the live run, and the expected-fact entries are current
 measurements. At the time of writing:
 
-- key-fact recall at difficulty >= 50: **119 / 138 (0.862)**; the committed gate
+- key-fact recall at difficulty >= 50: **123 / 138 (0.891)**; the committed gate
   baseline records the same value, so a 3-point regression is caught
 - card precision: **32 / 32 (1.000)**; no labelled must-not-card span yields a
   card
 - expected facts: **8 fixtures, 32 labelled cue/answer pairs**; cue precision
   and recall are **32/32 (1.000)**; at default difficulty 50, answer precision
-  is **60/60 (1.000)**, answer recall and fact recall are **32/32 (1.000)**, and
-  there are **0** expected-answer false positives. The French Revolution
-  fixture's one ordinary-prose blank (`Paris`) is excluded from expected-answer
-  precision and remains capped by the separate `ordinaryProseBlankCount`
-  baseline at 1. The gate pins the per-fixture and
+  is **61/61 (1.000)**, answer recall and fact recall are **32/32 (1.000)**, and
+  there are **0** expected-answer false positives. No fixture has an
+  ordinary-prose blank at any difficulty. The gate pins the per-fixture and
   per-difficulty measured values in the baseline; the #110 floors are 0.80
   precision and 0.70 recall at default settings, so the current run passes
   both.
 - zero visible-answer, duplicate, heading, phrase-boundary, filler, example and
   must-not-blank violations
 - all **8/8** fixtures monotonic
-- ordinary-prose blanks: 0 at difficulty 25, 0-5 at difficulty 100 depending on
-  the fixture
+- ordinary-prose blanks: **0** at every difficulty; before the narrative rule
+  the same fixtures produced 42 across the five difficulties
+- blank counts at difficulties 75 and 100 fall by 1-5 per fixture because the
+  removed blanks were staging sentences; no subject-matter blank disappeared —
+  thermodynamics gains `catalyst` and cell-energy regains `electron transport
+  chain` (the bin-by-bin diff is recorded above the determinism pins in
+  `tests/core/cloze-determinism.test.ts`)
 
 The key-fact number is intentionally reported as-is. Some definitions are
 paraphrased by the engine (for example, it may blank a related noun phrase
