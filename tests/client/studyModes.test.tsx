@@ -564,11 +564,30 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
       expect.stringMatching(/^4\. What oxygen becomes2 terms$/)
     ]);
     fireEvent.click(parts[1]!);
-    // Read once: the part's own notes, then hide them.
+    // Read: the part's own notes.
     expect(screen.getByLabelText(/^Notes: 1\. Exergonic/).textContent).toContain('Exergonic');
-    fireEvent.click(screen.getByRole('button', { name: 'Hide it and write' }));
-    expect(screen.queryByLabelText(/^Notes:/)).toBeNull();
+    expect(screen.getByText('Step 1 of 3 · Read')).toBeTruthy();
     const sent = calls.length;
+    // Type over the notes: the part as plain text, each key marked right or wrong.
+    fireEvent.click(screen.getByRole('button', { name: 'Type it out' }));
+    expect(screen.getByText('Step 2 of 3 · Type it out')).toBeTruthy();
+    const typing = document.querySelector('.to-text')!;
+    expect(typing.textContent).toContain('Exergonic means energy is released.');
+    expect(typing.textContent).not.toContain('**');
+    const box = screen.getByLabelText('Type the notes out');
+    fireEvent.change(box, { target: { value: '1. Exergx' } });
+    expect(document.querySelectorAll('.to-bad')).toHaveLength(1);
+    expect(document.querySelector('.to-bad')?.textContent).toBe('o');
+    expect(screen.getByText(/typed · 89% right$/)).toBeTruthy();
+    // Pasting doesn't count as typing.
+    expect(fireEvent.paste(box)).toBe(false);
+    // Then hide it: the memory box starts empty and the notes are gone.
+    fireEvent.click(screen.getByRole('button', { name: 'Hide it and write from memory' }));
+    expect(screen.queryByLabelText(/^Notes:/)).toBeNull();
+    expect(screen.getByText('Step 3 of 3 · From memory')).toBeTruthy();
+    expect((screen.getByLabelText('Everything you remember') as HTMLTextAreaElement).value).toBe('');
+    // The copy is practice only: nothing is saved or sent.
+    expect(loadProgress(recentIdFor(NOTES)).attempts).toHaveLength(0);
     const check = () => fireEvent.click(screen.getByRole('button', { name: 'Check what I recalled' }));
     fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'Exergonic reactions release energy; anabolic ones build.' } });
     check();
@@ -585,7 +604,14 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     expect(screen.getByRole('heading', { name: 'Re-read the 2 you left out' })).toBeTruthy();
     const left = document.querySelectorAll('.recall-left li');
     expect([...left].map((li) => li.querySelector('strong')?.textContent)).toEqual(['Catabolic', 'Endergonic']);
-    fireEvent.click(screen.getByRole('button', { name: 'Hide it and rewrite' }));
+    // Type out only the missing sentences, then rewrite from memory.
+    fireEvent.click(screen.getByRole('button', { name: 'Type them out first' }));
+    expect(screen.getByRole('heading', { name: 'Type out the 2 you left out' })).toBeTruthy();
+    const shown = document.querySelector('.to-text')?.textContent ?? '';
+    expect(shown).toContain('Catabolic');
+    expect(shown).not.toContain('Exergonic');
+    expect(document.querySelector('.to-text')!.textContent!.startsWith('Catabolic reactions')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide it and write from memory' }));
     expect(screen.getByRole('heading', { name: 'Write the 2 you left out' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'catabolic' } });
     check();
@@ -609,7 +635,7 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     await openSet();
     goToMode('Recall');
     fireEvent.click((await screen.findAllByRole('button', { name: /terms$/ }))[0]!);
-    fireEvent.click(screen.getByRole('button', { name: 'Hide it and write' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to writing from memory' }));
     fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'Exergonic, anabolic, 2 ATP' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check what I recalled' }));
     expect(document.querySelector('.recall .display-num')?.textContent).toBe(`3 / ${CARDS.length}`);

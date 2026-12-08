@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StudyCard } from '../../src/core/facts';
-import { cardsInSection, checkRecall, recallSections } from '../../src/core/recall';
+import { cardsInSection, checkRecall, recallSections, typedMatches, typingText } from '../../src/core/recall';
 
 const card = (id: string, term: string): StudyCard => ({ id, kind: 'definition', term, definition: 'x', context: 'x', line: 1 });
 const CARDS = [
@@ -69,3 +69,71 @@ describe('recall sections', () => {
     expect(cardsInSection(cards, null)).toHaveLength(3);
   });
 });
+
+describe('typing it out', () => {
+  it('turns Markdown into the plain lines a learner types', () => {
+    const md = [
+      '---',
+      'title: Cells',
+      '---',
+      '# 1. Cells',
+      '',
+      '- **Mitochondria** make *ATP* — the cell’s “energy”.',
+      '- [x] See [the diagram](https://example.com) and `code_name`.',
+      '> Quoted $E = mc^2$ line',
+      '',
+      '| a | b |',
+      '|---|---|',
+      '```py',
+      'def f(x):',
+      '    return x',
+      '```',
+      '***',
+      'snake_case stays…'
+    ].join('\n');
+    expect(typingText(md).split('\n')).toEqual([
+      '1. Cells',
+      'Mitochondria make ATP - the cell\'s "energy".',
+      'See the diagram and code_name.',
+      'Quoted E = mc^2 line',
+      '| a | b |',
+      'def f(x):',
+      '    return x',
+      'snake_case stays...'
+    ]);
+  });
+
+  it('types math as it reads, not as TeX', () => {
+    const md = [
+      'Why $\\text{ATP}$ and $\\text{NAD}^+$ differ from $\\text{NADPH}$; $\\text{Fe}^{3+}$ is ferric.',
+      '$6CO_2 + 6H_2O \\to C_6H_{12}O_6$ at $\\frac{\\text{mol}}{L}$, $x^{n+1}$ and $\\Delta G \\leq 0$.',
+      'It costs \\$5.',
+      '$$',
+      'E = mc^2 \\times \\left( 1 \\right)',
+      '$$'
+    ].join('\n');
+    expect(typingText(md).split('\n')).toEqual([
+      'Why ATP and NAD+ differ from NADPH; Fe3+ is ferric.',
+      '6CO2 + 6H2O → C6H12O6 at mol/L, x^(n+1) and ΔG ≤ 0.',
+      'It costs $5.',
+      'E = mc^2 × ( 1 )'
+    ]);
+  });
+
+  it('is deterministic', () => {
+    const md = '## A\n\n**B** is _c_.';
+    expect(typingText(md)).toBe(typingText(md));
+    expect(typingText(md)).toBe('A\nB is c.');
+  });
+
+  it('matches typed keys: exact for keyboard characters, Enter or space at a line end, any key for symbols', () => {
+    expect(typedMatches('a', 'a')).toBe(true);
+    expect(typedMatches('a', 'A')).toBe(false);
+    expect(typedMatches('\n', '\n')).toBe(true);
+    expect(typedMatches('\n', ' ')).toBe(true);
+    expect(typedMatches('\n', 'x')).toBe(false);
+    expect(typedMatches('π', 'p')).toBe(true);
+    expect(typedMatches('→', '\n')).toBe(false);
+  });
+});
+
