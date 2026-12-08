@@ -16,7 +16,9 @@
     "start": "node dist-server/server/index.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "quality": "tsx src/cli/quality.ts",
+    "quality:update": "tsx src/cli/quality.ts --update"
   },
   "dependencies": {
     "@fastify/cors": "11.4.3",

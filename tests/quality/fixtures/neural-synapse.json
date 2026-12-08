@@ -1,0 +1,20 @@
+{
+  "title": "Signaling between neurons",
+  "subject": "neuroscience",
+  "keyFacts": [
+    "axon",
+    "action potential",
+    "synapse",
+    "synaptic cleft",
+    "neurotransmitters",
+    "postsynaptic cell"
+  ],
+  "mustNotBlank": [
+    "For example, acetylcholine triggers muscle contraction at the neuromuscular junction.",
+    "Sample problem: predict the effect of a drug that blocks voltage-gated sodium channels."
+  ],
+  "ordinaryProse": [
+    "The diagram showed three cells and two arrows.",
+    "The class labelled the parts before the quiz."
+  ]
+}

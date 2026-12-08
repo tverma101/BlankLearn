@@ -1,0 +1,19 @@
+{
+  "title": "Acid-base chemistry",
+  "subject": "chemistry",
+  "keyFacts": [
+    "Brønsted acid",
+    "proton",
+    "hydrogen ion concentration",
+    "buffer",
+    "equivalence point"
+  ],
+  "mustNotBlank": [
+    "For example, adding 0.10 mol HCl to 1.0 L water gives a pH near 1.0.",
+    "Sample problem: titrate 25.0 mL of 0.100 M NaOH with 0.100 M HCl."
+  ],
+  "ordinaryProse": [
+    "The flask felt cool during the first minute of the trial.",
+    "The indicator changed colour after the endpoint."
+  ]
+}

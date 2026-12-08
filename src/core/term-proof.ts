@@ -147,7 +147,7 @@ const SUBJECT_AUXILIARIES = new Set(
  * `cat sat`) from being read as nouns. */
 const IRREGULAR_PAST = new Set(
   (
-    'sat ran went came saw knew thought made took gave found held kept left led met paid read rose sent spent stood taught told wrote built bought caught chose drew drove fell fought flew forgot got grew heard hid hit lost meant put said sold sought spoke stole struck swam threw understood won wore bit broke brought drank ate fed felt had sang slept ' +
+    'sat ran went came became saw knew thought made took gave found held kept left led met paid read rose sent spent stood taught told wrote built bought caught chose drew drove fell fought flew forgot got grew heard hid hit lost meant put said sold sought spoke stole struck swam threw understood won wore bit broke brought drank ate fed felt had sang slept ' +
     'worn broken chosen drawn driven eaten fallen forgotten given grown hidden known spoken stolen taken written bound done gone'
   ).split(/\s+/),
 );
@@ -422,6 +422,7 @@ function nameSpanAt(
   if (
     !isWord(headTok) ||
     !gapIsWhitespace(headTok.node, toks[nameEnd] as TermToken, headTok) ||
+    isBareFunctionWord(headTok) ||
     isAdverbToken(headTok) ||
     isVerbForm(headTok)
   ) {

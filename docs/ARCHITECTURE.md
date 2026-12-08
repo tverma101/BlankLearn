@@ -100,6 +100,7 @@ HTTP, React, or rendering code, and the client only sees the server API.
 - Core request/difficulty: `src/core/request.ts`, `src/core/difficulty.ts`, `src/core/selection-policy.ts`, related tests.
 - Core parsing/selection: `src/core/markdown.ts`, `src/core/illustrative.ts`, `src/core/term-proof.ts`, `src/core/candidates.ts`, `src/core/overrides.ts`, `src/core/select.ts`, `src/core/final-selection.ts`, `src/core/output.ts`, `src/core/generate.ts`, related tests.
 - Core grading/export/utilities: `src/core/normalize.ts`, `src/core/grade.ts`, `src/core/export.ts`, `src/core/hash.ts`, `src/core/candidate-utils.ts`, `src/core/ranges.ts`, `src/core/leaks.ts`, `src/core/warnings.ts`, related tests.
+- Quality benchmark: `src/core/quality.ts` (pure metrics and gate), `src/cli/quality.ts` (I/O), `tests/quality/*`, `docs/QUALITY_BENCHMARK.md`.
 - API: `src/server/*`, `tests/server/*`.
 - UX: `src/client/*`, `tests/client/*`.
 

@@ -1,0 +1,19 @@
+{
+  "title": "The French Revolution",
+  "subject": "history",
+  "keyFacts": [
+    "Estates-General",
+    "Third Estate",
+    "National Assembly",
+    "Storming of the Bastille",
+    "Reign of Terror"
+  ],
+  "mustNotBlank": [
+    "For example, the Tennis Court Oath pledged the deputies not to disperse.",
+    "Sample source: a pamphlet accused the queen of wasting public money."
+  ],
+  "ordinaryProse": [
+    "The lecture began with a map of Paris and a short timeline.",
+    "Students compared two portraits before the discussion."
+  ]
+}
