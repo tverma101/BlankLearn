@@ -77,6 +77,25 @@ paraphrased by the engine (for example, it may blank a related noun phrase
 instead of the exact sidecar wording), and the fixture set is small. Future
 engine work should move this number, and every PR should report the delta.
 
+## Adversarial precision stress set
+
+`tests/quality/adversarial/worked-examples.md` is a separate fixture, not part
+of `tests/quality/fixtures` or the committed quality baseline. It contains two
+ordinary definition cards plus an example section full of content a naive
+extractor would card: bolded terms, colon definitions, nested list examples,
+inline code and math, a fenced block with `term: definition` lines, a footnote,
+an Example table column, and image/link captions.
+
+The fixture measured **2/2 cards (precision 1.000)**, zero must-not-card
+violations, and zero example/must-not-blank violations at every difficulty.
+Together with the eight baseline fixtures the enlarged precision set is
+**34/34**. It is pinned by `tests/core/card-precision.test.ts`, which also
+removes the worked-example heading and grounds the labels as ordinary prose to
+simulate a lost example boundary; that naive extraction yields cards from the
+labelled spans and makes `qualityGateIssues` report `mustNotCardViolationCount`.
+The baseline quality run, its 112/138 recall and its 32/32 precision are
+untouched because this fixture is loaded only by that focused test.
+
 The current number includes fact-card seeds: after normal selection and
 backfill, `fact-seeds.ts` offers the answer-side ranges of the cards extracted
 from the same parsed document as fill-only late candidates, marked with a
@@ -104,11 +123,11 @@ at this baseline.
 
 The benchmark is not part of `npm test`, so the default suite count and runtime
 are unchanged; a focused `tests/core/card-precision.test.ts` pins the same card
-labels inside the default suite. CI runs `npm run quality` as one separate step
-after `npm test`.
-The whole benchmark is only a few hundred milliseconds and reads committed
-fixtures, so it keeps the verify job in its usual ~39s band while still failing
-the build when a metric regresses. `npm run quality:update` is never run in CI.
+labels, and the adversarial fixture, inside the default suite. CI runs
+`npm run quality` as one separate step after `npm test`. The whole benchmark is
+only a few hundred milliseconds and reads committed fixtures, so it keeps the
+verify job in its usual ~39s band while still failing the build when a metric
+regresses. `npm run quality:update` is never run in CI.
 
 ## Metric lineage
 
