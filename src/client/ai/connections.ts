@@ -201,12 +201,17 @@ export function modelInfo(c: AiConnection, model: string): ModelInfo | undefined
   return c.models.find((m) => m.id === model);
 }
 
-/** "128k ctx · tools · $0.15/$0.60" for a model, from what the provider reported. */
-export function describeModel(m: ModelInfo | undefined): string {
-  if (!m) return '';
+/** Badges for a model, from what the provider reported: "128k ctx", "tools", "$0.15/$0.60 per M" (or "free"). */
+export function modelBadges(m: ModelInfo | undefined): string[] {
+  if (!m) return [];
   const parts: string[] = [];
   if (m.context) parts.push(`${m.context >= 1000 ? `${Math.round(m.context / 1000)}k` : m.context} ctx`);
   if (m.tools) parts.push('tools');
   if (m.priceIn !== undefined && m.priceOut !== undefined) parts.push(m.priceIn === 0 && m.priceOut === 0 ? 'free' : `$${m.priceIn}/$${m.priceOut} per M`);
-  return parts.join(' · ');
+  return parts;
+}
+
+/** "128k ctx · tools · $0.15/$0.60 per M" for a model, from what the provider reported. */
+export function describeModel(m: ModelInfo | undefined): string {
+  return modelBadges(m).join(' · ');
 }
