@@ -549,6 +549,22 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         provenNameRunStarts.has(prefix.start)
       );
     };
+    const isProvenNameRunSpan = (from: number, to: number): boolean => {
+      const run = nameRunByStart.get(from);
+      if (
+        run === undefined ||
+        run.head !== to ||
+        !provenNameRunStarts.has(run.start)
+      ) {
+        return false;
+      }
+      // A multiword name (`Van der Waals interactions`) is a complete span
+      // even when its plural head has no predicate. A two-token name such as
+      // `Gap junctions` is only exempt when the name owner proved a predicate;
+      // otherwise it is an ordinary plural subject, so the ambiguity shadow
+      // must still run and keep the object blankable.
+      return run.head - run.start > 1 || run.predicate !== null;
+    };
     for (const w of enumeratePhrases(node, toks, shadowPhraseMax)) {
       if (!isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
       // A cue-containing window is not a term, so it cannot shadow the
@@ -771,11 +787,14 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     // truncations, so shadow every window and token in the run at this
     // occurrence rather than emitting a head or interior slice.
     for (const w of enumerateNominalAmbiguityRuns(node, toks)) {
-      // A proven window is a complete term, not an ambiguous truncation. A
+      // A proven name span is a complete term, not an ambiguous truncation. A
       // plural name head such as `interactions` can appear here even though
       // the complete name span is already proven; shadowing it would silence
-      // `Van der Waals interactions functions` and its siblings.
-      if (isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
+      // `Van der Waals interactions functions` and its siblings. This must stay
+      // name-scoped: an ordinary plural (`Gap junctions`) can also pass the
+      // noun proof, and exempting every proven phrase would turn it into a
+      // subject blank that steals the object's blank.
+      if (isProvenNameRunSpan(w.from, w.to)) continue;
       for (let i = w.from; i <= w.to; i += 1) {
         const tok = toks[i] as Tok;
         shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
