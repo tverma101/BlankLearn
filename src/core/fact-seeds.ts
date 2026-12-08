@@ -16,6 +16,7 @@
 import { STOPWORDS, tokenizeNode } from './candidates.js';
 import { extractFactTermRanges } from './facts.js';
 import type { ParsedDocument } from './internal.js';
+import type { SourceRange } from './types.js';
 import { normalizeAnswer } from './normalize.js';
 import { buildRangeIndex } from './ranges.js';
 import {
@@ -29,16 +30,11 @@ import type { Candidate, CandidateOrigin } from './types.js';
 
 export const FACT_SEED_ORIGIN: CandidateOrigin = 'fact-seed';
 
-/** Fact seeds are fill-only, so every consumer asks this one question rather
- * than inspecting selection bookkeeping strings. */
-export function isFactSeed(candidate: Candidate): boolean {
-  return candidate.origin === FACT_SEED_ORIGIN;
-}
-
 export function buildFactSeeds(
   parsed: ParsedDocument,
   phraseMaxWords: number,
   extracted: readonly Candidate[],
+  termRanges: readonly SourceRange[] = extractFactTermRanges(parsed),
 ): Candidate[] {
   const source = parsed.sourceMarkdown;
   const protectedIndex = buildRangeIndex(parsed.protectedSpans.map((span) => span.range));
@@ -105,7 +101,7 @@ export function buildFactSeeds(
     );
   };
   const out: Candidate[] = [];
-  for (const range of extractFactTermRanges(parsed)) {
+  for (const range of termRanges) {
     if (range.start < 0 || range.end > source.length || range.end <= range.start) continue;
     const surface = source.slice(range.start, range.end);
     if (surface.trim() !== surface || isBareFunctionWordSurface(surface)) continue;

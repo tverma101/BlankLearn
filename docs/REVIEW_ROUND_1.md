@@ -4,7 +4,7 @@ Updated: 2026-12-08
 
 Round 1 consisted of four read-only review lanes: core correctness, server/security, UX/accessibility, and adversarial edge cases. This document keeps those findings but records their current state on main at `b793d1b`, after the 802-test suite and the ENG-1 quality gate were re-run.
 
-Tracker at a glance: **REV-1 is open for the residual HTTP cap policy**; the 100 KiB budget is restored and CI-gated; **ENG-1 through ENG-4 are closed**; **ENG-5 is partial**; **ENG-6 and ENG-7 are open**; **ENG-8 is partial**.
+Tracker at a glance: **REV-1 is open for the residual HTTP cap policy**; the 100 KiB budget is restored and CI-gated; **ENG-1 through ENG-4 are closed**; **ENG-5 is partial**; **ENG-6's 0.80 target is met at 112/138 (0.812)**; **ENG-7 is open**; **ENG-8 is partial**.
 
 Status legend:
 
@@ -90,7 +90,7 @@ Representative inputs from the original review now have regression coverage acro
 ## Recommended implementation order
 
 1. **Close REV-1's residual HTTP cap policy.** The 100 KiB budget is restored and CI-gated by PR #107; the remaining issue is the 100,000-vs-4,000 cap mismatch and whether the CI ceiling should be documented as the CI acceptance.
-2. **ENG-5 / ENG-6 recall:** prove or select compound subjects such as `electron transport chain`, then close the remaining key-fact gap toward 80%.
+2. **ENG-5 recall:** prove or select compound subjects such as `electron transport chain`; ENG-6's 0.80 target is met, and the remaining misses are spacing/position-blocked rather than selector gaps.
 3. **ENG-7:** replace the single difficulty scalar with named levels that differ on every fixture.
 4. **ENG-8 acceptance:** add labelled expected facts and a precision/recall harness, or explicitly re-scope the acceptance.
 5. **Residual hardening:** decide the schema cap policy and the difficulty-0 zero-blank rule; keep the manual repair UX as its own product issue.

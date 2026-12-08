@@ -8,7 +8,7 @@ import type { CandidateExtraction, ParsedDocument, SelectionResult } from './int
 import { IntervalSet, buildRangeIndex } from './ranges.js';
 import { MAX_BLANKS_PER_GENERATION } from './constants.js';
 import { resolveDifficulty } from './difficulty.js';
-import { isFactSeed } from './fact-seeds.js';
+import { isFillOnlySeed } from './candidate-utils.js';
 import {
   DEFAULT_MIN_TOKEN_GAP,
   allowsRepeatedAnswers,
@@ -209,9 +209,9 @@ export function selectCandidates(
   };
 
   const pool = allCandidates.filter((c) => {
-    // Fact seeds are fill-only; final selection offers them after normal
-    // selection and backfill, so they never displace a normal blank.
-    if (isFactSeed(c)) return false;
+    // Fill-only seeds are offered by final selection after normal selection
+    // and backfill, so they never displace a normal blank.
+    if (isFillOnlySeed(c)) return false;
     if (!c.eligible) return false;
     if (scoreOf(c) < resolved.minCandidateScore) return false;
     if (isContainedByPhrase(c)) return false;

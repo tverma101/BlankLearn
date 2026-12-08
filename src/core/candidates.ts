@@ -139,7 +139,15 @@ function validateChemistry(token: string): boolean {
   return hasDigit && SINGLE_SEGMENT_OK.has((segs[0] as ElementSeg).symbol);
 }
 
+// Parsed text nodes are immutable for the life of one generation. Candidate
+// extraction, card records, fact seeds and object seeds all tokenize the same
+// node; caching by node identity removes that repeated scan on 100 KiB input
+// without making token arrays globally reachable across requests.
+const TOKEN_CACHE = new WeakMap<ParsedTextNode, Tok[]>();
+
 export function tokenizeNode(node: ParsedTextNode): Tok[] {
+  const cached = TOKEN_CACHE.get(node);
+  if (cached !== undefined) return cached;
   const toks: Tok[] = [];
   const raw = node.text;
   for (const m of raw.matchAll(TOKEN_RE)) {
@@ -197,6 +205,7 @@ export function tokenizeNode(node: ParsedTextNode): Tok[] {
       acronym,
     });
   }
+  TOKEN_CACHE.set(node, toks);
   return toks;
 }
 

@@ -48,8 +48,10 @@ export function buildFinalSelection(args: {
   backfillCandidates?: Candidate[];
   /** Lowest score a refill candidate may have; keeps quality above quota. */
   backfillMinScore?: number;
-  /** Fill-only candidates used after ordinary refill cannot reach target. */
+  /** Card terms offered after ordinary refill cannot reach target. */
   lateCandidates?: Candidate[];
+  /** Object/complement terms offered after the difficulty ramp. */
+  objectCandidates?: Candidate[];
   options?: GenerationOptions;
   normalization?: NormalizationProfile;
   warnings?: ClozeWarning[];
@@ -367,10 +369,8 @@ export function buildFinalSelection(args: {
       if (final.length >= args.target) break;
       tryRefill(prepared, refillMinGap, true);
     }
-    // Fact seeds are the last resort: they may use quota normal selection and
-    // normal refill could not fill, but never displace either. A fact term is
-    // already a complete answer from the card owner, so the subterm guard does
-    // not apply; spacing, caps, repeats and visibility still do.
+    // Card terms are the last ordinary resort: they may use quota normal
+    // selection and normal refill could not fill, but never displace either.
     if (args.lateCandidates?.length && final.length < args.target) {
       const latePool = dedupePrepared(
         args.lateCandidates
@@ -391,17 +391,44 @@ export function buildFinalSelection(args: {
   // pool so difficulty actually changes the quiz size. A caller-supplied
   // target is an instruction, not a heuristic; an override include is
   // explicit intent. Both opt out of the automatic ramp entirely.
-  if (args.explicitTarget !== null) return final;
-  if (final.some((entry) => entry.forced)) return final;
-  const keepTotal = difficultyKeepCount(final.length, args.difficulty);
-  if (keepTotal >= final.length) return final;
-  const keepRanges = new Set(
-    [...final]
-      .sort(comparePreparedScore)
-      .slice(0, keepTotal)
-      .map((entry) => rangeKeyOf(entry.range)),
-  );
-  return final.filter((entry) => keepRanges.has(rangeKeyOf(entry.range)));
+  let result = final;
+  if (args.explicitTarget === null && !final.some((entry) => entry.forced)) {
+    const keepTotal = difficultyKeepCount(final.length, args.difficulty);
+    if (keepTotal < final.length) {
+      const keepRanges = new Set(
+        [...final]
+          .sort(comparePreparedScore)
+          .slice(0, keepTotal)
+          .map((entry) => rangeKeyOf(entry.range)),
+      );
+      result = final.filter((entry) => keepRanges.has(rangeKeyOf(entry.range)));
+    }
+  }
+
+  // Object/complement seeds run after the difficulty ramp. They never
+  // displace a selected or backfilled blank, and they see the caps and
+  // spacing the ramp actually kept — not a slot that a lower-scored backfill
+  // is about to lose. A seed is a complete answer from its owner, so the
+  // subterm guard does not apply; spacing, caps, repeats and visibility do.
+  if (
+    args.target > 0 &&
+    result.length < args.target &&
+    args.objectCandidates?.length
+  ) {
+    resetFinal(result);
+    const objectPool = dedupePrepared(
+      args.objectCandidates
+        .filter((candidate) => isRecord(candidate) && candidate.eligible === true)
+        .map(prepare)
+        .filter((entry): entry is PreparedCandidate => entry !== null),
+    ).sort(comparePreparedScore);
+    for (const prepared of objectPool) {
+      if (final.length >= args.target) break;
+      tryRefill(prepared, refillMinGap, false);
+    }
+    result = final;
+  }
+  return result;
 }
 
 function comparePreparedScore(a: PreparedCandidate, b: PreparedCandidate): number {
