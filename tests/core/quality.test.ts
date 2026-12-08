@@ -280,6 +280,22 @@ describe('automatic blank quality', () => {
     }
   });
 
+  it('selects a name-led plural compound subject as a whole term', () => {
+    const source = 'Electron transport chains produce ATP in mitochondria.';
+    for (const difficulty of [50, 75, 100]) {
+      expect(blankTexts(source, difficulty)).toEqual(['Electron transport chains']);
+    }
+    // A proper prefix is upgraded to the complete term, never emitted alone.
+    const included = generateCloze({
+      sourceMarkdown: source,
+      difficulty: 50,
+      overrides: { include: [{ text: 'Electron transport' }] },
+    });
+    expect(
+      included.blanks.map((blank) => source.slice(blank.range.start, blank.range.end)),
+    ).toEqual(['Electron transport chains']);
+  });
+
   it('keeps illustrative examples intact while blanking the surrounding concept', () => {
     const source =
       '**Entropy** measures the number of accessible microstates. ' +
