@@ -21,6 +21,8 @@ const FIXTURES = [
   'thermodynamics',
 ] as const;
 
+const FIXTURES_DIR = new URL('../quality/fixtures/', import.meta.url);
+
 type Sidecar = {
   title: string;
   subject: string;
@@ -32,15 +34,14 @@ type Sidecar = {
 };
 
 function loadFixture(id: (typeof FIXTURES)[number]): QualityFixture {
-  const dir = new URL('../quality/fixtures/', import.meta.url);
   const sidecar = JSON.parse(
-    readFileSync(new URL(`${id}.json`, dir), 'utf8'),
+    readFileSync(new URL(`${id}.json`, FIXTURES_DIR), 'utf8'),
   ) as Sidecar;
   return {
     id,
     title: sidecar.title,
     subject: sidecar.subject,
-    sourceMarkdown: readFileSync(new URL(`${id}.md`, dir), 'utf8'),
+    sourceMarkdown: readFileSync(new URL(`${id}.md`, FIXTURES_DIR), 'utf8'),
     keyFacts: sidecar.keyFacts,
     expectedFacts: sidecar.expectedFacts,
     mustNotBlank: sidecar.mustNotBlank,
@@ -74,10 +75,10 @@ describe('expected-fact gate', () => {
       cuePrecision: 1,
       cueRecall: 1,
       defaultDifficulty: 50,
-      defaultBlankCount: 54,
+      defaultBlankCount: 52,
       defaultAnswerHits: 52,
-      defaultAnswerFalsePositiveCount: 2,
-      defaultAnswerPrecision: 0.963,
+      defaultAnswerFalsePositiveCount: 0,
+      defaultAnswerPrecision: 1,
       defaultAnswerRecall: 0.875,
       defaultFactRecall: 0.875,
     });
@@ -136,6 +137,49 @@ describe('expected-fact gate', () => {
     if (point) point.answerFalsePositiveCount += 1;
     const issues = qualityGateIssues(changed, baselineFor(report));
     expect(issues.map((issue) => issue.metric)).toContain('expectedAnswerFalsePositiveCount');
+  });
+
+  it('pins live key-fact recall at 115/138 and keeps the baseline there', () => {
+    const report = buildQualityReport(FIXTURES.map(loadFixture));
+    expect({
+      blanked: report.totals.keyFactsBlanked,
+      total: report.totals.keyFactCount,
+    }).toEqual({ blanked: 115, total: 138 });
+
+    const baseline = JSON.parse(
+      readFileSync(new URL('../quality/baseline.json', import.meta.url), 'utf8'),
+    ) as {
+      fixtures: Array<{
+        id: string;
+        points: Array<{ difficulty: number; keyFactRecall: number }>;
+      }>;
+    };
+    let blanked = 0;
+    let total = 0;
+    for (const fixture of baseline.fixtures) {
+      const sidecar = JSON.parse(
+        readFileSync(new URL(`${fixture.id}.json`, FIXTURES_DIR), 'utf8'),
+      ) as Sidecar;
+      for (const point of fixture.points) {
+        if (point.difficulty < 50) continue;
+        total += sidecar.keyFacts.length;
+        blanked += Math.round(point.keyFactRecall * sidecar.keyFacts.length);
+      }
+    }
+    expect({ blanked, total }).toEqual({
+      blanked: report.totals.keyFactsBlanked,
+      total: report.totals.keyFactCount,
+    });
+  });
+
+  it('excludes labelled ordinary prose from expected-answer false positives', () => {
+    const report = evaluateQualityFixture(loadFixture('french-revolution'));
+    const point = report.points.find((entry) => entry.difficulty === 50);
+    const expected = report.expectedFacts?.points.find((entry) => entry.difficulty === 50);
+    expect(point?.ordinaryProseBlankCount).toBe(2);
+    expect(expected?.answerHits).toBe(5);
+    expect(expected?.answerFalsePositiveCount).toBe(0);
+    expect(expected?.answerPrecision).toBe(1);
   });
 
   it('rejects an expected fact whose sentence cannot anchor its cue and answer', () => {
