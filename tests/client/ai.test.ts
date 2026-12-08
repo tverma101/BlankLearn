@@ -90,12 +90,21 @@ describe('AI providers (bring your own key)', () => {
     await expect(collect({ ...base, provider: 'custom', apiKey: '', baseUrl: '' }, sseResponse([]))).rejects.toThrow(/server address/);
   });
 
-  it('keeps keys per connection, in memory only', () => {
+  it('keeps keys per connection, in memory only, and sends each connection only its own key', () => {
+    const other = 'sk-test-other-0987654321';
     setApiKey('openai', ` ${KEY} `);
+    setApiKey('openai-2', other);
     expect(getApiKey('openai')).toBe(KEY);
-    expect(getApiKey('openai-2')).toBe('');
+    expect(getApiKey('openai-2')).toBe(other);
+    const first = buildModelsRequest('openai', getApiKey('openai'));
+    const second = buildModelsRequest('openai', getApiKey('openai-2'));
+    expect((first.headers as Record<string, string>).authorization).toBe(`Bearer ${KEY}`);
+    expect((second.headers as Record<string, string>).authorization).toBe(`Bearer ${other}`);
+    expect(JSON.stringify(first)).not.toContain(other);
+    expect(JSON.stringify(second)).not.toContain(KEY);
     forgetAllKeys();
     expect(getApiKey('openai')).toBe('');
+    expect(getApiKey('openai-2')).toBe('');
   });
 });
 

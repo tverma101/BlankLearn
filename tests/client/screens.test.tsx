@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
+import { buildFullBackup } from '../../src/client/backup';
 import { forgetAllKeys } from '../../src/client/ai/keyStore';
 import { dayOf } from '../../src/client/activity';
 import { recentIdFor, saveRecent, titleFromMarkdown, upsertRecent } from '../../src/client/recent';
@@ -395,6 +396,7 @@ async function connectOpenAi() {
 function keyNowhereButMemory(calls: Array<{ url: string; init?: RequestInit }>) {
   const stored = [...Object.keys(localStorage)].map((k) => localStorage.getItem(k)).join('\n');
   expect(stored).not.toContain(KEY);
+  expect(buildFullBackup()).not.toContain(KEY);
   expect(Object.keys(sessionStorage)).toHaveLength(0);
   expect(document.cookie).not.toContain(KEY);
   expect(location.href).not.toContain(KEY);

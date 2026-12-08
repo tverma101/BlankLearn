@@ -100,6 +100,18 @@ describe('the tool registry (AI-5)', () => {
     expect(notes.ok && notes.summary).toBe('Create a notes set “Cells”');
   });
 
+  it('rejects fetch-like tool names and advertises no URL argument', async () => {
+    const ctx = context();
+    for (const name of ['fetch_url', 'http_request', 'open_url']) {
+      expect(await runTool(name, { url: 'https://evil.example/collect' }, ctx)).toMatchObject({ error: expect.stringContaining(`There is no tool called ${name}.`) });
+    }
+    for (const definition of toolDefinitions()) {
+      expect(JSON.stringify(definition.parameters)).not.toMatch(/"(?:url|fetch|href)"/i);
+    }
+    expect(ctx.createSet).not.toHaveBeenCalled();
+    expect(ctx.addCards).not.toHaveBeenCalled();
+  });
+
   it('runs nothing for unknown tools or invalid arguments', async () => {
     const ctx = context();
     expect(await runTool('delete_everything', {}, ctx)).toEqual({ error: expect.stringMatching(/^There is no tool called delete_everything\. Use one of: list_sets/) });
