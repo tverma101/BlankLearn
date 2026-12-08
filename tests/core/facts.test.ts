@@ -87,6 +87,24 @@ describe('extractCards', () => {
     expect(extractCards(notes).map((c) => c.term)).toEqual(['Real']);
   });
 
+  it('keeps the inferred-term cap but accepts an explicit card term of any importable length', () => {
+    const term =
+      'Sodium-potassium adenosine triphosphatase membrane transport pump';
+    const definition = 'Moves sodium out; moves potassium in, and uses ATP.';
+    expect(extractCards(`- **${term}**: ${definition}`)).toMatchObject([
+      { kind: 'definition', term, definition },
+    ]);
+    // The same shape inferred from prose is still outside the confidence cap.
+    expect(extractCards(`The ${term} moves ions.`)).toEqual([]);
+    // A linking-verb sentence is prose, not an explicit card-list entry.
+    expect(extractCards(`- **${term}** means ions move.`)).toEqual([]);
+    expect(extractCards(`- **${'x'.repeat(1_001)}**: definition`)).toEqual([]);
+    const huge = 'L'.repeat(800);
+    expect(extractCards(`- **${huge}**: ${'D'.repeat(900)}`)).toMatchObject([
+      { kind: 'definition', term: huge, definition: 'D'.repeat(900) },
+    ]);
+  });
+
   it('keeps one card per term and caps the total', () => {
     const repeated = extractCards('- **Atom** means a small unit.\n- **Atom** means something else.');
     expect(repeated).toHaveLength(1);

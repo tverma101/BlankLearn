@@ -14,6 +14,7 @@ import {
   undoDelete
 } from '../../src/client/cardIO';
 import { addedCardId, applyCardEdits, extractCards } from '../../src/core/facts';
+import { buildTest, learnRound } from '../../src/core/study';
 
 describe('parseCsv', () => {
   it('handles quoted commas, doubled quotes, newlines inside quotes and CRLF', () => {
@@ -68,6 +69,33 @@ describe('notesFromCards', () => {
     expect(notes.startsWith('# Bio 101\n')).toBe(true);
     const terms = extractCards(notes).map((c) => c.term.replace(/\*\*/g, ''));
     expect(terms).toEqual(expect.arrayContaining(['Glycolysis', 'Osmosis']));
+  });
+
+  it('round-trips long explicit cards unchanged and still studies them', () => {
+    const pairs = [
+      {
+        term: 'Explain how the sodium-potassium pump maintains the resting membrane potential',
+        definition: 'It moves three sodium ions out and two potassium ions in per ATP.'
+      },
+      { term: 'L'.repeat(800), definition: 'D'.repeat(900) },
+      {
+        term: 'Sodium-potassium adenosine triphosphatase membrane transport pump',
+        definition: 'Moves sodium out; moves potassium in, and uses ATP.'
+      }
+    ];
+    const notes = notesFromCards('Long cards', pairs);
+    const cards = extractCards(notes);
+    expect(cards.map((c) => ({ term: c.term, definition: c.definition }))).toEqual(pairs);
+
+    expect(
+      buildTest(cards.slice(0, 1), { count: 1, types: ['written'], answerWith: 'term' }, 'long')
+        .questions,
+    ).toHaveLength(1);
+    expect(learnRound(cards.slice(0, 1), { mastery: {} }, 'long').questions).toHaveLength(1);
+    expect(
+      buildTest(cards, { count: 3, types: ['matching'], answerWith: 'term' }, 'long')
+        .questions,
+    ).toHaveLength(1);
   });
 });
 

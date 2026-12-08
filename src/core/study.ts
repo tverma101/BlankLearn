@@ -153,7 +153,12 @@ function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: strin
   const matchingUsable =
     types.includes('matching') &&
     uniqueCards.length >= MIN_MATCHING_CUES &&
-    (singleTypes.length === 0 || (uniqueCards.length > MIN_MATCHING_CUES && target >= 2));
+    (singleTypes.length === 0 || (uniqueCards.length > MIN_MATCHING_CUES && target >= 2)) &&
+    // A matching question consumes at least three cards but counts as one
+    // question. If the deck cannot also supply target - 1 singles, keep the
+    // requested question count and let the single types carry the paper.
+    (singleTypes.length === 0 ||
+      uniqueCards.length >= target - 1 + MIN_MATCHING_CUES);
 
   let matchingCards: StudyCard[] = [];
   let singleCards: StudyCard[] = [];
