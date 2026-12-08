@@ -4,6 +4,7 @@
  */
 
 import { EMPTY_AI, parseAiSettings, type AiSettings } from './ai/connections';
+import { AUTO_APPROVABLE, type AutoApproveTool } from './ai/actions';
 
 export type { AiSettings } from './ai/connections';
 
@@ -24,13 +25,16 @@ export type Settings = {
   welcomeDismissed: boolean;
   nav: NavStyle;
   ai: AiSettings;
+  /** Ask AI tools that may run without a confirmation card (AI-6). Off for every tool until the learner turns one on. */
+  autoApprove: AutoApproveTool[];
 };
 
 export const DEFAULT_SETTINGS: Settings = {
   dailyGoal: DEFAULT_GOAL,
   welcomeDismissed: false,
   nav: 'auto',
-  ai: EMPTY_AI
+  ai: EMPTY_AI,
+  autoApprove: []
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -43,13 +47,14 @@ export function parseSettings(raw: string | null): Settings {
   } catch {
     value = null;
   }
-  if (!isRecord(value)) return { ...DEFAULT_SETTINGS, ai: { connections: [], active: null } };
+  if (!isRecord(value)) return { ...DEFAULT_SETTINGS, ai: { connections: [], active: null }, autoApprove: [] };
   const goal = typeof value.dailyGoal === 'number' && Number.isFinite(value.dailyGoal) ? Math.round(value.dailyGoal) : DEFAULT_GOAL;
   return {
     dailyGoal: Math.min(500, Math.max(1, goal)),
     welcomeDismissed: value.welcomeDismissed === true,
     nav: NAV_STYLES.find((n) => n === value.nav) ?? 'auto',
-    ai: parseAiSettings(value.ai)
+    ai: parseAiSettings(value.ai),
+    autoApprove: Array.isArray(value.autoApprove) ? AUTO_APPROVABLE.filter((name) => (value.autoApprove as unknown[]).includes(name)) : []
   };
 }
 

@@ -9,6 +9,7 @@ import type {
 import { ApiError, fetchCards, fetchHealth, generateCloze, gradeAnswers } from './api';
 import { addBlank, carryAnswers, findInSource, hasOverrides, removeBlank } from './blankEdits';
 import { addCards, fileStem, notesFromCards, plainTerm, type CardPair, type SetBackup } from './cardIO';
+import type { AddResult, AppTools } from './ai/actions';
 import ImportPanel from './components/ImportPanel';
 import FocusTimer from './components/FocusTimer';
 import NavIcon, { type IconName } from './components/NavIcon';
@@ -342,12 +343,14 @@ export default function App() {
   const [toast, showToast, dismissToast] = useToast();
   const fileInput = useRef<HTMLInputElement | null>(null);
 
+  /** The library as of the last change, ahead of the next render (Ask AI's tools read it mid-reply). */
+  const recentRef = useRef(recent);
+  recentRef.current = recent;
   const updateRecent = useCallback((change: (list: RecentQuiz[]) => RecentQuiz[]) => {
-    setRecent((prev) => {
-      const next = change(prev);
-      saveRecent(next);
-      return next;
-    });
+    const next = change(recentRef.current);
+    recentRef.current = next;
+    saveRecent(next);
+    setRecent(next);
   }, []);
 
   const generateAbort = useRef<AbortController | null>(null);
@@ -798,13 +801,14 @@ export default function App() {
   );
 
   // --- library import (PRD-10) -------------------------------------------------
+  /** Save cards as a set and open it in flashcards; the new set's id, or null when it couldn't be made. */
   const importSet = useCallback(
-    async (pairs: CardPair[], title: string) => {
+    async (pairs: CardPair[], title: string): Promise<string | null> => {
       const notes = notesFromCards(title || 'Imported cards', pairs);
       if (byteLength(notes) > MAX_SOURCE_BYTES) {
         setErrorOperation('upload');
         setError('Those cards make more than 100 KB of notes. Split them into smaller sets.');
-        return;
+        return null;
       }
       // Cards the notes don't produce on their own are kept as added cards.
       let made: string[] = [];
@@ -817,15 +821,15 @@ export default function App() {
       const missing = pairs.filter((pair) => !have.has(plainTerm(pair.term)));
       if (missing.length) updateStoredProgress(recentIdFor(notes), (p) => ({ ...p, edits: addCards(p.edits, missing) }));
       setImportOpen(false);
-      void startQuiz(notes, difficulty, undefined, 'flashcards');
+      return (await startQuiz(notes, difficulty, undefined, 'flashcards')) ? recentIdFor(notes) : null;
     },
     [startQuiz, difficulty]
   );
 
   /** Cards from the AI chat, added to a saved set; cards the set already has are skipped. */
-  const addCardsToSet = useCallback(async (setId: string, pairs: CardPair[]) => {
+  const addCardsToSet = useCallback(async (setId: string, pairs: CardPair[]): Promise<AddResult | null> => {
     const saved = recent.find((item) => item.id === setId);
-    if (!saved) return;
+    if (!saved) return null;
     const progress = loadProgress(setId);
     let have = new Set<string>();
     try {
@@ -835,12 +839,14 @@ export default function App() {
       // Without the set's cards, add them all; duplicates can be deleted in the card list.
     }
     const fresh = pairs.filter((pair) => !have.has(plainTerm(pair.term)));
-    if (fresh.length) updateStoredProgress(setId, (p) => ({ ...p, edits: addCards(p.edits, fresh) }));
+    const before = loadProgress(setId).edits;
+    const after = fresh.length ? updateStoredProgress(setId, (p) => ({ ...p, edits: addCards(p.edits, fresh) })).edits : before;
     const skipped = pairs.length - fresh.length;
     showToast({
       text: `Added ${fresh.length} ${fresh.length === 1 ? 'card' : 'cards'} to ${saved.title}${skipped ? ` (${skipped} already there)` : ''}.`
     });
     if (setId === (generationInput ? recentIdFor(generationInput.sourceMarkdown) : null)) studyRef.current.reload();
+    return { added: fresh.length, skipped, before, after };
   }, [recent, generationInput, showToast]);
 
   // --- AI (bring your own key; optional) ---------------------------------------
@@ -985,6 +991,55 @@ export default function App() {
     setAskOpen(false);
     goTo('create');
   };
+  // What Ask AI's tools may read and write (AI-5, AI-6): the same data and paths the screens use.
+  const openSetIdRef = useRef(openSetId);
+  openSetIdRef.current = openSetId;
+  const goalRef = useRef(settings.dailyGoal);
+  goalRef.current = settings.dailyGoal;
+  // A reply can run for a while: its tools always call the latest app functions, which see sets made since it started.
+  const latest = useRef({ importSet, addCardsToSet, startQuiz, goTo, deleteSets, showToast });
+  latest.current = { importSet, addCardsToSet, startQuiz, goTo, deleteSets, showToast };
+  const assistantTools = useMemo<AppTools>(() => {
+    const exists = (id: string) => recentRef.current.some((s) => s.id === id);
+    return {
+      sets: () => recentRef.current,
+      progress: loadProgress,
+      cards: async (set, progress) => (await fetchCards({ sourceMarkdown: set.sourceMarkdown, edits: progress.edits })).cards,
+      today,
+      dailyGoal: () => goalRef.current,
+      createSet: async (cards, title) => {
+        const id = recentIdFor(notesFromCards(title || 'Imported cards', cards));
+        const created = !exists(id);
+        const setId = await latest.current.importSet(cards, title);
+        if (!setId) throw new Error('The set could not be made. The learner sees why on screen.');
+        return { setId, created };
+      },
+      addCards: async (setId, cards) => {
+        const result = await latest.current.addCardsToSet(setId, cards);
+        if (!result) throw new Error(`No saved set has the id ${setId}.`);
+        return result;
+      },
+      createNotesSet: async (markdown) => {
+        const created = !exists(recentIdFor(markdown));
+        if (!(await latest.current.startQuiz(markdown))) throw new Error('Those notes could not be turned into a set. The learner sees why on screen.');
+        return { setId: recentIdFor(markdown), created };
+      },
+      undoCreate: (setId) => {
+        if (!exists(setId) || loadProgress(setId).attempts.length) return false;
+        if (openSetIdRef.current === setId) latest.current.goTo('library');
+        latest.current.deleteSets([setId]);
+        return true;
+      },
+      undoAdd: (setId, before, after) => {
+        if (!exists(setId) || JSON.stringify(loadProgress(setId).edits) !== JSON.stringify(after)) return false;
+        updateStoredProgress(setId, (p) => ({ ...p, edits: before }));
+        if (openSetIdRef.current === setId) studyRef.current.reload();
+        latest.current.showToast({ text: 'Took the added cards back out.' });
+        return true;
+      }
+    };
+  }, []);
+
   /** Cards from AI, added to a set, which then opens in flashcards. */
   const addCardsAndStudy = (setId: string, cards: CardPair[]) => {
     void addCardsToSet(setId, cards).then(() => openRouteRef.current({ view: 'set', setId, mode: 'flashcards' }));
@@ -2306,6 +2361,8 @@ export default function App() {
                   void importSet(cards, title);
                 }}
                 onAddCards={addCardsAndStudy}
+                tools={assistantTools}
+                autoApprove={settings.autoApprove}
                 onClose={() => setAskOpen(false)}
                 request={askRequest}
               />

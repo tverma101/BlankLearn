@@ -13,6 +13,7 @@ import {
 import { downloadTextFile } from '../exportAnki';
 import { routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from '../route';
 import type { Appearance, NavStyle, Settings as SettingsValue } from '../settings';
+import { AUTO_APPROVABLE, AUTO_APPROVE_LABELS } from '../ai/actions';
 import AiConnections from './AiConnections';
 import PrivacyNote from './PrivacyNote';
 
@@ -323,6 +324,30 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 <PrivacyNote kind="keys" lead="Optional: your own AI accounts for Create and Ask AI." onDetails={() => onSection('about')} />
               </p>
               <AiConnections ai={settings.ai} onChange={(ai) => onChange({ ...settings, ai })} />
+              <h4 className="settings-sub">Assistant actions</h4>
+              <p className="settings-hint">
+                When Ask AI wants to save something, it shows a card in the chat so you can check, edit or cancel it first. You can let these run
+                without asking; you can still undo them for a minute. Nothing that deletes or overwrites your data ever runs on its own.
+              </p>
+              {AUTO_APPROVABLE.map((tool) => {
+                const auto = settings.autoApprove.includes(tool);
+                return (
+                  <Row key={tool} label={AUTO_APPROVE_LABELS[tool]}>
+                    <Choice
+                      name={`auto-${tool}`}
+                      label={AUTO_APPROVE_LABELS[tool]}
+                      value={auto ? 'auto' : 'ask'}
+                      options={[
+                        { id: 'ask', label: 'Ask first' },
+                        { id: 'auto', label: 'Just do it' }
+                      ]}
+                      onChange={(v) =>
+                        onChange({ ...settings, autoApprove: v === 'auto' ? [...settings.autoApprove.filter((t) => t !== tool), tool] : settings.autoApprove.filter((t) => t !== tool) })
+                      }
+                    />
+                  </Row>
+                );
+              })}
             </section>
           )}
 

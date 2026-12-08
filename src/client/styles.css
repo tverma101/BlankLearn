@@ -1702,6 +1702,29 @@ select.text-input { appearance: auto; cursor: pointer; }
   text-decoration: none;
 }
 .chat-md .app-link:hover { background: var(--accent); color: var(--white); }
+.chat-actions { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
+.action-read { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--fg-3); font-size: 13px; }
+.action-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; transform: translateY(-1px); }
+.action-read.is-running .action-dot { animation: action-pulse 1s ease-in-out infinite; }
+.action-read.is-failed { color: var(--bad-ink); }
+.action-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line), inset 3px 0 0 var(--state-edge, var(--line)); }
+.action-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; }
+.action-state { flex: none; padding: 1px 7px; font: 600 11px/1.6 var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; background: var(--state-bg, var(--inset)); color: var(--state-ink, var(--fg-2)); }
+.action-summary { font-weight: 600; overflow-wrap: anywhere; }
+.action-detail { margin: 0; }
+.action-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.action-notes { max-height: 220px; overflow-y: auto; padding: 0 12px; background: var(--stage); box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; overflow-wrap: anywhere; }
+.action-notes:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.action-card .chat-cards { margin: 0; }
+.action-card.is-proposed { --state-edge: var(--coral); --state-bg: var(--coral); --state-ink: #111; }
+.action-card.is-running { --state-edge: var(--focus); }
+.action-card.is-running .action-state { animation: action-pulse 1s ease-in-out infinite; }
+.action-card.is-done { --state-edge: var(--ok); --state-bg: var(--ok-bg); --state-ink: var(--ok-ink); }
+.action-card.is-failed { --state-edge: var(--bad); --state-bg: var(--bad-bg); --state-ink: var(--bad-ink); }
+.action-card.is-cancelled, .action-card.is-undone { --state-edge: var(--line); }
+.action-card.is-cancelled .action-summary, .action-card.is-undone .action-summary { color: var(--fg-3); font-weight: 400; text-decoration: line-through; }
+@keyframes action-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .action-read.is-running .action-dot, .action-card.is-running .action-state { animation: none; } }
 .chat-cards { margin: 8px 0 0; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
 .chat-cards-rows { margin: 0; padding: 0; list-style: none; }
 .chat-cards-rows li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 13px; }

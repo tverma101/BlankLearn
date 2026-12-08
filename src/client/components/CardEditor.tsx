@@ -17,6 +17,10 @@ type Props = {
   onAdd: (setId: string, cards: CardPair[]) => void;
   /** The reply is still arriving: new rows keep coming, and saving waits. */
   streaming?: boolean;
+  /** The save button's words for this many cards; defaults to "Save N cards & study". */
+  saveLabel?: (count: number, adding: boolean) => string;
+  /** Shows a Cancel button (an assistant action card). */
+  onCancel?: () => void;
 };
 
 /** Why a row can't be saved as it stands, or what saving will do to it. */
@@ -32,7 +36,7 @@ function rowProblem(r: CardPair): string | null {
  * see which terms the target set already has, then save as a new set or add
  * to an existing one.
  */
-export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, onCreate, onAdd, streaming = false }: Props) {
+export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, onCreate, onAdd, streaming = false, saveLabel, onCancel }: Props) {
   const [rows, setRows] = useState<Row[]>(() => cards.map((c) => ({ ...c, keep: true })));
   // Cards arrive while the reply streams: add the new ones, and leave rows already edited alone.
   const [taken, setTaken] = useState(cards.length);
@@ -146,8 +150,13 @@ export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, on
           </>
         )}
         <button type="button" className="btn btn-primary" disabled={streaming || !chosen.length} onClick={save}>
-          {streaming ? 'Writing…' : `Save ${chosen.length} ${chosen.length === 1 ? 'card' : 'cards'} & study`}
+          {streaming ? 'Writing…' : saveLabel ? saveLabel(chosen.length, Boolean(target)) : `Save ${chosen.length} ${chosen.length === 1 ? 'card' : 'cards'} & study`}
         </button>
+        {onCancel && (
+          <button type="button" className="btn btn-link" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
       </div>
     </div>
   );

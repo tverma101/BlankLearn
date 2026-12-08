@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { AUTO_APPROVABLE, CANCELLED_RESULT, resultDetail, UNDO_MS, type ActionRecord, type AppTools, type AutoApproveTool } from '../ai/actions';
+import { LIMIT_NOTE, runAgent, type ToolRunner } from '../ai/agent';
 import { withContext, type AskContext } from '../ai/ask';
 import {
   actionPrompt,
@@ -7,6 +9,7 @@ import {
   cardsSoFar,
   estimateTokens,
   formatTokens,
+  historyTurns,
   loadChat,
   loadChatChoice,
   matchActions,
@@ -17,11 +20,13 @@ import {
   type ChatActionId,
   type ChatMessage
 } from '../ai/chat';
-import { resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
+import { resolveChoice, toolSupport, type AiChoice, type AiSettings } from '../ai/connections';
 import { getApiKey, useKeys } from '../ai/keyStore';
-import { AiError, streamChat } from '../ai/providers';
+import { AiError, type AgentTurn } from '../ai/providers';
+import { prepareCall, toolDefinitions, type ToolContext } from '../ai/tools';
 import type { CardPair } from '../cardIO';
 import { AddConnection, isReady, KeyForm } from './AiConnections';
+import ActionCard, { CardsPreview, type Decision, type PendingWrite } from './ActionCard';
 import CardEditor, { type EditorSet } from './CardEditor';
 import { PlusMenu, SlashList } from './ChatMenu';
 import Markdown from './Markdown';
@@ -43,6 +48,10 @@ type Props = {
   onCreate: () => void;
   onCreateSet: (cards: CardPair[], title: string) => void;
   onAddCards: (setId: string, cards: CardPair[]) => void;
+  /** What the AI's tools read and write, when the model can call tools. */
+  tools?: AppTools;
+  /** Writes the learner lets run without a card (Settings → AI); none by default. */
+  autoApprove?: readonly AutoApproveTool[];
   onClose: () => void;
   /** A question asked from elsewhere in the app ("Explain this card"). */
   request: AskRequest | null;
@@ -51,52 +60,45 @@ type Props = {
 /** Turns sent with each request: enough for a conversation, without resending a long history. */
 const CONTEXT_TURNS = 20;
 
-/** Rows a cards preview shows before "+N more". */
-const PREVIEW_ROWS = 3;
+/**
+ * Kept while the panel is closed, so closing and reopening (or moving
+ * between screens) returns to the same draft, context and Undo buttons.
+ */
+const kept: { draft: string; context: AskContext | null } = { draft: '', context: null };
+const undos = new Map<string, { until: number; run: () => boolean }>();
 
-/** A reply's cards as a short preview: count, first rows, and what to do with them. */
-function CardsPreview({ cards, streaming, onSave }: { cards: readonly CardPair[]; streaming?: boolean; onSave?: () => void }) {
-  const more = cards.length - PREVIEW_ROWS;
-  return (
-    <div className="chat-cards" role="group" aria-label={`${cards.length} cards`}>
-      <ul className="chat-cards-rows">
-        {cards.slice(0, PREVIEW_ROWS).map((c, i) => (
-          <li key={i}>
-            <span className="chat-cards-term">{c.term}</span>
-            <span className="chat-cards-def">{c.definition}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="chat-cards-foot">
-        <span className="meta" aria-live={streaming ? 'polite' : undefined}>
-          {cards.length} cards{streaming ? ' so far…' : ''}
-          {more > 0 && ` · +${more} more`}
-        </span>
-        {onSave && (
-          <button type="button" className="btn btn-link is-strong" onClick={onSave}>
-            Save to a set
-          </button>
-        )}
-      </p>
-    </div>
-  );
-}
+/** Text of a run's replies so far, one paragraph per step. */
+const joinText = (parts: readonly string[]) => parts.filter((t) => t.trim()).join('\n\n');
+
+/** A run that ended early: anything still waiting or running didn't happen. */
+const settle = (actions: readonly ActionRecord[], why: string): ActionRecord[] =>
+  actions.map((a) => (a.state === 'proposed' || a.state === 'running' ? { ...a, state: 'cancelled', detail: why } : a));
 
 /**
  * Ask AI: a side panel on every screen for questions about what the learner
  * is studying. Replies can link straight to a set's flashcards, a test or
  * review, and cards in a reply can be saved into a set.
  */
-export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage, onPrivacy, onCreate, onCreateSet, onAddCards, onClose, request }: Props) {
+export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage, onPrivacy, onCreate, onCreateSet, onAddCards, tools, autoApprove = [], onClose, request }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>(loadChat);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(kept.draft);
   const [streaming, setStreaming] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attachedId, setAttachedId] = useState<string>(contextSetId ?? '');
   const [editing, setEditing] = useState<number | null>(null);
   const [choice, setChoice] = useState<AiChoice | null>(loadChatChoice);
   /** Context from a study screen (a card, a missed answer), sent with the next message unless removed. */
-  const [context, setContext] = useState<AskContext | null>(null);
+  const [context, setContext] = useState<AskContext | null>(kept.context);
+  /** Tool calls in the reply being written. */
+  const [live, setLive] = useState<ActionRecord[]>([]);
+  /** Writes waiting for the learner, by call id. */
+  const [pending, setPending] = useState<Record<string, PendingWrite>>({});
+  const [, setTick] = useState(0);
+  const decide = useRef(new Map<string, (decision: Decision) => void>());
+  const liveRef = useRef<ActionRecord[]>([]);
+  const replyRef = useRef<string | null>(null);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   /** The + menu: closed, its study actions, or the sets "Attach notes" lists. */
   const [plus, setPlus] = useState<'closed' | 'actions' | 'notes'>('closed');
   const [slashActive, setSlashActive] = useState(0);
@@ -117,7 +119,29 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
 
   useEffect(() => saveChat(messages), [messages]);
   useEffect(() => saveChatChoice(choice), [choice]);
-  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => {
+    kept.draft = draft;
+    kept.context = context;
+  }, [draft, context]);
+  // Closing the panel mid-reply stops it, and keeps what it did so far in the transcript.
+  useEffect(
+    () => () => {
+      if (replyRef.current === null) return;
+      abort.current?.abort();
+      const actions = settle(liveRef.current, 'Stopped: Ask AI was closed before this finished.');
+      saveChat([...messagesRef.current, { role: 'assistant', content: `${replyRef.current}\n\n*(stopped)*`.trim(), at: Date.now(), ...(actions.length ? { actions } : {}) }]);
+      replyRef.current = null;
+    },
+    []
+  );
+  // Re-render when the next Undo runs out.
+  useEffect(() => {
+    const now = Date.now();
+    const next = Math.min(...[...undos.values()].map((u) => u.until).filter((t) => t > now));
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => setTick((n) => n + 1), next - now + 50);
+    return () => clearTimeout(timer);
+  });
   useEffect(() => inputRef.current?.focus(), []);
   useEffect(() => {
     if (contextSetId) setAttachedId(contextSetId);
@@ -125,6 +149,97 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ block: 'end' });
   }, [messages.length, streaming === null]);
+
+  const setActions = (next: ActionRecord[]) => {
+    liveRef.current = next;
+    setLive(next);
+  };
+  /** Change one action wherever it is: in the reply being written or in the transcript. */
+  const patchAction = (id: string, patch: Partial<ActionRecord>) => {
+    if (liveRef.current.some((a) => a.id === id)) setActions(liveRef.current.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+    setMessages((list) => (list.some((m) => m.actions?.some((a) => a.id === id)) ? list.map((m) => (m.actions?.some((a) => a.id === id) ? { ...m, actions: m.actions.map((a) => (a.id === id ? { ...a, ...patch } : a)) } : m)) : list));
+  };
+
+  /**
+   * Runs one tool call. Reads run at once. A write is shown as a card and
+   * waits for the learner unless they turned on auto-approve for it; what it
+   * runs is whatever they confirmed (cards edited, or moved to another set),
+   * checked against the registry again.
+   */
+  const runner = (app: AppTools): ToolRunner => async (call, args, signal) => {
+    const first = prepareCall(call.name, args, app);
+    if (!first.ok) {
+      setActions([...liveRef.current, { id: call.id, tool: call.name, summary: `Use ${call.name}`, write: false, state: 'failed', detail: first.error }]);
+      return { error: first.error };
+    }
+    let prepared = first;
+    const write = prepared.tool.permission === 'write';
+    const ask = write && !autoApprove.includes(prepared.tool.name as AutoApproveTool);
+    setActions([...liveRef.current, { id: call.id, tool: prepared.tool.name, summary: prepared.summary, write, state: ask ? 'proposed' : 'running' }]);
+    if (ask) {
+      setPending((p) => ({ ...p, [call.id]: { tool: prepared.tool.name, input: prepared.input } }));
+      let decision: Decision;
+      try {
+        decision = await new Promise<Decision>((resolve, reject) => {
+          decide.current.set(call.id, resolve);
+          signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')), { once: true });
+        });
+      } finally {
+        decide.current.delete(call.id);
+        setPending(({ [call.id]: _, ...rest }) => rest);
+      }
+      if (!decision.ok) {
+        patchAction(call.id, { state: 'cancelled' });
+        return CANCELLED_RESULT;
+      }
+      const again = prepareCall(decision.tool, decision.input, app);
+      if (!again.ok || !(AUTO_APPROVABLE as readonly string[]).includes(again.tool.name)) {
+        const error = again.ok ? 'That action is not allowed.' : again.error;
+        patchAction(call.id, { state: 'failed', detail: error });
+        return { error };
+      }
+      prepared = again;
+      patchAction(call.id, { state: 'running', tool: prepared.tool.name, summary: prepared.summary });
+    }
+    // The writes report what Undo needs; the model only sees the tool's result.
+    const undo: { run?: () => boolean } = {};
+    const context: ToolContext = {
+      ...app,
+      createSet: async (cards, title) => {
+        const made = await app.createSet(cards, title);
+        if (made.created) undo.run = () => app.undoCreate(made.setId);
+        return made;
+      },
+      addCards: async (setId, cards) => {
+        const added = await app.addCards(setId, cards);
+        if (added.added) undo.run = () => app.undoAdd(setId, added.before, added.after);
+        return added;
+      },
+      createNotesSet: async (markdown) => {
+        const made = await app.createNotesSet(markdown);
+        if (made.created) undo.run = () => app.undoCreate(made.setId);
+        return made;
+      }
+    };
+    try {
+      const result = await prepared.tool.handler(prepared.input, context);
+      const detail = resultDetail(prepared.tool.name, result);
+      patchAction(call.id, { state: 'done', ...(detail ? { detail } : {}) });
+      if (undo.run) undos.set(call.id, { until: Date.now() + UNDO_MS, run: undo.run });
+      return result;
+    } catch (err) {
+      const error = err instanceof Error ? err.message : `${prepared.tool.name} failed.`;
+      patchAction(call.id, { state: 'failed', detail: error });
+      return { error };
+    }
+  };
+
+  const undoAction = (id: string) => {
+    const entry = undos.get(id);
+    undos.delete(id);
+    const ok = Boolean(entry && Date.now() < entry.until && entry.run());
+    patchAction(id, ok ? { undone: true, detail: 'Undone.' } : { detail: "Couldn't undo: the set has changed since." });
+  };
 
   const send = async (text: string, history: ChatMessage[] = messages, notes = attached) => {
     const content = text.trim();
@@ -134,33 +249,58 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
     setDraft('');
     setError(null);
     setStreaming('');
+    setActions([]);
+    replyRef.current = '';
     const controller = new AbortController();
     abort.current = controller;
+    const useTools = Boolean(tools) && toolSupport(resolved.connection, resolved.model);
+    let done: string[] = [];
     let reply = '';
+    const show = (value: string) => {
+      reply = value;
+      replyRef.current = value;
+      setStreaming(value);
+    };
+    const finish = (body: string, actions: ActionRecord[]) => {
+      replyRef.current = null;
+      setActions([]);
+      if (!body && !actions.length) return;
+      setMessages((list) => [...list, { role: 'assistant', content: body, at: Date.now(), ...(actions.length ? { actions } : {}) }]);
+    };
     try {
-      for await (const chunk of streamChat(
+      const result = await runAgent(
         {
           provider: resolved.connection.type,
           model: resolved.model,
           apiKey: getApiKey(resolved.connection.id),
           baseUrl: resolved.connection.baseUrl,
-          system: systemPrompt(notes ? { title: notes.title, sourceMarkdown: notes.sourceMarkdown } : null, sets),
-          messages: next.slice(-CONTEXT_TURNS).map(({ role, content: c }) => ({ role, content: c }))
+          system: systemPrompt(notes ? { title: notes.title, sourceMarkdown: notes.sourceMarkdown } : null, sets, useTools),
+          messages: historyTurns(next.slice(-CONTEXT_TURNS)),
+          ...(useTools ? { tools: toolDefinitions() } : {})
         },
-        controller.signal
-      )) {
-        reply += chunk;
-        setStreaming(reply);
-      }
-      setMessages((list) => [...list, { role: 'assistant', content: reply || '(empty reply)', at: Date.now() }]);
+        tools ? runner(tools) : async () => ({ error: 'No tools here.' }),
+        controller.signal,
+        {
+          onText: (step) => show(joinText([...done, step])),
+          onTurns: (turns: readonly AgentTurn[]) => {
+            done = turns.flatMap((t) => (t.role === 'assistant' && t.content ? [t.content] : []));
+            show(joinText(done));
+          }
+        }
+      );
+      const body = joinText([joinText(done), result.stopped === 'limit' ? `*${LIMIT_NOTE}*` : '']);
+      finish(body || (liveRef.current.length ? '' : '(empty reply)'), liveRef.current);
     } catch (err) {
+      const actions = settle(liveRef.current, 'Stopped before this finished.');
       if (err instanceof DOMException && err.name === 'AbortError') {
-        if (reply) setMessages((list) => [...list, { role: 'assistant', content: `${reply}\n\n*(stopped)*`, at: Date.now() }]);
+        finish(reply ? `${reply}\n\n*(stopped)*` : '', actions);
       } else {
+        finish(reply, actions);
         setError(err instanceof AiError ? err.message : 'The request failed. Please try again.');
       }
     } finally {
       if (abort.current === controller) abort.current = null;
+      replyRef.current = null;
       setStreaming(null);
     }
   };
@@ -188,6 +328,25 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
   };
 
   const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+
+  const actionCards = (actions: readonly ActionRecord[] | undefined) =>
+    actions?.length ? (
+      <div className="chat-actions">
+        {actions.map((a) => {
+          const undo = undos.get(a.id);
+          return (
+            <ActionCard
+              key={a.id}
+              action={a}
+              pending={pending[a.id]}
+              onDecide={(d) => decide.current.get(a.id)?.(d)}
+              sets={sets}
+              onUndo={undo && !a.undone && undo.until > Date.now() ? () => undoAction(a.id) : undefined}
+            />
+          );
+        })}
+      </div>
+    ) : null;
 
   // "/" alone in the box opens the study actions; what follows filters them.
   const slashQuery = /^\/(\S*)$/.exec(draft)?.[1] ?? null;
@@ -270,12 +429,13 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
           const split = splitAtCards(m.content);
           return (
             <article key={`${m.at}-${i}`} className={`chat-msg is-${m.role}`} aria-label={m.role === 'user' ? 'You' : 'AI'}>
+              {actionCards(m.actions)}
               {m.role === 'user' ? (
                 <p className="chat-user-text">{m.content}</p>
               ) : cards.length >= 2 ? (
                 split.before && <Markdown text={split.before} />
               ) : (
-                <Markdown text={m.content} />
+                m.content && <Markdown text={m.content} />
               )}
               {cards.length >= 2 &&
                 (editing === i ? (
@@ -306,7 +466,12 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
             const split = sofar.length >= 2 ? splitAtCards(streaming) : { before: streaming, after: '' };
             return (
               <article className="chat-msg is-assistant" aria-label="AI">
-                {split.before ? <Markdown text={split.before} /> : sofar.length < 2 && <p className="meta">Thinking…</p>}
+                {actionCards(live)}
+                {split.before ? (
+                  <Markdown text={split.before} />
+                ) : (
+                  sofar.length < 2 && !Object.keys(pending).length && <p className="meta">{live.some((a) => a.state === 'running') ? 'Working…' : 'Thinking…'}</p>
+                )}
                 {sofar.length >= 2 && <CardsPreview cards={sofar} streaming />}
                 {split.after && <Markdown text={split.after} />}
               </article>
