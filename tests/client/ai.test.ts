@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { appGuide, cardsFromReply, internalRoute, parseChat, systemPrompt } from '../../src/client/ai/chat';
-import { enabledConnections, newConnection, parseAiSettings, pickModel, removeConnection, resolveChoice, testResult, unpickModel } from '../../src/client/ai/connections';
+import { enabledConnections, insecureEndpointWarning, newConnection, parseAiSettings, pickModel, removeConnection, resolveChoice, testResult, unpickModel } from '../../src/client/ai/connections';
 import { loadSettings, saveSettings } from '../../src/client/settings';
 import { testedAgo } from '../../src/client/components/AiConnections';
 import { createPrompt, notesFromReply, parseCreate } from '../../src/client/ai/create';
@@ -197,6 +197,16 @@ describe('AI connections', () => {
     expect(testResult('ok', 'x'.repeat(500), 1).message).toHaveLength(200);
     expect(parseAiSettings({ connections: [{ ...conn, test: { state: 'maybe', message: 'm', at: 1 } }] }).connections[0]?.test).toBeNull();
     vi.unstubAllGlobals();
+  });
+
+  it('warns before an https page calls an http server, without blocking http pages or https servers', () => {
+    const warning = insecureEndpointWarning('https://blanklearn.example/settings/ai', 'http://192.168.1.5:11434/v1');
+    expect(warning).toMatch(/HTTPS.*mixed content/i);
+    expect(warning).toMatch(/will not silently downgrade/i);
+    expect(insecureEndpointWarning('https://blanklearn.example/settings/ai', 'http://localhost:11434/v1')).toMatch(/mixed content/i);
+    expect(insecureEndpointWarning('https://blanklearn.example/settings/ai', 'https://api.openai.com/v1')).toBeNull();
+    expect(insecureEndpointWarning('http://localhost:5173/', 'http://localhost:11434/v1')).toBeNull();
+    expect(insecureEndpointWarning('https://blanklearn.example/', 'not a url')).toBeNull();
   });
 
   it('says how long ago a connection was tested', () => {

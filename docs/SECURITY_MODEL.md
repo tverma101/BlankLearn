@@ -97,6 +97,27 @@ never touches the cloze engine, grading or answer keys.
   has no study attempts, and restores a set's card edits only while they are
   exactly what the add left; otherwise it says it can't. A card still waiting
   when the panel closes or the page reloads comes back as cancelled.
+- **Prompt injection is not authority.** Notes, card text, provider errors and
+  AI replies are untrusted input. Tool arguments are data, not permission:
+  every write is an action card unless the learner enabled that exact tool's
+  auto-approve, and delete or overwrite operations are never auto-approved.
+  No tool may fetch an arbitrary URL; the only outbound requests are the
+  learner-configured provider endpoints. Navigation is limited to
+  `internalRoute` hash routes, so replies cannot send the browser to an
+  external or `javascript:` address. Tool results are bounded and redacted
+  before they go back to the provider.
+- **Deploying AI over HTTPS.** A custom `http://` server on an `https://` page
+  is mixed content: the browser may block it. Settings shows that warning
+  (`insecureEndpointWarning` in `src/client/ai/connections.ts`) instead of
+  silently downgrading; use an `https://` endpoint or a tunnel. If you set a
+  CSP, put the exact provider origins in `connect-src` —
+  `'self' https://api.openai.com https://api.anthropic.com
+  https://generativelanguage.googleapis.com https://openrouter.ai` — plus any
+  self-hosted endpoint you intend to use, never `*`. Send
+  `Referrer-Policy: strict-origin-when-cross-origin` (or `no-referrer`).
+  Anthropic browser calls require its
+  `anthropic-dangerous-direct-browser-access` opt-in header, which the client
+  already sets because the key is the learner's own and stays in their tab.
 - Tests: `tests/client/ai.test.ts` and `tests/client/screens.test.tsx` check
   that the key is never in storage, cookies, the address or any `/api/` request.
 
