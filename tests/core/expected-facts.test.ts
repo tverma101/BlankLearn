@@ -75,12 +75,12 @@ describe('expected-fact gate', () => {
       cuePrecision: 1,
       cueRecall: 1,
       defaultDifficulty: 50,
-      defaultBlankCount: 52,
-      defaultAnswerHits: 52,
+      defaultBlankCount: 55,
+      defaultAnswerHits: 55,
       defaultAnswerFalsePositiveCount: 0,
       defaultAnswerPrecision: 1,
-      defaultAnswerRecall: 0.875,
-      defaultFactRecall: 0.875,
+      defaultAnswerRecall: 1,
+      defaultFactRecall: 1,
     });
 
     for (const fixture of report.fixtures) {
@@ -139,12 +139,12 @@ describe('expected-fact gate', () => {
     expect(issues.map((issue) => issue.metric)).toContain('expectedAnswerFalsePositiveCount');
   });
 
-  it('pins live key-fact recall at 115/138 and keeps the baseline there', () => {
+  it('pins live key-fact recall at 119/138 and keeps the baseline there', () => {
     const report = buildQualityReport(FIXTURES.map(loadFixture));
     expect({
       blanked: report.totals.keyFactsBlanked,
       total: report.totals.keyFactCount,
-    }).toEqual({ blanked: 115, total: 138 });
+    }).toEqual({ blanked: 119, total: 138 });
 
     const baseline = JSON.parse(
       readFileSync(new URL('../quality/baseline.json', import.meta.url), 'utf8'),
@@ -176,8 +176,14 @@ describe('expected-fact gate', () => {
     const report = evaluateQualityFixture(loadFixture('french-revolution'));
     const point = report.points.find((entry) => entry.difficulty === 50);
     const expected = report.expectedFacts?.points.find((entry) => entry.difficulty === 50);
-    expect(point?.ordinaryProseBlankCount).toBe(2);
-    expect(expected?.answerHits).toBe(5);
+    // The Estates-General card seed now outranks one sub-threshold refill
+    // prose blank, so the labelled ordinary-prose count drops to one while
+    // every definition still has an answer.
+    expect(point?.ordinaryProseBlankCount).toBe(1);
+    // All four definitions plus `symbol of royal authority` (inside the
+    // Storming-of-the-Bastille answer) and the newly admitted
+    // `Estates-General` cue now have answers.
+    expect(expected?.answerHits).toBe(6);
     expect(expected?.answerFalsePositiveCount).toBe(0);
     expect(expected?.answerPrecision).toBe(1);
   });

@@ -173,4 +173,47 @@ describe('card coverage on the ENG-1 fixtures', () => {
     expect(surfaces).not.toContain('preterite tense');
     expect(surfaces).not.toContain('Stem-changing verbs');
   });
+
+  // A card term is the note's own answer side, so a compound card must beat
+  // sub-threshold refill prose even when the lexical extractor scores it below
+  // the difficulty threshold. These are the four d50 gate misses: a hyphenated
+  // proper term, a definition whose predicate the conservative proof cannot
+  // read (`occurs`), and ordinary compounds. A one-word sentence subject is
+  // only the subject, so it must not displace the compound object.
+  it('blanks compound card terms ahead of weaker refill prose', () => {
+    const cases: Array<{ id: string; source: string; difficulty: number; term: string }> = [
+      {
+        id: 'hyphenated proper term',
+        source: '# History\n\nThe Estates-General was the representative assembly of the three estates.\n',
+        difficulty: 50,
+        term: 'Estates-General',
+      },
+      {
+        id: 'plural compound after a predicate the proof misses',
+        source:
+          '# Search\n\nA sorted array is required because the algorithm discards half the remaining elements.\n',
+        difficulty: 50,
+        term: 'sorted array',
+      },
+      {
+        id: 'compound before a clause',
+        source: '# Slopes\n\nA stationary point occurs where the first derivative is zero or undefined.\n',
+        difficulty: 50,
+        term: 'stationary point',
+      },
+    ];
+    for (const { id, source, difficulty, term } of cases) {
+      const surfaces = generateCloze({ sourceMarkdown: source, difficulty }).blanks.map(
+        (blank) => source.slice(blank.range.start, blank.range.end),
+      );
+      expect(surfaces, id).toContain(term);
+    }
+
+    const prose = 'The writer leaves a histone mark that recruits repair factors.';
+    const proseSurfaces = generateCloze({ sourceMarkdown: prose, difficulty: 45 }).blanks.map(
+      (blank) => prose.slice(blank.range.start, blank.range.end),
+    );
+    expect(proseSurfaces).toContain('histone mark');
+    expect(proseSurfaces).not.toContain('writer');
+  });
 });

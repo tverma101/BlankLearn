@@ -20,16 +20,30 @@ const DIFFICULTIES = [25, 50, 75, 100] as const;
  * object of a definition whose subject term was already blank (`protons`,
  * `completed actions`, `activation energy`). A word-level diff of all 32
  * pairs shows only those additions; no blank moved or disappeared.
+ *
+ * v40 lets compound and hyphenated card terms outrank sub-threshold refill
+ * prose, and accepts a card term whose exact span the extractor already
+ * proved instead of re-proving its predicate. The 32-pair surface diff adds
+ * `Estates-General` (french d50), `sorted array` (binary-search every bin),
+ * `stationary point` (derivatives d25/d50), `Regular -ar verbs` (spanish d50
+ * and above), `equivalence point` (acid-base d25) and one more
+ * `electron transport chain` (cell-energy d75). Several equally weak refill
+ * blanks are replaced rather than kept alongside them (`current bounds` by
+ * `sorted array`+`elements` at binary d50, `outer derivative` by
+ * `stationary point` at derivatives d50, `Stem-changing verbs` by
+ * `preterite tense`/`imperfect tense` at spanish d25). The expected-fact gate
+ * confirms every labelled definition still has an answer at d50. Every hash
+ * changed because ALGORITHM_VERSION is part of the hashed response.
  */
 const GOLDEN: Record<string, readonly string[]> = {
-  'acid-base': ['ff6a0dafead102b0', '7adc0267d8af141b', 'ce440cca19d9a789', 'd663abda975e952a'],
-  'binary-search': ['3e2179695b814f79', '01bea38ecba82791', 'e53bef96b0c12f02', '80b0dcbc172e8010'],
-  'cell-energy': ['3d39daf32d175d5a', 'e1287454ff8588b2', '9c420a7a20425804', '62b617ff73aae111'],
-  derivatives: ['c1662cc1b96802a9', 'e87c7080860ff04b', '7d640fb9580fbd3e', '3cf55607da6e8fd8'],
-  'french-revolution': ['0674b1aa19ab6844', 'f2c83d02c8decafd', '82125d82e6338037', '28b96f397ebec2a8'],
-  'neural-synapse': ['4804f9d1e773e65d', '7bcca64dc2365d08', '37bb06edf9b1e6d9', '99ceac5eff5786d8'],
-  'spanish-preterite': ['3dbdb1899000566a', '5f5f1bd9f7c30a4a', '629820aa7f2ef114', '3fe31bd801115fdb'],
-  thermodynamics: ['17c80d1a5d93cfa5', '9d395630566885ab', 'ed0e2959313446e2', '41a0d1254b852711'],
+  'acid-base': ['a5285d24851cf460', 'c520441fa39765ff', '4e31559a6afabe46', '5aef3b81a277a0f2'],
+  'binary-search': ['a467c9c0ed745cb5', '17c6ec980e8cf77c', '6811ca52d5ffe38d', '2ea0cf9892f4bda9'],
+  'cell-energy': ['3f49974b8d3f4b8e', '4ff35f3649cea462', '3e0a057745a26e4f', 'c401e8fed974501f'],
+  derivatives: ['70e9a42eedaa5896', 'bc73f47e55191943', '63b3615c513c50d6', 'b67ee6447e5dcb21'],
+  'french-revolution': ['1d88f03049193aca', '3de6be59b8cc7e79', '32d7913d7bdf18a2', '988d6daa880675db'],
+  'neural-synapse': ['0d7d1daac6a1c943', 'ee7ea546a7c2cb62', '078d92640f0742f5', '8bf651eacb44b113'],
+  'spanish-preterite': ['aa938127dc272e67', '3941cd582d786024', '7f24a08c683e7648', '2a14fa18523bcab2'],
+  thermodynamics: ['2fc77474eb547e8b', 'd8897c62d1de33c3', '791e0ef58ff2d2f8', '0159fc8ec5fc5426'],
 };
 
 describe('deterministic cloze output', () => {

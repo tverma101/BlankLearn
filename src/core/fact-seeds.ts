@@ -71,12 +71,30 @@ export function buildFactSeeds(
     node: ParsedDocument['textNodes'][number],
     range: { start: number; end: number },
   ): boolean => {
+    // The extractor already proved this exact span is a blankable nominal
+    // unit. The seed only supplies the card's priority; re-deriving
+    // completeness here with the conservative predicate proof rejects real
+    // subjects whose predicate it cannot prove (`A stationary point occurs
+    // where …`). A term the extractor never emitted still needs the guard.
+    if (
+      extracted.some(
+        (candidate) =>
+          candidate.eligible === true &&
+          candidate.range.start === range.start &&
+          candidate.range.end === range.end,
+      )
+    ) {
+      return true;
+    }
     const tokens = tokensFor(node);
     const from = tokens.findIndex((token) => token.start === range.start);
     const to = tokens.findIndex((token) => token.end === range.end);
     if (from < 0 || to < from || to >= tokens.length) return false;
-    // A card term that contains its own predicate is a clause, not a term.
-    for (let index = from + 1; index <= to; index += 1) {
+    // A card term that contains an internal predicate is a clause, not a
+    // term. The final token is the card's proven head, not an internal
+    // predicate: `Regular -ar verbs take …` ends in a plural-looking noun
+    // whose following verb proves the subject.
+    for (let index = from + 1; index < to; index += 1) {
       if (isClausePredicateAt(tokens, index)) return false;
     }
     const next = tokens[to + 1];
@@ -115,7 +133,19 @@ export function buildFactSeeds(
     if (!node || skippedBlocks.has(node.blockId)) continue;
     if (protectedIndex.overlaps(range.start, range.end)) continue;
     if (illustrativeIndex.overlaps(range.start, range.end)) continue;
-    if (ambiguousSubjectStarts.has(`${node.blockId}:${range.start}`)) continue;
+    // A card term the extractor already accepted as an eligible exact span
+    // has stronger evidence than the ambiguous sentence-start guard. Keep the
+    // guard for terms with no extracted candidate, where the card is the only
+    // evidence and could resurrect a predicate-shaped window.
+    const hasExtractedExact = extracted.some(
+      (candidate) =>
+        candidate.eligible === true &&
+        candidate.range.start === range.start &&
+        candidate.range.end === range.end,
+    );
+    if (!hasExtractedExact && ambiguousSubjectStarts.has(`${node.blockId}:${range.start}`)) {
+      continue;
+    }
     if (!isCompleteSubject(node, range)) continue;
     const normalizedSurface = normalizeAnswer(surface);
     if (!normalizedSurface) continue;
