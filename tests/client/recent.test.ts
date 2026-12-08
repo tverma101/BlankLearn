@@ -56,6 +56,29 @@ describe('parseRecent', () => {
     expect(parseRecent('{"a":1}')).toEqual([]);
   });
 
+  it('drops saved override ranges that no longer fit the notes, keeping valid ones', () => {
+    const source = 'Coffee serves energy.';
+    const raw = JSON.stringify([
+      {
+        id: recentIdFor(source),
+        title: 'Coffee',
+        sourceMarkdown: source,
+        difficulty: 50,
+        blankCount: 1,
+        updatedAt: 1,
+        score: null,
+        overrides: {
+          include: [{ range: { start: 0, end: 6 } }, { range: { start: 999, end: 1002 } }],
+          exclude: [{ range: { start: 7, end: 13 } }]
+        }
+      }
+    ]);
+    expect(parseRecent(raw)[0]?.overrides).toEqual({
+      include: [{ range: { start: 0, end: 6 } }],
+      exclude: [{ range: { start: 7, end: 13 } }]
+    });
+  });
+
   it('skips invalid entries, clamps difficulty and sorts newest first', () => {
     const good = upsertRecent([], entry('# Good', 140), 5)[0];
     const older = upsertRecent([], entry('# Older'), 1)[0];
