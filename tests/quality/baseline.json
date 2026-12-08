@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "algorithmVersion": "blanklearn-cloze-v31",
+  "algorithmVersion": "blanklearn-cloze-v32",
   "fixtures": [
     {
       "id": "acid-base",
@@ -340,11 +340,11 @@
           "fillerRate": 0,
           "exampleBlankCount": 0,
           "mustNotBlankViolationCount": 0,
-          "ordinaryProseBlankCount": 3
+          "ordinaryProseBlankCount": 2
         },
         {
           "difficulty": 75,
-          "blankCount": 6,
+          "blankCount": 7,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
@@ -357,7 +357,7 @@
         },
         {
           "difficulty": 100,
-          "blankCount": 7,
+          "blankCount": 8,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
@@ -370,7 +370,7 @@
         }
       ],
       "monotonicityViolations": 0,
-      "maxBlankCount": 7
+      "maxBlankCount": 8
     },
     {
       "id": "neural-synapse",
