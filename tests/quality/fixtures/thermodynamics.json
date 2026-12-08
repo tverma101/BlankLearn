@@ -17,5 +17,11 @@
   "ordinaryProse": [
     "The demonstration used a small beaker and a thermometer.",
     "The readings were recorded every thirty seconds."
+  ],
+  "mustNotCard": [
+    "For example, ice melting at room temperature increases the disorder of the surroundings.",
+    "Sample problem: calculate ΔG for a reaction with ΔH = -50 kJ and ΔS = 100 J/K at 298 K.",
+    "The demonstration used a small beaker and a thermometer.",
+    "The readings were recorded every thirty seconds."
   ]
 }

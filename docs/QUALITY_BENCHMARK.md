@@ -23,6 +23,10 @@ with a fenced code block, language learning, physics, and neuroscience. Each
 
 - `keyFacts`: facts a tutor would test. Each must occur verbatim in the source.
 - `mustNotBlank`: example/problem/code/math excerpts that must stay readable.
+- `mustNotCard`: example/problem/code/math excerpts and filler narrative that
+  must never become a study card. Every label must overlap an illustrative,
+  protected, or `ordinaryProse` span already produced by the parser; the
+  harness rejects a label that is not grounded that way.
 - `ordinaryProse`: narrative sentences outside the definitions. The product
   contract protects examples and headings outright; ordinary prose is content-
   bearing and can be quizzed, so this metric uses the committed baseline as a
@@ -44,6 +48,8 @@ every fixture. Running the whole benchmark takes about 0.2-0.3 seconds.
 | `mustNotBlankViolationCount` | Blanks overlapping a sidecar `mustNotBlank` excerpt. | must be 0 |
 | `ordinaryProseBlankCount` | Blanks overlapping a sidecar `ordinaryProse` sentence. | may not exceed the baseline |
 | `keyFactRecall` | Share of sidecar key facts that are blanked, measured at difficulty >= 50. | may not fall more than 0.05 below baseline |
+| `cardPrecision` | Share of extracted cards whose answer range does not overlap a sidecar `mustNotCard` excerpt. Printed per fixture and in aggregate. | criterion for the zero-violation gate below |
+| `mustNotCardViolationCount` | Cards whose answer range overlaps a sidecar `mustNotCard` excerpt. | must be 0 |
 | `blankCount` | Blanks produced at each difficulty. | may not fall below 80% of the baseline count (minimum 1) |
 | `monotonicityViolations` | A decrease, or a plateau before the fixture's maximum blank count, once blanks have started. A zero count at the easiest settings is allowed when no candidate clears the score floor. | may not exceed baseline |
 
@@ -58,6 +64,8 @@ The committed baseline is the current engine's honest starting point, not a
 target. At the time of writing:
 
 - key-fact recall at difficulty >= 50: **112 / 138 (0.812)**
+- card precision: **32 / 32 (1.000)**; no labelled must-not-card span yields a
+  card
 - zero visible-answer, duplicate, heading, phrase-boundary, filler, example and
   must-not-blank violations
 - all **8/8** fixtures monotonic
@@ -95,7 +103,9 @@ at this baseline.
 ## CI strategy
 
 The benchmark is not part of `npm test`, so the default suite count and runtime
-are unchanged. CI runs `npm run quality` as one separate step after `npm test`.
+are unchanged; a focused `tests/core/card-precision.test.ts` pins the same card
+labels inside the default suite. CI runs `npm run quality` as one separate step
+after `npm test`.
 The whole benchmark is only a few hundred milliseconds and reads committed
 fixtures, so it keeps the verify job in its usual ~39s band while still failing
 the build when a metric regresses. `npm run quality:update` is never run in CI.
