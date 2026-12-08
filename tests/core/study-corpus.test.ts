@@ -371,10 +371,19 @@ function assertStudyModes(source: string, doc: CorpusDoc): void {
   };
   const paper = buildTest(cards, config, doc.id);
   expect(paper.questions.length).toBeGreaterThan(0);
-  const prompts = paper.questions.flatMap((question) =>
-    question.type === 'matching' ? question.prompts : [question.prompt],
+  // A mixed paper may reuse a matching card as a single question when the deck
+  // cannot supply the group plus `count` distinct cards. Matching cues remain
+  // disjoint and single prompts remain unique; only the cross-mode overlap is
+  // allowed, because it is the only way to keep a requested matching section
+  // and the exact question count on a small deck.
+  const matchingPrompts = paper.questions.flatMap((question) =>
+    question.type === 'matching' ? question.prompts : [],
   );
-  expect(new Set(prompts).size).toBe(prompts.length);
+  expect(new Set(matchingPrompts).size).toBe(matchingPrompts.length);
+  const singlePrompts = paper.questions.flatMap((question) =>
+    question.type === 'matching' ? [] : [question.prompt],
+  );
+  expect(new Set(singlePrompts).size).toBe(singlePrompts.length);
   for (const question of paper.questions) {
     if (question.type === 'choice') expect(new Set(question.options).size).toBe(question.options.length);
   }

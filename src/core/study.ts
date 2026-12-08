@@ -23,7 +23,15 @@ export type PublicQuestion =
   | { id: string; type: 'true-false'; answerSide: Side; prompt: string; shown: string }
   | { id: string; type: 'matching'; answerSide: Side; prompts: string[]; options: string[] };
 
-export type TestPaper = { testId: string; questions: PublicQuestion[] };
+export type TestPaperWarning = {
+  code: 'MATCHING_UNAVAILABLE';
+  message: string;
+};
+export type TestPaper = {
+  testId: string;
+  questions: PublicQuestion[];
+  warnings: TestPaperWarning[];
+};
 export type TestAnswer = string | number | boolean | number[] | null;
 
 export type QuestionResult = {
@@ -49,7 +57,7 @@ export const MAX_MATCHING_CUES = 4;
 export const MIN_MATCHING_CUES = 3;
 export const LEARN_ROUND_SIZE = 7;
 /** Version of the study paper id contract. Bump when paper construction changes. */
-export const STUDY_VERSION = 'blanklearn-study-v3';
+export const STUDY_VERSION = 'blanklearn-study-v4';
 
 // ── Seeded randomness ─────────────────────────────────────────────────────────
 
@@ -140,7 +148,11 @@ export function distractorsFor(card: StudyCard, side: Side, pool: readonly Study
 
 // ── Practice tests ────────────────────────────────────────────────────────────
 
-function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: string): { testId: string; questions: Keyed[] } {
+function buildKeyed(
+  cards: readonly StudyCard[],
+  config: TestConfig,
+  seed: string,
+): { testId: string; questions: Keyed[]; warnings: TestPaperWarning[] } {
   // The same guard applies to extracted cards, edited cards and direct core
   // callers: one card per term and one per prompt. Duplicate prompts can only
   // produce choice questions where two options are right for one prompt.
@@ -156,43 +168,35 @@ function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: strin
   });
   const rng = seededRng(testId);
   const types: QuestionType[] = config.types.length ? [...new Set(config.types)] : ['written'];
-  // `count` is the target number of questions. A mixed paper draws the extra
-  // cards its one matching group needs so matching does not starve the single
-  // types; a matching-only paper builds disjoint groups until it reaches
-  // `count` or runs out of distinct cues.
+  // `count` is the target number of questions. A mixed paper keeps one
+  // matching group whenever three distinct answer cues exist, then fills the
+  // remaining target with the other requested types. A matching-only paper
+  // builds disjoint groups until it reaches `count` or runs out of cues.
   const target = Math.max(1, Math.min(config.count, uniqueCards.length, MAX_TEST_QUESTIONS));
   const singleTypes = types.filter((type) => type !== 'matching');
   const deck = shuffle(uniqueCards, rng);
   // Written last when it was not chosen: it only holds fallbacks.
   const byType = new Map<QuestionType, Keyed[]>([...types, 'written' as const].map((t) => [t, []]));
   const push = (q: Keyed) => byType.get(q.type)?.push(q);
-
-  // A matching question needs three distinct answer cues. Below three cards
-  // the other requested types win.
-  const matchingUsable =
-    types.includes('matching') &&
-    uniqueCards.length >= MIN_MATCHING_CUES &&
-    (singleTypes.length === 0 || (uniqueCards.length > MIN_MATCHING_CUES && target >= 2)) &&
-    // A matching question consumes at least three cards but counts as one
-    // question. If the deck cannot also supply target - 1 singles, keep the
-    // requested question count and let the single types carry the paper.
-    (singleTypes.length === 0 ||
-      uniqueCards.length >= target - 1 + MIN_MATCHING_CUES);
+  const warnings: TestPaperWarning[] = [];
 
   const matchingGroups: Array<{ cards: StudyCard[]; side: Side }> = [];
   let singleCards: StudyCard[] = [];
-  if (matchingUsable) {
+  if (types.includes('matching')) {
+    // Matching always needs three distinct answer surfaces. Duplicate answers
+    // would make the options ambiguous, so a paper without that many unique
+    // cues omits matching rather than emitting a broken group.
+    const matchingSide = matchingSideFor(deck, config.answerWith);
+    const matchingPool = uniqueAnswers(deck, matchingSide);
+    const canMatch = matchingPool.length >= MIN_MATCHING_CUES;
+
     if (singleTypes.length === 0) {
-      // A matching-only paper spends cards on matching questions, so it must
-      // build as many disjoint groups as `count` asks for. Each group needs
-      // 3-4 distinct answer surfaces; cards not used by a full group are left
-      // out rather than reused. If fewer than three distinct cues remain, the
-      // paper returns the justified shortfall instead of an ambiguous match.
-      const side = matchingSideFor(deck, config.answerWith);
-      const matchingPool = uniqueAnswers(deck, side);
-      if (matchingPool.length < MIN_MATCHING_CUES) {
-        singleCards = deck.slice(0, target);
-      } else {
+      if (canMatch) {
+        // A matching-only paper spends cards on matching questions, so it must
+        // build as many disjoint groups as `count` asks for. Each group needs
+        // 3-4 distinct answer surfaces; cards not used by a full group are left
+        // out rather than reused. If fewer than three distinct cues remain, the
+        // paper returns the justified shortfall instead of an ambiguous match.
         const groupCount = Math.min(
           target,
           Math.floor(matchingPool.length / MIN_MATCHING_CUES),
@@ -205,34 +209,39 @@ function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: strin
           const size = baseSize + (index < extra ? 1 : 0);
           matchingGroups.push({
             cards: matchingPool.slice(offset, offset + size),
-            side
+            side: matchingSide
           });
           offset += size;
         }
-      }
-    } else {
-      // Mixed papers keep one matching group (ENG-9) and fill the remaining
-      // target with single questions. Shorten the group when the deck is
-      // nearly exhausted so those single questions still reach the target.
-      const singleSlots = Math.min(target - 1, uniqueCards.length - 1);
-      let cueCount = Math.min(MAX_MATCHING_CUES, uniqueCards.length);
-      if (uniqueCards.length - cueCount < singleSlots) {
-        cueCount = Math.max(MIN_MATCHING_CUES, uniqueCards.length - singleSlots);
-      }
-      cueCount = Math.min(cueCount, uniqueCards.length);
-      const matchingCards = deck.slice(0, cueCount);
-      singleCards = deck.slice(cueCount, cueCount + singleSlots);
-
-      // Duplicate answer surfaces would make a matching option ambiguous.
-      // When fewer than three unique cues remain, ask those cards one at a
-      // time rather than emitting a match with two identical answers.
-      const matchingSide = matchingSideFor(matchingCards, config.answerWith);
-      const matchingGroup = uniqueAnswers(matchingCards, matchingSide);
-      if (matchingGroup.length < MIN_MATCHING_CUES) {
-        singleCards = [...matchingCards, ...singleCards].slice(0, target);
       } else {
-        matchingGroups.push({ cards: matchingGroup, side: matchingSide });
+        singleCards = deck.slice(0, target);
       }
+    } else if (canMatch) {
+      // Mixed papers keep one disjoint matching group (ENG-9). Use four cues
+      // when the deck can spare distinct cards for the target's single
+      // questions, otherwise three. The card budget is the requested question
+      // count, not the deck length: when the deck is tight, matching cards are
+      // reused as singles so the count is exact without dropping the type.
+      const cueCount =
+        uniqueCards.length >= target - 1 + MAX_MATCHING_CUES
+          ? MAX_MATCHING_CUES
+          : MIN_MATCHING_CUES;
+      const matchingCards = matchingPool.slice(0, cueCount);
+      const matchingIds = new Set(matchingCards.map((card) => card.id));
+      const untouched = deck.filter((card) => !matchingIds.has(card.id));
+      singleCards = [...untouched, ...matchingCards].slice(0, target - 1);
+      matchingGroups.push({ cards: matchingCards, side: matchingSide });
+    } else {
+      // Three distinct answers cannot be formed. Keep the requested question
+      // count with the other types and make the dropped type explicit.
+      singleCards = deck.slice(0, target);
+    }
+
+    if (!matchingGroups.length) {
+      warnings.push({
+        code: 'MATCHING_UNAVAILABLE',
+        message: 'Matching was requested, but the deck cannot form a group with three distinct answer cues; matching is omitted from this paper.'
+      });
     }
   } else {
     singleCards = deck.slice(0, target);
@@ -254,7 +263,9 @@ function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: strin
     });
   }
 
-  // Each remaining card is asked exactly once, across the chosen single types.
+  // Single questions cover `singleCards` once. A mixed paper may include a
+  // matching card here only when the deck cannot otherwise reach `count`;
+  // each matching group itself still uses disjoint cues.
   const singleQuestionTypes: QuestionType[] = singleTypes.length ? singleTypes : ['written'];
   singleCards.forEach((card, index) => {
     let type = singleQuestionTypes[index % singleQuestionTypes.length] as QuestionType;
@@ -280,15 +291,16 @@ function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: strin
 
   // Sections in the order the types were chosen; numbering runs across the paper.
   const questions = [...byType.values()].flat().map((q, index) => ({ ...q, id: `q${index + 1}` }));
-  return { testId, questions };
+  return { testId, questions, warnings };
 }
 
 /** A practice test paper. No answer key: options are unlabelled and shuffled. */
 export function buildTest(cards: readonly StudyCard[], config: TestConfig, seed: string): TestPaper {
-  const { testId, questions } = buildKeyed(cards, config, seed);
+  const { testId, questions, warnings } = buildKeyed(cards, config, seed);
   return {
     testId,
-    questions: questions.map(({ key: _key, cards: _cards, ...pub }) => pub as PublicQuestion)
+    questions: questions.map(({ key: _key, cards: _cards, ...pub }) => pub as PublicQuestion),
+    warnings
   };
 }
 

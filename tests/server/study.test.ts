@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildServer } from '../../src/server/app.js';
 import { addedCardId, extractCards } from '../../src/core/facts.js';
-import type { LearnRound, TestConfig, TestPaper, TestResult } from '../../src/core/study.js';
+import type { LearnRound, TestAnswer, TestConfig, TestPaper, TestResult } from '../../src/core/study.js';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample.js';
 
 let app: FastifyInstance;
@@ -17,6 +17,27 @@ afterAll(async () => {
 });
 
 const post = (url: string, payload: unknown) => app.inject({ method: 'POST', url, payload: payload as object });
+
+/** Answer every question correctly from the card list (the test's own key). */
+function perfectAnswers(paper: TestPaper, pool: Array<{ term: string; definition: string }>): Record<string, TestAnswer> {
+  const byDefinition = new Map(pool.map((card) => [card.definition, card.term] as const));
+  const byTerm = new Map(pool.map((card) => [card.term, card.definition] as const));
+  const expected = (prompt: string, side: 'term' | 'definition') =>
+    side === 'term' ? byDefinition.get(prompt) : byTerm.get(prompt);
+  const answers: Record<string, TestAnswer> = {};
+  for (const q of paper.questions) {
+    if (q.type === 'matching') {
+      answers[q.id] = q.prompts.map((prompt) => q.options.indexOf(expected(prompt, q.answerSide) ?? ''));
+    } else if (q.type === 'written') {
+      answers[q.id] = expected(q.prompt, q.answerSide) ?? '';
+    } else if (q.type === 'choice') {
+      answers[q.id] = q.options.indexOf(expected(q.prompt, q.answerSide) ?? '');
+    } else {
+      answers[q.id] = expected(q.prompt, q.answerSide) === q.shown;
+    }
+  }
+  return answers;
+}
 
 /** Every string anywhere in a JSON value. */
 function strings(value: unknown): string[] {
@@ -128,20 +149,77 @@ describe('study endpoints', () => {
     expect(new Set(cues).size).toBe(cues.length);
   });
 
-  it('POST /api/test fills the requested count when matching would starve it', async () => {
+  it('POST /api/test keeps a requested matching group on an eight-card deck and grades it', async () => {
     const sourceMarkdown = Array.from(
       { length: 8 },
       (_value, index) => `- **Term ${index}**: definition ${index}`,
     ).join('\n');
-    const response = await post('/api/test', {
-      sourceMarkdown,
-      config: { count: 8, types: ['written', 'matching'], answerWith: 'term' },
-      seed: 'short-deck',
-    });
+    const config: TestConfig = { count: 8, types: ['written', 'matching'], answerWith: 'term' };
+    const request = { sourceMarkdown, config, seed: 'short-deck' };
+    const response = await post('/api/test', request);
     expect(response.statusCode).toBe(200);
     const paper = response.json() as TestPaper;
     expect(paper.questions).toHaveLength(8);
+    const matching = paper.questions.filter((question) => question.type === 'matching');
+    expect(matching).toHaveLength(1);
+    expect(paper.questions.filter((question) => question.type === 'written')).toHaveLength(7);
+    expect(paper.warnings).toEqual([]);
+
+    const graded = await post('/api/test/grade', {
+      ...request,
+      testId: paper.testId,
+      answers: perfectAnswers(paper, extractCards(sourceMarkdown)),
+    });
+    expect(graded.statusCode).toBe(200);
+    const result = graded.json() as TestResult;
+    expect(result.correct).toBe(8);
+    expect(result.total).toBe(8);
+  });
+
+  it('POST /api/test keeps matching when two single types are requested on an eight-card deck', async () => {
+    const sourceMarkdown = Array.from(
+      { length: 8 },
+      (_value, index) => `- **Term ${index}**: definition ${index}`,
+    ).join('\n');
+    const config: TestConfig = { count: 8, types: ['written', 'choice', 'matching'], answerWith: 'term' };
+    const request = { sourceMarkdown, config, seed: 'short-deck-two-types' };
+    const response = await post('/api/test', request);
+    expect(response.statusCode).toBe(200);
+    const paper = response.json() as TestPaper;
+    expect(paper.questions).toHaveLength(8);
+    expect(paper.questions.filter((question) => question.type === 'matching')).toHaveLength(1);
+    expect(paper.questions.filter((question) => question.type === 'written')).toHaveLength(4);
+    expect(paper.questions.filter((question) => question.type === 'choice')).toHaveLength(3);
+    expect(paper.warnings).toEqual([]);
+
+    const graded = await post('/api/test/grade', {
+      ...request,
+      testId: paper.testId,
+      answers: perfectAnswers(paper, extractCards(sourceMarkdown)),
+    });
+    expect(graded.statusCode).toBe(200);
+    const result = graded.json() as TestResult;
+    expect(result.correct).toBe(8);
+    expect(result.total).toBe(8);
+  });
+
+  it('POST /api/test reports matching unavailable when three cues cannot be formed', async () => {
+    const sourceMarkdown = Array.from(
+      { length: 2 },
+      (_value, index) => `- **Term ${index}**: definition ${index}`,
+    ).join('\n');
+    const response = await post('/api/test', {
+      sourceMarkdown,
+      config: { count: 2, types: ['written', 'matching'], answerWith: 'term' },
+      seed: 'too-few',
+    });
+    expect(response.statusCode).toBe(200);
+    const paper = response.json() as TestPaper;
+    expect(paper.questions).toHaveLength(2);
     expect(paper.questions.every((question) => question.type === 'written')).toBe(true);
+    expect(paper.warnings).toEqual([
+      expect.objectContaining({ code: 'MATCHING_UNAVAILABLE' }),
+    ]);
   });
 
   it('grades by replaying the paper, and rejects a mismatched test id', async () => {
