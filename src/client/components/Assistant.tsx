@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { cardsFromReply, estimateTokens, formatTokens, loadChat, saveChat, systemPrompt, type ChatMessage } from '../ai/chat';
+import { cardsFromReply, estimateTokens, formatTokens, loadChat, loadChatChoice, saveChat, saveChatChoice, systemPrompt, type ChatMessage } from '../ai/chat';
 import { resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, streamChat } from '../ai/providers';
@@ -45,7 +45,7 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
   const [error, setError] = useState<string | null>(null);
   const [attachedId, setAttachedId] = useState<string>(contextSetId ?? '');
   const [editing, setEditing] = useState<number | null>(null);
-  const [choice, setChoice] = useState<AiChoice | null>(null);
+  const [choice, setChoice] = useState<AiChoice | null>(loadChatChoice);
   const abort = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -56,7 +56,11 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
   const ready = resolved ? isReady(resolved.connection, getApiKey(resolved.connection.id)) : false;
   const attached = sets.find((s) => s.id === attachedId) ?? null;
 
+  // Picked for this chat but no longer usable (removed, or its connection switched off).
+  const fellBack = Boolean(choice && resolved && resolved.connection.id !== choice.connectionId);
+
   useEffect(() => saveChat(messages), [messages]);
+  useEffect(() => saveChatChoice(choice), [choice]);
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(() => inputRef.current?.focus(), []);
   useEffect(() => {
@@ -138,6 +142,7 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
               setMessages([]);
               setEditing(null);
               setError(null);
+              setChoice(null);
             }}
           >
             New chat
@@ -246,6 +251,11 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
             void send(draft);
           }}
         >
+          {fellBack && (
+            <p className="meta as-notice" role="status">
+              The model picked for this chat isn't available any more, so it uses {resolved.connection.name} › {resolved.model}.
+            </p>
+          )}
           {!ready && <KeyForm connection={resolved.connection} onManage={onManage} />}
           <label className="sr-only" htmlFor="as-input">
             Message
@@ -284,7 +294,10 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
             <ModelPicker
               ai={ai}
               value={{ connectionId: resolved.connection.id, model: resolved.model }}
-              onChange={setChoice}
+              onChange={(next) => {
+                setChoice(next);
+                inputRef.current?.focus();
+              }}
               onManage={onManage}
               up
             />

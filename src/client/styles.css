@@ -1874,6 +1874,16 @@ select.text-input { appearance: auto; cursor: pointer; }
 .palette-option.is-active { background: var(--card-strong); box-shadow: inset 2px 0 0 var(--blue); }
 .palette-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-hint, .combo-hint { flex: none; font-size: 12px; color: var(--fg-3); }
+.combo-badges { display: inline-flex; flex: none; gap: 4px; margin-left: auto; }
+.combo-option:has(.combo-badges) { flex-wrap: wrap; row-gap: 4px; }
+.combo-label { min-width: 0; overflow-wrap: anywhere; }
+.combo-badges { flex-wrap: wrap; }
+/* In the chat bar, the model list spans the whole bar so it never runs off screen. */
+.as-bar { position: relative; }
+.as-bar .model-combo { position: static; }
+.as-bar .model-combo .combo-list { left: 0; right: 0; width: auto; max-width: none; }
+.as-bar .model-combo .combo-caret { position: static; margin-left: -18px; width: 18px; }
+.combo-badge { padding: 1px 5px; font: 500 11px/1.4 var(--font-mono); color: var(--fg-2); background: var(--card-strong); white-space: nowrap; }
 .palette-empty { padding: 14px 16px; color: var(--fg-3); font-size: 14px; }
 .palette-foot { margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 12px; }
 
@@ -1890,6 +1900,7 @@ select.text-input { appearance: auto; cursor: pointer; }
 .combo-group { padding: 8px 12px 3px; }
 .combo-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
 .combo-option.is-active { background: var(--card-strong); }
+.combo-option.is-active .combo-badge { background: var(--card); }
 .combo-option[aria-selected='true'] .combo-label::after { content: ' ✓'; color: var(--blue); }
 .combo-option.is-action { margin-top: 4px; border-top: 1px solid var(--line); color: var(--fg-2); }
 .combo-empty { padding: 8px 12px; font-size: 13px; color: var(--fg-3); }

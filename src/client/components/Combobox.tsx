@@ -1,7 +1,16 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { useScrollFade } from './useScrollFade';
 
-export type ComboOption = { value: string; label: string; group?: string; hint?: string };
+export type ComboOption = {
+  value: string;
+  label: string;
+  group?: string;
+  hint?: string;
+  /** Small tags after the label, also searchable. */
+  badges?: readonly string[];
+  /** What the closed box shows when this is chosen, if not the label. */
+  display?: string;
+};
 
 type Props = {
   id?: string;
@@ -36,7 +45,7 @@ export default function Combobox({ id, label, options, value, onChange, placehol
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const hits = options.filter((o) => {
-      const text = `${o.label} ${o.group ?? ''} ${o.hint ?? ''}`.toLowerCase();
+      const text = `${o.label} ${o.group ?? ''} ${o.hint ?? ''} ${o.badges?.join(' ') ?? ''}`.toLowerCase();
       return words.every((w) => text.includes(w));
     });
     return action ? [...hits, { value: ACTION, label: action.label }] : hits;
@@ -76,8 +85,8 @@ export default function Combobox({ id, label, options, value, onChange, placehol
         autoComplete="off"
         spellCheck={false}
         title={title}
-        value={open ? query : (selected?.label ?? '')}
-        placeholder={open ? (selected?.label ?? placeholder) : placeholder}
+        value={open ? query : (selected?.display ?? selected?.label ?? '')}
+        placeholder={open ? (selected?.display ?? selected?.label ?? placeholder) : placeholder}
         onFocus={openList}
         onClick={openList}
         onBlur={close}
@@ -131,6 +140,15 @@ export default function Combobox({ id, label, options, value, onChange, placehol
                 }}
               >
                 <span className="combo-label">{o.label}</span>
+                {o.badges && o.badges.length > 0 && (
+                  <span className="combo-badges">
+                    {o.badges.map((b) => (
+                      <span key={b} className="combo-badge">
+                        {b}
+                      </span>
+                    ))}
+                  </span>
+                )}
                 {o.hint && <span className="combo-hint">{o.hint}</span>}
               </li>
             ];

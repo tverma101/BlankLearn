@@ -6,6 +6,7 @@
 import { parseRoute, routeHash } from '../route';
 import type { CardPair } from '../cardIO';
 import type { ChatTurn } from './providers';
+import type { AiChoice } from './connections';
 
 export const CHAT_KEY = 'blanklearn:chat:v1';
 export const MAX_MESSAGES = 100;
@@ -142,6 +143,39 @@ export function loadChat(): ChatMessage[] {
     return parseChat(globalThis.localStorage?.getItem(CHAT_KEY) ?? null);
   } catch {
     return [];
+  }
+}
+
+/** The model this conversation uses, if the learner picked one; Settings keeps the default. */
+export const CHAT_MODEL_KEY = 'blanklearn:chat-model:v1';
+
+export function parseChatChoice(raw: string | null): AiChoice | null {
+  try {
+    const v: unknown = raw ? JSON.parse(raw) : null;
+    if (!v || typeof v !== 'object') return null;
+    const { connectionId, model } = v as Record<string, unknown>;
+    if (typeof connectionId !== 'string' || !/^[a-z0-9-]{1,40}$/.test(connectionId)) return null;
+    if (typeof model !== 'string' || !model.trim() || model.length > 200) return null;
+    return { connectionId, model: model.trim() };
+  } catch {
+    return null;
+  }
+}
+
+export function loadChatChoice(): AiChoice | null {
+  try {
+    return parseChatChoice(globalThis.localStorage?.getItem(CHAT_MODEL_KEY) ?? null);
+  } catch {
+    return null;
+  }
+}
+
+export function saveChatChoice(choice: AiChoice | null): void {
+  try {
+    if (choice) globalThis.localStorage?.setItem(CHAT_MODEL_KEY, JSON.stringify(choice));
+    else globalThis.localStorage?.removeItem(CHAT_MODEL_KEY);
+  } catch {
+    // Blocked storage: the choice lasts for this visit.
   }
 }
 
