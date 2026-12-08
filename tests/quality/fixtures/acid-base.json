@@ -21,5 +21,31 @@
     "Sample problem: titrate 25.0 mL of 0.100 M NaOH with 0.100 M HCl.",
     "The flask felt cool during the first minute of the trial.",
     "The indicator changed colour after the endpoint."
+  ],
+  "expectedFacts": [
+    {
+      "cue": "Brønsted acid",
+      "answer": "donates a proton to a base",
+      "kind": "definition",
+      "sentence": "A Brønsted acid donates a proton to a base."
+    },
+    {
+      "cue": "pH scale",
+      "answer": "measures hydrogen ion concentration in aqueous solution",
+      "kind": "definition",
+      "sentence": "The pH scale measures hydrogen ion concentration in aqueous solution."
+    },
+    {
+      "cue": "buffer",
+      "answer": "resists pH change when small amounts of acid or base are added",
+      "kind": "definition",
+      "sentence": "A buffer resists pH change when small amounts of acid or base are added."
+    },
+    {
+      "cue": "equivalence point",
+      "answer": "where the moles of acid equal the moles of base",
+      "kind": "definition",
+      "sentence": "The equivalence point is where the moles of acid equal the moles of base."
+    }
   ]
 }

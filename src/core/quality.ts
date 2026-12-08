@@ -1,5 +1,10 @@
 import { ALGORITHM_VERSION } from './constants.js';
-import { extractCards, extractFactTermRanges } from './facts.js';
+import {
+  extractCardFacts,
+  type CardKind,
+  type ExtractedCardFacts,
+  type StudyCard,
+} from './facts.js';
 import { generateCloze } from './generate.js';
 import { createAnswerVisibility } from './leaks.js';
 import { parseMarkdownDocument } from './markdown.js';
@@ -28,6 +33,17 @@ import type { SourceRange } from './types.js';
 export const QUALITY_DIFFICULTIES = [0, 25, 50, 75, 100] as const;
 export type QualityDifficulty = (typeof QUALITY_DIFFICULTIES)[number];
 
+export type ExpectedFact = {
+  /** The cue the extractor should admit as a card term. */
+  cue: string;
+  /** The answer side shown on the card. */
+  answer: string;
+  /** Card kind expected for this fact. */
+  kind: CardKind;
+  /** Exact source sentence that contains both surfaces. */
+  sentence: string;
+};
+
 export type QualityFixture = {
   id: string;
   title: string;
@@ -35,12 +51,60 @@ export type QualityFixture = {
   sourceMarkdown: string;
   /** Facts a tutor would test; each must occur verbatim in the source. */
   keyFacts: readonly string[];
+  /** Labelled cue/answer pairs for the expected-fact gate. */
+  expectedFacts?: readonly ExpectedFact[];
   /** Excerpts that must never contain a blank (examples, code, math). */
   mustNotBlank: readonly string[];
   /** Excerpts that must never yield a study card (examples, code, math, filler). */
   mustNotCard: readonly string[];
   /** Narrative sentences tracked separately; the gate stops new blanks here. */
   ordinaryProse?: readonly string[];
+};
+
+export type ExpectedFactPoint = {
+  difficulty: QualityDifficulty;
+  /** Blanks whose range lies wholly inside one expected fact's cue or answer. */
+  answerHits: number;
+  /** Blanks outside every expected fact; the answer-precision false positives. */
+  answerFalsePositiveCount: number;
+  answerPrecision: number;
+  /** Facts with at least one blank in their cue or answer range. */
+  factsWithAnswer: number;
+  answerRecall: number;
+  /** Facts whose cue matched and whose answer is also reachable. */
+  factsWithCueAndAnswer: number;
+  factRecall: number;
+};
+
+export type ExpectedFactFixtureReport = {
+  factCount: number;
+  cardCount: number;
+  /** Expected facts with a matching card. */
+  cueMatchedCount: number;
+  /** Cards that match an expected fact. */
+  cueMatchedCardCount: number;
+  cueFalsePositiveCount: number;
+  cuePrecision: number;
+  cueRecall: number;
+  points: ExpectedFactPoint[];
+};
+
+export type ExpectedFactTotals = {
+  labeledFixtureCount: number;
+  factCount: number;
+  cardCount: number;
+  cueMatchedCount: number;
+  cueMatchedCardCount: number;
+  cueFalsePositiveCount: number;
+  cuePrecision: number;
+  cueRecall: number;
+  defaultDifficulty: 50;
+  defaultBlankCount: number;
+  defaultAnswerHits: number;
+  defaultAnswerFalsePositiveCount: number;
+  defaultAnswerPrecision: number;
+  defaultAnswerRecall: number;
+  defaultFactRecall: number;
 };
 
 export type QualityPoint = {
@@ -72,6 +136,8 @@ export type QualityFixtureReport = {
   mustNotCardViolationCount: number;
   /** Share of cards that do not come from a mustNotCard excerpt. */
   cardPrecision: number;
+  /** Present when the fixture carries labelled expectedFacts. */
+  expectedFacts?: ExpectedFactFixtureReport;
 };
 
 export type QualityReport = {
@@ -87,6 +153,7 @@ export type QualityReport = {
     cardCount: number;
     mustNotCardViolationCount: number;
     cardPrecision: number;
+    expectedFacts?: ExpectedFactTotals;
   };
 };
 
@@ -241,6 +308,105 @@ function exactOccurrences(
   return ranges;
 }
 
+type LocatedExpectedFact = ExpectedFact & {
+  cueRange: SourceRange;
+  answerRange: SourceRange;
+  cueMatched: boolean;
+};
+
+function rangeContains(outer: SourceRange, inner: SourceRange): boolean {
+  return inner.start >= outer.start && inner.end <= outer.end;
+}
+
+function cardMatchesExpectedFact(card: StudyCard, fact: ExpectedFact): boolean {
+  return (
+    card.kind === fact.kind &&
+    normalizeAnswer(card.term) === normalizeAnswer(fact.cue) &&
+    normalizeAnswer(card.definition) === normalizeAnswer(fact.answer) &&
+    card.context.trim() === fact.sentence
+  );
+}
+
+function singleSentenceRange(fixtureId: string, source: string, sentence: string): SourceRange {
+  const ranges = exactOccurrences(fixtureId, source, [sentence], 'expectedFacts.sentence');
+  if (ranges.length !== 1) {
+    throw new Error(
+      `quality fixture ${fixtureId}: expectedFacts.sentence must occur once, found ` +
+        `${ranges.length}: ${JSON.stringify(sentence)}`,
+    );
+  }
+  return ranges[0] as SourceRange;
+}
+
+function phraseOffset(
+  fixtureId: string,
+  sentence: string,
+  phrase: string,
+  field: string,
+): number {
+  if (phrase.trim() === '') {
+    throw new Error(`quality fixture ${fixtureId}: ${field} must not be empty`);
+  }
+  const offset = sentence.indexOf(phrase);
+  if (offset < 0) {
+    throw new Error(
+      `quality fixture ${fixtureId}: ${field} not found in its allowed sentence: ` +
+        JSON.stringify(phrase),
+    );
+  }
+  if (sentence.indexOf(phrase, offset + 1) >= 0) {
+    throw new Error(
+      `quality fixture ${fixtureId}: ${field} must occur once in its allowed sentence: ` +
+        JSON.stringify(phrase),
+    );
+  }
+  return offset;
+}
+
+function locateExpectedFacts(
+  fixture: QualityFixture,
+  cards: readonly StudyCard[],
+): LocatedExpectedFact[] {
+  if (!fixture.expectedFacts) return [];
+  if (fixture.expectedFacts.length === 0) {
+    throw new Error(`quality fixture ${fixture.id}: expectedFacts must not be empty`);
+  }
+  return fixture.expectedFacts.map((fact) => {
+    const sentence = fact.sentence.trim();
+    const cue = fact.cue.trim();
+    const answer = fact.answer.trim();
+    if (sentence === '') {
+      throw new Error(`quality fixture ${fixture.id}: expectedFacts.sentence is empty`);
+    }
+    if (fact.kind !== 'definition' && fact.kind !== 'cloze') {
+      throw new Error(
+        `quality fixture ${fixture.id}: expectedFacts.kind must be definition or cloze`,
+      );
+    }
+    const sentenceRange = singleSentenceRange(fixture.id, fixture.sourceMarkdown, sentence);
+    const cueOffset = phraseOffset(fixture.id, sentence, cue, 'expectedFacts.cue');
+    const answerOffset = phraseOffset(fixture.id, sentence, answer, 'expectedFacts.answer');
+    const located = {
+      ...fact,
+      cue,
+      answer,
+      sentence,
+      cueRange: {
+        start: sentenceRange.start + cueOffset,
+        end: sentenceRange.start + cueOffset + cue.length,
+      },
+      answerRange: {
+        start: sentenceRange.start + answerOffset,
+        end: sentenceRange.start + answerOffset + answer.length,
+      },
+    };
+    return {
+      ...located,
+      cueMatched: cards.some((card) => cardMatchesExpectedFact(card, located)),
+    };
+  });
+}
+
 function validateKeyFacts(fixtureId: string, source: string, keyFacts: readonly string[]): void {
   if (keyFacts.length === 0) {
     throw new Error(`quality fixture ${fixtureId}: at least one key fact is required`);
@@ -276,7 +442,8 @@ function evaluatePoint(args: {
   mustNotBlankIndex: ReturnType<typeof buildRangeIndex>;
   ordinaryProseIndex: ReturnType<typeof buildRangeIndex>;
   keyFactKeys: readonly string[];
-}): QualityPoint {
+  expectedFacts: readonly LocatedExpectedFact[];
+}): { point: QualityPoint; expectedFact?: ExpectedFactPoint } {
   const { fixture, difficulty } = args;
   const source = fixture.sourceMarkdown;
   const response = generateCloze({ sourceMarkdown: source, difficulty });
@@ -321,18 +488,58 @@ function evaluatePoint(args: {
   const keyFactsBlanked = args.keyFactKeys.filter((key) => uniqueKeys.has(key)).length;
   const total = response.blanks.length;
 
+  let expectedFact: ExpectedFactPoint | undefined;
+  if (args.expectedFacts.length > 0) {
+    const answerHits = response.blanks.filter((blank) =>
+      args.expectedFacts.some(
+        (fact) =>
+          rangeContains(fact.cueRange, blank.range) ||
+          rangeContains(fact.answerRange, blank.range),
+      ),
+    ).length;
+    const factsWithAnswer = args.expectedFacts.filter((fact) =>
+      response.blanks.some(
+        (blank) =>
+          rangeContains(fact.cueRange, blank.range) ||
+          rangeContains(fact.answerRange, blank.range),
+      ),
+    ).length;
+    const factsWithCueAndAnswer = args.expectedFacts.filter(
+      (fact) =>
+        fact.cueMatched &&
+        response.blanks.some(
+          (blank) =>
+            rangeContains(fact.cueRange, blank.range) ||
+            rangeContains(fact.answerRange, blank.range),
+        ),
+    ).length;
+    expectedFact = {
+      difficulty,
+      answerHits,
+      answerFalsePositiveCount: total - answerHits,
+      answerPrecision: rate(answerHits, total),
+      factsWithAnswer,
+      answerRecall: rate(factsWithAnswer, args.expectedFacts.length),
+      factsWithCueAndAnswer,
+      factRecall: rate(factsWithCueAndAnswer, args.expectedFacts.length),
+    };
+  }
+
   return {
-    difficulty,
-    blankCount: total,
-    visibleAnswerRate: rate(visibleAnswers, total),
-    duplicateAnswerRate: rate(total - uniqueKeys.size, total),
-    headingBlankCount: headingBlanks,
-    phraseBoundaryFailureCount: phraseBoundaryFailures,
-    keyFactRecall: rate(keyFactsBlanked, args.keyFactKeys.length),
-    fillerRate: rate(fillerBlanks, total),
-    exampleBlankCount: exampleBlanks,
-    mustNotBlankViolationCount: mustNotBlankViolations,
-    ordinaryProseBlankCount: ordinaryProseBlanks,
+    point: {
+      difficulty,
+      blankCount: total,
+      visibleAnswerRate: rate(visibleAnswers, total),
+      duplicateAnswerRate: rate(total - uniqueKeys.size, total),
+      headingBlankCount: headingBlanks,
+      phraseBoundaryFailureCount: phraseBoundaryFailures,
+      keyFactRecall: rate(keyFactsBlanked, args.keyFactKeys.length),
+      fillerRate: rate(fillerBlanks, total),
+      exampleBlankCount: exampleBlanks,
+      mustNotBlankViolationCount: mustNotBlankViolations,
+      ordinaryProseBlankCount: ordinaryProseBlanks,
+    },
+    ...(expectedFact ? { expectedFact } : {}),
   };
 }
 
@@ -340,6 +547,7 @@ function evaluateCards(args: {
   fixture: QualityFixture;
   parsed: ReturnType<typeof parseMarkdownDocument>;
   ordinaryProseIndex: ReturnType<typeof buildRangeIndex>;
+  cardFacts: ExtractedCardFacts;
 }): Pick<
   QualityFixtureReport,
   'cardCount' | 'mustNotCardViolationCount' | 'cardPrecision'
@@ -378,8 +586,7 @@ function evaluateCards(args: {
     }
   }
 
-  const cards = extractCards(source);
-  const termRanges = extractFactTermRanges(args.parsed);
+  const { cards, termRanges } = args.cardFacts;
   if (cards.length !== termRanges.length) {
     throw new Error(
       `quality fixture ${args.fixture.id}: ${cards.length} cards but ` +
@@ -419,10 +626,13 @@ export function evaluateQualityFixture(fixture: QualityFixture): QualityFixtureR
       'ordinaryProse',
     ),
   );
-  const cardReport = evaluateCards({ fixture, parsed, ordinaryProseIndex });
+  // One extraction pass feeds both card precision and cue admission.
+  const cardFacts = extractCardFacts(fixture.sourceMarkdown, parsed);
+  const cardReport = evaluateCards({ fixture, parsed, ordinaryProseIndex, cardFacts });
+  const expectedFacts = locateExpectedFacts(fixture, cardFacts.cards);
   const keyFactKeys = fixture.keyFacts.map((fact) => normalizeAnswer(fact.trim()));
 
-  const points = QUALITY_DIFFICULTIES.map((difficulty) =>
+  const evaluations = QUALITY_DIFFICULTIES.map((difficulty) =>
     evaluatePoint({
       fixture,
       difficulty,
@@ -431,8 +641,30 @@ export function evaluateQualityFixture(fixture: QualityFixture): QualityFixtureR
       mustNotBlankIndex,
       ordinaryProseIndex,
       keyFactKeys,
+      expectedFacts,
     }),
   );
+  const points = evaluations.map((evaluation) => evaluation.point);
+  let expectedFactReport: ExpectedFactFixtureReport | undefined;
+  if (expectedFacts.length > 0) {
+    const expectedPoints = evaluations
+      .map((evaluation) => evaluation.expectedFact)
+      .filter((point): point is ExpectedFactPoint => point !== undefined);
+    const matchedFacts = expectedFacts.filter((fact) => fact.cueMatched).length;
+    const matchedCards = cardFacts.cards.filter((card) =>
+      expectedFacts.some((fact) => cardMatchesExpectedFact(card, fact)),
+    ).length;
+    expectedFactReport = {
+      factCount: expectedFacts.length,
+      cardCount: cardFacts.cards.length,
+      cueMatchedCount: matchedFacts,
+      cueMatchedCardCount: matchedCards,
+      cueFalsePositiveCount: cardFacts.cards.length - matchedCards,
+      cuePrecision: rate(matchedCards, cardFacts.cards.length),
+      cueRecall: rate(matchedFacts, expectedFacts.length),
+      points: expectedPoints,
+    };
+  }
 
   const counts = points.map((point) => point.blankCount);
   const maxBlankCount = Math.max(...counts);
@@ -458,6 +690,7 @@ export function evaluateQualityFixture(fixture: QualityFixture): QualityFixtureR
     monotonicityViolations,
     maxBlankCount,
     ...cardReport,
+    ...(expectedFactReport ? { expectedFacts: expectedFactReport } : {}),
   };
 }
 
@@ -472,11 +705,38 @@ export function buildQualityReport(fixtures: readonly QualityFixture[]): Quality
   let monotonicFixtures = 0;
   let cardCount = 0;
   let mustNotCardViolationCount = 0;
+  let expectedLabeledFixtureCount = 0;
+  let expectedFactCount = 0;
+  let expectedCardCount = 0;
+  let expectedCueMatchedCount = 0;
+  let expectedCueMatchedCardCount = 0;
+  let expectedCueFalsePositiveCount = 0;
+  let defaultBlankCount = 0;
+  let defaultAnswerHits = 0;
+  let defaultAnswerFalsePositiveCount = 0;
+  let defaultFactsWithAnswer = 0;
+  let defaultFactsWithCueAndAnswer = 0;
 
   for (const report of reports) {
     if (report.monotonicityViolations === 0) monotonicFixtures += 1;
     cardCount += report.cardCount;
     mustNotCardViolationCount += report.mustNotCardViolationCount;
+    if (report.expectedFacts) {
+      expectedLabeledFixtureCount += 1;
+      expectedFactCount += report.expectedFacts.factCount;
+      expectedCardCount += report.expectedFacts.cardCount;
+      expectedCueMatchedCount += report.expectedFacts.cueMatchedCount;
+      expectedCueMatchedCardCount += report.expectedFacts.cueMatchedCardCount;
+      expectedCueFalsePositiveCount += report.expectedFacts.cueFalsePositiveCount;
+      const defaultPoint = report.expectedFacts.points.find((point) => point.difficulty === 50);
+      if (defaultPoint) {
+        defaultBlankCount += defaultPoint.answerHits + defaultPoint.answerFalsePositiveCount;
+        defaultAnswerHits += defaultPoint.answerHits;
+        defaultAnswerFalsePositiveCount += defaultPoint.answerFalsePositiveCount;
+        defaultFactsWithAnswer += defaultPoint.factsWithAnswer;
+        defaultFactsWithCueAndAnswer += defaultPoint.factsWithCueAndAnswer;
+      }
+    }
     for (const point of report.points) {
       for (const metric of ZERO_TARGET_METRICS) {
         if (point[metric] !== 0) zeroTargetViolations += 1;
@@ -502,6 +762,27 @@ export function buildQualityReport(fixtures: readonly QualityFixture[]): Quality
       cardCount,
       mustNotCardViolationCount,
       cardPrecision: rate(cardCount - mustNotCardViolationCount, cardCount),
+      ...(expectedLabeledFixtureCount > 0
+        ? {
+            expectedFacts: {
+              labeledFixtureCount: expectedLabeledFixtureCount,
+              factCount: expectedFactCount,
+              cardCount: expectedCardCount,
+              cueMatchedCount: expectedCueMatchedCount,
+              cueMatchedCardCount: expectedCueMatchedCardCount,
+              cueFalsePositiveCount: expectedCueFalsePositiveCount,
+              cuePrecision: rate(expectedCueMatchedCardCount, expectedCardCount),
+              cueRecall: rate(expectedCueMatchedCount, expectedFactCount),
+              defaultDifficulty: 50 as const,
+              defaultBlankCount,
+              defaultAnswerHits,
+              defaultAnswerFalsePositiveCount,
+              defaultAnswerPrecision: rate(defaultAnswerHits, defaultBlankCount),
+              defaultAnswerRecall: rate(defaultFactsWithAnswer, expectedFactCount),
+              defaultFactRecall: rate(defaultFactsWithCueAndAnswer, expectedFactCount),
+            },
+          }
+        : {}),
     },
   };
 }
@@ -587,6 +868,143 @@ export function qualityGateIssues(
           `(precision ${fixture.cardPrecision})`,
       });
     }
+
+    const liveExpected = fixture.expectedFacts;
+    const baselineExpected = expected.expectedFacts;
+    if (liveExpected && !baselineExpected) {
+      issues.push({
+        fixtureId: fixture.id,
+        difficulty: null,
+        metric: 'expectedFacts',
+        baseline: null,
+        actual: liveExpected.factCount,
+        message: `expected-fact labels are not in the baseline; run npm run quality:update`,
+      });
+    } else if (!liveExpected && baselineExpected) {
+      issues.push({
+        fixtureId: fixture.id,
+        difficulty: null,
+        metric: 'expectedFacts',
+        baseline: baselineExpected.factCount,
+        actual: null,
+        message: `fixture lost its expected-fact labels`,
+      });
+    } else if (liveExpected && baselineExpected) {
+      if (liveExpected.factCount !== baselineExpected.factCount) {
+        issues.push({
+          fixtureId: fixture.id,
+          difficulty: null,
+          metric: 'expectedFactCount',
+          baseline: baselineExpected.factCount,
+          actual: liveExpected.factCount,
+          message:
+            `expected-fact count changed from ${baselineExpected.factCount} to ` +
+            `${liveExpected.factCount}; review and update the baseline`,
+        });
+      }
+      if (liveExpected.cueFalsePositiveCount > baselineExpected.cueFalsePositiveCount) {
+        issues.push({
+          fixtureId: fixture.id,
+          difficulty: null,
+          metric: 'expectedCueFalsePositiveCount',
+          baseline: baselineExpected.cueFalsePositiveCount,
+          actual: liveExpected.cueFalsePositiveCount,
+          message:
+            `expected-cue false positives rose from ${baselineExpected.cueFalsePositiveCount} ` +
+            `to ${liveExpected.cueFalsePositiveCount}`,
+        });
+      }
+      if (liveExpected.cuePrecision < baselineExpected.cuePrecision) {
+        issues.push({
+          fixtureId: fixture.id,
+          difficulty: null,
+          metric: 'expectedCuePrecision',
+          baseline: baselineExpected.cuePrecision,
+          actual: liveExpected.cuePrecision,
+          message:
+            `expected-cue precision fell from ${baselineExpected.cuePrecision} to ` +
+            `${liveExpected.cuePrecision}`,
+        });
+      }
+      if (liveExpected.cueRecall < baselineExpected.cueRecall) {
+        issues.push({
+          fixtureId: fixture.id,
+          difficulty: null,
+          metric: 'expectedCueRecall',
+          baseline: baselineExpected.cueRecall,
+          actual: liveExpected.cueRecall,
+          message:
+            `expected-cue recall fell from ${baselineExpected.cueRecall} to ` +
+            `${liveExpected.cueRecall}`,
+        });
+      }
+      const baselineExpectedPoints = new Map(
+        baselineExpected.points.map((point) => [point.difficulty, point]),
+      );
+      for (const point of liveExpected.points) {
+        const baselinePoint = baselineExpectedPoints.get(point.difficulty);
+        if (!baselinePoint) {
+          issues.push({
+            fixtureId: fixture.id,
+            difficulty: point.difficulty,
+            metric: 'expectedFactPoint',
+            baseline: null,
+            actual: null,
+            message: `expected-fact point ${point.difficulty} is missing from the baseline`,
+          });
+          continue;
+        }
+        if (point.answerFalsePositiveCount > baselinePoint.answerFalsePositiveCount) {
+          issues.push({
+            fixtureId: fixture.id,
+            difficulty: point.difficulty,
+            metric: 'expectedAnswerFalsePositiveCount',
+            baseline: baselinePoint.answerFalsePositiveCount,
+            actual: point.answerFalsePositiveCount,
+            message:
+              `expected-answer false positives rose from ` +
+              `${baselinePoint.answerFalsePositiveCount} to ${point.answerFalsePositiveCount} ` +
+              `at difficulty ${point.difficulty}`,
+          });
+        }
+        if (point.answerPrecision < baselinePoint.answerPrecision) {
+          issues.push({
+            fixtureId: fixture.id,
+            difficulty: point.difficulty,
+            metric: 'expectedAnswerPrecision',
+            baseline: baselinePoint.answerPrecision,
+            actual: point.answerPrecision,
+            message:
+              `expected-answer precision fell from ${baselinePoint.answerPrecision} to ` +
+              `${point.answerPrecision} at difficulty ${point.difficulty}`,
+          });
+        }
+        if (point.answerRecall < baselinePoint.answerRecall) {
+          issues.push({
+            fixtureId: fixture.id,
+            difficulty: point.difficulty,
+            metric: 'expectedAnswerRecall',
+            baseline: baselinePoint.answerRecall,
+            actual: point.answerRecall,
+            message:
+              `expected-answer recall fell from ${baselinePoint.answerRecall} to ` +
+              `${point.answerRecall} at difficulty ${point.difficulty}`,
+          });
+        }
+        if (point.factRecall < baselinePoint.factRecall) {
+          issues.push({
+            fixtureId: fixture.id,
+            difficulty: point.difficulty,
+            metric: 'expectedFactRecall',
+            baseline: baselinePoint.factRecall,
+            actual: point.factRecall,
+            message:
+              `expected-fact recall fell from ${baselinePoint.factRecall} to ` +
+              `${point.factRecall} at difficulty ${point.difficulty}`,
+          });
+        }
+      }
+    }
     const expectedByDifficulty = new Map(
       expected.points.map((point) => [point.difficulty, point]),
     );
@@ -669,6 +1087,31 @@ export function qualityGateIssues(
         actual: null,
         message: `baseline fixture ${fixture.id} is no longer present`,
       });
+    }
+  }
+
+  const expectedTotals = report.totals.expectedFacts;
+  if (expectedTotals) {
+    const floors = [
+      ['expectedCuePrecision', expectedTotals.cuePrecision, 0.8],
+      ['expectedCueRecall', expectedTotals.cueRecall, 0.7],
+      ['expectedAnswerPrecision', expectedTotals.defaultAnswerPrecision, 0.8],
+      ['expectedAnswerRecall', expectedTotals.defaultAnswerRecall, 0.7],
+      ['expectedFactRecall', expectedTotals.defaultFactRecall, 0.7],
+    ] as const;
+    for (const [metric, actual, floor] of floors) {
+      if (actual < floor) {
+        issues.push({
+          fixtureId: '*',
+          difficulty: metric === 'expectedCuePrecision' || metric === 'expectedCueRecall' ? null : 50,
+          metric,
+          baseline: floor,
+          actual,
+          message:
+            `${metric} ${actual} is below the #110 acceptance floor ${floor} ` +
+            `(current measured values are recorded in the baseline)`,
+        });
+      }
     }
   }
 

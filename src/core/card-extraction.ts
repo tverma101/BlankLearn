@@ -270,13 +270,33 @@ function extractCardRecords(
   return records;
 }
 
+/** Cards plus the source range of each card's answer side. Callers that need
+ * both must use this once: extraction is the expensive part and re-parsing or
+ * re-extracting just to recover ranges would double the work. */
+export type ExtractedCardFacts = {
+  cards: StudyCard[];
+  termRanges: SourceRange[];
+};
+
+export function extractCardFacts(
+  sourceMarkdown: string,
+  parsedInput?: ParsedDocument,
+): ExtractedCardFacts {
+  const parsed = parsedInput ?? parseMarkdownDocument(sourceMarkdown);
+  const records = extractCardRecords(sourceMarkdown, parsed);
+  return {
+    cards: records.map((record) => record.card),
+    termRanges: records.map((record) => record.termRange),
+  };
+}
+
 /** Extract study cards from Markdown notes. Same input, same cards, same order. */
 export function extractCards(sourceMarkdown: string): StudyCard[] {
-  return extractCardRecords(sourceMarkdown).map((record) => record.card);
+  return extractCardFacts(sourceMarkdown).cards;
 }
 
 /** Exact source ranges of the answer side of every extracted fact card. The
  * caller must pass the document it already parsed; this never re-parses. */
 export function extractFactTermRanges(parsed: ParsedDocument): SourceRange[] {
-  return extractCardRecords(parsed.sourceMarkdown, parsed).map((record) => record.termRange);
+  return extractCardFacts(parsed.sourceMarkdown, parsed).termRanges;
 }

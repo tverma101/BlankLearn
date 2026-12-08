@@ -20,4 +20,5 @@ export {
   dedupeCards,
 } from './card-model.js';
 export type { CardEdits, CardKind, StudyCard } from './card-model.js';
-export { extractCards, extractFactTermRanges } from './card-extraction.js';
+export { extractCardFacts, extractCards, extractFactTermRanges } from './card-extraction.js';
+export type { ExtractedCardFacts } from './card-extraction.js';

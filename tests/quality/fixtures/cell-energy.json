@@ -22,5 +22,31 @@
     "For instance, cyanide blocks cytochrome oxidase and stops the respiratory chain.",
     "The experiment ran at room temperature and produced a clear result.",
     "The sample was left overnight before the reading was recorded."
+  ],
+  "expectedFacts": [
+    {
+      "cue": "Glycolysis",
+      "answer": "splits glucose into two pyruvate molecules",
+      "kind": "definition",
+      "sentence": "Glycolysis splits glucose into two pyruvate molecules."
+    },
+    {
+      "cue": "Oxidative phosphorylation",
+      "answer": "produces most of the cell's usable energy",
+      "kind": "definition",
+      "sentence": "Oxidative phosphorylation produces most of the cell's usable energy."
+    },
+    {
+      "cue": "electron transport chain",
+      "answer": "pumps protons across the inner mitochondrial membrane",
+      "kind": "definition",
+      "sentence": "The electron transport chain pumps protons across the inner mitochondrial membrane."
+    },
+    {
+      "cue": "ATP synthase",
+      "answer": "uses the proton gradient to phosphorylate ADP",
+      "kind": "definition",
+      "sentence": "ATP synthase uses the proton gradient to phosphorylate ADP."
+    }
   ]
 }

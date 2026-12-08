@@ -22,5 +22,31 @@
     "Sample sentence: \"Ayer comí paella con mi familia.\"",
     "The class repeated the endings aloud twice.",
     "The tutor asked for a short story about last summer."
+  ],
+  "expectedFacts": [
+    {
+      "cue": "preterite tense",
+      "answer": "describes completed actions in the past",
+      "kind": "definition",
+      "sentence": "The preterite tense describes completed actions in the past."
+    },
+    {
+      "cue": "Regular -ar verbs",
+      "answer": "take a set of endings in the preterite: -é, -aste, -ó, -amos, -asteis, -aron",
+      "kind": "definition",
+      "sentence": "Regular -ar verbs take a set of endings in the preterite: -é, -aste, -ó, -amos, -asteis, -aron."
+    },
+    {
+      "cue": "imperfect tense",
+      "answer": "describes ongoing or habitual past actions",
+      "kind": "definition",
+      "sentence": "The imperfect tense describes ongoing or habitual past actions."
+    },
+    {
+      "cue": "Stem-changing verbs",
+      "answer": "change their stem in the third-person forms",
+      "kind": "definition",
+      "sentence": "Stem-changing verbs change their stem in the third-person forms."
+    }
   ]
 }

@@ -23,5 +23,31 @@
     "Sample problem: calculate ΔG for a reaction with ΔH = -50 kJ and ΔS = 100 J/K at 298 K.",
     "The demonstration used a small beaker and a thermometer.",
     "The readings were recorded every thirty seconds."
+  ],
+  "expectedFacts": [
+    {
+      "cue": "Enthalpy",
+      "answer": "the total heat content of a system at constant pressure",
+      "kind": "definition",
+      "sentence": "Enthalpy is the total heat content of a system at constant pressure."
+    },
+    {
+      "cue": "Entropy",
+      "answer": "measures the number of accessible microstates",
+      "kind": "definition",
+      "sentence": "Entropy measures the number of accessible microstates."
+    },
+    {
+      "cue": "Gibbs free energy",
+      "answer": "determines whether a reaction is spontaneous at constant temperature and pressure",
+      "kind": "definition",
+      "sentence": "Gibbs free energy determines whether a reaction is spontaneous at constant temperature and pressure."
+    },
+    {
+      "cue": "catalyst",
+      "answer": "lowers activation energy without changing the equilibrium constant",
+      "kind": "definition",
+      "sentence": "A catalyst lowers activation energy without changing the equilibrium constant."
+    }
   ]
 }

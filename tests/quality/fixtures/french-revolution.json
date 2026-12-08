@@ -21,5 +21,31 @@
     "Sample source: a pamphlet accused the queen of wasting public money.",
     "The lecture began with a map of Paris and a short timeline.",
     "Students compared two portraits before the discussion."
+  ],
+  "expectedFacts": [
+    {
+      "cue": "Estates-General",
+      "answer": "was the representative assembly of the three estates",
+      "kind": "definition",
+      "sentence": "The Estates-General was the representative assembly of the three estates."
+    },
+    {
+      "cue": "Third Estate",
+      "answer": "declared itself the National Assembly in 1789",
+      "kind": "definition",
+      "sentence": "The Third Estate declared itself the National Assembly in 1789."
+    },
+    {
+      "cue": "Storming of the Bastille",
+      "answer": "became a symbol of royal authority collapsing",
+      "kind": "definition",
+      "sentence": "The Storming of the Bastille became a symbol of royal authority collapsing."
+    },
+    {
+      "cue": "Reign of Terror",
+      "answer": "was a period of revolutionary tribunals and mass executions",
+      "kind": "definition",
+      "sentence": "The Reign of Terror was a period of revolutionary tribunals and mass executions."
+    }
   ]
 }

@@ -22,5 +22,31 @@
     "Sample problem: predict the effect of a drug that blocks voltage-gated sodium channels.",
     "The diagram showed three cells and two arrows.",
     "The class labelled the parts before the quiz."
+  ],
+  "expectedFacts": [
+    {
+      "cue": "neuron",
+      "answer": "transmits electrical signals along its axon",
+      "kind": "definition",
+      "sentence": "A neuron transmits electrical signals along its axon."
+    },
+    {
+      "cue": "action potential",
+      "answer": "a rapid change in membrane voltage",
+      "kind": "definition",
+      "sentence": "The action potential is a rapid change in membrane voltage."
+    },
+    {
+      "cue": "synapse",
+      "answer": "the junction where one neuron communicates with another",
+      "kind": "definition",
+      "sentence": "A synapse is the junction where one neuron communicates with another."
+    },
+    {
+      "cue": "Neurotransmitters",
+      "answer": "cross the synaptic cleft and bind receptors on the postsynaptic cell",
+      "kind": "definition",
+      "sentence": "Neurotransmitters cross the synaptic cleft and bind receptors on the postsynaptic cell."
+    }
   ]
 }

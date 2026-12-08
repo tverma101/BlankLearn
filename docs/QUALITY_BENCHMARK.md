@@ -22,6 +22,11 @@ with a fenced code block, language learning, physics, and neuroscience. Each
 `.md` has a same-named `.json` sidecar:
 
 - `keyFacts`: facts a tutor would test. Each must occur verbatim in the source.
+- `expectedFacts`: labelled cue/answer pairs for the ENG-8 gate. Each entry has
+  `cue`, `answer`, `kind` and the exact `sentence` that contains both surfaces;
+  the sentence is the allowed context, so a label cannot be satisfied by a
+  matching phrase elsewhere in the fixture. `mustNotBlank` and `mustNotCard`
+  are the negative examples for the same set.
 - `mustNotBlank`: example/problem/code/math excerpts that must stay readable.
 - `mustNotCard`: example/problem/code/math excerpts and filler narrative that
   must never become a study card. Every label must overlap an illustrative,
@@ -34,8 +39,9 @@ with a fenced code block, language learning, physics, and neuroscience. Each
 
 Every difficulty in `QUALITY_DIFFICULTIES` (0, 25, 50, 75, 100) is generated for
 every fixture. Running the whole benchmark is a few hundred milliseconds; the
-CLI prints its own host-dependent `Runtime:` line (162 ms in the 2026-12-08
-acceptance run), not a fixed budget.
+CLI prints its own host-dependent `Runtime:` line, not a fixed budget. The
+expected-fact pass reuses the same parsed document, generated responses and
+single card extraction, so it adds no second extraction pass.
 
 ## Metrics
 
@@ -52,6 +58,12 @@ acceptance run), not a fixed budget.
 | `keyFactRecall` | Share of sidecar key facts that are blanked, measured at difficulty >= 50. | may not fall more than 0.05 below baseline |
 | `cardPrecision` | Share of extracted cards whose answer range does not overlap a sidecar `mustNotCard` excerpt. Printed per fixture and in aggregate. | criterion for the zero-violation gate below |
 | `mustNotCardViolationCount` | Cards whose answer range overlaps a sidecar `mustNotCard` excerpt. | must be 0 |
+| `expectedCuePrecision` | Cards matching an `expectedFacts` cue/answer/kind/sentence pair, divided by all cards. Printed per fixture and in aggregate. | may not fall below the committed baseline; current 1.000 |
+| `expectedCueRecall` | Expected facts with a matching card, divided by all expected facts. | may not fall below the committed baseline; current 1.000 |
+| `expectedAnswerPrecision` | Blanks wholly inside an expected fact's cue or answer range, divided by all blanks at that difficulty. | may not fall below the committed baseline; #110 floor 0.80 at default difficulty 50 |
+| `expectedAnswerRecall` | Expected facts with at least one blank in their cue or answer range, divided by all expected facts. | may not fall below the committed baseline; #110 floor 0.70 at default difficulty 50 |
+| `expectedFactRecall` | Expected facts where the cue matched and the answer is also reachable as a blank. | may not fall below the committed baseline; #110 floor 0.70 at default difficulty 50 |
+| `expectedAnswerFalsePositiveCount` | Blanks outside every expected fact at that difficulty. | may not exceed the committed baseline |
 | `blankCount` | Blanks produced at each difficulty. | may not fall below 80% of the baseline count (minimum 1) |
 | `monotonicityViolations` | A decrease, or a plateau before the fixture's maximum blank count, once blanks have started. A zero count at the easiest settings is allowed when no candidate clears the score floor. | may not exceed baseline |
 
@@ -62,14 +74,22 @@ accepting them.
 
 ## Baseline
 
-The committed baseline is the current engine's honest starting point, not a
-target. At the time of writing:
+The committed baseline is the gate's recorded floor, not a target. The
+expected-fact entries are current measurements; the pre-existing key-fact point
+thresholds were left untouched by this harness change. At the time of writing:
 
-- key-fact recall at difficulty >= 50: **115 / 138 (0.833)** in the current
-  run; the committed gate baseline records 112/138 and fails only on a
-  regression beyond its tolerance, so a recall rise needs no baseline edit
+- key-fact recall at difficulty >= 50: **115 / 138 (0.833)** in the current run;
+  the committed gate baseline still records 112/138 and fails only on a
+  regression beyond its tolerance, so the harness did not rewrite old thresholds
 - card precision: **32 / 32 (1.000)**; no labelled must-not-card span yields a
   card
+- expected facts: **8 fixtures, 32 labelled cue/answer pairs**; cue precision
+  and recall are **32/32 (1.000)**; at default difficulty 50, answer precision
+  is **52/54 (0.963)**, answer recall and fact recall are **28/32 (0.875)**, and
+  there are **2** expected-answer false positives (narrative blanks in the
+  French Revolution fixture). The gate pins the per-fixture and per-difficulty
+  measured values in the baseline; the #110 floors are 0.80 precision and 0.70
+  recall at default settings, so the current run passes both.
 - zero visible-answer, duplicate, heading, phrase-boundary, filler, example and
   must-not-blank violations
 - all **8/8** fixtures monotonic
@@ -131,13 +151,17 @@ The 0.80 target is met at this baseline.
 
 ## CI strategy
 
-The benchmark is not part of `npm test`, so the default suite count and runtime
-are unchanged; a focused `tests/core/card-precision.test.ts` pins the same card
-labels, and the adversarial fixture, inside the default suite. CI runs
-`npm run quality` as one separate step after `npm test`. The whole benchmark is
-only a few hundred milliseconds and reads committed fixtures, so it keeps the
-verify job in its usual ~39s band while still failing the build when a metric
-regresses. `npm run quality:update` is never run in CI.
+The expected-fact gate rides inside `npm run quality`; it does not add a CI
+step or a second full extraction pass. On the acceptance host the CLI's median
+runtime was 165 ms before the harness and 163 ms after it (three runs each),
+because the same `extractCardFacts` call now supplies both cards and their term
+ranges instead of extracting twice. The benchmark is not part of `npm test`, so the default suite
+count and runtime are unchanged; a focused `tests/core/expected-facts.test.ts`
+and `tests/core/card-precision.test.ts` pin the labels and the failing gate
+inside the default suite. CI runs `npm run quality` as one separate step after
+`npm test`. The whole benchmark is only a few hundred milliseconds and reads
+committed fixtures, so it keeps the verify job small while still failing the
+build when a metric regresses. `npm run quality:update` is never run in CI.
 
 ## Metric lineage
 
