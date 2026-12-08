@@ -151,9 +151,38 @@ const TYPOGRAPHY: ReadonlyArray<[RegExp, string]> = [
   [/[  -   　]/g, ' ']
 ];
 
+/** TeX commands typed as the symbol they print; a symbol no keyboard has takes any key (typedMatches). */
+const TEX_SYMBOLS: Readonly<Record<string, string>> = {
+  to: '→', rightarrow: '→', leftarrow: '←', leftrightarrow: '↔', rightleftharpoons: '⇌', Rightarrow: '⇒',
+  times: '×', cdot: '·', div: '÷', pm: '±', leq: '≤', le: '≤', geq: '≥', ge: '≥', neq: '≠', approx: '≈', infty: '∞', circ: '°', degree: '°',
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', Delta: 'Δ', theta: 'θ', lambda: 'λ', mu: 'μ', pi: 'π', sigma: 'σ', Sigma: 'Σ', omega: 'ω', Omega: 'Ω',
+  ldots: '...', dots: '...', cdots: '...', left: '', right: '', quad: ' ', qquad: ' '
+};
+
+/** Math as it reads: \text{ATP} is ATP, NAD^+ is NAD+, \frac{a}{b} is a/b, \to is →. */
+function mathPlain(tex: string): string {
+  let s = tex.replace(/\\(?:text|textbf|textit|mathrm|mathbf|mathit|mathsf|operatorname)\{([^{}]*)\}/g, '$1');
+  for (let k = 0; k < 3; k += 1) s = s.replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, '$1/$2');
+  return s
+    .replace(/\\sqrt\{([^{}]*)\}/g, '√$1')
+    .replace(/\\[,;:! ]/g, ' ')
+    // TeX eats the space after a command; keep it only after an operator (a \\to b).
+    .replace(/\\([A-Za-z]+)( ?)/g, (_, name: string, space: string) => {
+      const sym = TEX_SYMBOLS[name] ?? name;
+      return /^\p{L}$/u.test(sym) ? sym : sym + space;
+    })
+    // A charge reads as written (NAD+, Fe3+); an exponent keeps its caret (mc^2, x^(n+1)); subscripts sit inline (H2O).
+    .replace(/\^\{?(\d*[+-])\}?(?!\w)/g, '$1')
+    .replace(/\^\{([^{}]{2,})\}/g, '^($1)')
+    .replace(/[_{}]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** One line of Markdown as the words a learner would type: no markers, links as their text. */
 function typingLine(line: string): string {
   let s = line
+    .replace(/(?<!\\)\$\$?([^$]+?)\$\$?/g, (_, tex: string) => mathPlain(tex))
     .replace(/^\s{0,3}#{1,6}\s+/, '')
     .replace(/\s+#+\s*$/, '')
     .replace(/^\s*>\s?/, '')
@@ -161,7 +190,7 @@ function typingLine(line: string): string {
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/<[^>]+>/g, '')
-    .replace(/\*\*|__|`|\$|\\(?=[\\`*_{}[\]()#+\-.!$|])/g, '')
+    .replace(/\*\*|__|`|(?<!\\)\$|\\(?=[\\`*_{}[\]()#+\-.!$|])/g, '')
     .replace(/(^|[\s(])[*_](?=\S)|(?<=\S)[*_](?=[\s).,;:!?]|$)/g, '$1');
   for (const [from, to] of TYPOGRAPHY) s = s.replace(from, to);
   return s.replace(/\s+/g, ' ').trim();
@@ -182,12 +211,22 @@ export function typingText(markdown: string): string {
     if (end > 0) i = end + 1;
   }
   let fence: string | null = null;
+  let math = false;
   for (; i < lines.length; i += 1) {
     const line = lines[i]!;
     const open = FENCE.exec(line);
     if (open) {
       if (!fence) fence = open[1]![0]!;
       else if (open[1]![0] === fence) fence = null;
+      continue;
+    }
+    if (/^\s*\$\$\s*$/.test(line)) {
+      math = !math;
+      continue;
+    }
+    if (math) {
+      const tex = mathPlain(line);
+      if (tex) out.push(tex);
       continue;
     }
     if (fence) {

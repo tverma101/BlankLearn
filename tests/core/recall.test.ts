@@ -103,6 +103,23 @@ describe('typing it out', () => {
     ]);
   });
 
+  it('types math as it reads, not as TeX', () => {
+    const md = [
+      'Why $\\text{ATP}$ and $\\text{NAD}^+$ differ from $\\text{NADPH}$; $\\text{Fe}^{3+}$ is ferric.',
+      '$6CO_2 + 6H_2O \\to C_6H_{12}O_6$ at $\\frac{\\text{mol}}{L}$, $x^{n+1}$ and $\\Delta G \\leq 0$.',
+      'It costs \\$5.',
+      '$$',
+      'E = mc^2 \\times \\left( 1 \\right)',
+      '$$'
+    ].join('\n');
+    expect(typingText(md).split('\n')).toEqual([
+      'Why ATP and NAD+ differ from NADPH; Fe3+ is ferric.',
+      '6CO2 + 6H2O → C6H12O6 at mol/L, x^(n+1) and ΔG ≤ 0.',
+      'It costs $5.',
+      'E = mc^2 × ( 1 )'
+    ]);
+  });
+
   it('is deterministic', () => {
     const md = '## A\n\n**B** is _c_.';
     expect(typingText(md)).toBe(typingText(md));
