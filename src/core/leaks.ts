@@ -68,6 +68,31 @@ function mathInner(surface: string): string | null {
   return null;
 }
 
+const WORD_RUN_RE = /[\p{L}\p{N}]+/gu;
+
+/**
+ * Every word spelling present in the source. A needle can only match if each
+ * of its words appears somewhere in the source; this rejects the many
+ * generated inflections (`buffered`, `buffering`, `buffer's`) without scanning
+ * the whole document for each one. Word boundaries make the check necessary
+ * but not sufficient, so a passing needle still takes the exact scan below.
+ */
+function sourceWordSet(sourceLower: string): Set<string> {
+  const words = new Set<string>();
+  for (const match of sourceLower.matchAll(WORD_RUN_RE)) {
+    words.add(match[0]);
+  }
+  return words;
+}
+
+function couldOccur(needle: string, words: Set<string>): boolean {
+  for (const match of needle.toLowerCase().matchAll(WORD_RUN_RE)) {
+    if (!words.has(match[0])) return false;
+  }
+  // A symbol-only needle (`+`, `→`) has no words to check; never skip it.
+  return true;
+}
+
 function needlesFor(surface: string): string[] {
   const trimmed = surface.trim();
   if (trimmed === '') return [];
@@ -142,6 +167,10 @@ function findOccurrences(
 export function createAnswerVisibility(source: string): AnswerVisibility {
   const sourceLower = source.toLowerCase();
   const offsetsAligned = sourceLower.length === source.length;
+  // When lowercasing changes UTF-16 length, a word extracted from sourceLower
+  // is not a reliable substring of the original. Skip the prefilter there and
+  // keep the Unicode-safe regex scan.
+  const words = offsetsAligned ? sourceWordSet(sourceLower) : null;
   const occurrenceCache = new Map<string, SourceRange[]>();
 
   const occurrencesFor = (surface: string): SourceRange[] => {
@@ -150,6 +179,7 @@ export function createAnswerVisibility(source: string): AnswerVisibility {
     const ranges: SourceRange[] = [];
     const seen = new Set<string>();
     for (const needle of needlesFor(surface)) {
+      if (words && !couldOccur(needle, words)) continue;
       for (const range of findOccurrences(source, sourceLower, offsetsAligned, needle)) {
         const key = `${range.start}:${range.end}`;
         if (seen.has(key)) continue;

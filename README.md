@@ -111,7 +111,8 @@ either changes on `main`.
 ```bash
 npm run typecheck
 npm test
-npm run quality   # deterministic cloze-quality benchmark and baseline gate
+npm run quality        # deterministic cloze-quality benchmark and baseline gate
+npm run benchmark:100k # deterministic 100 KiB generation performance budget
 npm run build
 ```
 

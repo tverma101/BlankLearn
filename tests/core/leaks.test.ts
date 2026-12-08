@@ -97,6 +97,14 @@ describe('answer visibility', () => {
     expect(visibility.leakedKeys([h])).toEqual(new Set(['$h$']));
   });
 
+  it('keeps a symbol-only answer visible', () => {
+    const source = 'The operator + appears twice: + here.';
+    const visibility = createAnswerVisibility(source);
+    const plus = entry(source, '+');
+
+    expect(visibility.leakedKeys([plus])).toEqual(new Set(['+']));
+  });
+
   describe('inflectional variants', () => {
     const mustPrune: Array<[string, string]> = [
       ['enzyme', 'The enzyme is stable. Enzymes are reusable.'],
