@@ -426,6 +426,36 @@ describe('automatic blank quality', () => {
     }
   });
 
+  it('closes lowercase-particle names and ambiguous-predicate name subjects', () => {
+    const cases: Array<[string, string]> = [
+      // An ambiguous third-person predicate (`measures`) with a two-word
+      // complement must not shadow the proven name subject into silence.
+      ['Zeta potential measures surface charge.', 'Zeta potential'],
+      ['Nernst equation measures membrane potential.', 'Nernst equation'],
+      // A lowercase particle is inside the name, never a blank edge.
+      ['Van der Waals force works well.', 'Van der Waals force'],
+      ['Van der Waals force explains adhesion.', 'adhesion'],
+      ['Van der Waals interactions are weak.', 'Van der Waals interactions'],
+      ['De la Cruz model works well.', 'De la Cruz model'],
+      ['de la Cruz model works well.', 'de la Cruz model'],
+      ['van der Waals force explains adhesion.', 'adhesion'],
+      // A coordinated name's first word is not a standalone term.
+      ['Watson and Crick model moves glucose.', 'glucose'],
+      ['Hershey and Chase experiment moves glucose.', 'glucose'],
+    ];
+    for (const [source, expected] of cases) {
+      for (const difficulty of [70, 85]) {
+        const texts = blankTexts(source, difficulty);
+        expect(texts, `${source} @${difficulty}`).toContain(expected);
+        for (const fragment of ['Van der', 'force', 'Watson', 'Hershey', 'well']) {
+          expect(texts, `${source} @${difficulty} fragment ${fragment}`).not.toContain(
+            fragment,
+          );
+        }
+      }
+    }
+  });
+
   it('keeps quantities with their units instead of blanking a bare numeral', () => {
     const cases: Array<[string, string]> = [
       ['The membrane potential is about -70 mV in a resting neuron.', '-70 mV'],

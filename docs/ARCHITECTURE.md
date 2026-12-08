@@ -46,18 +46,33 @@ that knows every policy:
   clause-predicate verdict, so a pair such as `produces ATP` cannot re-enter as
   a term through the per-token fallback. The name-compound verdict recognizes
   capitalized compounds by shape rather than by a study-head list: multiword
-  names (`Hardy Weinberg principle`, `Le Chatelier principle`) and coordinated
-  names (`Watson and Crick model`) are recognized directly, while a single
+  names (`Hardy Weinberg principle`, `Le Chatelier principle`), coordinated
+  names (`Watson and Crick model`) and names with lowercase particles (`Van der
+  Waals force`, `De la Cruz model`) are recognized directly, while a single
   capitalized word must be spelled as a name rather than an ordinary chemistry,
-  verb or noun form (`Zeta potential`, but not `Sodium pump`, `Lactate
-  dehydrogenase` or `Facilitated diffusion`). The established object-first
-  eponyms (`Ames test detects mutations`, `Krebs cycle produces ATP`) keep
-  their object; newly recognized single-word name subjects own the blank even
-  when the predicate has an object (`Calvin cycle fixes carbon`, `Golgi
-  apparatus modifies proteins`). Adverbs such as `well` and short
-  non-nominal words are never objects or standalone blanks. This rule is
-  `blanklearn-cloze-v31`. The word proof consumes the finite-verb verdict too,
-  so a bare predicate can never be a standalone blank.
+  verb or noun form (`Zeta potential`, but the name verdict does not claim
+  `Sodium pump`, `Lactate dehydrogenase` or `Facilitated diffusion`; their
+  phrase proof is separate). A lowercase particle is never a blank edge: the
+  run is shadowed whole if the name cannot be proven. The same verdict is
+  consumed by candidate shadowing, so an ambiguous predicate with a two-word
+  complement does not silence a proven name subject (`Zeta potential measures
+  surface charge`, `Nernst equation measures membrane potential`). The name
+  span is the unit for fragments whether its head is singular or plural: a
+  proper sub-span is never blankable, and the whole run is a content blank
+  when its predicate has no proven object (`de la Cruz model works well`,
+  `Van der Waals interactions are weak`). When a real object follows, the run
+  may yield that object instead (`Van der Waals force explains adhesion` ->
+  `adhesion`, `Van der Waals interactions mediate adhesion` -> `adhesion`),
+  but never a particle fragment. The
+  established object-first eponyms (`Ames test detects mutations`, `Krebs cycle
+  produces ATP`) keep their object; newly recognized single-word name subjects
+  remain eligible when the predicate has a proven object (`Calvin cycle fixes
+  carbon`, `Golgi apparatus modifies proteins`), though a longer proven object
+  can still win selection (`Calvin cycle fixes carbon dioxide` -> `carbon
+  dioxide`). Adverbs such as `well` and short non-nominal words are never
+  objects or standalone blanks. This rule is `blanklearn-cloze-v32`. The word
+  proof consumes the finite-verb verdict too, so a bare predicate can never be
+  a standalone blank.
 - `substantive.ts` owns whether a candidate is study content: a heading or a
   definition cue anywhere in the span is ineligible, and the noun proof uses
   the same cue predicate as a boundary so the concept beside the cue
@@ -98,7 +113,7 @@ Agents must not edit `src/core/types.ts`, package files, or files outside their 
 
 `extractCandidates(parsed, input): CandidateExtraction` in `candidates.ts` scores word/phrase/math/chemistry candidates. A number is a standalone candidate only when no unit, percent, formula or hyphenated multiplier owns the quantity; `-70 mV`, `95 degrees` and `10-fold` are single quantity spans. Candidates must lie wholly inside one prose text node and must not overlap protected spans unless they are atomic math candidates explicitly enabled by difficulty/options. Protected spans include inline/fenced code, math, YAML/TOML front matter, reference definitions, link destinations and labels, image alt text, HTML entities, and raw HTML. A lone dollar amount such as `$5` is treated as currency rather than an unclosed math delimiter.
 
-`resolveDifficulty(difficulty, options)` in `difficulty.ts` and `selectCandidates(extraction, parsed, input)` in `select.ts` implement deterministic density/overlap/spacing selection. `override-validation.ts` is the single owner of include safety (complete-noun-phrase, function-word, phrase-shadow, token alignment, protected spans, conflicts); the public engine throws its first refusal with a documented problem code, and the HTTP layer only maps that code. `overrides.ts` resolves the validated selector intent; `generate.ts` resolves it before calling the selector so the same include is not applied twice. Automatic selection uses one blank per normalized answer by default; `allowRepeatAnswers: true` is the explicit opt-in for repeated surfaces. Long paragraph blocks are capped in 60-word virtual chunks (three blanks per chunk by default) so a large single-paragraph paste cannot collapse to three blanks; an explicit `maxBlanksPerBlock` remains a cap for the real block. `selection-policy.ts` is the single source of those defaults and of `difficultyKeepCount`, which ramps the final count against the safe distinct pool (see the Difficulty section).
+`resolveDifficulty(difficulty, options)` in `difficulty.ts` and `selectCandidates(extraction, parsed, input)` in `select.ts` implement deterministic density/overlap/spacing selection. `override-validation.ts` is the single owner of include safety (complete-noun-phrase, function-word, phrase-shadow, token alignment, protected spans, conflicts); the public engine throws its first refusal with a documented problem code, and the HTTP layer only maps that code. An include of a single object word after a sentence-initial term subject (`glucose` in `Facilitated diffusion moves glucose`) is refused with `OVERRIDE_FRAGMENT`; this is canonical on `4c98cf4` as well, so it is behavior to preserve rather than a regression to restore. `overrides.ts` resolves the validated selector intent; `generate.ts` resolves it before calling the selector so the same include is not applied twice. Automatic selection uses one blank per normalized answer by default; `allowRepeatAnswers: true` is the explicit opt-in for repeated surfaces. Long paragraph blocks are capped in 60-word virtual chunks (three blanks per chunk by default) so a large single-paragraph paste cannot collapse to three blanks; an explicit `maxBlanksPerBlock` remains a cap for the real block. `selection-policy.ts` is the single source of those defaults and of `difficultyKeepCount`, which ramps the final count against the safe distinct pool (see the Difficulty section).
 
 `generateClozeInternal(input): EngineResult` in `generate.ts` orchestrates request normalization -> parse -> extract -> resolve overrides -> select -> final safety -> placeholder replacement. `request.ts` copies caller options, normalization, and overrides into plain narrowed values through guarded reads, so a Proxy or throwing getter is malformed input rather than an engine crash. `final-selection.ts` runs the answer-visibility check (`leaks.ts`): a blank survives only when every occurrence of its answer surface is covered by another selected blank. A duplicate in preserved prose, an illustrative example, a heading, front matter, or code removes the blank; pruning iterates to a fixed point because one removal can expose another. A forced include is subject to the same check: if its answer remains visible, it is removed with an `ANSWER_VISIBLE` warning. Examples are never blanked to satisfy this rule, so a short source can legitimately produce fewer blanks. If the final set is empty, generation emits `NO_USABLE_BLANKS` rather than silently returning an unexplained result. Public `generateCloze(input): GenerateResponse` strips answer data.
 
