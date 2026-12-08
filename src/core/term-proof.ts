@@ -354,6 +354,56 @@ function isNamePredicateAt(toks: readonly TermToken[], index: number): boolean {
   return isVerbForm(tok) || (isThirdPersonLike(tok) && !hasNounStemEvidence(tok));
 }
 
+/** A plural-looking head after a multiword name is a noun when the word after
+ * it is its predicate: a copula, auxiliary, past/3sg form, a base-form
+ * academic verb, or a base-form content word at a clause boundary. This is
+ * what separates `Van der Waals forces functions` from the predicate reading
+ * in `Hardy Weinberg works well`, where `well` is an adverb, not a predicate.
+ * A following preposition or subordinator is deliberately not predicate
+ * evidence: without a predicate, `Van der Waals forces in water` has the same
+ * shape as `Hardy Weinberg works in population genetics`, so the name falls
+ * back to its last capitalized word rather than claiming the ambiguous
+ * plural (`Van der Waals`, not the fragment `Van der`). */
+function isPluralNameHeadPredicateAt(
+  toks: readonly TermToken[],
+  head: number,
+): boolean {
+  const predicate = toks[head + 1];
+  const headTok = toks[head] as TermToken;
+  if (
+    !isWord(predicate) ||
+    !gapIsWhitespace(headTok.node, headTok, predicate)
+  ) {
+    return false;
+  }
+  // A copula or auxiliary is a predicate before the bare-function-word
+  // filter would reject it (`Van der Waals forces are weak`).
+  if (isNamePredicateAt(toks, head + 1)) return true;
+  if (
+    isAdverbToken(predicate) ||
+    isBareFunctionWord(predicate) ||
+    isPreposition(predicate) ||
+    isCoordinator(predicate) ||
+    isSubordinator(predicate) ||
+    isSupportingDeterminer(toks, head + 1)
+  ) {
+    return false;
+  }
+  if (
+    isBaseVerbShape(predicate) ||
+    BASE_VERB_STOPWORDS.has(predicate.normalized)
+  ) {
+    return true;
+  }
+  // A base-form content word can be an intransitive predicate at a clause
+  // boundary (`Lineweaver Burk plots function`). A following noun head keeps
+  // the noun reading (`... function analysis`).
+  const after = toks[head + 2];
+  if (after === undefined || !isWord(after)) return true;
+  if (isPreposition(after) || isAdverbToken(after)) return true;
+  return !isPotentialNounHead(after) && !isSupportingDeterminer(toks, head + 2);
+}
+
 type NameSpan = { head: number; predicate: number | null };
 
 /** The complete run of a capitalized name and its noun head, whether the head
@@ -429,11 +479,22 @@ function nameSpanAt(
     return null;
   }
   // A 3sg-shaped head is a plural noun only with positive noun morphology
-  // (`Van der Waals interactions`), never a predicate (`Photosynthesis
-  // converts`). Base-form heads (`cycle`, `test`, `model`) keep their noun
-  // reading; a single-word starter still has to pass the standalone-name
-  // spelling check, which is what keeps `Cells produce` on the clause path.
-  if (isThirdPersonLike(headTok) && !hasNounStemEvidence(headTok)) return null;
+  // (`Van der Waals interactions`) or a following predicate that proves the
+  // plural subject (`Van der Waals forces functions`). Never read a bare
+  // predicate as the head (`Photosynthesis converts`). Base-form heads
+  // (`cycle`, `test`, `model`) keep their noun reading; a single-word starter
+  // still has to pass the standalone-name spelling check, which is what keeps
+  // `Cells produce` on the clause path.
+  if (isThirdPersonLike(headTok) && !hasNounStemEvidence(headTok)) {
+    if (nameEnd === start) return null;
+    // A plural-looking word after a multiword name is the name's predicate
+    // when no predicate follows it (`Van der Waals forces in water`,
+    // `Hardy Weinberg works well`). End the name at the last capitalized
+    // word rather than exposing its first token as a fragment.
+    if (!isPluralNameHeadPredicateAt(toks, head)) {
+      return { head: nameEnd, predicate: head };
+    }
+  }
   if (nameEnd === start && !isStandaloneNameWord(toks[start])) return null;
   const predicate = head + 1;
   const predicateTok = toks[predicate];
@@ -461,10 +522,13 @@ function nameCompoundAt(
   const span = nameSpanAt(toks, start);
   if (span === null || span.predicate === null) return null;
   const headTok = toks[span.head];
-  // A plural head (`Spindle fibers`, `Gap junctions`) is a plural subject or
-  // compound, not a singular name subject.
+  // A single-word name with a plural head (`Spindle fibers`, `Gap
+  // junctions`) is an ordinary plural subject, not a name subject. A
+  // multiword name keeps its plural head (`Van der Waals forces functions`,
+  // `Watson and Crick models function`); the name span already proved that
+  // the head is nominal and the next word is its predicate.
   if (isPluralLike(headTok) || isThirdPersonLike(headTok) || isVerbForm(headTok)) {
-    return null;
+    if (span.head - 1 === start) return null;
   }
   // A single capitalized word is a name when its own spelling is not an
   // ordinary chemistry, verb or noun form. This keeps sentence-initial
