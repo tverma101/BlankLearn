@@ -274,4 +274,59 @@ describe('REV-1 HTTP contract', () => {
       (unique.json() as { blanks: unknown[] }).blanks.length,
     ).toBe(1);
   });
+
+  it('accepts a whole word that is the subject of a proven predicate', async () => {
+    const includeRange = (sourceMarkdown: string, start: number, end: number) =>
+      post('/api/generate', {
+        sourceMarkdown,
+        difficulty: 50,
+        options: { targetBlankCount: 1 },
+        overrides: { include: [{ range: { start, end } }] },
+      });
+
+    const source = 'Coffee serves energy.';
+    const subject = await includeRange(source, 0, 'Coffee'.length);
+    expect(subject.statusCode).toBe(200);
+    expect(
+      (subject.json() as { blanks: { range: { start: number; end: number } }[] }).blanks,
+    ).toEqual([expect.objectContaining({ range: { start: 0, end: 'Coffee'.length } })]);
+
+    // The same visible word in NFD must be accepted whole, including the mark.
+    const nfd = 'Cafe\u0301 serves coffee.';
+    const nfdSubject = await includeRange(nfd, 0, 'Cafe\u0301'.length);
+    expect(nfdSubject.statusCode).toBe(200);
+    expect(
+      (nfdSubject.json() as { blanks: { range: { start: number; end: number } }[] }).blanks,
+    ).toEqual([expect.objectContaining({ range: { start: 0, end: 'Cafe\u0301'.length } })]);
+
+    // The base letters alone would split the visible glyph and stay refused.
+    const splitNfd = await includeRange(nfd, 0, 'Cafe'.length);
+    expect(splitNfd.statusCode).toBe(422);
+    expect(splitNfd.json()).toMatchObject({ code: 'OVERRIDE_FRAGMENT' });
+
+    const text = await post('/api/generate', {
+      sourceMarkdown: source,
+      difficulty: 50,
+      options: { targetBlankCount: 1 },
+      overrides: { include: [{ text: 'Coffee' }] },
+    });
+    expect(text.statusCode).toBe(200);
+
+    // A head inside a compound subject is still a fragment.
+    const compound = 'Ames test detects mutations.';
+    const testStart = compound.indexOf('test');
+    const compoundHead = await includeRange(compound, testStart, testStart + 'test'.length);
+    expect(compoundHead.statusCode).toBe(422);
+    expect(compoundHead.json()).toMatchObject({ code: 'OVERRIDE_FRAGMENT' });
+
+    const term = 'The protein quality control system depends on chaperones.';
+    const proteinStart = term.indexOf('protein');
+    const termFragment = await includeRange(
+      term,
+      proteinStart,
+      proteinStart + 'protein'.length,
+    );
+    expect(termFragment.statusCode).toBe(422);
+    expect(termFragment.json()).toMatchObject({ code: 'OVERRIDE_FRAGMENT' });
+  });
 });

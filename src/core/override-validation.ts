@@ -1,7 +1,12 @@
 import { isRecord, normalizeSurface } from './candidate-utils.js';
 import { tokenizeNode } from './candidates.js';
 import { parseMarkdownDocument } from './markdown.js';
-import { contentWordRunAt, isFragmentRange, isSingleWordSurface } from './overrides.js';
+import {
+  contentWordRunAt,
+  isFragmentRange,
+  isSingleWordSurface,
+  rangeIsClauseSubject,
+} from './overrides.js';
 import { rangeSplitsGraphemeCluster, rangesOverlap, validSourceRange } from './ranges.js';
 import {
   enumerateNominalRuns,
@@ -160,7 +165,15 @@ function rangeIsTokenAligned(parsed: ParsedDocument, source: string, range: Sour
   if (tokens.length > 0) {
     const first = tokens[0];
     const last = tokens[tokens.length - 1];
-    return first?.start === range.start && last?.end === range.end;
+    if (first?.start !== range.start) return false;
+    // A token may end before its trailing combining mark (NFD `Cafe` + U+0301),
+    // so a range ending exactly at the token still splits that grapheme.
+    if (last?.end === range.end) return !rangeSplitsGraphemeCluster(source, range);
+    // A whole visible word may carry trailing combining marks the tokenizer
+    // keeps outside the token (NFD `Cafe` + U+0301). Only a pure mark tail at
+    // a grapheme boundary completes the token; spaces or punctuation do not.
+    const tail = source.slice(last.end, range.end);
+    return /^\p{M}+$/u.test(tail) && !rangeSplitsGraphemeCluster(source, range);
   }
   const surface = source.slice(range.start, range.end);
   if (surface !== surface.trim()) return false;
@@ -372,7 +385,7 @@ export function validateOverrides(args: {
     if (run && (run.start < range.start || run.end > range.end)) {
       throw fragmentError(selector);
     }
-    if (isFragmentRange(source, range)) {
+    if (isFragmentRange(source, range) && !rangeIsClauseSubject(parsed, source, range)) {
       throw fragmentError(selector);
     }
   };
