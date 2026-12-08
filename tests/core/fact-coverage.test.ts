@@ -96,6 +96,36 @@ describe('card coverage on the ENG-1 fixtures', () => {
     }
   });
 
+  it('keeps an explicit markup card in an example section without blanking the example', () => {
+    const source = [
+      '# Worked example: chemiosmosis',
+      '',
+      '- **Chemiosmosis**: Uses the molecule `ATP` to carry energy.',
+      '',
+      '# Key idea',
+      '',
+      'Oxidative phosphorylation produces ATP in the inner membrane.',
+    ].join('\n');
+    const parsed = parseMarkdownDocument(source);
+    expect(parsed.illustrativeSpans.length).toBeGreaterThan(0);
+    expect(extractCards(source)).toMatchObject([
+      { term: 'Chemiosmosis', definition: 'Uses the molecule `ATP` to carry energy.' },
+      { term: 'Oxidative phosphorylation' },
+    ]);
+
+    for (const difficulty of [45, 70, 85, 100]) {
+      const result = generateCloze({ sourceMarkdown: source, difficulty });
+      for (const blank of result.blanks) {
+        for (const span of parsed.illustrativeSpans) {
+          expect(
+            blank.range.start >= span.range.end || span.range.start >= blank.range.end,
+            `blank ${JSON.stringify(source.slice(blank.range.start, blank.range.end))} overlaps an example`,
+          ).toBe(true);
+        }
+      }
+    }
+  });
+
   it('can disable fact seeding for an isolated cost measurement', () => {
     const { source } = fixture('cell-energy');
     const input = { sourceMarkdown: source, difficulty: 50 };

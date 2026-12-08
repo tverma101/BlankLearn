@@ -105,6 +105,50 @@ describe('extractCards', () => {
     ]);
   });
 
+  it('round-trips an explicit card whose term or definition contains protected Markdown', () => {
+    const pairs = [
+      { term: '$x^2$', definition: 'The square of x.' },
+      { term: 'xⁿ', definition: 'x raised to the power n.' },
+      { term: '`ATP`', definition: 'The energy currency of the cell.' },
+      { term: 'Chemiosmosis', definition: 'Uses the molecule `ATP` to carry energy.' },
+      { term: '[mitochondria](https://example.com)', definition: 'The powerhouse of the cell.' },
+      { term: 'Mitochondrion', definition: 'See [the cell](https://example.com) for its role.' },
+      {
+        term: 'Quadratic formula',
+        definition: 'The roots are given by $x = (-b \\pm \\sqrt{b^2-4ac})/2a$.',
+      },
+      { term: 'A and B', definition: 'This card uses &amp; in its definition.' },
+      { term: 'Identity', definition: '$x = x$' },
+    ];
+
+    for (const pair of pairs) {
+      expect(extractCards(`- **${pair.term}**: ${pair.definition}`)).toMatchObject([
+        { kind: 'definition', term: pair.term, definition: pair.definition },
+      ]);
+    }
+  });
+
+  it('still refuses inferred cards whose prose contains protected Markdown', () => {
+    expect(extractCards('- Photosynthesis: converts $CO_2$ and water into glucose.')).toEqual([]);
+    expect(extractCards('Photosynthesis converts $CO_2$ and water into glucose.')).toEqual([]);
+    expect(
+      extractCards('- **Photosynthesis** means converting $CO_2$ and water into glucose.'),
+    ).toEqual([]);
+    expect(extractCards('- **Chemiosmosis** is using `ATP` to carry energy.')).toEqual([]);
+  });
+
+  it('keeps an explicit card inside an example section while inferred content stays protected', () => {
+    const notes = [
+      '# Worked example: chemiosmosis',
+      '',
+      '- **Chemiosmosis**: Uses the molecule `ATP` to carry energy.',
+      '- Photosynthesis: converts light into glucose.',
+    ].join('\n');
+    expect(extractCards(notes)).toMatchObject([
+      { term: 'Chemiosmosis', definition: 'Uses the molecule `ATP` to carry energy.' },
+    ]);
+  });
+
   it('keeps one card per term and caps the total', () => {
     const repeated = extractCards('- **Atom** means a small unit.\n- **Atom** means something else.');
     expect(repeated).toHaveLength(1);

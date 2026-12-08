@@ -99,6 +99,43 @@ describe('notesFromCards', () => {
   });
 });
 
+describe('markup cards', () => {
+  it('round-trips explicit cards with protected Markdown and keeps them usable', () => {
+    const pairs = [
+      { term: '$x^2$', definition: 'The square of x.' },
+      { term: '`ATP`', definition: 'The energy currency of the cell.' },
+      { term: 'Chemiosmosis', definition: 'Uses the molecule `ATP` to carry energy.' },
+      { term: '[mitochondria](https://example.com)', definition: 'The powerhouse of the cell.' },
+      { term: 'Mitochondrion', definition: 'See [the cell](https://example.com) for its role.' },
+      {
+        term: 'Quadratic formula',
+        definition: 'The roots are given by $x = (-b \\pm \\sqrt{b^2-4ac})/2a$.',
+      },
+      { term: 'A and B', definition: 'This card uses &amp; in its definition.' },
+      { term: 'Identity', definition: '$x = x$' },
+    ];
+    const notes = notesFromCards('Markup cards', pairs);
+    const cards = extractCards(notes);
+    expect(cards.map((c) => ({ term: c.term, definition: c.definition }))).toEqual(pairs);
+
+    expect(
+      buildTest(cards, { count: cards.length, types: ['written'], answerWith: 'term' }, 'markup')
+        .questions,
+    ).toHaveLength(cards.length);
+    expect(learnRound(cards, { mastery: {} }, 'markup').questions).toHaveLength(7);
+    expect(
+      buildTest(cards, { count: 3, types: ['matching'], answerWith: 'term' }, 'markup')
+        .questions,
+    ).toHaveLength(1);
+  });
+
+  it('keeps a markup card inside an example-titled set', () => {
+    const pairs = [{ term: 'Chemiosmosis', definition: 'Uses the molecule `ATP` to carry energy.' }];
+    const cards = extractCards(notesFromCards('Worked example: chemiosmosis', pairs));
+    expect(cards.map((c) => ({ term: c.term, definition: c.definition }))).toEqual(pairs);
+  });
+});
+
 describe('set backups', () => {
   it('round-trips and rejects other JSON', () => {
     const text = buildBackup({ title: 'T', sourceMarkdown: '# T\n', difficulty: 60, edits: { deleted: [] }, cards: [] });
