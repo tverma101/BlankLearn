@@ -4,6 +4,7 @@
  */
 
 import { EMPTY_AI, parseAiSettings, type AiSettings } from './ai/connections';
+import { AUTO_APPROVABLE, type AutoApproveTool } from './ai/actions';
 
 export type { AiSettings } from './ai/connections';
 
