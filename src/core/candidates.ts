@@ -743,6 +743,16 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     for (const w of enumerateNominalRuns(node, toks)) {
       if (hasDefinitionCue(toks, w.from, w.to)) continue;
       if (isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
+      // A third-person-looking tail can be the predicate of a complete
+      // proven subject (`loop invariant | states`). The subject is not a
+      // truncation of a nominal run; it is the term.
+      if (
+        isThirdPersonLike(toks[w.to]) &&
+        w.to > w.from &&
+        isProvenNounPhrase(source, node, toks, w.from, w.to - 1)
+      ) {
+        continue;
+      }
       const firstTok = toks[w.from] as Tok;
       const ambiguousTail = requiresThirdPersonDisambiguation(node, toks, w.from, w.to);
       // A proven name subject followed by an ambiguous predicate is a
