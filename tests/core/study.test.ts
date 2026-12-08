@@ -129,6 +129,26 @@ describe('practice tests', () => {
     expect(paper.questions.every((q) => q.type === 'written')).toBe(true);
   });
 
+  it('never turns an edited card that states its answer into a question', () => {
+    const leaky: StudyCard = {
+      id: 'card_00000000000000aa',
+      kind: 'definition',
+      term: 'Osmosis',
+      definition: 'Osmosis is water moving across a membrane',
+      context: '',
+      line: 0,
+    };
+    const paper = buildTest(
+      [leaky, ...cards.slice(0, 3)],
+      { count: 4, types: ['written'], answerWith: 'term' },
+      'leak-edit',
+    );
+    expect(paper.questions).toHaveLength(3);
+    expect(
+      paper.questions.some((q) => q.type !== 'matching' && q.prompt.includes('Osmosis')),
+    ).toBe(false);
+  });
+
   it('never carries an answer key or a written answer (SEC-1)', () => {
     const paper = buildTest(cards, { ...ALL_TYPES, types: ['written'] }, 'leak');
     const json = JSON.stringify(paper);
