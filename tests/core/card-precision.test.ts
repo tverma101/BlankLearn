@@ -108,8 +108,9 @@ describe('adversarial card precision', () => {
         'Glycolysis',
         'ATP synthase',
         'Fermentation',
+        'Golgi apparatus',
       ]);
-      expect(report.cardCount, id).toBe(3);
+      expect(report.cardCount, id).toBe(4);
       expect(report.mustNotCardViolationCount, id).toBe(0);
       expect(report.cardPrecision, id).toBe(1);
       for (const point of report.points) {
@@ -118,8 +119,8 @@ describe('adversarial card precision', () => {
       }
       cards += report.cardCount;
     }
-    // Eight baseline fixtures (32 cards) plus the adversarial guide (3 cards).
-    expect(cards + 32).toBe(35);
+    // Eight baseline fixtures (32 cards) plus the adversarial guide (4 cards).
+    expect(cards + 32).toBe(36);
   });
 
   it('fails the gate when the worked example is treated as ordinary prose', () => {

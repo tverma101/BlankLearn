@@ -33,6 +33,16 @@ describe('object/complement seeds', () => {
     }
   });
 
+  it('blanks the complete Golgi apparatus term, never its head alone', () => {
+    const source = 'The Golgi apparatus modifies and packages proteins for secretion.';
+    for (const difficulty of [50, 75, 100]) {
+      const blanks = blankTexts(source, difficulty);
+      expect(blanks, `@${difficulty}`).toContain('Golgi apparatus');
+      expect(blanks, `@${difficulty}`).not.toContain('Golgi');
+      expect(blanks, `@${difficulty}`).not.toContain('apparatus');
+    }
+  });
+
   it('never emits a predicate phrase as an object', () => {
     const sentences = [
       'The Golgi apparatus modifies and packages proteins for secretion.',

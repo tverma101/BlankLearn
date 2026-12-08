@@ -8,6 +8,8 @@ Fermentation regenerates NAD+ when oxygen is unavailable, allowing glycolysis to
 
 Anaerobic regeneration is discussed in a footnote.
 
+The Golgi apparatus modifies and packages proteins for secretion.
+
 ## Worked example: card-shaped content
 
 For example, the enzyme **hexokinase** phosphorylates glucose.

@@ -32,6 +32,27 @@ describe('extractCards', () => {
     ]);
   });
 
+  it('keeps a singular -s noun inside a multi-word subject', () => {
+    const notes = [
+      'The Golgi apparatus modifies and packages proteins for secretion.',
+      'The apparatus regulates temperature.',
+      'The nucleus stores genetic material.',
+      'The analysis reveals a pattern.',
+      'The glass refracts light.',
+      'Neurons transmit electrical signals.',
+      'The sodium pump moves ions.',
+    ].join('\n\n');
+    expect(extractCards(notes).map((c) => [c.term, c.definition])).toEqual([
+      ['Golgi apparatus', 'modifies and packages proteins for secretion'],
+      ['apparatus', 'regulates temperature'],
+      ['nucleus', 'stores genetic material'],
+      ['analysis', 'reveals a pattern'],
+      ['glass', 'refracts light'],
+      ['Neurons', 'transmit electrical signals'],
+      ['sodium pump', 'moves ions'],
+    ]);
+  });
+
   it('turns a noun phrase and its predicate into a fact card', () => {
     const cards = extractCards(
       [
