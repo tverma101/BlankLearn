@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "algorithmVersion": "blanklearn-cloze-v32",
+  "algorithmVersion": "blanklearn-cloze-v33",
   "fixtures": [
     {
       "id": "acid-base",

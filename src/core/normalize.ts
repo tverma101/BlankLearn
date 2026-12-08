@@ -24,6 +24,8 @@ export type ResolvedNormalizationProfile = {
  * - case folding, trailing-punctuation stripping, numeric equivalence, unit
  *   spacing, and chemistry equivalence are ON, so plain grading treats
  *   `1,000` = `1000` = `1.0`, `300°C` = `300 °C`, and `H₂O` = `H2O`.
+ * - operator spacing and common multiplication spellings are canonicalized,
+ *   so `x + 1` = `x+1` and `2 × 3` = `2 * 3` = `2·3`.
  * - diacritic stripping is OFF (accents can be meaningful) unless opted in.
  * - typo tolerance is 'none' unless explicitly configured as 'conservative'.
  */
@@ -419,6 +421,24 @@ function canonicalDecimal(raw: string): string {
 const UNIT_BOUNDARY_RE =
   /(?<![\p{L}\p{N}_,.])([+-]?(?:\d{1,3}(?:[,_]\d{3})+|\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?=[\p{L}°%])/gu;
 
+// --- Operator formatting --------------------------------------------------------
+// Spacing and common multiplication spellings are formatting, not content:
+// `x + 1` == `x+1`, and `2 × 3` == `2 * 3` == `2·3`. The operator itself is
+// never dropped, so signs and different expressions stay distinct.
+
+const MULTIPLICATION_SIGN_RE =
+  /\\times\b|\\cdot\b|\\ast\b|[\u00D7\u00B7\u22C5\u2219\u2217\u2715\u2716]/gu;
+const OPERATOR_SPACING_RE = /\s*([+\-*/=^\u2212])\s*/gu;
+
+function normalizeOperatorFormatting(text: string): string {
+  let t = text.replace(MULTIPLICATION_SIGN_RE, '*');
+  // Strip spacing next to every operator, including unary and adjacent ones:
+  // `x - -1` and `x--1` both canonicalize to `x--1`. The operator itself is
+  // never removed, so a sign or a different expression stays distinct.
+  t = t.replace(OPERATOR_SPACING_RE, '$1');
+  return t;
+}
+
 // --- Public normalization -------------------------------------------------------
 
 export function normalizeAnswer(
@@ -433,9 +453,13 @@ export function normalizeAnswer(
   // silently flatten them even when chemistry equivalence is disabled.
   s = convertSuperSubscripts(s, opts.chemistryEquivalence);
   s = convertHtmlSubSup(s, opts.chemistryEquivalence);
+  // Before LaTeX flattening, so `x ^ 2` follows the same superscript path as
+  // `x^2`; again after NFKC to catch full-width operators.
+  s = normalizeOperatorFormatting(s);
   s = processLatex(s, opts.chemistryEquivalence);
 
   s = s.normalize('NFKC');
+  s = normalizeOperatorFormatting(s);
   // Zero-width space is never meaningful in a typed answer. ZWJ is kept:
   // it is load-bearing in emoji sequences.
   s = s.replace(/\u200B/g, '');
