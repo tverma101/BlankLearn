@@ -243,4 +243,35 @@ describe('REV-1 HTTP contract', () => {
     expect(partialFlag.statusCode).toBe(422);
     expect(partialFlag.json()).toMatchObject({ code: 'OVERRIDE_FRAGMENT' });
   });
+
+  it('blanks every copy of a duplicated paragraph instead of erasing the exercise', async () => {
+    const paragraph = 'Mitochondria produce ATP through oxidative phosphorylation.';
+    const source = `${paragraph}\n\n${paragraph}`;
+    const duplicated = await post('/api/generate', {
+      sourceMarkdown: source,
+      difficulty: 50,
+      options: { targetBlankCount: 2 },
+    });
+    expect(duplicated.statusCode).toBe(200);
+    const body = duplicated.json() as {
+      blanks: { range: { start: number; end: number } }[];
+      clozeMarkdown: string;
+    };
+    expect(body.blanks.map((blank) => source.slice(blank.range.start, blank.range.end))).toEqual([
+      'ATP',
+      'ATP',
+    ]);
+    // Both occurrences must be hidden: leaving either visible leaks the answer.
+    expect(body.clozeMarkdown).not.toContain('ATP');
+
+    const unique = await post('/api/generate', {
+      sourceMarkdown: paragraph,
+      difficulty: 50,
+      options: { targetBlankCount: 2 },
+    });
+    expect(unique.statusCode).toBe(200);
+    expect(
+      (unique.json() as { blanks: unknown[] }).blanks.length,
+    ).toBe(1);
+  });
 });

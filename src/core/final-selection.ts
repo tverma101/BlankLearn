@@ -27,6 +27,7 @@ import {
   buildBlockTokenIndex,
   createBlockCapPolicy,
   difficultyKeepCount,
+  duplicateProseBlockIndex,
   readCounterOption,
 } from './selection-policy.js';
 
@@ -79,6 +80,10 @@ export function buildFinalSelection(args: {
   // genuine adjacency risk and keep the configured gap.
   const objectSeedMinGap = Math.min(refillMinGap, OBJECT_SEED_MIN_TOKEN_GAP);
   const allowRepeats = allowsRepeatedAnswers(args.options);
+  const { textOf: proseBlockText, repeated: repeatedBlockTexts } = duplicateProseBlockIndex(
+    parsed,
+    source,
+  );
   const excludedRangeIndex = buildRangeIndex(args.excludedRanges);
   const protectedIndex = buildRangeIndex(parsed.protectedSpans.map((span) => span.range));
   const nonMathProtectedIndex = buildRangeIndex(
@@ -150,6 +155,31 @@ export function buildFinalSelection(args: {
   let finalByBlock = new Map<string, SourceRange[]>();
   let capCounts = new Map<string, number>();
   let usedNormalized = new Set<string>();
+  const firstAnswerBlock = new Map<string, { blockId: string; text: string | null }>();
+
+  const recordAnswerBlock = (prepared: PreparedCandidate): void => {
+    if (firstAnswerBlock.has(prepared.normalizedKey)) return;
+    firstAnswerBlock.set(prepared.normalizedKey, {
+      blockId: prepared.blockId,
+      text: proseBlockText(prepared.blockId),
+    });
+  };
+
+  /** Duplicate paragraphs may repeat an answer so every copy is hidden; the
+   * normal one-answer rule still applies everywhere else. */
+  const repeatAnswerAllowed = (prepared: PreparedCandidate): boolean => {
+    if (allowRepeats) return true;
+    if (!usedNormalized.has(prepared.normalizedKey)) return true;
+    const first = firstAnswerBlock.get(prepared.normalizedKey);
+    const text = proseBlockText(prepared.blockId);
+    return (
+      first !== undefined &&
+      first.blockId !== prepared.blockId &&
+      text !== null &&
+      text === first.text &&
+      repeatedBlockTexts.has(text)
+    );
+  };
 
   const insertBlockRange = (blockId: string, range: SourceRange): void => {
     const list = finalByBlock.get(blockId) ?? [];
@@ -172,6 +202,7 @@ export function buildFinalSelection(args: {
     const capKey = blockCaps.keyFor(prepared.blockId, prepared.range.end);
     capCounts.set(capKey, (capCounts.get(capKey) ?? 0) + 1);
     usedNormalized.add(prepared.normalizedKey);
+    recordAnswerBlock(prepared);
   };
 
   const resetFinal = (entries: readonly PreparedCandidate[]): void => {
@@ -180,6 +211,7 @@ export function buildFinalSelection(args: {
     finalByBlock = new Map<string, SourceRange[]>();
     capCounts = new Map<string, number>();
     usedNormalized = new Set<string>();
+    firstAnswerBlock.clear();
     for (const entry of entries) {
       final.push(entry);
       finalIndex.add(entry.range.start, entry.range.end);
@@ -187,6 +219,7 @@ export function buildFinalSelection(args: {
       const capKey = blockCaps.keyFor(entry.blockId, entry.range.end);
       capCounts.set(capKey, (capCounts.get(capKey) ?? 0) + 1);
       usedNormalized.add(entry.normalizedKey);
+      recordAnswerBlock(entry);
     }
   };
 
@@ -219,7 +252,7 @@ export function buildFinalSelection(args: {
       const capKey = blockCaps.keyFor(prepared.blockId, prepared.range.end);
       if ((capCounts.get(capKey) ?? 0) >= blockCaps.capFor(prepared.blockId)) return false;
     }
-    if (!allowRepeats && usedNormalized.has(prepared.normalizedKey)) return false;
+    if (!repeatAnswerAllowed(prepared)) return false;
     if (violatesGap(prepared)) return false;
     if (args.explicitTarget !== null && final.length >= args.explicitTarget) return false;
     addToFinal(prepared, false);
@@ -359,7 +392,7 @@ export function buildFinalSelection(args: {
     // A rejected manual include stays rejected; refill must not resurrect
     // an override that already produced an ANSWER_VISIBLE warning.
     if (args.forcedRangeKeys.has(rangeKeyOf(prepared.range))) return false;
-    if (!allowRepeats && usedNormalized.has(prepared.normalizedKey)) return false;
+    if (!repeatAnswerAllowed(prepared)) return false;
     const capKey = blockCaps.keyFor(prepared.blockId, prepared.range.end);
     if ((capCounts.get(capKey) ?? 0) >= blockCaps.capFor(prepared.blockId)) return false;
     if (violatesGap(prepared, gap)) return false;

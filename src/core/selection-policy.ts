@@ -1,4 +1,4 @@
-import type { ParsedTextNode } from './internal.js';
+import type { ParsedDocument, ParsedTextNode } from './internal.js';
 import type { Candidate, GenerationOptions } from './types.js';
 import { COMMON_CLAUSE_VERBS } from './illustrative.js';
 
@@ -13,6 +13,53 @@ export function isBareInfinitive(candidate: Candidate, source: string): boolean 
   return /(?:^|[^\p{L}\p{N}_])(?:to|can|could|may|might|must|shall|should|will|would)\s+$/u.test(
     before,
   );
+}
+
+const PROSE_BLOCK_TYPES = new Set<string>(['paragraph', 'list-item', 'blockquote']);
+
+export type DuplicateBlockIndex = {
+  /** Whitespace-normalized source text of one block, or null when unknown. */
+  textOf: (blockId: string) => string | null;
+  /** Texts that occur in exactly two prose blocks. */
+  repeated: ReadonlySet<string>;
+};
+
+/**
+ * One pasted pair of identical prose blocks is duplicate content, not two
+ * facts. Automatic selection may repeat an answer across the pair so both
+ * copies are hidden; the normal one-answer rule still applies everywhere else.
+ * Larger runs are boilerplate, not a duplicated paragraph: allowing repeats
+ * there would select the same filler hundreds of times.
+ */
+export function duplicateProseBlockIndex(
+  parsed: ParsedDocument,
+  source: string,
+): DuplicateBlockIndex {
+  const cache = new Map<string, string | null>();
+  const blockById = new Map(parsed.blocks.map((block) => [block.blockId, block]));
+  const textOf = (blockId: string): string | null => {
+    const cached = cache.get(blockId);
+    if (cached !== undefined) return cached;
+    const block = blockById.get(blockId);
+    const text =
+      block === undefined
+        ? null
+        : source.slice(block.range.start, block.range.end).replace(/\s+/gu, ' ').trim();
+    cache.set(blockId, text);
+    return text;
+  };
+  const counts = new Map<string, number>();
+  for (const block of parsed.blocks) {
+    if (!PROSE_BLOCK_TYPES.has(block.type)) continue;
+    const text = textOf(block.blockId);
+    if (!text) continue;
+    const count = (counts.get(text) ?? 0) + 1;
+    counts.set(text, count);
+  }
+  return {
+    textOf,
+    repeated: new Set([...counts].filter(([, count]) => count === 2).map(([text]) => text)),
+  };
 }
 
 /** Per-block automatic caps used when the caller does not supply one. */
