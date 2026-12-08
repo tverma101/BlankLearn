@@ -83,7 +83,9 @@ export function dedupeCards(cards: readonly StudyCard[]): StudyCard[] {
 
 /**
  * Apply edits to extracted cards. Pure: same cards and edits, same result.
- * Cards whose normalized term or definition already exists are skipped.
+ * Cards whose normalized term or definition already exists are skipped. A
+ * change keyed to a card the extraction no longer produces is kept as a
+ * learner card, never dropped.
  */
 export function applyCardEdits(cards: readonly StudyCard[], edits: CardEdits | undefined): StudyCard[] {
   if (!edits) return dedupeCards(cards);
@@ -104,6 +106,19 @@ export function applyCardEdits(cards: readonly StudyCard[], edits: CardEdits | u
     seenDefinitions.add(definition);
     out.push(card);
   };
+  // Card ids are content-derived, so an extraction change between versions
+  // gives one card a new id and leaves a saved edit keyed to the old one. The
+  // edit carries both sides, so keep the text the learner typed as their own
+  // card instead of dropping it. Applied before extraction, it wins the
+  // same-term dedupe against a refreshed version of the card it belongs to.
+  const extracted = new Set(cards.map((card) => card.id));
+  for (const [id, change] of Object.entries(edits.changed ?? {})) {
+    if (extracted.has(id) || deleted.has(id)) continue;
+    const term = clean(change.term);
+    const definition = clean(change.definition);
+    if (!term || !definition) continue;
+    add({ id: addedCardId(term, definition), kind: 'definition', term, definition, context: '', line: 0 });
+  }
   for (const card of cards) {
     if (deleted.has(card.id)) continue;
     const change = edits.changed?.[card.id];
