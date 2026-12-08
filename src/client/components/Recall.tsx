@@ -1,9 +1,10 @@
 import { useId, useMemo, useState } from 'react';
 import type { StudyCard } from '../../core/facts';
-import { cardsInSection, checkRecall, recallSections, type RecallResult, type RecallSection } from '../../core/recall';
+import { cardsInSection, checkRecall, recallSections, typingText, type RecallResult, type RecallSection } from '../../core/recall';
 import { RECALL_FEEDBACK, recallContext, type OnAsk } from '../ai/ask';
 import Markdown from './Markdown';
 import Md from './Md';
+import TypeOver, { typingScore } from './TypeOver';
 
 type Props = {
   title: string;
@@ -43,19 +44,25 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
   const [phase, setPhase] = useState<Phase>(picking ? 'pick' : 'read');
   const [section, setSection] = useState<RecallSection | null>(null);
   const [text, setText] = useState('');
-  /** The typed-out copy: practice with the notes on screen, never scored. */
+  /** What was typed over the notes: practice with them on screen, never scored or saved. */
   const [copy, setCopy] = useState('');
   /** Checks so far this sitting; the next write is round checks + 1. */
   const [checks, setChecks] = useState(0);
   const [recalled, setRecalled] = useState<string[]>([]);
   const [fresh, setFresh] = useState<string[]>([]);
   const inputId = useId();
-  const copyId = useId();
 
   const scope = useMemo(() => cardsInSection(cards, section), [cards, section]);
   const left = scope.filter((c) => !recalled.includes(c.id));
   const byId = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const name = section?.title ?? title;
+  // The copy step types over the whole part, or in later rounds only the sentences still missing.
+  const leftKey = left.map((c) => c.id).join(' ');
+  const copyText = useMemo(
+    () => (phase !== 'copy' ? '' : typingText(checks > 0 ? leftMarkdown(left) : (section?.markdown ?? notes))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [phase, checks, leftKey, section, notes]
+  );
 
   const reset = (next: Phase) => {
     setText('');
@@ -152,50 +159,24 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
 
   if (phase === 'copy') {
     const later = checks > 0;
-    const shown = later ? leftMarkdown(left) : (section?.markdown ?? notes);
-    const pool = later ? left : scope;
-    const typed = copy.trim() ? checkRecall(pool, copy).recalled.length : 0;
+    const { right, accuracy } = typingScore(copyText, copy);
+    const done = copyText.length > 0 && copy.length >= copyText.length;
     return (
       <section className="recall card sheet c-coral" aria-labelledby="recall-heading">
         <p className="recall-step meta">{later ? `Round ${checks + 1} · Type it out` : 'Step 2 of 3 · Type it out'}</p>
         <h3 id="recall-heading" className="card-title">
-          {later ? `Type out the ${left.length} you left out` : 'Type it out while you look'}
+          {done ? 'Typed out. Now hide it.' : later ? `Type out the ${left.length} you left out` : 'Type over your notes'}
         </h3>
-        <p className="meta">Copy it word for word or in your own words. Typing it once makes it easier to write from memory next.</p>
-        <div className="recall-copy">
-          <div className="recall-read" tabIndex={0} aria-label={`Notes: ${later ? 'what you left out' : name}`}>
-            <Markdown text={shown} />
-          </div>
-          <div className="recall-copy-input">
-            <label className="sr-only" htmlFor={copyId}>
-              Type the notes out
-            </label>
-            <textarea
-              id={copyId}
-              className="recall-input"
-              value={copy}
-              rows={10}
-              autoFocus
-              spellCheck
-              placeholder="Type while you read…"
-              onChange={(event) => setCopy(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                  event.preventDefault();
-                  write();
-                }
-              }}
-            />
-            <div className="meter recall-meter" aria-hidden="true">
-              <div className="meter-fill" style={{ width: `${pool.length ? (typed / pool.length) * 100 : 0}%` }} />
-            </div>
-          </div>
+        <p className="meta">Type each letter over the grey text. Mistakes turn red; Backspace fixes them. Symbols your keyboard lacks take any key.</p>
+        <TypeOver text={copyText} value={copy} onChange={setCopy} onSubmit={write} label="Type the notes out" autoFocus />
+        <div className="meter recall-meter" aria-hidden="true">
+          <div className="meter-fill" style={{ width: `${copyText.length ? (Math.min(copy.length, copyText.length) / copyText.length) * 100 : 0}%` }} />
         </div>
         <div className="card-foot">
           <span className="meta" aria-live="polite">
-            {typed} of {pool.length} {pool.length === 1 ? 'term' : 'terms'} typed
+            {done ? `Done · ${accuracy}% right` : copy ? `${Math.round((copy.length / copyText.length) * 100)}% typed · ${accuracy}% right` : `${copyText.length.toLocaleString('en')} characters`}
           </span>
-          <button type="button" className="btn btn-primary" onClick={write}>
+          <button type="button" className={`btn ${done ? 'btn-primary' : 'btn-outline'}`} onClick={write} autoFocus={done}>
             Hide it and write from memory
           </button>
         </div>

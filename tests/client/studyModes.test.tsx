@@ -536,13 +536,19 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     expect(screen.getByLabelText(/^Notes: 1\. Exergonic/).textContent).toContain('Exergonic');
     expect(screen.getByText('Step 1 of 3 · Read')).toBeTruthy();
     const sent = calls.length;
-    // Type it out while the notes stay on screen; the count follows what is typed.
+    // Type over the notes: the part as plain text, each key marked right or wrong.
     fireEvent.click(screen.getByRole('button', { name: 'Type it out' }));
     expect(screen.getByText('Step 2 of 3 · Type it out')).toBeTruthy();
-    expect(screen.getByLabelText(/^Notes: 1\. Exergonic/)).toBeTruthy();
-    expect(screen.getByText('0 of 4 terms typed')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Type the notes out'), { target: { value: 'Exergonic reactions release energy. Catabolic' } });
-    expect(screen.getByText('2 of 4 terms typed')).toBeTruthy();
+    const typing = document.querySelector('.to-text')!;
+    expect(typing.textContent).toContain('Exergonic means energy is released.');
+    expect(typing.textContent).not.toContain('**');
+    const box = screen.getByLabelText('Type the notes out');
+    fireEvent.change(box, { target: { value: '1. Exergx' } });
+    expect(document.querySelectorAll('.to-bad')).toHaveLength(1);
+    expect(document.querySelector('.to-bad')?.textContent).toBe('o');
+    expect(screen.getByText(/typed · 89% right$/)).toBeTruthy();
+    // Pasting doesn't count as typing.
+    expect(fireEvent.paste(box)).toBe(false);
     // Then hide it: the memory box starts empty and the notes are gone.
     fireEvent.click(screen.getByRole('button', { name: 'Hide it and write from memory' }));
     expect(screen.queryByLabelText(/^Notes:/)).toBeNull();
@@ -569,11 +575,10 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     // Type out only the missing sentences, then rewrite from memory.
     fireEvent.click(screen.getByRole('button', { name: 'Type them out first' }));
     expect(screen.getByRole('heading', { name: 'Type out the 2 you left out' })).toBeTruthy();
-    const shown = screen.getByLabelText('Notes: what you left out').textContent ?? '';
+    const shown = document.querySelector('.to-text')?.textContent ?? '';
     expect(shown).toContain('Catabolic');
     expect(shown).not.toContain('Exergonic');
-    fireEvent.change(screen.getByLabelText('Type the notes out'), { target: { value: 'catabolic' } });
-    expect(screen.getByText('1 of 2 terms typed')).toBeTruthy();
+    expect(document.querySelector('.to-text')!.textContent!.startsWith('Catabolic reactions')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Hide it and write from memory' }));
     expect(screen.getByRole('heading', { name: 'Write the 2 you left out' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'catabolic' } });

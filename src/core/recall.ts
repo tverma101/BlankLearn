@@ -140,3 +140,75 @@ export function recallSections(markdown: string): RecallSection[] {
 export function cardsInSection<T extends { line: number }>(cards: readonly T[], section: RecallSection | null): T[] {
   return section ? cards.filter((c) => c.line >= section.startLine && c.line <= section.endLine) : [...cards];
 }
+
+// --- typing it out ------------------------------------------------------------------
+
+const TYPOGRAPHY: ReadonlyArray<[RegExp, string]> = [
+  [/[‘’‛′]/g, "'"],
+  [/[“”‟″]/g, '"'],
+  [/[‐-―−]/g, '-'],
+  [/…/g, '...'],
+  [/[  -   　]/g, ' ']
+];
+
+/** One line of Markdown as the words a learner would type: no markers, links as their text. */
+function typingLine(line: string): string {
+  let s = line
+    .replace(/^\s{0,3}#{1,6}\s+/, '')
+    .replace(/\s+#+\s*$/, '')
+    .replace(/^\s*>\s?/, '')
+    .replace(/^\s*[-*+]\s+(\[[ xX]\]\s+)?/, '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\*\*|__|`|\$|\\(?=[\\`*_{}[\]()#+\-.!$|])/g, '')
+    .replace(/(^|[\s(])[*_](?=\S)|(?<=\S)[*_](?=[\s).,;:!?]|$)/g, '$1');
+  for (const [from, to] of TYPOGRAPHY) s = s.replace(from, to);
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Notes as plain text to type over: one line per paragraph line, heading or
+ * list item, Markdown markers removed, curly quotes and dashes made
+ * typeable. Front matter, fence lines and table rules are dropped; code
+ * inside fences is kept as written.
+ */
+export function typingText(markdown: string): string {
+  const out: string[] = [];
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  let i = 0;
+  if (lines[0]?.trim() === '---') {
+    const end = lines.findIndex((l, j) => j > 0 && /^(---|\.\.\.)\s*$/.test(l));
+    if (end > 0) i = end + 1;
+  }
+  let fence: string | null = null;
+  for (; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    const open = FENCE.exec(line);
+    if (open) {
+      if (!fence) fence = open[1]![0]!;
+      else if (open[1]![0] === fence) fence = null;
+      continue;
+    }
+    if (fence) {
+      const code = line.replace(/\s+$/, '').replace(/\t/g, '  ');
+      if (code.trim()) out.push(code);
+      continue;
+    }
+    if (/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line) || /^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) continue;
+    const text = typingLine(line);
+    if (text) out.push(text);
+  }
+  return out.join('\n');
+}
+
+/**
+ * Whether a typed character counts for the one in the text. Line ends take
+ * Enter or a space; a character no keyboard has (π, →, é) takes any key, so
+ * the learner can keep going without hunting for it.
+ */
+export function typedMatches(want: string, got: string): boolean {
+  if (want === '\n') return got === '\n' || got === ' ';
+  if (want.charCodeAt(0) > 0x7e) return got !== '\n';
+  return got === want;
+}
