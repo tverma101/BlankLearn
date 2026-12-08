@@ -438,7 +438,13 @@ describe('edit blanks (UX-1)', () => {
     await waitFor(() => expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(2));
     const regenerated = calls.filter((c) => c.url === '/api/generate')[1]!;
     expect(regenerated.body.overrides).toEqual({ exclude: [{ range: { start: 10, end: 15 } }] });
-    expect(JSON.parse(localStorage.getItem('blanklearn:recent:v1')!)[0].overrides).toEqual({ exclude: [{ range: { start: 10, end: 15 } }] });
+    // The request being sent is not the save: wait for the recent-set write
+    // itself, as in #123.
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem('blanklearn:recent:v1')!)[0].overrides).toEqual({
+        exclude: [{ range: { start: 10, end: 15 } }],
+      }),
+    );
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
