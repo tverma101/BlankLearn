@@ -3,9 +3,20 @@
  *
  * Definition sentences carry two kinds of answer: the subject being defined
  * and the thing the definition says about it (`The preterite tense describes
- * completed actions`). The subject side is already covered by extraction,
+ * completed actions`, `The Estates-General was the representative assembly of
+ * the three estates`). The subject side is already covered by extraction,
  * fact cards and fact seeds. This module owns the other side: the direct
- * object of an explanatory present-tense predicate.
+ * object of an explanatory predicate.
+ *
+ * Two predicate shapes carry a definition's answer. A present-tense predicate
+ * (`describes`, `measures`) anchors directly. A copula (`is`, `was`, `became`)
+ * is a bare function word for the noun-phrase prover, so it is read here only
+ * when the clause's subject is already an eligible card term: position then
+ * proves the clause is a definition of that term. The complement may continue
+ * through a prepositional phrase (`representative assembly of the three
+ * estates`) or a coordinated object (`revolutionary tribunals and mass
+ * executions`); each complete nominal part is a real term, not a fragment of
+ * the larger answer.
  *
  * Position is the proof. The term must sit immediately after a predicate,
  * end at a real clause boundary (a preposition, conjunction, punctuation,
@@ -25,6 +36,7 @@
  */
 
 import { STOPWORDS, tokenizeNode } from './candidates.js';
+import { extractFactTermRanges } from './facts.js';
 import type { ParsedDocument, ParsedTextNode } from './internal.js';
 import { normalizeAnswer } from './normalize.js';
 import { buildRangeIndex, rangeKeyOf } from './ranges.js';
@@ -36,7 +48,7 @@ import {
   isThirdPersonLike,
   type TermToken,
 } from './term-proof.js';
-import type { Candidate, CandidateOrigin } from './types.js';
+import type { Candidate, CandidateOrigin, SourceRange } from './types.js';
 
 export const OBJECT_SEED_ORIGIN: CandidateOrigin = 'object-seed';
 
@@ -51,6 +63,35 @@ const DETERMINERS = new Set(
 );
 
 const CONJUNCTIONS = new Set(['and', 'or', 'but', 'nor']);
+
+/**
+ * Copulas that state a definition but are function words to the noun-phrase
+ * prover. They are read only after an eligible card-term subject, so a copula
+ * in a narrative sentence (`The lecture began…`) has no anchor here.
+ */
+const DEFINITION_COPULAS = new Set(['is', 'are', 'was', 'were', 'became', 'becomes']);
+
+/** Prepositions whose object remains part of the same definition complement. */
+const CONTINUATION_PREPOSITIONS = new Set(
+  (
+    'of in on at by from with without within into onto between through during ' +
+    'before after against about around across per via'
+  ).split(' '),
+);
+
+/**
+ * Vague heads that are only complete as part of their prepositional phrase
+ * (`a period of …`). The phrase's object carries the subject matter, so the
+ * head is skipped rather than blanked on its own. This is the same precision
+ * judgement as the quality benchmark's closed filler list, not a content
+ * classifier.
+ */
+const GENERIC_HEADS = new Set(
+  (
+    'period kind type form part set group number amount process processes thing things ' +
+    'stuff system systems symbol example case category class sort variety range series'
+  ).split(' '),
+);
 
 /** Words that end a nominal complement rather than continue it. */
 const BOUNDARIES = new Set(
@@ -88,6 +129,30 @@ function completeSingleWord(token: TermToken): boolean {
   if (token.letters < 6) return false;
   if (/(?:ing|ed|ly)$/u.test(token.normalized)) return false;
   return true;
+}
+
+/** The nearest card term ending immediately before this predicate. */
+function hasCardSubject(
+  node: ParsedTextNode,
+  tokens: readonly TermToken[],
+  anchor: number,
+  termRanges: readonly SourceRange[],
+): boolean {
+  if (termRanges.length === 0) return false;
+  const predicate = tokens[anchor] as TermToken;
+  // Ranges are sorted by end. The nearest one is the only candidate: any
+  // earlier term would have more words before the predicate, not whitespace.
+  let lo = 0;
+  let hi = termRanges.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((termRanges[mid] as SourceRange).end <= predicate.start) lo = mid + 1;
+    else hi = mid;
+  }
+  const range = termRanges[lo - 1];
+  if (!range) return false;
+  const gap = node.text.slice(range.end - node.range.start, predicate.start - node.range.start);
+  return /^\s*$/u.test(gap);
 }
 
 type Chunk = {
@@ -191,6 +256,101 @@ function candidateSurface(
   return surface;
 }
 
+/**
+ * Read one nominal run from a copula complement. The shared `readChunk` stops
+ * at any word that could be a 3sg predicate, which rejects a complete term
+ * ending in a plural-looking noun (`three estates`). A definition complement
+ * is already anchored by its card-term subject, so punctuation, prepositions,
+ * conjunctions and participial/relative boundaries are the real stops here.
+ */
+function readDefinitionChunk(
+  node: ParsedTextNode,
+  tokens: readonly TermToken[],
+  start: number,
+): Chunk | null {
+  let from = start;
+  while (from < tokens.length) {
+    const token = tokens[from] as TermToken;
+    if (DETERMINERS.has(token.normalized) || isAdverbLike(token) || token.normalized === 'not') {
+      from += 1;
+      continue;
+    }
+    break;
+  }
+  if (from >= tokens.length) return null;
+  const first = tokens[from] as TermToken;
+  if (!contentToken(first) || isBoundaryToken(first)) return null;
+  let to = from;
+  for (let index = from + 1; index < tokens.length; index += 1) {
+    const token = tokens[index] as TermToken;
+    if (token.sentenceStart) return { from, to, next: index, closed: true };
+    const previous = tokens[index - 1] as TermToken;
+    const gap = node.text.slice(
+      previous.end - node.range.start,
+      token.start - node.range.start,
+    );
+    if (/[,;:—–]/u.test(gap)) return { from, to, next: index, closed: true };
+    if (
+      CONJUNCTIONS.has(token.normalized) ||
+      isBoundaryToken(token) ||
+      !isWordLike(token)
+    ) {
+      return { from, to, next: index, closed: false };
+    }
+    to = index;
+  }
+  return { from, to, next: tokens.length, closed: true };
+}
+
+/**
+ * Collect the nominal parts of a copula definition complement. Unlike the
+ * verb-object reader, this continues after a preposition or coordination so a
+ * definition such as `was the representative assembly of the three estates`
+ * yields both complete terms (`representative assembly`, `three estates`)
+ * instead of only the first one. Relative clauses still end the complement.
+ */
+function collectDefinitionChunks(
+  node: ParsedTextNode,
+  tokens: readonly TermToken[],
+  anchor: number,
+  phraseMaxWords: number,
+): Array<{ from: number; to: number; surface: string }> {
+  const out: Array<{ from: number; to: number; surface: string }> = [];
+  let cursor = anchor + 1;
+  while (cursor < tokens.length) {
+    const token = tokens[cursor] as TermToken;
+    if (token.sentenceStart) break;
+    if (
+      DETERMINERS.has(token.normalized) ||
+      isAdverbLike(token) ||
+      token.normalized === 'not'
+    ) {
+      cursor += 1;
+      continue;
+    }
+    if (CONJUNCTIONS.has(token.normalized) || CONTINUATION_PREPOSITIONS.has(token.normalized)) {
+      cursor += 1;
+      continue;
+    }
+    if (token.cls === 'word' && /ing$/u.test(token.normalized)) {
+      cursor += 1;
+      continue;
+    }
+    // A relative pronoun, subordinator or other predicate closes the
+    // definition; only a PP or coordinated object keeps it open.
+    if (isBoundaryToken(token)) break;
+    const chunk = readDefinitionChunk(node, tokens, cursor);
+    if (!chunk) break;
+    const surface = candidateSurface(node, tokens, chunk.from, chunk.to, phraseMaxWords);
+    const singleHead =
+      chunk.from === chunk.to && GENERIC_HEADS.has((tokens[chunk.from] as TermToken).normalized);
+    if (surface !== null && !singleHead) out.push({ from: chunk.from, to: chunk.to, surface });
+    if (chunk.closed) break;
+    cursor = chunk.next;
+  }
+  return out;
+}
+
 /** Collect object/complement chunks for one predicate anchor. */
 function collectChunks(
   node: ParsedTextNode,
@@ -248,6 +408,7 @@ export function buildObjectSeeds(
   parsed: ParsedDocument,
   phraseMaxWords: number,
   extracted: readonly Candidate[],
+  termRanges: readonly SourceRange[] = extractFactTermRanges(parsed),
 ): { candidates: Candidate[]; shadowedRangeKeys: Set<string> } {
   const source = parsed.sourceMarkdown;
   const protectedIndex = buildRangeIndex(parsed.protectedSpans.map((span) => span.range));
@@ -257,6 +418,21 @@ export function buildObjectSeeds(
       .filter((block) => block.type === 'heading' || block.isTableHeader === true)
       .map((block) => block.blockId),
   );
+  // One index per node keeps the copula subject proof logarithmic instead of
+  // scanning every card term for every copula in a 100 KiB document.
+  const termRangesByNode = new Map<ParsedTextNode, SourceRange[]>();
+  for (const range of termRanges) {
+    const node = parsed.textNodes.find(
+      (textNode) => textNode.range.start <= range.start && range.end <= textNode.range.end,
+    );
+    if (!node) continue;
+    const list = termRangesByNode.get(node) ?? [];
+    list.push(range);
+    termRangesByNode.set(node, list);
+  }
+  for (const list of termRangesByNode.values()) {
+    list.sort((a, b) => a.end - b.end || a.start - b.start);
+  }
   const pending: Candidate[] = [];
   for (const node of parsed.textNodes) {
     if (skippedBlocks.has(node.blockId)) continue;
@@ -264,9 +440,16 @@ export function buildObjectSeeds(
     for (let index = 0; index < tokens.length; index += 1) {
       const anchor = tokens[index] as TermToken;
       if (anchor.cls !== 'word') continue;
-      if (!isClausePredicateAt(tokens, index)) continue;
-      if (!/s$/u.test(anchor.normalized)) continue;
-      for (const chunk of collectChunks(node, tokens, index, phraseMaxWords)) {
+      const verbObject = isClausePredicateAt(tokens, index);
+      const copulaDefinition =
+        DEFINITION_COPULAS.has(anchor.normalized) &&
+        hasCardSubject(node, tokens, index, termRangesByNode.get(node) ?? []);
+      if (!verbObject && !copulaDefinition) continue;
+      if (verbObject && !/s$/u.test(anchor.normalized)) continue;
+      const chunks = copulaDefinition
+        ? collectDefinitionChunks(node, tokens, index, phraseMaxWords)
+        : collectChunks(node, tokens, index, phraseMaxWords);
+      for (const chunk of chunks) {
         const surface = chunk.surface;
         const range = {
           start: (tokens[chunk.from] as TermToken).start,
@@ -333,9 +516,13 @@ export function buildObjectSeeds(
       if (!range || !seedIndex.overlaps(range.start, range.end)) continue;
       for (const seed of candidates) {
         if (range.end <= seed.range.start || range.start >= seed.range.end) continue;
-        const completeSuperset =
-          range.start === seed.range.start && range.end >= seed.range.end;
-        if (completeSuperset) continue;
+        // A candidate that contains the complete seed is a longer term, not
+        // a fragment of it (`symbol of royal authority` contains the seed
+        // `royal authority`). Only the seed's own subspans, or a partial
+        // overlap, are fragments.
+        const containsSeed =
+          range.start <= seed.range.start && range.end >= seed.range.end;
+        if (containsSeed) continue;
         shadowedRangeKeys.add(rangeKeyOf(range));
         break;
       }
