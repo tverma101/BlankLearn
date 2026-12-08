@@ -2,7 +2,7 @@ import { isRecord, normalizeSurface } from './candidate-utils.js';
 import { tokenizeNode } from './candidates.js';
 import { parseMarkdownDocument } from './markdown.js';
 import { contentWordRunAt, isFragmentRange, isSingleWordSurface } from './overrides.js';
-import { rangesOverlap, validSourceRange } from './ranges.js';
+import { rangeSplitsGraphemeCluster, rangesOverlap, validSourceRange } from './ranges.js';
 import {
   enumerateNominalRuns,
   isBareFunctionWord,
@@ -352,6 +352,13 @@ export function validateOverrides(args: {
 
   /** One include-safety rule for every selector form. */
   const rejectUnsafeInclude = (range: SourceRange, selector: CandidateSelector): void => {
+    // A symbol span may be blanked whole, but never as one code point of a
+    // ZWJ sequence or half of a flag: that renders a partial glyph in the
+    // exercise. Word-bearing ranges are covered by token alignment instead.
+    const surface = source.slice(range.start, range.end);
+    if (!/[\p{L}\p{N}]/u.test(surface) && rangeSplitsGraphemeCluster(source, range)) {
+      throw nonNominalError(selector);
+    }
     if (rangeHasPredicate(parsed, range)) {
       throw nonNominalError(selector);
     }

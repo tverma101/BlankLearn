@@ -209,4 +209,38 @@ describe('REV-1 HTTP contract', () => {
     ).blanks.map((blank) => control.slice(blank.range.start, blank.range.end));
     expect(controlTexts).toContain('Gap junctions');
   });
+
+  it('rejects an include range that splits one grapheme cluster', async () => {
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    const familySource = `The family ${family} shares a home.`;
+    const familyStart = familySource.indexOf(family);
+    const generate = (sourceMarkdown: string, start: number, end: number) =>
+      post('/api/generate', {
+        sourceMarkdown,
+        difficulty: 50,
+        options: { targetBlankCount: 1 },
+        overrides: { include: [{ range: { start, end } }] },
+      });
+
+    // The whole cluster is one blankable symbol span.
+    const wholeFamily = await generate(familySource, familyStart, familyStart + family.length);
+    expect(wholeFamily.statusCode).toBe(200);
+    expect(
+      (wholeFamily.json() as { blanks: { range: { start: number; end: number } }[] }).blanks,
+    ).toEqual([
+      expect.objectContaining({ range: { start: familyStart, end: familyStart + family.length } }),
+    ]);
+
+    // One code point of the ZWJ sequence, or half of a flag, is not a term.
+    const partialFamily = await generate(familySource, familyStart, familyStart + 2);
+    expect(partialFamily.statusCode).toBe(422);
+    expect(partialFamily.json()).toMatchObject({ code: 'OVERRIDE_FRAGMENT' });
+
+    const flag = '\u{1F1EB}\u{1F1F7}';
+    const flagSource = `The flag ${flag} waves.`;
+    const flagStart = flagSource.indexOf(flag);
+    const partialFlag = await generate(flagSource, flagStart, flagStart + 2);
+    expect(partialFlag.statusCode).toBe(422);
+    expect(partialFlag.json()).toMatchObject({ code: 'OVERRIDE_FRAGMENT' });
+  });
 });
