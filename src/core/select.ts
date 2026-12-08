@@ -14,6 +14,7 @@ import {
   allowsRepeatedAnswers,
   buildBlockTokenIndex,
   createBlockCapPolicy,
+  isBareInfinitive,
   readCounterOption,
 } from './selection-policy.js';
 
@@ -213,6 +214,7 @@ export function selectCandidates(
     // and backfill, so they never displace a normal blank.
     if (isFillOnlySeed(c)) return false;
     if (!c.eligible) return false;
+    if (isBareInfinitive(c, source)) return false;
     if (scoreOf(c) < resolved.minCandidateScore) return false;
     if (isContainedByPhrase(c)) return false;
     if (!phraseLengthOk(c)) return false;

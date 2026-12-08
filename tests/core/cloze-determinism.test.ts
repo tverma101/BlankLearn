@@ -9,16 +9,21 @@ const DIFFICULTIES = [25, 50, 75, 100] as const;
  * Golden hashes captured from main `96d0155`, before the explicit-card
  * ownership pass. The pass must not change seeded cloze output. Update these
  * only after reviewing an intentional generation change.
+ *
+ * v39 removes bare infinitives from selection and bumps ALGORITHM_VERSION,
+ * which is part of the hashed response. The bin-by-bin blank surfaces were
+ * compared before and after on all 32 fixture/difficulty pairs and are
+ * identical; only the version and derived exercise id changed.
  */
 const GOLDEN: Record<string, readonly string[]> = {
-  'acid-base': ['02570b7cc1bd68cb', 'a0097fec8cfec883', '015f88afd8951b44', '0436665eb1cad8d7'],
-  'binary-search': ['fd00a1e33ddfdd52', 'bc59bd022393446d', '14a9083328f31ce3', 'dc9edd88a856e01c'],
-  'cell-energy': ['325a886551248dd1', '3d0b294adff5dd86', 'f8a7d930d3fc1ef1', '8478e2f04ba02d4a'],
-  derivatives: ['df099da7178afa53', 'b3d0653d84634b60', 'a59c83c7db014857', '561dfc453bee34f4'],
-  'french-revolution': ['073924bb72a80447', '094c3abaa72e0305', '856f2c6118452472', 'f2f8a8ae304009b0'],
-  'neural-synapse': ['987e793f0b80b042', 'c8efca53be0d6d80', 'c6ad21a8d9f3681b', '0a120af3d2d9bf42'],
-  'spanish-preterite': ['5d82ecb18eed3ad2', 'fe695f7040e24b4c', '9f893b6ecc7cf5fb', '2868dbc5bbe0eebf'],
-  thermodynamics: ['fea26f8b04b4b5d0', '399444721eafb8f3', '412157e6e31affd3', '74bb0df9208ebf11'],
+  'acid-base': ['ff6a0dafead102b0', '7adc0267d8af141b', 'ce440cca19d9a789', 'd663abda975e952a'],
+  'binary-search': ['3e2179695b814f79', '01bea38ecba82791', 'e53bef96b0c12f02', '80b0dcbc172e8010'],
+  'cell-energy': ['3d39daf32d175d5a', '0b219049195c5298', '9c420a7a20425804', '62b617ff73aae111'],
+  derivatives: ['c1662cc1b96802a9', 'e87c7080860ff04b', '7d640fb9580fbd3e', '3cf55607da6e8fd8'],
+  'french-revolution': ['0674b1aa19ab6844', 'f2c83d02c8decafd', '82125d82e6338037', '28b96f397ebec2a8'],
+  'neural-synapse': ['4804f9d1e773e65d', '7bcca64dc2365d08', '37bb06edf9b1e6d9', '99ceac5eff5786d8'],
+  'spanish-preterite': ['3dbdb1899000566a', 'f37c3130c52c9027', 'c027637063d91712', '632cee8cb34c2447'],
+  thermodynamics: ['3aebb8643a261b91', '9d395630566885ab', 'ed0e2959313446e2', '41a0d1254b852711'],
 };
 
 describe('deterministic cloze output', () => {
