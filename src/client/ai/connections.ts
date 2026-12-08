@@ -201,6 +201,20 @@ export function modelInfo(c: AiConnection, model: string): ModelInfo | undefined
   return c.models.find((m) => m.id === model);
 }
 
+/**
+ * Whether BlankLearn offers tools to this model (AI-4). What the provider's
+ * model list reported wins; without it, Anthropic and Gemini chat models and
+ * OpenAI's GPT and o-series take tools. OpenRouter and custom servers must
+ * report support, so models that can't use tools are never sent them.
+ */
+export function toolSupport(c: AiConnection, model: string): boolean {
+  const reported = modelInfo(c, model)?.tools;
+  if (reported !== undefined) return reported;
+  if (c.type === 'anthropic' || c.type === 'gemini') return true;
+  if (c.type === 'openai') return /^(gpt-[4-9]|gpt-\d{2}|o\d|chatgpt-)/i.test(model) && !/instruct|audio|realtime|search|image/i.test(model);
+  return false;
+}
+
 /** Badges for a model, from what the provider reported: "128k ctx", "tools", "$0.15/$0.60 per M" (or "free"). */
 export function modelBadges(m: ModelInfo | undefined): string[] {
   if (!m) return [];
