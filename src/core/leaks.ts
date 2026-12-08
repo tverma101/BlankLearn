@@ -1,5 +1,6 @@
 import type { SourceRange } from './types.js';
 import { buildRangeIndex } from './ranges.js';
+import { inflectionalVariants } from './morphology.js';
 
 /**
  * A blank is only a usable question when its answer is not readable anywhere
@@ -73,6 +74,9 @@ function needlesFor(surface: string): string[] {
   const needles = new Set<string>([trimmed]);
   const inner = mathInner(trimmed);
   if (inner && inner !== trimmed) needles.add(inner);
+  // Exact matching is exact; the inflection layer only adds grammatical
+  // variants, never derivational ones (`cell` stays distinct from `cellular`).
+  for (const variant of inflectionalVariants(trimmed)) needles.add(variant);
   return [...needles];
 }
 

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { generateCloze } from '../../src/core/generate.js';
 import { createAnswerVisibility } from '../../src/core/leaks.js';
+import { SAMPLE_MARKDOWN } from '../../src/client/sample.js';
 
 function entry(source: string, surface: string, occurrence = 0) {
   let from = 0;
@@ -14,6 +16,11 @@ function entry(source: string, surface: string, occurrence = 0) {
     surface,
     range: { start, end: start + surface.length },
   };
+}
+
+function leaks(source: string, surface: string, occurrence = 0): boolean {
+  const visibility = createAnswerVisibility(source);
+  return visibility.leakedKeys([entry(source, surface, occurrence)]).size > 0;
 }
 
 describe('answer visibility', () => {
@@ -88,5 +95,155 @@ describe('answer visibility', () => {
     const h = entry(source, '$H$');
 
     expect(visibility.leakedKeys([h])).toEqual(new Set(['$h$']));
+  });
+
+  describe('inflectional variants', () => {
+    const mustPrune: Array<[string, string]> = [
+      ['enzyme', 'The enzyme is stable. Enzymes are reusable.'],
+      ['Enzymes', 'Enzymes are stable. An enzyme is reusable.'],
+      ['enzyme', "The enzyme is stable. The enzyme’s shape matters."],
+      ['cell', 'The cell divides. Cells grow.'],
+      ['cell', "The cell divides. The cell's membrane is selective."],
+      ['stomach', 'The stomach digests. Stomachs digest.'],
+      ['epoch', 'The epoch ended. Epochs differ.'],
+      ['quiz', 'The quiz is short. Quizzes are short.'],
+      ['fez', 'The fez is red. Fezzes are red.'],
+      ['study', 'The study was long. Studies disagree.'],
+      ['studies', 'studies disagree. The study was long.'],
+      ['study', 'The study ended. She studied the notes.'],
+      ['bind', 'Proteins bind substrates. Binding is reversible.'],
+      ['stop', 'Signals stop here. Stopping is controlled.'],
+      ['hope', 'They hope for rain. Hoping is not enough.'],
+      ['panic', 'They panic easily. Panicking is common.'],
+      ['use', 'They use tools. Used tools remain.'],
+      ['phosphorylate', 'Kinases phosphorylate targets. Phosphorylated targets bind more tightly.'],
+      ['phosphorylates', 'The kinase phosphorylates targets. Phosphorylated targets bind more tightly.'],
+      ['analysis', 'The analysis was careful. Analyses differ.'],
+      ['analyses', 'analyses differ. The analysis was careful.'],
+      ['basis', 'The basis is clear. Bases differ.'],
+      ['bases', 'bases differ. The basis is clear.'],
+      ['axis', 'The axis is vertical. Axes differ.'],
+      ['crisis', 'The crisis ended. Crises recur.'],
+      ['diagnosis', 'The diagnosis was early. Diagnoses differ.'],
+      ['thesis', 'The thesis is clear. Theses differ.'],
+      ['mitochondrion', 'The mitochondrion is active. Mitochondria divide.'],
+      ['mitochondria', 'mitochondria divide. The mitochondrion is active.'],
+      ['bacterium', 'A bacterium divides. Bacteria multiply.'],
+      ['alveolus', 'The alveolus is tiny. Alveoli are tiny.'],
+      ['bronchus', 'The bronchus branches. Bronchi branch.'],
+      ['bacillus', 'A bacillus divides. Bacilli divide.'],
+      ['datum', 'The datum is noisy. Data are noisy.'],
+      ['criterion', 'The criterion is strict. Criteria differ.'],
+      ['phenomenon', 'The phenomenon repeats. Phenomena differ.'],
+      ['nucleus', 'The nucleus is central. Nuclei divide.'],
+      ['stimulus', 'The stimulus is strong. Stimuli differ.'],
+      ['leaf', 'A leaf fell. Leaves remain.'],
+      ['leaves', 'leaves fell. A leaf remains.'],
+      ['mouse', 'A mouse ran. Mice followed.'],
+      ['mice', 'mice ran. A mouse followed.'],
+      ['child', 'The child grew. Children grow.'],
+      ['person', 'The person spoke. People listened.'],
+      ['person', 'The person spoke. Persons listened.'],
+      ['tooth', 'The tooth ached. Teeth ache.'],
+      ['foot', 'The foot moved. Feet move.'],
+      ['man', 'The man spoke. Men listened.'],
+      ['woman', 'The woman spoke. Women listened.'],
+      ['life', 'The life was short. Lives differ.'],
+      ['knife', 'The knife is sharp. Knives sharpen.'],
+      ['wife', 'The wife spoke. Wives spoke.'],
+      ['wolves', 'wolves howled. A wolf watched.'],
+      ['die', 'The die is fair. Dice are fair.'],
+      ['medium', 'The medium is sterile. Media are sterile.'],
+      ['oasis', 'The oasis was green. Oases are rare.'],
+      ['stoma', 'The stoma opens. Stomata close.'],
+      ['schema', 'The schema is fixed. Schemata differ.'],
+      ['alkali', 'The alkali is basic. Alkalis differ.'],
+      ['taxi', 'The taxi waits. Taxis wait.'],
+      ['matrices', 'matrices differ. The matrix is fixed.'],
+      ['focus', 'The focus shifts. Foci differ.'],
+      ['emphasis', 'The emphasis changed. Emphases differ.'],
+      ['bases', 'bases are alkaline. The base is strong.'],
+      ['cell', 'The cell divides. CELLS grow.'],
+      ['blood sugar', 'blood sugar rises. Blood-sugar levels matter.'],
+      ['blood-sugar', 'blood-sugar levels matter. Blood sugar rises.'],
+      ['enzyme activity', 'enzyme activity rises. Enzyme activities differ.'],
+    ];
+
+    it.each(mustPrune)('prunes %s when a grammatical variant is visible', (surface, source) => {
+      expect(leaks(source, surface), source).toBe(true);
+    });
+
+    const mustNotPrune: Array<[string, string]> = [
+      ['cell', 'The cell is small. Cellular structures and cellulose fibers differ.'],
+      ['cell', 'The cell is small. Cellar and excellent differ.'],
+      ['ion', 'The ion moves. Ionization and region differ.'],
+      ['acid', 'The acid is strong. Acidic and placidity differ.'],
+      ['analysis', 'The analysis is clear. Analytical chemistry differs.'],
+      ['enzyme', 'The enzyme is stable. Enzymatic activity differs.'],
+      ['enzyme', 'The enzyme is stable. Coenzyme differences matter.'],
+      ['gene', 'The gene mutates. General rules and generate differ.'],
+      ['leaf', 'A leaf fell. Leaflets differ.'],
+      ['mouse', 'A mouse ran. Mousetrap differs.'],
+      ['nation', 'The nation grows. National policy differs.'],
+      ['act', 'The act was legal. Action and actor differ.'],
+      ['use', 'The use is clear. Useful and user differ.'],
+      ['region', 'The region is dry. Regional policy differs.'],
+      ['cellular', 'cellular structure is complex. A cell and cellulose differ.'],
+      ['ionization', 'ionization occurs in water. An ion and a region differ.'],
+      ['acidic', 'acidic solutions conduct. An acid and placidity differ.'],
+      ['placidity', 'placidity is calm. An acid and placid differ.'],
+      ['cellulose', 'cellulose is a polymer. A cell and cellular differ.'],
+      ['protein', 'The protein folds. Proteomics differs.'],
+      ['species', 'The species is rare. A specimen differs.'],
+      ['series', 'The series is long. Serious differences remain.'],
+      ['news', 'The news is good. A new result differs.'],
+      ['gas', 'The gas expands. Gaseous mixtures differ.'],
+      ['bus', 'The bus arrives. A bustle of activity follows.'],
+      ['plasma', 'The plasma is warm. The plasmon differs.'],
+    ];
+
+    it.each(mustNotPrune)('does not prune %s on a merely related word', (surface, source) => {
+      expect(leaks(source, surface), source).toBe(false);
+    });
+
+    it('prunes a generated corpus of inflected occurrences in both directions', () => {
+      const pairs: Array<[string, string]> = [
+        ['enzyme', 'enzymes'],
+        ['protein', 'proteins'],
+        ['cell', 'cells'],
+        ['gene', 'genes'],
+        ['membrane', 'membranes'],
+        ['pathway', 'pathways'],
+        ['reaction', 'reactions'],
+        ['substrate', 'substrates'],
+        ['study', 'studies'],
+        ['bind', 'binding'],
+        ['phosphorylate', 'phosphorylated'],
+      ];
+      for (const [base, inflected] of pairs) {
+        for (let i = 0; i < 12; i += 1) {
+          const source = `The ${base} appears in section ${i}. ${inflected} remain visible in section ${i}.`;
+          expect(leaks(source, base), source).toBe(true);
+          expect(leaks(source, inflected), source).toBe(true);
+        }
+      }
+    });
+  });
+
+  it('refills a requested guide from safe terms instead of a leaky inflection', () => {
+    const source = `${SAMPLE_MARKDOWN}\n\n## Enzymes\n\nEnzymes accelerate reactions. The enzyme binds its substrate.`;
+    for (const difficulty of [50, 85]) {
+      const response = generateCloze({
+        sourceMarkdown: source,
+        difficulty,
+        options: { targetBlankCount: 12 },
+      });
+      const surfaces = response.blanks.map((blank) =>
+        source.slice(blank.range.start, blank.range.end).toLowerCase(),
+      );
+      expect(response.blanks, `difficulty ${difficulty}`).toHaveLength(12);
+      expect(surfaces.filter((surface) => /^enzymes?$/u.test(surface))).toEqual([]);
+      expect(response.warnings.map((warning) => warning.code)).not.toContain('TARGET_CLAMPED');
+    }
   });
 });

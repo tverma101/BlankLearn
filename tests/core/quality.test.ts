@@ -309,13 +309,18 @@ describe('automatic blank quality', () => {
             const texts = generated.blanks.map((blank) =>
               source.slice(blank.range.start, blank.range.end),
             );
-            // `Proteins produce proteins.` is the one generated shape with
-            // the same surface on both sides of the predicate. The
-            // answer-visibility invariant makes the object unblankable, so
-            // the all-plural form is intentionally silent.
+            // `Proteins produce proteins.` repeats the same surface on both
+            // sides of the predicate. `The protein produces proteins.` does
+            // the same in singular/plural form. Either occurrence would leak
+            // the other answer through its inflection, so both shapes are
+            // intentionally silent.
+            const repeatsObjectAsPlural =
+              singular.toLowerCase() !== plural.toLowerCase() &&
+              object.toLowerCase() === plural.toLowerCase();
             if (
-              plural.toLowerCase() === object &&
-              source.startsWith(`${plural[0]!.toUpperCase()}${plural.slice(1)} `)
+              (plural.toLowerCase() === object &&
+                source.startsWith(`${plural[0]!.toUpperCase()}${plural.slice(1)} `)) ||
+              (repeatsObjectAsPlural && source.startsWith(`The ${singular} `))
             ) {
               expect(texts, source).toEqual([]);
               continue;

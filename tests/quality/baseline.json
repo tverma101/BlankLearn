@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "algorithmVersion": "blanklearn-cloze-v35",
+  "algorithmVersion": "blanklearn-cloze-v36",
   "fixtures": [
     {
       "id": "acid-base",
@@ -183,7 +183,7 @@
         },
         {
           "difficulty": 50,
-          "blankCount": 6,
+          "blankCount": 5,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
@@ -196,7 +196,7 @@
         },
         {
           "difficulty": 75,
-          "blankCount": 10,
+          "blankCount": 9,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
@@ -209,7 +209,7 @@
         },
         {
           "difficulty": 100,
-          "blankCount": 11,
+          "blankCount": 10,
           "visibleAnswerRate": 0,
           "duplicateAnswerRate": 0,
           "headingBlankCount": 0,
@@ -222,7 +222,7 @@
         }
       ],
       "monotonicityViolations": 0,
-      "maxBlankCount": 11
+      "maxBlankCount": 10
     },
     {
       "id": "derivatives",

@@ -148,6 +148,25 @@ describe('extractCards', () => {
     expect(extractCards('- **Enthalpy** is the total heat content $H$.')).toEqual([]);
   });
 
+  it('drops a card when the answer remains in another inflection in its prompt', () => {
+    expect(
+      extractCards('The **enzyme** binds substrates, and enzymes are reusable.'),
+    ).toEqual([]);
+    expect(
+      extractCards('- **Enzyme** is a catalyst and enzymes speed reactions.'),
+    ).toEqual([]);
+    // A merely related word is not the answer. `cellular` must not hide the
+    // `cell` card, just as it does not hide a cloze blank.
+    expect(
+      extractCards('The **cell** contains cellular machinery.').map((card) => card.term),
+    ).toEqual(['cell']);
+    expect(
+      extractCards('- **Cell** is the basic unit and cellular organization follows.').map(
+        (card) => card.term,
+      ),
+    ).toEqual(['Cell']);
+  });
+
   it('skips an Example table column but keeps an ordinary two-column table', () => {
     const notes = [
       '| Process | Example |',

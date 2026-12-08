@@ -21,6 +21,7 @@
 
 import { STOPWORDS } from './candidates.js';
 import { sha256Hex } from './hash.js';
+import { createAnswerVisibility } from './leaks.js';
 import type { ParsedDocument, ParsedTextNode } from './internal.js';
 import { parseMarkdownDocument } from './markdown.js';
 import { normalizeAnswer } from './normalize.js';
@@ -481,10 +482,31 @@ export function extractCards(sourceMarkdown: string): StudyCard[] {
   const cards: StudyCard[] = [];
   const seenTerms = new Set<string>();
   const seenDefinitions = new Set<string>();
+  const promptVisibility = new Map<string, ReturnType<typeof createAnswerVisibility>>();
+  const answerVisibleInPrompt = (prompt: string, term: string): boolean => {
+    const text = prompt.trim();
+    const answer = plain(term).trim();
+    if (!text || !answer) return false;
+    let visibility = promptVisibility.get(text);
+    if (!visibility) {
+      visibility = createAnswerVisibility(text);
+      promptVisibility.set(text, visibility);
+    }
+    // The card itself hides the term; any grammatical variant left in the
+    // prompt would still answer it. This mirrors the cloze passage rule
+    // without treating unrelated occurrences elsewhere in the notes as a
+    // leak, because a card review shows only its prompt.
+    return visibility
+      .leakedKeys([
+        { key: 'card-answer', surface: answer, range: { start: 0, end: 0 } },
+      ])
+      .has('card-answer');
+  };
   const add = (kind: CardKind, term: string, definition: string, context: string, line: number) => {
     const termKey = normalizeAnswer(plain(term));
     const definitionKey = normalizeAnswer(plain(definition));
     if (!termKey || !definitionKey || termKey === definitionKey) return;
+    if (answerVisibleInPrompt(definition, term)) return;
     if (seenTerms.has(termKey) || seenDefinitions.has(definitionKey)) return;
     if (cards.length >= MAX_CARDS) return;
     seenTerms.add(termKey);
