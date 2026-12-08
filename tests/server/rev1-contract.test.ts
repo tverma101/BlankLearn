@@ -96,4 +96,27 @@ describe('REV-1 HTTP contract', () => {
     expect(other.statusCode).toBe(200);
     expect(other.json()).not.toEqual(first.json());
   });
+
+  it('never blanks a parenthesized enumeration label over real HTTP', async () => {
+    const sourceMarkdown =
+      'Follow these steps: (1) Add the enzyme. (2) Incubate at 37 °C. (3) Measure absorbance.';
+    const response = await post('/api/generate', { sourceMarkdown, difficulty: 100 });
+    expect(response.statusCode).toBe(200);
+    const blanks = (response.json() as { blanks: { range: { start: number; end: number } }[] })
+      .blanks;
+    const texts = blanks.map((blank) => sourceMarkdown.slice(blank.range.start, blank.range.end));
+    expect(texts).not.toContain('1');
+    expect(texts.filter((text) => /^\d+$/u.test(text))).toEqual([]);
+    expect(texts.length).toBeGreaterThan(0);
+
+    // A parenthesized quantity is still one whole blank; only a lone label
+    // digit is navigation.
+    const quantitySource = 'The sample is stored at (4 °C). Insulin regulates blood sugar.';
+    const quantity = await post('/api/generate', { sourceMarkdown: quantitySource, difficulty: 100 });
+    expect(quantity.statusCode).toBe(200);
+    const quantityTexts = (
+      quantity.json() as { blanks: { range: { start: number; end: number } }[] }
+    ).blanks.map((blank) => quantitySource.slice(blank.range.start, blank.range.end));
+    expect(quantityTexts).toContain('4 °C');
+  });
 });
