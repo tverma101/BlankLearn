@@ -7,6 +7,12 @@ import { sha256Hex } from '../../src/core/hash.js';
  * Golden card output captured from pre-split main `00fa2cb`. A change to any
  * of the card-extraction owners must either preserve these exact cards or
  * update this table after reviewing the behavior change.
+ *
+ * The `examples/cell-biology-notes.md` hash changed when singular `-s` nouns
+ * stopped being read as plural heads: its Golgi card is now
+ * `Golgi apparatus` / `modifies and packages proteins for secretion` instead
+ * of `Golgi` / `apparatus modifies…`. The card count is still 3; only that
+ * term's split changed.
  */
 const GOLDEN: Record<string, { count: number; hash: string }> = {
   'tests/quality/fixtures/acid-base.md': {
@@ -43,7 +49,7 @@ const GOLDEN: Record<string, { count: number; hash: string }> = {
   },
   'examples/cell-biology-notes.md': {
     count: 3,
-    hash: 'f61b021f25ca658fbacf08e3d6e1cf2cf2e383718b1cf18bb2e7fd8e1063a3bc',
+    hash: 'cf383144e89ce379f14e49fc7cf0f01bcea48313a00e33f408d0adcb5cdadca0',
   },
   'examples/thermodynamics-study-guide.md': {
     count: 4,

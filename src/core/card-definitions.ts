@@ -260,8 +260,12 @@ function isPastPredicate(word: string): boolean {
   return IRREGULAR_PAST.has(word) || /ed$/u.test(word);
 }
 
+/** A trailing `s` is not enough: `apparatus`, `analysis` and `glass` are
+ * singular nouns whose spelling ends in the plural letter. These three
+ * spelling classes are never English plural endings, so a multi-word subject
+ * (`Golgi apparatus modifies…`) keeps its head instead of splitting after it. */
 function isPluralLooking(word: string): boolean {
-  return /s$/u.test(word) && !/ss$/u.test(word);
+  return /s$/u.test(word) && !/(?:us|is|ss)$/u.test(word);
 }
 
 /**
