@@ -127,10 +127,13 @@ describe('markup cards', () => {
         .questions,
     ).toHaveLength(cards.length);
     expect(learnRound(cards, { mastery: {} }, 'markup').questions).toHaveLength(7);
-    expect(
-      buildTest(cards, { count: 3, types: ['matching'], answerWith: 'term' }, 'markup')
-        .questions,
-    ).toHaveLength(1);
+    const matching = buildTest(
+      cards,
+      { count: 3, types: ['matching'], answerWith: 'term' },
+      'markup',
+    ).questions;
+    expect(matching).toHaveLength(3);
+    expect(matching.every((question) => question.type === 'matching')).toBe(true);
   });
 
   it('keeps a markup card inside an example-titled set', () => {

@@ -49,7 +49,7 @@ export const MAX_MATCHING_CUES = 4;
 export const MIN_MATCHING_CUES = 3;
 export const LEARN_ROUND_SIZE = 7;
 /** Version of the study paper id contract. Bump when paper construction changes. */
-export const STUDY_VERSION = 'blanklearn-study-v2';
+export const STUDY_VERSION = 'blanklearn-study-v3';
 
 // ── Seeded randomness ─────────────────────────────────────────────────────────
 
@@ -95,6 +95,24 @@ const promptOf = (card: StudyCard, side: Side) => (side === 'term' ? card.defini
 const answerOf = (card: StudyCard, side: Side) => (side === 'term' ? card.term : card.definition);
 const isNumeric = (s: string) => /^[\d.,–-]/.test(plain(s));
 
+/** The matching key side: a definition answer only when every cue is a definition. */
+function matchingSideFor(cards: readonly StudyCard[], answerWith: AnswerWith): Side {
+  return answerWith === 'definition' && cards.every((card) => card.kind === 'definition')
+    ? 'definition'
+    : 'term';
+}
+
+/** One card per normalized answer surface, first in deck order. */
+function uniqueAnswers(cards: readonly StudyCard[], side: Side): StudyCard[] {
+  const seen = new Set<string>();
+  return cards.filter((card) => {
+    const key = norm(answerOf(card, side));
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /** Up to `n` wrong options of the same kind (numbers with numbers, similar length). */
 export function distractorsFor(card: StudyCard, side: Side, pool: readonly StudyCard[], rng: () => number, n = 3): string[] {
   const correct = answerOf(card, side);
@@ -138,9 +156,10 @@ function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: strin
   });
   const rng = seededRng(testId);
   const types: QuestionType[] = config.types.length ? [...new Set(config.types)] : ['written'];
-  // `count` is the target number of questions. A matching question groups
-  // several cards, so the paper draws the extra cards it needs to still reach
-  // that target instead of letting matching starve the other types.
+  // `count` is the target number of questions. A mixed paper draws the extra
+  // cards its one matching group needs so matching does not starve the single
+  // types; a matching-only paper builds disjoint groups until it reaches
+  // `count` or runs out of distinct cues.
   const target = Math.max(1, Math.min(config.count, uniqueCards.length, MAX_TEST_QUESTIONS));
   const singleTypes = types.filter((type) => type !== 'matching');
   const deck = shuffle(uniqueCards, rng);
@@ -148,8 +167,8 @@ function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: strin
   const byType = new Map<QuestionType, Keyed[]>([...types, 'written' as const].map((t) => [t, []]));
   const push = (q: Keyed) => byType.get(q.type)?.push(q);
 
-  // A matching question needs three cues, and a one-question paper should not
-  // become a multi-pair match. Below four cards the other requested types win.
+  // A matching question needs three distinct answer cues. Below three cards
+  // the other requested types win.
   const matchingUsable =
     types.includes('matching') &&
     uniqueCards.length >= MIN_MATCHING_CUES &&
@@ -160,52 +179,78 @@ function buildKeyed(cards: readonly StudyCard[], config: TestConfig, seed: strin
     (singleTypes.length === 0 ||
       uniqueCards.length >= target - 1 + MIN_MATCHING_CUES);
 
-  let matchingCards: StudyCard[] = [];
+  const matchingGroups: Array<{ cards: StudyCard[]; side: Side }> = [];
   let singleCards: StudyCard[] = [];
   if (matchingUsable) {
-    // One group per paper (ENG-9). Shorten the group when the deck is nearly
-    // exhausted so the single questions still fill the requested target.
-    const singleSlots = singleTypes.length ? Math.min(target - 1, uniqueCards.length - 1) : 0;
-    let cueCount = Math.min(MAX_MATCHING_CUES, uniqueCards.length);
-    if (uniqueCards.length - cueCount < singleSlots) {
-      cueCount = Math.max(MIN_MATCHING_CUES, uniqueCards.length - singleSlots);
+    if (singleTypes.length === 0) {
+      // A matching-only paper spends cards on matching questions, so it must
+      // build as many disjoint groups as `count` asks for. Each group needs
+      // 3-4 distinct answer surfaces; cards not used by a full group are left
+      // out rather than reused. If fewer than three distinct cues remain, the
+      // paper returns the justified shortfall instead of an ambiguous match.
+      const side = matchingSideFor(deck, config.answerWith);
+      const matchingPool = uniqueAnswers(deck, side);
+      if (matchingPool.length < MIN_MATCHING_CUES) {
+        singleCards = deck.slice(0, target);
+      } else {
+        const groupCount = Math.min(
+          target,
+          Math.floor(matchingPool.length / MIN_MATCHING_CUES),
+        );
+        const usedCards = Math.min(matchingPool.length, groupCount * MAX_MATCHING_CUES);
+        const baseSize = Math.floor(usedCards / groupCount);
+        const extra = usedCards % groupCount;
+        let offset = 0;
+        for (let index = 0; index < groupCount; index += 1) {
+          const size = baseSize + (index < extra ? 1 : 0);
+          matchingGroups.push({
+            cards: matchingPool.slice(offset, offset + size),
+            side
+          });
+          offset += size;
+        }
+      }
+    } else {
+      // Mixed papers keep one matching group (ENG-9) and fill the remaining
+      // target with single questions. Shorten the group when the deck is
+      // nearly exhausted so those single questions still reach the target.
+      const singleSlots = Math.min(target - 1, uniqueCards.length - 1);
+      let cueCount = Math.min(MAX_MATCHING_CUES, uniqueCards.length);
+      if (uniqueCards.length - cueCount < singleSlots) {
+        cueCount = Math.max(MIN_MATCHING_CUES, uniqueCards.length - singleSlots);
+      }
+      cueCount = Math.min(cueCount, uniqueCards.length);
+      const matchingCards = deck.slice(0, cueCount);
+      singleCards = deck.slice(cueCount, cueCount + singleSlots);
+
+      // Duplicate answer surfaces would make a matching option ambiguous.
+      // When fewer than three unique cues remain, ask those cards one at a
+      // time rather than emitting a match with two identical answers.
+      const matchingSide = matchingSideFor(matchingCards, config.answerWith);
+      const matchingGroup = uniqueAnswers(matchingCards, matchingSide);
+      if (matchingGroup.length < MIN_MATCHING_CUES) {
+        singleCards = [...matchingCards, ...singleCards].slice(0, target);
+      } else {
+        matchingGroups.push({ cards: matchingGroup, side: matchingSide });
+      }
     }
-    cueCount = Math.min(cueCount, uniqueCards.length);
-    matchingCards = deck.slice(0, cueCount);
-    singleCards = deck.slice(cueCount, cueCount + singleSlots);
   } else {
     singleCards = deck.slice(0, target);
   }
 
-  // Duplicate answer surfaces would make a matching option ambiguous. When
-  // fewer than three unique cues remain, ask those cards one at a time rather
-  // than emitting a match with two identical answers.
-  const matchingSide: Side =
-    config.answerWith === 'definition' && matchingCards.every((card) => card.kind === 'definition')
-      ? 'definition'
-      : 'term';
-  const seenAnswers = new Set<string>();
-  const matchingGroup = matchingCards.filter((card) => {
-    const key = norm(answerOf(card, matchingSide));
-    if (!key || seenAnswers.has(key)) return false;
-    seenAnswers.add(key);
-    return true;
-  });
-  if (matchingGroup.length < MIN_MATCHING_CUES) {
-    singleCards = [...matchingCards, ...singleCards].slice(0, target);
-  } else {
+  for (const group of matchingGroups) {
     const order = shuffle(
-      matchingGroup.map((_card, index) => index),
+      group.cards.map((_card, index) => index),
       rng,
     );
     push({
       id: '',
       type: 'matching',
-      answerSide: matchingSide,
-      prompts: matchingGroup.map((card) => promptOf(card, matchingSide)),
-      options: order.map((index) => answerOf(matchingGroup[index] as StudyCard, matchingSide)),
-      key: matchingGroup.map((_card, index) => order.indexOf(index)),
-      cards: matchingGroup
+      answerSide: group.side,
+      prompts: group.cards.map((card) => promptOf(card, group.side)),
+      options: order.map((index) => answerOf(group.cards[index] as StudyCard, group.side)),
+      key: group.cards.map((_card, index) => order.indexOf(index)),
+      cards: group.cards
     });
   }
 

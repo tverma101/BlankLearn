@@ -108,6 +108,26 @@ describe('study endpoints', () => {
     expect(perfectResult?.correct).toBe(true);
   });
 
+  it('POST /api/test honors a matching-only count with disjoint groups', async () => {
+    const sourceMarkdown = Array.from(
+      { length: 12 },
+      (_value, index) => `- **Term ${index}**: definition ${index}`,
+    ).join('\n');
+    const response = await post('/api/test', {
+      sourceMarkdown,
+      config: { count: 4, types: ['matching'], answerWith: 'term' },
+      seed: 'matching-only-count',
+    });
+    expect(response.statusCode).toBe(200);
+    const paper = response.json() as TestPaper;
+    expect(paper.questions).toHaveLength(4);
+    expect(paper.questions.every((question) => question.type === 'matching')).toBe(true);
+    const cues = paper.questions.flatMap((question) =>
+      question.type === 'matching' ? question.prompts : [],
+    );
+    expect(new Set(cues).size).toBe(cues.length);
+  });
+
   it('POST /api/test fills the requested count when matching would starve it', async () => {
     const sourceMarkdown = Array.from(
       { length: 8 },

@@ -15,6 +15,18 @@ import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 const cards = extractCards(SAMPLE_MARKDOWN);
 const ALL_TYPES: TestConfig = { count: 20, types: ['written', 'choice', 'true-false', 'matching'], answerWith: 'term' };
 
+/** A deck large enough to prove matching-only papers honor their question count. */
+function matchingDeck(count: number): StudyCard[] {
+  return Array.from({ length: count }, (_value, index) => ({
+    id: `card_${index.toString(16).padStart(16, '0')}`,
+    kind: 'definition' as const,
+    term: `Term ${index}`,
+    definition: `Definition ${index} for matching.`,
+    context: `Term ${index} — Definition ${index} for matching.`,
+    line: index + 1,
+  }));
+}
+
 /** Answer every question correctly by looking the card up (the test's own answer key). */
 function perfectAnswers(paper: ReturnType<typeof buildTest>, pool: readonly StudyCard[]): Record<string, TestAnswer> {
   const byPrompt = new Map(pool.map((c) => [c.definition, c] as const));
@@ -120,13 +132,40 @@ describe('practice tests', () => {
     expect(paper.questions.filter((q) => q.type === 'written')).toHaveLength(7);
   });
 
-  it('builds one matching group per paper instead of repeating groups', () => {
-    const paper = buildTest(cards, { count: 20, types: ['matching'], answerWith: 'term' }, 'match-only');
-    expect(paper.questions).toHaveLength(1);
-    const question = paper.questions[0] as Extract<(typeof paper.questions)[number], { type: 'matching' }>;
-    expect(question.type).toBe('matching');
-    expect(question.prompts.length).toBeGreaterThanOrEqual(3);
-    expect(question.prompts.length).toBeLessThanOrEqual(MAX_MATCHING_CUES);
+  it('honors a matching-only question count with disjoint groups', () => {
+    const deck = matchingDeck(20);
+    const config: TestConfig = { count: 4, types: ['matching'], answerWith: 'term' };
+    const paper = buildTest(deck, config, 'match-only-count');
+
+    expect(paper.questions).toHaveLength(4);
+    const groups = paper.questions.filter(
+      (q): q is Extract<(typeof paper.questions)[number], { type: 'matching' }> => q.type === 'matching',
+    );
+    expect(groups).toHaveLength(4);
+    for (const group of groups) {
+      expect(group.prompts.length).toBeGreaterThanOrEqual(3);
+      expect(group.prompts.length).toBeLessThanOrEqual(MAX_MATCHING_CUES);
+      expect(new Set(group.options).size).toBe(group.options.length);
+    }
+
+    // Groups take disjoint cards; no cue is asked twice in one paper.
+    const prompts = groups.flatMap((group) => group.prompts);
+    expect(new Set(prompts).size).toBe(prompts.length);
+    expect(gradeTest(deck, config, 'match-only-count', perfectAnswers(paper, deck)).correct).toBe(4);
+  });
+
+  it('states the matching-only shortfall when distinct cues run out', () => {
+    const deck = matchingDeck(10);
+    const config: TestConfig = { count: 5, types: ['matching'], answerWith: 'term' };
+    const paper = buildTest(deck, config, 'match-only-short');
+
+    // Three disjoint groups of three to four cues need ten cards; a fifth
+    // matching question cannot be built without repeating a cue.
+    expect(paper.questions).toHaveLength(3);
+    expect(paper.questions.every((q) => q.type === 'matching')).toBe(true);
+    const prompts = paper.questions.flatMap((q) => (q.type === 'matching' ? q.prompts : []));
+    expect(prompts).toHaveLength(10);
+    expect(new Set(prompts).size).toBe(10);
   });
 
   it('falls back to the other requested types when three matching cues cannot be formed', () => {
