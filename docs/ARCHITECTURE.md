@@ -60,19 +60,23 @@ that knows every policy:
   span is the unit for fragments whether its head is singular or plural: a
   proper sub-span is never blankable, and the whole run is a content blank
   when its predicate has no proven object (`de la Cruz model works well`,
-  `Van der Waals interactions are weak`). When a real object follows, the run
-  may yield that object instead (`Van der Waals force explains adhesion` ->
-  `adhesion`, `Van der Waals interactions mediate adhesion` -> `adhesion`),
-  but never a particle fragment. The
-  established object-first eponyms (`Ames test detects mutations`, `Krebs cycle
-  produces ATP`) keep their object; newly recognized single-word name subjects
-  remain eligible when the predicate has a proven object (`Calvin cycle fixes
-  carbon`, `Golgi apparatus modifies proteins`), though a longer proven object
-  can still win selection (`Calvin cycle fixes carbon dioxide` -> `carbon
-  dioxide`). Adverbs such as `well` and short non-nominal words are never
-  objects or standalone blanks. This rule is `blanklearn-cloze-v33`. The word
-  proof consumes the finite-verb verdict too, so a bare predicate can never be
-  a standalone blank.
+  `Van der Waals interactions are weak`). A plural head that lacks positive
+  noun morphology is accepted only when the following word proves its
+  predicate (`Van der Waals forces functions`, `Hardy Weinberg principles
+  describe allele frequencies`); otherwise the name ends at its last
+  capitalized word, so `Van der Waals forces in water` cannot expose the
+  particle fragment `Van der`. When a real object follows, the run may yield
+  that object instead (`Van der Waals force explains adhesion` -> `adhesion`,
+  `Van der Waals interactions mediate adhesion` -> `adhesion`), but never a
+  particle fragment. The established object-first eponyms (`Ames test detects
+  mutations`, `Krebs cycle produces ATP`) keep their object; newly recognized
+  single-word name subjects remain eligible when the predicate has a proven
+  object (`Calvin cycle fixes carbon`, `Golgi apparatus modifies proteins`),
+  though a longer proven object can still win selection (`Calvin cycle fixes
+  carbon dioxide` -> `carbon dioxide`). Adverbs such as `well` and short
+  non-nominal words are never objects or standalone blanks. This rule is
+  `blanklearn-cloze-v34`. The word proof consumes the finite-verb verdict too,
+  so a bare predicate can never be a standalone blank.
 - `substantive.ts` owns whether a candidate is study content: a heading or a
   definition cue anywhere in the span is ineligible, and the noun proof uses
   the same cue predicate as a boundary so the concept beside the cue
