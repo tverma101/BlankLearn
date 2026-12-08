@@ -19,6 +19,7 @@ type Sidecar = {
   subject: string;
   keyFacts: string[];
   mustNotBlank: string[];
+  mustNotCard: string[];
   ordinaryProse?: string[];
 };
 
@@ -53,6 +54,9 @@ function readSidecar(id: string, path: string): Sidecar {
   if (!isStringArray(record.mustNotBlank)) {
     fail(`quality fixture ${id}: sidecar.mustNotBlank must be a string array`);
   }
+  if (!isStringArray(record.mustNotCard) || record.mustNotCard.length === 0) {
+    fail(`quality fixture ${id}: sidecar.mustNotCard must be a non-empty string array`);
+  }
   if (record.ordinaryProse !== undefined && !isStringArray(record.ordinaryProse)) {
     fail(`quality fixture ${id}: sidecar.ordinaryProse must be a string array`);
   }
@@ -61,6 +65,7 @@ function readSidecar(id: string, path: string): Sidecar {
     subject: record.subject,
     keyFacts: record.keyFacts,
     mustNotBlank: record.mustNotBlank,
+    mustNotCard: record.mustNotCard,
     ordinaryProse: record.ordinaryProse,
   };
 }
@@ -89,6 +94,7 @@ function loadFixtures(): QualityFixture[] {
       sourceMarkdown: readFileSync(join(FIXTURES_DIR, name), 'utf8'),
       keyFacts: sidecar.keyFacts,
       mustNotBlank: sidecar.mustNotBlank,
+      mustNotCard: sidecar.mustNotCard,
       ordinaryProse: sidecar.ordinaryProse,
     };
   });
@@ -166,12 +172,22 @@ function printReport(report: QualityReport): void {
       `${''.padEnd(20)} monotonicity violations: ${fixture.monotonicityViolations}; ` +
         `max blanks: ${fixture.maxBlankCount}`,
     );
+    console.log(
+      `${''.padEnd(20)} card precision: ${formatRate(fixture.cardPrecision)} ` +
+        `(${fixture.cardCount - fixture.mustNotCardViolationCount}/${fixture.cardCount} cards); ` +
+        `must-not-card violations: ${fixture.mustNotCardViolationCount}`,
+    );
   }
   const totals = report.totals;
   console.log('');
   console.log(
     `Key-fact recall at difficulty >= 50: ${totals.keyFactsBlanked}/${totals.keyFactCount} ` +
       `(${formatRate(totals.keyFactRecall)})`,
+  );
+  console.log(
+    `Card precision: ${totals.cardCount - totals.mustNotCardViolationCount}/` +
+      `${totals.cardCount} (${formatRate(totals.cardPrecision)}); ` +
+      `must-not-card violations: ${totals.mustNotCardViolationCount}`,
   );
   console.log(
     `Zero-target metric violations: ${totals.zeroTargetViolations}; ` +

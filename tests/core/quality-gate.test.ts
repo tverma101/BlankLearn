@@ -32,6 +32,9 @@ function fixtureReport(points: QualityPoint[]): QualityFixtureReport {
     points,
     monotonicityViolations: 0,
     maxBlankCount: Math.max(...points.map((entry) => entry.blankCount)),
+    cardCount: 4,
+    mustNotCardViolationCount: 0,
+    cardPrecision: 1,
   };
 }
 
@@ -46,6 +49,9 @@ function report(points: QualityPoint[]): QualityReport {
       keyFactRecall: 1,
       zeroTargetViolations: 0,
       monotonicFixtures: 1,
+      cardCount: 4,
+      mustNotCardViolationCount: 0,
+      cardPrecision: 1,
     },
   };
 }
@@ -110,5 +116,15 @@ describe('ENG-1 quality gate', () => {
       baseline([point()]),
     );
     expect(issues.map((issue) => issue.metric)).toContain('monotonicityViolations');
+  });
+
+  it('fails when a labelled must-not-card span yields a card', () => {
+    const live = report([point()]);
+    const changed = live.fixtures[0] as QualityFixtureReport;
+    changed.mustNotCardViolationCount = 1;
+    changed.cardPrecision = 0.75;
+    const issues = qualityGateIssues(live, baseline([point()]));
+    expect(issues.map((issue) => issue.metric)).toContain('mustNotCardViolationCount');
+    expect(issues[0]?.message).toMatch(/mustNotCard excerpt/);
   });
 });

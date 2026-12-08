@@ -1,4 +1,5 @@
 import { ALGORITHM_VERSION } from './constants.js';
+import { extractCards, extractFactTermRanges } from './facts.js';
 import { generateCloze } from './generate.js';
 import { createAnswerVisibility } from './leaks.js';
 import { parseMarkdownDocument } from './markdown.js';
@@ -36,6 +37,8 @@ export type QualityFixture = {
   keyFacts: readonly string[];
   /** Excerpts that must never contain a blank (examples, code, math). */
   mustNotBlank: readonly string[];
+  /** Excerpts that must never yield a study card (examples, code, math, filler). */
+  mustNotCard: readonly string[];
   /** Narrative sentences tracked separately; the gate stops new blanks here. */
   ordinaryProse?: readonly string[];
 };
@@ -63,6 +66,12 @@ export type QualityFixtureReport = {
   /** Decreases, or plateaus before the fixture's maximum blank count. */
   monotonicityViolations: number;
   maxBlankCount: number;
+  /** Cards the fixture yields, independent of difficulty. */
+  cardCount: number;
+  /** Cards whose answer span overlaps a sidecar mustNotCard excerpt. */
+  mustNotCardViolationCount: number;
+  /** Share of cards that do not come from a mustNotCard excerpt. */
+  cardPrecision: number;
 };
 
 export type QualityReport = {
@@ -75,6 +84,9 @@ export type QualityReport = {
     keyFactRecall: number;
     zeroTargetViolations: number;
     monotonicFixtures: number;
+    cardCount: number;
+    mustNotCardViolationCount: number;
+    cardPrecision: number;
   };
 };
 
@@ -324,6 +336,69 @@ function evaluatePoint(args: {
   };
 }
 
+function evaluateCards(args: {
+  fixture: QualityFixture;
+  parsed: ReturnType<typeof parseMarkdownDocument>;
+  ordinaryProseIndex: ReturnType<typeof buildRangeIndex>;
+}): Pick<
+  QualityFixtureReport,
+  'cardCount' | 'mustNotCardViolationCount' | 'cardPrecision'
+> {
+  const source = args.fixture.sourceMarkdown;
+  const labels = exactOccurrences(
+    args.fixture.id,
+    source,
+    args.fixture.mustNotCard,
+    'mustNotCard',
+  );
+  const labelIndex = buildRangeIndex(labels);
+  const illustrativeIndex = buildRangeIndex(
+    args.parsed.illustrativeSpans.map((span) => span.range),
+  );
+  const protectedIndex = buildRangeIndex(
+    args.parsed.protectedSpans.map((span) => span.range),
+  );
+
+  // A mustNotCard label must name content the parser already classifies as an
+  // example, protected markup, or ordinary prose. This keeps the label set
+  // grounded in the engine's own span model rather than a second, drifting
+  // notion of what counts as an example.
+  for (const range of labels) {
+    const grounded =
+      illustrativeIndex.overlaps(range.start, range.end) ||
+      protectedIndex.overlaps(range.start, range.end) ||
+      args.ordinaryProseIndex.overlaps(range.start, range.end);
+    if (!grounded) {
+      throw new Error(
+        `quality fixture ${args.fixture.id}: mustNotCard excerpt is not an illustrative, ` +
+          `protected, or ordinaryProse span: ${JSON.stringify(
+            source.slice(range.start, range.end),
+          )}`,
+      );
+    }
+  }
+
+  const cards = extractCards(source);
+  const termRanges = extractFactTermRanges(args.parsed);
+  if (cards.length !== termRanges.length) {
+    throw new Error(
+      `quality fixture ${args.fixture.id}: ${cards.length} cards but ` +
+        `${termRanges.length} term ranges`,
+    );
+  }
+
+  let violations = 0;
+  for (const range of termRanges) {
+    if (labelIndex.overlaps(range.start, range.end)) violations += 1;
+  }
+
+  return {
+    cardCount: cards.length,
+    mustNotCardViolationCount: violations,
+    cardPrecision: rate(cards.length - violations, cards.length),
+  };
+}
+
 export function evaluateQualityFixture(fixture: QualityFixture): QualityFixtureReport {
   validateKeyFacts(fixture.id, fixture.sourceMarkdown, fixture.keyFacts);
   const parsed = parseMarkdownDocument(fixture.sourceMarkdown);
@@ -344,6 +419,7 @@ export function evaluateQualityFixture(fixture: QualityFixture): QualityFixtureR
       'ordinaryProse',
     ),
   );
+  const cardReport = evaluateCards({ fixture, parsed, ordinaryProseIndex });
   const keyFactKeys = fixture.keyFacts.map((fact) => normalizeAnswer(fact.trim()));
 
   const points = QUALITY_DIFFICULTIES.map((difficulty) =>
@@ -381,6 +457,7 @@ export function evaluateQualityFixture(fixture: QualityFixture): QualityFixtureR
     points,
     monotonicityViolations,
     maxBlankCount,
+    ...cardReport,
   };
 }
 
@@ -393,9 +470,13 @@ export function buildQualityReport(fixtures: readonly QualityFixture[]): Quality
   let keyFactsBlanked = 0;
   let zeroTargetViolations = 0;
   let monotonicFixtures = 0;
+  let cardCount = 0;
+  let mustNotCardViolationCount = 0;
 
   for (const report of reports) {
     if (report.monotonicityViolations === 0) monotonicFixtures += 1;
+    cardCount += report.cardCount;
+    mustNotCardViolationCount += report.mustNotCardViolationCount;
     for (const point of report.points) {
       for (const metric of ZERO_TARGET_METRICS) {
         if (point[metric] !== 0) zeroTargetViolations += 1;
@@ -418,6 +499,9 @@ export function buildQualityReport(fixtures: readonly QualityFixture[]): Quality
       keyFactRecall: rate(keyFactsBlanked, keyFactCount),
       zeroTargetViolations,
       monotonicFixtures,
+      cardCount,
+      mustNotCardViolationCount,
+      cardPrecision: rate(cardCount - mustNotCardViolationCount, cardCount),
     },
   };
 }
@@ -489,6 +573,18 @@ export function qualityGateIssues(
         message:
           `blank counts are less monotonic than the baseline ` +
           `(${expected.monotonicityViolations} -> ${fixture.monotonicityViolations})`,
+      });
+    }
+    if (fixture.mustNotCardViolationCount > 0) {
+      issues.push({
+        fixtureId: fixture.id,
+        difficulty: null,
+        metric: 'mustNotCardViolationCount',
+        baseline: 0,
+        actual: fixture.mustNotCardViolationCount,
+        message:
+          `${fixture.mustNotCardViolationCount} card(s) came from a mustNotCard excerpt ` +
+          `(precision ${fixture.cardPrecision})`,
       });
     }
     const expectedByDifficulty = new Map(

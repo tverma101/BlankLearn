@@ -15,5 +15,11 @@
   "ordinaryProse": [
     "The flask felt cool during the first minute of the trial.",
     "The indicator changed colour after the endpoint."
+  ],
+  "mustNotCard": [
+    "For example, adding 0.10 mol HCl to 1.0 L water gives a pH near 1.0.",
+    "Sample problem: titrate 25.0 mL of 0.100 M NaOH with 0.100 M HCl.",
+    "The flask felt cool during the first minute of the trial.",
+    "The indicator changed colour after the endpoint."
   ]
 }
