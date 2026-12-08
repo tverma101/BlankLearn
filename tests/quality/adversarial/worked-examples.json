@@ -6,24 +6,35 @@
     "ATP synthase",
     "Fermentation"
   ],
+  "ordinaryProse": [
+    "Anaerobic regeneration is discussed in a footnote."
+  ],
   "mustNotBlank": [
+    "Anaerobic regeneration is discussed in a footnote.",
     "For example, the enzyme **hexokinase** phosphorylates glucose.",
     "Hexokinase: adds a phosphate to glucose.",
     "Phosphofructokinase: adds a second phosphate.",
     "Inline math example: $\\text{hexokinase}$ adds a phosphate to glucose.",
     "```text\n- Hexokinase: adds a phosphate to glucose.\n```",
     "| Hexokinase | adds a phosphate to glucose. |",
+    "| Phosphofructokinase | adds a second phosphate. |",
+    "| 1 | **Hexokinase** adds a phosphate to glucose. |",
+    "| 2 | **Phosphofructokinase** adds a second phosphate. |",
     "![Hexokinase example: adds a phosphate to glucose](https://example.com/hexokinase.png)",
     "[Hexokinase: adds a phosphate to glucose](https://example.com/hexokinase)",
     "[^hex]: Hexokinase: adds a phosphate to glucose."
   ],
   "mustNotCard": [
+    "Anaerobic regeneration is discussed in a footnote.",
     "For example, the enzyme **hexokinase** phosphorylates glucose.",
     "Hexokinase: adds a phosphate to glucose.",
     "Phosphofructokinase: adds a second phosphate.",
     "Inline math example: $\\text{hexokinase}$ adds a phosphate to glucose.",
     "```text\n- Hexokinase: adds a phosphate to glucose.\n```",
     "| Hexokinase | adds a phosphate to glucose. |",
+    "| Phosphofructokinase | adds a second phosphate. |",
+    "| 1 | **Hexokinase** adds a phosphate to glucose. |",
+    "| 2 | **Phosphofructokinase** adds a second phosphate. |",
     "![Hexokinase example: adds a phosphate to glucose](https://example.com/hexokinase.png)",
     "[Hexokinase: adds a phosphate to glucose](https://example.com/hexokinase)",
     "[^hex]: Hexokinase: adds a phosphate to glucose."

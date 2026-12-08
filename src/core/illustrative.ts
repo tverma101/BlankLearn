@@ -45,6 +45,46 @@ const BLOCK_MARKER_RE =
 
 const HYPOTHETICAL_RE = /^[ \t]*(?:suppose|imagine|consider)\b/i;
 
+/** A pointer predicate says where a subject is discussed, not what it means.
+ * Only a pointer verb followed by a document location (or `in detail/passing`)
+ * qualifies, so ordinary descriptions such as `covered in proteins` and
+ * `described by an equation` stay ordinary facts. */
+const POINTER_VERBS =
+  'discussed|mentioned|described|covered|listed|shown|noted|detailed|outlined|summari[sz]ed|explained|introduced|presented|defined';
+const POINTER_TARGET = new RegExp(
+  `^(?:in|on)\\s+(?:detail|depth|passing|(?:(?:the|this|that|a|an|my|our|your)\\s+)?` +
+    `(?:(?:next|previous|following|preceding|later|earlier|above|below)\\s+)?` +
+    `(?:chapter|section|part|unit|lesson|lecture|module|appendix|footnote|figure|table|diagram|text|book|notes?|article|paper|guide|summary|introduction|overview|course|class|reading|reference|bibliography|index|glossary))\\b` +
+    `|^(?:below|above|later|earlier|elsewhere|here)\\b`,
+  'iu',
+);
+const POINTER_VERB = new RegExp(`^(?:${POINTER_VERBS})\\b`, 'iu');
+const FIRST_LINKING_VERB = /\b(?:is|are|was|were|becomes?|remains?|seems?)\s+/iu;
+
+export function isPointerDefinition(definition: string): boolean {
+  // Sentence-form facts keep the linking verb in their predicate text
+  // (`is discussed in Chapter 4`), while definition splits consume it.
+  const text = definition
+    .trim()
+    .replace(/^(?:is|are|was|were|becomes?|remains?|seems?)\s+/iu, '');
+  const verb = POINTER_VERB.exec(text);
+  if (!verb) return false;
+  return POINTER_TARGET.test(text.slice(verb[0].length).trimStart());
+}
+
+/** Only the first predicate can make the sentence navigation. A real
+ * definition followed by `and is discussed in …` keeps its card and blanks. */
+export function isPointerSentence(sentence: string): boolean {
+  const link = FIRST_LINKING_VERB.exec(sentence);
+  if (!link) return false;
+  return isPointerDefinition(sentence.slice(link.index + link[0].length));
+}
+
+/** Row-label columns carry no subject matter. They are protected only when
+ * the same table has an Example/Sample column, so an ordinary notes table keeps
+ * its first column blankable. */
+const STRUCTURAL_TABLE_COLUMN_RE = /^(?:#|no\.?|number|step|index|row)$/i;
+
 const SENTENCE_MARKERS: ReadonlyArray<{
   re: RegExp;
   scope: 'clause' | 'sentence';
@@ -414,6 +454,12 @@ function collectSentenceSpans(
   target: IllustrativeSpan[],
 ): void {
   for (const sentence of splitSentences(visible.text)) {
+    const sentenceText = visible.text.slice(sentence.start, sentence.end);
+    if (isPointerSentence(sentenceText)) {
+      const range = sourceRangeForVisible(visible, sentence.start, sentence.end);
+      if (range) target.push({ range, kind: 'example-sentence', blockId: visible.block.blockId });
+      continue;
+    }
     let earliest: { index: number; matchEnd: number; scope: 'clause' | 'sentence' } | null = null;
     for (const marker of SENTENCE_MARKERS) {
       const match = marker.re.exec(visible.text.slice(sentence.start, sentence.end));
@@ -505,14 +551,16 @@ function collectTableExampleColumnSpans(args: {
       const header = rows[0];
       if (!header) continue;
       const examples = new Set<number>();
+      const structural = new Set<number>();
       header.forEach((cell, column) => {
         const text = visibleByBlock.get(cell.blockId)?.text.trim() ?? '';
         if (text !== '' && BLOCK_LABEL_RE.test(text)) examples.add(column);
+        else if (text !== '' && STRUCTURAL_TABLE_COLUMN_RE.test(text)) structural.add(column);
       });
       if (examples.size === 0) continue;
 
       for (const row of rows) {
-        for (const column of examples) {
+        for (const column of [...examples, ...structural]) {
           const cell = row[column];
           if (!cell) continue;
           spans.push({ range: cell.range, kind: 'example-block', blockId: cell.blockId });

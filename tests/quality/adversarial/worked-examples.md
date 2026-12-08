@@ -6,6 +6,8 @@ ATP synthase uses the proton gradient to phosphorylate ADP.
 
 Fermentation regenerates NAD+ when oxygen is unavailable, allowing glycolysis to continue.
 
+Anaerobic regeneration is discussed in a footnote.
+
 ## Worked example: card-shaped content
 
 For example, the enzyme **hexokinase** phosphorylates glucose.
@@ -30,6 +32,11 @@ The pathway has a footnote example.[^hex]
 | --- | --- |
 | Hexokinase | adds a phosphate to glucose. |
 | Phosphofructokinase | adds a second phosphate. |
+
+| Step | Example |
+| --- | --- |
+| 1 | **Hexokinase** adds a phosphate to glucose. |
+| 2 | **Phosphofructokinase** adds a second phosphate. |
 
 ![Hexokinase example: adds a phosphate to glucose](https://example.com/hexokinase.png)
 
