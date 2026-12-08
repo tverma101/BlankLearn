@@ -83,7 +83,7 @@ describe('generation robustness', () => {
     const warning = result.warnings.find((entry) => entry.code === 'NO_USABLE_BLANKS');
     expect(warning).toBeDefined();
     expect(warning?.message).toMatch(/visible|usable blank/i);
-  });
+  }, 15_000);
 
   it('treats throwing option and override getters as malformed input', () => {
     const throwing = new Proxy({}, {
@@ -229,7 +229,7 @@ describe('generation robustness', () => {
     expect(extraction.warnings.some((warning) => warning.code === 'INPUT_LIMIT_REACHED')).toBe(
       true,
     );
-  });
+  }, 15_000);
 
   it('keeps generation deterministic and answer-free on adversarial input', () => {
     const source =

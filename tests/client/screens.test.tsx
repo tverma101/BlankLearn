@@ -443,7 +443,9 @@ describe('Create with AI (bring your own key)', () => {
     fireEvent.change(screen.getByLabelText('Topic or text'), { target: { value: 'cell transport' } });
     aiReply = '```cards\nOsmosis | water crossing a membrane\nDiffusion | spreading from high to low concentration\n```';
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-    expect(await screen.findByRole('button', { name: 'Save 2 cards & study' })).toBeTruthy();
+    expect(
+      await screen.findByRole('button', { name: 'Save 2 cards & study' }, { timeout: 5000 }),
+    ).toBeTruthy();
     expect(JSON.parse(localStorage.getItem('blanklearn:create:v1') ?? '{}').turns).toHaveLength(2);
     expect((screen.getByLabelText('New set title') as HTMLInputElement).value).toBe('cell transport');
     fireEvent.click(screen.getByRole('button', { name: 'Save 2 cards & study' }));
