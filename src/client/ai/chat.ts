@@ -117,6 +117,12 @@ export function cardsFromReply(text: string): CardPair[] {
   return out.slice(0, 200);
 }
 
+/** Cards in a reply that is still arriving: only lines that have ended, so a half-written row never shows. */
+export function cardsSoFar(text: string): CardPair[] {
+  const end = text.lastIndexOf('\n');
+  return end < 0 ? [] : cardsFromReply(text.slice(0, end + 1));
+}
+
 const isMessage = (v: unknown): v is ChatMessage =>
   Boolean(v) &&
   typeof v === 'object' &&

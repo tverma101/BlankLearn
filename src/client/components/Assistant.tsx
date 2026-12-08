@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { withContext, type AskContext } from '../ai/ask';
-import { cardsFromReply, estimateTokens, formatTokens, loadChat, loadChatChoice, saveChat, saveChatChoice, systemPrompt, type ChatMessage } from '../ai/chat';
+import { cardsFromReply, cardsSoFar, estimateTokens, formatTokens, loadChat, loadChatChoice, saveChat, saveChatChoice, systemPrompt, type ChatMessage } from '../ai/chat';
 import { resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, streamChat } from '../ai/providers';
@@ -232,6 +232,11 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
         {streaming !== null && (
           <article className="chat-msg is-assistant" aria-label="AI">
             {streaming ? <Markdown text={streaming} /> : <p className="meta">Thinking…</p>}
+            {cardsSoFar(streaming).length >= 2 && (
+              <p className="chat-cards meta" aria-live="polite">
+                {cardsSoFar(streaming).length} cards so far…
+              </p>
+            )}
           </article>
         )}
         {error && (

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchCards } from '../api';
-import { plainTerm, type CardPair } from '../cardIO';
+import { cleanCardField, MAX_CARD_FIELD, plainTerm, type CardPair } from '../cardIO';
 import { loadProgress } from '../studyStore';
 
 export type EditorSet = { id: string; title: string; sourceMarkdown: string };
@@ -15,15 +15,32 @@ type Props = {
   defaultTitle: string;
   onCreate: (cards: CardPair[], title: string) => void;
   onAdd: (setId: string, cards: CardPair[]) => void;
+  /** The reply is still arriving: new rows keep coming, and saving waits. */
+  streaming?: boolean;
 };
+
+/** Why a row can't be saved as it stands, or what saving will do to it. */
+function rowProblem(r: CardPair): string | null {
+  if (!r.term.trim()) return 'needs a term';
+  if (!r.definition.trim()) return 'needs a definition';
+  if (r.term.trim().length > MAX_CARD_FIELD || r.definition.trim().length > MAX_CARD_FIELD) return `clipped to ${MAX_CARD_FIELD.toLocaleString('en')} characters`;
+  return null;
+}
 
 /**
  * AI-made cards, checked before they're saved: untick, edit or drop rows,
  * see which terms the target set already has, then save as a new set or add
  * to an existing one.
  */
-export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, onCreate, onAdd }: Props) {
+export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, onCreate, onAdd, streaming = false }: Props) {
   const [rows, setRows] = useState<Row[]>(() => cards.map((c) => ({ ...c, keep: true })));
+  // Cards arrive while the reply streams: add the new ones, and leave rows already edited alone.
+  const [taken, setTaken] = useState(cards.length);
+  useEffect(() => {
+    if (cards.length <= taken) return;
+    setRows((list) => [...list, ...cards.slice(taken).map((c) => ({ ...c, keep: true }))]);
+    setTaken(cards.length);
+  }, [cards, taken]);
   const [target, setTarget] = useState<string>(defaultSetId && sets.some((s) => s.id === defaultSetId) ? defaultSetId : '');
   const [title, setTitle] = useState(defaultTitle);
   const [have, setHave] = useState<Set<string>>(new Set());
@@ -53,10 +70,11 @@ export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, on
     });
   }, [rows, have]);
 
+  const problems = rows.map(rowProblem);
   const chosen = rows.filter((r, i) => r.keep && !dupes[i] && r.term.trim() && r.definition.trim());
   const edit = (i: number, patch: Partial<Row>) => setRows((list) => list.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const save = () => {
-    const pairs = chosen.map(({ term, definition }) => ({ term: term.trim(), definition: definition.trim() }));
+    const pairs = chosen.map(({ term, definition }) => ({ term: cleanCardField(term), definition: cleanCardField(definition) }));
     if (target) onAdd(target, pairs);
     else onCreate(pairs, title.trim() || 'AI cards');
   };
@@ -88,6 +106,7 @@ export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, on
               <td>
                 <input className="ce-input" value={r.term} aria-label={`Term ${i + 1}`} onChange={(event) => edit(i, { term: event.target.value })} />
                 {dupes[i] && <span className="ce-flag">{dupes[i]}</span>}
+                {!dupes[i] && problems[i] && <span className={`ce-flag${problems[i]?.startsWith('needs') ? ' is-bad' : ''}`}>{problems[i]}</span>}
               </td>
               <td>
                 <textarea
@@ -102,6 +121,10 @@ export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, on
           ))}
         </tbody>
       </table>
+      <p className="meta ce-count" aria-live="polite">
+        {rows.length} {rows.length === 1 ? 'card' : 'cards'}
+        {streaming ? ' so far' : ''} · {chosen.length} selected
+      </p>
       <div className="ce-save">
         <label className="sr-only" htmlFor="ce-target">
           Save to
@@ -122,8 +145,8 @@ export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, on
             <input id="ce-title" className="text-input ce-title" value={title} maxLength={120} onChange={(event) => setTitle(event.target.value)} />
           </>
         )}
-        <button type="button" className="btn btn-primary" disabled={!chosen.length} onClick={save}>
-          Save {chosen.length} {chosen.length === 1 ? 'card' : 'cards'} &amp; study
+        <button type="button" className="btn btn-primary" disabled={streaming || !chosen.length} onClick={save}>
+          {streaming ? 'Writing…' : `Save ${chosen.length} ${chosen.length === 1 ? 'card' : 'cards'} & study`}
         </button>
       </div>
     </div>

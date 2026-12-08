@@ -1638,7 +1638,6 @@ select.text-input { appearance: auto; cursor: pointer; }
 .create-result { display: flex; flex-direction: column; gap: 8px; }
 .create-result-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .create-result-head .pickup-head { margin: 0; }
-.create-preview { margin: 0; padding-left: 24px; font-size: 14px; line-height: 1.5; }
 .create-actions { margin-top: 4px; }
 .create-refine { display: flex; gap: 8px; margin-top: 6px; }
 .create-refine .text-input { flex: 1 1 auto; }
@@ -1666,6 +1665,8 @@ select.text-input { appearance: auto; cursor: pointer; }
 .ce-table td:nth-child(2) .ce-input { font-weight: 600; }
 .ce-table tr.is-off .ce-input { color: var(--fg-3); text-decoration: line-through; }
 .ce-flag { display: block; padding: 0 4px 4px; font-size: 11px; color: var(--warn-ink); }
+.ce-flag.is-bad { color: var(--bad-ink); }
+.ce-count { margin: 6px 0 0; font-size: 12px; }
 .ce-save { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; background: var(--stage); }
 .ce-target { flex: 0 1 260px; width: auto; }
 .ce-title { flex: 1 1 200px; width: auto; }

@@ -76,6 +76,14 @@ export function parseCsv(text: string, delimiter = ','): string[][] {
 const HEADER = /^(term|front|question|word)$/i;
 
 /** Parse pasted or uploaded cards. Lines without both sides are counted as skipped. */
+/** Longest term or definition a card keeps, from import or AI. */
+export const MAX_CARD_FIELD = 1_000;
+
+/** A card field as import stores it: whitespace (pasted line breaks too) collapsed, trimmed, clipped. */
+export function cleanCardField(s: string): string {
+  return s.replace(/\s+/g, ' ').trim().slice(0, MAX_CARD_FIELD);
+}
+
 export function parseImport(text: string, options: ImportOptions): { cards: CardPair[]; skipped: number } {
   const termSep = options.term === 'tab' ? '\t' : options.term === 'comma' ? ',' : options.customTerm || '\t';
   let rows: string[][];
@@ -95,8 +103,8 @@ export function parseImport(text: string, options: ImportOptions): { cards: Card
   let skipped = 0;
   rows.forEach((fields, index) => {
     const [rawTerm = '', ...rest] = fields;
-    const term = rawTerm.replace(/\s+/g, ' ').trim();
-    const definition = rest.join(termSep).replace(/\s+/g, ' ').trim();
+    const term = cleanCardField(rawTerm);
+    const definition = cleanCardField(rest.join(termSep));
     if (!term && !definition) return;
     // A CSV header row ("term,definition") is not a card.
     if (index === 0 && HEADER.test(term) && /^(definition|back|answer|meaning)$/i.test(definition)) return;
@@ -104,7 +112,7 @@ export function parseImport(text: string, options: ImportOptions): { cards: Card
       skipped += 1;
       return;
     }
-    cards.push({ term: term.slice(0, 1_000), definition: definition.slice(0, 1_000) });
+    cards.push({ term, definition });
   });
   return { cards, skipped };
 }
