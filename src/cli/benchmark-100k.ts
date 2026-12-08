@@ -17,6 +17,25 @@ const BUDGET_MS = 500;
 const WARMUP_RUNS = 2;
 const TIMED_RUNS = 6;
 
+/**
+ * CI runners are slower and noisier than a developer machine. The local
+ * acceptance budget stays at 500 ms; CI sets this environment variable to a
+ * ceiling with deliberate headroom over the measured median. A regression
+ * still fails because the gate is an absolute ceiling, not a comparison to the
+ * runner's own first run.
+ */
+function resolveBudget(): number {
+  const raw = process.env.BLANKLEARN_100K_BUDGET_MS;
+  if (raw === undefined || raw.trim() === '') return BUDGET_MS;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new Error(`BLANKLEARN_100K_BUDGET_MS must be a positive number, got ${JSON.stringify(raw)}`);
+  }
+  return parsed;
+}
+
+const budgetMs = resolveBudget();
+
 const ADJECTIVES = [
   'acidic',
   'alkaline',
@@ -119,13 +138,13 @@ for (let run = 0; run < TIMED_RUNS; run += 1) {
 }
 
 const medianMs = median(runs);
-const underBudget = medianMs < BUDGET_MS;
+const underBudget = medianMs < budgetMs;
 const producedBlanks = blanks > 0;
 
 console.log('100 KiB generation budget');
 console.log(`source: ${sourceBytes} bytes, ${blanks} blanks, ${candidateCount} candidates`);
 console.log(`runs: ${runs.map((value) => Math.round(value)).join(', ')} ms`);
-console.log(`median: ${Math.round(medianMs)} ms (budget: <${BUDGET_MS} ms)`);
+console.log(`median: ${Math.round(medianMs)} ms (budget: <${Math.round(budgetMs)} ms)`);
 console.log(
   `${underBudget && producedBlanks ? 'PASS' : 'FAIL'}: ${
     producedBlanks ? 'blank-producing source' : 'source produced no blanks'

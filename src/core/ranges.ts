@@ -23,14 +23,10 @@ function normalizeRange(raw: unknown): SourceRange | null {
   return { start: range.start, end: range.end };
 }
 
-/** Sort by start, then end, and merge overlapping or touching intervals. */
-export function mergeRanges(ranges: readonly SourceRange[]): SourceRange[] {
-  const valid = ranges
-    .map(normalizeRange)
-    .filter((range): range is SourceRange => range !== null)
-    .sort((a, b) => a.start - b.start || a.end - b.end);
+/** Merge intervals that are already normalized and sorted by start, then end. */
+function mergeSortedRanges(ranges: readonly SourceRange[]): SourceRange[] {
   const merged: SourceRange[] = [];
-  for (const range of valid) {
+  for (const range of ranges) {
     const last = merged[merged.length - 1];
     if (last && range.start <= last.end) {
       if (range.end > last.end) last.end = range.end;
@@ -39,6 +35,15 @@ export function mergeRanges(ranges: readonly SourceRange[]): SourceRange[] {
     merged.push({ start: range.start, end: range.end });
   }
   return merged;
+}
+
+/** Sort by start, then end, and merge overlapping or touching intervals. */
+export function mergeRanges(ranges: readonly SourceRange[]): SourceRange[] {
+  const valid = ranges
+    .map(normalizeRange)
+    .filter((range): range is SourceRange => range !== null)
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+  return mergeSortedRanges(valid);
 }
 
 export type RangeIndex = {
@@ -69,7 +74,9 @@ class SortedRangeIndex implements RangeIndex {
       if (end > maxEnd) maxEnd = end;
       this.prefixMaxEnd[i] = maxEnd;
     }
-    this.merged = mergeRanges(this.ranges);
+    // The constructor already normalized and sorted; avoid a second full sort
+    // on every visible-answer pass, which is the hot path on long documents.
+    this.merged = mergeSortedRanges(this.ranges);
   }
 
   /** Index of the last range whose start is < `end`, or -1. */

@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -27,5 +28,13 @@ jobs:
       # The ENG-1 benchmark is separate from the default suite and reads only
       # committed fixtures; it adds a few hundred milliseconds, not seconds.
       - run: npm run quality
+      # 1.5x the 500 ms local acceptance budget. GitHub runners are slower and
+      # noisier than this host; the measured post-fix local median is ~365-390 ms,
+      # so this still catches a real regression without going red on a slow
+      # runner. `npm run benchmark:100k` locally keeps the stricter 500 ms gate.
+      - name: 100 KiB performance budget
+        env:
+          BLANKLEARN_100K_BUDGET_MS: 750
+        run: npm run benchmark:100k
       # build runs typecheck before both bundles, so the duplicate step is omitted.
       - run: npm run build
