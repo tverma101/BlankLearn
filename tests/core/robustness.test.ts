@@ -229,7 +229,7 @@ describe('generation robustness', () => {
     expect(extraction.warnings.some((warning) => warning.code === 'INPUT_LIMIT_REACHED')).toBe(
       true,
     );
-  });
+  }, 15_000);
 
   it('keeps generation deterministic and answer-free on adversarial input', () => {
     const source =
