@@ -1,0 +1,20 @@
+{
+  "title": "Past tense in Spanish",
+  "subject": "language learning",
+  "keyFacts": [
+    "preterite tense",
+    "completed actions",
+    "imperfect tense",
+    "habitual past actions",
+    "stem-changing verbs",
+    "third-person forms"
+  ],
+  "mustNotBlank": [
+    "For example, \"hablé\" means \"I spoke\" and \"habló\" means \"he spoke\".",
+    "Sample sentence: \"Ayer comí paella con mi familia.\""
+  ],
+  "ordinaryProse": [
+    "The class repeated the endings aloud twice.",
+    "The tutor asked for a short story about last summer."
+  ]
+}

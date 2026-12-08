@@ -4,6 +4,7 @@
 - Install: `npm install`
 - Typecheck: `npm run typecheck`
 - Tests: `npm test`
+- Quality benchmark: `npm run quality` (deterministic, ~0.2s; `npm run quality:update` only after a reviewed metric change)
 - Build: `npm run build`
 - Dev: `npm run dev` (Fastify on :4242, Vite on :5173)
 

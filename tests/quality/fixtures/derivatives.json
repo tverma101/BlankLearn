@@ -1,0 +1,21 @@
+{
+  "title": "Slopes and change",
+  "subject": "maths",
+  "keyFacts": [
+    "instantaneous rate of change",
+    "chain rule",
+    "composition",
+    "stationary point",
+    "second derivative test",
+    "concavity"
+  ],
+  "mustNotBlank": [
+    "$$f'(x) = \\lim_{h \\to 0} \\frac{f(x+h)-f(x)}{h}$$",
+    "For example, differentiate $f(x)=x^2$ to get $2x$.",
+    "Sample problem: find the slope of $\\sin(3x)$ at the origin."
+  ],
+  "ordinaryProse": [
+    "The class worked through the examples slowly and asked questions.",
+    "The tutor drew a graph on the board before the break."
+  ]
+}

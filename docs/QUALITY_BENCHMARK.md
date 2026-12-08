@@ -1,0 +1,103 @@
+# Cloze quality benchmark (ENG-1)
+
+The safety suite proves the engine does not corrupt Markdown, math or code and
+that responses never contain answers. It does not measure whether the blanks
+are *good study material*. This benchmark does.
+
+```sh
+npm run quality          # run the eight fixtures and enforce the committed baseline
+npm run quality:update   # rewrite tests/quality/baseline.json after reviewed, intentional changes
+```
+
+The benchmark is deterministic. It calls the public `generateCloze` entry point
+on committed fixtures, never reads the clock or randomness, and never calls a
+model. The CLI prints one row per fixture and difficulty; a non-zero exit means
+the gate failed.
+
+## Fixtures
+
+`tests/quality/fixtures/*.md` are eight short study guides from different
+subjects: biology, chemistry with units, maths with LaTeX, history, programming
+with a fenced code block, language learning, physics, and neuroscience. Each
+`.md` has a same-named `.json` sidecar:
+
+- `keyFacts`: facts a tutor would test. Each must occur verbatim in the source.
+- `mustNotBlank`: example/problem/code/math excerpts that must stay readable.
+- `ordinaryProse`: narrative sentences outside the definitions. The product
+  contract protects examples and headings outright; ordinary prose is content-
+  bearing and can be quizzed, so this metric uses the committed baseline as a
+  ceiling rather than demanding zero. A new blank in ordinary prose fails.
+
+Every difficulty in `QUALITY_DIFFICULTIES` (0, 25, 50, 75, 100) is generated for
+every fixture. Running the whole benchmark takes about 0.2-0.3 seconds.
+
+## Metrics
+
+| Metric | Definition | Gate |
+|---|---|---|
+| `visibleAnswerRate` | Share of blanks whose answer still appears unblanked in the preserved source. Uses the engine's own `createAnswerVisibility` matcher. | must be 0 |
+| `duplicateAnswerRate` | Share of blanks whose normalized answer repeats an earlier blank in the same exercise. | must be 0 |
+| `headingBlankCount` | Blanks that overlap a heading. | must be 0 |
+| `phraseBoundaryFailureCount` | Multi-word blanks ending in a function word, a closed predicate form, or another incomplete noun phrase. This is a conservative closed check, not a tagger. | must be 0 |
+| `fillerRate` | Share of blanks equal to the small generic-filler set (`means`, `process`, `thing`, `system`, `released`, ...). | must be 0 |
+| `exampleBlankCount` | Blanks overlapping an illustrative example/sample span. | must be 0 |
+| `mustNotBlankViolationCount` | Blanks overlapping a sidecar `mustNotBlank` excerpt. | must be 0 |
+| `ordinaryProseBlankCount` | Blanks overlapping a sidecar `ordinaryProse` sentence. | may not exceed the baseline |
+| `keyFactRecall` | Share of sidecar key facts that are blanked, measured at difficulty >= 50. | may not fall more than 0.05 below baseline |
+| `blankCount` | Blanks produced at each difficulty. | may not fall below 80% of the baseline count (minimum 1) |
+| `monotonicityViolations` | A decrease, or a plateau before the fixture's maximum blank count, once blanks have started. A zero count at the easiest settings is allowed when no candidate clears the score floor. | may not exceed baseline |
+
+The gate also fails if the baseline's `algorithmVersion` differs from the current
+engine, or if fixtures were added or removed without refreshing the baseline.
+That forces an engine PR to review the metric deltas instead of silently
+accepting them.
+
+## Baseline
+
+The committed baseline is the current engine's honest starting point, not a
+target. At the time of writing:
+
+- key-fact recall at difficulty >= 50: **60 / 138 (0.435)**
+- zero visible-answer, duplicate, heading, phrase-boundary, filler, example and
+  must-not-blank violations
+- all **8/8** fixtures monotonic
+- ordinary-prose blanks: 0 at difficulty 25, 0-5 at difficulty 100 depending on
+  the fixture
+
+The key-fact number is intentionally reported as-is. Some definitions are
+paraphrased by the engine (for example, it may blank a related noun phrase
+instead of the exact sidecar wording), and the fixture set is small. Future
+engine work should move this number, and every PR should report the delta.
+
+## CI strategy
+
+The benchmark is not part of `npm test`, so the default suite count and runtime
+are unchanged. CI runs `npm run quality` as one separate step after `npm test`.
+The whole benchmark is only a few hundred milliseconds and reads committed
+fixtures, so it keeps the verify job in its usual ~39s band while still failing
+the build when a metric regresses. `npm run quality:update` is never run in CI.
+
+## Metric lineage
+
+These are product-specific deterministic counts, not model-based QG scores, but
+their names follow established question-generation evaluation vocabulary:
+
+- **Coverage / key-fact recall** and **non-redundancy / duplicate answers** are
+  two of the four dimensions in AURA-QG, an unsupervised document-grounded
+  question-set assessment (answerability, non-redundancy, coverage, structural
+  entropy): [AURA-QG (IJCNLP-AACL 2025)](https://aclanthology.org/2025.ijcnlp-long.159/).
+- **Answerability / visible answers** follows QGEval's answerability dimension
+  ("whether the question can be distinctly answered based on the passage") and
+  its relevance dimension ("asks for key information from the passage"):
+  [QGEval (EMNLP 2024)](https://aclanthology.org/2024.emnlp-main.658/).
+- **Phrase-boundary failures** are a narrow fluency/well-formedness check in the
+  same spirit as QGEval's fluency dimension; this benchmark does not attempt a
+  learned fluency score.
+- RQUGE's central point, that answerability matters more than surface n-gram
+  overlap, is why this benchmark measures whether the answer is recoverable
+  rather than comparing generated text to a reference:
+  [RQUGE (Findings of ACL 2023)](https://aclanthology.org/2023.findings-acl.428/).
+
+AURA-QG explicitly targets factoid/informational questions and does not claim to
+evaluate inference-heavy prompts; BlankLearn's benchmark makes the same narrow
+claim for automatic cloze selection.

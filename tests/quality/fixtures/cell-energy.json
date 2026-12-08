@@ -1,0 +1,20 @@
+{
+  "title": "Cell energy",
+  "subject": "biology",
+  "keyFacts": [
+    "Glycolysis",
+    "glucose",
+    "Oxidative phosphorylation",
+    "electron transport chain",
+    "ATP synthase",
+    "ADP"
+  ],
+  "mustNotBlank": [
+    "For example, a muscle cell converts glycogen to lactate during sprinting.",
+    "For instance, cyanide blocks cytochrome oxidase and stops the respiratory chain."
+  ],
+  "ordinaryProse": [
+    "The experiment ran at room temperature and produced a clear result.",
+    "The sample was left overnight before the reading was recorded."
+  ]
+}

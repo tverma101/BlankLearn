@@ -111,8 +111,12 @@ either changes on `main`.
 ```bash
 npm run typecheck
 npm test
+npm run quality   # deterministic cloze-quality benchmark and baseline gate
 npm run build
 ```
+
+The quality benchmark is documented in
+[`docs/QUALITY_BENCHMARK.md`](docs/QUALITY_BENCHMARK.md).
 
 ## Project status
 
