@@ -28,7 +28,7 @@ Status legend:
 | Status | Finding | Notes |
 |---|---|---|
 | Fixed/checkpointed | `shuffle` and `seed` were accepted cloze options with no effect. | Removed from `GenerationOptions`; the strict HTTP schemas now reject both with `400 VALIDATION` for generate, analyze and grade. Study endpoints keep their real, required `seed`. |
-| Open | Math grading is exact about whitespace around operators: `$x+1$` accepts `x+1` but not `x + 1`. | Add math-aware whitespace canonicalization or math-specific aliases without weakening prose phrase matching. |
+| Fixed/checkpointed | Math grading was exact about whitespace around operators: `$x+1$` accepted `x+1` but not `x + 1`. | `normalizeAnswer` now canonicalizes spacing around binary operators and common multiplication spellings, with must-accept and must-reject coverage. Fraction/decimal equivalence remains out of scope because no documented rule makes it safe. |
 | Open | Fraction tokenization is unreachable: `1/2` becomes `1` and `2` because the broader numeric alternative wins first. | Reorder/restructure the numeric regex; test fractions, dates, ratios, and grading expectations. |
 | Open | A single currency amount such as `$5` is treated as unclosed math and suppresses the rest of its text node. | Extend the currency heuristic before unclosed-math fallback. |
 | Partial | Visible link labels are protected, which prevents leakage but is over-broad when the URL does not contain the answer. | Current blanket protection is safe. Decide whether to make protection conditional on normalized destination overlap or document the quality tradeoff. |

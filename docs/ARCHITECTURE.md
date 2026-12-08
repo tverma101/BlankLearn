@@ -70,7 +70,7 @@ that knows every policy:
   carbon`, `Golgi apparatus modifies proteins`), though a longer proven object
   can still win selection (`Calvin cycle fixes carbon dioxide` -> `carbon
   dioxide`). Adverbs such as `well` and short non-nominal words are never
-  objects or standalone blanks. This rule is `blanklearn-cloze-v32`. The word
+  objects or standalone blanks. This rule is `blanklearn-cloze-v33`. The word
   proof consumes the finite-verb verdict too, so a bare predicate can never be
   a standalone blank.
 - `substantive.ts` owns whether a candidate is study content: a heading or a

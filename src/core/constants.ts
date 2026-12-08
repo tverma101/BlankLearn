@@ -1,4 +1,4 @@
-export const ALGORITHM_VERSION = 'blanklearn-cloze-v32';
+export const ALGORITHM_VERSION = 'blanklearn-cloze-v33';
 export const PLACEHOLDER_PATTERN = /⟦BL(\d{6})⟧/g;
 export const MAX_SOURCE_BYTES = 100 * 1024;
 /** Upper bound on extracted candidates for one generation request. */
