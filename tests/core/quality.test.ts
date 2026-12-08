@@ -456,7 +456,7 @@ describe('automatic blank quality', () => {
     }
   });
 
-  it('keeps plural name heads whole and never blanks the predicate', () => {
+  it('keeps named plural heads whole before their predicates', () => {
     const cases: Array<[string, string]> = [
       // A single-word name with a singular head and an intransitive predicate
       // must not be silenced by the trailing `-s` ambiguity.
@@ -483,6 +483,21 @@ describe('automatic blank quality', () => {
           );
         }
       }
+    }
+  });
+
+  it('keeps ordinary plural subjects on the object path', () => {
+    // `Gap junctions` is an ordinary plural, not a name compound. The
+    // ambiguity shadow must still silence the subject so the proven object is
+    // the blank; scoping that shadow to the name run keeps the #101 plural
+    // names above working without promoting this subject.
+    for (const difficulty of [70, 85]) {
+      expect(blankTexts('Gap junctions connect cells.', difficulty), `@${difficulty}`).toEqual([
+        'cells',
+      ]);
+      expect(blankTexts('Gap junctions fix carbon.', difficulty), `@${difficulty}`).toEqual([
+        'carbon',
+      ]);
     }
   });
 
