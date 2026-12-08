@@ -30,7 +30,11 @@ export function isReady(connection: AiConnection, key: string): boolean {
   return key !== '' || !providerInfo(connection.type).keyRequired;
 }
 
-/** The key field. What's typed goes to tab memory only. */
+/**
+ * The key field. What's typed goes to tab memory only. A group, not a form:
+ * it sits inside the Create and Ask AI forms, so Enter here saves just the key
+ * (#114).
+ */
 export function KeyForm({ connection, onManage }: { connection: AiConnection; onManage?: () => void }) {
   const info = providerInfo(connection.type);
   const key = useApiKey(connection.id);
@@ -46,15 +50,13 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
       </p>
     );
   }
+  const save = () => {
+    if (!draft.trim()) return;
+    setApiKey(connection.id, draft);
+    setDraft('');
+  };
   return (
-    <form
-      className="ai-key-row"
-      onSubmit={(event) => {
-        event.preventDefault();
-        setApiKey(connection.id, draft);
-        setDraft('');
-      }}
-    >
+    <div className="ai-key-row" role="group" aria-label={`${connection.name} key`}>
       <label className="sr-only" htmlFor={inputId}>
         {connection.name} API key
       </label>
@@ -69,8 +71,14 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
         data-1p-ignore="true"
         data-lpignore="true"
         onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          // Keep Enter from submitting a surrounding form.
+          event.preventDefault();
+          save();
+        }}
       />
-      <button type="submit" className="btn btn-primary" disabled={!draft.trim()}>
+      <button type="button" className="btn btn-primary" disabled={!draft.trim()} onClick={save}>
         Use key
       </button>
       {info.keyUrl && (
@@ -83,7 +91,7 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
           Connections
         </button>
       )}
-    </form>
+    </div>
   );
 }
 
