@@ -172,7 +172,12 @@ function assertPaper(deck: readonly StudyCard[], config: TestConfig, seed: strin
 }
 
 describe('practice-test stress matrix', () => {
-  it('holds count, type, matching, determinism, and grading invariants across deck sizes', () => {
+  // The matrix is deliberately exhaustive and bounded: ~2.5 s locally, but CI
+  // runners are slower than Vitest's 5 s default. Keep an explicit ceiling so a
+  // slower host fails on a real hang rather than on ordinary matrix runtime.
+  const MATRIX_TIMEOUT_MS = 30_000;
+
+  it('holds count, type, matching, determinism, and grading invariants across deck sizes', { timeout: MATRIX_TIMEOUT_MS }, () => {
     for (const size of ALL_SIZES) {
       const deck = normalDeck(size);
       for (const types of TYPE_COMBOS) {
@@ -183,7 +188,7 @@ describe('practice-test stress matrix', () => {
     }
   });
 
-  it('holds the same invariants when definitions collide or terms differ by one letter', () => {
+  it('holds the same invariants when definitions collide or terms differ by one letter', { timeout: MATRIX_TIMEOUT_MS }, () => {
     for (const size of BOUNDARIES) {
       for (const deck of [duplicateDefinitionDeck(size), nearTermDeck(size)]) {
         for (const types of TYPE_COMBOS) {
