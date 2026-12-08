@@ -1106,21 +1106,23 @@ function isWeakPluralCompoundSubjectHead(
     !isWord(modifier) ||
     !isWord(lead) ||
     !/^\p{Lu}/u.test(lead.text) ||
+    STOPWORDS.has(lead.normalized) ||
     !gapIsWhitespace(lead.node, lead, modifier) ||
     !gapIsWhitespace(modifier.node, modifier, tok)
   ) {
     return false;
   }
   const next = toks[index + 1];
-  return (
-    isWord(next) &&
-    // A potential noun head (`messenger` in `synthesizes messenger RNA`) is
-    // not the base predicate that would make the plural a subject. Reuse the
-    // existing noun-head morphology rather than adding a verb list.
-    !isPotentialNounHead(next) &&
-    isBaseVerbShape(next) &&
-    hasBaseObjectAhead(toks, index + 1)
-  );
+  if (!isWord(next) || !isBaseVerbShape(next) || !hasBaseObjectAhead(toks, index + 1)) {
+    return false;
+  }
+  // A potential noun head is still a predicate when its own spelling has a
+  // productive verb stem (`generate`) or when it takes a strong singular
+  // object (`release energy`). `messenger RNA` has neither signal, so the
+  // `synthesizes messenger RNA` clause keeps its verb reading.
+  if (!isPotentialNounHead(next) || hasVerbStem(next)) return true;
+  const object = toks[index + 2];
+  return isWord(object) && isStrongSingularNoun(object);
 }
 
 /** True when a token is a finite third-person predicate in this position.
@@ -1604,6 +1606,11 @@ function isCompoundSecond(
   }
   if (isThirdPersonLike(tok)) {
     if (hasNounStemEvidence(tok)) return isCompoundRightBoundary(toks, index);
+    // A name-led weak plural head is the compound head even when the first
+    // head is singular (`Electron transport chains release energy`). The
+    // helper reuses the base-predicate and object proofs above; it adds no
+    // verb list.
+    if (isWeakPluralCompoundSubjectHead(toks, index)) return true;
     if (isPluralLike(first) || isStrongSingularNoun(first)) return false;
     // A weak plural is only a compound head when it is followed by its own
     // base predicate (`calcium pumps restore`). A following preposition or
@@ -2258,6 +2265,10 @@ function rightEdgeAllows(
   // function during mitosis`) even though `function` is noun-shaped and would
   // otherwise read as a compound head that continues the term.
   if (isPluralLike(last) && isNounShapedPredicateAt(toks, to + 1)) return true;
+  // A name-led weak plural compound subject is complete before its base
+  // predicate (`Electron transport chains | release energy`), including when
+  // the predicate spelling is also a compound-head shape (`release`).
+  if (isWeakPluralCompoundSubjectHead(toks, to)) return true;
   if (isPotentialNounHead(next)) {
     // A plural noun head followed by a productive technical predicate closes
     // the noun phrase (`protein kinases | phosphorylate substrates`); an
@@ -2838,6 +2849,9 @@ export function isClausePredicateAt(
   // `predicts`); those are predicates, so the boundary test must not use the
   // content-stopword set.
   if (isNumeral(tok) || isBareFunctionWord(tok) || isAdverbToken(tok)) return false;
+  // A name-led weak plural before a base predicate with its own object is a
+  // compound subject head, not the clause predicate.
+  if (isWeakPluralCompoundSubjectHead(toks, index)) return false;
   if (isProvablyFiniteVerbAt(toks, index)) return true;
   if (isNodeInitialPredicateAt(toks, index)) return true;
   // The closed set of noun-shaped base predicates is the clause predicate at
