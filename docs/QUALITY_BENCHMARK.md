@@ -84,7 +84,7 @@ measurements. At the time of writing:
   card
 - expected facts: **8 fixtures, 32 labelled cue/answer pairs**; cue precision
   and recall are **32/32 (1.000)**; at default difficulty 50, answer precision
-  is **55/55 (1.000)**, answer recall and fact recall are **32/32 (1.000)**, and
+  is **60/60 (1.000)**, answer recall and fact recall are **32/32 (1.000)**, and
   there are **0** expected-answer false positives. The French Revolution
   fixture's one ordinary-prose blank (`Paris`) is excluded from expected-answer
   precision and remains capped by the separate `ordinaryProseBlankCount`
@@ -136,16 +136,24 @@ normally selected blank; each is still subject to the same visible-answer,
 duplicate, heading, example, spacing and cap checks as every other candidate.
 `object-seeds.ts` then covers the other side of the same definition
 sentences: the direct object of an explanatory present-tense predicate (`hydrogen ion
-concentration`, `concavity`, `ADP`, `habitual past actions`). Position is the proof — the term must start after a
-predicate and end at a real clause boundary — so a predicate phrase
-(`packages proteins`) or an interior tail (`actions in the past`, the tail of
-`completed actions in the past`) is never emitted. Object seeds run after the
-difficulty ramp and only when card seeds exist, so they never displace a
-settled blank and add no cost to a non-study document. A definition's subject
-term and its direct object may both be blanked when the only visible token
-between them is the predicate itself (`preterite tense describes completed
-actions`), because that verb reveals neither answer; the rule also covers
-`protons` in cell-energy and `activation energy` in thermodynamics. The
+concentration`, `concavity`, `ADP`, `habitual past actions`), plus the
+complement of a copula (`is`, `was`, `became`) whose clause subject is a card
+term. The copula path reads through a prepositional phrase and coordinated
+object, so `was the representative assembly of the three estates` yields
+`representative assembly` and `three estates`, and `was a period of
+revolutionary tribunals and mass executions` yields `revolutionary tribunals`
+and `mass executions`. A vague head that is only complete with its phrase
+(`period`, `system`) is not emitted. Position is the proof — the term must
+start after a predicate and end at a real clause or phrase boundary — so a
+predicate phrase (`packages proteins`) or an interior tail (`actions in the
+past`, the tail of `completed actions in the past`) is never emitted. Object
+seeds run after the difficulty ramp and only when card seeds exist, so they
+never displace a settled blank and add no cost to a non-study document. A
+definition's subject term and its direct object may both be blanked when the
+only visible token between them is the predicate itself (`preterite tense
+describes completed actions`), because that verb reveals neither answer; the
+rule also covers `protons` in cell-energy and `activation energy` in
+thermodynamics. The
 remaining misses are structurally blocked by spacing or position: `spontaneous`
 sits one word before `constant temperature`; `catalyst` sits one word before
 `activation energy`; `third-person forms` is inside a prepositional phrase.

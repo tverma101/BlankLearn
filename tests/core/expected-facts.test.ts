@@ -75,8 +75,8 @@ describe('expected-fact gate', () => {
       cuePrecision: 1,
       cueRecall: 1,
       defaultDifficulty: 50,
-      defaultBlankCount: 55,
-      defaultAnswerHits: 55,
+      defaultBlankCount: 60,
+      defaultAnswerHits: 60,
       defaultAnswerFalsePositiveCount: 0,
       defaultAnswerPrecision: 1,
       defaultAnswerRecall: 1,
@@ -180,10 +180,11 @@ describe('expected-fact gate', () => {
     // prose blank, so the labelled ordinary-prose count drops to one while
     // every definition still has an answer.
     expect(point?.ordinaryProseBlankCount).toBe(1);
-    // All four definitions plus `symbol of royal authority` (inside the
-    // Storming-of-the-Bastille answer) and the newly admitted
-    // `Estates-General` cue now have answers.
-    expect(expected?.answerHits).toBe(6);
+    // All four definitions, `symbol of royal authority` (inside the
+    // Storming-of-the-Bastille answer), the `Estates-General` cue, and the
+    // copula complements `representative assembly`, `three estates`,
+    // `revolutionary tribunals` and `mass executions` now have answers.
+    expect(expected?.answerHits).toBe(10);
     expect(expected?.answerFalsePositiveCount).toBe(0);
     expect(expected?.answerPrecision).toBe(1);
   });

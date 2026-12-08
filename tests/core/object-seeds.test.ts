@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { extractCandidates } from '../../src/core/candidates.js';
 import { generateCloze } from '../../src/core/generate.js';
 import { parseMarkdownDocument } from '../../src/core/markdown.js';
 import { buildObjectSeeds } from '../../src/core/object-seeds.js';
@@ -22,6 +23,48 @@ describe('object/complement seeds', () => {
       expect.arrayContaining(['composition', 'concavity']),
     );
     expect(blankTexts(fixture('spanish-preterite'), 75)).toContain('habitual past actions');
+  });
+
+  it('reads copula definition complements for a card-term subject', () => {
+    const source = fixture('french-revolution');
+    const parsed = parseMarkdownDocument(source);
+    const extracted = extractCandidates(parsed, { sourceMarkdown: source, difficulty: 50 });
+    const surfaces = buildObjectSeeds(parsed, 4, extracted.candidates).candidates.map(
+      (candidate) => candidate.surface,
+    );
+    expect(surfaces).toEqual(
+      expect.arrayContaining([
+        'representative assembly',
+        'three estates',
+        'royal authority',
+        'revolutionary tribunals',
+        'mass executions',
+      ]),
+    );
+    // A vague head is only complete with its prepositional phrase; the
+    // extractor already owns the longer `symbol of royal authority`.
+    expect(surfaces).not.toContain('period');
+    expect(surfaces).not.toContain('symbol');
+  });
+
+  it('does not read a copula complement when the subject is not a card term', () => {
+    const source = 'The sample was left overnight before the reading was recorded.';
+    const parsed = parseMarkdownDocument(source);
+    const extracted = extractCandidates(parsed, { sourceMarkdown: source, difficulty: 50 });
+    expect(buildObjectSeeds(parsed, 4, extracted.candidates).candidates).toEqual([]);
+  });
+
+  it('keeps a longer proven term that contains a copula complement seed', () => {
+    const source = fixture('french-revolution');
+    expect(blankTexts(source, 50)).toEqual(
+      expect.arrayContaining([
+        'symbol of royal authority',
+        'representative assembly',
+        'three estates',
+        'revolutionary tribunals',
+        'mass executions',
+      ]),
+    );
   });
 
   it('tests both sides of a definition when one visible predicate separates them', () => {

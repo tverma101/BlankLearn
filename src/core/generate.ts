@@ -243,7 +243,12 @@ export function generateClozeInternal(
           const objectSeeds =
             difficulty.phraseMaxWords < 2 || factSeeds.length === 0
               ? { candidates: [] as Candidate[], shadowedRangeKeys: new Set<string>() }
-              : buildObjectSeeds(parsed, difficulty.phraseMaxWords, extractionCandidates);
+              : buildObjectSeeds(
+                  parsed,
+                  difficulty.phraseMaxWords,
+                  extractionCandidates,
+                  termRanges,
+                );
           return {
             factCandidates: factSeeds,
             objectCandidates: objectSeeds.candidates,
