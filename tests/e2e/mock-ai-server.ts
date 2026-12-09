@@ -39,6 +39,8 @@ const MODELS = [
   { id: 'mock-tool', object: 'model', owned_by: 'blanklearn-tests', tools: true },
   { id: 'mock-delay', object: 'model', owned_by: 'blanklearn-tests', tools: false },
   { id: 'mock-malformed', object: 'model', owned_by: 'blanklearn-tests' },
+  { id: 'mock-recall', object: 'model', owned_by: 'blanklearn-tests' },
+  { id: 'mock-recall-bad', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-401', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-429', object: 'model', owned_by: 'blanklearn-tests' }
 ];
@@ -164,6 +166,16 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
       if (model === 'mock-malformed') {
         sseHead(res);
         sendChunks(res, readJson('openai-malformed-arguments').chunks, 2);
+        return;
+      }
+      if (model === 'mock-recall') {
+        sseHead(res);
+        sendChunks(res, readJson('recall-verdicts').chunks, 2);
+        return;
+      }
+      if (model === 'mock-recall-bad') {
+        sseHead(res);
+        sendChunks(res, [`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: '{"verdicts":[]}' } }] })}\n\ndata: [DONE]\n\n`], 2);
         return;
       }
       if (model === 'mock-tool') {

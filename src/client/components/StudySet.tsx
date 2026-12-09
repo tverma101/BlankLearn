@@ -16,6 +16,7 @@ import PracticeTest from './PracticeTest';
 import ProgressPanel from './ProgressPanel';
 import SetCards from './SetCards';
 import type { OnAsk } from '../ai/ask';
+import type { AiSettings } from '../ai/connections';
 
 // Recall's Markdown/math renderer is large and this mode is opened rarely.
 const Recall = lazy(() => import('./Recall'));
@@ -175,6 +176,8 @@ type ModeProps = {
   study: StudySetState;
   /** Ask the learner's AI about a card or a miss; absent when no AI is connected. */
   onAsk?: OnAsk;
+  /** AI connections, for Recall's optional accuracy check. */
+  ai?: AiSettings;
 };
 
 function CardsLoading() {
@@ -291,7 +294,7 @@ export function ModeGrid({ study, blanks, onOpen, onReview }: HomeProps) {
 }
 
 /** The study screen for one card-based mode. */
-export function StudyMode({ mode, title, difficulty, study, onAsk, onOpenMode }: ModeProps) {
+export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMode }: ModeProps) {
   const { cards, cardsError, progress, updateProgress, source } = study;
   const toggleStar = useCallback((id: string) => updateProgress((p) => ({ ...p, starred: toggle(p.starred, id) })), [updateProgress]);
   const answered = useCallback(
@@ -375,10 +378,10 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, onOpenMode }:
           notes={source.sourceMarkdown}
           cards={cards}
           best={recallBest(progress)}
-          onAsk={onAsk}
-          onChecked={({ recalled, missed }) =>
+          ai={ai}
+          onChecked={({ recalled, missed }, check) =>
             updateProgress((p) => {
-              const withAttempt = addAttempt(p, { at: Date.now(), mode: 'recall', correct: recalled.length, total: recalled.length + missed.length, missed });
+              const withAttempt = addAttempt(p, { at: Date.now(), mode: 'recall', correct: recalled.length, total: recalled.length + missed.length, missed, check });
               const outcomes = [...recalled.map((id) => [id, 'self-known'] as [string, ReviewOutcome]), ...missed.map((id) => [id, 'self-learning'] as [string, ReviewOutcome])];
               return recordOutcomes(withAttempt, outcomes, today());
             })

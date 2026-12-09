@@ -2159,6 +2159,16 @@ select.text-input { appearance: auto; cursor: pointer; }
 .recall-left li p { display: inline; margin: 0; }
 .recall-hits li.is-new { box-shadow: inset 0 0 0 1.5px var(--coral); }
 .recall-meter { color: var(--coral); }
+.ai-check { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; background: var(--stage); box-shadow: inset 0 0 0 1px var(--line); }
+.ai-check h4 { margin: 0; }
+.ai-check p { margin: 0; }
+.ai-send { margin: 0; padding-left: 18px; color: var(--fg-2); font-size: 13px; }
+.ai-verdicts { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; background: var(--line); }
+.ai-verdicts > li { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; background: var(--stage); }
+.ai-verdict-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.ai-verdict-head label { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.ai-verdict-head select { font: inherit; color: var(--fg); background: var(--inset); border: 0; padding: 3px 6px; }
+.ai-evidence { color: var(--fg-2); font-size: 13px; }
 /* The typing step uses the whole main pane: full width beside the rail, and the text fills the window's height. */
 .main:has(.recall.is-typing) > * { max-width: none; }
 .recall.is-typing { gap: 10px; padding: 18px 24px 20px; }
