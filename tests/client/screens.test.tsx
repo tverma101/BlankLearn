@@ -438,7 +438,7 @@ describe('Create with AI (bring your own key)', () => {
     expect(screen.queryByRole('option', { name: 'A topic or pasted text' })).toBeNull();
     fireEvent.click(screen.getByRole('option', { name: titleFromMarkdown(NOTES) }));
     expect((from as HTMLInputElement).value).toBe(titleFromMarkdown(NOTES));
-    expect(JSON.parse(localStorage.getItem('blanklearn:create:v1') ?? '{}').setId).toBe(id);
+    expect(JSON.parse(localStorage.getItem('blanklearn:create:v2') ?? '[]')[0].state.setId).toBe(id);
     aiReply = '```cards\nOsmosis | water crossing a membrane\nPhotosynthesis | light to sugar\n```';
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     expect(await screen.findByText('already in set')).toBeTruthy();
@@ -472,7 +472,7 @@ describe('Create with AI (bring your own key)', () => {
     // The save button renders before the Create state's passive effect writes.
     // Wait for the persisted turns, not just the DOM that depends on them (#123).
     await waitFor(() =>
-      expect(JSON.parse(localStorage.getItem('blanklearn:create:v1') ?? '{}').turns).toHaveLength(2),
+      expect(JSON.parse(localStorage.getItem('blanklearn:create:v2') ?? '[]')[0].state.turns).toHaveLength(2),
     );
     expect((screen.getByLabelText('New set title') as HTMLInputElement).value).toBe('cell transport');
     fireEvent.click(screen.getByRole('button', { name: 'Save 2 cards & study' }));

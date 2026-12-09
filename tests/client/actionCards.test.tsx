@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import { actionNotes, parseActions, resultDetail, type AppTools } from '../../src/client/ai/actions';
-import { CHAT_KEY, historyTurns } from '../../src/client/ai/chat';
+import { historyTurns } from '../../src/client/ai/chat';
+import { CONVERSATIONS_KEY } from '../../src/client/ai/conversations';
 import { newConnection, type AiSettings } from '../../src/client/ai/connections';
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
 import Assistant from '../../src/client/components/Assistant';
@@ -140,7 +141,7 @@ describe('assistant action cards (AI-6)', () => {
     expect(undone.className).toContain('is-undone');
     expect(within(undone).queryByRole('button', { name: 'Undo' })).toBeNull();
     // The next request tells the model what happened.
-    expect(JSON.parse(localStorage.getItem(CHAT_KEY)!).at(-1).actions[0]).toMatchObject({ state: 'done', undone: true });
+    expect(JSON.parse(localStorage.getItem(CONVERSATIONS_KEY)!)[0].messages.at(-1).actions[0]).toMatchObject({ state: 'done', undone: true });
   });
 
   it('cancelling writes nothing and tells the model not to retry', async () => {
