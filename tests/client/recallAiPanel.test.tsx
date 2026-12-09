@@ -53,7 +53,7 @@ afterEach(async () => {
   mock = null;
 });
 
-function setup(aiSettings?: AiSettings) {
+function setup(aiSettings?: AiSettings, text = 'Mitochondria release energy. ATP carries it.') {
   const checked = vi.fn();
   render(
     <Recall
@@ -67,9 +67,7 @@ function setup(aiSettings?: AiSettings) {
     />
   );
   fireEvent.click(screen.getByRole('button', { name: 'Skip to writing from memory' }));
-  fireEvent.change(screen.getByLabelText('Everything you remember'), {
-    target: { value: 'Mitochondria release energy. ATP carries it.' }
-  });
+  fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: text } });
   return checked;
 }
 
@@ -79,6 +77,23 @@ describe('Recall optional AI accuracy check', () => {
     expect(screen.queryByRole('button', { name: 'Check with AI' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Check what I recalled' }));
     expect(checked).toHaveBeenCalledWith({ recalled: CARDS.map((c) => c.id), missed: [] }, 'local');
+  });
+
+  it('shows the exact write-up prefix an AI check sends', async () => {
+    mock = await startMockAiServer();
+    const text = `${'cell '.repeat(1_200)}TAILMARKER`;
+    setup(ai(mock.baseUrl, 'mock-recall'), text);
+    fireEvent.click(screen.getByRole('button', { name: 'Check with AI' }));
+    expect(screen.getByText(/Your write-up: 1200 of 1201 words/)).toBeTruthy();
+    expect(screen.getByText(/the check reads the first 6000 characters/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send to AI' }));
+    await screen.findByRole('region', { name: 'AI accuracy check verdicts' });
+    const sent = mock.requests.filter((request) => request.url === '/v1/chat/completions');
+    expect(sent).toHaveLength(1);
+    const body = JSON.stringify(sent[0]?.body);
+    expect(body).toContain('cell cell');
+    expect(body).not.toContain('TAILMARKER');
   });
 
   it('sends nothing before the click, then records only after confirmation and overrides', async () => {

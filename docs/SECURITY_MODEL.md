@@ -66,11 +66,12 @@ never touches the cloze engine, grading or answer keys.
   replaced by `[your key]`, and errors are not saved.
 - **Recall accuracy check (AI-14, #168).** The deterministic check stays the
   default. Only when the learner presses **Check with AI** and then **Send to
-  AI** does the browser send the write-up, the notes of the part being
-  recalled (the chosen section, or the whole note when that is the scope) and
-  those cards' ids, terms and definitions to their selected provider. The
-  pre-send panel lists exactly that; no other set, notes, progress, answer key
-  or key is included. The reply must be JSON with one known
+  AI** does the browser send the first 6,000 characters of the write-up (the
+  pre-send panel says when the write-up is longer), the notes of the part
+  being recalled (the chosen section, or the whole note when that is the
+  scope) and those cards' ids, terms and definitions to their selected
+  provider. The pre-send panel lists exactly that; no other set, notes,
+  progress, answer key or key is included. The reply must be JSON with one known
   `accurate`/`partial`/`incorrect`/`missing` verdict and evidence for every
   card id; anything else is an error. Verdicts are shown beside the local
   result, are untrusted and advisory, and cannot change an attempt, card

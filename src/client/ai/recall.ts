@@ -32,7 +32,8 @@ export type CardVerdict = {
 };
 
 const MAX_EVIDENCE = 500;
-const MAX_ANSWER = 1_500;
+/** The write-up prefix one AI check reads. The panel shows this exact limit. */
+export const MAX_RECALL_WRITE_UP_CHARS = 6_000;
 
 const SYSTEM = [
   'You check one learner\'s free-recall write-up against their own notes.',
@@ -44,15 +45,33 @@ const SYSTEM = [
 
 /** What the learner will see and send, so the request holds no hidden context. */
 export type RecallSend = {
+  /** Words actually sent. */
   words: number;
+  /** Words in the whole write-up, including any beyond the prefix. */
+  totalWords: number;
+  /** True when the check reads only the first MAX_RECALL_WRITE_UP_CHARS. */
+  truncated: boolean;
   noteWords: number;
   cards: number;
 };
 
 const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
+/** The exact write-up prefix sent, shared by the panel's summary and the request. */
+export function recallWriteUp(text: string): string {
+  return text.trim().slice(0, MAX_RECALL_WRITE_UP_CHARS);
+}
+
 export function recallSend(text: string, notes: string, cards: readonly StudyCard[]): RecallSend {
-  return { words: wordCount(text), noteWords: wordCount(notes), cards: cards.length };
+  const trimmed = text.trim();
+  const sent = recallWriteUp(trimmed);
+  return {
+    words: wordCount(sent),
+    totalWords: wordCount(trimmed),
+    truncated: trimmed.length > MAX_RECALL_WRITE_UP_CHARS,
+    noteWords: wordCount(notes),
+    cards: cards.length
+  };
 }
 
 /** The prompt for one check: only the recalled section's notes and its cards. */
@@ -174,7 +193,7 @@ export async function checkRecallWithAi(input: {
   if (providerInfo(connection.type).keyRequired && !apiKey) {
     throw new RecallCheckError(`Add your ${providerInfo(connection.type).label} key in Settings first, or check locally.`);
   }
-  const prompt = recallCheckPrompt(input.notes, input.cards, input.text.slice(0, MAX_ANSWER * 4), input.sectionTitle);
+  const prompt = recallCheckPrompt(input.notes, input.cards, recallWriteUp(input.text), input.sectionTitle);
   let raw = '';
   for await (const chunk of streamChat(
     {

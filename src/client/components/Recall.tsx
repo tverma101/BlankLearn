@@ -6,6 +6,7 @@ import { useKeys } from '../ai/keyStore';
 import {
   checkRecallWithAi,
   hasReadyAi,
+  MAX_RECALL_WRITE_UP_CHARS,
   recalledFromVerdicts,
   recallSend,
   RECALL_VERDICTS,
@@ -77,6 +78,7 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
   const left = scope.filter((c) => !recalled.includes(c.id));
   const byId = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const name = section?.title ?? title;
+  const aiSend = recallSend(text, section?.markdown ?? notes, left);
   // The copy step types over the whole part, or in later rounds only the sentences still missing.
   const leftKey = left.map((c) => c.id).join(' ');
   const copyText = useMemo(
@@ -319,12 +321,16 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
             <h4 className="card-title">Send an AI accuracy check?</h4>
             <p>Only this leaves your browser, once you press Send:</p>
             <ul className="ai-send">
-              <li>Your write-up: {recallSend(text, section?.markdown ?? notes, left).words} words</li>
               <li>
-                Notes for {name}: {recallSend(text, section?.markdown ?? notes, left).noteWords} words
+                {aiSend.truncated
+                  ? `Your write-up: ${aiSend.words} of ${aiSend.totalWords} words (the check reads the first ${MAX_RECALL_WRITE_UP_CHARS} characters)`
+                  : `Your write-up: ${aiSend.words} ${aiSend.words === 1 ? 'word' : 'words'}`}
               </li>
               <li>
-                {left.length} cards in this part: {left.map((c) => c.term).join(', ')}
+                Notes for {name}: {aiSend.noteWords} words
+              </li>
+              <li>
+                {aiSend.cards} cards in this part: {left.map((c) => c.term).join(', ')}
               </li>
             </ul>
             <p className="meta">No other set, notes, progress or AI key is sent. Nothing is recorded until you confirm the verdicts.</p>
