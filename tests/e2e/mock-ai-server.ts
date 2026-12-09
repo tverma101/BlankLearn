@@ -88,6 +88,18 @@ function sendChunks(res: ServerResponse, chunks: readonly string[], delay = 0) {
 
 const textChunks = () => ['data: {"choices":[{"index":0,"delta":{"content":"Mock "}}]}\n\n', 'data: {"choices":[{"index":0,"delta":{"content":"reply."}}]}\n\ndata: [DONE]\n\n'];
 
+const CREATE_NOTES = '# Cells\n\n- **Mitochondria**: makes ATP\n- **Ribosome**: makes proteins\n- **Nucleus**: holds DNA\n';
+const EMPTY_NOTES = '# Empty\n\nThis page has no facts yet.\n';
+
+/** Stream one text reply as OpenAI-compatible SSE chunks. */
+function textChunksFor(text: string): string[] {
+  const parts = text.match(/[\s\S]{1,40}/g) ?? [];
+  return [
+    ...parts.map((part) => `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: part } }] })}\n\n`),
+    'data: [DONE]\n\n'
+  ];
+}
+
 function errorBody(status: number, key: string) {
   if (status === 401) return { error: { message: `Incorrect API key provided: ${key || 'none'}` } };
   return { error: { message: 'Rate limit reached for mock-model.' } };
@@ -161,6 +173,13 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
         const chunks = textChunks();
         const timer = setTimeout(() => sendChunks(res, chunks, 25), 2_000);
         res.on('close', () => clearTimeout(timer));
+        return;
+      }
+      if (model === 'mock-create' || model === 'mock-create-repair' || model === 'mock-create-bad') {
+        sseHead(res);
+        const seen = requests.filter((request) => request.body?.model === model).length;
+        const text = model === 'mock-create' || (model === 'mock-create-repair' && seen > 1) ? CREATE_NOTES : EMPTY_NOTES;
+        sendChunks(res, textChunksFor(text), 2);
         return;
       }
       if (model === 'mock-malformed') {
