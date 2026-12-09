@@ -24,7 +24,10 @@ import { loadSettings, saveSettings, type Appearance, type Settings as SettingsV
 import Review, { type ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, recordOutcomes, today } from './progress';
 import { LIBRARY_SORT_KEY, LIBRARY_SORTS, readLibrarySort, sortLibrary, type LibrarySort } from './librarySort';
-import { FileTextError, MAX_DOCUMENT_BYTES, readDocxText, readPdfText } from './fileText';
+import { byteLength, MAX_SOURCE_BYTES, readNotesFile } from './readNotes';
+
+// Kept as an App export for existing callers and tests.
+export { readNotesFile };
 import ScorePanel from './components/ScorePanel';
 import { formatTenths } from './components/Match';
 import { MODES, MODE_COLOR, ModeGrid, SetCardList, StudyMode, modeLabel as labelForMode, useStudySet, type Mode, type StudySetState } from './components/StudySet';
@@ -57,7 +60,6 @@ const Settings = lazy(() => import('./components/Settings'));
 /** Rows in the first screen's "pick up" list; the library shows every saved set. */
 const PICK_UP_ROWS = 5;
 
-const MAX_SOURCE_BYTES = 100 * 1024;
 const DEFAULT_DIFFICULTY = 45;
 /** Pasting fewer words than this into the empty box just fills it, without generating. */
 const AUTO_GENERATE_MIN_WORDS = 12;
@@ -81,50 +83,6 @@ type KeepAnswers = { blanks: readonly BlankMetadata[]; answers: Readonly<Record<
 const NOTES_FILE_ACCEPT =
   '.md,.markdown,.txt,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-/** Read a dropped or picked notes file as text, or explain why it can't be used. */
-export async function readNotesFile(file: File): Promise<{ text: string } | { error: string }> {
-  const document = /\.(pdf|docx)$/i.exec(file.name)?.[1]?.toLowerCase();
-  if (document) return readDocumentFile(file, document as 'pdf' | 'docx');
-  if (!/\.(md|markdown|txt)$/i.test(file.name)) {
-    return { error: `${file.name} isn't a .md, .txt, .pdf or .docx file. Paste its text instead.` };
-  }
-  if (file.size > MAX_SOURCE_BYTES) {
-    return { error: `${file.name} is ${Math.ceil(file.size / 1024)} KB; the limit is 100 KB.` };
-  }
-  const raw = await file.text();
-  if (raw.includes('\u0000')) return { error: `${file.name} doesn't look like a text file.` };
-  const text = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  if (!text.trim()) return { error: `${file.name} is empty.` };
-  return { text };
-}
-
-/** PDF and Word text is pulled out in the browser; the notes limit applies to the text. */
-async function readDocumentFile(file: File, kind: 'pdf' | 'docx'): Promise<{ text: string } | { error: string }> {
-  if (file.size > MAX_DOCUMENT_BYTES) {
-    return { error: `${file.name} is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit for .${kind} files is 10 MB.` };
-  }
-  let text: string;
-  try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    text = kind === 'pdf' ? await readPdfText(bytes) : await readDocxText(bytes);
-  } catch (err) {
-    if (err instanceof FileTextError) return { error: `${file.name} ${err.message}.` };
-    return { error: `Couldn't read ${file.name}. Paste its text instead.` };
-  }
-  if (!text.trim()) {
-    return {
-      error:
-        kind === 'pdf'
-          ? `${file.name} has no text layer (a scan or images). BlankLearn doesn't do OCR; paste the text instead.`
-          : `${file.name} has no text.`
-    };
-  }
-  if (byteLength(text) > MAX_SOURCE_BYTES) {
-    return { error: `${file.name} has ${Math.ceil(byteLength(text) / 1024)} KB of text; the limit is 100 KB. Split it or paste a part.` };
-  }
-  return { text };
-}
-
 function formatRecentDate(updatedAt: number, now = Date.now()): string {
   const day = 24 * 60 * 60 * 1000;
   const startOfToday = new Date(now).setHours(0, 0, 0, 0);
@@ -136,10 +94,6 @@ function formatRecentDate(updatedAt: number, now = Date.now()): string {
 function wordCount(text: string): number {
   const trimmed = text.trim();
   return trimmed ? trimmed.split(/\s+/).filter(Boolean).length : 0;
-}
-
-function byteLength(text: string): number {
-  return new TextEncoder().encode(text).length;
 }
 
 function focusBlankById(blankId: string) {

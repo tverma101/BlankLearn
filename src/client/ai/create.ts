@@ -8,6 +8,7 @@ import type { CardPair } from '../cardIO';
 import type { ChatTurn } from './providers';
 import type { SaveResult } from './conversations';
 import { STUDY_MODE_LABELS, type StudyMode } from './prepare';
+import { referenceBlock, type AiReference } from './references';
 
 export const CREATE_KEY = 'blanklearn:create:v1';
 export const CREATIONS_KEY = 'blanklearn:create:v2';
@@ -42,10 +43,14 @@ export type CreateInput = {
   missed?: readonly CardPair[];
   /** Modes a complete study set should be usable in. */
   modes?: readonly StudyMode[];
+  /** Explicit materials sent with this creation; ephemeral. */
+  references?: readonly AiReference[];
 };
 
-function source({ topic, notesTitle }: CreateInput): string {
+function source({ topic, notesTitle, references }: CreateInput): string {
   const focus = topic.trim();
+  const refs = references?.length ? referenceBlock(references) : '';
+  if (refs) return `${notesTitle ? `from my notes "${notesTitle}" and these references` : 'from these references'}:\n\n${refs}${focus ? `\n\nFocus on: ${focus}` : ''}`;
   if (notesTitle) return focus ? `from my notes "${notesTitle}", focusing on: ${focus}` : `from my notes "${notesTitle}"`;
   return focus.length > 300 ? `from this text:\n\n${focus}` : `about: ${focus}`;
 }

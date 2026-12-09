@@ -39,6 +39,7 @@ import {
   overageMessage,
   type ContextEstimate
 } from '../ai/context';
+import { referenceBlock, type AiReference } from '../ai/references';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, type AgentTurn } from '../ai/providers';
 import { prepareCall, toolDefinitions, type ToolContext } from '../ai/tools';
@@ -52,6 +53,7 @@ import Markdown from './Markdown';
 import ModelPicker from './ModelPicker';
 import { useScrollFade } from './useScrollFade';
 import PrivacyNote from './PrivacyNote';
+import ReferencePicker from './ReferencePicker';
 
 export type AskRequest = { id: number; text: string; setId: string | null; context?: AskContext };
 
@@ -120,6 +122,7 @@ export default function Assistant({ sets, contextSetId, ai, maxOutputTokens = DE
   const [attachedId, setAttachedId] = useState<string>(active.setId ?? contextSetId ?? '');
   const [editing, setEditing] = useState<number | null>(null);
   const [choice, setChoice] = useState<AiChoice | null>(active.model ?? loadChatChoice());
+  const [references, setReferences] = useState<AiReference[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [renameId, setRenameId] = useState<string | null>(null);
@@ -175,9 +178,10 @@ export default function Assistant({ sets, contextSetId, ai, maxOutputTokens = DE
 
   const asked = withContext(draft, context).trim();
   const useTools = Boolean(tools) && resolved ? toolSupport(resolved.connection, resolved.model) : false;
+  const referenceContext = references.length ? `\n\n${referenceBlock(references)}` : '';
   const estimate: ContextEstimate | null = resolved
     ? estimateContext({
-        system: systemPrompt(attached ? { title: attached.title, sourceMarkdown: attached.sourceMarkdown } : null, sets, useTools),
+        system: `${systemPrompt(attached ? { title: attached.title, sourceMarkdown: attached.sourceMarkdown } : null, sets, useTools)}${referenceContext}`,
         messages: historyTurns([...messages, ...(asked ? [{ role: 'user' as const, content: asked, at: 0 }] : [])].slice(-CONTEXT_TURNS)),
         tools: useTools ? toolDefinitions() : undefined,
         maxOutputTokens,
@@ -371,7 +375,7 @@ export default function Assistant({ sets, contextSetId, ai, maxOutputTokens = DE
           model: resolved.model,
           apiKey: getApiKey(resolved.connection.id),
           baseUrl: resolved.connection.baseUrl,
-          system: systemPrompt(notes ? { title: notes.title, sourceMarkdown: notes.sourceMarkdown } : null, sets, useTools),
+          system: `${systemPrompt(notes ? { title: notes.title, sourceMarkdown: notes.sourceMarkdown } : null, sets, useTools)}${referenceContext}`,
           messages: historyTurns(next.slice(-CONTEXT_TURNS)),
           maxTokens: maxOutputTokens,
           ...(useTools ? { tools: toolDefinitions() } : {})
@@ -798,6 +802,7 @@ export default function Assistant({ sets, contextSetId, ai, maxOutputTokens = DE
             </p>
           )}
           {!ready && <KeyForm connection={resolved.connection} onManage={onManage} />}
+          <ReferencePicker sets={sets} value={references} onChange={setReferences} label="Attach materials" />
           {estimate && (
             <p className="meta as-estimate">
               {estimateLine(estimate)} <span className="as-estimate-note">(estimate)</span>

@@ -1,0 +1,154 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  addReference,
+  addReferences,
+  MAX_REFERENCE_BYTES,
+  referenceBlock,
+  referenceFromPaste,
+  referenceFromSet,
+  sortedReferences
+} from '../../src/client/ai/references';
+import { createPrompt } from '../../src/client/ai/create';
+import { setApiKey } from '../../src/client/ai/keyStore';
+import ReferencePicker from '../../src/client/components/ReferencePicker';
+import Assistant from '../../src/client/components/Assistant';
+import { newConnection, type AiSettings } from '../../src/client/ai/connections';
+
+const SETS = [
+  { id: 'aaaa1111', title: 'Cells', sourceMarkdown: '# Cells\n\n- **Mitochondria**: makes ATP\n' },
+  { id: 'bbbb2222', title: 'Genetics', sourceMarkdown: '# Genetics\n\n- **Allele**: a version of a gene\n' }
+];
+const KEY = 'sk-test-reference-never-store';
+
+beforeEach(() => {
+  localStorage.clear();
+  setApiKey('openai', '');
+});
+afterEach(cleanup);
+
+function Harness() {
+  const [value, setValue] = useState<ReturnType<typeof referenceFromSet>[]>([]);
+  return (
+    <>
+      <ReferencePicker sets={SETS} value={value} onChange={setValue} />
+      <output data-testid="count">{value.length}</output>
+      <output data-testid="labels">{sortedReferences(value).map((r) => r.title).join('|')}</output>
+    </>
+  );
+}
+
+function sse(text: string): Response {
+  const payload = `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`;
+  return new Response(new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode(payload)), c.close()) }), { status: 200 });
+}
+
+describe('AI references', () => {
+  it('orders and labels references deterministically and puts each in the request', () => {
+    const refs = [
+      referenceFromPaste('Zeta notes', 'z text'),
+      referenceFromSet(SETS[0]!),
+      referenceFromPaste('Alpha notes', 'a text')
+    ];
+    expect(sortedReferences(refs).map((r) => r.title)).toEqual(['Cells', 'Alpha notes', 'Zeta notes']);
+    const block = referenceBlock(refs);
+    expect(block.indexOf('saved-set')).toBeLessThan(block.indexOf('Alpha notes'));
+    expect(block).toContain('Reference 1: saved-set “Cells”');
+    const prompt = createPrompt({ kind: 'notes', count: 10, topic: '', notesTitle: null, references: [refs[0]!, refs[1]!] });
+    expect(prompt).toContain('from these references');
+    expect(prompt).toContain('### Reference 1: saved-set “Cells”');
+  });
+
+  it('deduplicates and refuses to exceed the combined cap without dropping valid additions', () => {
+    const first = referenceFromSet(SETS[0]!);
+    const duplicate = addReference([first], referenceFromSet(SETS[0]!));
+    expect(duplicate.ok).toBe(true);
+    if (duplicate.ok) expect(duplicate.references).toHaveLength(1);
+
+    const huge = referenceFromPaste('Huge', 'x'.repeat(MAX_REFERENCE_BYTES + 1));
+    const refused = addReference([first], huge);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.error).toMatch(/reference limit/);
+
+    const good = referenceFromPaste('Good', 'small');
+    const mixed = addReferences([], [first, huge, good]);
+    expect(mixed.ok).toBe(false);
+    expect(addReference([first], good).ok).toBe(true);
+  });
+
+  it('attaches all saved materials as removable chips without persisting them', () => {
+    setApiKey('openai', KEY);
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'References' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Attach all (2)' }));
+    expect(screen.getByTestId('count').textContent).toBe('2');
+    expect(screen.getByTestId('labels').textContent).toBe('Cells|Genetics');
+    expect(within(screen.getByRole('list', { name: 'Attached references' })).getByText('Set: Cells')).toBeTruthy();
+    expect(localStorage.length).toBe(0);
+    expect(JSON.stringify(localStorage)).not.toContain(KEY);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove reference Cells' }));
+    expect(screen.getByTestId('count').textContent).toBe('1');
+    expect(screen.queryByText('Set: Cells')).toBeNull();
+  });
+
+  it('sends Ask only the chosen reference, with its provenance label', async () => {
+    const calls: Array<{ url: string; body: any }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown, init?: { body?: string }) => {
+        calls.push({ url: String(input), body: init?.body ? JSON.parse(init.body) : undefined });
+        return sse('Use the mitochondria.');
+      })
+    );
+    setApiKey('openai', KEY);
+    const conn = newConnection('openai', []);
+    const ai: AiSettings = { connections: [conn], active: { connectionId: conn.id, model: conn.defaultModel } };
+    render(
+      <Assistant
+        sets={SETS}
+        contextSetId={null}
+        ai={ai}
+        onAiChange={() => {}}
+        onManage={() => {}}
+        onPrivacy={() => {}}
+        onCreate={() => {}}
+        onCreateSet={() => {}}
+        onAddCards={() => {}}
+        onClose={() => {}}
+        request={null}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Attach materials' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Cells/ }));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Explain this' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    const system = calls[0]!.body.messages[0].content;
+    expect(system).toContain('Reference 1: saved-set “Cells”');
+    expect(system).not.toContain('Reference 2:');
+    expect(system).not.toContain('- **Allele**');
+    expect(JSON.stringify(calls[0]!.body)).not.toContain(KEY);
+  });
+
+  it('adds pasted text and keeps a valid file when another file fails', async () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'References' }));
+    fireEvent.change(screen.getByLabelText('Reference title'), { target: { value: 'Lecture' } });
+    fireEvent.change(screen.getByLabelText('Pasted reference text'), { target: { value: 'energy flows' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add text' }));
+    expect(screen.getByText('Text: Lecture')).toBeTruthy();
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const bad = new File(['x'], 'scan.png', { type: 'image/png' });
+    const good = new File(['cell notes'], 'cells.txt', { type: 'text/plain' });
+    fireEvent.change(input, { target: { files: [bad, good] } });
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('scan.png'));
+    expect(screen.getByText('File: cells.txt')).toBeTruthy();
+    expect(screen.getByText('Text: Lecture')).toBeTruthy();
+  });
+});
