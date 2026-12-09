@@ -2109,6 +2109,7 @@ export default function App() {
                   difficulty={generationInput.difficulty}
                   study={study}
                   onAsk={hasAi ? (text, context) => askAi(text, openSetId, context) : undefined}
+                  ai={settings.ai}
                   onOpenMode={openMode}
                 />
               )}

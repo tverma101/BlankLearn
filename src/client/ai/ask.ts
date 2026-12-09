@@ -19,8 +19,6 @@ export type OnAsk = (question: string, context?: AskContext) => void;
 export const EXPLAIN_CARD = 'Explain this card simply and give me a quick way to remember it.';
 export const WHY_WRONG = 'Why was my answer wrong? Explain briefly, then give me a quick way to remember the right answer.';
 export const EXPLAIN_MISSES = 'I missed these cards in review. Explain what links them and how to remember each one.';
-export const RECALL_FEEDBACK =
-  'I wrote down everything I remember from my notes, without looking. Compare it with my notes: what did I get wrong, what important ideas did I leave out, and what should I review first?';
 
 const MAX_LABEL = 40;
 const short = (s: string) => {
@@ -55,12 +53,6 @@ export function missesContext(cards: readonly { term: string; definition: string
     label: `${cards.length} missed ${cards.length === 1 ? 'card' : 'cards'}`,
     text: cards.map((c) => `- ${c.term}: ${plain(c.definition)}`).join('\n')
   };
-}
-
-/** A free-recall write-up, sent as written. */
-export function recallContext(text: string): AskContext {
-  const words = text.split(/\s+/).filter(Boolean).length;
-  return { label: `What I recalled (${words} ${words === 1 ? 'word' : 'words'})`, text: `What I recalled:\n${text.trim()}` };
 }
 
 /** The message as sent: the learner's words, then the context they kept. */

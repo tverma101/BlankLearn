@@ -31,6 +31,8 @@ describe('the local mock AI server', () => {
       'mock-429',
       'mock-delay',
       'mock-malformed',
+      'mock-recall',
+      'mock-recall-bad',
       'mock-text',
       'mock-tool'
     ]);

@@ -13,7 +13,7 @@ saved library. A learner who peeks should have to go looking.
 | Learn | one round of questions (prompt, and options for choice) | server only; `/api/learn/answer` checks each answer |
 | Flashcards | both sides of every card (`/api/cards`) | none: self-graded |
 | Match | term/definition pairs from `/api/cards` | client, by design: instant feedback is the game |
-| Recall | term/definition pairs from `/api/cards` | none: the learner's write-up is compared with the terms in the browser (`src/core/recall.ts`) and never sent to the server; only the score and missed card ids are saved |
+| Recall | term/definition pairs from `/api/cards` | none for the default check: the write-up is compared with the terms in the browser (`src/core/recall.ts`) and never sent to BlankLearn's server; only the score, missed card ids and whether the check was local or AI-assisted are saved. An optional AI check sends the write-up, the recalled section's notes and its cards only to the learner's own provider, after an explicit click |
 
 Rules that hold for every mode:
 
@@ -64,6 +64,19 @@ never touches the cloze engine, grading or answer keys.
   creation (`blanklearn:create:v1`) are saved in this browser, like notes, and
   are in backups. Provider error text is shown with any copy of the key
   replaced by `[your key]`, and errors are not saved.
+- **Recall accuracy check (AI-14, #168).** The deterministic check stays the
+  default. Only when the learner presses **Check with AI** and then **Send to
+  AI** does the browser send the write-up, the notes of the part being
+  recalled (the chosen section, or the whole note when that is the scope) and
+  those cards' ids, terms and definitions to their selected provider. The
+  pre-send panel lists exactly that; no other set, notes, progress, answer key
+  or key is included. The reply must be JSON with one known
+  `accurate`/`partial`/`incorrect`/`missing` verdict and evidence for every
+  card id; anything else is an error. Verdicts are shown beside the local
+  result, are untrusted and advisory, and cannot change an attempt, card
+  outcome or review schedule until the learner overrides as needed and presses
+  **Confirm and record**. Errors and cancellation record nothing; the local
+  check remains available throughout.
 - **Replies are untrusted text.** They render through react-markdown without
   raw HTML. A link opens in the app only when it is an address the app would
   make itself (`internalRoute` in `src/client/ai/chat.ts`: a screen or a set's
