@@ -806,7 +806,7 @@ export default function Assistant({ sets, contextSetId, ai, maxOutputTokens = DE
               The model picked for this chat isn't available any more, so it uses {resolved.connection.name} › {resolved.model}.
             </p>
           )}
-          {!ready && <KeyForm connection={resolved.connection} onManage={onManage} />}
+          {!ready && <KeyForm key={resolved.connection.id} connection={resolved.connection} onManage={onManage} />}
           <ReferencePicker sets={sets} value={references} onChange={setReferences} label="Attach materials" />
           {estimate && (
             <p className="meta as-estimate">

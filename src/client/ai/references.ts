@@ -53,7 +53,7 @@ export function referenceFromFile(fileName: string, text: string): AiReference {
 export function referenceFromPaste(title: string, text: string): AiReference {
   const clean = text.trim();
   return {
-    id: `paste:${title.trim().toLowerCase().slice(0, 80)}:${byteLength(clean)}`,
+    id: `paste:${title.trim().toLowerCase().slice(0, 80)}:${byteLength(clean)}:${hashString(clean).slice(0, 20)}`,
     kind: 'pasted-text',
     title: title.trim().slice(0, 80) || 'Pasted text',
     text: clean,
@@ -64,7 +64,7 @@ export function referenceFromPaste(title: string, text: string): AiReference {
 export function referenceFromDraft(title: string, text: string): AiReference {
   const clean = text.trim();
   return {
-    id: `draft:${title.trim().toLowerCase().slice(0, 80)}:${byteLength(clean)}`,
+    id: `draft:${title.trim().toLowerCase().slice(0, 80)}:${byteLength(clean)}:${hashString(clean).slice(0, 20)}`,
     kind: 'draft-notes',
     title: title.trim().slice(0, 80) || 'Draft notes',
     text: clean,

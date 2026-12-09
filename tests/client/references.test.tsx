@@ -57,8 +57,8 @@ describe('AI references', () => {
     expect(block.indexOf('saved-set')).toBeLessThan(block.indexOf('Alpha notes'));
     expect(block).toContain('Reference 1: saved-set “Cells”');
     const prompt = createPrompt({ kind: 'notes', count: 10, topic: '', notesTitle: null, references: [refs[0]!, refs[1]!] });
-    expect(prompt).toContain('from these references');
-    expect(prompt).toContain('### Reference 1: saved-set “Cells”');
+    expect(prompt).toContain('from the attached references');
+    expect(prompt).not.toContain('### Reference 1: saved-set “Cells”');
   });
 
   it('deduplicates and refuses to exceed the combined cap without dropping valid additions', () => {
@@ -150,6 +150,12 @@ describe('AI references', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('scan.png'));
     expect(screen.getByText('File: cells.txt')).toBeTruthy();
     expect(screen.getByText('Text: Lecture')).toBeTruthy();
+  });
+
+  it('keeps two different pasted references with the same title and byte length', () => {
+    const added = addReferences([], [referenceFromPaste('Lecture', 'aaaa'), referenceFromPaste('Lecture', 'bbbb')]);
+    expect(added.ok).toBe(true);
+    if (added.ok) expect(added.references).toHaveLength(2);
   });
 
   it('keeps two different files with the same name and byte length', async () => {
