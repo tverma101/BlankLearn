@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchCards } from '../api';
 import { cardsFromReply, cardsSoFar, estimateTokens, formatTokens, systemPrompt } from '../ai/chat';
-import { resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
+import { modelInfo, resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
+import {
+  costNeedsConfirmation,
+  DEFAULT_COST_WARN_USD,
+  DEFAULT_OUTPUT_TOKENS,
+  estimateContext,
+  estimateLine,
+  formatCost,
+  overageMessage,
+  type ContextEstimate
+} from '../ai/context';
 import {
   COUNTS,
   createPrompt,
@@ -35,6 +45,8 @@ type Props = {
   /** A set to work from, when the learner came here from that set. */
   startSetId: string | null;
   ai: AiSettings;
+  maxOutputTokens?: number;
+  costWarnUsd?: number;
   onAiChange: (ai: AiSettings) => void;
   onManage: () => void;
   onPrivacy: () => void;
@@ -48,7 +60,7 @@ type Props = {
  * save it as a set. The learner's own AI does the writing; BlankLearn turns
  * it into something to study.
  */
-export default function Create({ sets, startSetId, ai, onAiChange, onManage, onPrivacy, onCreateSet, onAddCards, onCreateNotes }: Props) {
+export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT_OUTPUT_TOKENS, costWarnUsd = DEFAULT_COST_WARN_USD, onAiChange, onManage, onPrivacy, onCreateSet, onAddCards, onCreateNotes }: Props) {
   const initial = useRef<Creation[] | null>(null);
   if (initial.current === null) initial.current = loadCreations();
   const [creations, setCreations] = useState<Creation[]>(initial.current);
@@ -63,6 +75,7 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [refine, setRefine] = useState('');
   const [copied, setCopied] = useState(false);
+  const [confirmCost, setConfirmCost] = useState(false);
   const abort = useRef<AbortController | null>(null);
   useKeys();
 
@@ -75,6 +88,15 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
   const shown = streaming ?? result;
   const cards = useMemo(() => (kind.makesCards && shown ? (streaming !== null ? cardsSoFar(shown) : cardsFromReply(shown)) : []), [kind.makesCards, shown, streaming]);
   const noteTokens = set ? estimateTokens(set.sourceMarkdown) : 0;
+  const nextPrompt = createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null });
+  const estimate: ContextEstimate | null = resolved
+    ? estimateContext({
+        system: systemPrompt(set ? { title: set.title, sourceMarkdown: set.sourceMarkdown } : null),
+        messages: [...state.turns, { role: 'user', content: nextPrompt }],
+        maxOutputTokens,
+        info: modelInfo(resolved.connection, resolved.model)
+      })
+    : null;
 
   useEffect(() => {
     if (creationId) {
@@ -92,6 +114,7 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
     setStorageWarning(saved.ok ? null : saved.error);
   }, [creations]);
   useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => setConfirmCost(false), [state.kind, state.count, state.topic, state.setId, state.turns.length]);
   useEffect(() => {
     if (startSetId && sets.some((s) => s.id === startSetId)) setState((s) => ({ ...s, setId: startSetId }));
   }, [startSetId, sets]);
@@ -115,7 +138,8 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
           apiKey: getApiKey(resolved.connection.id),
           baseUrl: resolved.connection.baseUrl,
           system: systemPrompt(set ? { title: set.title, sourceMarkdown: set.sourceMarkdown } : null),
-          messages: turns
+          messages: turns,
+          maxTokens: maxOutputTokens
         },
         controller.signal
       )) {
@@ -136,6 +160,10 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
   };
 
   const create = async () => {
+    if (estimate && costNeedsConfirmation(estimate, costWarnUsd) && !confirmCost) {
+      setConfirmCost(true);
+      return;
+    }
     let missed: CardPair[] = [];
     if (state.kind === 'tricks' && set) {
       const progress = loadProgress(set.id);
@@ -170,7 +198,7 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
     setCopied(false);
   };
 
-  const canCreate = ready && streaming === null && Boolean(set || state.topic.trim());
+  const canCreate = ready && streaming === null && Boolean(set || state.topic.trim()) && !estimate?.over;
   const title = set ? `${set.title} (${kind.label.toLowerCase()})` : state.topic.trim().split('\n')[0]?.slice(0, 60) || 'AI cards';
 
   return (
@@ -283,6 +311,22 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
             }}
           />
           {!ready && <KeyForm connection={resolved.connection} onManage={onManage} />}
+          {estimate && (
+            <p className="meta as-estimate">
+              {estimateLine(estimate)} <span className="as-estimate-note">(estimate)</span>
+            </p>
+          )}
+          {estimate?.over && (
+            <p className="alert alert-error" role="alert">
+              {overageMessage(estimate)}
+            </p>
+          )}
+          {estimate && !estimate.over && costNeedsConfirmation(estimate, costWarnUsd) && (
+            <p className="meta as-cost-warn" role="status">
+              This creation could cost up to {formatCost(estimate.cost)}; your warning threshold is ${costWarnUsd.toFixed(2)}.{' '}
+              {confirmCost ? 'Click Create anyway to confirm.' : 'Click Create again to confirm.'}
+            </p>
+          )}
           <div className="create-bar">
             {kind.makesCards && (
               <>
@@ -306,7 +350,7 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
               </button>
             ) : (
               <button type="submit" className="btn btn-primary" disabled={!canCreate}>
-                Create
+                {confirmCost ? 'Create anyway' : 'Create'}
               </button>
             )}
           </div>

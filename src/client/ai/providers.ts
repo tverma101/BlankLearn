@@ -246,6 +246,7 @@ export function buildRequest(req: ChatRequest): { url: string; init: { method: '
           body: JSON.stringify({
             model,
             stream: true,
+            max_tokens: req.maxTokens ?? 4096,
             messages: openAiMessages(req.system, req.messages),
             ...(tools.length
               ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) }

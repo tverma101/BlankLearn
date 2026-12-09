@@ -1901,6 +1901,8 @@ export default function App() {
                 sets={recent}
                 startSetId={createFrom}
                 ai={settings.ai}
+                maxOutputTokens={settings.maxOutputTokens}
+                costWarnUsd={settings.costWarnUsd}
                 onAiChange={(ai) => updateSettings({ ...settings, ai })}
                 onManage={() => openSettings('ai')}
                 onPrivacy={() => openSettings('about')}
@@ -2348,6 +2350,8 @@ export default function App() {
                 sets={recent}
                 contextSetId={showSet ? openSetId : null}
                 ai={settings.ai}
+                maxOutputTokens={settings.maxOutputTokens}
+                costWarnUsd={settings.costWarnUsd}
                 onAiChange={(ai) => updateSettings({ ...settings, ai })}
                 onManage={() => {
                   setAskOpen(false);
