@@ -35,6 +35,7 @@ import {
   type PrepareReport,
   type StudyMode
 } from '../ai/prepare';
+import type { AiReference } from '../ai/references';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, streamChat } from '../ai/providers';
 import { copyText } from '../exportAnki';
@@ -47,6 +48,7 @@ import Markdown from './Markdown';
 import Combobox from './Combobox';
 import ModelPicker from './ModelPicker';
 import PrivacyNote from './PrivacyNote';
+import ReferencePicker from './ReferencePicker';
 
 type Props = {
   sets: readonly EditorSet[];
@@ -87,6 +89,7 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
   const [modes, setModes] = useState<StudyMode[]>([...STUDY_MODES]);
   const [preparing, setPreparing] = useState<PrepareReport | null>(null);
   const [repairing, setRepairing] = useState(false);
+  const [references, setReferences] = useState<AiReference[]>([]);
   const abort = useRef<AbortController | null>(null);
   useKeys();
 
@@ -99,7 +102,7 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
   const shown = streaming ?? result;
   const cards = useMemo(() => (kind.makesCards && shown ? (streaming !== null ? cardsSoFar(shown) : cardsFromReply(shown)) : []), [kind.makesCards, shown, streaming]);
   const noteTokens = set ? estimateTokens(set.sourceMarkdown) : 0;
-  const nextPrompt = createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null });
+  const nextPrompt = createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null, modes, references });
   const estimate: ContextEstimate | null = resolved
     ? estimateContext({
         system: systemPrompt(set ? { title: set.title, sourceMarkdown: set.sourceMarkdown } : null),
@@ -202,7 +205,7 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
     void run([
       {
         role: 'user',
-        content: createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null, missed, modes })
+        content: createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null, missed, modes, references })
       }
     ]);
   };
@@ -348,6 +351,7 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
             />
             {set && <span className="meta" title="Your notes go to the AI with the request">~{formatTokens(noteTokens)} tokens of notes</span>}
           </div>
+          <ReferencePicker sets={sets} value={references} onChange={setReferences} />
           <label className="sr-only" htmlFor="create-topic">
             {set ? 'Focus (optional)' : 'Topic or text'}
           </label>
