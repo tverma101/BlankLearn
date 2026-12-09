@@ -7,6 +7,7 @@
 import type { CardPair } from '../cardIO';
 import type { ChatTurn } from './providers';
 import type { SaveResult } from './conversations';
+import { STUDY_MODE_LABELS, type StudyMode } from './prepare';
 
 export const CREATE_KEY = 'blanklearn:create:v1';
 export const CREATIONS_KEY = 'blanklearn:create:v2';
@@ -14,9 +15,10 @@ export const MAX_CREATIONS = 40;
 /** About 900 K UTF-16 characters: creations are small task artifacts. */
 export const MAX_CREATIONS_CHARS = 900_000;
 
-export type CreateKind = 'flashcards' | 'questions' | 'notes' | 'tricks';
+export type CreateKind = 'complete' | 'flashcards' | 'questions' | 'notes' | 'tricks';
 
 export const KINDS: ReadonlyArray<{ id: CreateKind; label: string; hint: string; makesCards: boolean }> = [
+  { id: 'complete', label: 'Complete study set', hint: 'Notes and cards checked for every mode', makesCards: false },
   { id: 'flashcards', label: 'Flashcards', hint: 'Term and definition cards', makesCards: true },
   { id: 'questions', label: 'Practice questions', hint: 'Question and answer cards', makesCards: true },
   { id: 'notes', label: 'Study notes', hint: 'Notes that become a fill-in-the-blank set', makesCards: false },
@@ -38,6 +40,8 @@ export type CreateInput = {
   notesTitle: string | null;
   /** Cards the learner keeps missing in the attached set. */
   missed?: readonly CardPair[];
+  /** Modes a complete study set should be usable in. */
+  modes?: readonly StudyMode[];
 };
 
 function source({ topic, notesTitle }: CreateInput): string {
@@ -56,6 +60,12 @@ export function createPrompt(input: CreateInput): string {
       return `Write ${input.count} practice questions ${from}, as cards with the question as the term and a short model answer as the definition. Mix recall with applying the ideas. Reply with only the cards block.`;
     case 'notes':
       return `Write study notes ${from}. Use Markdown: a # title, ## sections, short paragraphs and bullet lists. Put each key term in **bold** where it is defined, and keep each fact in one plain sentence. Stay under 900 words. Reply with only the notes.`;
+    case 'complete': {
+      const modes = (input.modes?.length ? input.modes : (['blanks', 'flashcards', 'learn', 'test', 'match', 'recall', 'review'] as const))
+        .map((mode) => STUDY_MODE_LABELS[mode])
+        .join(', ');
+      return `Write complete study notes ${from} for these modes: ${modes}. Use Markdown: a # title, ## sections, short paragraphs and bullet lists. Put every key term in **bold** where it is defined, keep each fact in one plain sentence, and give every card one distinct definition. Stay under 900 words. Reply with only the notes.`;
+    }
     case 'tricks': {
       const missed = input.missed ?? [];
       return missed.length
