@@ -25,6 +25,7 @@ function sse(text: string): Response {
 }
 
 let aiReply = 'Hello';
+let aiQueue: string[] = [];
 function installFetch() {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
   vi.stubGlobal(
@@ -34,7 +35,7 @@ function installFetch() {
       calls.push({ url, init });
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
       if (url === 'https://api.openai.com/v1/models') return fakeResponse({ data: [{ id: 'gpt-5-mini' }, { id: 'gpt-5' }, { id: 'whisper-1' }] });
-      if (url.startsWith('https://api.openai.com/')) return sse(aiReply);
+      if (url.startsWith('https://api.openai.com/')) return sse(aiQueue.length ? aiQueue.shift()! : aiReply);
       switch (url) {
         case '/api/health':
           return fakeResponse({ status: 'ok' });
@@ -42,6 +43,18 @@ function installFetch() {
           return fakeResponse(makeGenerateResponse());
         case '/api/cards':
           return fakeResponse({ cards: applyCardEdits(extractCards(body.sourceMarkdown), body.edits) });
+        case '/api/test':
+          return fakeResponse({
+            testId: 'prepare-test',
+            questions: [{ id: 'q1', type: 'written', answerSide: 'term', prompt: 'Which organelle makes ATP?' }],
+            warnings: []
+          });
+        case '/api/learn/round':
+          return fakeResponse({
+            questions: [{ id: 'l1', cardId: 'card1', type: 'choice', prompt: 'Which organelle makes ATP?', options: ['Nucleus', 'Mitochondria'] }],
+            counts: [0, 0, 0, 3],
+            done: false
+          });
         default:
           return fakeResponse({ status: 404, code: 'NOT_FOUND' }, 404);
       }
@@ -62,6 +75,7 @@ beforeEach(() => {
   vi.unstubAllGlobals();
   forgetAllKeys();
   aiReply = 'Hello';
+  aiQueue = [];
 });
 afterEach(cleanup);
 
@@ -477,6 +491,67 @@ describe('Create with AI (bring your own key)', () => {
     expect((screen.getByLabelText('New set title') as HTMLInputElement).value).toBe('cell transport');
     fireEvent.click(screen.getByRole('button', { name: 'Save 2 cards & study' }));
     await waitFor(() => expect(location.hash).toMatch(/^#\/set\/[0-9a-f]{8}\/flashcards$/));
+  });
+
+  it('prepares a complete set for every selected mode before offering Save', async () => {
+    const calls = installFetch();
+    history.replaceState(null, '', '/#/create');
+    render(<App />);
+    await connectOpenAi();
+    fireEvent.click(screen.getByRole('radio', { name: 'Complete study set' }));
+    fireEvent.change(screen.getByLabelText('Topic or text'), { target: { value: 'cell structure' } });
+    aiReply = '# Cells\n\n- **Mitochondria**: makes ATP\n- **Ribosome**: makes proteins\n- **Nucleus**: holds DNA\n';
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    const readiness = await screen.findByRole('region', { name: 'Mode readiness' });
+    for (const label of ['Fill-in blanks', 'Flashcards', 'Learn', 'Practice test', 'Match', 'Free recall', 'Spaced review']) {
+      expect(within(readiness).getByText(new RegExp(label))).toBeTruthy();
+    }
+    expect(within(readiness).queryByText(/×/)).toBeNull();
+    expect(calls.filter((c) => c.url === '/api/test' || c.url === '/api/learn/round')).toHaveLength(2);
+    expect(calls.some((c) => c.url.includes('/grade') || c.url.includes('/answer'))).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save as set & study' }));
+    await waitFor(() => expect(location.hash).toMatch(/^#\/set\/[0-9a-f]{8}/));
+    keyNowhereButMemory(calls);
+  });
+
+  it('makes one bounded repair when the first complete result cannot support the modes', async () => {
+    const calls = installFetch();
+    history.replaceState(null, '', '/#/create');
+    render(<App />);
+    await connectOpenAi();
+    fireEvent.click(screen.getByRole('radio', { name: 'Complete study set' }));
+    fireEvent.change(screen.getByLabelText('Topic or text'), { target: { value: 'cell structure' } });
+    aiQueue = [
+      '# Empty\n\nThis page has no facts yet.\n',
+      '# Cells\n\n- **Mitochondria**: makes ATP\n- **Ribosome**: makes proteins\n- **Nucleus**: holds DNA\n'
+    ];
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    const save = await screen.findByRole('button', { name: 'Save as set & study' }, { timeout: 5000 });
+    expect(save).toBeTruthy();
+    const replies = calls.filter((c) => c.url.startsWith('https://api.openai.com/'));
+    expect(replies).toHaveLength(2);
+    const repair = JSON.parse(String(replies[1]?.init?.body));
+    expect(repair.messages.at(-1).content).toMatch(/failed validation/);
+    expect(calls.filter((c) => c.url.startsWith('https://api.openai.com/')).length).toBe(2);
+  });
+
+  it('stops after one repair and offers no Save when the material is still unusable', async () => {
+    const calls = installFetch();
+    history.replaceState(null, '', '/#/create');
+    render(<App />);
+    await connectOpenAi();
+    fireEvent.click(screen.getByRole('radio', { name: 'Complete study set' }));
+    fireEvent.change(screen.getByLabelText('Topic or text'), { target: { value: 'cell structure' } });
+    aiQueue = ['# Empty\n\nThis page has no facts yet.\n', '# Still empty\n\nNothing to extract here.\n'];
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    const readiness = await screen.findByRole('region', { name: 'Mode readiness' }, { timeout: 5000 });
+    expect(within(readiness).getByRole('alert').textContent).toContain('Nothing has been saved');
+    expect(screen.queryByRole('button', { name: 'Save as set & study' })).toBeNull();
+    expect(calls.filter((c) => c.url.startsWith('https://api.openai.com/')).length).toBe(2);
   });
 
   it('turns written study notes into a fill-in-the-blank set', async () => {

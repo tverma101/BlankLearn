@@ -27,6 +27,14 @@ import {
   type CreateState,
   type Creation
 } from '../ai/create';
+import {
+  prepareStudyMaterial,
+  repairPrompt,
+  STUDY_MODE_LABELS,
+  STUDY_MODES,
+  type PrepareReport,
+  type StudyMode
+} from '../ai/prepare';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, streamChat } from '../ai/providers';
 import { copyText } from '../exportAnki';
@@ -76,6 +84,9 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
   const [refine, setRefine] = useState('');
   const [copied, setCopied] = useState(false);
   const [confirmCost, setConfirmCost] = useState(false);
+  const [modes, setModes] = useState<StudyMode[]>([...STUDY_MODES]);
+  const [preparing, setPreparing] = useState<PrepareReport | null>(null);
+  const [repairing, setRepairing] = useState(false);
   const abort = useRef<AbortController | null>(null);
   useKeys();
 
@@ -121,11 +132,12 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
 
   const update = (patch: Partial<CreateState>) => setState((s) => ({ ...s, ...patch }));
 
-  const run = async (turns: CreateState['turns']) => {
+  const run = async (turns: CreateState['turns'], allowRepair = true) => {
     if (!resolved || streaming !== null) return;
     setState((s) => ({ ...s, turns }));
     setError(null);
     setCopied(false);
+    setPreparing(null);
     setStreaming('');
     const controller = new AbortController();
     abort.current = controller;
@@ -146,7 +158,17 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
         reply += chunk;
         setStreaming(reply);
       }
-      setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply || '(empty reply)' }] }));
+      const nextTurns: CreateState['turns'] = [...turns, { role: 'assistant', content: reply || '(empty reply)' }];
+      setState((s) => ({ ...s, turns: nextTurns }));
+      if (kind.id === 'complete') {
+        const report = await prepareStudyMaterial(reply, modes, controller.signal);
+        setPreparing(report);
+        if (!report.ok && allowRepair && report.error) {
+          setRepairing(true);
+          await run([...nextTurns, { role: 'user', content: repairPrompt(report.error) }], false);
+          setRepairing(false);
+        }
+      }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         if (reply) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
@@ -177,7 +199,12 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
     const fresh = newCreation({ ...state, turns: [] });
     setCreationId(fresh.id);
     setCreations((list) => [fresh, ...list].slice(0, 40));
-    void run([{ role: 'user', content: createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null, missed }) }]);
+    void run([
+      {
+        role: 'user',
+        content: createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null, missed, modes })
+      }
+    ]);
   };
 
   const openCreation = (creation: Creation) => {
@@ -198,7 +225,12 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
     setCopied(false);
   };
 
-  const canCreate = ready && streaming === null && Boolean(set || state.topic.trim()) && !estimate?.over;
+  const canCreate =
+    ready &&
+    streaming === null &&
+    Boolean(set || state.topic.trim()) &&
+    !estimate?.over &&
+    (state.kind !== 'complete' || modes.length > 0);
   const title = set ? `${set.title} (${kind.label.toLowerCase()})` : state.topic.trim().split('\n')[0]?.slice(0, 60) || 'AI cards';
 
   return (
@@ -278,6 +310,31 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
               ))}
             </div>
           </div>
+          {state.kind === 'complete' && (
+            <div className="create-line">
+              <span className="create-word" id="modes-label">
+                Modes
+              </span>
+              <div className="create-modes" role="group" aria-labelledby="modes-label">
+                {STUDY_MODES.map((mode) => (
+                  <label key={mode} className={`create-mode${modes.includes(mode) ? ' is-on' : ''}`}>
+                    <input
+                      type="checkbox"
+                      className="sr-only"
+                      checked={modes.includes(mode)}
+                      onChange={() =>
+                        setModes((list) => {
+                          const next = list.includes(mode) ? list.filter((m) => m !== mode) : [...list, mode];
+                          return next.length ? next : list;
+                        })
+                      }
+                    />
+                    <span>{STUDY_MODE_LABELS[mode]}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="create-line">
             <label className="create-word" htmlFor="create-from">
               From
@@ -411,19 +468,37 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
               />
             )
           ) : (
-            <>
-              <Markdown text={state.kind === 'notes' ? notesFromReply(shown) : shown} />
+            <>              <Markdown text={state.kind === 'notes' || state.kind === 'complete' ? notesFromReply(shown) : shown} />
+              {state.kind === 'complete' && streaming === null && (
+                <section className="create-readiness" aria-label="Mode readiness">
+                  {preparing ? (
+                    <ul className="create-mode-report">
+                      {preparing.modes.map((mode) => (
+                        <li key={mode.mode} className={mode.ok ? 'is-ok' : 'is-bad'}>
+                          <span aria-hidden="true">{mode.ok ? '✓' : '×'}</span> {STUDY_MODE_LABELS[mode.mode]}: {mode.detail}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="meta">{repairing ? 'The first result failed validation; repairing once…' : 'Checking every selected mode…'}</p>
+                  )}
+                  {preparing && !preparing.ok && (
+                    <p className="alert alert-error" role="alert">
+                      {preparing.error} Nothing has been saved.
+                    </p>
+                  )}
+                </section>
+              )}
               {streaming === null && (
                 <div className="btn-row create-actions">
-                  {state.kind === 'notes' && (
+                  {(state.kind === 'notes' || (state.kind === 'complete' && preparing?.ok)) && (
                     <button type="button" className="btn btn-primary" onClick={() => onCreateNotes(notesFromReply(shown))}>
                       Save as set &amp; study
                     </button>
                   )}
                   <button
-                    type="button"
-                    className="btn btn-link"
-                    onClick={() => void copyText(state.kind === 'notes' ? notesFromReply(shown) : shown).then((ok) => setCopied(ok))}
+                    type="button" className="btn btn-link"
+                    onClick={() => void copyText(state.kind === 'notes' || state.kind === 'complete' ? notesFromReply(shown) : shown).then((ok) => setCopied(ok))}
                   >
                     {copied ? 'Copied' : 'Copy'}
                   </button>
