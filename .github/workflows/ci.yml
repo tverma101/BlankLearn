@@ -42,3 +42,18 @@ jobs:
       # build runs typecheck before both bundles, so the duplicate step is omitted.
       - run: npm run build
       - run: npm run bundle:check
+
+  ai-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # The app, its API and the local mock AI server are started by
+      # playwright.config.ts. No provider key is read or required.
+      - run: npm run test:e2e:ai

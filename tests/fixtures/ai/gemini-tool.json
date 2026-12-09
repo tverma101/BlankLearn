@@ -1,0 +1,8 @@
+{
+  "provider": "gemini",
+  "description": "Gemini functionCall parts, one with a thought signature.",
+  "chunks": [
+    "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Checking\",\"thought\":false},{\"text\":\"hidden\",\"thought\":true}]}}]}\n\n",
+    "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"list_sets\",\"args\":{}},\"thoughtSignature\":\"sig-1\"},{\"functionCall\":{\"name\":\"get_set\",\"args\":{\"setId\":\"ab12\"}}}]},\"finishReason\":\"STOP\"}]}\n\n"
+  ]
+}

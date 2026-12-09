@@ -4,6 +4,8 @@ dist-server/
 dist-worker/
 .wrangler/
 coverage/
+test-results/
+playwright-report/
 .env
 .DS_Store
 *.log
