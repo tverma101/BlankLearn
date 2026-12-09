@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import {
   describeModel,
   insecureEndpointWarning,
@@ -41,6 +41,7 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
   const key = useApiKey(connection.id);
   const [draft, setDraft] = useState('');
   const inputId = useId();
+  useEffect(() => setDraft(''), [connection.id]);
   if (key) {
     return (
       <p className="ai-key-row">

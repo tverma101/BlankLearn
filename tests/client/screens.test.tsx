@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import { buildFullBackup } from '../../src/client/backup';
 import { forgetAllKeys } from '../../src/client/ai/keyStore';
+import { newCreation, saveCreations } from '../../src/client/ai/create';
 import { dayOf } from '../../src/client/activity';
 import { recentIdFor, saveRecent, titleFromMarkdown, upsertRecent } from '../../src/client/recent';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
@@ -567,6 +568,59 @@ describe('Create with AI (bring your own key)', () => {
     await waitFor(() => expect(calls.some((c) => c.url === '/api/generate')).toBe(true));
     const generate = calls.find((c) => c.url === '/api/generate');
     expect(JSON.parse(String(generate?.init?.body)).sourceMarkdown).toBe('# Cells\n\nThe **mitochondria** makes ATP.');
+  });
+
+  it('keeps Create references out of the saved conversation while sending them once', async () => {
+    const calls = installFetch();
+    history.replaceState(null, '', '/#/create');
+    render(<App />);
+    await connectOpenAi();
+    fireEvent.click(screen.getByRole('button', { name: 'References' }));
+    fireEvent.change(screen.getByLabelText('Reference title'), { target: { value: 'Lecture' } });
+    fireEvent.change(screen.getByLabelText('Pasted reference text'), { target: { value: 'secret reference marker' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add text' }));
+    fireEvent.change(screen.getByLabelText('Topic or text'), { target: { value: 'cells' } });
+    aiReply = '```cards\nOsmosis | water crossing a membrane\nDiffusion | spreading down a gradient\n```';
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByRole('button', { name: 'Save 2 cards & study' })).toBeTruthy();
+
+    const sent = JSON.parse(String(calls.find((c) => c.url.startsWith('https://api.openai.com/'))?.init?.body));
+    expect(sent.messages[0].content).toContain('secret reference marker');
+    expect(sent.messages.at(-1).content).not.toContain('secret reference marker');
+    expect(JSON.stringify(Object.values(localStorage))).not.toContain('secret reference marker');
+    expect(buildFullBackup()).not.toContain('secret reference marker');
+  });
+
+  it('does not reuse one complete creation\'s validation after opening another', async () => {
+    installFetch();
+    saveCreations([
+      newCreation(
+        {
+          kind: 'complete',
+          count: 20,
+          topic: 'old topic',
+          setId: null,
+          turns: [
+            { role: 'user', content: 'old' },
+            { role: 'assistant', content: '# Old\n\nNothing usable here.' }
+          ]
+        },
+        { id: 'old', now: 1 }
+      )
+    ]);
+    history.replaceState(null, '', '/#/create');
+    render(<App />);
+    await connectOpenAi();
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Complete study set' }));
+    fireEvent.change(screen.getByLabelText('Topic or text'), { target: { value: 'cell structure' } });
+    aiReply = '# Cells\n\n- **Mitochondria**: makes ATP\n- **Ribosome**: makes proteins\n- **Nucleus**: holds DNA\n';
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByRole('button', { name: 'Save as set & study' }, { timeout: 5000 })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'old topic' }));
+
+    expect(screen.queryByRole('button', { name: 'Save as set & study' })).toBeNull();
   });
 
   it('shows the provider\'s error and offers a retry', async () => {
