@@ -2,7 +2,21 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchCards } from '../api';
 import { cardsFromReply, cardsSoFar, estimateTokens, formatTokens, systemPrompt } from '../ai/chat';
 import { resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
-import { COUNTS, createPrompt, kindInfo, KINDS, loadCreate, notesFromReply, saveCreate, type CreateKind, type CreateState } from '../ai/create';
+import {
+  COUNTS,
+  createPrompt,
+  creationTitle,
+  EMPTY_CREATE,
+  kindInfo,
+  KINDS,
+  loadCreations,
+  newCreation,
+  notesFromReply,
+  saveCreations,
+  type CreateKind,
+  type CreateState,
+  type Creation
+} from '../ai/create';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, streamChat } from '../ai/providers';
 import { copyText } from '../exportAnki';
@@ -35,13 +49,18 @@ type Props = {
  * it into something to study.
  */
 export default function Create({ sets, startSetId, ai, onAiChange, onManage, onPrivacy, onCreateSet, onAddCards, onCreateNotes }: Props) {
+  const initial = useRef<Creation[] | null>(null);
+  if (initial.current === null) initial.current = loadCreations();
+  const [creations, setCreations] = useState<Creation[]>(initial.current);
+  const [creationId, setCreationId] = useState<string | null>(initial.current[0]?.id ?? null);
   const [state, setState] = useState<CreateState>(() => {
-    const saved = loadCreate();
+    const saved = initial.current?.[0]?.state ?? EMPTY_CREATE;
     const setId = startSetId ?? saved.setId;
     return { ...saved, setId: setId && sets.some((s) => s.id === setId) ? setId : null };
   });
   const [streaming, setStreaming] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [refine, setRefine] = useState('');
   const [copied, setCopied] = useState(false);
   const abort = useRef<AbortController | null>(null);
@@ -57,7 +76,21 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
   const cards = useMemo(() => (kind.makesCards && shown ? (streaming !== null ? cardsSoFar(shown) : cardsFromReply(shown)) : []), [kind.makesCards, shown, streaming]);
   const noteTokens = set ? estimateTokens(set.sourceMarkdown) : 0;
 
-  useEffect(() => saveCreate(state), [state]);
+  useEffect(() => {
+    if (creationId) {
+      setCreations((list) =>
+        list.map((c) => (c.id === creationId ? { ...c, title: creationTitle(state), updatedAt: Date.now(), state } : c))
+      );
+    } else if (state.turns.length || state.topic.trim() || state.setId) {
+      const made = newCreation(state);
+      setCreationId(made.id);
+      setCreations((list) => [made, ...list].slice(0, 40));
+    }
+  }, [state, creationId]);
+  useEffect(() => {
+    const saved = saveCreations(creations);
+    setStorageWarning(saved.ok ? null : saved.error);
+  }, [creations]);
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(() => {
     if (startSetId && sets.some((s) => s.id === startSetId)) setState((s) => ({ ...s, setId: startSetId }));
@@ -113,7 +146,28 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
         missed = [];
       }
     }
+    const fresh = newCreation({ ...state, turns: [] });
+    setCreationId(fresh.id);
+    setCreations((list) => [fresh, ...list].slice(0, 40));
     void run([{ role: 'user', content: createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null, missed }) }]);
+  };
+
+  const openCreation = (creation: Creation) => {
+    abort.current?.abort();
+    setCreationId(creation.id);
+    setState(creation.state);
+    setRefine('');
+    setError(null);
+    setCopied(false);
+  };
+
+  const startFresh = () => {
+    abort.current?.abort();
+    setCreationId(null);
+    setState({ ...EMPTY_CREATE, setId: set?.id ?? null });
+    setRefine('');
+    setError(null);
+    setCopied(false);
   };
 
   const canCreate = ready && streaming === null && Boolean(set || state.topic.trim());
@@ -124,6 +178,35 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
       <h2 id="create-heading" className="page-title">
         Create with AI
       </h2>
+
+      {creations.length > 0 && (
+        <div className="create-recent" aria-label="Recent creations">
+          <span className="meta">Recent</span>
+          <div className="create-recent-list">
+            {creations.slice(0, 6).map((creation) => (
+              <button
+                key={creation.id}
+                type="button"
+                className={`create-recent-item${creation.id === creationId ? ' is-active' : ''}`}
+                aria-current={creation.id === creationId ? 'true' : undefined}
+                title={creation.title}
+                onClick={() => openCreation(creation)}
+              >
+                {creation.title}
+              </button>
+            ))}
+          </div>
+          <button type="button" className="btn btn-link btn-sm" onClick={startFresh} disabled={streaming !== null}>
+            New
+          </button>
+        </div>
+      )}
+
+      {storageWarning && (
+        <p className="alert alert-error" role="alert">
+          {storageWarning}
+        </p>
+      )}
 
       {!resolved ? (
         <div className="create-connect card">

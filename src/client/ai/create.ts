@@ -6,8 +6,13 @@
 
 import type { CardPair } from '../cardIO';
 import type { ChatTurn } from './providers';
+import type { SaveResult } from './conversations';
 
 export const CREATE_KEY = 'blanklearn:create:v1';
+export const CREATIONS_KEY = 'blanklearn:create:v2';
+export const MAX_CREATIONS = 40;
+/** About 900 K UTF-16 characters: creations are small task artifacts. */
+export const MAX_CREATIONS_CHARS = 900_000;
 
 export type CreateKind = 'flashcards' | 'questions' | 'notes' | 'tricks';
 
@@ -124,4 +129,116 @@ export function saveCreate(state: CreateState): void {
   } catch {
     // Storage full or blocked: the creation lasts for this visit.
   }
+}
+
+/** One creation in the recent list, with the state needed to reopen it. */
+export type Creation = {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  state: CreateState;
+};
+
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+function storage(): Store | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+const isId = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/i.test(v);
+
+export function creationTitle(state: CreateState): string {
+  const topic = state.topic.trim().split('\n')[0]?.replace(/\s+/g, ' ').slice(0, 60) ?? '';
+  return topic || `${kindInfo(state.kind).label}${state.setId ? ' from a set' : ''}`;
+}
+
+export function newCreation(state: CreateState, input: { id?: string; now?: number } = {}): Creation {
+  const now = input.now ?? Date.now();
+  return {
+    id: input.id ?? `k${now.toString(36)}${Math.floor(Math.random() * 36 ** 6).toString(36).padStart(6, '0')}`,
+    title: creationTitle(state),
+    createdAt: now,
+    updatedAt: now,
+    state
+  };
+}
+
+function parseCreation(value: unknown): Creation | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  if (!isId(v.id) || typeof v.title !== 'string' || typeof v.createdAt !== 'number' || typeof v.updatedAt !== 'number') return null;
+  const state = parseCreate(JSON.stringify(v.state ?? null));
+  return {
+    id: v.id,
+    title: v.title.replace(/\s+/g, ' ').trim().slice(0, 80) || creationTitle(state),
+    createdAt: v.createdAt,
+    updatedAt: v.updatedAt,
+    state
+  };
+}
+
+/** Read a v2 creation list; with no v2 key, a v1 creation becomes the first entry. */
+export function parseCreations(raw: string | null, legacyRaw: string | null = null): Creation[] {
+  if (raw !== null) {
+    try {
+      const value: unknown = JSON.parse(raw);
+      if (!Array.isArray(value)) return [];
+      return value
+        .map(parseCreation)
+        .filter((c): c is Creation => Boolean(c))
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, MAX_CREATIONS);
+    } catch {
+      return [];
+    }
+  }
+  if (!legacyRaw) return [];
+  const state = parseCreate(legacyRaw);
+  if (!state.turns.length && !state.topic.trim() && !state.setId) return [];
+  const at = Date.now();
+  return [{ id: 'legacy', title: creationTitle(state), createdAt: at, updatedAt: at, state }];
+}
+
+export function loadCreations(store: Store | null = storage()): Creation[] {
+  try {
+    const raw = store?.getItem(CREATIONS_KEY) ?? null;
+    const creations = parseCreations(raw, raw === null ? (store?.getItem(CREATE_KEY) ?? null) : null);
+    if (raw === null && creations.length) {
+      const saved = saveCreations(creations, store);
+      if (saved.ok) store?.removeItem(CREATE_KEY);
+    }
+    return creations;
+  } catch {
+    return [];
+  }
+}
+
+export function saveCreations(creations: readonly Creation[], store: Store | null = storage()): SaveResult {
+  const text = JSON.stringify(creations);
+  const bytes = text.length * 2;
+  if (text.length > MAX_CREATIONS_CHARS) {
+    return {
+      ok: false,
+      bytes,
+      error: `This would use about ${formatBytes(bytes)}, more than the ${formatBytes(MAX_CREATIONS_CHARS * 2)} creation limit. Delete an old creation.`
+    };
+  }
+  try {
+    if (!store) throw new Error('no storage');
+    store.setItem(CREATIONS_KEY, text);
+    return { ok: true, bytes };
+  } catch {
+    return { ok: false, bytes, error: `The browser could not save about ${formatBytes(bytes)} of creations. Delete an old creation.` };
+  }
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
