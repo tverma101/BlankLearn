@@ -1,4 +1,5 @@
 import { useMemo, useRef, type ComponentProps, type ElementType, type JSX } from 'react';
+import 'katex/dist/katex.min.css';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';

@@ -41,3 +41,4 @@ jobs:
         run: npm run benchmark:100k
       # build runs typecheck before both bundles, so the duplicate step is omitted.
       - run: npm run build
+      - run: npm run bundle:check

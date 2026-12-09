@@ -25,7 +25,6 @@ import Review, { type ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, recordOutcomes, today } from './progress';
 import { LIBRARY_SORT_KEY, LIBRARY_SORTS, readLibrarySort, sortLibrary, type LibrarySort } from './librarySort';
 import { FileTextError, MAX_DOCUMENT_BYTES, readDocxText, readPdfText } from './fileText';
-import ClozeDocument from './components/ClozeDocument';
 import ScorePanel from './components/ScorePanel';
 import { formatTenths } from './components/Match';
 import { MODES, MODE_COLOR, ModeGrid, SetCardList, StudyMode, modeLabel as labelForMode, useStudySet, type Mode, type StudySetState } from './components/StudySet';
@@ -50,6 +49,7 @@ import {
 
 // Screens most visits never open load on demand, keeping the first screen's download small.
 const Assistant = lazy(() => import('./components/Assistant'));
+const ClozeDocument = lazy(() => import('./components/ClozeDocument'));
 const Create = lazy(() => import('./components/Create'));
 const Dashboard = lazy(() => import('./components/Dashboard'));
 const Settings = lazy(() => import('./components/Settings'));
@@ -2281,20 +2281,22 @@ export default function App() {
                     <p>Raise the difficulty or add more detailed notes, then regenerate.</p>
                   </div>
                 ) : (
-                  <ClozeDocument
-                    clozeMarkdown={exercise.clozeMarkdown}
-                    blanks={blanks}
-                    answers={answers}
-                    gradeByBlankId={gradeByBlankId}
-                    hintLevel={exercise.difficulty.hintLevel}
-                    onAnswerChange={handleAnswerChange}
-                    onEnterNext={handleEnterNext}
-                    onRemoveBlank={
-                      editingBlanks
-                        ? (blank) => void applyOverrides(removeBlank(generationInput.overrides, blank.range))
-                        : undefined
-                    }
-                  />
+                  <Suspense fallback={<div className="card sheet is-loading" aria-busy="true" aria-label="Loading blanks" />}>
+                    <ClozeDocument
+                      clozeMarkdown={exercise.clozeMarkdown}
+                      blanks={blanks}
+                      answers={answers}
+                      gradeByBlankId={gradeByBlankId}
+                      hintLevel={exercise.difficulty.hintLevel}
+                      onAnswerChange={handleAnswerChange}
+                      onEnterNext={handleEnterNext}
+                      onRemoveBlank={
+                        editingBlanks
+                          ? (blank) => void applyOverrides(removeBlank(generationInput.overrides, blank.range))
+                          : undefined
+                      }
+                    />
+                  </Suspense>
                 )}
 
                 {blanks.length > 0 && (
