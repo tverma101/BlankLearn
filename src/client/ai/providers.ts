@@ -561,6 +561,9 @@ export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[]
       if (!isRecord(m) || typeof m.id !== 'string' || !m.id.trim() || m.id.length > 200) continue;
       if (provider === 'openai' && NOT_CHAT.test(m.id)) continue;
       const info: ModelInfo = { id: m.id };
+      // Some OpenAI-compatible servers state whether a model accepts tools;
+      // OpenAI's own list does not, so this stays optional.
+      if (typeof m.tools === 'boolean') info.tools = m.tools;
       if (provider === 'openrouter') {
         info.context = num(m.context_length);
         const params = Array.isArray(m.supported_parameters) ? m.supported_parameters : [];

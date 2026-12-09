@@ -1,0 +1,7 @@
+{
+  "provider": "gemini",
+  "description": "A Gemini error response delivered as an SSE data event.",
+  "chunks": [
+    "data: {\"error\":{\"code\":400,\"message\":\"Request blocked by safety settings.\",\"status\":\"INVALID_ARGUMENT\"}}\n\n"
+  ]
+}

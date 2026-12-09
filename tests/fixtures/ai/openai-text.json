@@ -1,0 +1,8 @@
+{
+  "provider": "openai",
+  "description": "Text deltas with the \"data:\" prefix split across two network chunks.",
+  "chunks": [
+    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hel\"}}]}\n\nda",
+    "ta: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"lo\"}}]}\n\ndata: [DONE]\n\n"
+  ]
+}
