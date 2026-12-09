@@ -185,7 +185,12 @@ export default function Assistant({ sets, contextSetId, ai, maxOutputTokens = DE
         messages: historyTurns([...messages, ...(asked ? [{ role: 'user' as const, content: asked, at: 0 }] : [])].slice(-CONTEXT_TURNS)),
         tools: useTools ? toolDefinitions() : undefined,
         maxOutputTokens,
-        info: modelInfo(resolved.connection, resolved.model)
+        info: modelInfo(resolved.connection, resolved.model),
+        sections: [
+          ...(context ? [{ kind: 'context' as const, label: context.label, text: context.text }] : []),
+          ...references.map((reference) => ({ kind: 'reference' as const, label: reference.title, text: reference.text })),
+          ...(attached ? [{ kind: 'notes' as const, label: attached.title, text: attached.sourceMarkdown }] : [])
+        ]
       })
     : null;
 

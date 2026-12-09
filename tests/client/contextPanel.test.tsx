@@ -34,13 +34,25 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Ask composer context meter', () => {
-  it('shows an approximate estimate and blocks a known-window overage without truncating', () => {
+  it('names the exact notes section a fitting request leaves out, without sending it', () => {
     const conn = newConnection('openai', []);
-    render(<Assistant {...props(settings([{ id: conn.defaultModel, context: 5_000 }]))} maxOutputTokens={8_192} />);
+    const notes = `# Cells\n\n${'mitochondria make atp '.repeat(1_000)}`;
+    render(
+      <Assistant
+        {...props(settings([{ id: conn.defaultModel, context: 5_000 }]))}
+        sets={[{ id: 'aaaa1111', title: 'Cells', sourceMarkdown: notes }]}
+        contextSetId="aaaa1111"
+        maxOutputTokens={2_048}
+      />
+    );
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Explain cells' } });
-    expect(screen.getByText(/input \+ 8\.2k max output tokens/)).toBeTruthy();
-    expect(screen.getByRole('alert').textContent).toMatch(/over .*window/);
-    expect(screen.getByRole('alert').textContent).toContain('Nothing is being removed automatically');
+    expect(screen.getByText(/max output tokens/)).toBeTruthy();
+    const alert = screen.getByRole('alert').textContent ?? '';
+    expect(alert).toMatch(/over .*window/);
+    expect(alert).toContain('To fit, remove');
+    expect(alert).toContain('notes “Cells”');
+    expect(alert).toContain('Nothing is removed or sent automatically');
+    expect(alert).not.toContain('Nothing is being removed automatically');
     expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
   });
 

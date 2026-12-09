@@ -108,7 +108,11 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
         system: systemPrompt(set ? { title: set.title, sourceMarkdown: set.sourceMarkdown } : null),
         messages: [...state.turns, { role: 'user', content: nextPrompt }],
         maxOutputTokens,
-        info: modelInfo(resolved.connection, resolved.model)
+        info: modelInfo(resolved.connection, resolved.model),
+        sections: [
+          ...references.map((reference) => ({ kind: 'reference' as const, label: reference.title, text: reference.text })),
+          ...(set ? [{ kind: 'notes' as const, label: set.title, text: set.sourceMarkdown }] : [])
+        ]
       })
     : null;
 
