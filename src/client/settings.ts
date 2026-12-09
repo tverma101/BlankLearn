@@ -5,6 +5,7 @@
 
 import { EMPTY_AI, parseAiSettings, type AiSettings } from './ai/connections';
 import { AUTO_APPROVABLE, type AutoApproveTool } from './ai/actions';
+import { clampOutputTokens, DEFAULT_COST_WARN_USD, DEFAULT_OUTPUT_TOKENS } from './ai/context';
 
 export type { AiSettings } from './ai/connections';
 
@@ -27,6 +28,10 @@ export type Settings = {
   ai: AiSettings;
   /** Ask AI tools that may run without a confirmation card (AI-6). Off for every tool until the learner turns one on. */
   autoApprove: AutoApproveTool[];
+  /** The most a reply may use; passed to providers that require a cap. */
+  maxOutputTokens: number;
+  /** Ask before a send whose estimated maximum cost is above this many US dollars; 0 turns the prompt off. */
+  costWarnUsd: number;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -34,7 +39,9 @@ export const DEFAULT_SETTINGS: Settings = {
   welcomeDismissed: false,
   nav: 'auto',
   ai: EMPTY_AI,
-  autoApprove: []
+  autoApprove: [],
+  maxOutputTokens: DEFAULT_OUTPUT_TOKENS,
+  costWarnUsd: DEFAULT_COST_WARN_USD
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -49,12 +56,17 @@ export function parseSettings(raw: string | null): Settings {
   }
   if (!isRecord(value)) return { ...DEFAULT_SETTINGS, ai: { connections: [], active: null }, autoApprove: [] };
   const goal = typeof value.dailyGoal === 'number' && Number.isFinite(value.dailyGoal) ? Math.round(value.dailyGoal) : DEFAULT_GOAL;
+  const warn = typeof value.costWarnUsd === 'number' && Number.isFinite(value.costWarnUsd) ? value.costWarnUsd : DEFAULT_COST_WARN_USD;
   return {
     dailyGoal: Math.min(500, Math.max(1, goal)),
     welcomeDismissed: value.welcomeDismissed === true,
     nav: NAV_STYLES.find((n) => n === value.nav) ?? 'auto',
     ai: parseAiSettings(value.ai),
-    autoApprove: Array.isArray(value.autoApprove) ? AUTO_APPROVABLE.filter((name) => (value.autoApprove as unknown[]).includes(name)) : []
+    autoApprove: Array.isArray(value.autoApprove) ? AUTO_APPROVABLE.filter((name) => (value.autoApprove as unknown[]).includes(name)) : [],
+    maxOutputTokens: clampOutputTokens(
+      typeof value.maxOutputTokens === 'number' ? value.maxOutputTokens : DEFAULT_OUTPUT_TOKENS
+    ),
+    costWarnUsd: Math.min(100, Math.max(0, warn))
   };
 }
 

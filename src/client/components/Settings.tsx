@@ -14,6 +14,7 @@ import { downloadTextFile } from '../exportAnki';
 import { routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from '../route';
 import type { Appearance, NavStyle, Settings as SettingsValue } from '../settings';
 import { AUTO_APPROVABLE, AUTO_APPROVE_LABELS } from '../ai/actions';
+import { clampOutputTokens } from '../ai/context';
 import AiConnections from './AiConnections';
 import PrivacyNote from './PrivacyNote';
 
@@ -324,6 +325,37 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 <PrivacyNote kind="keys" lead="Optional: your own AI accounts for Create and Ask AI." onDetails={() => onSection('about')} />
               </p>
               <AiConnections ai={settings.ai} onChange={(ai) => onChange({ ...settings, ai })} />
+              <h4 className="settings-sub">Request size and cost</h4>
+              <p className="settings-hint">
+                Limits apply to Create and Ask AI. Token counts and prices are estimates, not a bill. A known model context window blocks an
+                oversized send instead of cutting text.
+              </p>
+              <Row label="Max output tokens" hint="256 to 8192">
+                <input
+                  className="text-input"
+                  type="number"
+                  min={256}
+                  max={8192}
+                  step={256}
+                  aria-label="Max output tokens"
+                  value={settings.maxOutputTokens}
+                  onChange={(event) => onChange({ ...settings, maxOutputTokens: clampOutputTokens(Number(event.target.value)) })}
+                />
+              </Row>
+              <Row label="Ask before spending" hint="US dollars, 0 turns it off">
+                <input
+                  className="text-input"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={0.05}
+                  aria-label="Cost warning threshold in US dollars"
+                  value={settings.costWarnUsd}
+                  onChange={(event) =>
+                    onChange({ ...settings, costWarnUsd: Math.min(100, Math.max(0, Number(event.target.value) || 0)) })
+                  }
+                />
+              </Row>
               <h4 className="settings-sub">Assistant actions</h4>
               <p className="settings-hint">
                 When Ask AI wants to save something, it shows a card in the chat so you can check, edit or cancel it first. You can let these run

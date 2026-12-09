@@ -28,7 +28,17 @@ import {
   searchConversations,
   type Conversation
 } from '../ai/conversations';
-import { resolveChoice, toolSupport, type AiChoice, type AiSettings } from '../ai/connections';
+import { modelInfo, resolveChoice, toolSupport, type AiChoice, type AiSettings } from '../ai/connections';
+import {
+  costNeedsConfirmation,
+  estimateContext,
+  estimateLine,
+  DEFAULT_COST_WARN_USD,
+  DEFAULT_OUTPUT_TOKENS,
+  formatCost,
+  overageMessage,
+  type ContextEstimate
+} from '../ai/context';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, type AgentTurn } from '../ai/providers';
 import { prepareCall, toolDefinitions, type ToolContext } from '../ai/tools';
@@ -50,6 +60,8 @@ type Props = {
   /** The set on screen, attached by default. */
   contextSetId: string | null;
   ai: AiSettings;
+  maxOutputTokens?: number;
+  costWarnUsd?: number;
   onAiChange: (ai: AiSettings) => void;
   onManage: () => void;
   /** Opens Settings → About & privacy. */
@@ -90,7 +102,7 @@ const settle = (actions: readonly ActionRecord[], why: string): ActionRecord[] =
  * is studying. Replies can link straight to a set's flashcards, a test or
  * review, and cards in a reply can be saved into a set.
  */
-export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage, onPrivacy, onCreate, onCreateSet, onAddCards, tools, autoApprove = [], onClose, request }: Props) {
+export default function Assistant({ sets, contextSetId, ai, maxOutputTokens = DEFAULT_OUTPUT_TOKENS, costWarnUsd = DEFAULT_COST_WARN_USD, onAiChange, onManage, onPrivacy, onCreate, onCreateSet, onAddCards, tools, autoApprove = [], onClose, request }: Props) {
   const initial = useRef<{ threads: Conversation[]; activeId: string } | null>(null);
   if (initial.current === null) {
     const saved = loadConversations();
@@ -130,6 +142,7 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
   const [plus, setPlus] = useState<'closed' | 'actions' | 'notes'>('closed');
   const [slashActive, setSlashActive] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
+  const [confirmCost, setConfirmCost] = useState(false);
   const slashId = useId();
   const abort = useRef<AbortController | null>(null);
   const activeIdRef = useRef(activeId);
@@ -160,6 +173,18 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
     );
   };
 
+  const asked = withContext(draft, context).trim();
+  const useTools = Boolean(tools) && resolved ? toolSupport(resolved.connection, resolved.model) : false;
+  const estimate: ContextEstimate | null = resolved
+    ? estimateContext({
+        system: systemPrompt(attached ? { title: attached.title, sourceMarkdown: attached.sourceMarkdown } : null, sets, useTools),
+        messages: historyTurns([...messages, ...(asked ? [{ role: 'user' as const, content: asked, at: 0 }] : [])].slice(-CONTEXT_TURNS)),
+        tools: useTools ? toolDefinitions() : undefined,
+        maxOutputTokens,
+        info: modelInfo(resolved.connection, resolved.model)
+      })
+    : null;
+
   useEffect(() => {
     lastActiveId = activeId;
   }, [activeId]);
@@ -167,6 +192,7 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
     const saved = saveConversations(threads);
     setStorageWarning(saved.ok ? null : saved.error);
   }, [threads]);
+  useEffect(() => setConfirmCost(false), [draft, context, attachedId, messages.length]);
   useEffect(() => saveChatChoice(choice), [choice]);
   useEffect(() => {
     if (!choice) return;
@@ -347,6 +373,7 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
           baseUrl: resolved.connection.baseUrl,
           system: systemPrompt(notes ? { title: notes.title, sourceMarkdown: notes.sourceMarkdown } : null, sets, useTools),
           messages: historyTurns(next.slice(-CONTEXT_TURNS)),
+          maxTokens: maxOutputTokens,
           ...(useTools ? { tools: toolDefinitions() } : {})
         },
         tools ? runner(tools) : async () => ({ error: 'No tools here.' }),
@@ -390,9 +417,13 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
     inputRef.current?.focus();
   }, [request, sets]);
 
-  const canSend = ready && streaming === null && (draft.trim() !== '' || context !== null);
+  const canSend = ready && streaming === null && (draft.trim() !== '' || context !== null) && !estimate?.over;
   const submit = () => {
     if (!canSend) return;
+    if (estimate && costNeedsConfirmation(estimate, costWarnUsd) && !confirmCost) {
+      setConfirmCost(true);
+      return;
+    }
     const text = withContext(draft, context);
     setContext(null);
     void send(text);
@@ -767,6 +798,22 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
             </p>
           )}
           {!ready && <KeyForm connection={resolved.connection} onManage={onManage} />}
+          {estimate && (
+            <p className="meta as-estimate">
+              {estimateLine(estimate)} <span className="as-estimate-note">(estimate)</span>
+            </p>
+          )}
+          {estimate?.over && (
+            <p className="alert alert-error" role="alert">
+              {overageMessage(estimate)}
+            </p>
+          )}
+          {estimate && !estimate.over && costNeedsConfirmation(estimate, costWarnUsd) && (
+            <p className="meta as-cost-warn" role="status">
+              This send could cost up to {formatCost(estimate.cost)}; your warning threshold is ${costWarnUsd.toFixed(2)}.{' '}
+              {confirmCost ? 'Click Send anyway to confirm.' : 'Click Send again to confirm.'}
+            </p>
+          )}
           {(attached || context) && (
             <ul className="as-chips" aria-label="Sent with your message">
               {attached && (
@@ -877,7 +924,7 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
               </button>
             ) : (
               <button type="submit" className="btn btn-primary btn-sm" disabled={!canSend}>
-                Send
+                {confirmCost ? 'Send anyway' : 'Send'}
               </button>
             )}
           </div>
