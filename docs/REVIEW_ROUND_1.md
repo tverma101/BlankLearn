@@ -4,7 +4,7 @@ Updated: 2026-12-08
 
 Round 1 consisted of four read-only review lanes: core correctness, server/security, UX/accessibility, and adversarial edge cases. This document keeps those findings but records their current state on main at `b793d1b`, after the 802-test suite and the ENG-1 quality gate were re-run.
 
-Tracker at a glance: **REV-1 is closed** against the committed CI gate; the 100 KiB budget is restored and CI-gated at an approved best-of-three 1000 ms (the local 500 ms budget remains), and the HTTP schemas match the core 4,000-blank ceiling; **ENG-1 through ENG-4 are closed**; **ENG-5 is partial**; **ENG-6's 0.80 target is met at 112/138 (0.812)**; **ENG-7 is open**; **ENG-8 is partial**.
+Tracker at a glance: **REV-1 is closed**. The HTTP schemas match the core 4,000-blank ceiling, and the 100 KiB timing probe is available on demand. **ENG-1 through ENG-4 are closed**. **ENG-5 is partial**. **ENG-6's 0.80 target is met at 112/138 (0.812)**. **ENG-7 is open**. **ENG-8 is partial**.
 
 Status legend:
 
@@ -17,7 +17,7 @@ Status legend:
 
 | Priority | Status | Finding | Current state |
 |---|---|---|---|
-| Critical | **Fixed; closed against the committed CI gate** | CPU-bound generation can monopolise the Fastify event loop. | Complexity budgets, candidate/blank caps, indexed range lookups and memoized term proofs are merged (PR #90), and PR #107 restored and CI-gated the 100 KiB probe: local medians are **336 ms** under the 500 ms local acceptance budget, while CI runs the same probe with a documented best-of-three 1000 ms gate (CI medians **575-588 ms**). The literal "under 500 ms on CI hardware" wording is superseded by that committed gate; the local 500 ms budget remains. Close-out probe on `fa78535`: HTTP caps return `400 VALIDATION` at 100000/4001 and `200` at 4000; a split-grapheme include returns `422 OVERRIDE_FRAGMENT`; local benchmark medians were **462/486 ms** in two runs (one 652 ms sample on a loaded host). The HTTP cap policy is fixed as of #139. |
+| Critical | Fixed | CPU-bound generation can monopolise the Fastify event loop. | Complexity budgets, candidate and blank caps, indexed range lookups and memoized term proofs landed in PR #90. Close-out checks at `fa78535` verified the HTTP caps at 4,000 blanks and confirmed that a split-grapheme include returns `422 OVERRIDE_FRAGMENT`. The HTTP cap policy is fixed as of #139. PR #107 added the 100 KiB probe, now available on demand via `npm run benchmark:100k`. |
 | Critical | Fixed | Manual ranges could split UTF-16 surrogate pairs or graphemes. | Ranges are expanded outward in `src/core/ranges.ts`; core and HTTP coverage is in `tests/core/robustness.test.ts` and `tests/server/study-guide.e2e.test.ts`. |
 | High | Fixed | Placeholder-shaped user text could corrupt core Anki export. | Core export resolves placeholders by matching real blank ids and leaves unmatched literals alone (`src/core/export.ts`, `tests/core/export.test.ts`). |
 | High | Fixed | HTML entities were tokenized as ordinary words. | Entities are protected spans; `tests/core/markdown.test.ts` and `tests/core/candidates.test.ts` cover them. |
@@ -89,7 +89,7 @@ Representative inputs from the original review now have regression coverage acro
 
 ## Recommended implementation order
 
-1. **REV-1:** closed on `fa78535`; its HTTP cap policy is fixed by #139, the 100 KiB budget is CI-gated by PR #107 at a best-of-three 1000 ms, and the local 500 ms budget remains.
+1. **REV-1:** closed on `fa78535`. Its HTTP cap policy is fixed by #139.
 2. **ENG-5 recall:** prove or select compound subjects such as `electron transport chain`; ENG-6's 0.80 target is met, and the remaining misses are spacing/position-blocked rather than selector gaps.
 3. **ENG-7:** replace the single difficulty scalar with named levels that differ on every fixture.
 4. **ENG-8 acceptance:** add labelled expected facts and a precision/recall harness, or explicitly re-scope the acceptance.
