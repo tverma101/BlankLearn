@@ -4,6 +4,7 @@
  * provider when they press Send or Create.
  */
 
+import { hashString } from '../../core/hash';
 import { byteLength } from '../readNotes';
 
 export type ReferenceKind = 'saved-set' | 'file' | 'pasted-text' | 'draft-notes';
@@ -39,7 +40,8 @@ export function referenceFromSet(set: { id: string; title: string; sourceMarkdow
 
 export function referenceFromFile(fileName: string, text: string): AiReference {
   return {
-    id: `file:${fileName}:${byteLength(text)}`,
+    // Name and size alone collide for different files; the content fingerprint keeps them distinct.
+    id: `file:${fileName}:${byteLength(text)}:${hashString(text).slice(0, 20)}`,
     kind: 'file',
     title: fileName,
     text,

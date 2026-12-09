@@ -151,4 +151,21 @@ describe('AI references', () => {
     expect(screen.getByText('File: cells.txt')).toBeTruthy();
     expect(screen.getByText('Text: Lecture')).toBeTruthy();
   });
+
+  it('keeps two different files with the same name and byte length', async () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'References' }));
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, {
+      target: {
+        files: [
+          new File(['alpha'], 'notes.txt', { type: 'text/plain' }),
+          new File(['bravo'], 'notes.txt', { type: 'text/plain' })
+        ]
+      }
+    });
+    await waitFor(() => expect(screen.getByTestId('count').textContent).toBe('2'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getAllByText('File: notes.txt')).toHaveLength(2);
+  });
 });
