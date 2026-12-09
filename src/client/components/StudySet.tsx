@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CardEdits, StudyCard } from '../../core/facts';
 import type { ReviewOutcome } from '../../core/review';
 import type { TestResult } from '../../core/study';
@@ -13,10 +13,12 @@ import Learn from './Learn';
 import Match, { formatTenths } from './Match';
 import NavIcon from './NavIcon';
 import PracticeTest from './PracticeTest';
-import Recall from './Recall';
 import ProgressPanel from './ProgressPanel';
 import SetCards from './SetCards';
 import type { OnAsk } from '../ai/ask';
+
+// Recall's Markdown/math renderer is large and this mode is opened rarely.
+const Recall = lazy(() => import('./Recall'));
 
 /** A set's home (overview) or one of its study modes, each on its own page. */
 export type Mode = 'overview' | 'blanks' | 'flashcards' | 'learn' | 'test' | 'match' | 'recall';
@@ -367,25 +369,27 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, onOpenMode }:
   }
   if (mode === 'recall') {
     return (
-      <Recall
-        title={title}
-        notes={source.sourceMarkdown}
-        cards={cards}
-        best={recallBest(progress)}
-        onAsk={onAsk}
-        onChecked={({ recalled, missed }) =>
-          updateProgress((p) => {
-            const withAttempt = addAttempt(p, { at: Date.now(), mode: 'recall', correct: recalled.length, total: recalled.length + missed.length, missed });
-            const outcomes = [...recalled.map((id) => [id, 'self-known'] as [string, ReviewOutcome]), ...missed.map((id) => [id, 'self-learning'] as [string, ReviewOutcome])];
-            return recordOutcomes(withAttempt, outcomes, today());
-          })
-        }
-        onStudyMissed={(ids) => {
-          // A new flashcards pass with only the missed cards left to sort: the recalled ones count as known.
-          updateProgress((p) => ({ ...p, known: cards.map((c) => c.id).filter((id) => !ids.includes(id)), learning: [] }));
-          onOpenMode?.('flashcards');
-        }}
-      />
+      <Suspense fallback={<CardsLoading />}>
+        <Recall
+          title={title}
+          notes={source.sourceMarkdown}
+          cards={cards}
+          best={recallBest(progress)}
+          onAsk={onAsk}
+          onChecked={({ recalled, missed }) =>
+            updateProgress((p) => {
+              const withAttempt = addAttempt(p, { at: Date.now(), mode: 'recall', correct: recalled.length, total: recalled.length + missed.length, missed });
+              const outcomes = [...recalled.map((id) => [id, 'self-known'] as [string, ReviewOutcome]), ...missed.map((id) => [id, 'self-learning'] as [string, ReviewOutcome])];
+              return recordOutcomes(withAttempt, outcomes, today());
+            })
+          }
+          onStudyMissed={(ids) => {
+            // A new flashcards pass with only the missed cards left to sort: the recalled ones count as known.
+            updateProgress((p) => ({ ...p, known: cards.map((c) => c.id).filter((id) => !ids.includes(id)), learning: [] }));
+            onOpenMode?.('flashcards');
+          }}
+        />
+      </Suspense>
     );
   }
   return (
