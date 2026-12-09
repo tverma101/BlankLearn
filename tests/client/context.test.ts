@@ -32,9 +32,33 @@ describe('context and cost estimates', () => {
     expect(estimate.inputTokens).toBeGreaterThan(8_000);
     expect(estimate.over).toBe(true);
     expect(estimate.overBy).toBe(estimate.totalTokens - 8_000);
-    expect(overageMessage(estimate)).toContain('Nothing is being removed automatically');
+    const message = overageMessage(estimate);
+    expect(message).toContain('To fit, remove the');
+    expect(message).toContain('oldest turn');
+    expect(message).toContain('You “question 0');
+    expect(message).not.toContain('Nothing is being removed automatically');
     expect(estimateLine(estimate)).toContain('input');
     expect(estimateLine(estimate)).toContain('context');
+  });
+
+  it('names the exact notes section and turns a fitting request leaves out', () => {
+    const notes = 'x'.repeat(4_000);
+    const estimate = estimateContext({
+      system: notes,
+      messages: [
+        { role: 'user', content: 'earlier question' },
+        { role: 'assistant', content: 'earlier answer' },
+        { role: 'user', content: 'Explain cells' }
+      ],
+      maxOutputTokens: 256,
+      info: { id: 'small', context: 500 },
+      sections: [{ kind: 'notes', label: 'Cells', text: notes }]
+    });
+    const message = overageMessage(estimate);
+    expect(message).toContain('To fit, remove the 2 oldest turns (You “earlier question”, AI “earlier answer”)');
+    expect(message).toContain('notes “Cells”');
+    expect(message).toContain('Nothing is removed or sent automatically');
+    expect(message).not.toContain('Nothing is being removed automatically');
   });
 
   it('never claims a hard limit when the model window is unknown', () => {

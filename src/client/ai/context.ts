@@ -12,6 +12,29 @@ export const MAX_OUTPUT_TOKENS = 8_192;
 export const DEFAULT_OUTPUT_TOKENS = 4_096;
 export const DEFAULT_COST_WARN_USD = 0.25;
 
+/** A named attachment that can be removed to make a request fit. */
+export type ContextSection = {
+  kind: 'notes' | 'reference' | 'context';
+  label: string;
+  text: string;
+};
+
+/** One exact item an overage plan would remove, with its approximate cost. */
+export type OverageDrop = {
+  kind: ContextSection['kind'] | 'turn';
+  label: string;
+  tokens: number;
+};
+
+export type OveragePlan = {
+  /** Items to remove, in the order shown to the learner. */
+  drops: OverageDrop[];
+  /** Tokens still over after those drops; zero when the plan fits. */
+  remaining: number;
+  /** A max-output cap that fits after the drops, when one exists. */
+  outputMax?: number;
+};
+
 export type ContextEstimate = {
   /** Approximate tokens sent: system prompt, tools, notes/context, turns and draft. */
   inputTokens: number;
@@ -24,6 +47,8 @@ export type ContextEstimate = {
   over: boolean;
   /** How many tokens over a known window; zero when none. */
   overBy: number;
+  /** Exact removable items, present only while the request is over. */
+  overage?: OveragePlan;
   /** Approximate maximum cost in US dollars, from cached per-million prices. */
   cost?: number;
   /** Pricing is absent or only partly known. */
@@ -39,6 +64,8 @@ export type EstimateInput = {
   tools?: unknown;
   maxOutputTokens: number;
   info?: ModelInfo;
+  /** Named attachments included in `system` or `messages`, used only to plan an overage. */
+  sections?: readonly ContextSection[];
 };
 
 export function clampOutputTokens(value: number): number {
@@ -49,7 +76,50 @@ export function clampOutputTokens(value: number): number {
 /** About four characters a token, the same estimate the rest of the client uses. */
 const tokens = (text: string) => Math.ceil(text.length / 4);
 
-export function estimateContext({ system, messages, draft = '', tools, maxOutputTokens, info }: EstimateInput): ContextEstimate {
+const preview = (text: string): string => {
+  const one = text.replace(/\s+/g, ' ').trim();
+  return one.length > 32 ? `${one.slice(0, 31)}…` : one || '(empty)';
+};
+
+const turnLabel = (turn: ChatTurn): string => `${turn.role === 'user' ? 'You' : turn.role === 'assistant' ? 'AI' : 'System'} “${preview(turn.content)}”`;
+
+const sectionOrder: Record<ContextSection['kind'], number> = { context: 0, reference: 1, notes: 2 };
+
+/**
+ * A deterministic fit plan: oldest conversation turns first, then the context
+ * chip, references, and finally the attached notes. The last message is the
+ * current question or creation prompt, so it is never in the drop plan.
+ */
+export function planOverage(input: {
+  overBy: number;
+  messages: readonly ChatTurn[];
+  sections: readonly ContextSection[];
+  inputTokens: number;
+  outputTokens: number;
+  contextWindow: number;
+}): OveragePlan {
+  let remaining = input.overBy;
+  const drops: OverageDrop[] = [];
+  for (const turn of input.messages.slice(0, -1)) {
+    if (remaining <= 0) break;
+    const cost = tokens(turn.content);
+    drops.push({ kind: 'turn', label: turnLabel(turn), tokens: cost });
+    remaining -= cost;
+  }
+  for (const section of [...input.sections].sort((a, b) => sectionOrder[a.kind] - sectionOrder[b.kind])) {
+    if (remaining <= 0) break;
+    const cost = tokens(section.text);
+    drops.push({ kind: section.kind, label: section.label, tokens: cost });
+    remaining -= cost;
+  }
+  const outputMax =
+    remaining > 0 && input.inputTokens + MIN_OUTPUT_TOKENS <= input.contextWindow
+      ? Math.max(MIN_OUTPUT_TOKENS, input.outputTokens - remaining)
+      : undefined;
+  return { drops, remaining: Math.max(0, remaining), ...(outputMax !== undefined ? { outputMax } : {}) };
+}
+
+export function estimateContext({ system, messages, draft = '', tools, maxOutputTokens, info, sections = [] }: EstimateInput): ContextEstimate {
   const outputTokens = clampOutputTokens(maxOutputTokens);
   const turnChars = messages.reduce((n, m) => n + m.content.length, 0);
   const toolChars = tools === undefined ? 0 : JSON.stringify(tools).length;
@@ -57,6 +127,10 @@ export function estimateContext({ system, messages, draft = '', tools, maxOutput
   const totalTokens = inputTokens + outputTokens;
   const contextWindow = typeof info?.context === 'number' && info.context > 0 ? info.context : undefined;
   const over = contextWindow !== undefined && totalTokens > contextWindow;
+  const overage =
+    over && contextWindow !== undefined
+      ? planOverage({ overBy: totalTokens - contextWindow, messages, sections, inputTokens, outputTokens, contextWindow })
+      : undefined;
   const priceKnown = typeof info?.priceIn === 'number' && typeof info?.priceOut === 'number';
   const cost = priceKnown ? (inputTokens * info.priceIn!) / 1_000_000 + (outputTokens * info.priceOut!) / 1_000_000 : undefined;
   return {
@@ -66,6 +140,7 @@ export function estimateContext({ system, messages, draft = '', tools, maxOutput
     ...(contextWindow !== undefined ? { contextWindow } : {}),
     over,
     overBy: over ? totalTokens - contextWindow : 0,
+    ...(overage ? { overage } : {}),
     ...(cost !== undefined ? { cost } : {}),
     priceKnown
   };
@@ -90,12 +165,34 @@ export function estimateLine(estimate: ContextEstimate): string {
   return parts.join(' · ');
 }
 
-/** What the overage warning says: what is sent and that nothing is cut automatically. */
+/** What the overage warning says: the exact sections/turns a fitting request leaves out. */
 export function overageMessage(estimate: ContextEstimate): string {
   const budget = estimate.contextWindow !== undefined ? `~${formatTokens(estimate.contextWindow)} token` : 'the model';
-  return `This request is about ${formatTokens(estimate.totalTokens)} tokens, over ${budget} window by ~${formatTokens(
-    estimate.overBy
-  )}. Nothing is being removed automatically: remove attached notes or a context chip, lower max output, or start a new chat.`;
+  let message = `This request is about ${formatTokens(estimate.totalTokens)} tokens, over ${budget} window by ~${formatTokens(estimate.overBy)}.`;
+  const plan = estimate.overage;
+  const drops = plan?.drops ?? [];
+  if (drops.length) {
+    const turns = drops.filter((drop) => drop.kind === 'turn');
+    const sections = drops.filter((drop) => drop.kind !== 'turn');
+    const parts = [
+      ...(turns.length
+        ? [`${turns.length === 1 ? 'the oldest turn' : `the ${turns.length} oldest turns`} (${turns.map((drop) => drop.label).join(', ')})`]
+        : []),
+      ...sections.map(
+        (drop) => `${drop.kind === 'notes' ? 'notes' : drop.kind === 'reference' ? 'reference' : 'context chip'} “${drop.label}” (~${formatTokens(drop.tokens)})`
+      )
+    ];
+    message += ` To fit, remove ${parts.join('; ')}.`;
+  } else {
+    message += ' No notes, references, or earlier turns can be removed.';
+  }
+  if (plan && plan.remaining > 0) {
+    message +=
+      plan.outputMax !== undefined
+        ? ` That still leaves ~${formatTokens(plan.remaining)} over; lower max output to at most ~${formatTokens(plan.outputMax)}.`
+        : ' The instructions and draft alone exceed this window; shorten the draft or use a larger-window model.';
+  }
+  return `${message} Nothing is removed or sent automatically.`;
 }
 
 /** An extra confirmation is needed when a known cost exceeds the learner's threshold. */
