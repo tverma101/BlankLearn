@@ -7,6 +7,7 @@
  *   mock-tool     one tool call, then text after the tool result comes back
  *   mock-delay    a slow text stream that notices disconnects
  *   mock-malformed a truncated tool-call argument stream
+ *   mock-visuals  a slow stream with a diagram, a chart, a graph and a progress view
  *   mock-401      401 with the request's key in the message
  *   mock-429      429 rate limit
  *
@@ -39,6 +40,7 @@ const MODELS = [
   { id: 'mock-tool', object: 'model', owned_by: 'blanklearn-tests', tools: true },
   { id: 'mock-delay', object: 'model', owned_by: 'blanklearn-tests', tools: false },
   { id: 'mock-malformed', object: 'model', owned_by: 'blanklearn-tests' },
+  { id: 'mock-visuals', object: 'model', owned_by: 'blanklearn-tests', tools: false },
   { id: 'mock-recall', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-recall-bad', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-401', object: 'model', owned_by: 'blanklearn-tests' },
@@ -87,6 +89,49 @@ function sendChunks(res: ServerResponse, chunks: readonly string[], delay = 0) {
 }
 
 const textChunks = () => ['data: {"choices":[{"index":0,"delta":{"content":"Mock "}}]}\n\n', 'data: {"choices":[{"index":0,"delta":{"content":"reply."}}]}\n\ndata: [DONE]\n\n'];
+
+/** A reply with every kind of visual, for the chat's fenced-block renderers. */
+export const VISUALS_REPLY = [
+  'The light reactions make ATP and NADPH; the Calvin cycle spends them to fix CO₂.',
+  '',
+  '```mermaid',
+  'flowchart LR',
+  '  L[Light] --> LR[Light reactions]',
+  '  W[H₂O] --> LR',
+  '  LR --> O[O₂]',
+  '  LR -->|ATP, NADPH| CC[Calvin cycle]',
+  '  C[CO₂] --> CC',
+  '  CC --> G[Glucose]',
+  '```',
+  '',
+  'Boiling point rises with chain length:',
+  '',
+  '```vega-lite',
+  '{"title":"Boiling points of alkanes","data":{"values":[{"alkane":"Methane","bp":-162},{"alkane":"Ethane","bp":-89},{"alkane":"Propane","bp":-42},{"alkane":"Butane","bp":-1},{"alkane":"Pentane","bp":36},{"alkane":"Hexane","bp":69}]},"mark":"bar","encoding":{"x":{"field":"alkane","type":"nominal","sort":null,"title":null},"y":{"field":"bp","type":"quantitative","title":"°C"}}}',
+  '```',
+  '',
+  'The derivative of sin x is cos x:',
+  '',
+  '```plot',
+  '{"title":"sin x and its derivative","x":["-2pi","2pi"],"fns":["sin(x)","cos(x)"]}',
+  '```',
+  '',
+  'And here is what you have due:',
+  '',
+  '```stats',
+  '{"view":"forecast"}',
+  '```'
+].join('\n');
+
+/** Text cut into small streamed deltas, so a block arrives over several chunks. */
+const streamed = (text: string, size = 24) => {
+  const chunks: string[] = [];
+  for (let i = 0; i < text.length; i += size) {
+    chunks.push(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: text.slice(i, i + size) } }] })}\n\n`);
+  }
+  chunks.push('data: [DONE]\n\n');
+  return chunks;
+};
 
 function errorBody(status: number, key: string) {
   if (status === 401) return { error: { message: `Incorrect API key provided: ${key || 'none'}` } };
@@ -161,6 +206,11 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
         const chunks = textChunks();
         const timer = setTimeout(() => sendChunks(res, chunks, 25), 2_000);
         res.on('close', () => clearTimeout(timer));
+        return;
+      }
+      if (model === 'mock-visuals') {
+        sseHead(res);
+        sendChunks(res, streamed(VISUALS_REPLY), 15);
         return;
       }
       if (model === 'mock-malformed') {
