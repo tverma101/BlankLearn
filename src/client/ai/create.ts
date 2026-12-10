@@ -91,7 +91,8 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
  * model wrapped the whole reply in it. Code blocks inside the notes, and
  * replies that only start and end with separate code blocks, are kept as is.
  */
-export function notesFromReply(text: string): string {
+export function notesFromReply(reply: string): string {
+  const text = reply.replace(/\r\n?/g, '\n');
   const lines = text.trim().split('\n');
   const open = FENCE.exec(lines[0] ?? '');
   const close = FENCE.exec(lines[lines.length - 1] ?? '');

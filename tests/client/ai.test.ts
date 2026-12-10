@@ -284,6 +284,8 @@ describe('AI chat helpers', () => {
     expect(notesFromReply('```markdown\n# Cells\n\nText\n```')).toBe('# Cells\n\nText');
     expect(notesFromReply('# Cells')).toBe('# Cells');
     expect(notesFromReply('```md\n# Cells\n```\n')).toBe('# Cells');
+    expect(notesFromReply('```markdown\r\n# Cells\r\n\r\nText\r\n```\r\n')).toBe('# Cells\n\nText');
+    expect(notesFromReply('  ~~~markdown\n# Cells\n  ~~~')).toBe('# Cells');
     expect(notesFromReply('````markdown\n# Cells\n\n```js\nx()\n```\n````')).toBe('# Cells\n\n```js\nx()\n```');
     // A ```markdown wrapper around notes with their own code blocks loses only the wrapper.
     expect(notesFromReply('```markdown\n# Code\n\n```js\nx()\n```\n\nText\n```')).toBe('# Code\n\n```js\nx()\n```\n\nText');
