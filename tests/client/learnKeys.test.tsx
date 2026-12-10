@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Learn from '../../src/client/components/Learn';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
@@ -33,6 +33,7 @@ function installLearnFetch() {
 
 /** Learn beside fields that stand in for the Ask AI panel and Settings. */
 async function renderLearn() {
+  const listen = vi.spyOn(window, 'addEventListener');
   render(
     <>
       <Learn source={SOURCE} cards={CARDS} mastery={{}} onMastery={() => {}} />
@@ -48,6 +49,10 @@ async function renderLearn() {
     </>,
   );
   expect(await screen.findByText(/Pick the term/)).toBeTruthy();
+  // The shortcut listener is attached in a passive effect, which can run after
+  // the question is on screen; wait for it so key presses aren't raced.
+  await waitFor(() => expect(listen.mock.calls.some(([type]) => type === 'keydown')).toBe(true));
+  listen.mockRestore();
 }
 
 const answers = (calls: string[]) => calls.filter((url) => url === '/api/learn/answer').length;
