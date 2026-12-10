@@ -577,16 +577,54 @@ export default function App() {
   const deleteSets = useCallback(
     (ids: readonly string[]) => {
       if (!ids.length) return;
-      const undo = snapshotSets(ids);
+      const restoreSets = snapshotSets(ids);
+      // The open set is one of them: close it now so it isn't restored on reload
+      // or studied into new progress (as in deleteAllSets), and let Undo reopen
+      // it exactly as it was. The draft stays, as when deleting all sets.
+      const openId = generationInput ? recentIdFor(generationInput.sourceMarkdown) : null;
+      const closesOpen = openId !== null && ids.includes(openId);
+      const session = { source, difficulty, generationInput, exercise, answers, grade, retryIds, mode };
+      const undo = () => {
+        restoreSets();
+        if (!closesOpen) return;
+        setGenerationInput(session.generationInput);
+        setExercise(session.exercise);
+        setAnswers(session.answers);
+        setGrade(session.grade);
+        prevGradeRef.current = session.grade;
+        setRetryIds(session.retryIds);
+        setSource(session.source);
+        setDifficulty(session.difficulty);
+        setMode(session.mode);
+        focusedExerciseId.current = session.exercise?.exerciseId ?? null;
+      };
       const title = recent.find((item) => item.id === ids[0])?.title ?? 'set';
       ids.forEach(clearProgress);
       updateRecent((list) => list.filter((item) => !ids.includes(item.id)));
       setSelected((list) => list.filter((id) => !ids.includes(id)));
+      if (closesOpen) {
+        resetExercise();
+        setSource('');
+      }
       const label = (n: number) => (n === 1 ? `Deleted ${title}.` : `Deleted ${n} sets.`);
       // Deletes made while the last one's toast shows share its Undo, so each stays recoverable.
       showToast({ text: label(ids.length), undo, group: { key: 'delete-sets', count: ids.length, label } });
     },
-    [recent, updateRecent, snapshotSets, showToast]
+    [
+      recent,
+      updateRecent,
+      snapshotSets,
+      showToast,
+      generationInput,
+      resetExercise,
+      source,
+      difficulty,
+      exercise,
+      answers,
+      grade,
+      retryIds,
+      mode
+    ]
   );
 
   // The fifth slot records the mode startQuiz opened, so a retry can reopen the same way.

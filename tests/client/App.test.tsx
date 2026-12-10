@@ -633,6 +633,46 @@ describe('first screen: files and recent quizzes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New set' }));
     expect(within(screen.getByRole('region', { name: 'Pick up' })).getByRole('button', { name: /Cells/ })).toBeTruthy();
   });
+
+  it('deleting the open set closes it, so a reload does not resurrect it (#230)', async () => {
+    installFetch();
+    seedExerciseSession();
+    saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: GENERATION_INPUT.sourceMarkdown, difficulty: 70, blankCount: 2 }, 1));
+    render(<App />);
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Delete / }));
+    await waitFor(() => expect(loadSession()?.exercise ?? null).toBeNull());
+    expect(loadSession()?.generationInput ?? null).toBeNull();
+
+    // A reload starts clean: no resurrected exercise.
+    cleanup();
+    history.replaceState(null, '', '/');
+    render(<App />);
+    expect(screen.queryByLabelText('Blank 1')).toBeNull();
+  });
+
+  it('undoing the delete of the open set reopens it with its answers (#230)', async () => {
+    installFetch();
+    seedExerciseSession();
+    saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: GENERATION_INPUT.sourceMarkdown, difficulty: 70, blankCount: 2 }, 1));
+    render(<App />);
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Delete / }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(loadSession()?.exercise).toBeTruthy());
+    expect(loadSession()?.generationInput).toEqual(GENERATION_INPUT);
+    expect(loadSession()?.answers).toEqual({ BL000001: 'mitochondria', BL000002: '' });
+    expect(within(screen.getByRole('region', { name: 'Library' })).getByRole('button', { name: /^Cells/ })).toBeTruthy();
+    // And a reload reopens the restored exercise with its answers.
+    cleanup();
+    history.replaceState(null, '', '/');
+    render(<App />);
+    expect(((await screen.findByLabelText('Blank 1')) as HTMLInputElement).value).toBe('mitochondria');
+  });
 });
 
 describe('two tabs (#192)', () => {
