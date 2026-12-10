@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import { clearSavedSession, loadSession, saveSession } from '../../src/client/storage';
 import { loadRecent, RECENT_KEY, recentIdFor, saveRecent, upsertRecent } from '../../src/client/recent';
-import { loadProgress } from '../../src/client/studyStore';
+import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { resetSaveHealth } from '../../src/client/saveHealth';
 import type { GenerateResponse } from '../../src/core/types';
@@ -341,6 +341,38 @@ describe('BlankLearn App flow', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Fill in blanks/ }));
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
     expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(3);
+  });
+
+  it('regenerating edited notes replaces the set and moves its progress (#196)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    const oldId = recentIdFor(SAMPLE_MARKDOWN);
+    updateStoredProgress(oldId, (p) => ({
+      ...p,
+      mastery: { card_0123456789abcdef: 2 },
+      edits: { added: [{ term: 'Lactate', definition: 'Made without oxygen' }] }
+    }));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
+    const edited = `${editingTextarea.value}\nExtra line.`;
+    fireEvent.change(editingTextarea, { target: { value: edited } });
+    fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Regenerate' })).toBeNull());
+
+    // One saved set, under the edited notes; the old row is gone.
+    const saved = loadRecent();
+    expect(saved.map((r) => r.sourceMarkdown)).toEqual([edited]);
+    const newId = recentIdFor(edited);
+    expect(saved[0]!.id).toBe(newId);
+    // Progress moved to the new id; nothing is stranded under the old one.
+    expect(loadProgress(newId).mastery).toEqual({ card_0123456789abcdef: 2 });
+    expect(loadProgress(newId).edits.added).toEqual([{ term: 'Lactate', definition: 'Made without oxygen' }]);
+    expect(loadProgress(oldId).mastery).toEqual({});
+    expect(loadProgress(oldId).edits.added ?? []).toEqual([]);
   });
 
   it('retries a failed grading operation as grading, without regenerating or erasing answers', async () => {
