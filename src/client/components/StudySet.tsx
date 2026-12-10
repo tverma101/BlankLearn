@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { dedupeCards, type CardEdits, type StudyCard } from '../../core/facts';
+import { dedupeCards, MAX_CARDS, type CardEdits, type StudyCard } from '../../core/facts';
 import type { ReviewOutcome } from '../../core/review';
 import type { TestResult } from '../../core/study';
 import { ApiError, fetchCards, type StudySource } from '../api';
@@ -202,6 +202,8 @@ export function SetCardList({ title, difficulty, study }: { title: string; diffi
       starred={progress.starred}
       mastery={progress.mastery}
       onToggleStar={toggleStar}
+      // The cards API takes at most MAX_CARDS cards and MAX_CARDS added rows.
+      room={MAX_CARDS - Math.max(cards.length, progress.edits.added?.length ?? 0)}
       onEdit={(card, next) => {
         if (!next) setUndo({ card, before: progress.edits });
         updateProgress((p) => ({ ...p, edits: editCard(p.edits, card, next) }));
