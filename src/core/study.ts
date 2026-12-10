@@ -38,6 +38,8 @@ export type QuestionResult = {
   id: string;
   cardIds: string[];
   correct: boolean;
+  /** Per-card outcome. Matching grades each pair separately; other kinds repeat the question outcome. */
+  cardResults: { cardId: string; correct: boolean }[];
   /** Accepted with a typo or as a close paraphrase; the UI shows the expected answer. */
   close: boolean;
   expected: string[];
@@ -323,17 +325,25 @@ export function gradeTest(
     const given = answers[q.id] ?? null;
     const context = q.cards.map((c) => c.context);
     const cardIds = q.cards.map((c) => c.id);
+    const forAllCards = (correct: boolean) => cardIds.map((cardId) => ({ cardId, correct }));
     if (q.type === 'matching') {
       const key = q.key as number[];
-      const correct = Array.isArray(given) && given.length === key.length && key.every((k, i) => given[i] === k);
-      return { id: q.id, cardIds, correct, close: false, expected: key.map((k) => q.options[k] as string), context };
+      const cardResults = q.cards.map((card, i) => ({
+        cardId: card.id,
+        correct: Array.isArray(given) && given[i] === key[i],
+      }));
+      const correct =
+        Array.isArray(given) && given.length === key.length && cardResults.every((r) => r.correct);
+      return { id: q.id, cardIds, cardResults, correct, close: false, expected: key.map((k) => q.options[k] as string), context };
     }
     if (q.type === 'choice') {
-      return { id: q.id, cardIds, correct: given === q.key, close: false, expected: [q.options[q.key as number] as string], context };
+      const correct = given === q.key;
+      return { id: q.id, cardIds, cardResults: forAllCards(correct), correct, close: false, expected: [q.options[q.key as number] as string], context };
     }
     if (q.type === 'true-false') {
       const card = q.cards[0] as StudyCard;
-      return { id: q.id, cardIds, correct: given === q.key, close: false, expected: [answerOf(card, q.answerSide)], context };
+      const correct = given === q.key;
+      return { id: q.id, cardIds, cardResults: forAllCards(correct), correct, close: false, expected: [answerOf(card, q.answerSide)], context };
     }
     const used = new Set(q.cards.map((card) => card.id));
     const otherAnswers = uniqueCards
@@ -342,7 +352,7 @@ export function gradeTest(
     const match = typeof given === 'string'
       ? matchTypedAnswer(q.key as string, given, q.answerSide, otherAnswers)
       : { correct: false, close: false };
-    return { id: q.id, cardIds, correct: match.correct, close: match.close, expected: [q.key as string], context };
+    return { id: q.id, cardIds, cardResults: forAllCards(match.correct), correct: match.correct, close: match.close, expected: [q.key as string], context };
   });
   return { testId, correct: results.filter((r) => r.correct).length, total: results.length, results };
 }

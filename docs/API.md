@@ -89,7 +89,12 @@ list entry or table cell is still honoured.
 - `POST /api/test/grade` the same fields plus `testId` and `answers` (keyed by
   question id) → `{ correct, total, results }` with expected answers and the
   source sentence. Matching answers are arrays of option indexes in cue order;
-  `-1` marks a cue the learner has not answered. Typo and definition-paraphrase
+  `-1` marks a cue the learner has not answered. Each result also carries
+  `cardResults` (`{ cardId, correct }[]`, one entry per card in `cardIds`
+  order): for matching, each pair is graded on its own, so a partly wrong
+  group gives mixed entries and an unanswered pair counts as missed; for
+  every other question type, the single entry repeats the question outcome.
+  Typo and definition-paraphrase
   tolerance never accepts another card's real answer on the same side, so
   near-identical terms cannot mark the wrong card correct. `409
   EXERCISE_MISMATCH` when the replayed paper differs.
