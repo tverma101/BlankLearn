@@ -545,6 +545,26 @@ describe('two tabs (#192)', () => {
   });
 });
 
+describe('Library size (#191)', () => {
+  it('keeps all 51 sets when a 51st is created', async () => {
+    installFetch();
+    let list = loadRecent();
+    for (let i = 0; i < 50; i += 1) list = upsertRecent(list, { sourceMarkdown: `# Set ${i}\n\nNotes ${i}.`, difficulty: 45, blankCount: 1 }, i + 1);
+    saveRecent(list);
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: GENERATION_INPUT.sourceMarkdown } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    const titles = loadRecent().map((r) => r.title);
+    expect(titles).toHaveLength(51);
+    expect(titles).toContain('Set 0');
+    expect(titles[0]).toBe('Cells');
+    // Pick up stays short; the full list is one click away.
+    fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+    expect(screen.getByRole('button', { name: 'All 51 sets' })).toBeTruthy();
+  });
+});
+
 describe('storage write failures (#193)', () => {
   it('shows a banner that stays when creating a set cannot be saved, and Retry saves it', async () => {
     installFetch();
