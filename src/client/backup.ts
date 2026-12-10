@@ -85,7 +85,7 @@ export function droppedEntryLabels(dropped: readonly string[]): string[] {
       setCount += 1;
       continue;
     }
-    const label = DROPPED_LABELS[key];
+    const label = Object.hasOwn(DROPPED_LABELS, key) ? DROPPED_LABELS[key] : undefined;
     if (!label) {
       unknownCount += 1;
       continue;

@@ -43,6 +43,8 @@ describe('full backup', () => {
     );
     expect(backup?.entries).toEqual({});
     expect(droppedEntryLabels(backup?.dropped ?? [])).toEqual(['chat history', 'progress for 2 sets', '1 unrecognised entry']);
+    // Crafted keys must not read inherited Object.prototype members as labels.
+    expect(droppedEntryLabels(['__proto__', 'constructor', 'toString'])).toEqual(['3 unrecognised entries']);
   });
 
   it('restores a Library index over 2M characters, since the Library has no set cap (#191)', () => {
