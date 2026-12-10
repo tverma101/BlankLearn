@@ -173,12 +173,18 @@ export function mergeRecent(
   return [...upserts, ...stored.filter((r) => !drop.has(r.id))].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_RECENT);
 }
 
+/** The stored form of the list: null removes the key. */
+export function serializeRecent(list: readonly RecentQuiz[]): string | null {
+  return list.length === 0 ? null : JSON.stringify(list.slice(0, MAX_RECENT));
+}
+
 /** Write the list; false when the browser refused (quota, private mode or no storage). */
 export function saveRecent(list: readonly RecentQuiz[], storage: StorageLike | null = defaultStorage()): boolean {
   if (!storage) return false;
   try {
-    if (list.length === 0) storage.removeItem(RECENT_KEY);
-    else storage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, MAX_RECENT)));
+    const text = serializeRecent(list);
+    if (text === null) storage.removeItem(RECENT_KEY);
+    else storage.setItem(RECENT_KEY, text);
     return true;
   } catch {
     return false;

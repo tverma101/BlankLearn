@@ -1,6 +1,7 @@
 import type { CardEdits } from '../core/facts';
 import type { ReviewItem } from '../core/review';
 import type { LearnState } from '../core/study';
+import { forgetWrite, persist, unsavedValue } from './saveHealth';
 
 export type AttemptMode = 'notes' | 'learn' | 'test' | 'review' | 'recall';
 /** How a recall attempt was checked: deterministically, or with the learner's own AI. */
@@ -99,7 +100,8 @@ function attemptsOf(value: unknown): Attempt[] {
 /** Load progress for one set, dropping anything malformed. */
 export function loadProgress(setId: string): SetProgress {
   try {
-    const raw = localStorage.getItem(PREFIX + setId);
+    // Progress the browser refused to store stays in use for this visit until a retry saves it.
+    const raw = unsavedValue(PREFIX + setId) ?? localStorage.getItem(PREFIX + setId);
     if (!raw) return { ...EMPTY };
     const value = JSON.parse(raw) as Partial<SetProgress>;
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
@@ -121,15 +123,14 @@ export function loadProgress(setId: string): SetProgress {
   }
 }
 
-export function saveProgress(setId: string, progress: SetProgress): void {
-  try {
-    localStorage.setItem(PREFIX + setId, JSON.stringify(progress));
-  } catch {
-    // Storage full or blocked: progress just isn't kept.
-  }
+/** Store one set's progress; false when the browser refused (the progress stays for this visit). */
+export function saveProgress(setId: string, progress: SetProgress): boolean {
+  const text = JSON.stringify(progress);
+  return persist(PREFIX + setId, () => text);
 }
 
 export function clearProgress(setId: string): void {
+  forgetWrite(PREFIX + setId);
   try {
     localStorage.removeItem(PREFIX + setId);
   } catch {

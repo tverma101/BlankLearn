@@ -743,7 +743,8 @@ kbd + kbd { margin-left: 2px; }
   box-shadow: inset 3px 0 0 var(--bad);
 }
 .alert strong { font-weight: 600; }
-.alert-actions { display: flex; gap: 8px; }
+.alert-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.save-status:focus { outline: none; }
 
 .stale-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .stale-note p { margin: 0; }
