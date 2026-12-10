@@ -10,7 +10,7 @@ import { recentIdFor } from '../../src/client/recent';
 import { clearSavedSession } from '../../src/client/storage';
 import { resetSaveHealth } from '../../src/client/saveHealth';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
-import { applyCardEdits, extractCards } from '../../src/core/facts';
+import { applyCardEdits, droppedEditCounts, extractCards } from '../../src/core/facts';
 import { buildTest, checkLearnAnswer, gradeTest, learnRound } from '../../src/core/study';
 import { makeGenerateResponse, makeGradeResponse } from './fixtures';
 
@@ -60,8 +60,12 @@ function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boole
           return fakeResponse(makeGenerateResponse());
         case '/api/grade':
           return fakeResponse(gradeFor(body));
-        case '/api/cards':
-          return fakeResponse({ cards: cardsFor() });
+        case '/api/cards': {
+          const droppedEdits = droppedEditCounts(extractCards(body.sourceMarkdown), body.edits);
+          return fakeResponse(
+            droppedEdits.changed || droppedEdits.added ? { cards: cardsFor(), droppedEdits } : { cards: cardsFor() }
+          );
+        }
         case '/api/test':
           return fakeResponse(buildTest(cardsFor(), body.config, body.seed));
         case '/api/test/grade':
@@ -624,6 +628,19 @@ describe('mode work kept between visits', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Shuffled' }));
     expect(loadProgress(recentIdFor(NOTES)).flashcardOrder ?? null).toBeNull();
+  });
+});
+
+describe('saved card edits that no longer apply', () => {
+  it('tells the learner instead of dropping the edit silently', async () => {
+    installStudyFetch();
+    // A saved added card that duplicates an extracted card can never be applied.
+    updateStoredProgress(recentIdFor(NOTES), (p) => ({
+      ...p,
+      edits: { added: [{ term: CARDS[0]!.term, definition: CARDS[0]!.definition }] }
+    }));
+    await openSet();
+    expect(await screen.findByText(/saved card edits couldn't be applied/)).toBeTruthy();
   });
 });
 

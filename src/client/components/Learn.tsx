@@ -32,6 +32,9 @@ const LEVELS = ['new', 'recognised', 'recalled', 'mastered'] as const;
 export function isLearnShortcutTarget(target: EventTarget | null, region: Element | null): boolean {
   if (!(target instanceof Element)) return true;
   if (target === document.body || target === document.documentElement) return true;
+  // After a cards retry, focus rests on the document panel into the choice
+  // question; from there the 1-4 shortcuts must work as they did from the body.
+  if (target === document.getElementById('document-panel')) return true;
   if (!region?.contains(target)) return false;
   const editable = target as HTMLElement;
   return !editable.isContentEditable && !target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');

@@ -33,7 +33,7 @@ import { byteLength, MAX_SOURCE_BYTES, readNotesFile, withFileTitle } from './re
 export { readNotesFile };
 import ScorePanel from './components/ScorePanel';
 import { formatTenths } from './components/Match';
-import { MODES, MODE_COLOR, ModeGrid, SetCardList, StudyMode, modeLabel as labelForMode, useStudySet, type Mode, type StudySetState } from './components/StudySet';
+import { DROPPED_EDITS_NOTICE, MODES, MODE_COLOR, ModeGrid, SetCardList, StudyMode, modeLabel as labelForMode, useStudySet, type Mode, type StudySetState } from './components/StudySet';
 import PrivacyNote from './components/PrivacyNote';
 import { enabledConnections } from './ai/connections';
 import type { AskContext } from './ai/ask';
@@ -402,7 +402,10 @@ export default function App() {
   exerciseRef.current = exercise;
   const generationInputRef = useRef(generationInput);
   generationInputRef.current = generationInput;
-  const study = useStudySet(generationInput?.sourceMarkdown ?? null);
+  // A clean cards load clears only the dropped-edits warning, never other notices.
+  const study = useStudySet(generationInput?.sourceMarkdown ?? null, (message) =>
+    setNotice((prev) => (message === null ? (prev === DROPPED_EDITS_NOTICE ? null : prev) : message))
+  );
 
   // --- persistence -------------------------------------------------------
   useEffect(() => {

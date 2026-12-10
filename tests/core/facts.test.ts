@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addedCardId, applyCardEdits, CLOZE_GAP, extractCards, MAX_CARDS } from '../../src/core/facts';
+import { addedCardId, applyCardEdits, CLOZE_GAP, droppedEditCounts, extractCards, MAX_CARDS } from '../../src/core/facts';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 
 describe('extractCards', () => {
@@ -493,5 +493,49 @@ describe('applyCardEdits', () => {
   it('never goes past MAX_CARDS', () => {
     const added = Array.from({ length: MAX_CARDS + 5 }, (_v, i) => ({ term: `Term ${i}`, definition: `Def ${i}` }));
     expect(applyCardEdits([], { added })).toHaveLength(MAX_CARDS);
+  });
+});
+
+describe('droppedEditCounts', () => {
+  const cards = extractCards(SAMPLE_MARKDOWN);
+  const [a, b] = cards as [(typeof cards)[0], (typeof cards)[0]];
+
+  it('counts nothing when every edit applies, including an unchanged edit', () => {
+    expect(droppedEditCounts(cards, undefined)).toEqual({ changed: 0, added: 0 });
+    expect(
+      droppedEditCounts(cards, {
+        changed: {
+          [a.id]: { term: 'New term', definition: 'New definition' },
+          [b.id]: { term: b.term, definition: b.definition }
+        },
+        added: [{ term: 'Glycolysis', definition: 'Splits glucose into pyruvate.' }]
+      })
+    ).toEqual({ changed: 0, added: 0 });
+  });
+
+  it('counts a change whose prompt states its answer, and a duplicate added card', () => {
+    expect(
+      droppedEditCounts(cards, {
+        changed: { [a.id]: { term: 'Osmosis', definition: 'Osmosis is water moving across a membrane' } },
+        added: [{ term: b.term, definition: b.definition }]
+      })
+    ).toEqual({ changed: 1, added: 1 });
+  });
+
+  it('counts additions over the cap and a stale change to a deleted card, but not deleting an edited extracted card', () => {
+    expect(
+      droppedEditCounts(cards, {
+        deleted: [a.id],
+        changed: { [a.id]: { term: 'Ghost term', definition: 'Ghost definition' } }
+      })
+    ).toEqual({ changed: 0, added: 0 });
+    expect(
+      droppedEditCounts(cards, {
+        deleted: ['card_0000000000000000'],
+        changed: { card_0000000000000000: { term: 'Ghost term', definition: 'Ghost definition' } }
+      })
+    ).toEqual({ changed: 1, added: 0 });
+    const added = Array.from({ length: MAX_CARDS + 2 }, (_v, i) => ({ term: `Term ${i}`, definition: `Def ${i}` }));
+    expect(droppedEditCounts([], { added })).toEqual({ changed: 0, added: 2 });
   });
 });

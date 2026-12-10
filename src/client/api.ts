@@ -116,8 +116,11 @@ function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise
 /** The notes plus the learner's card edits: everything the server needs to rebuild a set's cards. */
 export type StudySource = { sourceMarkdown: string; edits?: CardEdits };
 
-/** Cards carry both sides: flashcards need them (SEC-1). */
-export function fetchCards(source: StudySource, signal?: AbortSignal): Promise<{ cards: StudyCard[] }> {
+/** Cards carry both sides: flashcards need them (SEC-1). `droppedEdits` counts saved card edits that could not be applied. */
+export function fetchCards(
+  source: StudySource,
+  signal?: AbortSignal
+): Promise<{ cards: StudyCard[]; droppedEdits?: { changed: number; added: number } }> {
   return postJson('/api/cards', source, signal);
 }
 
