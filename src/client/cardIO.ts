@@ -125,9 +125,14 @@ export function parseImport(text: string, options: ImportOptions): { cards: Card
  * The rows an import would actually keep on save: the same drops the server
  * makes — a card that states its own answer, or a repeated term or definition.
  */
-export function usableImportCards(cards: readonly CardPair[]): { cards: CardPair[]; dropped: number } {
+export function usableImportCards(cards: readonly CardPair[], existing: readonly CardPair[] = []): { cards: CardPair[]; dropped: number } {
   const seenTerms = new Set<string>();
   const seenDefinitions = new Set<string>();
+  // Rows repeating a term or definition the target set already has are dropped on save too.
+  for (const card of existing) {
+    seenTerms.add(normalizeAnswer(plain(card.term)));
+    seenDefinitions.add(normalizeAnswer(plain(card.definition)));
+  }
   const kept: CardPair[] = [];
   for (const card of cards) {
     const term = normalizeAnswer(plain(card.term));

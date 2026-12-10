@@ -47,6 +47,27 @@ describe('import capacity', () => {
     expect((screen.getByRole('button', { name: 'Add 57 cards' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('does not count rows repeating a term or definition the set already has', () => {
+    const onImport = vi.fn();
+    render(
+      <ImportPanel
+        actionLabel={(n) => `Add ${n} cards`}
+        onImport={onImport}
+        onCancel={() => {}}
+        room={198}
+        existing={[{ term: 'Osmosis', definition: 'Water moving across a membrane' }]}
+      />
+    );
+    fireEvent.change(box(), {
+      target: {
+        value: ['Osmosis\tAnother wording for the same term', 'Diffusion\tWater moving across a membrane', 'Mitochondria\tMakes most of the cell energy'].join('\n')
+      }
+    });
+    expect(screen.getByText(/1 card · room for 197 more · 2 lines will be skipped/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 cards' }));
+    expect(onImport).toHaveBeenCalledWith([{ term: 'Mitochondria', definition: 'Makes most of the cell energy' }], '');
+  });
+
   it('blocks an import that does not fit, keeping the pasted rows', () => {
     const onImport = panel(143);
     fireEvent.change(box(), { target: { value: rows(230) } });
@@ -110,7 +131,8 @@ describe('import capacity', () => {
     render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'Import' }));
     fireEvent.change(box(), { target: { value: 'osmosis\tWater moving.\nLactate\tMade without oxygen' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' }));
+    // The preview already leaves the duplicate out, so it never counts against the room.
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 card' }));
     expect(onAdd).toHaveBeenCalledWith([{ term: 'Lactate', definition: 'Made without oxygen' }]);
   });
 });

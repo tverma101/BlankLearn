@@ -96,7 +96,7 @@ export function actionNotes(actions: readonly ActionRecord[] | undefined): strin
 }
 
 /** What adding cards changed, so Undo can put the set back exactly. */
-export type AddResult = { added: number; skipped: number; before: CardEdits; after: CardEdits };
+export type AddResult = { added: number; skipped: number; overflow?: number; before: CardEdits; after: CardEdits };
 
 /**
  * What App gives the assistant: the tool context, with writes that also
@@ -119,8 +119,12 @@ const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 export function resultDetail(tool: string, result: unknown): string | undefined {
   const r = (result && typeof result === 'object' ? result : {}) as Record<string, unknown>;
   if (tool === 'add_cards' && typeof r.added === 'number') {
-    const skipped = typeof r.skipped === 'number' && r.skipped ? ` (${r.skipped} already there)` : '';
-    return r.added ? `Added ${count(r.added, 'card')}${skipped}.` : `Nothing new to add${skipped}.`;
+    const notes = [
+      ...(typeof r.skipped === 'number' && r.skipped ? [`${r.skipped} already there`] : []),
+      ...(typeof r.overflow === 'number' && r.overflow ? [`${count(r.overflow, 'card')} over the 200-card limit`] : [])
+    ];
+    const suffix = notes.length ? ` (${notes.join('; ')})` : '';
+    return r.added ? `Added ${count(r.added, 'card')}${suffix}.` : `Nothing new to add${suffix}.`;
   }
   if (tool === 'create_set' || tool === 'create_notes_set') return 'Saved as a set.';
   return undefined;

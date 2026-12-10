@@ -13,6 +13,8 @@ type Props = {
   onCancel: () => void;
   /** How many more cards the target set can take; a new set has room for MAX_CARDS. */
   room?: number;
+  /** Cards the target set already has; rows repeating one are dropped like repeats within the paste. */
+  existing?: readonly CardPair[];
 };
 
 const TERM_LABEL: Record<TermSeparator, string> = { tab: 'Tab', comma: 'Comma', custom: 'Custom' };
@@ -33,7 +35,7 @@ export function overCapacity(count: number, room: number, source: 'import' | 'ba
 }
 
 /** Paste or open cards from other tools, with a live preview before anything is saved. */
-export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup, onCancel, room = MAX_CARDS }: Props) {
+export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup, onCancel, room = MAX_CARDS, existing }: Props) {
   const [text, setText] = useState('');
   const [title, setTitle] = useState('');
   const [options, setOptions] = useState<ImportOptions>({ term: 'tab', card: 'newline', customTerm: ' - ', customCard: '\n\n' });
@@ -43,7 +45,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
   const parsed = useMemo(() => parseImport(text, options), [text, options]);
   // The preview counts only rows that survive saving (no answer stated in the
   // prompt, no repeated term or definition), so it never overpromises.
-  const usable = useMemo(() => usableImportCards(parsed.cards), [parsed.cards]);
+  const usable = useMemo(() => usableImportCards(parsed.cards, existing), [parsed.cards, existing]);
   const skipped = parsed.skipped + usable.dropped;
   const tooMany = overCapacity(usable.cards.length, room);
   const left = room - usable.cards.length;

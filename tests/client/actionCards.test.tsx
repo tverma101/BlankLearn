@@ -252,6 +252,8 @@ describe('assistant action cards (AI-6)', () => {
       { role: 'assistant', content: '(Action: Create set “X”: cancelled)' }
     ]);
     expect(resultDetail('add_cards', { added: 0, skipped: 2 })).toBe('Nothing new to add (2 already there).');
+    expect(resultDetail('add_cards', { added: 1, skipped: 0, overflow: 3 })).toBe('Added 1 card (3 cards over the 200-card limit).');
+    expect(resultDetail('add_cards', { added: 0, skipped: 1, overflow: 1 })).toBe('Nothing new to add (1 already there; 1 card over the 200-card limit).');
   });
 });
 

@@ -320,7 +320,7 @@ describe('card editing and import (PRD-10)', () => {
     goHome();
     fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
     fireEvent.change(screen.getByLabelText('Cards to import'), { target: { value: 'Lactate\tMade without oxygen\nEthanol\tMade by yeast\nno tab here' } });
-    expect(screen.getByText(/2 cards · room for \d+ more · 1 line has no definition/)).toBeTruthy();
+    expect(screen.getByText(/2 cards · room for \d+ more · 1 line will be skipped/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' }));
     expect(await screen.findByText('Made by yeast')).toBeTruthy();
     expect(loadProgress(recentIdFor(NOTES)).edits.added).toHaveLength(2);

@@ -914,7 +914,7 @@ export default function App() {
     let have = new Set<string>();
     // How many cards the set already holds, for the 200-card cap. Without a
     // successful fetch, fall back to the stored count or the added-cards count.
-    let held = progress.cardCount ?? progress.edits.added?.length ?? 0;
+    let held = Math.max(progress.cardCount ?? 0, progress.edits.added?.length ?? 0);
     try {
       const { cards } = await fetchCards({ sourceMarkdown: saved.sourceMarkdown, edits: progress.edits });
       have = new Set(cards.map((c) => plainTerm(c.term)));
@@ -933,7 +933,7 @@ export default function App() {
       text: `Added ${fresh.length} ${fresh.length === 1 ? 'card' : 'cards'} to ${saved.title}${notes.length ? ` (${notes.join('; ')})` : ''}.`
     });
     if (setId === (generationInput ? recentIdFor(generationInput.sourceMarkdown) : null)) studyRef.current.reload();
-    return { added: fresh.length, skipped, before, after };
+    return { added: fresh.length, skipped, overflow, before, after };
   }, [recent, generationInput, showToast]);
 
   // --- AI (bring your own key; optional) ---------------------------------------
