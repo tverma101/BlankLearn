@@ -7,6 +7,8 @@ import type {
   ManualOverrides
 } from '../core/types';
 import { MAX_CARDS, type CardEdits } from '../core/facts';
+import { ALGORITHM_VERSION } from '../core/constants';
+import { resolveDifficulty } from '../core/difficulty';
 import { ApiError, fetchCards, fetchHealth, generateCloze, gradeAnswers } from './api';
 import { addBlank, carryAnswers, findInSource, hasOverrides, removeBlank } from './blankEdits';
 import { addCards, fileStem, fitFreshCards, mergedEdits, notesFromCards, plainTerm, type CardPair, type SetBackup } from './cardIO';
@@ -678,8 +680,38 @@ export default function App() {
     setError(null);
     setErrorOperation(null);
     setExportStatus(null);
+    let generated: GenerateResponse;
     try {
-      const generated = await generateCloze(input, controller.signal);
+      generated = await generateCloze(input, controller.signal);
+    } catch (err) {
+      if (epoch !== requestEpoch.current) return false;
+      if (err instanceof DOMException && err.name === 'AbortError') return false;
+      if (err instanceof ApiError && err.code === 'NO_ELIGIBLE_CANDIDATES') {
+        // Good study notes can still have nothing safe to blank. The set is
+        // saved and opened with an empty blanks mode; card modes still work.
+        generated = {
+          exerciseId: `empty-${recentIdFor(text)}`,
+          algorithmVersion: ALGORITHM_VERSION,
+          difficulty: resolveDifficulty(level),
+          clozeMarkdown: text,
+          blanks: [],
+          warnings: [],
+          stats: { wordCount: wordCount(text), candidateCount: 0, selectedCount: 0, protectedSpanCount: 0 }
+        };
+      } else {
+        setErrorOperation('generate');
+        setError(err instanceof ApiError ? err.message : 'Could not generate blanks. Please try again.');
+        // Nothing to show for a set that never opened: back to the first screen, text kept.
+        if (!exerciseRef.current) setView('home');
+        // This return sits outside the try/finally below, so clear busy here.
+        if (generateAbort.current === controller) {
+          setBusy(null);
+          generateAbort.current = null;
+        }
+        return false;
+      }
+    }
+    try {
       if (epoch !== requestEpoch.current) return false;
       setGenerationInput(input);
       setExercise(generated);
@@ -713,7 +745,6 @@ export default function App() {
       if (err instanceof DOMException && err.name === 'AbortError') return false;
       setErrorOperation('generate');
       setError(err instanceof ApiError ? err.message : 'Could not generate blanks. Please try again.');
-      // Nothing to show for a set that never opened: back to the first screen, text kept.
       if (!exerciseRef.current) setView('home');
       return false;
     } finally {

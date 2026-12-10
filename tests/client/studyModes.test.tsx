@@ -25,7 +25,7 @@ const plainTerm = (term: string) => term.replace(/\*\*/g, '');
 let gradeFor: (body: any) => unknown = () => makeGradeResponse();
 
 /** A fetch that answers the study endpoints with the real core functions. */
-function installStudyFetch(options: { holdCards?: boolean } = {}) {
+function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boolean } = {}) {
   const calls: Array<{ url: string; body: any }> = [];
   let releaseCards = () => {};
   const cardsGate = options.holdCards
@@ -50,6 +50,12 @@ function installStudyFetch(options: { holdCards?: boolean } = {}) {
         case '/api/health':
           return fakeResponse({ status: 'ok' });
         case '/api/generate':
+          if (options.emptyGenerate || (body.overrides?.exclude?.length ?? 0) >= 2) {
+            return fakeResponse(
+              { type: 'about:blank', title: 'Nothing to blank', status: 422, code: 'NO_ELIGIBLE_CANDIDATES', detail: 'No safe blanks.' },
+              422
+            );
+          }
           return fakeResponse(makeGenerateResponse());
         case '/api/grade':
           return fakeResponse(gradeFor(body));
@@ -503,6 +509,24 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
   });
 });
 
+describe('notes with no safe blanks (#203)', () => {
+  it('saves the set with no blanks and keeps flashcards available', async () => {
+    installStudyFetch({ emptyGenerate: true });
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Your notes'), {
+      target: { value: '# Names\n\n- **United States**: USA' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    expect(await screen.findByText('No blanks at this difficulty')).toBeTruthy();
+    const saved = JSON.parse(localStorage.getItem('blanklearn:recent:v1')!);
+    expect(saved[0].blankCount).toBe(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
+    fireEvent.click(screen.getByText('Flashcards'));
+    expect((await screen.findAllByText(/United States/)).length).toBeGreaterThan(0);
+  });
+});
+
 describe('edit blanks (UX-1)', () => {
   it('removes a blank, keeps typed answers by range, persists the override, and undoes', async () => {
     const calls = installStudyFetch();
@@ -531,6 +555,33 @@ describe('edit blanks (UX-1)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect((screen.getByLabelText('Blank 2') as HTMLInputElement).value).toBe('kept answer');
+  });
+
+  it('keeps the last-blank removal when no blanks remain, and undo brings it back (#221)', async () => {
+    const calls = installStudyFetch();
+    await openSet();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit blanks' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove blank 1' }));
+    });
+    await waitFor(() => expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(2));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove blank 1' }));
+    });
+    expect(await screen.findByText('No blanks at this difficulty')).toBeTruthy();
+    await waitFor(() => {
+      const saved = JSON.parse(localStorage.getItem('blanklearn:recent:v1')!);
+      expect(saved[0].overrides?.exclude).toHaveLength(2);
+      expect(saved[0].blankCount).toBe(0);
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    await waitFor(() => expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(4));
+    expect(calls.filter((c) => c.url === '/api/generate')[3]!.body.overrides?.exclude).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
   });
 
   it('blanks a typed phrase by its place in the notes, and explains a miss', async () => {
