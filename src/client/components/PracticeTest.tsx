@@ -4,6 +4,7 @@ import { ApiError, fetchTest, gradeTest, type StudySource, type TestRequest } fr
 import Md from './Md';
 import { missContext, WHY_WRONG, type OnAsk } from '../ai/ask';
 import { testOutcomes } from '../testOutcomes';
+import type { TestDraft } from '../studyStore';
 
 type Props = {
   source: StudySource;
@@ -14,6 +15,10 @@ type Props = {
   onGraded: (result: TestResult, retake: boolean) => void;
   /** Ask the learner's AI why an answer was wrong; absent when no AI is connected. */
   onAsk?: OnAsk;
+  /** An unfinished test left in this set, restored on open (#208). */
+  draft?: TestDraft | null;
+  /** Keep the in-progress test with the set as it changes. */
+  onDraftChange?: (draft: TestDraft | null) => void;
 };
 
 const TYPE_LABEL: Record<QuestionType, string> = {
@@ -49,18 +54,21 @@ function isAnswered(answer: TestAnswer | undefined): boolean {
 }
 
 /** Practice test: options, a numbered paper, one submit, then results with the missed ones explained. */
-export default function PracticeTest({ source, cardCount, matchingCues = cardCount, onGraded, onAsk }: Props) {
+export default function PracticeTest({ source, cardCount, matchingCues = cardCount, onGraded, onAsk, draft, onDraftChange }: Props) {
   const canMatch = matchingCues >= MIN_MATCHING_CUES;
-  const [config, setConfig] = useState<TestConfig>({
-    count: Math.min(20, cardCount),
-    types: canMatch ? ['written', 'choice', 'true-false', 'matching'] : ['written', 'choice', 'true-false'],
-    answerWith: 'term'
-  });
+  const [config, setConfig] = useState<TestConfig>(
+    () =>
+      draft?.request.config ?? {
+        count: Math.min(20, cardCount),
+        types: canMatch ? ['written', 'choice', 'true-false', 'matching'] : ['written', 'choice', 'true-false'],
+        answerWith: 'term'
+      }
+  );
   // Matching stays off while the set cannot build one, even if it was picked before.
   const types = canMatch ? config.types : config.types.filter((t) => t !== 'matching');
-  const [request, setRequest] = useState<TestRequest | null>(null);
-  const [paper, setPaper] = useState<TestPaper | null>(null);
-  const [answers, setAnswers] = useState<Record<string, TestAnswer>>({});
+  const [request, setRequest] = useState<TestRequest | null>(draft?.request ?? null);
+  const [paper, setPaper] = useState<TestPaper | null>(draft?.paper ?? null);
+  const [answers, setAnswers] = useState<Record<string, TestAnswer>>(draft?.answers ?? {});
   const [result, setResult] = useState<TestResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +101,7 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
       setRequest(next);
       setPaper(built);
       setAnswers({});
+      onDraftChange?.({ request: next, paper: built, answers: {} });
       setResult(null);
       setConfirming(false);
       window.scrollTo?.({ top: 0 });
@@ -121,7 +130,11 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
   const counts = [...new Set([5, 10, 20, cardCount].filter((n) => n <= cardCount))];
   const answered = paper ? paper.questions.filter((q) => isAnswered(answers[q.id])).length : 0;
   const byId = new Map(result?.results.map((r) => [r.id, r]));
-  const set = (id: string, value: TestAnswer) => !result && setAnswers((a) => ({ ...a, [id]: value }));
+  const set = (id: string, value: TestAnswer) => {
+    if (result) return;
+    setAnswers((a) => ({ ...a, [id]: value }));
+    if (request && paper) onDraftChange?.({ request, paper, answers: { ...answers, [id]: value } });
+  };
 
   const submit = () => {
     if (paper && answered < paper.questions.length) setConfirming(true);
@@ -224,7 +237,14 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
                 Retake missed
               </button>
             )}
-            <button type="button" className="btn btn-link" onClick={() => setPaper(null)}>
+            <button
+              type="button"
+              className="btn btn-link"
+              onClick={() => {
+                setPaper(null);
+                onDraftChange?.(null);
+              }}
+            >
               New test
             </button>
           </div>

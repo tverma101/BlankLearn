@@ -527,6 +527,61 @@ describe('notes with no safe blanks (#203)', () => {
   });
 });
 
+describe('mode work kept between visits', () => {
+  it('restores an unfinished practice test when the mode is reopened (#208)', async () => {
+    installStudyFetch();
+    await openSet();
+    goToMode('Test');
+    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+    expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
+    const paper = within(screen.getByRole('region', { name: 'Practice test' }));
+    const radio = paper.getAllByRole('radio')[0]!;
+    fireEvent.click(radio);
+    expect(loadProgress(recentIdFor(NOTES)).testDraft?.paper.testId).toBeTruthy();
+    expect(Object.values(loadProgress(recentIdFor(NOTES)).testDraft?.answers ?? {})).toContain(0);
+
+    goToMode('Flashcards');
+    goToMode('Test');
+    // The same paper comes back (no setup screen) with the answer still stored.
+    expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start test' })).toBeNull();
+    expect(Object.values(loadProgress(recentIdFor(NOTES)).testDraft?.answers ?? {})).toContain(0);
+  });
+
+  it('restores the recall sitting where it was left (#218)', async () => {
+    installStudyFetch();
+    await openSet();
+    goToMode('Recall');
+    fireEvent.click((await screen.findAllByRole('button', { name: /terms$/ }))[1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to writing from memory' }));
+    fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'half written' } });
+    expect(loadProgress(recentIdFor(NOTES)).recallDraft).toMatchObject({ text: 'half written', phase: 'write' });
+
+    goToMode('Flashcards');
+    goToMode('Recall');
+    expect(((await screen.findByLabelText('Everything you remember')) as HTMLTextAreaElement).value).toBe('half written');
+    expect(screen.getByText(/Step 3 of 3/)).toBeTruthy();
+  });
+
+  it('keeps the shuffled flashcards order when the mode is reopened (#222)', async () => {
+    installStudyFetch();
+    await openSet();
+    goToMode('Flashcards');
+    fireEvent.click(await screen.findByRole('button', { name: 'In order' }));
+    const announced = () => screen.getByTestId('flash-announce').textContent;
+    const first = announced();
+    expect(loadProgress(recentIdFor(NOTES)).flashcardOrder).toBeTruthy();
+
+    goToMode('Learn');
+    goToMode('Flashcards');
+    expect(await screen.findByRole('button', { name: 'Shuffled', pressed: true })).toBeTruthy();
+    expect(announced()).toBe(first);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Shuffled' }));
+    expect(loadProgress(recentIdFor(NOTES)).flashcardOrder ?? null).toBeNull();
+  });
+});
+
 describe('edit blanks (UX-1)', () => {
   it('removes a blank, keeps typed answers by range, persists the override, and undoes', async () => {
     const calls = installStudyFetch();

@@ -1,7 +1,14 @@
 import type { CardEdits } from '../core/facts';
 import type { ReviewItem } from '../core/review';
-import type { LearnState } from '../core/study';
+import type { LearnState, QuestionType, TestAnswer, TestPaper } from '../core/study';
+import type { TestRequest } from './api';
 import { forgetWrite, persist, unsavedValue } from './saveHealth';
+
+/** An unfinished practice test: the exact request and paper, plus typed answers. Holds no answer key. */
+export type TestDraft = { request: TestRequest; paper: TestPaper; answers: Record<string, TestAnswer> };
+export type RecallPhase = 'pick' | 'read' | 'copy' | 'write' | 'checked' | 'review';
+/** Where a recall sitting was left: the picked part, what was written, and the step. */
+export type RecallDraft = { sectionTitle: string | null; text: string; phase: RecallPhase };
 
 export type AttemptMode = 'notes' | 'learn' | 'test' | 'review' | 'recall';
 /** How a recall attempt was checked: deterministically, or with the learner's own AI. */
@@ -28,6 +35,12 @@ export type SetProgress = {
   review: Record<string, ReviewItem>;
   /** Graded sittings, newest last (PRD-4). */
   attempts: Attempt[];
+  /** Unfinished practice test, restored when the mode is opened again (#208). */
+  testDraft?: TestDraft | null;
+  /** Unfinished recall sitting (#218). */
+  recallDraft?: RecallDraft | null;
+  /** Shuffled flashcards ranks per card (#222); null for note order. */
+  flashcardOrder?: Record<string, number> | null;
 };
 
 const PREFIX = 'blanklearn:set:v1:';
@@ -103,6 +116,63 @@ function attemptsOf(value: unknown): Attempt[] {
     .slice(-MAX_ATTEMPTS);
 }
 
+function testDraftOf(value: unknown): TestDraft | null {
+  if (!isRecord(value) || !isRecord(value.request) || !isRecord(value.paper) || !isRecord(value.answers)) return null;
+  const { request, paper } = value;
+  const types: QuestionType[] = ['written', 'choice', 'true-false', 'matching'];
+  if (
+    typeof request.sourceMarkdown !== 'string' ||
+    typeof request.seed !== 'string' ||
+    !isRecord(request.config) ||
+    !Number.isInteger(request.config.count) ||
+    (request.config.count as number) < 1 ||
+    !Array.isArray(request.config.types) ||
+    !request.config.types.every((t) => types.includes(t as QuestionType)) ||
+    !['term', 'definition', 'both'].includes(request.config.answerWith as string) ||
+    (request.cardIds !== undefined && !Array.isArray(request.cardIds)) ||
+    typeof paper.testId !== 'string' ||
+    !Array.isArray(paper.questions) ||
+    paper.questions.length > 200 ||
+    !paper.questions.every((q) => isRecord(q) && typeof q.id === 'string' && types.includes(q.type as QuestionType))
+  ) {
+    return null;
+  }
+  const answers: Record<string, TestAnswer> = {};
+  for (const [id, a] of Object.entries(value.answers).slice(0, 500)) {
+    if (typeof a === 'string' || typeof a === 'boolean' || a === null) answers[id] = a;
+    else if (typeof a === 'number' && Number.isFinite(a)) answers[id] = a;
+    else if (Array.isArray(a) && a.every((n) => typeof n === 'number' && Number.isFinite(n))) answers[id] = [...(a as number[])];
+  }
+  return {
+    request: request as unknown as TestRequest,
+    paper: { ...(paper as unknown as TestPaper), warnings: Array.isArray(paper.warnings) ? paper.warnings : [] },
+    answers
+  };
+}
+
+function recallDraftOf(value: unknown): RecallDraft | null {
+  if (!isRecord(value)) return null;
+  const phases: RecallPhase[] = ['pick', 'read', 'copy', 'write', 'checked', 'review'];
+  if (!phases.includes(value.phase as RecallPhase)) return null;
+  if (typeof value.text !== 'string' || value.text.length > 200_000) return null;
+  if (value.sectionTitle !== null && value.sectionTitle !== undefined && typeof value.sectionTitle !== 'string') return null;
+  return {
+    sectionTitle: typeof value.sectionTitle === 'string' && value.sectionTitle.length <= 500 ? value.sectionTitle : null,
+    text: value.text,
+    phase: value.phase as RecallPhase
+  };
+}
+
+function flashcardOrderOf(value: unknown): Record<string, number> | null {
+  if (!isRecord(value)) return null;
+  const out: Record<string, number> = {};
+  for (const [id, rank] of Object.entries(value)) {
+    if (CARD_ID.test(id) && typeof rank === 'number' && Number.isFinite(rank)) out[id] = rank;
+    if (Object.keys(out).length >= 1000) break;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 /** A stored progress value with anything malformed dropped; also used to read a set backup's progress. */
 export function progressFrom(value: unknown): SetProgress {
   if (!isRecord(value)) return { ...EMPTY };
@@ -111,7 +181,7 @@ export function progressFrom(value: unknown): SetProgress {
   // only card-id-shaped entries survive, and the lists are capped.
   const ids = (v: unknown, cap: number) =>
     (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && CARD_ID.test(x)) : []).slice(0, cap);
-  return {
+  const progress: SetProgress = {
     starred: ids(value.starred, 1000),
     known: ids(value.known, 200),
     learning: ids(value.learning, 200),
@@ -123,6 +193,15 @@ export function progressFrom(value: unknown): SetProgress {
     review: reviewOf(value.review),
     attempts: attemptsOf(value.attempts)
   };
+  // Draft fields stay absent (not null) when there is nothing saved, so older
+  // stored progress and backups keep their exact shape.
+  const testDraft = testDraftOf(value.testDraft);
+  if (testDraft) progress.testDraft = testDraft;
+  const recallDraft = recallDraftOf(value.recallDraft);
+  if (recallDraft) progress.recallDraft = recallDraft;
+  const flashcardOrder = flashcardOrderOf(value.flashcardOrder);
+  if (flashcardOrder) progress.flashcardOrder = flashcardOrder;
+  return progress;
 }
 
 /** Load progress for one set, dropping anything malformed. */
@@ -198,7 +277,13 @@ export function mergeProgress(current: SetProgress, restored: SetProgress): SetP
     matchBest: best(current.matchBest, restored.matchBest),
     cardCount: best(current.cardCount, restored.cardCount),
     review: { ...current.review, ...restored.review },
-    attempts: [...current.attempts, ...fresh].sort((a, b) => a.at - b.at).slice(-MAX_ATTEMPTS)
+    attempts: [...current.attempts, ...fresh].sort((a, b) => a.at - b.at).slice(-MAX_ATTEMPTS),
+    // Drafts are sitting state: the backup's copy replaces the stored one.
+    ...(restored.testDraft ?? current.testDraft ? { testDraft: restored.testDraft ?? current.testDraft } : {}),
+    ...(restored.recallDraft ?? current.recallDraft ? { recallDraft: restored.recallDraft ?? current.recallDraft } : {}),
+    ...(restored.flashcardOrder ?? current.flashcardOrder
+      ? { flashcardOrder: restored.flashcardOrder ?? current.flashcardOrder }
+      : {})
   };
 }
 

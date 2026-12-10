@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cardsForAnswers, dueCount, formatDay, recordOutcomes, summarize } from '../../src/client/progress';
-import type { SetProgress } from '../../src/client/studyStore';
+import { progressFrom, type SetProgress } from '../../src/client/studyStore';
 import { extractCards } from '../../src/core/facts';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 
@@ -51,5 +51,40 @@ describe('progress summary (PRD-4)', () => {
     expect(formatDay(DAY, DAY)).toBe('today');
     expect(formatDay(DAY + 1, DAY)).toBe('tomorrow');
     expect(formatDay(DAY + 3, DAY)).toBe('in 3 days');
+  });
+});
+
+describe('mode drafts in stored progress', () => {
+  const draft = {
+    request: {
+      sourceMarkdown: 'notes',
+      seed: '42',
+      config: { count: 5, types: ['written'], answerWith: 'term' }
+    },
+    paper: { testId: 't1', questions: [{ id: 'q1', type: 'written', answerSide: 'term', prompt: 'P' }], warnings: [] },
+    answers: { q1: 'typed', q2: [1, 2], q3: { nested: true } }
+  };
+
+  it('keeps well-formed drafts and drops malformed answer values', () => {
+    const p = progressFrom({
+      testDraft: draft,
+      recallDraft: { sectionTitle: 'Cells', text: 'half', phase: 'write' },
+      flashcardOrder: { [a.id]: 0.5, bogus: 1, [b.id]: 'soon' }
+    });
+    expect(p.testDraft?.answers).toEqual({ q1: 'typed', q2: [1, 2] });
+    expect(p.testDraft?.paper.testId).toBe('t1');
+    expect(p.recallDraft).toEqual({ sectionTitle: 'Cells', text: 'half', phase: 'write' });
+    expect(p.flashcardOrder).toEqual({ [a.id]: 0.5 });
+  });
+
+  it('drops drafts with the wrong shape', () => {
+    const p = progressFrom({
+      testDraft: { ...draft, paper: { testId: 't', questions: 'nope', warnings: [] } },
+      recallDraft: { sectionTitle: null, text: 'x', phase: 'dance' },
+      flashcardOrder: [1, 2]
+    });
+    expect(p.testDraft ?? null).toBeNull();
+    expect(p.recallDraft ?? null).toBeNull();
+    expect(p.flashcardOrder ?? null).toBeNull();
   });
 });
