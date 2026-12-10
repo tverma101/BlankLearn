@@ -238,6 +238,25 @@ describe('library bulk actions', () => {
     expect(sent).toContain('subduction zone');
     expect(sent).toContain(NOTES.trim().split('\n')[0]);
   });
+
+  it('merging carries each set\'s hand edits into the new set (#212)', async () => {
+    const calls = installFetch();
+    saveSets(NOTES, OTHER);
+    updateStoredProgress(recentIdFor(NOTES), (p) => ({
+      ...p,
+      edits: { added: [{ term: 'Lactate', definition: 'Made without oxygen' }] }
+    }));
+    history.replaceState(null, '', '/#/library');
+    render(<App />);
+    for (const box of screen.getAllByRole('checkbox', { name: /^Select / })) fireEvent.click(box);
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/generate')).toBe(true));
+    const sent = JSON.parse(String(calls.find((c) => c.url === '/api/generate')?.init?.body)).sourceMarkdown as string;
+    expect(loadProgress(recentIdFor(sent)).edits.added).toContainEqual({
+      term: 'Lactate',
+      definition: 'Made without oxygen'
+    });
+  });
 });
 
 describe('command palette', () => {

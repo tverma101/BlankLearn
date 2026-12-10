@@ -310,6 +310,52 @@ export function undoDelete(edits: CardEdits, card: StudyCard, before: CardEdits)
   return { ...edits, deleted, ...(changed ? { changed: { ...(edits.changed ?? {}), [card.id]: changed } } : {}) };
 }
 
+/**
+ * Edits for merged notes that reproduce the union of each source set's
+ * effective cards. The merged notes carry every source verbatim, so
+ * extraction there yields the unedited cards: those the union changed or
+ * dropped become deletions, and union cards extraction does not produce
+ * become additions. Callers supply each source's extracted and effective
+ * cards (from the server), keeping extraction out of the client bundle.
+ */
+export function mergedEdits(
+  sources: readonly { extracted: readonly StudyCard[]; effective: readonly StudyCard[] }[]
+): CardEdits {
+  const pairKey = (term: string, definition: string) =>
+    `${normalizeAnswer(plain(term))}\u0000${normalizeAnswer(plain(definition))}`;
+  const seenTerms = new Set<string>();
+  const seenDefinitions = new Set<string>();
+  const union: StudyCard[] = [];
+  for (const source of sources) {
+    for (const card of source.effective) {
+      const term = normalizeAnswer(plain(card.term));
+      const definition = normalizeAnswer(plain(card.definition));
+      if (!term || !definition || seenTerms.has(term) || seenDefinitions.has(definition)) continue;
+      seenTerms.add(term);
+      seenDefinitions.add(definition);
+      union.push(card);
+    }
+  }
+  const extractedById = new Map<string, StudyCard>();
+  for (const source of sources) {
+    for (const card of source.extracted) {
+      if (!extractedById.has(card.id)) extractedById.set(card.id, card);
+    }
+  }
+  const unionKeys = new Set(union.map((c) => pairKey(c.term, c.definition)));
+  const extractedKeys = new Set([...extractedById.values()].map((c) => pairKey(c.term, c.definition)));
+  const deleted = [...extractedById.values()]
+    .filter((c) => !unionKeys.has(pairKey(c.term, c.definition)))
+    .map((c) => c.id);
+  const added = union
+    .filter((c) => !extractedKeys.has(pairKey(c.term, c.definition)))
+    .map((c) => ({ term: c.term, definition: c.definition }));
+  return {
+    ...(deleted.length ? { deleted } : {}),
+    ...(added.length ? { added } : {})
+  };
+}
+
 /** A safe download name from a set title. */
 export function fileStem(title: string): string {
   return (
