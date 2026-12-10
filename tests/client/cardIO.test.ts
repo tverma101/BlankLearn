@@ -6,13 +6,15 @@ import {
   editCard,
   editProblem,
   fileStem,
+  fitFreshCards,
   notesFromCards,
   parseBackup,
   parseCsv,
   parseImport,
   toCsv,
   toTsv,
-  undoDelete
+  undoDelete,
+  usableImportCards
 } from '../../src/client/cardIO';
 import { mergeProgress, type SetProgress } from '../../src/client/studyStore';
 import { addedCardId, applyCardEdits, extractCards } from '../../src/core/facts';
@@ -142,6 +144,32 @@ describe('markup cards', () => {
     const pairs = [{ term: 'Chemiosmosis', definition: 'Uses the molecule `ATP` to carry energy.' }];
     const cards = extractCards(notesFromCards('Worked example: chemiosmosis', pairs));
     expect(cards.map((c) => ({ term: c.term, definition: c.definition }))).toEqual(pairs);
+  });
+});
+
+describe('import rows that survive saving', () => {
+  it('drops rows that state their answer or repeat a term or definition', () => {
+    const { cards, dropped } = usableImportCards([
+      { term: 'Osmosis', definition: 'Water moving across a membrane' },
+      { term: 'Osmosis', definition: 'A repeated term' },
+      { term: 'Diffusion', definition: 'Water moving across a membrane' },
+      { term: 'Photosynthesis', definition: 'Photosynthesis converts sunlight into food in plants' }
+    ]);
+    expect(cards).toEqual([{ term: 'Osmosis', definition: 'Water moving across a membrane' }]);
+    expect(dropped).toBe(3);
+  });
+
+  it('keeps new cards within the room left under the 200-card cap', () => {
+    const pairs = [
+      { term: 'Existing', definition: 'Already in the set' },
+      { term: 'New one', definition: 'First new' },
+      { term: 'New two', definition: 'Second new' },
+      { term: 'New three', definition: 'Third new' }
+    ];
+    const have = new Set(['existing']);
+    expect(fitFreshCards(pairs, have, 199)).toEqual({ fresh: [pairs[1]], skipped: 1, overflow: 2 });
+    expect(fitFreshCards(pairs, have, 200)).toEqual({ fresh: [], skipped: 1, overflow: 3 });
+    expect(fitFreshCards(pairs, have, 0)).toEqual({ fresh: pairs.slice(1), skipped: 1, overflow: 0 });
   });
 });
 

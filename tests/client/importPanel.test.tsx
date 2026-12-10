@@ -18,12 +18,54 @@ function panel(room?: number) {
 }
 
 describe('import capacity', () => {
+  it('counts only rows that survive saving: no answer stated in the prompt, no repeated term or definition', async () => {
+    const onImport = panel();
+    const text = [
+      'Mitochondria\tMakes most of the cell energy',
+      'Mitochondria\tA second meaning for the same term',
+      'Glucose\tMakes most of the cell energy',
+      'Photosynthesis\tPhotosynthesis converts sunlight into food in plants',
+      'Osmosis\tWater moving across a membrane'
+    ].join('\n');
+    fireEvent.change(box(), { target: { value: text } });
+    expect(screen.getByText(/2 cards · room for 198 more · 3 lines will be skipped/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' }));
+    expect(onImport).toHaveBeenCalledWith(
+      [
+        { term: 'Mitochondria', definition: 'Makes most of the cell energy' },
+        { term: 'Osmosis', definition: 'Water moving across a membrane' }
+      ],
+      ''
+    );
+  });
+
   it('shows the room left in a new set', () => {
     panel();
     fireEvent.change(box(), { target: { value: rows(57) } });
     expect(screen.getByText(/57 cards · room for 143 more/)).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect((screen.getByRole('button', { name: 'Add 57 cards' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('does not count rows repeating a term or definition the set already has', () => {
+    const onImport = vi.fn();
+    render(
+      <ImportPanel
+        actionLabel={(n) => `Add ${n} cards`}
+        onImport={onImport}
+        onCancel={() => {}}
+        room={198}
+        existing={[{ term: 'Osmosis', definition: 'Water moving across a membrane' }]}
+      />
+    );
+    fireEvent.change(box(), {
+      target: {
+        value: ['Osmosis\tAnother wording for the same term', 'Diffusion\tWater moving across a membrane', 'Mitochondria\tMakes most of the cell energy'].join('\n')
+      }
+    });
+    expect(screen.getByText(/1 card · room for 197 more · 2 lines will be skipped/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 cards' }));
+    expect(onImport).toHaveBeenCalledWith([{ term: 'Mitochondria', definition: 'Makes most of the cell energy' }], '');
   });
 
   it('blocks an import that does not fit, keeping the pasted rows', () => {
@@ -89,7 +131,8 @@ describe('import capacity', () => {
     render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'Import' }));
     fireEvent.change(box(), { target: { value: 'osmosis\tWater moving.\nLactate\tMade without oxygen' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' }));
+    // The preview already leaves the duplicate out, so it never counts against the room.
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 card' }));
     expect(onAdd).toHaveBeenCalledWith([{ term: 'Lactate', definition: 'Made without oxygen' }]);
   });
 });

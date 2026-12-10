@@ -186,6 +186,7 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
       {importing && (
         <ImportPanel
           room={room}
+          existing={cards}
           actionLabel={(n) => `Add ${n} ${n === 1 ? 'card' : 'cards'}`}
           onImport={(pairs) => {
             // Rows whose term the set already has would be skipped by the server but
