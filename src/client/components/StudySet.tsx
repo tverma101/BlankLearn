@@ -59,7 +59,15 @@ export type StudySetState = {
   waitForCards: () => Promise<StudyCard[] | null>;
   /** Re-read progress written by another screen (review). */
   reload: () => void;
+  /** Request the cards again; set only after a load that failed and may work on retry (#199). */
+  retryCards?: () => void;
+  /** A new cards request is in flight after a failed one. */
+  cardsRetrying?: boolean;
 };
+
+/** A failure another try may fix: no answer, a server error, a timeout or rate limit. Not bad or oversize notes. */
+const isTransient = (err: unknown) =>
+  !(err instanceof ApiError) || err.status === undefined || err.status >= 500 || err.status === 408 || err.status === 429;
 
 const hasEdits = (edits: CardEdits) => Boolean(edits.added?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length);
 
@@ -68,6 +76,11 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
   const setId = sourceMarkdown ? recentIdFor(sourceMarkdown) : null;
   const [cards, setCards] = useState<StudyCard[] | null>(null);
   const [cardsError, setCardsError] = useState<string | null>(null);
+  /** The last cards request failed in a way a retry may fix (#199). */
+  const [cardsRetryable, setCardsRetryable] = useState(false);
+  const [cardsAttempt, setCardsAttempt] = useState(0);
+  const [cardsPending, setCardsPending] = useState(false);
+  const cardsPendingRef = useRef(false);
   const [progress, setProgress] = useState<SetProgress>(() => loadProgress(setId ?? ''));
   const [loadedFor, setLoadedFor] = useState(setId);
   if (loadedFor !== setId) {
@@ -76,6 +89,8 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
     setProgress(loadProgress(setId ?? ''));
     setCards(null);
     setCardsError(null);
+    setCardsRetryable(false);
+    setCardsPending(false);
   }
 
   const cardsRef = useRef(cards);
@@ -85,10 +100,12 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
   const cardsRequest = useRef<{ setId: string; promise: Promise<StudyCard[] | null> } | null>(null);
 
   const waitForCards = useCallback((): Promise<StudyCard[] | null> => {
+    const request = cardsRequest.current;
+    // After a failure, a retry in flight is the answer, not the empty list.
+    if (cardsErrorRef.current !== null && cardsPendingRef.current && request?.setId === setId) return request.promise;
     if (cardsRef.current !== null || cardsErrorRef.current !== null) {
       return Promise.resolve(cardsRef.current);
     }
-    const request = cardsRequest.current;
     return request?.setId === setId ? request.promise : Promise.resolve(null);
   }, [setId]);
 
@@ -113,11 +130,16 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
   useEffect(() => {
     if (!source || !setId) return;
     const controller = new AbortController();
+    cardsPendingRef.current = true;
+    setCardsPending(true);
     const request = fetchCards(source, controller.signal)
       .then(({ cards: next }) => {
         if (controller.signal.aborted) return null;
+        cardsPendingRef.current = false;
+        setCardsPending(false);
         setCards(next);
         setCardsError(null);
+        setCardsRetryable(false);
         // Forget sorting for cards that no longer exist. Deleted cards keep their
         // history so "undo" brings them back whole.
         const ids = new Set(next.map((c) => c.id));
@@ -137,7 +159,10 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return null;
+        cardsPendingRef.current = false;
+        setCardsPending(false);
         setCards([]);
+        setCardsRetryable(isTransient(err));
         setCardsError(
           err instanceof ApiError && err.status === 422
             ? 'No cards could be made from these notes. Cards come from definitions ("X means Y", "X: Y", tables) and bold key terms. You can also add cards yourself or import them.'
@@ -152,9 +177,13 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
       controller.abort();
       if (cardsRequest.current?.promise === request) cardsRequest.current = null;
     };
-  }, [source, setId, updateProgress]);
+  }, [source, setId, updateProgress, cardsAttempt]);
 
-  return { setId, source, cards, cardsError, progress, updateProgress, waitForCards, reload };
+  const retry = useCallback(() => setCardsAttempt((n) => n + 1), []);
+  const retryCards = cardsError !== null && cardsRetryable ? retry : undefined;
+  const cardsRetrying = cardsError !== null && cardsPending;
+
+  return { setId, source, cards, cardsError, progress, updateProgress, waitForCards, reload, retryCards, cardsRetrying };
 }
 
 const toggle = (list: readonly string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
@@ -297,6 +326,22 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
   );
 
   if (cards === null || !source) return <CardsLoading />;
+
+  if (cardsError && study.retryCards) {
+    const retrying = study.cardsRetrying;
+    return (
+      <>
+        <section className="card sheet no-blanks" role="alert">
+          <h3 className="card-title">Couldn't load cards.</h3>
+          <p>{cardsError}</p>
+          <button type="button" className="btn btn-outline" onClick={() => !retrying && study.retryCards?.()} aria-disabled={retrying}>
+            {retrying ? 'Retrying…' : 'Retry'}
+          </button>
+        </section>
+        <SetCardList title={title} difficulty={difficulty} study={study} />
+      </>
+    );
+  }
 
   if (cardsError || cards.length === 0) {
     return (
