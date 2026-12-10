@@ -301,6 +301,8 @@ describe('AI chat helpers', () => {
     const saved = parseCreate(JSON.stringify({ kind: 'notes', count: 40, topic: 't', setId: 'nothex!!', turns: [{ role: 'user', content: 'a' }, { role: 'system', content: 'x' }] }));
     expect(saved).toEqual({ kind: 'notes', count: 40, topic: 't', setId: null, turns: [{ role: 'user', content: 'a' }] });
     expect(parseCreate('{"kind":"evil","count":7}')).toMatchObject({ kind: 'flashcards', count: 20 });
+    expect(parseCreate('{"kind":"complete","modes":["test","evil","blanks","test"]}').modes).toEqual(['blanks', 'test']);
+    expect(parseCreate('{"kind":"complete","modes":"all"}')).not.toHaveProperty('modes');
   });
 
   it('drops malformed saved messages', () => {

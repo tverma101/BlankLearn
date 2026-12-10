@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Create from '../../src/client/components/Create';
 import { forgetAllKeys } from '../../src/client/ai/keyStore';
+import { loadCreations, newCreation, saveCreations } from '../../src/client/ai/create';
 import type { AiSettings } from '../../src/client/ai/connections';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
 import { startMockAiServer, type MockAiServer } from '../e2e/mock-ai-server';
@@ -90,8 +91,8 @@ beforeEach(() => {
   forgetAllKeys();
 });
 
-function renderCreate(ai: AiSettings) {
-  render(
+function mountCreate(ai: AiSettings) {
+  return render(
     <Create
       sets={SETS}
       startSetId="aaaa1111"
@@ -105,9 +106,15 @@ function renderCreate(ai: AiSettings) {
       onCreateNotes={() => {}}
     />
   );
+}
+
+function renderCreate(ai: AiSettings) {
+  mountCreate(ai);
   fireEvent.click(screen.getByRole('radio', { name: 'Complete study set' }));
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
 }
+
+const chatRequests = (server: MockAiServer) => server.requests.filter((request) => request.url === '/v1/chat/completions');
 
 describe('Create complete set against the mock provider', () => {
   it('generates and validates a set for every selected mode', async () => {
@@ -138,6 +145,10 @@ describe('Create complete set against the mock provider', () => {
     installRoutes(mock);
     renderCreate(provider(mock, 'mock-create-repair'));
     expect(await screen.findByRole('button', { name: 'Save as set & study' }, { timeout: 5_000 })).toBeTruthy();
+    // A later local re-check (here, turning a mode off) is not described as a repair.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Match' }));
+    expect(screen.queryByText(/repairing once/)).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Save as set & study' })).toBeTruthy();
     const replies = mock.requests.filter((request) => request.url === '/v1/chat/completions');
     expect(replies).toHaveLength(2);
     const repair = replies[1]?.body as { messages?: Array<{ content?: string }> } | undefined;
@@ -172,5 +183,53 @@ describe('Create complete set against the mock provider', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
     expect(screen.queryByRole('button', { name: 'Save as set & study' })).toBeNull();
     expect(mock.requests.filter((request) => request.url === '/v1/chat/completions').length).toBeLessThanOrEqual(1);
+  });
+
+  it('offers Save again after reopening a validated set, checking it locally for its own modes (#210)', async () => {
+    mock = await startMockAiServer();
+    const calls = installRoutes(mock);
+    const ai = provider(mock, 'mock-create');
+    mountCreate(ai);
+    fireEvent.click(screen.getByRole('radio', { name: 'Complete study set' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Match' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByRole('button', { name: 'Save as set & study' })).toBeTruthy();
+    await waitFor(() => expect(loadCreations()[0]?.state.turns.at(-1)?.role).toBe('assistant'));
+    expect(loadCreations()[0]?.state.modes).not.toContain('match');
+
+    cleanup();
+    calls.length = 0;
+    mountCreate(ai);
+    expect(await screen.findByRole('button', { name: 'Save as set & study' })).toBeTruthy();
+    const readiness = screen.getByRole('region', { name: 'Mode readiness' });
+    expect(within(readiness).queryByText(/Match/)).toBeNull();
+    expect(within(readiness).getByText(/Free recall/)).toBeTruthy();
+    expect((screen.getByRole('checkbox', { name: 'Match' }) as HTMLInputElement).checked).toBe(false);
+    expect(calls.filter((call) => call.url === '/api/cards')).toHaveLength(1);
+    expect(chatRequests(mock)).toHaveLength(1);
+  });
+
+  it('keeps each reopened creation\'s readiness to itself (#210)', async () => {
+    mock = await startMockAiServer();
+    const calls = installRoutes(mock);
+    const complete = (topic: string, reply: string, id: string, now: number) =>
+      newCreation({ kind: 'complete', count: 20, topic, setId: null, turns: [{ role: 'user', content: topic }, { role: 'assistant', content: reply }] }, { id, now });
+    // An older save from before modes were kept: it is checked for every mode.
+    saveCreations([complete('good notes', NOTES, 'good', 2), complete('bad notes', '# Empty\n\nNothing here.', 'bad', 1)]);
+    mountCreate(provider(mock, 'mock-create'));
+    expect(await screen.findByRole('button', { name: 'Save as set & study' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'bad notes' }));
+    expect(screen.queryByRole('button', { name: 'Save as set & study' })).toBeNull();
+    const readiness = await screen.findByRole('region', { name: 'Mode readiness' });
+    expect((await within(readiness).findByRole('alert')).textContent).toContain('Nothing has been saved');
+    expect(screen.queryByRole('button', { name: 'Save as set & study' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'good notes' }));
+    expect(within(screen.getByRole('region', { name: 'Mode readiness' })).queryByRole('alert')).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Save as set & study' })).toBeTruthy();
+    // One local check per opening: good, bad, good again.
+    expect(calls.filter((call) => call.url === '/api/cards')).toHaveLength(3);
+    expect(chatRequests(mock)).toHaveLength(0);
   });
 });
