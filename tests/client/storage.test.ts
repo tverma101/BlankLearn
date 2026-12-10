@@ -16,6 +16,13 @@ function validSession(): Omit<PersistedSession, 'version'> {
     generationInput: GENERATION_INPUT,
     exercise: makeGenerateResponse(),
     answers: { BL000001: 'mitochondria', BL000002: '' },
+    answersBySet: {
+      abc12345: {
+        answers: { BL000001: 'kept' },
+        blanks: [makeGenerateResponse().blanks[0]!]
+      }
+    },
+    draftMarkdown: 'unsent draft',
     grade: makeGradeResponse(),
     retryBlankIds: ['BL000002']
   };
@@ -41,6 +48,54 @@ describe('session persistence', () => {
     expect(parsed?.generationInput).toEqual(GENERATION_INPUT);
     expect(parsed?.grade?.score.correct).toBe(1);
     expect(parsed?.retryBlankIds).toEqual(['BL000002']);
+    // Parse keeps each blank's id and range (all restore needs); other fields are dropped.
+    expect(parsed?.answersBySet.abc12345?.answers).toEqual({ BL000001: 'kept' });
+    expect(parsed?.answersBySet.abc12345?.blanks).toHaveLength(1);
+    expect(parsed?.answersBySet.abc12345?.blanks[0]).toMatchObject({
+      blankId: makeGenerateResponse().blanks[0]!.blankId,
+      range: makeGenerateResponse().blanks[0]!.range
+    });
+    expect(parsed?.draftMarkdown).toBe('unsent draft');
+  });
+
+  it('keeps a draft-only session, and drops malformed per-set answers', () => {
+    const raw = JSON.stringify({
+      version: 1,
+      sourceMarkdown: '',
+      difficulty: 45,
+      generationInput: null,
+      exercise: null,
+      answers: {},
+      answersBySet: {
+        good: { answers: { B1: 'x', B2: 3 }, blanks: [{ blankId: 'B1', range: { start: 0, end: 3 } }, { nope: true }] },
+        bad: 'nope',
+        alsobad: [1]
+      },
+      draftMarkdown: 'still typing',
+      grade: null,
+      retryBlankIds: []
+    });
+    const parsed = parsePersistedSession(raw);
+    expect(parsed?.draftMarkdown).toBe('still typing');
+    expect(parsed?.answersBySet).toEqual({
+      good: { answers: { B1: 'x' }, blanks: [{ blankId: 'B1', range: { start: 0, end: 3 } }] }
+    });
+  });
+
+  it('treats the old sourceMarkdown draft as the draft when the new field is missing', () => {
+    const raw = JSON.stringify({
+      version: 1,
+      sourceMarkdown: 'typed before the upgrade',
+      difficulty: 45,
+      generationInput: null,
+      exercise: null,
+      answers: {},
+      grade: null,
+      retryBlankIds: []
+    });
+    const parsed = parsePersistedSession(raw);
+    expect(parsed?.draftMarkdown).toBe('typed before the upgrade');
+    expect(parsed?.answersBySet).toEqual({});
   });
 
   it('keeps pasted feedback but drops an exercise that has no grading input', () => {

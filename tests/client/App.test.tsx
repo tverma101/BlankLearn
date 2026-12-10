@@ -134,6 +134,8 @@ function seedExerciseSession() {
     generationInput: GENERATION_INPUT,
     exercise: makeGenerateResponse(),
     answers: { BL000001: 'mitochondria', BL000002: '' },
+    answersBySet: {},
+    draftMarkdown: '',
     grade: null,
     retryBlankIds: []
   });
@@ -422,6 +424,114 @@ describe('BlankLearn App flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New set' }));
     expect(screen.queryByRole('button', { name: 'Clear history' })).toBeNull();
     expect(loadSession()?.exercise).not.toBeNull();
+  });
+
+  it('restores the New set draft after reload while a set is open (#194)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Your notes'), {
+      target: { value: '# Draft notes\n\nUnsent text that must survive.' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+
+    cleanup();
+    render(<App />);
+    expect(await screen.findByText(/Restored your last exercise/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+    expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe(
+      '# Draft notes\n\nUnsent text that must survive.'
+    );
+  });
+
+  it('keeps unfinished answers per set across switches, until Reset answers (#195)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
+
+    // A second set starts blank; the first set's answer stays stored.
+    fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+    fireEvent.change(screen.getByLabelText('Your notes'), {
+      target: { value: '# Other notes\n\nVolcanoes erupt when pressure builds underground.' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    expect(((await screen.findByLabelText('Blank 1')) as HTMLInputElement).value).toBe('');
+
+    // Back to the sample: the unfinished answer is there again.
+    const reopen = async (title: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+      const region = screen.getByRole('region', { name: 'Pick up' });
+      const row = within(region).getAllByRole('button').find((b) => b.textContent?.includes(title));
+      expect(row, `Pick up row ${title}`).toBeTruthy();
+      fireEvent.click(row!);
+      fireEvent.click(await screen.findByRole('button', { name: /^Fill in blanks/ }));
+      expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    };
+    await reopen('Cellular');
+    expect(((await screen.findByLabelText('Blank 1')) as HTMLInputElement).value).toBe('mitochondria');
+
+    // Reset answers clears the stored copy too, so it stays cleared.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset answers' }));
+    await reopen('Other notes');
+    await reopen('Cellular');
+    expect(((await screen.findByLabelText('Blank 1')) as HTMLInputElement).value).toBe('');
+  });
+
+  it('stored answers survive a reload, undoing a delete brings them back, and Delete all drops them (#195)', async () => {
+    installFetch();
+    const { unmount } = render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
+    fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+    fireEvent.change(screen.getByLabelText('Your notes'), {
+      target: { value: '# Other notes\n\nVolcanoes erupt when pressure builds underground.' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    expect(((await screen.findByLabelText('Blank 1')) as HTMLInputElement).value).toBe('');
+
+    const reopen = async (title: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+      const region = screen.getByRole('region', { name: 'Pick up' });
+      const row = within(region).getAllByRole('button').find((b) => b.textContent?.includes(title));
+      expect(row, `Pick up row ${title}`).toBeTruthy();
+      fireEvent.click(row!);
+      fireEvent.click(await screen.findByRole('button', { name: /^Fill in blanks/ }));
+      return (await screen.findByLabelText('Blank 1')) as HTMLInputElement;
+    };
+
+    // A reload brings the stashed answers back from storage.
+    unmount();
+    history.replaceState(null, '', '/');
+    render(<App />);
+    expect((await reopen('Cellular')).value).toBe('mitochondria');
+
+    // Clearing by hand clears the stored copy too.
+    fireEvent.change(screen.getByLabelText('Blank 1'), { target: { value: '' } });
+    await reopen('Other notes');
+    expect((await reopen('Cellular')).value).toBe('');
+
+    // Type again, leave the set, delete it from the Library, then Undo:
+    // the stored answers come back with the set.
+    fireEvent.change(screen.getByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
+    await reopen('Other notes');
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Select .*Cellular/ }));
+    fireEvent.click(within(screen.getByRole('toolbar', { name: 'Selected sets' })).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect((await reopen('Cellular')).value).toBe('mitochondria');
+
+    // Delete all sets drops the stored answers: recreating the set starts blank.
+    await reopen('Other notes');
+    history.pushState(null, '', '/#/settings/data');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete all sets…' }));
+    fireEvent.change(screen.getByLabelText('Type DELETE to confirm'), { target: { value: 'DELETE' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete sets and progress' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'New set' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    expect(((await screen.findByLabelText('Blank 1')) as HTMLInputElement).value).toBe('');
   });
 
   it('New set invalidates an in-flight generation response', async () => {

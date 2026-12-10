@@ -1,5 +1,6 @@
 import { ALGORITHM_VERSION } from '../core/constants';
 import type {
+  BlankMetadata,
   GenerateResponse,
   GenerationInput,
   GradeResponse
@@ -17,8 +18,19 @@ export type PersistedSession = {
   generationInput: GenerationInput | null;
   exercise: GenerateResponse | null;
   answers: Record<string, string>;
+  /** Unfinished answers per set id, kept when switching away from a set. */
+  answersBySet: Record<string, StoredSetAnswers>;
+  /** The New set draft, kept apart from the open set's notes. */
+  draftMarkdown: string;
   grade: GradeResponse | null;
   retryBlankIds: string[];
+};
+
+/** A set's unfinished answers with the blanks they belong to, so they can be
+ * matched back by source range even if the blanks are regenerated differently. */
+export type StoredSetAnswers = {
+  answers: Record<string, string>;
+  blanks: BlankMetadata[];
 };
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -86,7 +98,38 @@ export function parsePersistedSession(raw: string | null): PersistedSession | nu
     ? parsed.retryBlankIds.filter((id): id is string => typeof id === 'string')
     : [];
 
-  if (!sourceMarkdown && !exercise) return null;
+  const answersBySet: Record<string, StoredSetAnswers> = {};
+  if (isRecord(parsed.answersBySet)) {
+    for (const [setId, entry] of Object.entries(parsed.answersBySet).slice(0, 100)) {
+      if (!isRecord(entry) || !isRecord(entry.answers)) continue;
+      const clean: Record<string, string> = {};
+      for (const [key, value] of Object.entries(entry.answers)) {
+        if (typeof value === 'string') clean[key] = value;
+      }
+      const blanks: StoredSetAnswers['blanks'] = [];
+      if (Array.isArray(entry.blanks)) {
+        for (const b of entry.blanks) {
+          if (
+            isRecord(b) &&
+            typeof b.blankId === 'string' &&
+            isRecord(b.range) &&
+            typeof b.range.start === 'number' &&
+            typeof b.range.end === 'number'
+          ) {
+            // Only blankId and range are read back (to match answers by range).
+            blanks.push({ blankId: b.blankId, range: { start: b.range.start, end: b.range.end } } as BlankMetadata);
+          }
+        }
+      }
+      answersBySet[setId] = { answers: clean, blanks };
+    }
+  }
+  // Sessions saved before the draft had its own field held the draft in
+  // sourceMarkdown when no exercise was open; keep that text as the draft.
+  const draftMarkdown =
+    typeof parsed.draftMarkdown === 'string' ? parsed.draftMarkdown : exercise ? '' : sourceMarkdown;
+
+  if (!sourceMarkdown && !exercise && !draftMarkdown) return null;
   return {
     version: SESSION_VERSION,
     sourceMarkdown,
@@ -94,6 +137,8 @@ export function parsePersistedSession(raw: string | null): PersistedSession | nu
     generationInput: exercise ? generationInput : generationInput,
     exercise,
     answers,
+    answersBySet,
+    draftMarkdown,
     grade,
     retryBlankIds: grade ? retryBlankIds : []
   };
