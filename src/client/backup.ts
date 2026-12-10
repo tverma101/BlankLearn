@@ -23,7 +23,7 @@ const ALLOWED = [
   /^blanklearn:theme$/,
   /^blanklearn:rail$/,
   /^blanklearn:library-sort$/,
-  /^blanklearn:pickup-cleared:v1$/
+  /^blanklearn:pickup-hidden:v1$/
 ];
 const MAX_VALUE_CHARS = 2_000_000;
 /** The Library index holds every set's notes and has no set cap (#191), so it may fill the browser's whole quota. */

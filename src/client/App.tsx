@@ -44,7 +44,7 @@ import { buildFullBackup } from './backup';
 import { persist, retryUnsaved, unsavedEntries, useSaveProblem } from './saveHealth';
 import {
   diffRecent,
-  loadPickUpCutoff,
+  loadPickUpHidden,
   loadRecent,
   mergeRecent,
   pickUpSets,
@@ -52,7 +52,8 @@ import {
   RECENT_KEY,
   recentIdFor,
   recordRecentScore,
-  savePickUpCutoff,
+  PICK_UP_HIDDEN_KEY,
+  serializePickUpHidden,
   serializeRecent,
   titleFromMarkdown,
   upsertRecent,
@@ -538,30 +539,45 @@ export default function App() {
     [recent, updateRecent]
   );
 
-  /** Sets opened before this time are hidden from Pick up (#216); they stay in the Library. */
-  const [pickUpCutoff, setPickUpCutoffState] = useState(loadPickUpCutoff);
-  const setPickUpCutoff = useCallback((at: number) => {
-    setPickUpCutoffState(at);
-    savePickUpCutoff(at);
+  /** Sets Clear history hid from Pick up (#216); they stay in the Library. */
+  const [pickUpHidden, setPickUpHiddenState] = useState<string[]>(loadPickUpHidden);
+  const setPickUpHidden = useCallback((ids: string[]) => {
+    setPickUpHiddenState(ids);
+    persist(PICK_UP_HIDDEN_KEY, () => serializePickUpHidden(ids));
   }, []);
-  const pickUp = useMemo(() => pickUpSets(recent, pickUpCutoff), [recent, pickUpCutoff]);
+  const pickUp = useMemo(() => pickUpSets(recent, pickUpHidden), [recent, pickUpHidden]);
+  // Follow another tab's Clear history.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === PICK_UP_HIDDEN_KEY || event.key === null) setPickUpHiddenState(loadPickUpHidden());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   /** Empty Pick up only: saved sets, their progress, the open set and the draft stay. */
   const clearPickUp = useCallback(() => {
-    const before = pickUpCutoff;
-    setPickUpCutoff(Date.now());
+    const before = pickUpHidden;
+    setPickUpHidden([...new Set([...before, ...recent.map((item) => item.id)])]);
     // The cleared list goes, so hand focus to the notes box.
     document.getElementById('feedback-input')?.focus();
-    showToast({ text: 'Cleared Pick up. Your sets are still in the Library.', undo: () => setPickUpCutoff(before) });
-  }, [pickUpCutoff, setPickUpCutoff, showToast]);
+    showToast({ text: 'Cleared Pick up. Your sets are still in the Library.', undo: () => setPickUpHidden(before) });
+  }, [pickUpHidden, recent, setPickUpHidden, showToast]);
 
   /** Settings' "Delete all sets and progress": no Undo, so Settings confirms first. */
   const deleteAllSets = useCallback(() => {
-    recentRef.current.forEach((item) => clearProgress(item.id));
+    const ids = recentRef.current.map((item) => item.id);
+    ids.forEach(clearProgress);
     clearAllProgress();
     updateRecent(() => []);
     setSelected([]);
-  }, [updateRecent]);
+    setPickUpHidden([]);
+    // The open set was one of them: close it so it isn't restored or studied into new progress. The draft stays.
+    if (generationInput && ids.includes(recentIdFor(generationInput.sourceMarkdown))) {
+      resetExercise();
+      setSource('');
+    }
+  }, [updateRecent, setPickUpHidden, generationInput, resetExercise]);
 
   /** Delete sets right away; the toast's Undo brings them back with their progress. */
   const deleteSets = useCallback(
@@ -1021,6 +1037,10 @@ export default function App() {
     goTo('create');
   };
   // What Ask AI's tools may read and write (AI-5, AI-6): the same data and paths the screens use.
+  // Opening a set again brings it back to Pick up after Clear history, whichever way it was opened.
+  useEffect(() => {
+    if (view === 'set' && openSetId && pickUpHidden.includes(openSetId)) setPickUpHidden(pickUpHidden.filter((id) => id !== openSetId));
+  }, [view, openSetId, pickUpHidden, setPickUpHidden]);
   const openSetIdRef = useRef(openSetId);
   openSetIdRef.current = openSetId;
   const goalRef = useRef(settings.dailyGoal);

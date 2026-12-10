@@ -488,6 +488,14 @@ describe('first screen: files and recent quizzes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(within(screen.getByRole('region', { name: 'Pick up' })).getByRole('button', { name: /Cells/ })).toBeTruthy();
 
+    // Opening the still-open set again (here from the Library) brings it back too.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
+    expect(screen.queryByRole('region', { name: 'Pick up' })).toBeNull();
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Library' })).getByRole('button', { name: /^Cells/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+    expect(within(screen.getByRole('region', { name: 'Pick up' })).getByRole('button', { name: /Cells/ })).toBeTruthy();
+
     // Cleared again, the set is still in the Library, and reappears in Pick up once opened again.
     fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
     cleanup();

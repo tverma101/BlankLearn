@@ -382,6 +382,23 @@ describe('settings', () => {
     expect((screen.getByRole('button', { name: 'Delete all sets…' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('closes the open set when Delete all sets removes it, keeping the draft (#216)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: '# Cells\n\nThe mitochondria makes glucose energy.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: 'Draft kept' } });
+    history.pushState(null, '', '/#/settings/data');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete all sets…' }));
+    fireEvent.change(screen.getByLabelText('Type DELETE to confirm'), { target: { value: 'DELETE' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete sets and progress' }));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('blanklearn:v1')!).exercise).toBeNull());
+    expect(JSON.parse(localStorage.getItem('blanklearn:v1')!).sourceMarkdown).toBe('Draft kept');
+  });
+
   it('falls back to General for unknown sections, keeps the old privacy address, and follows Back', async () => {
     installFetch();
     history.replaceState(null, '', '/#/settings/nope');

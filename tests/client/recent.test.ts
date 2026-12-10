@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   diffRecent,
-  loadPickUpCutoff,
+  loadPickUpHidden,
+  parsePickUpHidden,
   pickUpSets,
-  savePickUpCutoff,
+  serializePickUpHidden,
   mergeRecent,
   parseRecent,
   recentIdFor,
@@ -120,17 +121,15 @@ describe('parseRecent', () => {
   });
 });
 
-describe('Pick up cutoff (#216)', () => {
-  it('lists only sets opened after the cutoff, and round-trips the cutoff', () => {
+describe('Pick up hidden list (#216)', () => {
+  it('hides only the listed sets, and reads stored lists defensively', () => {
     const list = upsertRecent(upsertRecent([], entry('# A'), 10), entry('# B'), 20);
-    expect(pickUpSets(list, 0).map((r) => r.title)).toEqual(['B', 'A']);
-    expect(pickUpSets(list, 15).map((r) => r.title)).toEqual(['B']);
-    const store = new Map<string, string>();
-    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
-    expect(loadPickUpCutoff(storage)).toBe(0);
-    savePickUpCutoff(15, storage);
-    expect(loadPickUpCutoff(storage)).toBe(15);
-    savePickUpCutoff(0, storage);
-    expect(store.size).toBe(0);
+    expect(pickUpSets(list, []).map((r) => r.title)).toEqual(['B', 'A']);
+    expect(pickUpSets(list, [recentIdFor('# B')]).map((r) => r.title)).toEqual(['A']);
+    expect(serializePickUpHidden([])).toBeNull();
+    expect(parsePickUpHidden(serializePickUpHidden(['a', 'b']))).toEqual(['a', 'b']);
+    expect(parsePickUpHidden('{nope')).toEqual([]);
+    expect(parsePickUpHidden('[1,"a","a"]')).toEqual(['a']);
+    expect(loadPickUpHidden(null)).toEqual([]);
   });
 });

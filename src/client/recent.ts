@@ -189,30 +189,39 @@ export function saveRecent(list: readonly RecentQuiz[], storage: StorageLike | n
   }
 }
 
-/** When the learner last cleared Pick up (#216). Sets stay saved; Pick up shows only ones opened since. */
-export const PICK_UP_CLEARED_KEY = 'blanklearn:pickup-cleared:v1';
+/**
+ * Sets hidden from Pick up by Clear history (#216). They stay saved and in the
+ * Library; opening one again takes it off this list.
+ */
+export const PICK_UP_HIDDEN_KEY = 'blanklearn:pickup-hidden:v1';
 
-export function loadPickUpCutoff(storage: StorageLike | null = defaultStorage()): number {
+export function parsePickUpHidden(raw: string | null): string[] {
+  if (!raw) return [];
   try {
-    const at = Number(storage?.getItem(PICK_UP_CLEARED_KEY));
-    return Number.isFinite(at) && at > 0 ? at : 0;
+    const value: unknown = JSON.parse(raw);
+    return Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string'))] : [];
   } catch {
-    return 0;
+    return [];
   }
 }
 
-export function savePickUpCutoff(at: number, storage: StorageLike | null = defaultStorage()): void {
+export function loadPickUpHidden(storage: StorageLike | null = defaultStorage()): string[] {
   try {
-    if (at > 0) storage?.setItem(PICK_UP_CLEARED_KEY, String(at));
-    else storage?.removeItem(PICK_UP_CLEARED_KEY);
+    return parsePickUpHidden(storage?.getItem(PICK_UP_HIDDEN_KEY) ?? null);
   } catch {
-    // A private window may refuse storage; the cleared list still applies for this visit.
+    return [];
   }
 }
 
-/** The sets Pick up lists: those opened or studied since it was last cleared. */
-export function pickUpSets(list: readonly RecentQuiz[], cutoff: number): RecentQuiz[] {
-  return list.filter((r) => r.updatedAt > cutoff);
+/** The stored form: null removes the key. */
+export function serializePickUpHidden(ids: readonly string[]): string | null {
+  return ids.length ? JSON.stringify(ids) : null;
+}
+
+/** The sets Pick up lists: every saved set not hidden by Clear history. */
+export function pickUpSets(list: readonly RecentQuiz[], hidden: readonly string[]): RecentQuiz[] {
+  const skip = new Set(hidden);
+  return list.filter((r) => !skip.has(r.id));
 }
 
 /** Insert or refresh the entry for this source text and move it to the front. */
