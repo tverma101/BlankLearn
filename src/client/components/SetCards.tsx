@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { StudyCard } from '../../core/facts';
+import { MAX_CARDS, type StudyCard } from '../../core/facts';
 import { editProblem, type CardPair } from '../cardIO';
 import ImportPanel from './ImportPanel';
 import Md from './Md';
@@ -16,6 +16,8 @@ type Props = {
   /** Undo the last delete, when there is one. */
   onUndoDelete: (() => void) | null;
   onExport: (format: 'csv' | 'tsv' | 'json') => void;
+  /** How many more cards the set can take; defaults to MAX_CARDS less the cards shown. */
+  room?: number;
 };
 
 const plainTerm = (s: string) => s.replace(/\*\*|__/g, '');
@@ -43,7 +45,7 @@ export function sortCards(
 }
 
 /** The set's cards as leader rows: star, term ····· definition, [edit]. */
-export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit, onAdd, onUndoDelete, onExport }: Props) {
+export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit, onAdd, onUndoDelete, onExport, room = MAX_CARDS - cards.length }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<CardPair>({ term: '', definition: '' });
   /** Why the last Save was refused; cleared when the draft changes. */
@@ -183,6 +185,7 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
       )}
       {importing && (
         <ImportPanel
+          room={room}
           actionLabel={(n) => `Add ${n} ${n === 1 ? 'card' : 'cards'}`}
           onImport={(pairs) => {
             onAdd(pairs);

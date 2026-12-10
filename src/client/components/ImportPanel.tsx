@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react';
+import { MAX_CARDS } from '../../core/facts';
 import { parseBackup, parseImport, type CardPair, type CardSeparator, type ImportOptions, type SetBackup, type TermSeparator } from '../cardIO';
 
 type Props = {
@@ -10,14 +11,25 @@ type Props = {
   /** A whole-set backup file (library only). */
   onBackup?: (backup: SetBackup) => void;
   onCancel: () => void;
+  /** How many more cards the target set can take; a new set has room for MAX_CARDS. */
+  room?: number;
 };
 
 const TERM_LABEL: Record<TermSeparator, string> = { tab: 'Tab', comma: 'Comma', custom: 'Custom' };
 const CARD_LABEL: Record<CardSeparator, string> = { newline: 'New line', semicolon: 'Semicolon', custom: 'Custom' };
 const MAX_FILE_BYTES = 512 * 1024;
 
+const cardCount = (n: number) => `${n} ${n === 1 ? 'card' : 'cards'}`;
+
+/** Why `count` cards can't go into a set with `room` left, or null when they fit. */
+export function overCapacity(count: number, room: number): string | null {
+  if (count <= room) return null;
+  if (room <= 0) return `This set already has ${MAX_CARDS} cards, the most a set can hold. Delete cards or import into another set.`;
+  return `This import has ${cardCount(count)} but the set has room for ${room}. Remove rows or split it into another set.`;
+}
+
 /** Paste or open cards from other tools, with a live preview before anything is saved. */
-export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup, onCancel }: Props) {
+export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup, onCancel, room = MAX_CARDS }: Props) {
   const [text, setText] = useState('');
   const [title, setTitle] = useState('');
   const [options, setOptions] = useState<ImportOptions>({ term: 'tab', card: 'newline', customTerm: ' - ', customCard: '\n\n' });
@@ -25,6 +37,8 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
   const file = useRef<HTMLInputElement>(null);
   const id = useId();
   const parsed = useMemo(() => parseImport(text, options), [text, options]);
+  const tooMany = overCapacity(parsed.cards.length, room);
+  const left = room - parsed.cards.length;
 
   const openFile = async (picked: File | undefined) => {
     if (!picked) return;
@@ -41,7 +55,12 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
     const backup = /\.json$/i.test(picked.name) ? parseBackup(content) : null;
     if (backup) {
       if (onBackup) onBackup(backup);
-      else onImport(backup.cards, backup.title);
+      else {
+        // A backup's cards skip the preview, so check they fit before adding them.
+        const full = overCapacity(backup.cards.length, room);
+        if (full) setError(full);
+        else onImport(backup.cards, backup.title);
+      }
       return;
     }
     if (/\.json$/i.test(picked.name)) {
@@ -125,7 +144,8 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
       {text.trim() && (
         <div className="import-preview" aria-live="polite">
           <p className="meta">
-            {parsed.cards.length} {parsed.cards.length === 1 ? 'card' : 'cards'}
+            {cardCount(parsed.cards.length)}
+            {!tooMany && parsed.cards.length > 0 && (left > 0 ? ` · room for ${left} more` : ' · fills the set')}
             {parsed.skipped > 0 && ` · ${parsed.skipped} ${parsed.skipped === 1 ? 'line has' : 'lines have'} no definition and will be skipped`}
           </p>
           <ul className="lead-list">
@@ -139,6 +159,11 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
           {parsed.cards.length > 6 && <p className="meta">and {parsed.cards.length - 6} more</p>}
         </div>
       )}
+      {tooMany && text.trim() && (
+        <p className="field-error" role="alert">
+          {tooMany}
+        </p>
+      )}
       {error && (
         <p className="field-error" role="alert">
           {error}
@@ -146,7 +171,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
       )}
       <div className="card-foot">
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" disabled={parsed.cards.length === 0} onClick={() => onImport(parsed.cards, title.trim())}>
+          <button type="button" className="btn btn-primary" disabled={parsed.cards.length === 0 || Boolean(tooMany)} onClick={() => onImport(parsed.cards, title.trim())}>
             {actionLabel(parsed.cards.length)}
           </button>
           <button type="button" className="btn btn-link" onClick={onCancel}>
