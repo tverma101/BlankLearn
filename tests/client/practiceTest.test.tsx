@@ -155,3 +155,42 @@ describe('practice test matching availability', () => {
     expect(document.querySelectorAll('.match-prompts')).toHaveLength(groups);
   });
 });
+
+describe('practice test retake', () => {
+  it('retakes only the mismatched card from a partly wrong matching group', async () => {
+    const calls = installFetch();
+    const onGraded = vi.fn();
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={onGraded} />);
+    onlyTypes('Matching');
+    fireEvent.click(screen.getByRole('button', { name: '5' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    await screen.findByRole('button', { name: 'Submit' });
+
+    // Rebuild the same paper to know each right option.
+    const sent = calls.find((c) => c.url === '/api/test')!.body;
+    const questions = buildTest(CARDS, sent.config, sent.seed).questions.filter((q) => q.type === 'matching');
+    expect(questions.length).toBeGreaterThan(1);
+    let wrongCard = '';
+    document.querySelectorAll('.match-prompts').forEach((list, qi) => {
+      const q = questions[qi]!;
+      if (q.type !== 'matching') return;
+      const right = q.prompts.map((prompt) => CARDS.find((c) => c.definition === prompt)!);
+      const picks = right.map((card) => q.options.indexOf(card.term));
+      if (qi === 0) {
+        wrongCard = right[0]!.id;
+        picks[0] = picks[1]!; // one wrong pair; the other two stay right
+      }
+      list.querySelectorAll('select').forEach((select, i) => fireEvent.change(select, { target: { value: String(picks[i]) } }));
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    });
+    await screen.findByLabelText('Test result');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retake missed' }));
+    });
+    const retake = calls.filter((c) => c.url === '/api/test').at(-1)!.body;
+    expect(retake.cardIds).toEqual([wrongCard]);
+  });
+});

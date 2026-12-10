@@ -1,13 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { dedupeCards, type CardEdits, type StudyCard } from '../../core/facts';
 import type { ReviewOutcome } from '../../core/review';
-import type { TestResult } from '../../core/study';
 import { ApiError, fetchCards, type StudySource } from '../api';
 import { addCards, buildBackup, editCard, fileStem, toCsv, toTsv, undoDelete } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
 import { recordOutcomes, today } from '../progress';
 import { recentIdFor } from '../recent';
 import { addAttempt, loadProgress, updateStoredProgress, type SetProgress } from '../studyStore';
+import { testOutcomes } from '../testOutcomes';
 import Flashcards from './Flashcards';
 import Learn from './Learn';
 import Match, { formatTenths } from './Match';
@@ -158,14 +158,6 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
 }
 
 const toggle = (list: readonly string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
-
-/** Per card: missed if any question about it was wrong. */
-function testOutcomes(result: TestResult): { outcomes: Array<[string, ReviewOutcome]>; missed: string[] } {
-  const state = new Map<string, boolean>();
-  for (const r of result.results) for (const id of r.cardIds) state.set(id, (state.get(id) ?? true) && r.correct);
-  const outcomes = [...state.entries()].map(([id, ok]) => [id, ok ? 'correct' : 'missed'] as [string, ReviewOutcome]);
-  return { outcomes, missed: outcomes.filter(([, o]) => o === 'missed').map(([id]) => id) };
-}
 
 type ModeProps = {
   mode: Exclude<StudyModeId, 'blanks'>;
