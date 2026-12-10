@@ -108,6 +108,39 @@ describe('practice tests', () => {
     expect(graded.correct).toBe(graded.total);
   });
 
+  it('grades matching pairs per card while keeping the group outcome', () => {
+    const config: TestConfig = { count: 8, types: ['written', 'choice', 'true-false', 'matching'], answerWith: 'term' };
+    const paper = buildTest(cards, config, 'matching-target');
+    const question = paper.questions.find((q) => q.type === 'matching');
+    expect(question).toBeDefined();
+    const perfect = perfectAnswers(paper, cards)[question!.id] as number[];
+
+    // Swapping the first two pairs fails the group but not the other cards.
+    const swapped = [...perfect];
+    const first = swapped[0] as number;
+    swapped[0] = swapped[1] as number;
+    swapped[1] = first;
+    const graded = gradeTest(cards, config, 'matching-target', { [question!.id]: swapped });
+    const result = graded.results.find((r) => r.id === question!.id);
+    expect(result?.correct).toBe(false);
+    expect(result?.cardResults.map((r) => r.cardId)).toEqual(result?.cardIds);
+    expect(result?.cardResults.map((r) => r.correct)).toEqual(perfect.map((_, i) => i > 1));
+
+    // An unanswered pair (-1) counts as missed for that card only.
+    const partial = [...perfect];
+    partial[0] = -1;
+    const gradedPartial = gradeTest(cards, config, 'matching-target', { [question!.id]: partial });
+    const partialResult = gradedPartial.results.find((r) => r.id === question!.id);
+    expect(partialResult?.correct).toBe(false);
+    expect(partialResult?.cardResults.map((r) => r.correct)).toEqual(perfect.map((_, i) => i > 0));
+
+    // Non-matching questions repeat the question outcome for their one card.
+    const perfectGraded = gradeTest(cards, config, 'matching-target', perfectAnswers(paper, cards));
+    const choiceResult = perfectGraded.results.find((r) => r.correct);
+    expect(choiceResult?.cardIds).toHaveLength(1);
+    expect(choiceResult?.cardResults).toEqual([{ cardId: choiceResult?.cardIds[0], correct: true }]);
+  });
+
   it('keeps a matching group and fills the target when the deck has exactly the count', () => {
     // The old rule dropped matching when the deck could not supply a group
     // and every single question from distinct cards. The requested type wins:

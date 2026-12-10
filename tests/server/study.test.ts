@@ -113,6 +113,7 @@ describe('study endpoints', () => {
     expect(partial.statusCode).toBe(200);
     const partialResult = (partial.json() as TestResult).results.find((result) => result.id === matching.id);
     expect(partialResult?.correct).toBe(false);
+    expect(partialResult?.cardResults.map((r) => r.correct)).toEqual(matching.prompts.map(() => false));
 
     const correctAnswers = matching.prompts.map((prompt) => {
       const card = cards.find((entry) => entry.definition === prompt);
@@ -127,6 +128,23 @@ describe('study endpoints', () => {
     expect(perfect.statusCode).toBe(200);
     const perfectResult = (perfect.json() as TestResult).results.find((result) => result.id === matching.id);
     expect(perfectResult?.correct).toBe(true);
+    expect(perfectResult?.cardResults.map((r) => r.correct)).toEqual(matching.prompts.map(() => true));
+
+    // One swapped pair fails the group and those two cards, not the rest.
+    const swapped = [...correctAnswers];
+    const firstAnswer = swapped[0] as number;
+    swapped[0] = swapped[1] as number;
+    swapped[1] = firstAnswer;
+    const partly = await post('/api/test/grade', {
+      ...request,
+      testId: paper.testId,
+      answers: { [matching.id]: swapped },
+    });
+    expect(partly.statusCode).toBe(200);
+    const partlyResult = (partly.json() as TestResult).results.find((result) => result.id === matching.id);
+    expect(partlyResult?.correct).toBe(false);
+    expect(partlyResult?.cardResults.map((r) => r.cardId)).toEqual(partlyResult?.cardIds);
+    expect(partlyResult?.cardResults.map((r) => r.correct)).toEqual(correctAnswers.map((_, i) => i > 1));
   });
 
   it('POST /api/test honors a matching-only count with disjoint groups', async () => {
