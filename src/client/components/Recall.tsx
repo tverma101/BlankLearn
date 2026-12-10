@@ -59,18 +59,21 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
   useKeys();
   const sections = useMemo(() => recallSections(notes).filter((s) => cardsInSection(cards, s).length > 0), [notes, cards]);
   const picking = sections.length >= 2;
-  // A saved sitting resumes where it was left; a checked/review sitting has no
-  // in-memory results to restore, so it reopens at writing with its text kept.
+  // A saved sitting resumes where it was left, with two exceptions that must
+  // not reopen as a fresh write: a checked/review sitting (its results cannot
+  // be restored, so re-checking its text would record a duplicate first try)
+  // and a saved section that no longer exists (continuing would silently
+  // widen the scope to the whole note). Both reopen at picking, empty.
+  const savedSection = draft?.sectionTitle ? (sections.find((s) => s.title === draft.sectionTitle) ?? null) : null;
+  const savedGone = Boolean(draft?.sectionTitle) && !savedSection;
+  const savedChecked = draft?.phase === 'checked' || draft?.phase === 'review';
   const [phase, setPhase] = useState<Phase>(() => {
-    if (!draft) return picking ? 'pick' : 'read';
+    if (!draft || savedGone || savedChecked) return picking ? 'pick' : 'read';
     if (draft.phase === 'pick') return picking ? 'pick' : 'read';
-    if (draft.phase === 'checked' || draft.phase === 'review') return 'write';
     return draft.phase;
   });
-  const [section, setSection] = useState<RecallSection | null>(
-    () => (draft?.sectionTitle ? (sections.find((s) => s.title === draft.sectionTitle) ?? null) : null)
-  );
-  const [text, setText] = useState(draft?.text ?? '');
+  const [section, setSection] = useState<RecallSection | null>(savedSection);
+  const [text, setText] = useState(savedGone || savedChecked ? '' : (draft?.text ?? ''));
 
   // The callback identity changes every render (an inline prop), so it is kept
   // in a ref; depending on it directly would save on every render forever.

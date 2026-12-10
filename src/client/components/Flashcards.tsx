@@ -42,16 +42,18 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
     const chosen = cards.filter((c) => !starredOnly || starred.includes(c.id));
     return order ? [...chosen].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)) : chosen;
   }, [cards, starred, starredOnly, order]);
-  const toggleShuffle = () =>
-    setOrder((current) => {
-      if (current) {
-        onOrderChange?.(null);
-        return null;
-      }
-      const next = new Map(cards.map((c) => [c.id, Math.random()]));
-      onOrderChange?.(Object.fromEntries(next));
-      return next;
-    });
+  // Computed outside the state updater: React may invoke updaters twice
+  // (StrictMode), which would fire the parent save twice with different orders.
+  const toggleShuffle = () => {
+    if (order) {
+      setOrder(null);
+      onOrderChange?.(null);
+      return;
+    }
+    const next = new Map(cards.map((c) => [c.id, Math.random()]));
+    setOrder(next);
+    onOrderChange?.(Object.fromEntries(next));
+  };
   const sorted = new Set([...known, ...learning]);
   const remaining = deck.filter((c) => !sorted.has(c.id));
   const card = remaining[0];

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import Flashcards from '../../src/client/components/Flashcards';
+import Recall from '../../src/client/components/Recall';
 import Match from '../../src/client/components/Match';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { recentIdFor } from '../../src/client/recent';
@@ -546,6 +547,50 @@ describe('mode work kept between visits', () => {
     expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Start test' })).toBeNull();
     expect(Object.values(loadProgress(recentIdFor(NOTES)).testDraft?.answers ?? {})).toContain(0);
+  });
+
+  it('clears the saved test draft once the test is graded', async () => {
+    installStudyFetch();
+    await openSet();
+    goToMode('Test');
+    fireEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+    expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit anyway' }));
+    expect(await screen.findByText(/correct/)).toBeTruthy();
+    expect(loadProgress(recentIdFor(NOTES)).testDraft ?? null).toBeNull();
+  });
+
+  it('reopens a checked recall draft at picking, without its text (#218)', () => {
+    render(
+      <Recall
+        title="Notes"
+        notes={NOTES}
+        cards={CARDS}
+        best={null}
+        onChecked={() => {}}
+        onStudyMissed={() => {}}
+        draft={{ sectionTitle: null, text: 'already checked', phase: 'checked' }}
+      />
+    );
+    expect(screen.queryByLabelText('Everything you remember')).toBeNull();
+    expect(screen.getAllByRole('button', { name: /terms$/ }).length).toBeGreaterThan(0);
+  });
+
+  it('falls back to picking when the saved recall section is gone (#218)', () => {
+    render(
+      <Recall
+        title="Notes"
+        notes={NOTES}
+        cards={CARDS}
+        best={null}
+        onChecked={() => {}}
+        onStudyMissed={() => {}}
+        draft={{ sectionTitle: 'No such section', text: 'half', phase: 'write' }}
+      />
+    );
+    expect(screen.queryByLabelText('Everything you remember')).toBeNull();
+    expect(screen.getAllByRole('button', { name: /terms$/ }).length).toBeGreaterThan(0);
   });
 
   it('restores the recall sitting where it was left (#218)', async () => {

@@ -77,6 +77,38 @@ describe('mode drafts in stored progress', () => {
     expect(p.flashcardOrder).toEqual({ [a.id]: 0.5 });
   });
 
+  it('drops a draft whose questions lack the fields their type renders', () => {
+    const badChoice = { ...draft, paper: { testId: 't', questions: [{ id: 'q1', type: 'choice', answerSide: 'term', prompt: 'P' }], warnings: [] } };
+    const badMatching = {
+      ...draft,
+      paper: { testId: 't', questions: [{ id: 'q1', type: 'matching', answerSide: 'term', options: ['a'] }], warnings: [] }
+    };
+    const badWritten = {
+      ...draft,
+      paper: { testId: 't', questions: [{ id: 'q1', type: 'written', answerSide: 'term', prompt: 42 }], warnings: [] }
+    };
+    for (const testDraft of [badChoice, badMatching, badWritten]) {
+      expect(progressFrom({ testDraft }).testDraft ?? null).toBeNull();
+    }
+  });
+
+  it('rebuilds the paper with only public fields and valid warnings', () => {
+    const p = progressFrom({
+      testDraft: {
+        ...draft,
+        request: { ...draft.request, confidence: 'high' },
+        paper: {
+          testId: 't1',
+          questions: [{ id: 'q1', type: 'written', answerSide: 'term', prompt: 'P', key: 'secret', expected: ['A'] }],
+          warnings: [null, { code: 'MATCHING_SHORTFALL', message: 'short', extra: 1 }, { code: 'BOGUS', message: 'x' }]
+        }
+      }
+    });
+    expect(p.testDraft?.paper.questions).toEqual([{ id: 'q1', type: 'written', answerSide: 'term', prompt: 'P' }]);
+    expect(p.testDraft?.paper.warnings).toEqual([{ code: 'MATCHING_SHORTFALL', message: 'short' }]);
+    expect(p.testDraft?.request).toEqual(draft.request);
+  });
+
   it('drops drafts with the wrong shape', () => {
     const p = progressFrom({
       testDraft: { ...draft, paper: { testId: 't', questions: 'nope', warnings: [] } },

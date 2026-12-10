@@ -74,6 +74,8 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
   const [error, setError] = useState<string | null>(null);
   /** Submit was pressed with questions left blank: ask before grading. */
   const [confirming, setConfirming] = useState(false);
+  /** Latest answers, so successive answers before a re-render persist every one. */
+  const answersRef = useRef(draft?.answers ?? {});
   const keepWorkingRef = useRef<HTMLButtonElement>(null);
   const paperRef = useRef<HTMLElement>(null);
 
@@ -100,6 +102,7 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
       const built = await fetchTest(next);
       setRequest(next);
       setPaper(built);
+      answersRef.current = {};
       setAnswers({});
       onDraftChange?.({ request: next, paper: built, answers: {} });
       setResult(null);
@@ -118,6 +121,9 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
       const graded = await gradeTest({ ...request, testId: paper.testId, answers: sent });
       setResult(graded);
       onGraded(graded, Boolean(request.cardIds));
+      // Graded sittings are done: leaving and reopening Test must not resurrect
+      // this paper as unfinished and record a second attempt.
+      onDraftChange?.(null);
       window.scrollTo?.({ top: 0 });
     });
 
@@ -130,10 +136,13 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
   const counts = [...new Set([5, 10, 20, cardCount].filter((n) => n <= cardCount))];
   const answered = paper ? paper.questions.filter((q) => isAnswered(answers[q.id])).length : 0;
   const byId = new Map(result?.results.map((r) => [r.id, r]));
+  // The draft is persisted from the same value state shows.
   const set = (id: string, value: TestAnswer) => {
     if (result) return;
-    setAnswers((a) => ({ ...a, [id]: value }));
-    if (request && paper) onDraftChange?.({ request, paper, answers: { ...answers, [id]: value } });
+    const next = { ...answersRef.current, [id]: value };
+    answersRef.current = next;
+    setAnswers(next);
+    if (request && paper) onDraftChange?.({ request, paper, answers: next });
   };
 
   const submit = () => {

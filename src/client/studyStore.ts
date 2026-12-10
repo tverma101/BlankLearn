@@ -120,6 +120,23 @@ function testDraftOf(value: unknown): TestDraft | null {
   if (!isRecord(value) || !isRecord(value.request) || !isRecord(value.paper) || !isRecord(value.answers)) return null;
   const { request, paper } = value;
   const types: QuestionType[] = ['written', 'choice', 'true-false', 'matching'];
+  const sides = ['term', 'definition'];
+  const isStr = (v: unknown): v is string => typeof v === 'string' && v.length <= 100_000;
+  const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.length <= 500 && v.every(isStr);
+  // Rebuild every question with only the public fields its type renders, so a
+  // crafted or restored draft can neither crash the paper nor smuggle an
+  // answer key (`key`, `expected`, `cards`) into state or backups.
+  const questionOf = (q: unknown): TestPaper['questions'][number] | null => {
+    if (!isRecord(q) || typeof q.id !== 'string' || !q.id || !sides.includes(q.answerSide as string)) return null;
+    const base = { id: q.id, answerSide: q.answerSide as 'term' | 'definition' };
+    if (q.type === 'written') return isStr(q.prompt) ? { ...base, type: 'written', prompt: q.prompt } : null;
+    if (q.type === 'choice') return isStr(q.prompt) && isStrList(q.options) ? { ...base, type: 'choice', prompt: q.prompt, options: [...q.options] } : null;
+    if (q.type === 'true-false')
+      return isStr(q.prompt) && isStr(q.shown) ? { ...base, type: 'true-false', prompt: q.prompt, shown: q.shown } : null;
+    if (q.type === 'matching')
+      return isStrList(q.prompts) && isStrList(q.options) ? { ...base, type: 'matching', prompts: [...q.prompts], options: [...q.options] } : null;
+    return null;
+  };
   if (
     typeof request.sourceMarkdown !== 'string' ||
     typeof request.seed !== 'string' ||
@@ -129,25 +146,40 @@ function testDraftOf(value: unknown): TestDraft | null {
     !Array.isArray(request.config.types) ||
     !request.config.types.every((t) => types.includes(t as QuestionType)) ||
     !['term', 'definition', 'both'].includes(request.config.answerWith as string) ||
-    (request.cardIds !== undefined && !Array.isArray(request.cardIds)) ||
+    (request.cardIds !== undefined &&
+      (!Array.isArray(request.cardIds) || !request.cardIds.every((id) => typeof id === 'string' && CARD_ID.test(id)))) ||
     typeof paper.testId !== 'string' ||
     !Array.isArray(paper.questions) ||
-    paper.questions.length > 200 ||
-    !paper.questions.every((q) => isRecord(q) && typeof q.id === 'string' && types.includes(q.type as QuestionType))
+    paper.questions.length > 200
   ) {
     return null;
   }
+  const questions = paper.questions.map(questionOf);
+  if (questions.some((q) => q === null)) return null;
+  const warnings: TestPaper['warnings'] = (Array.isArray(paper.warnings) ? paper.warnings : []).flatMap((w) =>
+    isRecord(w) && (w.code === 'MATCHING_UNAVAILABLE' || w.code === 'MATCHING_SHORTFALL') && isStr(w.message)
+      ? [{ code: w.code, message: w.message }]
+      : []
+  );
   const answers: Record<string, TestAnswer> = {};
   for (const [id, a] of Object.entries(value.answers).slice(0, 500)) {
     if (typeof a === 'string' || typeof a === 'boolean' || a === null) answers[id] = a;
     else if (typeof a === 'number' && Number.isFinite(a)) answers[id] = a;
     else if (Array.isArray(a) && a.every((n) => typeof n === 'number' && Number.isFinite(n))) answers[id] = [...(a as number[])];
   }
-  return {
-    request: request as unknown as TestRequest,
-    paper: { ...(paper as unknown as TestPaper), warnings: Array.isArray(paper.warnings) ? paper.warnings : [] },
-    answers
+  const edits = editsOf(request.edits);
+  const rebuilt: TestRequest = {
+    sourceMarkdown: request.sourceMarkdown,
+    seed: request.seed,
+    config: {
+      count: request.config.count as number,
+      types: [...(request.config.types as QuestionType[])],
+      answerWith: request.config.answerWith as TestRequest['config']['answerWith']
+    },
+    ...(Object.keys(edits).length ? { edits } : {}),
+    ...(Array.isArray(request.cardIds) ? { cardIds: [...(request.cardIds as string[])] } : {})
   };
+  return { request: rebuilt, paper: { testId: paper.testId, questions: questions as TestPaper['questions'], warnings }, answers };
 }
 
 function recallDraftOf(value: unknown): RecallDraft | null {
