@@ -310,6 +310,63 @@ export function undoDelete(edits: CardEdits, card: StudyCard, before: CardEdits)
   return { ...edits, deleted, ...(changed ? { changed: { ...(edits.changed ?? {}), [card.id]: changed } } : {}) };
 }
 
+/**
+ * Edits for merged notes that reproduce the union of each source set's
+ * effective cards. The merged notes carry every source verbatim, so
+ * extraction there yields the unedited cards: those the union changed or
+ * dropped become deletions, and union cards extraction does not produce
+ * become additions. Callers supply each source's extracted and effective
+ * cards (from the server), keeping extraction out of the client bundle.
+ */
+export function mergedEdits(
+  sources: readonly { extracted: readonly StudyCard[]; effective: readonly StudyCard[] }[]
+): CardEdits {
+  const pairKey = (term: string, definition: string) =>
+    `${normalizeAnswer(plain(term))}\u0000${normalizeAnswer(plain(definition))}`;
+  const seenTerms = new Set<string>();
+  const seenDefinitions = new Set<string>();
+  const union: StudyCard[] = [];
+  for (const source of sources) {
+    for (const card of source.effective) {
+      const term = normalizeAnswer(plain(card.term));
+      const definition = normalizeAnswer(plain(card.definition));
+      if (!term || !definition || seenTerms.has(term) || seenDefinitions.has(definition)) continue;
+      seenTerms.add(term);
+      seenDefinitions.add(definition);
+      union.push(card);
+    }
+  }
+  // Extraction over the merged notes keeps only the first card per term and
+  // per definition across the whole text, so the derivation must compare
+  // against those survivors, not every per-source extracted card.
+  const survivors: StudyCard[] = [];
+  const survivorTerms = new Set<string>();
+  const survivorDefinitions = new Set<string>();
+  const seenIds = new Set<string>();
+  for (const source of sources) {
+    for (const card of source.extracted) {
+      if (seenIds.has(card.id)) continue;
+      seenIds.add(card.id);
+      const term = normalizeAnswer(plain(card.term));
+      const definition = normalizeAnswer(plain(card.definition));
+      if (!term || !definition || survivorTerms.has(term) || survivorDefinitions.has(definition)) continue;
+      survivorTerms.add(term);
+      survivorDefinitions.add(definition);
+      survivors.push(card);
+    }
+  }
+  const unionKeys = new Set(union.map((c) => pairKey(c.term, c.definition)));
+  const extractedKeys = new Set(survivors.map((c) => pairKey(c.term, c.definition)));
+  const deleted = survivors.filter((c) => !unionKeys.has(pairKey(c.term, c.definition))).map((c) => c.id);
+  const added = union
+    .filter((c) => !extractedKeys.has(pairKey(c.term, c.definition)))
+    .map((c) => ({ term: c.term, definition: c.definition }));
+  return {
+    ...(deleted.length ? { deleted } : {}),
+    ...(added.length ? { added } : {})
+  };
+}
+
 /** A safe download name from a set title. */
 export function fileStem(title: string): string {
   return (

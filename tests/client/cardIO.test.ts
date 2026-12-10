@@ -7,6 +7,7 @@ import {
   editProblem,
   fileStem,
   fitFreshCards,
+  mergedEdits,
   notesFromCards,
   parseBackup,
   parseCsv,
@@ -355,6 +356,67 @@ describe('card edits', () => {
     // Ordinary edits, including a no-op, are fine.
     expect(editProblem(cards, first, { term: 'Glycolysis', definition: 'Splits glucose in two.' })).toBeNull();
     expect(editProblem(cards, first, { term: first.term, definition: first.definition })).toBeNull();
+  });
+
+  it('merged edits reproduce the union of both sets\' effective cards', () => {
+    const notesA = '# A\n\n- **ATP**: energy currency\n- **NADH**: electron carrier\n';
+    const notesB = '# B\n\n- **Glucose**: blood sugar\n- **Insulin**: hormone\n';
+    const cardsA = extractCards(notesA);
+    const cardsB = extractCards(notesB);
+    const atp = cardsA[0]!;
+    const glucose = cardsB[0]!;
+    const editsA = {
+      changed: { [atp.id]: { term: atp.term, definition: 'the energy currency of the cell' } },
+      added: [{ term: 'Lactate', definition: 'Made without oxygen' }]
+    };
+    const editsB = { deleted: [glucose.id] };
+    const notes = `# A + B\n\n${notesA.trim()}\n\n${notesB.trim()}`;
+    const merged = mergedEdits([
+      { extracted: cardsA, effective: applyCardEdits(cardsA, editsA) },
+      { extracted: cardsB, effective: applyCardEdits(cardsB, editsB) }
+    ]);
+    const pairs = (cards: readonly { term: string; definition: string }[]) =>
+      cards.map((c) => [c.term.toLowerCase(), c.definition.toLowerCase()]).sort();
+    const union: { term: string; definition: string }[] = [];
+    for (const card of [...applyCardEdits(cardsA, editsA), ...applyCardEdits(cardsB, editsB)]) {
+      if (!union.some((c) => c.term.toLowerCase() === card.term.toLowerCase())) union.push(card);
+    }
+    const expected = pairs(union);
+    expect(pairs(applyCardEdits(extractCards(notes), merged))).toEqual(expected);
+    // The learner's wording survives, and the deleted card stays deleted.
+    const applied = applyCardEdits(extractCards(notes), merged);
+    expect(applied.some((c) => c.definition === 'the energy currency of the cell')).toBe(true);
+    expect(applied.some((c) => c.term.toLowerCase().includes('lactate'))).toBe(true);
+    expect(applied.some((c) => c.term.toLowerCase().includes('glucose'))).toBe(false);
+    expect(applied.some((c) => c.term.toLowerCase().includes('insulin'))).toBe(true);
+  });
+
+  it('merged edits keep a later card blocked by an earlier deleted card with the same term', () => {
+    const notesA = '# A\n\n- **Glucose**: blood sugar\n';
+    const notesB = '# B\n\n- **Glucose**: plant sugar\n';
+    const cardsA = extractCards(notesA);
+    const cardsB = extractCards(notesB);
+    const notes = `# A + B\n\n${notesA.trim()}\n\n${notesB.trim()}`;
+    const merged = mergedEdits([
+      { extracted: cardsA, effective: applyCardEdits(cardsA, { deleted: [cardsA[0]!.id] }) },
+      { extracted: cardsB, effective: cardsB }
+    ]);
+    const applied = applyCardEdits(extractCards(notes), merged);
+    expect(applied.map((c) => [c.term, c.definition])).toEqual([['Glucose', 'plant sugar']]);
+  });
+
+  it('merged edits keep a later card blocked by an earlier deleted card with the same definition', () => {
+    const notesA = '# A\n\n- **ATP**: energy currency\n';
+    const notesB = '# B\n\n- **Adenosine triphosphate**: energy currency\n';
+    const cardsA = extractCards(notesA);
+    const cardsB = extractCards(notesB);
+    const notes = `# A + B\n\n${notesA.trim()}\n\n${notesB.trim()}`;
+    const merged = mergedEdits([
+      { extracted: cardsA, effective: applyCardEdits(cardsA, { deleted: [cardsA[0]!.id] }) },
+      { extracted: cardsB, effective: cardsB }
+    ]);
+    const applied = applyCardEdits(extractCards(notes), merged);
+    expect(applied.map((c) => [c.term, c.definition])).toEqual([['Adenosine triphosphate', 'energy currency']]);
   });
 
   it('makes safe file names', () => {
