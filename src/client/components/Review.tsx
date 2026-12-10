@@ -15,9 +15,17 @@ type Check = { correct: boolean; close: boolean; expected: string; context: stri
 /** Most cards in one sitting; the rest stay due. */
 export const MAX_REVIEW = 30;
 
-/** Load every due card across the given sets, oldest due first. */
-async function loadDue(sets: readonly ReviewSet[], day: number, signal: AbortSignal): Promise<Item[]> {
+/** Due cards from the sets that loaded, and the ids of sets whose cards request failed. */
+type Loaded = { items: Item[]; failed: string[] };
+
+/**
+ * Load every due card across the given sets, oldest due first. A set whose
+ * cards request fails is reported, not dropped: its cards stay due and a retry
+ * can load them (#198).
+ */
+async function loadDue(sets: readonly ReviewSet[], day: number, signal: AbortSignal): Promise<Loaded> {
   const items: Item[] = [];
+  const failed: string[] = [];
   for (const set of sets) {
     const progress = loadProgress(set.id);
     if (dueCount(progress, day) === 0) continue;
@@ -31,10 +39,11 @@ async function loadDue(sets: readonly ReviewSet[], day: number, signal: AbortSig
       }
     } catch (err) {
       if (signal.aborted) throw err;
-      // A set whose notes no longer make cards is skipped.
+      // A set whose notes no longer make cards is skipped; any other failure can be retried.
+      if (!(err instanceof ApiError && err.status === 422)) failed.push(set.id);
     }
   }
-  return interleave(items).slice(0, MAX_REVIEW);
+  return { items: interleave(items), failed };
 }
 
 /**
@@ -93,10 +102,17 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [round, setRound] = useState(0);
+  /** Sets whose cards failed to load. */
+  const [failed, setFailed] = useState<string[]>([]);
+  const [retrying, setRetrying] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
   const setsRef = useRef(sets);
   setsRef.current = sets;
+  /** How many of the queue's cards have been saved as an attempt. */
+  const reported = useRef(0);
+  /** The retry in flight, dropped when the sitting reloads. */
+  const retryRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -105,15 +121,48 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
     setResults({});
     setCheck(null);
     setTyped('');
+    setFailed([]);
+    reported.current = 0;
     loadDue(setsRef.current, day, controller.signal)
-      .then((items) => {
-        if (!controller.signal.aborted) setQueue(items);
+      .then(({ items, failed: missing }) => {
+        if (controller.signal.aborted) return;
+        setFailed(missing);
+        setQueue(items.slice(0, MAX_REVIEW));
       })
       .catch(() => {
-        if (!controller.signal.aborted) setQueue([]);
+        if (controller.signal.aborted) return;
+        setFailed(setsRef.current.map((s) => s.id));
+        setQueue([]);
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      retryRef.current?.abort();
+    };
   }, [day, round]);
+
+  /** Load the sets that failed again and add their due cards to this sitting. */
+  const retryFailed = async () => {
+    if (retryRef.current) return;
+    const targets = setsRef.current.filter((s) => failed.includes(s.id));
+    const controller = new AbortController();
+    retryRef.current = controller;
+    setRetrying(true);
+    try {
+      const { items, failed: missing } = await loadDue(targets, day, controller.signal);
+      if (controller.signal.aborted) return;
+      setQueue((q) => {
+        const have = new Set((q ?? []).map((it) => `${it.setId}:${it.card.id}`));
+        const fresh = items.filter((it) => !have.has(`${it.setId}:${it.card.id}`));
+        return [...(q ?? []), ...fresh].slice(0, Math.max(q?.length ?? 0, MAX_REVIEW));
+      });
+      setFailed(missing);
+    } catch {
+      // Aborted: the sitting reloaded, which loads every set again.
+    } finally {
+      if (retryRef.current === controller) retryRef.current = null;
+      setRetrying(false);
+    }
+  };
 
   const item = queue?.[index];
   useEffect(() => {
@@ -149,12 +198,13 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
   };
 
   const finished = queue !== null && queue.length > 0 && index >= queue.length;
-  const reported = useRef<Item[] | null>(null);
   useEffect(() => {
-    if (!finished || !queue || reported.current === queue) return;
-    reported.current = queue;
+    if (!finished || !queue || reported.current >= queue.length) return;
+    // Cards added by a retry after the sitting ended are reported on their own.
+    const unreported = queue.slice(reported.current);
+    reported.current = queue.length;
     const bySet = new Map<string, Item[]>();
-    for (const it of queue) bySet.set(it.setId, [...(bySet.get(it.setId) ?? []), it]);
+    for (const it of unreported) bySet.set(it.setId, [...(bySet.get(it.setId) ?? []), it]);
     for (const [setId, items] of bySet) {
       const missed = items.filter((it) => !results[`${it.setId}:${it.card.id}`]).map((it) => it.card.id);
       updateStoredProgress(setId, (p) => addAttempt(p, { at: Date.now(), mode: 'review', correct: items.length - missed.length, total: items.length, missed }));
@@ -168,6 +218,40 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
       <section className="card sheet is-loading" aria-busy="true" aria-label="Loading review">
         <div className="skeleton skeleton-title" />
         <div className="skeleton" />
+      </section>
+    );
+  }
+
+  const partial = failed.length > 0 && (
+    <p className="notice" role="alert">
+      <span>Some sets couldn't load.</span>
+      <button type="button" className="btn btn-link" onClick={() => void retryFailed()} aria-disabled={retrying}>
+        {retrying ? 'Retrying…' : 'Retry'}
+      </button>
+    </p>
+  );
+
+  if (queue.length === 0 && failed.length > 0) {
+    return (
+      <section className="review-empty">
+        <div role="alert">
+          <EmptyState
+            icon="review"
+            title="Couldn't load your review cards."
+            actions={
+              <>
+                <button type="button" className="btn btn-primary" autoFocus onClick={() => setRound((r) => r + 1)}>
+                  Retry
+                </button>
+                <button type="button" className="btn btn-outline" onClick={onExit}>
+                  {exitLabel}
+                </button>
+              </>
+            }
+          >
+            Your due cards are still saved. Check your connection and try again.
+          </EmptyState>
+        </div>
       </section>
     );
   }
@@ -199,6 +283,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
     const more = stillDue();
     return (
       <section className="card sheet review-done" role="status" aria-label="Review result">
+        {partial}
         <h3 className="card-title">
           Review done: {right} of {queue.length} right.
         </h3>
@@ -242,6 +327,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
   const pct = (index / queue.length) * 100;
   return (
     <section className="learn review" aria-label="Review">
+      {partial}
       <div className="meter" role="progressbar" aria-label="Review progress" aria-valuemin={0} aria-valuemax={queue.length} aria-valuenow={index}>
         <div className="meter-fill" style={{ width: `${pct}%` }} />
       </div>
