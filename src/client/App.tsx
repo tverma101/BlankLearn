@@ -642,7 +642,8 @@ export default function App() {
   );
 
   // The fifth slot records the mode startQuiz opened, so a retry can reopen the same way.
-  const lastGenerate = useRef<[string?, number?, ManualOverrides?, KeepAnswers?, Mode?]>([]);
+  // The sixth records the set an edit-notes regenerate replaces, for the same reason.
+  const lastGenerate = useRef<[string?, number?, ManualOverrides?, KeepAnswers?, Mode?, string?]>([]);
   // An upload borrows the draft slot so a failed start keeps its text; this
   // remembers the draft that was there so a successful start can put it back.
   const uploadedStash = useRef<{ text: string; prev: string } | null>(null);
@@ -650,9 +651,10 @@ export default function App() {
     text: string = source,
     level: number = difficulty,
     overrides?: ManualOverrides,
-    keep?: KeepAnswers
+    keep?: KeepAnswers,
+    replaceSetId?: string
   ): Promise<boolean> => {
-    lastGenerate.current = [text, level, overrides, keep];
+    lastGenerate.current = [text, level, overrides, keep, lastGenerate.current[4], replaceSetId];
     const trimmed = text.trim();
     if (!trimmed) {
       setErrorOperation('generate');
@@ -694,9 +696,17 @@ export default function App() {
       const stash = uploadedStash.current;
       setDraft((current) => (current === text ? (stash?.text === text ? stash.prev : '') : current));
       if (stash?.text === text) uploadedStash.current = null;
-      updateRecent((list) =>
-        upsertRecent(list, { sourceMarkdown: text, difficulty: level, blankCount: generated.blanks.length, overrides: input.overrides }, Date.now())
-      );
+      const entry = { sourceMarkdown: text, difficulty: level, blankCount: generated.blanks.length, overrides: input.overrides };
+      const newId = recentIdFor(text);
+      if (replaceSetId && replaceSetId !== newId) {
+        // Edit-notes regenerate: the edited notes replace the open set
+        // instead of duplicating it, and the set's progress moves with them.
+        saveProgress(newId, loadProgress(replaceSetId));
+        clearProgress(replaceSetId);
+        updateRecent((list) => upsertRecent(list.filter((r) => r.id !== replaceSetId), entry, Date.now()));
+      } else {
+        updateRecent((list) => upsertRecent(list, entry, Date.now()));
+      }
       return true;
     } catch (err) {
       if (epoch !== requestEpoch.current) return false;
@@ -727,6 +737,19 @@ export default function App() {
       return opened;
     },
     [difficulty, resetExercise, handleGenerate]
+  );
+
+  /** Regenerate the open set from its (possibly edited) notes, replacing that set instead of duplicating it. */
+  const regenerateOpenSet = useCallback(
+    () =>
+      handleGenerate(
+        source,
+        difficulty,
+        generationInput && source === generationInput.sourceMarkdown ? generationInput.overrides : undefined,
+        undefined,
+        generationInput ? recentIdFor(generationInput.sourceMarkdown) : undefined
+      ),
+    [generationInput, handleGenerate, source, difficulty]
   );
 
   const handleNotesFile = useCallback(
@@ -846,8 +869,8 @@ export default function App() {
       const [text, level, overrides, , mode] = lastGenerate.current;
       await startQuiz(text ?? source, level, overrides, mode);
     } else {
-      const [text, level, overrides, keep] = lastGenerate.current;
-      await handleGenerate(text, level, overrides, keep);
+      const [text, level, overrides, keep, , replaceSetId] = lastGenerate.current;
+      await handleGenerate(text, level, overrides, keep, replaceSetId);
     }
   }, [errorOperation, handleGrade, handleGenerate, startQuiz, source]);
 
@@ -1313,7 +1336,7 @@ export default function App() {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
             if (isDraft) void startQuiz(draft);
-            else void handleGenerate();
+            else void regenerateOpenSet();
           }
         }}
         placeholder={isDraft ? 'Paste notes here' : undefined}
@@ -1420,7 +1443,7 @@ export default function App() {
           <kbd>Enter</kbd> to regenerate
         </p>
         {feedbackEdited && (
-          <button type="button" className="btn btn-primary" onClick={() => void handleGenerate()} disabled={isGenerating}>
+          <button type="button" className="btn btn-primary" onClick={() => void regenerateOpenSet()} disabled={isGenerating}>
             Regenerate
           </button>
         )}
@@ -2441,13 +2464,7 @@ export default function App() {
                     <button
                       type="button"
                       className="btn btn-primary"
-                      onClick={() =>
-                        void handleGenerate(
-                          source,
-                          difficulty,
-                          source === generationInput.sourceMarkdown ? generationInput.overrides : undefined
-                        )
-                      }
+                      onClick={() => void regenerateOpenSet()}
                       disabled={isGenerating}
                     >
                       Regenerate
