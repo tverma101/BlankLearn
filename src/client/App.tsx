@@ -387,6 +387,8 @@ export default function App() {
   const pendingRetryFocus = useRef<string[] | null>(null);
   const exerciseRef = useRef(exercise);
   exerciseRef.current = exercise;
+  const generationInputRef = useRef(generationInput);
+  generationInputRef.current = generationInput;
   const study = useStudySet(generationInput?.sourceMarkdown ?? null);
 
   // --- persistence -------------------------------------------------------
@@ -583,10 +585,11 @@ export default function App() {
       // it exactly as it was. The draft stays, as when deleting all sets.
       const openId = generationInput ? recentIdFor(generationInput.sourceMarkdown) : null;
       const closesOpen = openId !== null && ids.includes(openId);
-      const session = { source, difficulty, generationInput, exercise, answers, grade, retryIds, mode };
+      const session = { source, difficulty, generationInput, exercise, answers, grade, retryIds, mode, editingBlanks, blankUndo, editingSource };
       const undo = () => {
         restoreSets();
-        if (!closesOpen) return;
+        // A new exercise opened since the delete wins: never replace it with the deleted set's session.
+        if (!closesOpen || exerciseRef.current || generationInputRef.current) return;
         setGenerationInput(session.generationInput);
         setExercise(session.exercise);
         setAnswers(session.answers);
@@ -596,6 +599,9 @@ export default function App() {
         setSource(session.source);
         setDifficulty(session.difficulty);
         setMode(session.mode);
+        setEditingBlanks(session.editingBlanks);
+        setBlankUndo(session.blankUndo);
+        setEditingSource(session.editingSource);
         focusedExerciseId.current = session.exercise?.exerciseId ?? null;
       };
       const title = recent.find((item) => item.id === ids[0])?.title ?? 'set';
@@ -623,7 +629,10 @@ export default function App() {
       answers,
       grade,
       retryIds,
-      mode
+      mode,
+      editingBlanks,
+      blankUndo,
+      editingSource
     ]
   );
 
