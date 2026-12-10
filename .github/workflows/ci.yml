@@ -28,6 +28,11 @@ jobs:
       # The ENG-1 benchmark is separate from the default suite and reads only
       # committed fixtures; it adds a few hundred milliseconds, not seconds.
       - run: npm run quality
+      # The 100 KiB probe gates on its machine-normalized ratio, not raw
+      # milliseconds, so a slower runner class does not fail a correct build.
+      - run: npm run benchmark:100k
+        env:
+          BLANKLEARN_100K_GATE: ratio
       # build runs typecheck before both bundles, so the duplicate step is omitted.
       - run: npm run build
       - run: npm run bundle:check
