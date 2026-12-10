@@ -44,6 +44,18 @@ export const SYSTEM_PROMPT = [
   'Whenever you give flashcards, put them in one fenced code block whose language is `cards`, one card per line as `term | definition`, with no header row and no numbering. The app turns that block into a study set.'
 ].join('\n');
 
+/**
+ * Said in Ask AI, where replies can draw. Each block is checked before it is
+ * drawn (src/client/visuals/specs.ts): no URLs, links or code run.
+ */
+export const VISUALS_PROMPT = [
+  'When a picture explains better than words, add one fenced block; keep the explanation in prose around it. Use at most two per reply.',
+  '- ```mermaid for diagrams: flowchart, sequenceDiagram, mindmap, timeline, stateDiagram-v2, classDiagram, pie. The chat is narrow: prefer top-down (flowchart TD) layouts, keep labels short and quote labels that contain brackets or punctuation.',
+  '- ```vega-lite for charts of data you state: one Vega-Lite JSON spec with the data inline in "data": {"values": [...]}. Never use "url". Only chart figures you are confident in.',
+  '- ```plot for graphs of functions of x: {"title": "...", "x": [-6.3, 6.3], "fns": ["sin(x)", "cos(x)"]}. Write ^ for powers, ln for the natural log, pi for π; "y" and "points": [[x, y, "label"]] are optional.',
+  '- ```stats to show the learner\'s own progress, drawn by the app from their saved data: {"view": "forecast"} (cards due each day), {"view": "mastery"} (cards per review box) or {"view": "activity"} (answers and accuracy per day); add "set": "<set id>" for one set. Never write their numbers yourself.'
+].join('\n');
+
 export type AttachedNotes = { title: string; sourceMarkdown: string };
 
 export type SetRef = { id: string; title: string };
@@ -69,9 +81,13 @@ export function appGuide(sets: readonly SetRef[]): string {
   return lines.join('\n');
 }
 
-/** The system prompt, with the app guide and the learner's notes when they chose to attach them. */
-export function systemPrompt(notes: AttachedNotes | null, sets: readonly SetRef[] = [], tools = false): string {
-  const head = tools ? `${SYSTEM_PROMPT}\n\n${TOOLS_PROMPT}` : SYSTEM_PROMPT;
+/**
+ * The system prompt, with the app guide and the learner's notes when they
+ * chose to attach them. `visuals` is for Ask AI, whose replies can draw.
+ */
+export function systemPrompt(notes: AttachedNotes | null, sets: readonly SetRef[] = [], tools = false, visuals = false): string {
+  const withTools = tools ? `${SYSTEM_PROMPT}\n\n${TOOLS_PROMPT}` : SYSTEM_PROMPT;
+  const head = visuals ? `${withTools}\n\n${VISUALS_PROMPT}` : withTools;
   const base = sets.length ? `${head}\n\n${appGuide(sets)}` : head;
   if (!notes) return base;
   return `${base}\n\nThe learner attached their notes, titled "${notes.title}". Base your answers on them:\n<notes>\n${notes.sourceMarkdown}\n</notes>`;

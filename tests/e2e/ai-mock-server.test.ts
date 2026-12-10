@@ -34,7 +34,8 @@ describe('the local mock AI server', () => {
       'mock-recall',
       'mock-recall-bad',
       'mock-text',
-      'mock-tool'
+      'mock-tool',
+      'mock-visuals'
     ]);
     expect(mock.requests.at(-1)?.url).toBe('/v1/models');
   });

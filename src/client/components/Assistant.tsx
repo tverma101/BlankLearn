@@ -54,6 +54,7 @@ import ModelPicker from './ModelPicker';
 import { useScrollFade } from './useScrollFade';
 import PrivacyNote from './PrivacyNote';
 import ReferencePicker from './ReferencePicker';
+import { VisualHostContext, type VisualHost } from './visuals/context';
 
 export type AskRequest = { id: number; text: string; setId: string | null; context?: AskContext };
 
@@ -181,7 +182,7 @@ export default function Assistant({ sets, contextSetId, ai, maxOutputTokens = DE
   const referenceContext = references.length ? `\n\n${referenceBlock(references)}` : '';
   const estimate: ContextEstimate | null = resolved
     ? estimateContext({
-        system: `${systemPrompt(attached ? { title: attached.title, sourceMarkdown: attached.sourceMarkdown } : null, sets, useTools)}${referenceContext}`,
+        system: `${systemPrompt(attached ? { title: attached.title, sourceMarkdown: attached.sourceMarkdown } : null, sets, useTools, true)}${referenceContext}`,
         messages: historyTurns([...messages, ...(asked ? [{ role: 'user' as const, content: asked, at: 0 }] : [])].slice(-CONTEXT_TURNS)),
         tools: useTools ? toolDefinitions() : undefined,
         maxOutputTokens,
@@ -380,7 +381,7 @@ export default function Assistant({ sets, contextSetId, ai, maxOutputTokens = DE
           model: resolved.model,
           apiKey: getApiKey(resolved.connection.id),
           baseUrl: resolved.connection.baseUrl,
-          system: `${systemPrompt(notes ? { title: notes.title, sourceMarkdown: notes.sourceMarkdown } : null, sets, useTools)}${referenceContext}`,
+          system: `${systemPrompt(notes ? { title: notes.title, sourceMarkdown: notes.sourceMarkdown } : null, sets, useTools, true)}${referenceContext}`,
           messages: historyTurns(next.slice(-CONTEXT_TURNS)),
           maxTokens: maxOutputTokens,
           ...(useTools ? { tools: toolDefinitions() } : {})
@@ -427,6 +428,23 @@ export default function Assistant({ sets, contextSetId, ai, maxOutputTokens = DE
   }, [request, sets]);
 
   const canSend = ready && streaming === null && (draft.trim() !== '' || context !== null) && !estimate?.over;
+  /**
+   * What visuals in replies may use: saved progress for ```stats blocks, and
+   * a follow-up to the AI when one doesn't draw. The draft is kept.
+   */
+  const visualHost: VisualHost = {
+    ...(tools ? { data: { sets: tools.sets, progress: tools.progress, today: tools.today } } : {}),
+    ...(streaming === null && resolved
+      ? {
+          onAsk: (text: string) => {
+            const keep = draft;
+            void send(text);
+            setDraft(keep);
+          }
+        }
+      : {})
+  };
+
   const submit = () => {
     if (!canSend) return;
     if (estimate && costNeedsConfirmation(estimate, costWarnUsd) && !confirmCost) {
@@ -698,6 +716,7 @@ export default function Assistant({ sets, contextSetId, ai, maxOutputTokens = DE
         </section>
       )}
 
+      <VisualHostContext.Provider value={visualHost}>
       <div ref={fade} className="as-log" aria-live="polite" aria-busy={streaming !== null}>
         {!resolved && (
           <div className="as-empty">
@@ -762,12 +781,12 @@ export default function Assistant({ sets, contextSetId, ai, maxOutputTokens = DE
               <article className="chat-msg is-assistant" aria-label="AI">
                 {actionCards(live)}
                 {split.before ? (
-                  <Markdown text={split.before} />
+                  <Markdown text={split.before} live />
                 ) : (
                   sofar.length < 2 && !Object.keys(pending).length && <p className="meta">{live.some((a) => a.state === 'running') ? 'Working…' : 'Thinking…'}</p>
                 )}
                 {sofar.length >= 2 && <CardsPreview cards={sofar} streaming />}
-                {split.after && <Markdown text={split.after} />}
+                {split.after && <Markdown text={split.after} live />}
               </article>
             );
           })()}
@@ -792,6 +811,7 @@ export default function Assistant({ sets, contextSetId, ai, maxOutputTokens = DE
         )}
         <div ref={endRef} />
       </div>
+      </VisualHostContext.Provider>
 
       {resolved && (
         <form
