@@ -42,7 +42,7 @@ import { addAttempt, clearAllProgress, clearProgress, loadProgress, mergeProgres
 import { TOP_BOX, type ReviewOutcome } from '../core/review';
 import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
 import { SAMPLE_MARKDOWN } from './sample';
-import { loadSession, saveSession } from './storage';
+import { loadSession, saveSession, type StoredSetAnswers } from './storage';
 import { buildFullBackup } from './backup';
 import { persist, retryUnsaved, unsavedEntries, useSaveProblem } from './saveHealth';
 import {
@@ -230,7 +230,7 @@ export default function App() {
   );
   const [answers, setAnswers] = useState<Record<string, string>>(initialSession?.answers ?? {});
   /** Unfinished answers kept per set, restored when that set is opened again. */
-  const [answersBySet, setAnswersBySet] = useState<Record<string, Record<string, string>>>(
+  const [answersBySet, setAnswersBySet] = useState<Record<string, StoredSetAnswers>>(
     initialSession?.answersBySet ?? {}
   );
   const answersBySetRef = useRef(answersBySet);
@@ -583,6 +583,8 @@ export default function App() {
     updateRecent(() => []);
     setSelected([]);
     setPickUpHidden([]);
+    setAnswersBySet({});
+    answersBySetRef.current = {};
     // The open set was one of them: close it so it isn't restored or studied into new progress. The draft stays.
     if (generationInput && ids.includes(recentIdFor(generationInput.sourceMarkdown))) {
       resetExercise();
@@ -603,6 +605,19 @@ export default function App() {
       const session = { source, difficulty, generationInput, exercise, answers, answersBySet, grade, retryIds, mode, editingBlanks, blankUndo, editingSource };
       const undo = () => {
         restoreSets();
+        // Deleted sets get their stored answers back, whatever is open now.
+        setAnswersBySet((prev) => {
+          const next = { ...prev };
+          let changed = false;
+          ids.forEach((id) => {
+            const saved = session.answersBySet[id];
+            if (saved && !(id in next)) {
+              next[id] = saved;
+              changed = true;
+            }
+          });
+          return changed ? next : prev;
+        });
         // A new exercise opened since the delete wins: never replace it with the deleted set's session.
         if (!closesOpen || exerciseRef.current || generationInputRef.current) return;
         setGenerationInput(session.generationInput);
@@ -674,7 +689,7 @@ export default function App() {
     overrides?: ManualOverrides,
     keep?: KeepAnswers,
     replaceSetId?: string,
-    restoreAnswers?: Record<string, string>
+    restoreAnswers?: StoredSetAnswers
   ): Promise<boolean> => {
     lastGenerate.current = [text, level, overrides, keep, lastGenerate.current[4], replaceSetId];
     const trimmed = text.trim();
@@ -738,9 +753,9 @@ export default function App() {
       setAnswers(
         keep
           ? carryAnswers(keep.blanks, keep.answers, generated.blanks)
-          : Object.fromEntries(
-              generated.blanks.map((b) => [b.blankId, restoreAnswers?.[b.blankId] ?? ''])
-            )
+          : restoreAnswers
+            ? carryAnswers(restoreAnswers.blanks, restoreAnswers.answers, generated.blanks)
+            : Object.fromEntries(generated.blanks.map((b) => [b.blankId, '']))
       );
       setGrade(null);
       prevGradeRef.current = null;
@@ -757,6 +772,13 @@ export default function App() {
         // instead of duplicating it, and the set's progress moves with them.
         saveProgress(newId, loadProgress(replaceSetId));
         clearProgress(replaceSetId);
+        // The old set is gone; its stored answers must not linger under the old id.
+        setAnswersBySet((prev) => {
+          if (!(replaceSetId in prev)) return prev;
+          const next = { ...prev };
+          delete next[replaceSetId];
+          return next;
+        });
         updateRecent((list) => upsertRecent(list.filter((r) => r.id !== replaceSetId), entry, Date.now()));
       } else {
         updateRecent((list) => upsertRecent(list, entry, Date.now()));
@@ -781,12 +803,23 @@ export default function App() {
   const startQuiz = useCallback(
     (text: string, level: number = difficulty, overrides?: ManualOverrides, openMode: Mode = 'blanks') => {
       // Switching sets keeps the outgoing set's unfinished answers, and
-      // brings back the incoming set's, when it has any stored.
+      // brings back the incoming set's, when it has any stored. Clearing every
+      // answer drops the stored copy too, so cleared answers stay cleared.
       const outgoing = generationInputRef.current;
-      if (outgoing && exerciseRef.current && Object.values(answersRef.current).some((v) => v !== '')) {
+      if (outgoing && exerciseRef.current) {
         const outgoingId = recentIdFor(outgoing.sourceMarkdown);
-        setAnswersBySet((prev) => ({ ...prev, [outgoingId]: answersRef.current }));
-        answersBySetRef.current = { ...answersBySetRef.current, [outgoingId]: answersRef.current };
+        const hasAny = Object.values(answersRef.current).some((v) => v !== '');
+        const entry: StoredSetAnswers = { answers: answersRef.current, blanks: exerciseRef.current.blanks };
+        setAnswersBySet((prev) => {
+          const next = { ...prev };
+          if (hasAny) next[outgoingId] = entry;
+          else delete next[outgoingId];
+          return next;
+        });
+        const nextRef = { ...answersBySetRef.current };
+        if (hasAny) nextRef[outgoingId] = entry;
+        else delete nextRef[outgoingId];
+        answersBySetRef.current = nextRef;
       }
       const restoreAnswers = answersBySetRef.current[recentIdFor(text)];
       resetExercise();
