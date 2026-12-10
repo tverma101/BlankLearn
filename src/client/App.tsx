@@ -41,7 +41,11 @@ import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './
 import { SAMPLE_MARKDOWN } from './sample';
 import { clearSavedSession, loadSession, saveSession } from './storage';
 import {
+  diffRecent,
   loadRecent,
+  mergeRecent,
+  readRecent,
+  RECENT_KEY,
   recentIdFor,
   recordRecentScore,
   saveRecent,
@@ -300,11 +304,43 @@ export default function App() {
   /** The library as of the last change, ahead of the next render (Ask AI's tools read it mid-reply). */
   const recentRef = useRef(recent);
   recentRef.current = recent;
+  /** This tab's changes a failed write left out of storage, kept for the next save. */
+  const unsavedRecent = useRef({ upserts: new Map<string, RecentQuiz>(), deletes: new Set<string>() });
   const updateRecent = useCallback((change: (list: RecentQuiz[]) => RecentQuiz[]) => {
-    const next = change(recentRef.current);
+    const before = recentRef.current;
+    const { upserts, deletes } = diffRecent(before, change(before));
+    const pending = unsavedRecent.current;
+    upserts.forEach((row) => {
+      pending.upserts.set(row.id, row);
+      pending.deletes.delete(row.id);
+    });
+    deletes.forEach((id) => {
+      pending.deletes.add(id);
+      pending.upserts.delete(id);
+    });
+    // Another tab may have saved since this one last read the list: apply only this
+    // tab's changes, by set id, to what is stored now.
+    const next = mergeRecent(readRecent() ?? before, [...pending.upserts.values()], pending.deletes);
     recentRef.current = next;
-    saveRecent(next);
+    if (saveRecent(next)) {
+      pending.upserts.clear();
+      pending.deletes.clear();
+    }
     setRecent(next);
+  }, []);
+  // Keep the Library in step when another tab saves or deletes sets.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== RECENT_KEY && event.key !== null) return;
+      const stored = readRecent();
+      if (!stored) return;
+      const pending = unsavedRecent.current;
+      const next = mergeRecent(stored, [...pending.upserts.values()], pending.deletes);
+      recentRef.current = next;
+      setRecent(next);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   const generateAbort = useRef<AbortController | null>(null);

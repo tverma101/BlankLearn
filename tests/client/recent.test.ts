@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  diffRecent,
   MAX_RECENT,
+  mergeRecent,
   parseRecent,
   recentIdFor,
   recordRecentScore,
@@ -46,6 +48,27 @@ describe('upsertRecent', () => {
   it('ignores scores for notes that are not listed', () => {
     const list = upsertRecent([], entry('# A'), 1);
     expect(recordRecentScore(list, '# B', { correct: 1, total: 1 }, 2)).toEqual(list);
+  });
+});
+
+describe('diffRecent and mergeRecent (#192)', () => {
+  it('applies only this tab\'s upserts and deletions to the stored list', () => {
+    const a = upsertRecent([], entry('# A'), 1);
+    const ab = upsertRecent(a, entry('# B'), 2);
+    // This tab still sees only A and B; another tab has since saved C.
+    const stored = upsertRecent(ab, entry('# C'), 3);
+    const after = upsertRecent(ab, entry('# D'), 4).filter((r) => r.title !== 'A');
+    const { upserts, deletes } = diffRecent(ab, after);
+    expect(upserts.map((r) => r.title)).toEqual(['D']);
+    expect(deletes).toEqual([recentIdFor('# A')]);
+    expect(mergeRecent(stored, upserts, deletes).map((r) => r.title)).toEqual(['D', 'C', 'B']);
+  });
+
+  it('replaces a stored row with this tab\'s newer copy', () => {
+    const stored = upsertRecent([], entry('# A'), 1);
+    const scored = recordRecentScore(stored, '# A', { correct: 1, total: 2 }, 5);
+    const { upserts, deletes } = diffRecent(stored, scored);
+    expect(mergeRecent(stored, upserts, deletes)).toEqual(scored);
   });
 });
 

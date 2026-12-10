@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import { clearSavedSession, loadSession, saveSession } from '../../src/client/storage';
-import { loadRecent, RECENT_KEY } from '../../src/client/recent';
+import { loadRecent, RECENT_KEY, saveRecent, upsertRecent } from '../../src/client/recent';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import type { GenerateResponse } from '../../src/core/types';
 import { GENERATION_INPUT, makeGenerateResponse, makeGradeResponse } from './fixtures';
@@ -484,6 +484,62 @@ describe('first screen: files and recent quizzes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(screen.getByRole('button', { name: /Cells/ })).toBeTruthy();
     expect(localStorage.getItem(RECENT_KEY)).not.toBeNull();
+  });
+});
+
+describe('two tabs (#192)', () => {
+  it('keeps a set another tab saved when this tab saves from a stale list, and shows it', async () => {
+    installFetch();
+    render(<App />);
+    // Tab A saves a set after this tab (B) loaded an empty Library.
+    saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: '# Tab A notes\n\nSaved elsewhere.', difficulty: 45, blankCount: 1 }, 1));
+
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: GENERATION_INPUT.sourceMarkdown } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    expect(loadRecent().map((r) => r.title).sort()).toEqual(['Cells', 'Tab A notes']);
+
+    // Another tab's save shows up here without a reload.
+    saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: '# Tab A again\n\nMore notes.', difficulty: 45, blankCount: 1 }, Date.now() + 1));
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: RECENT_KEY }));
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+    const pickUp = within(screen.getByRole('region', { name: 'Pick up' }));
+    expect(pickUp.getByRole('button', { name: /Tab A again/ })).toBeTruthy();
+    expect(pickUp.getByRole('button', { name: /Tab A notes/ })).toBeTruthy();
+    expect(pickUp.getByRole('button', { name: /Cells/ })).toBeTruthy();
+  });
+
+  it('keeps sets a failed write left unsaved, and saves them with the next write that works', async () => {
+    const { calls } = installFetch();
+    const realSetItem = Storage.prototype.setItem;
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === RECENT_KEY) throw new DOMException('full', 'QuotaExceededError');
+      realSetItem.call(this, key, value);
+    });
+    render(<App />);
+    const create = async (text: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+      fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: text } });
+      fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+      await waitFor(() => expect(calls.filter((c) => c.url === '/api/generate').length).toBeGreaterThan(0));
+      expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    };
+    await create('# First\n\nThe mitochondria makes glucose energy.');
+    await create('# Second\n\nThe mitochondria makes glucose energy.');
+    fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+    let pickUp = within(screen.getByRole('region', { name: 'Pick up' }));
+    expect(pickUp.getByRole('button', { name: /First/ })).toBeTruthy();
+    expect(pickUp.getByRole('button', { name: /Second/ })).toBeTruthy();
+    expect(localStorage.getItem(RECENT_KEY)).toBeNull();
+
+    setItem.mockRestore();
+    await create('# Third\n\nThe mitochondria makes glucose energy.');
+    expect(loadRecent().map((r) => r.title).sort()).toEqual(['First', 'Second', 'Third']);
+    fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+    pickUp = within(screen.getByRole('region', { name: 'Pick up' }));
+    expect(pickUp.getByRole('button', { name: /First/ })).toBeTruthy();
   });
 });
 
