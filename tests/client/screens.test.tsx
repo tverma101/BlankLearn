@@ -614,7 +614,7 @@ describe('Create with AI (bring your own key)', () => {
     fireEvent.change(screen.getByLabelText('Reference title'), { target: { value: 'Lecture' } });
     fireEvent.change(screen.getByLabelText('Pasted reference text'), { target: { value: 'secret reference marker' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add text' }));
-    fireEvent.change(screen.getByLabelText('Topic or text'), { target: { value: 'cells' } });
+    fireEvent.change(screen.getByLabelText('Focus (optional)'), { target: { value: 'cells' } });
     aiReply = '```cards\nOsmosis | water crossing a membrane\nDiffusion | spreading down a gradient\n```';
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     expect(await screen.findByRole('button', { name: 'Save 2 cards & study' })).toBeTruthy();
@@ -624,6 +624,33 @@ describe('Create with AI (bring your own key)', () => {
     expect(sent.messages.at(-1).content).not.toContain('secret reference marker');
     expect(JSON.stringify(Object.values(localStorage))).not.toContain('secret reference marker');
     expect(buildFullBackup()).not.toContain('secret reference marker');
+  });
+
+  it('creates from an attached reference with no topic typed (#219)', async () => {
+    const calls = installFetch();
+    history.replaceState(null, '', '/#/create');
+    render(<App />);
+    await connectOpenAi();
+    const create = () => screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement;
+    expect(create().disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'References' }));
+    fireEvent.change(screen.getByLabelText('Reference title'), { target: { value: 'Lecture 3' } });
+    fireEvent.change(screen.getByLabelText('Pasted reference text'), { target: { value: 'Osmosis is water crossing a membrane.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add text' }));
+    expect((screen.getByLabelText('Focus (optional)') as HTMLTextAreaElement).value).toBe('');
+    expect(create().disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove reference Lecture 3' }));
+    expect(create().disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Pasted reference text'), { target: { value: 'Osmosis is water crossing a membrane.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add text' }));
+
+    aiReply = '```cards\nOsmosis | water crossing a membrane\nDiffusion | spreading down a gradient\n```';
+    fireEvent.click(create());
+    expect(await screen.findByRole('button', { name: 'Save 2 cards & study' })).toBeTruthy();
+    const sent = JSON.parse(String(calls.find((c) => c.url === 'https://api.openai.com/v1/chat/completions')?.init?.body));
+    expect(sent.messages[0].content).toContain('Osmosis is water crossing a membrane.');
+    expect(sent.messages.at(-1).content).toMatch(/^Make 20 flashcards from the attached references\. /);
   });
 
   it('does not reuse one complete creation\'s validation after opening another', async () => {
