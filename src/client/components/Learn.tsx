@@ -22,6 +22,19 @@ type Props = {
 
 const LEVELS = ['new', 'recognised', 'recalled', 'mastered'] as const;
 
+/**
+ * Whether a key press may pick a choice: it must come from the Learn region
+ * itself or the page body, never from a field or another panel such as Ask AI,
+ * Settings or a dialog (#214).
+ */
+export function isLearnShortcutTarget(target: EventTarget | null, region: Element | null): boolean {
+  if (!(target instanceof Element)) return true;
+  if (target === document.body || target === document.documentElement) return true;
+  if (!region?.contains(target)) return false;
+  const editable = target as HTMLElement;
+  return !editable.isContentEditable && !target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+}
+
 /** Learn: rounds of up to seven, choice until recognised, then written until mastered. */
 export default function Learn({ source, cards, mastery, onMastery, onAnswered, onRoundDone, onAsk }: Props) {
   const [round, setRound] = useState<LearnQuestion[] | null>(null);
@@ -34,6 +47,7 @@ export default function Learn({ source, cards, mastery, onMastery, onAnswered, o
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
+  const regionRef = useRef<HTMLElement>(null);
   const masteryRef = useRef(mastery);
   masteryRef.current = mastery;
 
@@ -67,12 +81,14 @@ export default function Learn({ source, cards, mastery, onMastery, onAnswered, o
     else if (question?.type === 'written') inputRef.current?.focus();
   }, [check, question]);
 
-  // 1–4 pick a choice.
+  // 1–4 pick a choice, unless the learner is typing elsewhere.
   useEffect(() => {
     if (question?.type !== 'choice' || check) return;
     const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!isLearnShortcutTarget(event.target, regionRef.current)) return;
       const option = question.options[Number(event.key) - 1];
-      if (option && !event.metaKey && !event.ctrlKey && !event.altKey) void answerRef.current(option);
+      if (option) void answerRef.current(option);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -118,7 +134,7 @@ export default function Learn({ source, cards, mastery, onMastery, onAnswered, o
   const finishedRound = round !== null && !done && index >= total;
 
   return (
-    <section className="learn" aria-label="Learn">
+    <section className="learn" aria-label="Learn" ref={regionRef}>
       <div className="levels" aria-hidden="true">
         {counts.map((n, level) => (
           <div key={level} className={`level l${level}`} style={{ flexGrow: Math.max(n, 0.0001) }} />
