@@ -6,9 +6,10 @@ import type {
   GradeResponse,
   ManualOverrides
 } from '../core/types';
+import { MAX_CARDS } from '../core/facts';
 import { ApiError, fetchCards, fetchHealth, generateCloze, gradeAnswers } from './api';
 import { addBlank, carryAnswers, findInSource, hasOverrides, removeBlank } from './blankEdits';
-import { addCards, fileStem, notesFromCards, plainTerm, type CardPair, type SetBackup } from './cardIO';
+import { addCards, fileStem, fitFreshCards, notesFromCards, plainTerm, type CardPair, type SetBackup } from './cardIO';
 import type { AddResult, AppTools } from './ai/actions';
 import ImportPanel from './components/ImportPanel';
 import FocusTimer from './components/FocusTimer';
@@ -896,7 +897,8 @@ export default function App() {
         made = [];
       }
       const have = new Set(made);
-      const missing = pairs.filter((pair) => !have.has(plainTerm(pair.term)));
+      // The set keeps at most MAX_CARDS cards; extras past that are dropped on save.
+      const missing = fitFreshCards(pairs, have, made.length).fresh;
       if (missing.length) updateStoredProgress(recentIdFor(notes), (p) => ({ ...p, edits: addCards(p.edits, missing) }));
       setImportOpen(false);
       return (await startQuiz(notes, difficulty, undefined, 'flashcards')) ? recentIdFor(notes) : null;
@@ -910,18 +912,25 @@ export default function App() {
     if (!saved) return null;
     const progress = loadProgress(setId);
     let have = new Set<string>();
+    // How many cards the set already holds, for the 200-card cap. Without a
+    // successful fetch, fall back to the stored count or the added-cards count.
+    let held = progress.cardCount ?? progress.edits.added?.length ?? 0;
     try {
       const { cards } = await fetchCards({ sourceMarkdown: saved.sourceMarkdown, edits: progress.edits });
       have = new Set(cards.map((c) => plainTerm(c.term)));
+      held = cards.length;
     } catch {
       // Without the set's cards, add them all; duplicates can be deleted in the card list.
     }
-    const fresh = pairs.filter((pair) => !have.has(plainTerm(pair.term)));
+    const { fresh, skipped, overflow } = fitFreshCards(pairs, have, held);
     const before = loadProgress(setId).edits;
     const after = fresh.length ? updateStoredProgress(setId, (p) => ({ ...p, edits: addCards(p.edits, fresh) })).edits : before;
-    const skipped = pairs.length - fresh.length;
+    const notes = [
+      ...(skipped ? [`${skipped} already there`] : []),
+      ...(overflow ? [`${overflow} over the ${MAX_CARDS}-card limit`] : [])
+    ];
     showToast({
-      text: `Added ${fresh.length} ${fresh.length === 1 ? 'card' : 'cards'} to ${saved.title}${skipped ? ` (${skipped} already there)` : ''}.`
+      text: `Added ${fresh.length} ${fresh.length === 1 ? 'card' : 'cards'} to ${saved.title}${notes.length ? ` (${notes.join('; ')})` : ''}.`
     });
     if (setId === (generationInput ? recentIdFor(generationInput.sourceMarkdown) : null)) studyRef.current.reload();
     return { added: fresh.length, skipped, before, after };

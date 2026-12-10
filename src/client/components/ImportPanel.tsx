@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { MAX_CARDS } from '../../core/facts';
-import { parseBackup, parseImport, type CardPair, type CardSeparator, type ImportOptions, type SetBackup, type TermSeparator } from '../cardIO';
+import { parseBackup, parseImport, usableImportCards, type CardPair, type CardSeparator, type ImportOptions, type SetBackup, type TermSeparator } from '../cardIO';
 
 type Props = {
   /** "Add 12 cards" for a set, "Create set" for the library. */
@@ -41,8 +41,12 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
   const file = useRef<HTMLInputElement>(null);
   const id = useId();
   const parsed = useMemo(() => parseImport(text, options), [text, options]);
-  const tooMany = overCapacity(parsed.cards.length, room);
-  const left = room - parsed.cards.length;
+  // The preview counts only rows that survive saving (no answer stated in the
+  // prompt, no repeated term or definition), so it never overpromises.
+  const usable = useMemo(() => usableImportCards(parsed.cards), [parsed.cards]);
+  const skipped = parsed.skipped + usable.dropped;
+  const tooMany = overCapacity(usable.cards.length, room);
+  const left = room - usable.cards.length;
 
   const openFile = async (picked: File | undefined) => {
     if (!picked) return;
@@ -151,19 +155,19 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
       {text.trim() && (
         <div className="import-preview" aria-live="polite">
           <p className="meta">
-            {cardCount(parsed.cards.length)}
-            {!tooMany && parsed.cards.length > 0 && (left > 0 ? ` · room for ${left} more` : ' · fills the set')}
-            {parsed.skipped > 0 && ` · ${parsed.skipped} ${parsed.skipped === 1 ? 'line has' : 'lines have'} no definition and will be skipped`}
+            {cardCount(usable.cards.length)}
+            {!tooMany && usable.cards.length > 0 && (left > 0 ? ` · room for ${left} more` : ' · fills the set')}
+            {skipped > 0 && ` · ${skipped} ${skipped === 1 ? 'line will' : 'lines will'} be skipped`}
           </p>
           <ul className="lead-list">
-            {parsed.cards.slice(0, 6).map((card, i) => (
+            {usable.cards.slice(0, 6).map((card, i) => (
               <li key={i} className="lead card-row is-plain">
                 <span className="lead-title">{card.term}</span>
                 <span className="card-def">{card.definition}</span>
               </li>
             ))}
           </ul>
-          {parsed.cards.length > 6 && <p className="meta">and {parsed.cards.length - 6} more</p>}
+          {usable.cards.length > 6 && <p className="meta">and {usable.cards.length - 6} more</p>}
         </div>
       )}
       {tooMany && (text.trim() || room <= 0) && (
@@ -178,8 +182,8 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
       )}
       <div className="card-foot">
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" disabled={parsed.cards.length === 0 || Boolean(tooMany)} onClick={() => onImport(parsed.cards, title.trim())}>
-            {actionLabel(parsed.cards.length)}
+          <button type="button" className="btn btn-primary" disabled={usable.cards.length === 0 || Boolean(tooMany)} onClick={() => onImport(usable.cards, title.trim())}>
+            {actionLabel(usable.cards.length)}
           </button>
           <button type="button" className="btn btn-link" onClick={onCancel}>
             Cancel

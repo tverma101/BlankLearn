@@ -2,7 +2,7 @@
  * Card import and export (PRD-10). Pure functions: no DOM, no storage.
  */
 
-import { addedCardId, applyCardEdits, type CardEdits, type StudyCard } from '../core/facts';
+import { addedCardId, applyCardEdits, MAX_CARDS, type CardEdits, type StudyCard } from '../core/facts';
 import { plain } from '../core/card-text';
 import { promptStatesAnswer } from '../core/leaks';
 import { normalizeAnswer } from '../core/normalize';
@@ -119,6 +119,26 @@ export function parseImport(text: string, options: ImportOptions): { cards: Card
     cards.push({ term, definition });
   });
   return { cards, skipped };
+}
+
+/**
+ * The rows an import would actually keep on save: the same drops the server
+ * makes — a card that states its own answer, or a repeated term or definition.
+ */
+export function usableImportCards(cards: readonly CardPair[]): { cards: CardPair[]; dropped: number } {
+  const seenTerms = new Set<string>();
+  const seenDefinitions = new Set<string>();
+  const kept: CardPair[] = [];
+  for (const card of cards) {
+    const term = normalizeAnswer(plain(card.term));
+    const definition = normalizeAnswer(plain(card.definition));
+    if (!term || !definition || seenTerms.has(term) || seenDefinitions.has(definition)) continue;
+    if (promptStatesAnswer(plain(card.definition), plain(card.term)) || promptStatesAnswer(plain(card.term), plain(card.definition))) continue;
+    seenTerms.add(term);
+    seenDefinitions.add(definition);
+    kept.push(card);
+  }
+  return { cards: kept, dropped: cards.length - kept.length };
 }
 
 const csvField = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
@@ -257,6 +277,21 @@ export function editProblem(cards: readonly StudyCard[], card: StudyCard, next: 
 }
 
 /** Add cards; the server skips any whose term already exists. */
+/**
+ * The new cards to add: rows whose term the set doesn't already have, limited
+ * to the room left under the card cap. `skipped` counts rows already there;
+ * `overflow` counts new rows that didn't fit.
+ */
+export function fitFreshCards(
+  pairs: readonly CardPair[],
+  haveTerms: ReadonlySet<string>,
+  heldCount: number
+): { fresh: CardPair[]; skipped: number; overflow: number } {
+  const freshAll = pairs.filter((pair) => !haveTerms.has(plainTerm(pair.term)));
+  const fresh = freshAll.slice(0, Math.max(0, MAX_CARDS - heldCount));
+  return { fresh, skipped: pairs.length - freshAll.length, overflow: freshAll.length - fresh.length };
+}
+
 export function addCards(edits: CardEdits, cards: readonly CardPair[]): CardEdits {
   return { ...edits, added: [...(edits.added ?? []), ...cards] };
 }

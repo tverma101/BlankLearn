@@ -18,6 +18,27 @@ function panel(room?: number) {
 }
 
 describe('import capacity', () => {
+  it('counts only rows that survive saving: no answer stated in the prompt, no repeated term or definition', async () => {
+    const onImport = panel();
+    const text = [
+      'Mitochondria\tMakes most of the cell energy',
+      'Mitochondria\tA second meaning for the same term',
+      'Glucose\tMakes most of the cell energy',
+      'Photosynthesis\tPhotosynthesis converts sunlight into food in plants',
+      'Osmosis\tWater moving across a membrane'
+    ].join('\n');
+    fireEvent.change(box(), { target: { value: text } });
+    expect(screen.getByText(/2 cards · room for 198 more · 3 lines will be skipped/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' }));
+    expect(onImport).toHaveBeenCalledWith(
+      [
+        { term: 'Mitochondria', definition: 'Makes most of the cell energy' },
+        { term: 'Osmosis', definition: 'Water moving across a membrane' }
+      ],
+      ''
+    );
+  });
+
   it('shows the room left in a new set', () => {
     panel();
     fireEvent.change(box(), { target: { value: rows(57) } });
