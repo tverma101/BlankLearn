@@ -29,7 +29,10 @@ export function resolveDifficulty(
 ): DifficultyResolution {
   const raw = typeof difficulty === 'number' && Number.isFinite(difficulty) ? difficulty : 50;
   const slider = Math.min(100, Math.max(0, Math.round(raw)));
-  const blanksPer100Words = Math.round(4 + slider * 0.18);
+  // The gentle band (<20) is capped at 5 blanks per 100 words by
+  // construction; score and phrase gates may still keep actuals below it.
+  const blanksPer100Words =
+    slider < 20 ? Math.min(5, Math.round(4 + slider * 0.18)) : Math.round(4 + slider * 0.18);
   let phraseMaxWords = slider < 25 ? 1 : 4;
   if (options?.allowPhrases === false) phraseMaxWords = 1;
   const includeMathExpressions =

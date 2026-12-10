@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMarkdownDocument } from '../../src/core/markdown.js';
 import { extractCandidates } from '../../src/core/candidates.js';
@@ -51,6 +51,14 @@ describe('resolveDifficulty', () => {
     expect(resolveDifficulty(50).hintLevel).toBe('length');
   });
 
+  it('caps the gentle band at 5 blanks per 100 words', () => {
+    expect(resolveDifficulty(0).blanksPer100Words).toBe(4);
+    expect(resolveDifficulty(10).blanksPer100Words).toBeLessThanOrEqual(5);
+    expect(resolveDifficulty(19).blanksPer100Words).toBeLessThanOrEqual(5);
+    expect(resolveDifficulty(20).blanksPer100Words).toBe(8);
+    expect(resolveDifficulty(100).blanksPer100Words).toBe(22);
+  });
+
   it('is monotonic in density and minimum score', () => {
     let prevBlanks = -Infinity;
     let prevMin = Infinity;
@@ -91,9 +99,9 @@ describe('selectCandidates', () => {
   it('ramps the safe-term pool by difficulty without dropping explicit targets', () => {
     expect(difficultyKeepCount(0, 85)).toBe(0);
     expect(difficultyKeepCount(1, 45)).toBe(1);
-    expect(difficultyKeepCount(6, 45)).toBe(5);
-    expect(difficultyKeepCount(7, 70)).toBe(6);
-    expect(difficultyKeepCount(7, 85)).toBe(7);
+    expect(difficultyKeepCount(6, 45)).toBe(4);
+    expect(difficultyKeepCount(7, 70)).toBe(5);
+    expect(difficultyKeepCount(7, 85)).toBe(6);
     expect(difficultyKeepCount(7, 100)).toBe(7);
 
     const source = readFileSync(
@@ -107,6 +115,26 @@ describe('selectCandidates', () => {
       options: { targetBlankCount: ramped.blanks.length + 1 },
     });
     expect(explicit.blanks.length).toBe(ramped.blanks.length + 1);
+  });
+
+  it('changes quiz size across the gentle-to-demanding range on every quality fixture', () => {
+    const dir = new URL('../quality/fixtures/', import.meta.url);
+    const names = readdirSync(dir).filter((name) => name.endsWith('.md')).sort();
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) {
+      const source = readFileSync(new URL(name, dir), 'utf8');
+      const countAt = (difficulty: number) =>
+        generateCloze({ sourceMarkdown: source, difficulty }).blanks.length;
+      const gentle = generateCloze({ sourceMarkdown: source, difficulty: 10 });
+      // Gentle band: at most 5 blanks per 100 words by construction.
+      expect(gentle.blanks.length / gentle.stats.wordCount, name).toBeLessThanOrEqual(0.05);
+      // Strictly increasing while the safe pool is still growing; above that
+      // the pool is exhausted and plateaus are expected, never decreases.
+      expect(countAt(32), name).toBeGreaterThan(countAt(10));
+      expect(countAt(57), name).toBeGreaterThan(countAt(32));
+      expect(countAt(80), name).toBeGreaterThanOrEqual(countAt(57));
+      expect(countAt(100), name).toBeGreaterThanOrEqual(countAt(80));
+    }
   });
 
   it('filters by minimum score: plain sentences yield nothing at difficulty 0', () => {

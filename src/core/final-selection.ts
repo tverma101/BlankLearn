@@ -463,6 +463,17 @@ export function buildFinalSelection(args: {
     }
   }
 
+  // Object/complement seeds are prepared before the ramp so the refill cap
+  // below can count them; the ramp itself measures only the selected pool.
+  let objectPoolCache: PreparedCandidate[] | null = null;
+  const objectPool = () =>
+    (objectPoolCache ??= dedupePrepared(
+      (args.objectCandidates ?? [])
+        .filter((candidate) => isRecord(candidate) && candidate.eligible === true)
+        .map(prepare)
+        .filter((entry): entry is PreparedCandidate => entry !== null),
+    ).sort(comparePreparedScore));
+
   // The word-density target is aspirational on a normal note: proof, answer
   // visibility, caps and spacing leave far fewer safe distinct terms than
   // blanks-per-100-words asks for. Ramp the final count against that safe
@@ -470,13 +481,14 @@ export function buildFinalSelection(args: {
   // target is an instruction, not a heuristic; an override include is
   // explicit intent. Both opt out of the automatic ramp entirely.
   let result = final;
+  let rampKeepTotal: number | null = null;
   if (args.explicitTarget === null && !final.some((entry) => entry.forced)) {
-    const keepTotal = difficultyKeepCount(final.length, args.difficulty);
-    if (keepTotal < final.length) {
+    rampKeepTotal = difficultyKeepCount(final.length, args.difficulty);
+    if (rampKeepTotal < final.length) {
       const keepRanges = new Set(
         [...final]
           .sort(comparePreparedScore)
-          .slice(0, keepTotal)
+          .slice(0, rampKeepTotal)
           .map((entry) => rangeKeyOf(entry.range)),
       );
       result = final.filter((entry) => keepRanges.has(rangeKeyOf(entry.range)));
@@ -488,18 +500,17 @@ export function buildFinalSelection(args: {
   // spacing the ramp actually kept — not a slot that a lower-scored backfill
   // is about to lose. A seed is a complete answer from its owner, so the
   // subterm guard does not apply; spacing, caps, repeats and visibility do.
-  let objectPoolCache: PreparedCandidate[] | null = null;
-  const objectPool = () =>
-    (objectPoolCache ??= dedupePrepared(
-      (args.objectCandidates ?? [])
-        .filter((candidate) => isRecord(candidate) && candidate.eligible === true)
-        .map(prepare)
-        .filter((entry): entry is PreparedCandidate => entry !== null),
-    ).sort(comparePreparedScore));
-  if (args.target > 0 && result.length < args.target && objectPool().length > 0) {
+  // The refill stops at the ramp total: without the cap it tops the quiz
+  // back up to the density target at every difficulty and the ramp has no
+  // visible effect. Seeds still fill any gap the ramp leaves below that cap.
+  const refillCap =
+    rampKeepTotal === null
+      ? args.target
+      : Math.min(args.target, rampKeepTotal + objectPool().length);
+  if (args.target > 0 && result.length < refillCap && objectPool().length > 0) {
     resetFinal(result);
     for (const prepared of objectPool()) {
-      if (final.length >= args.target) break;
+      if (final.length >= refillCap) break;
       tryRefill(prepared, objectSeedMinGap, false);
     }
     result = final;

@@ -171,7 +171,9 @@ export function difficultyPoolShare(slider: number): number {
 export function difficultyKeepCount(available: number, slider: number): number {
   if (available <= 0) return 0;
   const share = difficultyPoolShare(slider);
-  return Math.max(1, Math.min(available, Math.ceil(available * share)));
+  // Floor, not ceil: on a small pool ceil keeps everything at every high
+  // slider, so difficulty 75 and 100 produced identical quizzes.
+  return Math.max(1, Math.min(available, Math.floor(available * share)));
 }
 
 export const DEFAULT_MIN_TOKEN_GAP = 2;

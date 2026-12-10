@@ -58,16 +58,23 @@ const DIFFICULTIES = [25, 50, 75, 100] as const;
  * No subject-matter blank disappeared: key-fact recall rises 119 -> 123/138.
  * Every hash changed because ALGORITHM_VERSION is part of the hashed
  * response.
+ *
+ * v42 makes the difficulty ramp bind on small pools: `difficultyKeepCount`
+ * floors instead of ceils, the post-ramp object-seed refill is capped at the
+ * ramp total plus the seed pool, and the gentle band (<20) caps density at
+ * 5 blanks per 100 words. Blank counts at difficulties 25-75 fall where the
+ * ramp now trims; key-fact recall at >=50 moves 123 -> 121/138. Every hash
+ * changed because ALGORITHM_VERSION is part of the hashed response.
  */
 const GOLDEN: Record<string, readonly string[]> = {
-  'acid-base': ['2305a6a2c0afdbdf', '937e36b65ad16987', '87e0b6d53fb27508', '8135328b6c18229e'],
-  'binary-search': ['c49d540e457c9324', 'f16382a36d8885c9', '8d8ef76566ccd180', 'd56d2c1e2ea0ec08'],
-  'cell-energy': ['feb75bd306d0b852', '55506e8ae8d8eaa9', '88bd76784000cd3c', 'dbf5c8242ad2ad93'],
-  derivatives: ['dd65fe15112f5072', '2839dbae6dbcc443', '709e81d96ccb49d6', 'eef80004da156efa'],
-  'french-revolution': ['7ead52d0d4a0ec3f', '22fd73c492577028', 'caac97a9aa102add', '5179c13b7694edea'],
-  'neural-synapse': ['d78fc8fcb82363e8', '08ef6d85e652663a', 'a00e0f7faa78c1c6', 'e91e6711710f36c9'],
-  'spanish-preterite': ['1020935601deef54', '359022138955a50c', '3e5ddac36500ced9', 'a1ea679ef4687f36'],
-  thermodynamics: ['8934312d24363116', '0fa621040fe82188', 'ec7cf382cd1245ca', 'd2e41139fe2007d3'],
+  'acid-base': ['77c59828c65ba9f9', 'd519a67560084328', '72eb2556253cee62', '1a723b038e9318ea'],
+  'binary-search': ['ff797ab0e906e417', 'bcbe3e99fee8486a', '885492383e03a02f', 'bffbea54131473cf'],
+  'cell-energy': ['10556d3c2f05464f', '12791c90e9d084fb', 'c77c1e3d42eb8c49', '4daa1764180919f4'],
+  derivatives: ['a2a05672dbe8641d', '814dfa679c1170d5', 'b997dd7b3170d04a', '7fd86b493650a357'],
+  'french-revolution': ['f89df86c720a4010', 'd34a335159f6ed18', '009363b0cec90ff3', 'e0ea60fdda66cc83'],
+  'neural-synapse': ['eb0405925b80d66c', '74f04163ecdca3e0', '940f1c788f719432', 'cae0b7eded317fa2'],
+  'spanish-preterite': ['0be12ac81dcf55ec', 'ceaa2a0ae35ba0dc', '2865482476f1569c', 'bb0fca833cd6f437'],
+  thermodynamics: ['c9d2696d938e068d', '1478ba9582478688', 'e66f6db60fa77485', 'cfacbee8f9589072'],
 };
 
 describe('deterministic cloze output', () => {

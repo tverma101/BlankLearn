@@ -146,7 +146,7 @@ describe('generateClozeInternal', () => {
     state.candidates = candidates;
     state.selectImpl = () => [candidates[1]!, candidates[0]!];
 
-    const result = generateClozeInternal(internalInput(source));
+    const result = generateClozeInternal(internalInput(source, { difficulty: 100 }));
 
     expect(placeholderFor(1)).toBe('⟦BL000001⟧');
     expect(placeholderFor(12)).toBe('⟦BL000012⟧');
@@ -162,7 +162,7 @@ describe('generateClozeInternal', () => {
     const source = 'one two three four five';
     setup(source, [{ surface: 'one' }, { surface: 'three' }, { surface: 'five' }]);
 
-    const result = generateClozeInternal(internalInput(source));
+    const result = generateClozeInternal(internalInput(source, { difficulty: 100 }));
 
     expect(result.clozeMarkdown).toBe('⟦BL000001⟧ two ⟦BL000002⟧ four ⟦BL000003⟧');
     expect(result.stats.selectedCount).toBe(3);
@@ -232,7 +232,7 @@ describe('generateClozeInternal', () => {
     ]);
 
     const result = generateClozeInternal(
-      internalInput(source, { options: { hintLevel: 'first-and-length' } })
+      internalInput(source, { difficulty: 100, options: { hintLevel: 'first-and-length' } })
     );
 
     expect(result.blanks.map((b) => b.range)).toEqual(candidates.map((c) => c.range));
@@ -265,7 +265,7 @@ describe('generateClozeInternal', () => {
       ],
     });
 
-    const result = generateClozeInternal(internalInput(source));
+    const result = generateClozeInternal(internalInput(source, { difficulty: 100 }));
 
     expect(result.clozeMarkdown).toContain('$E = mc^2$');
     expect(result.clozeMarkdown).toContain('`x=1`');
@@ -390,6 +390,7 @@ describe('generateClozeInternal', () => {
 
     const result = generateClozeInternal(
       internalInput(source, {
+        difficulty: 100,
         overrides: {
           exclude: [
             { candidateId: candidates[1]!.candidateId },
@@ -493,9 +494,9 @@ describe('generateClozeInternal', () => {
     setup(source, [{ surface: 'cell' }, { surface: 'cell' }]);
 
     const repeated = generateClozeInternal(
-      internalInput(source, { options: { allowRepeatAnswers: true } })
+      internalInput(source, { difficulty: 100, options: { allowRepeatAnswers: true } })
     );
-    const unique = generateClozeInternal(internalInput(source));
+    const unique = generateClozeInternal(internalInput(source, { difficulty: 100 }));
 
     // Opting in lets both occurrences be blanked, hiding the answer.
     expect(repeated.blanks).toHaveLength(2);
