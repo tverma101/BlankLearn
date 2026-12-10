@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   diffRecent,
-  MAX_RECENT,
   mergeRecent,
   parseRecent,
   recentIdFor,
@@ -29,10 +28,10 @@ describe('titleFromMarkdown', () => {
 });
 
 describe('upsertRecent', () => {
-  it('moves a repeat to the front without duplicating it, capped at MAX_RECENT', () => {
+  it('moves a repeat to the front without duplicating it, and keeps every set (#191)', () => {
     let list: RecentQuiz[] = [];
-    for (let i = 0; i < MAX_RECENT + 2; i += 1) list = upsertRecent(list, entry(`# Notes ${i}`), i);
-    expect(list).toHaveLength(MAX_RECENT);
+    for (let i = 0; i < 52; i += 1) list = upsertRecent(list, entry(`# Notes ${i}`), i);
+    expect(list).toHaveLength(52);
     list = upsertRecent(list, entry('# Notes 3'), 100);
     expect(list[0].title).toBe('Notes 3');
     expect(list.filter((r) => r.id === recentIdFor('# Notes 3'))).toHaveLength(1);
@@ -73,6 +72,12 @@ describe('diffRecent and mergeRecent (#192)', () => {
 });
 
 describe('parseRecent', () => {
+  it('loads a stored Library of more than 50 sets in full (#191)', () => {
+    let list: RecentQuiz[] = [];
+    for (let i = 0; i < 75; i += 1) list = upsertRecent(list, entry(`# Notes ${i}`), i);
+    expect(parseRecent(JSON.stringify(list))).toHaveLength(75);
+  });
+
   it('returns [] for missing or malformed storage', () => {
     expect(parseRecent(null)).toEqual([]);
     expect(parseRecent('{nope')).toEqual([]);

@@ -9,7 +9,6 @@
 import type { ManualOverrides } from '../core/types';
 
 export const RECENT_KEY = 'blanklearn:recent:v1';
-export const MAX_RECENT = 50;
 const MAX_TITLE_CHARS = 60;
 
 export type RecentQuiz = {
@@ -128,8 +127,7 @@ export function parseRecent(raw: string | null): RecentQuiz[] {
       const ok = overridesOf(overrides, r.sourceMarkdown.length);
       return { ...rest, difficulty: Math.min(100, Math.max(0, Math.round(r.difficulty))), ...(ok ? { overrides: ok } : {}) };
     })
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, MAX_RECENT);
+    .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export function loadRecent(storage: StorageLike | null = defaultStorage()): RecentQuiz[] {
@@ -170,12 +168,12 @@ export function mergeRecent(
 ): RecentQuiz[] {
   const drop = new Set(deletes);
   upserts.forEach((r) => drop.add(r.id));
-  return [...upserts, ...stored.filter((r) => !drop.has(r.id))].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_RECENT);
+  return [...upserts, ...stored.filter((r) => !drop.has(r.id))].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 /** The stored form of the list: null removes the key. */
 export function serializeRecent(list: readonly RecentQuiz[]): string | null {
-  return list.length === 0 ? null : JSON.stringify(list.slice(0, MAX_RECENT));
+  return list.length === 0 ? null : JSON.stringify(list);
 }
 
 /** Write the list; false when the browser refused (quota, private mode or no storage). */
@@ -210,7 +208,7 @@ export function upsertRecent(
     score: previous && previous.difficulty === entry.difficulty ? previous.score : null,
     ...(entry.overrides && (entry.overrides.include?.length || entry.overrides.exclude?.length) ? { overrides: entry.overrides } : {})
   };
-  return [next, ...list.filter((r) => r.id !== id)].slice(0, MAX_RECENT);
+  return [next, ...list.filter((r) => r.id !== id)];
 }
 
 /** Record the latest checked score for the quiz built from this source text. */

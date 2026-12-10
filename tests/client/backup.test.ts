@@ -27,6 +27,14 @@ describe('full backup', () => {
     expect(backup?.entries).toEqual({ 'blanklearn:chat:v1': '[]' });
   });
 
+  it('restores a Library index over 2M characters, since the Library has no set cap (#191)', () => {
+    const big = 'x'.repeat(3_000_000);
+    const backup = parseFullBackup(
+      JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:recent:v1': big, 'blanklearn:chat:v1': big } })
+    );
+    expect(Object.keys(backup?.entries ?? {})).toEqual(['blanklearn:recent:v1']);
+  });
+
   it('scrubs secrets planted in settings on restore and export', () => {
     const settings = JSON.stringify({ dailyGoal: 20, ai: { connections: [{ id: 'openai', type: 'openai', apiKey: 'sk-planted', picked: ['gpt-5-mini'] }], active: null } });
     const backup = parseFullBackup(JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:settings:v1': settings } }));
