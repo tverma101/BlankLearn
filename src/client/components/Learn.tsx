@@ -43,7 +43,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
   const [index, setIndex] = useState(0);
   const [done, setDone] = useState(false);
   const [typed, setTyped] = useState('');
-  const [check, setCheck] = useState<(LearnCheck & { before: Mastery; reviewBefore: ReviewItem | null; response: string; overridden?: boolean }) | null>(null);
+  const [check, setCheck] = useState<(LearnCheck & { before: Mastery; reviewBefore?: ReviewItem | null; response: string; overridden?: boolean }) | null>(null);
   const [missed, setMissed] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -121,7 +121,9 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
     setError(null);
     try {
       const result = await checkLearnAnswer({ ...source, mastery: before, cardId: question.cardId, type: question.type, response, override });
-      const reviewBefore = override && check ? check.reviewBefore : (reviewRef.current?.[question.cardId] ?? null);
+      // Without a `review` prop there is no snapshot to replace from, so
+      // `before` stays undefined and the caller records on top as before.
+      const reviewBefore = !review ? undefined : override && check ? check.reviewBefore : (reviewRef.current?.[question.cardId] ?? null);
       onMastery(result.state.mastery);
       onAnswered?.(question.cardId, !result.correct ? 'missed' : question.type === 'choice' ? 'self-known' : 'correct', reviewBefore);
       setCheck({ ...result, before, reviewBefore, response, overridden: override });

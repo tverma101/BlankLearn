@@ -358,6 +358,20 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
 
   it('undoing a flashcard sort restores the review schedule it replaced (#217)', async () => {
     installStudyFetch();
+    const prior: { box: 2; due: number; seen: number; misses: number } = { box: 2, due: 12345, seen: 3, misses: 1 };
+    updateStoredProgress(recentIdFor(NOTES), (p) => ({ ...p, review: { [CARDS[0]!.id]: prior } }));
+    await openSet();
+    goToMode('Flashcards');
+    await screen.findByRole('button', { name: 'Flip card' });
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+    expect(loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id]).toMatchObject({ box: 1, misses: 2, seen: 4 });
+    fireEvent.keyDown(document.body, { key: 'z' });
+    expect(loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id]).toEqual(prior);
+    expect(screen.getByRole('button', { name: 'Flip card' })).toBeTruthy();
+  });
+
+  it('undoing a sort with no prior schedule removes the entry the sort wrote (#217)', async () => {
+    installStudyFetch();
     await openSet();
     goToMode('Flashcards');
     await screen.findByRole('button', { name: 'Flip card' });
@@ -365,16 +379,17 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     expect(loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id]).toMatchObject({ box: 1, misses: 1, seen: 1 });
     fireEvent.keyDown(document.body, { key: 'z' });
     expect(loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id]).toBeUndefined();
-    expect(screen.getByRole('button', { name: 'Flip card' })).toBeTruthy();
   });
 
   it('an "I was right" override replaces the review schedule from before the answer (#217)', async () => {
     installStudyFetch();
     // Mastery 1 makes Learn ask typed (written) questions, the only kind with an override.
+    // Every card starts from the same prior schedule, whichever one is asked first.
+    const prior: { box: 2; due: number; seen: number; misses: number } = { box: 2, due: 999, seen: 3, misses: 1 };
     updateStoredProgress(recentIdFor(NOTES), (p) => ({
       ...p,
       mastery: Object.fromEntries(CARDS.map((c) => [c.id, 1])),
-      review: {}
+      review: Object.fromEntries(CARDS.map((c) => [c.id, prior]))
     }));
     await openSet();
     goToMode('Learn');
@@ -387,7 +402,8 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     const card = CARDS.find((c) => expectedText.includes(plainTerm(c.term)))!;
     fireEvent.click(await screen.findByRole('button', { name: 'I was right' }));
     expect(await screen.findByText('Marked right.')).toBeTruthy();
-    expect(loadProgress(recentIdFor(NOTES)).review[card.id]).toMatchObject({ box: 1, seen: 1, misses: 0 });
+    // scheduleReview(prior, 'correct'): one step up from the prior schedule, counted once.
+    expect(loadProgress(recentIdFor(NOTES)).review[card.id]).toMatchObject({ box: 3, seen: 4, misses: 1 });
   });
 
   it('keeps progress the browser refused to store, says so, and saves it on Retry (#193)', async () => {
