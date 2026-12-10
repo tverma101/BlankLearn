@@ -416,6 +416,8 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
         onSort={sorted}
         onRestart={(keepKnown) => updateProgress((p) => ({ ...p, known: keepKnown, learning: [] }))}
         onAsk={onAsk}
+        order={progress.flashcardOrder ?? null}
+        onOrderChange={(order) => updateProgress((p) => ({ ...p, flashcardOrder: order }))}
       />
     );
   }
@@ -440,6 +442,8 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
         cardCount={cards.length}
         matchingCues={dedupeCards(cards).length}
         onAsk={onAsk}
+        draft={progress.testDraft ?? null}
+        onDraftChange={(draft) => updateProgress((p) => ({ ...p, testDraft: draft }))}
         onGraded={(result, retake) => {
           const { outcomes, missed } = testOutcomes(result);
           updateProgress((p) => {
@@ -461,6 +465,8 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
           cards={cards}
           best={recallBest(progress)}
           ai={ai}
+          draft={progress.recallDraft ?? null}
+          onDraftChange={(draft) => updateProgress((p) => ({ ...p, recallDraft: draft }))}
           onChecked={({ recalled, missed }, check) =>
             updateProgress((p) => {
               const withAttempt = addAttempt(p, { at: Date.now(), mode: 'recall', correct: recalled.length, total: recalled.length + missed.length, missed, check });

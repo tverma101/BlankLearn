@@ -13,6 +13,9 @@ type Props = {
   onRestart: (cardIds: string[]) => void;
   /** Ask the learner's AI about a card; absent when no AI is connected. */
   onAsk?: OnAsk;
+  /** Shuffle ranks saved with the set, restored on open (#222); null for note order. */
+  order?: Record<string, number> | null;
+  onOrderChange?: (order: Record<string, number> | null) => void;
 };
 
 /** Card Markdown as it is read aloud: emphasis marks dropped, a blank spoken as "blank". */
@@ -27,20 +30,30 @@ const spoken = (md: string) =>
  * One card at a time. Space flips, ← still learning, → know, S stars, Z undoes.
  * A pass goes through every unsorted card; a new pass keeps only "still learning".
  */
-export default function Flashcards({ cards, starred, known, learning, onSort, onToggleStar, onRestart, onAsk }: Props) {
+export default function Flashcards({ cards, starred, known, learning, onSort, onToggleStar, onRestart, onAsk, order: savedOrder, onOrderChange }: Props) {
   const [termFirst, setTermFirst] = useState(true);
   const [starredOnly, setStarredOnly] = useState(false);
   const [flipped, setFlipped] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
   /** Shuffle order: a random rank per card, or null for note order. */
-  const [order, setOrder] = useState<Map<string, number> | null>(null);
+  const [order, setOrder] = useState<Map<string, number> | null>(() => (savedOrder ? new Map(Object.entries(savedOrder)) : null));
 
   const deck = useMemo(() => {
     const chosen = cards.filter((c) => !starredOnly || starred.includes(c.id));
     return order ? [...chosen].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)) : chosen;
   }, [cards, starred, starredOnly, order]);
-  const toggleShuffle = () =>
-    setOrder((current) => (current ? null : new Map(cards.map((c) => [c.id, Math.random()]))));
+  // Computed outside the state updater: React may invoke updaters twice
+  // (StrictMode), which would fire the parent save twice with different orders.
+  const toggleShuffle = () => {
+    if (order) {
+      setOrder(null);
+      onOrderChange?.(null);
+      return;
+    }
+    const next = new Map(cards.map((c) => [c.id, Math.random()]));
+    setOrder(next);
+    onOrderChange?.(Object.fromEntries(next));
+  };
   const sorted = new Set([...known, ...learning]);
   const remaining = deck.filter((c) => !sorted.has(c.id));
   const card = remaining[0];
