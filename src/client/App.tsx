@@ -47,13 +47,11 @@ import {
   loadPickUpHidden,
   loadRecent,
   mergeRecent,
-  pickUpSets,
   readRecent,
   RECENT_KEY,
   recentIdFor,
   recordRecentScore,
   PICK_UP_HIDDEN_KEY,
-  serializePickUpHidden,
   serializeRecent,
   titleFromMarkdown,
   upsertRecent,
@@ -331,6 +329,12 @@ export default function App() {
   /** The library as of the last change, ahead of the next render (Ask AI's tools read it mid-reply). */
   const recentRef = useRef(recent);
   recentRef.current = recent;
+  /** Sets Clear history hid from Pick up (#216); they stay in the Library until opened again. */
+  const [pickUpHidden, setPickUpHiddenState] = useState<string[]>(loadPickUpHidden);
+  const setPickUpHidden = useCallback((ids: string[]) => {
+    setPickUpHiddenState(ids);
+    persist(PICK_UP_HIDDEN_KEY, () => (ids.length ? JSON.stringify(ids) : null));
+  }, []);
   /** This tab's changes a failed write left out of storage, kept for the next save. */
   const unsavedRecent = useRef({ upserts: new Map<string, RecentQuiz>(), deletes: new Set<string>() });
   const updateRecent = useCallback((change: (list: RecentQuiz[]) => RecentQuiz[]) => {
@@ -356,9 +360,10 @@ export default function App() {
     });
     setRecent(next);
   }, []);
-  // Keep the Library in step when another tab saves or deletes sets.
+  // Keep the Library and Pick up in step when another tab changes them.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
+      if (event.key === PICK_UP_HIDDEN_KEY || event.key === null) setPickUpHiddenState(loadPickUpHidden());
       if (event.key !== RECENT_KEY && event.key !== null) return;
       const stored = readRecent();
       if (!stored) return;
@@ -539,21 +544,7 @@ export default function App() {
     [recent, updateRecent]
   );
 
-  /** Sets Clear history hid from Pick up (#216); they stay in the Library. */
-  const [pickUpHidden, setPickUpHiddenState] = useState<string[]>(loadPickUpHidden);
-  const setPickUpHidden = useCallback((ids: string[]) => {
-    setPickUpHiddenState(ids);
-    persist(PICK_UP_HIDDEN_KEY, () => serializePickUpHidden(ids));
-  }, []);
-  const pickUp = useMemo(() => pickUpSets(recent, pickUpHidden), [recent, pickUpHidden]);
-  // Follow another tab's Clear history.
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === PICK_UP_HIDDEN_KEY || event.key === null) setPickUpHiddenState(loadPickUpHidden());
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
+  const pickUp = useMemo(() => recent.filter((item) => !pickUpHidden.includes(item.id)), [recent, pickUpHidden]);
 
   /** Empty Pick up only: saved sets, their progress, the open set and the draft stay. */
   const clearPickUp = useCallback(() => {

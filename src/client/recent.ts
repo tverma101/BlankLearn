@@ -195,33 +195,13 @@ export function saveRecent(list: readonly RecentQuiz[], storage: StorageLike | n
  */
 export const PICK_UP_HIDDEN_KEY = 'blanklearn:pickup-hidden:v1';
 
-export function parsePickUpHidden(raw: string | null): string[] {
-  if (!raw) return [];
-  try {
-    const value: unknown = JSON.parse(raw);
-    return Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string'))] : [];
-  } catch {
-    return [];
-  }
-}
-
 export function loadPickUpHidden(storage: StorageLike | null = defaultStorage()): string[] {
   try {
-    return parsePickUpHidden(storage?.getItem(PICK_UP_HIDDEN_KEY) ?? null);
+    const value: unknown = JSON.parse(storage?.getItem(PICK_UP_HIDDEN_KEY) ?? '[]');
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
   } catch {
     return [];
   }
-}
-
-/** The stored form: null removes the key. */
-export function serializePickUpHidden(ids: readonly string[]): string | null {
-  return ids.length ? JSON.stringify(ids) : null;
-}
-
-/** The sets Pick up lists: every saved set not hidden by Clear history. */
-export function pickUpSets(list: readonly RecentQuiz[], hidden: readonly string[]): RecentQuiz[] {
-  const skip = new Set(hidden);
-  return list.filter((r) => !skip.has(r.id));
 }
 
 /** Insert or refresh the entry for this source text and move it to the front. */

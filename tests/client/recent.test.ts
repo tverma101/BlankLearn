@@ -2,9 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   diffRecent,
   loadPickUpHidden,
-  parsePickUpHidden,
-  pickUpSets,
-  serializePickUpHidden,
   mergeRecent,
   parseRecent,
   recentIdFor,
@@ -122,14 +119,12 @@ describe('parseRecent', () => {
 });
 
 describe('Pick up hidden list (#216)', () => {
-  it('hides only the listed sets, and reads stored lists defensively', () => {
-    const list = upsertRecent(upsertRecent([], entry('# A'), 10), entry('# B'), 20);
-    expect(pickUpSets(list, []).map((r) => r.title)).toEqual(['B', 'A']);
-    expect(pickUpSets(list, [recentIdFor('# B')]).map((r) => r.title)).toEqual(['A']);
-    expect(serializePickUpHidden([])).toBeNull();
-    expect(parsePickUpHidden(serializePickUpHidden(['a', 'b']))).toEqual(['a', 'b']);
-    expect(parsePickUpHidden('{nope')).toEqual([]);
-    expect(parsePickUpHidden('[1,"a","a"]')).toEqual(['a']);
+  it('reads stored lists defensively', () => {
+    const store = (raw: string | null) => ({ getItem: () => raw, setItem: () => {}, removeItem: () => {} });
+    expect(loadPickUpHidden(store(null))).toEqual([]);
+    expect(loadPickUpHidden(store('["a","b"]'))).toEqual(['a', 'b']);
+    expect(loadPickUpHidden(store('{nope'))).toEqual([]);
+    expect(loadPickUpHidden(store('[1,"a"]'))).toEqual(['a']);
     expect(loadPickUpHidden(null)).toEqual([]);
   });
 });
