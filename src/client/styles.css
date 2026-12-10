@@ -1610,6 +1610,7 @@ select.text-input { appearance: auto; cursor: pointer; }
 .model-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .model-tools .text-input { flex: 1 1 220px; width: auto; }
 .model-only { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-2); cursor: pointer; }
+.restore-ack { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .model-count { margin: 0; font-size: 12px; }
 .model-list {
   max-height: 264px;

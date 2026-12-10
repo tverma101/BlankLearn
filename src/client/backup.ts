@@ -51,7 +51,54 @@ export function ownKeys(store: StorageLike | null = storage()): string[] {
   return keys.sort();
 }
 
-export type FullBackup = { format: typeof BACKUP_ALL_FORMAT; exportedAt: string; entries: Record<string, string> };
+export type FullBackup = {
+  format: typeof BACKUP_ALL_FORMAT;
+  exportedAt: string;
+  entries: Record<string, string>;
+  /** Keys in the file that a restore will leave out (unknown, or too large). Empty for backups this app wrote. */
+  dropped: string[];
+};
+
+const DROPPED_LABELS: Record<string, string> = {
+  'blanklearn:v1': 'the open set and unsent draft',
+  'blanklearn:recent:v1': 'the library list (all sets’ notes)',
+  'blanklearn:settings:v1': 'settings',
+  'blanklearn:chat:v1': 'chat history',
+  'blanklearn:chat:v2': 'chat history',
+  'blanklearn:create:v1': 'saved Create work',
+  'blanklearn:create:v2': 'saved Create work',
+  'blanklearn:appearance': 'appearance',
+  'blanklearn:theme': 'appearance',
+  'blanklearn:rail': 'sidebar state',
+  'blanklearn:library-sort': 'library sort order',
+  'blanklearn:pickup-hidden:v1': 'the cleared Pick up list'
+};
+
+/** Plain-language names for backup entries a restore will leave out, grouped where a file could hold many. */
+export function droppedEntryLabels(dropped: readonly string[]): string[] {
+  const labels: string[] = [];
+  const seen = new Set<string>();
+  let setCount = 0;
+  let unknownCount = 0;
+  for (const key of dropped) {
+    if (/^blanklearn:set:v1:[0-9a-f]{8}$/.test(key)) {
+      setCount += 1;
+      continue;
+    }
+    const label = Object.hasOwn(DROPPED_LABELS, key) ? DROPPED_LABELS[key] : undefined;
+    if (!label) {
+      unknownCount += 1;
+      continue;
+    }
+    if (!seen.has(label)) {
+      seen.add(label);
+      labels.push(label);
+    }
+  }
+  if (setCount) labels.push(`progress for ${setCount} ${setCount === 1 ? 'set' : 'sets'}`);
+  if (unknownCount) labels.push(`${unknownCount} unrecognised ${unknownCount === 1 ? 'entry' : 'entries'}`);
+  return labels;
+}
 
 function cleanEntry(key: string, value: string): string {
   return key === 'blanklearn:settings:v1' ? JSON.stringify(parseSettings(value)) : value;
@@ -71,8 +118,8 @@ export function buildFullBackup(
   for (const [key, value] of Object.entries(unsaved)) {
     if (ALLOWED.some((re) => re.test(key))) entries[key] = cleanEntry(key, value);
   }
-  const backup: FullBackup = { format: BACKUP_ALL_FORMAT, exportedAt: now.toISOString(), entries };
-  return `${JSON.stringify(backup)}\n`;
+  const backup: FullBackup = { format: BACKUP_ALL_FORMAT, exportedAt: now.toISOString(), entries, dropped: [] };
+  return `${JSON.stringify({ format: backup.format, exportedAt: backup.exportedAt, entries: backup.entries })}\n`;
 }
 
 /** Read a full backup, keeping only keys BlankLearn knows. Null when the text isn't one. */
@@ -87,10 +134,12 @@ export function parseFullBackup(text: string): FullBackup | null {
   const v = value as Partial<FullBackup>;
   if (v.format !== BACKUP_ALL_FORMAT || !v.entries || typeof v.entries !== 'object') return null;
   const entries: Record<string, string> = {};
+  const dropped: string[] = [];
   for (const [key, val] of Object.entries(v.entries)) {
     if (typeof val === 'string' && val.length <= maxCharsFor(key) && ALLOWED.some((re) => re.test(key))) entries[key] = cleanEntry(key, val);
+    else dropped.push(key);
   }
-  return { format: BACKUP_ALL_FORMAT, exportedAt: typeof v.exportedAt === 'string' ? v.exportedAt : '', entries };
+  return { format: BACKUP_ALL_FORMAT, exportedAt: typeof v.exportedAt === 'string' ? v.exportedAt : '', entries, dropped: dropped.sort() };
 }
 
 /** Replace this browser's BlankLearn data with a backup. Returns false when storage refused it (the old data is put back). */
