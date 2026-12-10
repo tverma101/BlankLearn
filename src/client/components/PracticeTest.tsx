@@ -3,6 +3,7 @@ import { MIN_MATCHING_CUES, type AnswerWith, type PublicQuestion, type QuestionT
 import { ApiError, fetchTest, gradeTest, type StudySource, type TestRequest } from '../api';
 import Md from './Md';
 import { missContext, WHY_WRONG, type OnAsk } from '../ai/ask';
+import { testOutcomes } from '../testOutcomes';
 
 type Props = {
   source: StudySource;
@@ -204,7 +205,7 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
     );
   }
 
-  const missed = result?.results.filter((r) => !r.correct) ?? [];
+  const missed = result ? testOutcomes(result).missed : [];
 
   return (
     <>
@@ -219,7 +220,7 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
           </p>
           <div className="btn-row">
             {missed.length > 0 && (
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void start([...new Set(missed.flatMap((r) => r.cardIds))])}>
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void start(missed)}>
                 Retake missed
               </button>
             )}
