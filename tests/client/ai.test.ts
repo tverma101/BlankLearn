@@ -283,6 +283,19 @@ describe('AI chat helpers', () => {
   it('unwraps notes the AI fenced, and keeps a creation across visits', () => {
     expect(notesFromReply('```markdown\n# Cells\n\nText\n```')).toBe('# Cells\n\nText');
     expect(notesFromReply('# Cells')).toBe('# Cells');
+    expect(notesFromReply('```md\n# Cells\n```\n')).toBe('# Cells');
+    expect(notesFromReply('````markdown\n# Cells\n\n```js\nx()\n```\n````')).toBe('# Cells\n\n```js\nx()\n```');
+    // A ```markdown wrapper around notes with their own code blocks loses only the wrapper.
+    expect(notesFromReply('```markdown\n# Code\n\n```js\nx()\n```\n\nText\n```')).toBe('# Code\n\n```js\nx()\n```\n\nText');
+  });
+
+  it('leaves replies alone that only start and end with separate code blocks', () => {
+    const separate = '```\nfirst()\n```\n\n**Loop**: runs code again\n\n```\nsecond()\n```';
+    expect(notesFromReply(separate)).toBe(separate);
+    const twoNotes = '```markdown\n# A\n```\n\nBetween\n\n```markdown\n# B\n```';
+    expect(notesFromReply(twoNotes)).toBe(twoNotes);
+    const code = '```js\nx()\n```';
+    expect(notesFromReply(code)).toBe(code);
     const saved = parseCreate(JSON.stringify({ kind: 'notes', count: 40, topic: 't', setId: 'nothex!!', turns: [{ role: 'user', content: 'a' }, { role: 'system', content: 'x' }] }));
     expect(saved).toEqual({ kind: 'notes', count: 40, topic: 't', setId: null, turns: [{ role: 'user', content: 'a' }] });
     expect(parseCreate('{"kind":"evil","count":7}')).toMatchObject({ kind: 'flashcards', count: 20 });

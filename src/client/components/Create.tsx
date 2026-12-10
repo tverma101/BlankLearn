@@ -173,7 +173,7 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
       const nextTurns: CreateState['turns'] = [...turns, { role: 'assistant', content: reply || '(empty reply)' }];
       if (current()) setState((s) => ({ ...s, turns: nextTurns }));
       if (kind.id === 'complete' && current()) {
-        const report = await prepareStudyMaterial(reply, modes, controller.signal);
+        const report = await prepareStudyMaterial(notesFromReply(reply), modes, controller.signal);
         if (!current()) return;
         setPreparing(report);
         if (!report.ok && allowRepair && report.error) {

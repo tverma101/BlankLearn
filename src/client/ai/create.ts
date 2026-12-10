@@ -84,10 +84,39 @@ export function createPrompt(input: CreateInput): string {
   }
 }
 
-/** Notes from a reply: the text, without a wrapping ```markdown fence if the model added one. */
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
+/**
+ * Notes from a reply: the text, without one outer ```markdown fence if the
+ * model wrapped the whole reply in it. Code blocks inside the notes, and
+ * replies that only start and end with separate code blocks, are kept as is.
+ */
 export function notesFromReply(text: string): string {
-  const fenced = /^\s*```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$/.exec(text);
-  return (fenced ? (fenced[1] ?? '') : text).trim();
+  const lines = text.trim().split('\n');
+  const open = FENCE.exec(lines[0] ?? '');
+  const close = FENCE.exec(lines[lines.length - 1] ?? '');
+  if (lines.length < 2 || !open || !close) return text.trim();
+  const [, marks = '', info = ''] = open;
+  const lang = info.trim().toLowerCase();
+  if (lang !== '' && lang !== 'markdown' && lang !== 'md') return text.trim();
+  const closes = (line: string, fence: string) => {
+    const m = FENCE.exec(line);
+    return Boolean(m && m[1]?.[0] === fence[0] && (m[1]?.length ?? 0) >= fence.length && !m[2]?.trim());
+  };
+  if (!closes(lines[lines.length - 1] ?? '', marks)) return text.trim();
+  const inner = lines.slice(1, -1);
+  // A bare outer fence must not close early (CommonMark). A ```markdown wrapper may
+  // hold whole code blocks, as models often write, as long as they all close.
+  let inside: string | null = null;
+  for (const line of inner) {
+    if (inside) {
+      if (closes(line, inside)) inside = null;
+    } else if (lang === '' ? closes(line, marks) : FENCE.test(line)) {
+      if (lang === '') return text.trim();
+      inside = FENCE.exec(line)?.[1] ?? null;
+    }
+  }
+  return inside ? text.trim() : inner.join('\n').trim();
 }
 
 export type CreateState = {
