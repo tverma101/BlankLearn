@@ -170,15 +170,18 @@ export function mergeRecent(
 ): RecentQuiz[] {
   const drop = new Set(deletes);
   upserts.forEach((r) => drop.add(r.id));
-  return [...upserts, ...stored.filter((r) => !drop.has(r.id))].sort((a, b) => b.updatedAt - a.updatedAt);
+  return [...upserts, ...stored.filter((r) => !drop.has(r.id))].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_RECENT);
 }
 
-export function saveRecent(list: readonly RecentQuiz[], storage: StorageLike | null = defaultStorage()): void {
+/** Write the list; false when the browser refused (quota, private mode or no storage). */
+export function saveRecent(list: readonly RecentQuiz[], storage: StorageLike | null = defaultStorage()): boolean {
+  if (!storage) return false;
   try {
-    if (list.length === 0) storage?.removeItem(RECENT_KEY);
-    else storage?.setItem(RECENT_KEY, JSON.stringify(list.slice(0, MAX_RECENT)));
+    if (list.length === 0) storage.removeItem(RECENT_KEY);
+    else storage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, MAX_RECENT)));
+    return true;
   } catch {
-    // Quota or private mode: recents are a convenience, so failing quietly is fine.
+    return false;
   }
 }
 

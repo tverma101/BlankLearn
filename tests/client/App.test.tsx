@@ -510,6 +510,37 @@ describe('two tabs (#192)', () => {
     expect(pickUp.getByRole('button', { name: /Tab A notes/ })).toBeTruthy();
     expect(pickUp.getByRole('button', { name: /Cells/ })).toBeTruthy();
   });
+
+  it('keeps sets a failed write left unsaved, and saves them with the next write that works', async () => {
+    const { calls } = installFetch();
+    const realSetItem = Storage.prototype.setItem;
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === RECENT_KEY) throw new DOMException('full', 'QuotaExceededError');
+      realSetItem.call(this, key, value);
+    });
+    render(<App />);
+    const create = async (text: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+      fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: text } });
+      fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+      await waitFor(() => expect(calls.filter((c) => c.url === '/api/generate').length).toBeGreaterThan(0));
+      expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    };
+    await create('# First\n\nThe mitochondria makes glucose energy.');
+    await create('# Second\n\nThe mitochondria makes glucose energy.');
+    fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+    let pickUp = within(screen.getByRole('region', { name: 'Pick up' }));
+    expect(pickUp.getByRole('button', { name: /First/ })).toBeTruthy();
+    expect(pickUp.getByRole('button', { name: /Second/ })).toBeTruthy();
+    expect(localStorage.getItem(RECENT_KEY)).toBeNull();
+
+    setItem.mockRestore();
+    await create('# Third\n\nThe mitochondria makes glucose energy.');
+    expect(loadRecent().map((r) => r.title).sort()).toEqual(['First', 'Second', 'Third']);
+    fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+    pickUp = within(screen.getByRole('region', { name: 'Pick up' }));
+    expect(pickUp.getByRole('button', { name: /First/ })).toBeTruthy();
+  });
 });
 
 describe('sidebar', () => {
