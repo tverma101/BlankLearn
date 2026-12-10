@@ -191,17 +191,20 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
         reply += chunk;
         setStreaming(reply);
       }
-      const nextTurns: CreateState['turns'] = [...turns, { role: 'assistant', content: reply || '(empty reply)' }];
+      const content = reply || '(empty reply)';
+      const nextTurns: CreateState['turns'] = [...turns, { role: 'assistant', content }];
       if (current()) setState((s) => ({ ...s, turns: nextTurns }));
       if (kind.id === 'complete' && current()) {
-        const notes = notesFromReply(reply);
+        // The same text the result shows, so this readiness matches the local re-check's key.
+        const notes = notesFromReply(content);
         const report = await prepareStudyMaterial(notes, modes, controller.signal);
         if (!current()) return;
         setPrepared({ key: readinessKey(notes, modes), report });
         if (!report.ok && allowRepair && report.error) {
           setRepairing(true);
           await run([...nextTurns, { role: 'user', content: repairPrompt(report.error) }], false);
-          if (current()) setRepairing(false);
+          // The repair run has its own token, so this run is no longer current(); always clear the flag.
+          setRepairing(false);
         }
       }
     } catch (err) {
