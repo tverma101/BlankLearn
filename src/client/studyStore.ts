@@ -97,27 +97,32 @@ function attemptsOf(value: unknown): Attempt[] {
     .slice(-MAX_ATTEMPTS);
 }
 
+/** A stored progress value with anything malformed dropped; also used to read a set backup's progress. */
+export function progressFrom(value: unknown): SetProgress {
+  if (!isRecord(value)) return { ...EMPTY };
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+  const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  return {
+    starred: ids(value.starred),
+    known: ids(value.known),
+    learning: ids(value.learning),
+    mastery: masteryOf(value.mastery),
+    testBest: num(value.testBest),
+    matchBest: num(value.matchBest),
+    cardCount: num(value.cardCount),
+    edits: editsOf(value.edits),
+    review: reviewOf(value.review),
+    attempts: attemptsOf(value.attempts)
+  };
+}
+
 /** Load progress for one set, dropping anything malformed. */
 export function loadProgress(setId: string): SetProgress {
   try {
     // Progress the browser refused to store stays in use for this visit until a retry saves it.
     const raw = unsavedValue(PREFIX + setId) ?? localStorage.getItem(PREFIX + setId);
     if (!raw) return { ...EMPTY };
-    const value = JSON.parse(raw) as Partial<SetProgress>;
-    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
-    const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-    return {
-      starred: ids(value.starred),
-      known: ids(value.known),
-      learning: ids(value.learning),
-      mastery: masteryOf(value.mastery),
-      testBest: num(value.testBest),
-      matchBest: num(value.matchBest),
-      cardCount: num(value.cardCount),
-      edits: editsOf(value.edits),
-      review: reviewOf(value.review),
-      attempts: attemptsOf(value.attempts)
-    };
+    return progressFrom(JSON.parse(raw));
   } catch {
     return { ...EMPTY };
   }
@@ -156,6 +161,29 @@ export function updateStoredProgress(setId: string, change: (progress: SetProgre
   const next = change(loadProgress(setId));
   saveProgress(setId, next);
   return next;
+}
+
+/**
+ * Merge a backup's progress into the progress already stored for a set: lists
+ * union, per-card records take the backup's, best scores keep the higher, and
+ * attempts combine oldest-first within the cap. Card edits stay untouched;
+ * the backup's own edits field is applied by the caller.
+ */
+export function mergeProgress(current: SetProgress, restored: SetProgress): SetProgress {
+  const best = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.max(a, b));
+  const union = (a: string[], b: string[]) => [...new Set([...a, ...b])];
+  return {
+    ...current,
+    starred: union(current.starred, restored.starred),
+    known: union(current.known, restored.known),
+    learning: union(current.learning, restored.learning),
+    mastery: { ...current.mastery, ...restored.mastery },
+    testBest: best(current.testBest, restored.testBest),
+    matchBest: best(current.matchBest, restored.matchBest),
+    cardCount: restored.cardCount ?? current.cardCount,
+    review: { ...current.review, ...restored.review },
+    attempts: [...current.attempts, ...restored.attempts].sort((a, b) => a.at - b.at).slice(-MAX_ATTEMPTS)
+  };
 }
 
 export function addAttempt(progress: SetProgress, attempt: Attempt): SetProgress {

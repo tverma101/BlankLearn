@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { dedupeCards, MAX_CARDS, type CardEdits, type StudyCard } from '../../core/facts';
+import type { ManualOverrides } from '../../core/types';
 import type { ReviewOutcome } from '../../core/review';
 import { ApiError, fetchCards, type StudySource } from '../api';
 import { addCards, buildBackup, editCard, fileStem, toCsv, toTsv, undoDelete } from '../cardIO';
@@ -212,7 +213,17 @@ function CardsLoading() {
 }
 
 /** The set's cards, editable and sortable, with import, export and undo for deletes. */
-export function SetCardList({ title, difficulty, study }: { title: string; difficulty: number; study: StudySetState }) {
+export function SetCardList({
+  title,
+  difficulty,
+  study,
+  overrides
+}: {
+  title: string;
+  difficulty: number;
+  study: StudySetState;
+  overrides?: ManualOverrides;
+}) {
   const { cards, progress, updateProgress, source } = study;
   const [undo, setUndo] = useState<{ card: StudyCard; before: CardEdits } | null>(null);
   const toggleStar = useCallback((id: string) => updateProgress((p) => ({ ...p, starred: toggle(p.starred, id) })), [updateProgress]);
@@ -242,7 +253,11 @@ export function SetCardList({ title, difficulty, study }: { title: string; diffi
         const stem = fileStem(title);
         if (format === 'csv') downloadTextFile(`${stem}.csv`, toCsv(cards));
         else if (format === 'tsv') downloadTextFile(`${stem}.txt`, toTsv(cards));
-        else downloadTextFile(`${stem}.blanklearn.json`, buildBackup({ title, sourceMarkdown: source.sourceMarkdown, difficulty, edits: progress.edits, cards }));
+        else
+          downloadTextFile(
+            `${stem}.blanklearn.json`,
+            buildBackup({ title, sourceMarkdown: source.sourceMarkdown, difficulty, edits: progress.edits, cards, overrides, progress })
+          );
       }}
     />
   );

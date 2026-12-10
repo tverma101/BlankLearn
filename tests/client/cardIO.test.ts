@@ -14,6 +14,7 @@ import {
   toTsv,
   undoDelete
 } from '../../src/client/cardIO';
+import { mergeProgress, type SetProgress } from '../../src/client/studyStore';
 import { addedCardId, applyCardEdits, extractCards } from '../../src/core/facts';
 import { buildTest, learnRound } from '../../src/core/study';
 
@@ -150,6 +151,89 @@ describe('set backups', () => {
     expect(parseBackup(text)).toEqual({ format: BACKUP_FORMAT, title: 'T', sourceMarkdown: '# T\n', difficulty: 60, edits: { deleted: [] }, cards: [] });
     expect(parseBackup('{"format":"other","sourceMarkdown":"x"}')).toBeNull();
     expect(parseBackup('not json')).toBeNull();
+  });
+
+  it('round-trips hand-picked blanks and progress (#213, #223)', () => {
+    const progress = {
+      starred: ['card_0000000000000001'],
+      known: [],
+      learning: [],
+      mastery: {},
+      testBest: 80,
+      matchBest: null,
+      cardCount: 3,
+      edits: {},
+      review: {},
+      attempts: [{ at: 123, mode: 'learn' as const, correct: 2, total: 3, missed: [] }]
+    };
+    const text = buildBackup({
+      title: 'T',
+      sourceMarkdown: '# T\n',
+      difficulty: 60,
+      edits: {},
+      cards: [],
+      overrides: { include: [{ range: { start: 2, end: 3 } }] },
+      progress
+    });
+    const parsed = parseBackup(text);
+    expect(parsed?.overrides).toEqual({ include: [{ range: { start: 2, end: 3 } }] });
+    expect(parsed?.progress).toEqual(progress);
+  });
+
+  it('drops out-of-range blank ranges and sanitizes progress in a backup', () => {
+    const text = JSON.stringify({
+      format: BACKUP_FORMAT,
+      title: 'T',
+      sourceMarkdown: '# T\n',
+      difficulty: 60,
+      edits: {},
+      cards: [],
+      overrides: { include: [{ range: { start: 0, end: 99 } }, { range: { start: 2, end: 3 } }], exclude: [{ range: { start: 3, end: 3 } }] },
+      progress: { starred: 'nope', attempts: [{ at: 1, mode: 'bogus', correct: 1, total: 1, missed: [] }], testBest: -5 }
+    });
+    const parsed = parseBackup(text);
+    expect(parsed?.overrides).toEqual({ include: [{ range: { start: 2, end: 3 } }] });
+    expect(parsed?.progress?.starred).toEqual([]);
+    expect(parsed?.progress?.attempts).toEqual([]);
+    expect(parsed?.progress?.testBest).toBeNull();
+  });
+
+  it('merges a backup progress into stored progress without losing either (#223)', () => {
+    const base = (over: Partial<SetProgress>): SetProgress => ({
+      starred: [],
+      known: [],
+      learning: [],
+      mastery: {},
+      testBest: null,
+      matchBest: null,
+      cardCount: null,
+      edits: {},
+      review: {},
+      attempts: [],
+      ...over
+    });
+    const current = base({
+      starred: ['card_0000000000000001'],
+      known: ['card_0000000000000002'],
+      testBest: 60,
+      attempts: [{ at: 200, mode: 'test', correct: 1, total: 2, missed: [] }]
+    });
+    const restored = base({
+      starred: ['card_0000000000000001', 'card_0000000000000003'],
+      mastery: { card_0000000000000002: 2 },
+      testBest: 80,
+      matchBest: 42,
+      cardCount: 5,
+      attempts: [{ at: 100, mode: 'learn', correct: 2, total: 2, missed: [] }]
+    });
+    const merged = mergeProgress(current, restored);
+    expect(merged.starred).toEqual(['card_0000000000000001', 'card_0000000000000003']);
+    expect(merged.known).toEqual(['card_0000000000000002']);
+    expect(merged.mastery).toEqual({ card_0000000000000002: 2 });
+    expect(merged.testBest).toBe(80);
+    expect(merged.matchBest).toBe(42);
+    expect(merged.cardCount).toBe(5);
+    expect(merged.attempts.map((a) => a.at)).toEqual([100, 200]);
   });
 });
 
