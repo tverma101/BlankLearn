@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractCards, type StudyCard } from '../../src/core/facts';
+import { extractCards, MAX_CARDS, type StudyCard } from '../../src/core/facts';
 import {
   buildTest,
   checkLearnAnswer,
@@ -7,6 +7,7 @@ import {
   learnRound,
   matchTypedAnswer,
   MAX_MATCHING_CUES,
+  MAX_TEST_QUESTIONS,
   type TestAnswer,
   type TestConfig
 } from '../../src/core/study';
@@ -319,6 +320,18 @@ describe('practice tests', () => {
   it('caps the paper at the number of cards', () => {
     const few = cards.slice(0, 3);
     expect(buildTest(few, { ...ALL_TYPES, types: ['written'], count: 50 }, 'x').questions).toHaveLength(3);
+  });
+
+  it('builds and grades an all-deck paper past the old 50-question limit', () => {
+    expect(MAX_TEST_QUESTIONS).toBe(MAX_CARDS);
+    const deck = matchingDeck(60);
+    const config: TestConfig = { ...ALL_TYPES, types: ['written', 'choice', 'true-false', 'matching'], count: 60 };
+    const paper = buildTest(deck, config, 'all-60');
+    expect(paper.questions).toHaveLength(60);
+    const result = gradeTest(deck, config, 'all-60', perfectAnswers(paper, deck));
+    expect(result.total).toBe(60);
+    expect(result.correct).toBe(60);
+    expect(result.results.every((r) => r.cardResults.length === r.cardIds.length)).toBe(true);
   });
 });
 

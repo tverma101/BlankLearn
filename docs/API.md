@@ -60,7 +60,7 @@ list entry or table cell is still honoured.
 - `POST /api/test` `{ sourceMarkdown, config: { count, types, answerWith }, seed, cardIds? }`
   → `{ testId, questions, warnings }`. Types are `written`, `choice`,
   `true-false` and `matching`. `count` is the target number of questions
-  (1–50). A matching question combines three or four cards with distinct
+  (1 to the deck cap, 200 cards). A matching question combines three or four cards with distinct
   answer surfaces. When the paper also requests single types, matching keeps
   one disjoint group whenever three distinct cues exist; it uses four cues
   when the deck can spare distinct cards, otherwise three. The other
