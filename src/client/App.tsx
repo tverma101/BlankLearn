@@ -906,17 +906,25 @@ export default function App() {
 
   const handleCopyAnki = useCallback(async () => {
     if (!exercise) return;
+    if (!grade) {
+      setExportStatus('Check your answers first — Anki export needs the checked answers.');
+      return;
+    }
     const text = buildAnkiClozeText(exercise.clozeMarkdown, exercise.blanks, expectedByBlankId);
     const ok = await copyText(text);
     setExportStatus(ok ? 'Anki cloze copied to the clipboard.' : 'Copy was blocked — use Download .txt instead.');
-  }, [exercise, expectedByBlankId]);
+  }, [exercise, grade, expectedByBlankId]);
 
   const handleDownloadAnki = useCallback(() => {
     if (!exercise) return;
+    if (!grade) {
+      setExportStatus('Check your answers first — Anki export needs the checked answers.');
+      return;
+    }
     const text = buildAnkiTsv(exercise.clozeMarkdown, exercise.blanks, expectedByBlankId);
     const ok = downloadTextFile('blanklearn-anki.txt', text);
     setExportStatus(ok ? 'Downloaded blanklearn-anki.txt — import it into Anki.' : 'Download was blocked by the browser.');
-  }, [exercise, expectedByBlankId]);
+  }, [exercise, grade, expectedByBlankId]);
 
 
   // --- edit blanks (UX-1) ---------------------------------------------------
