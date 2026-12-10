@@ -59,6 +59,10 @@ export type StudySetState = {
   waitForCards: () => Promise<StudyCard[] | null>;
   /** Re-read progress written by another screen (review). */
   reload: () => void;
+  /** Request the cards again; set only after a load that failed and may work on retry (#199). */
+  retryCards?: () => void;
+  /** A retry of the cards request is in flight. */
+  cardsRetrying?: boolean;
 };
 
 const hasEdits = (edits: CardEdits) => Boolean(edits.added?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length);
@@ -68,6 +72,10 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
   const setId = sourceMarkdown ? recentIdFor(sourceMarkdown) : null;
   const [cards, setCards] = useState<StudyCard[] | null>(null);
   const [cardsError, setCardsError] = useState<string | null>(null);
+  /** The last cards request failed in a way a retry may fix (not a 422). */
+  const [cardsRetryable, setCardsRetryable] = useState(false);
+  const [cardsAttempt, setCardsAttempt] = useState(0);
+  const [cardsRetrying, setCardsRetrying] = useState(false);
   const [progress, setProgress] = useState<SetProgress>(() => loadProgress(setId ?? ''));
   const [loadedFor, setLoadedFor] = useState(setId);
   if (loadedFor !== setId) {
@@ -76,6 +84,8 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
     setProgress(loadProgress(setId ?? ''));
     setCards(null);
     setCardsError(null);
+    setCardsRetryable(false);
+    setCardsRetrying(false);
   }
 
   const cardsRef = useRef(cards);
@@ -118,6 +128,8 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
         if (controller.signal.aborted) return null;
         setCards(next);
         setCardsError(null);
+        setCardsRetryable(false);
+        setCardsRetrying(false);
         // Forget sorting for cards that no longer exist. Deleted cards keep their
         // history so "undo" brings them back whole.
         const ids = new Set(next.map((c) => c.id));
@@ -138,6 +150,8 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
       .catch((err: unknown) => {
         if (controller.signal.aborted) return null;
         setCards([]);
+        setCardsRetryable(!(err instanceof ApiError && err.status === 422));
+        setCardsRetrying(false);
         setCardsError(
           err instanceof ApiError && err.status === 422
             ? 'No cards could be made from these notes. Cards come from definitions ("X means Y", "X: Y", tables) and bold key terms. You can also add cards yourself or import them.'
@@ -152,9 +166,15 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
       controller.abort();
       if (cardsRequest.current?.promise === request) cardsRequest.current = null;
     };
-  }, [source, setId, updateProgress]);
+  }, [source, setId, updateProgress, cardsAttempt]);
 
-  return { setId, source, cards, cardsError, progress, updateProgress, waitForCards, reload };
+  const retry = useCallback(() => {
+    setCardsRetrying(true);
+    setCardsAttempt((n) => n + 1);
+  }, []);
+  const retryCards = cardsError !== null && cardsRetryable ? retry : undefined;
+
+  return { setId, source, cards, cardsError, progress, updateProgress, waitForCards, reload, retryCards, cardsRetrying };
 }
 
 const toggle = (list: readonly string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
@@ -297,6 +317,22 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
   );
 
   if (cards === null || !source) return <CardsLoading />;
+
+  if (cardsError && study.retryCards) {
+    const retrying = study.cardsRetrying;
+    return (
+      <>
+        <section className="card sheet no-blanks" role="alert">
+          <h3 className="card-title">Couldn't load cards.</h3>
+          <p>{cardsError}</p>
+          <button type="button" className="btn btn-outline" onClick={() => !retrying && study.retryCards?.()} aria-disabled={retrying}>
+            {retrying ? 'Retrying…' : 'Retry'}
+          </button>
+        </section>
+        <SetCardList title={title} difficulty={difficulty} study={study} />
+      </>
+    );
+  }
 
   if (cardsError || cards.length === 0) {
     return (

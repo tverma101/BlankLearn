@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import App from '../../src/client/App';
+import Learn from '../../src/client/components/Learn';
+import { SAMPLE_MARKDOWN } from '../../src/client/sample';
+import { extractCards } from '../../src/core/facts';
+import { learnRound } from '../../src/core/study';
+import { makeGenerateResponse } from './fixtures';
+
+const NOTES = `${SAMPLE_MARKDOWN}\n`;
+const CARDS = extractCards(NOTES);
+
+function fakeResponse(body: unknown, status = 200): Response {
+  return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) } as Response;
+}
+
+/** Study endpoints answered by core; `fail` lists endpoints that return this status for now. */
+function installFetch(fail: Map<string, number>) {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: unknown, init?: { body?: string }) => {
+      const url = String(input);
+      const body = init?.body ? JSON.parse(init.body) : undefined;
+      calls.push(url);
+      const status = fail.get(url);
+      if (status) return fakeResponse({ status, code: status === 422 ? 'NO_ELIGIBLE_CANDIDATES' : 'UNAVAILABLE', title: 'Unavailable' }, status);
+      switch (url) {
+        case '/api/health':
+          return fakeResponse({ status: 'ok' });
+        case '/api/generate':
+          return fakeResponse(makeGenerateResponse());
+        case '/api/cards':
+          return fakeResponse({ cards: extractCards(body.sourceMarkdown) });
+        case '/api/learn/round':
+          return fakeResponse(learnRound(extractCards(body.sourceMarkdown), { mastery: body.mastery }, body.seed));
+        default:
+          return fakeResponse({ status: 404, code: 'NOT_FOUND' }, 404);
+      }
+    }),
+  );
+  return calls;
+}
+
+const count = (calls: string[], url: string) => calls.filter((c) => c === url).length;
+
+async function openSetIn(mode: string) {
+  render(<App />);
+  fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: NOTES } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+  await screen.findByLabelText('Blank 1');
+  // A new set opens on Fill in blanks; go to the set's home first.
+  fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
+  fireEvent.click(within(screen.getByRole('navigation', { name: 'Study modes' })).getByRole('button', { name: new RegExp(`^${mode}`) }));
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  history.replaceState(null, '', '/');
+  vi.unstubAllGlobals();
+});
+afterEach(() => cleanup());
+
+describe('retry after a failed first request (#199)', () => {
+  it('Learn offers Retry when the first round fails, and Retry asks again', async () => {
+    const fail = new Map([['/api/learn/round', 503]]);
+    const calls = installFetch(fail);
+    render(<Learn source={{ sourceMarkdown: NOTES }} cards={CARDS} mastery={{}} onMastery={() => {}} />);
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.getByRole('alert').textContent).toMatch(/problem/);
+    expect(count(calls, '/api/learn/round')).toBe(1);
+
+    // A retry that fails again keeps the error and the button.
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+    expect(count(calls, '/api/learn/round')).toBe(2);
+    expect(screen.getByRole('button', { name: 'Retry' })).toBe(retry);
+
+    fail.clear();
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+    expect(count(calls, '/api/learn/round')).toBe(3);
+    expect(await screen.findByText(/Pick the term/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('a failed cards load offers Retry in the open mode and loads the cards in place', async () => {
+    const fail = new Map([['/api/cards', 503]]);
+    const calls = installFetch(fail);
+    await openSetIn('Learn');
+    expect(await screen.findByText("Couldn't load cards.")).toBeTruthy();
+    const before = count(calls, '/api/cards');
+
+    fail.clear();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    });
+    expect(count(calls, '/api/cards')).toBe(before + 1);
+    // Same set, same mode: Learn starts its first round.
+    expect(await screen.findByText(/Pick the term/)).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Learn' })).toBeTruthy();
+    expect(screen.queryByText("Couldn't load cards.")).toBeNull();
+  });
+
+  it('notes that make no cards are not offered a retry', async () => {
+    installFetch(new Map([['/api/cards', 422]]));
+    await openSetIn('Flashcards');
+    expect(await screen.findByText('No cards yet')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+});

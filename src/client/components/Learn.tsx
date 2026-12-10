@@ -75,6 +75,14 @@ export default function Learn({ source, cards, mastery, onMastery, onAnswered, o
     void nextRound();
   }, [nextRound]);
 
+  const [retrying, setRetrying] = useState(false);
+  const retry = async () => {
+    if (busy) return;
+    setRetrying(true);
+    await nextRound();
+    setRetrying(false);
+  };
+
   const question = round?.[index];
   useEffect(() => {
     if (check) continueRef.current?.focus();
@@ -148,10 +156,20 @@ export default function Learn({ source, cards, mastery, onMastery, onAnswered, o
         ))}
       </p>
 
-      {error && (
-        <p className="field-error" role="alert">
-          {error}
-        </p>
+      {round === null && (error || retrying) ? (
+        // The first round failed: offer another try in place (#199).
+        <div className="learn-load-error" role="alert">
+          {error && <p className="field-error">{error}</p>}
+          <button type="button" className="btn btn-outline" onClick={() => void retry()} aria-disabled={busy}>
+            {busy ? 'Retrying…' : 'Retry'}
+          </button>
+        </div>
+      ) : (
+        error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )
       )}
 
       {done && (
