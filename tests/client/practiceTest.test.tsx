@@ -73,6 +73,22 @@ describe('practice test submit', () => {
     expect(calls.filter((c) => c.url === '/api/test/grade')).toHaveLength(1);
   });
 
+  it('drops the question once every blank is filled, so clearing one later does not raise it again', async () => {
+    installFetch();
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);
+    onlyTypes('Written');
+    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    await screen.findByRole('button', { name: 'Submit' });
+    const inputs = screen.getAllByRole('textbox');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    for (const input of inputs) fireEvent.change(input, { target: { value: 'x' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.change(inputs[0]!, { target: { value: '' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeTruthy();
+  });
+
   it('submits a fully answered paper at once', async () => {
     const calls = installFetch();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);

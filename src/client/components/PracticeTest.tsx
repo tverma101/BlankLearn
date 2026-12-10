@@ -121,6 +121,12 @@ export default function PracticeTest({ source, cardCount, onGraded, onAsk }: Pro
     if (confirming) keepWorkingRef.current?.focus();
   }, [confirming]);
 
+  // Once every question is answered the question is settled; clearing one later must not re-raise it.
+  const allAnswered = paper !== null && answered === paper.questions.length;
+  useEffect(() => {
+    if (allAnswered) setConfirming(false);
+  }, [allAnswered]);
+
   if (!paper) {
     return (
       <section className="card sheet test-options" aria-labelledby="test-options-heading">
