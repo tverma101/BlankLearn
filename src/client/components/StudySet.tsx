@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { dedupeCards, MAX_CARDS, type CardEdits, type StudyCard } from '../../core/facts';
 import type { ManualOverrides } from '../../core/types';
-import type { ReviewOutcome } from '../../core/review';
+import { scheduleReview, type ReviewItem, type ReviewOutcome } from '../../core/review';
 import { ApiError, fetchCards, type StudySource } from '../api';
 import { addCards, buildBackup, editCard, fileStem, toCsv, toTsv, undoDelete } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
@@ -337,8 +337,41 @@ export function ModeGrid({ study, blanks, onOpen, onReview }: HomeProps) {
 export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMode, overrides }: ModeProps) {
   const { cards, cardsError, progress, updateProgress, source } = study;
   const toggleStar = useCallback((id: string) => updateProgress((p) => ({ ...p, starred: toggle(p.starred, id) })), [updateProgress]);
+  /** Record an answer. With `before` (Learn's “I was right” override), replace from it instead of stacking on the first answer. */
   const answered = useCallback(
-    (id: string, outcome: ReviewOutcome) => updateProgress((p) => recordOutcomes(p, [[id, outcome]], today())),
+    (id: string, outcome: ReviewOutcome, before?: ReviewItem | null) =>
+      updateProgress((p) =>
+        before === undefined
+          ? recordOutcomes(p, [[id, outcome]], today())
+          : { ...p, review: { ...p.review, [id]: scheduleReview(before ?? undefined, outcome, today()) } }
+      ),
+    [updateProgress]
+  );
+  /** Each card's schedule before its latest flashcard sort, so Undo can put it back exactly. */
+  const reviewBeforeSort = useRef(new Map<string, ReviewItem | undefined>());
+  const sorted = useCallback(
+    (id: string, pile: 'known' | 'learning' | null) => {
+      // Read and clear the saved schedule outside the updater, so a re-run updater cannot lose it.
+      const before = pile ? undefined : reviewBeforeSort.current.get(id);
+      const hadBefore = !pile && reviewBeforeSort.current.has(id);
+      updateProgress((p) => {
+        const piles = {
+          ...p,
+          known: pile === 'known' ? [...p.known.filter((x) => x !== id), id] : p.known.filter((x) => x !== id),
+          learning: pile === 'learning' ? [...p.learning.filter((x) => x !== id), id] : p.learning.filter((x) => x !== id)
+        };
+        if (!pile) {
+          if (!hadBefore) return piles;
+          const review = { ...piles.review };
+          if (before) review[id] = before;
+          else delete review[id];
+          return { ...piles, review };
+        }
+        reviewBeforeSort.current.set(id, p.review[id]);
+        return recordOutcomes(piles, [[id, pile === 'known' ? 'self-known' : 'self-learning']], today());
+      });
+      if (hadBefore) reviewBeforeSort.current.delete(id);
+    },
     [updateProgress]
   );
 
@@ -380,16 +413,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
         known={progress.known}
         learning={progress.learning}
         onToggleStar={toggleStar}
-        onSort={(id, pile) =>
-          updateProgress((p) => {
-            const sorted = {
-              ...p,
-              known: pile === 'known' ? [...p.known.filter((x) => x !== id), id] : p.known.filter((x) => x !== id),
-              learning: pile === 'learning' ? [...p.learning.filter((x) => x !== id), id] : p.learning.filter((x) => x !== id)
-            };
-            return pile ? recordOutcomes(sorted, [[id, pile === 'known' ? 'self-known' : 'self-learning']], today()) : sorted;
-          })
-        }
+        onSort={sorted}
         onRestart={(keepKnown) => updateProgress((p) => ({ ...p, known: keepKnown, learning: [] }))}
         onAsk={onAsk}
       />
@@ -401,6 +425,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
         source={source}
         cards={cards}
         mastery={progress.mastery}
+        review={progress.review}
         onMastery={(mastery) => updateProgress((p) => ({ ...p, mastery }))}
         onAnswered={answered}
         onRoundDone={(round) => updateProgress((p) => addAttempt(p, { at: Date.now(), mode: 'learn', ...round }))}
