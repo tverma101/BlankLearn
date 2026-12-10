@@ -24,7 +24,7 @@ import { loadSettings, saveSettings, type Appearance, type Settings as SettingsV
 import Review, { type ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, recordOutcomes, today } from './progress';
 import { LIBRARY_SORT_KEY, LIBRARY_SORTS, readLibrarySort, sortLibrary, type LibrarySort } from './librarySort';
-import { byteLength, MAX_SOURCE_BYTES, readNotesFile } from './readNotes';
+import { byteLength, MAX_SOURCE_BYTES, readNotesFile, withFileTitle } from './readNotes';
 
 // Kept as an App export for existing callers and tests.
 export { readNotesFile };
@@ -499,7 +499,9 @@ export default function App() {
       ids.forEach(clearProgress);
       updateRecent((list) => list.filter((item) => !ids.includes(item.id)));
       setSelected((list) => list.filter((id) => !ids.includes(id)));
-      showToast({ text: ids.length === 1 ? `Deleted ${title}.` : `Deleted ${ids.length} sets.`, undo });
+      const label = (n: number) => (n === 1 ? `Deleted ${title}.` : `Deleted ${n} sets.`);
+      // Deletes made while the last one's toast shows share its Undo, so each stays recoverable.
+      showToast({ text: label(ids.length), undo, group: { key: 'delete-sets', count: ids.length, label } });
     },
     [recent, updateRecent, snapshotSets, showToast]
   );
@@ -595,7 +597,7 @@ export default function App() {
         setError(result.error);
         return;
       }
-      void startQuiz(result.text);
+      void startQuiz(withFileTitle(result.text, file.name));
     },
     [startQuiz]
   );
@@ -1646,9 +1648,10 @@ export default function App() {
                   onCancel={() => setImportOpen(false)}
                 />
               )}
-              {recent.length > 1 && (
+              {(recent.length > 1 || query) && (
                 <div className="library-search">
-                  {recent.length > 3 && (
+                  {/* An active search stays visible (and clearable) after deletes shrink the library. */}
+                  {(recent.length > 3 || query) && (
                     <>
                       <label className="sr-only" htmlFor="library-search">
                         Search sets
@@ -1681,7 +1684,14 @@ export default function App() {
                 </div>
               )}
               <div className="rule" aria-hidden="true" />
-              {recent.length > 0 && shownSets.length === 0 && <p className="meta">No set matches “{librarySearch.trim()}”.</p>}
+              {recent.length > 0 && shownSets.length === 0 && (
+                <p className="meta">
+                  No set matches “{librarySearch.trim()}”.{' '}
+                  <button type="button" className="btn btn-link" onClick={() => setLibrarySearch('')}>
+                    Clear search
+                  </button>
+                </p>
+              )}
               {recent.length === 0 ? (
                 <EmptyState
                   icon="library"

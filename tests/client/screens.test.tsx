@@ -154,6 +154,22 @@ describe('home and library', () => {
     fireEvent.change(screen.getByLabelText('Search sets'), { target: { value: 'zzz' } });
     expect(screen.getByText('No set matches “zzz”.')).toBeTruthy();
   });
+
+  it('keeps an active search clearable after deleting its only result (#229)', () => {
+    installFetch();
+    let list = upsertRecent([], { sourceMarkdown: NOTES, difficulty: 45, blankCount: 3 }, 1);
+    for (const t of ['Atoms', 'Rivers', 'Poems']) list = upsertRecent(list, { sourceMarkdown: `# ${t}\n\nAbout ${t.toLowerCase()} and more.`, difficulty: 45, blankCount: 1 }, 2);
+    saveRecent(list);
+    history.replaceState(null, '', '/#/library');
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Search sets'), { target: { value: 'river' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Rivers' }));
+    // Three sets left (below the search threshold), but the filter is still visible and clearable.
+    expect((screen.getByLabelText('Search sets') as HTMLInputElement).value).toBe('river');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(document.querySelectorAll('.library-row')).toHaveLength(3);
+    expect(screen.queryByLabelText('Search sets')).toBeNull();
+  });
 });
 
 const OTHER = '# Plate tectonics\n\nA **subduction zone** is where one plate sinks beneath another.\n';
@@ -185,6 +201,25 @@ describe('library bulk actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     const rows = screen.getAllByRole('checkbox', { name: /^Select / }).map((box) => box.getAttribute('aria-label'));
     // Back in the same order, with progress.
+    expect(rows).toEqual([`Select ${titleFromMarkdown(OTHER)}`, `Select ${titleFromMarkdown(NOTES)}`]);
+    expect(loadProgress(a!).cardCount).toBe(7);
+    expect(b).toBeTruthy();
+  });
+
+  it('keeps every quick delete undoable: one Undo restores them all (#231)', () => {
+    installFetch();
+    const [a, b] = saveSets(NOTES, OTHER);
+    updateStoredProgress(a!, (p) => ({ ...p, cardCount: 7 }));
+    history.replaceState(null, '', '/#/library');
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: `Delete ${titleFromMarkdown(NOTES)}` }));
+    expect(screen.getByText(`Deleted ${titleFromMarkdown(NOTES)}.`)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: `Delete ${titleFromMarkdown(OTHER)}` }));
+    expect(screen.getByText('Deleted 2 sets.')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    const rows = screen.getAllByRole('checkbox', { name: /^Select / }).map((box) => box.getAttribute('aria-label'));
     expect(rows).toEqual([`Select ${titleFromMarkdown(OTHER)}`, `Select ${titleFromMarkdown(NOTES)}`]);
     expect(loadProgress(a!).cardCount).toBe(7);
     expect(b).toBeTruthy();

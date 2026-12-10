@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { docxXmlToMarkdown, FileTextError, pdfPagesToMarkdown, readDocxText, readPdfText, readZipEntry, type PdfItem } from '../../src/client/fileText';
 import { readNotesFile } from '../../src/client/App';
+import { withFileTitle } from '../../src/client/readNotes';
 
 const enc = new TextEncoder();
 
@@ -145,5 +146,14 @@ describe('PDF text (PRD-1 phase 2)', () => {
   it('rejects oversized documents by size before reading them', async () => {
     const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'huge.pdf');
     expect(await readNotesFile(big)).toEqual({ error: 'huge.pdf is 10.0 MB; the limit for .pdf files is 10 MB.' });
+  });
+});
+
+describe('withFileTitle', () => {
+  it('adds the file name as a heading only when the notes have none', () => {
+    expect(withFileTitle('Plain text.', 'Unit 4 Exam Notes.txt')).toBe('# Unit 4 Exam Notes\n\nPlain text.');
+    expect(withFileTitle('Intro\n\n## Part\n\nText.', 'a.md')).toBe('Intro\n\n## Part\n\nText.');
+    expect(withFileTitle('Text.', 'cost_$5 *draft*.md')).toBe('# cost 5 draft\n\nText.');
+    expect(withFileTitle('Text.', '.md')).toBe('Text.');
   });
 });

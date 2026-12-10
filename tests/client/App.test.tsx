@@ -400,6 +400,19 @@ describe('first screen: files and recent quizzes', () => {
     });
   });
 
+  it('titles a heading-free file after its name (#227)', async () => {
+    const { calls } = installFetch();
+    render(<App />);
+    chooseFile(file('Unit 4 Exam Notes.txt', 'The mitochondria makes glucose energy.'));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    expect(calls.find((c) => c.url === '/api/generate')?.body).toEqual({
+      sourceMarkdown: '# Unit 4 Exam Notes\n\nThe mitochondria makes glucose energy.',
+      difficulty: 45
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+    expect(within(screen.getByRole('region', { name: 'Pick up' })).getByRole('button', { name: /Unit 4 Exam Notes/ })).toBeTruthy();
+  });
+
   it('starts a quiz from a dropped file', async () => {
     const { calls } = installFetch();
     render(<App />);
