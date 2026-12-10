@@ -1250,6 +1250,7 @@ kbd + kbd { margin-left: 2px; }
   color: var(--on-ink);
 }
 .footbar-text { font-weight: 600; }
+.footbar .btn-link { color: var(--on-ink); }
 
 /* ── Match game ──────────────────────────────────────────────────── */
 

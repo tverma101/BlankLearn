@@ -105,9 +105,9 @@ describe('asking AI from a study screen', () => {
     const onAsk = vi.fn();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} onAsk={onAsk} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
-    const submit = await screen.findByRole('button', { name: 'Submit' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit' }));
     await act(async () => {
-      fireEvent.click(submit); // nothing answered: every question is missed
+      fireEvent.click(screen.getByRole('button', { name: 'Submit anyway' })); // nothing answered: every question is missed
     });
     const asks = await screen.findAllByRole('button', { name: 'Why was I wrong?' });
     expect(asks.length).toBeGreaterThan(0);

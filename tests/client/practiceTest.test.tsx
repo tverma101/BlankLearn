@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import PracticeTest from '../../src/client/components/PracticeTest';
+import { SAMPLE_MARKDOWN } from '../../src/client/sample';
+import { extractCards, type StudyCard } from '../../src/core/facts';
+import { buildTest, gradeTest } from '../../src/core/study';
+
+const NOTES = `${SAMPLE_MARKDOWN}\n`;
+const CARDS = extractCards(NOTES);
+
+function fakeResponse(body: unknown, status = 200): Response {
+  return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) } as Response;
+}
+
+/** Answers /api/test and /api/test/grade with the real core functions. */
+function installFetch(cards: StudyCard[] = CARDS) {
+  const calls: Array<{ url: string; body: any }> = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: unknown, init?: { body?: string }) => {
+      const url = String(input);
+      const body = init?.body ? JSON.parse(init.body) : undefined;
+      calls.push({ url, body });
+      if (url === '/api/test') return fakeResponse(buildTest(cards, body.config, body.seed));
+      if (url === '/api/test/grade') return fakeResponse(gradeTest(cards, body.config, body.seed, body.answers));
+      return fakeResponse({ status: 404, code: 'NOT_FOUND' }, 404);
+    })
+  );
+  return calls;
+}
+
+/** Leaves only the given question types switched on in the setup. */
+function onlyTypes(...keep: string[]) {
+  for (const label of ['Written', 'Multiple choice', 'True / false', 'Matching']) {
+    const button = screen.getByRole('button', { name: label });
+    const on = button.getAttribute('aria-pressed') === 'true';
+    if (on !== keep.includes(label)) fireEvent.click(button);
+  }
+}
+
+beforeEach(() => {
+  vi.unstubAllGlobals();
+});
+afterEach(cleanup);
+
+describe('practice test submit', () => {
+  it('asks before grading a paper with blanks, and Keep working returns to the first blank', async () => {
+    const calls = installFetch();
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);
+    onlyTypes('Written');
+    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    await screen.findByRole('button', { name: 'Submit' });
+    const inputs = screen.getAllByRole('textbox');
+    fireEvent.change(inputs[0]!, { target: { value: 'something' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(screen.getByRole('alert').textContent).toBe(`${inputs.length - 1} unanswered`);
+    expect(calls.some((c) => c.url === '/api/test/grade')).toBe(false);
+    const keep = screen.getByRole('button', { name: 'Keep working' });
+    expect(document.activeElement).toBe(keep);
+
+    fireEvent.click(keep);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(document.activeElement).toBe(inputs[1]);
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Submit anyway' }));
+    });
+    expect(await screen.findByLabelText('Test result')).toBeTruthy();
+    expect(calls.filter((c) => c.url === '/api/test/grade')).toHaveLength(1);
+  });
+
+  it('submits a fully answered paper at once', async () => {
+    const calls = installFetch();
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);
+    onlyTypes('Written');
+    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    await screen.findByRole('button', { name: 'Submit' });
+    for (const input of screen.getAllByRole('textbox')) fireEvent.change(input, { target: { value: 'x' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    });
+    expect(screen.queryByRole('button', { name: 'Submit anyway' })).toBeNull();
+    expect(await screen.findByLabelText('Test result')).toBeTruthy();
+    expect(calls.filter((c) => c.url === '/api/test/grade')).toHaveLength(1);
+  });
+});

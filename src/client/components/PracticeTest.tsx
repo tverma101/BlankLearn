@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AnswerWith, PublicQuestion, QuestionType, TestAnswer, TestConfig, TestPaper, TestResult } from '../../core/study';
 import { ApiError, fetchTest, gradeTest, type StudySource, type TestRequest } from '../api';
 import Md from './Md';
@@ -43,6 +43,10 @@ export default function PracticeTest({ source, cardCount, onGraded, onAsk }: Pro
   const [result, setResult] = useState<TestResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Submit was pressed with questions left blank: ask before grading. */
+  const [confirming, setConfirming] = useState(false);
+  const keepWorkingRef = useRef<HTMLButtonElement>(null);
+  const paperRef = useRef<HTMLElement>(null);
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -69,11 +73,13 @@ export default function PracticeTest({ source, cardCount, onGraded, onAsk }: Pro
       setPaper(built);
       setAnswers({});
       setResult(null);
+      setConfirming(false);
       window.scrollTo?.({ top: 0 });
     });
 
-  const submit = () =>
+  const grade = () =>
     run(async () => {
+      setConfirming(false);
       if (!request || !paper) return;
       // A half-done match is unanswered (-1 marks an empty slot).
       const sent = Object.fromEntries(
@@ -95,6 +101,25 @@ export default function PracticeTest({ source, cardCount, onGraded, onAsk }: Pro
   const answered = paper ? paper.questions.filter((q) => isAnswered(answers[q.id])).length : 0;
   const byId = new Map(result?.results.map((r) => [r.id, r]));
   const set = (id: string, value: TestAnswer) => !result && setAnswers((a) => ({ ...a, [id]: value }));
+
+  const submit = () => {
+    if (paper && answered < paper.questions.length) setConfirming(true);
+    else void grade();
+  };
+
+  /** Back to the paper, at the first question still blank. */
+  const keepWorking = () => {
+    setConfirming(false);
+    const first = paper?.questions.find((q) => !isAnswered(answers[q.id]));
+    const box = [...(paperRef.current?.querySelectorAll<HTMLElement>('[data-qid]') ?? [])].find((el) => el.dataset.qid === first?.id);
+    if (!box) return;
+    const blankSelect = [...box.querySelectorAll('select')].find((s) => s.value === '');
+    (blankSelect ?? box.querySelector<HTMLElement>('input, select, [role="radio"]'))?.focus();
+  };
+
+  useEffect(() => {
+    if (confirming) keepWorkingRef.current?.focus();
+  }, [confirming]);
 
   if (!paper) {
     return (
@@ -161,18 +186,33 @@ export default function PracticeTest({ source, cardCount, onGraded, onAsk }: Pro
           </div>
         </section>
       )}
-      <section className="card sheet test-paper" aria-label="Practice test">
+      <section className="card sheet test-paper" aria-label="Practice test" ref={paperRef}>
         {paper.questions.map((q, index) => (
           <Question key={q.id} q={q} number={index + 1} answer={answers[q.id]} result={byId.get(q.id)} onAnswer={(v) => set(q.id, v)} onAsk={onAsk} />
         ))}
       </section>
       {error && <p className="field-error" role="alert">{error}</p>}
-      {!result && (
+      {!result && confirming && answered < paper.questions.length && (
+        <div className="footbar">
+          <span className="footbar-text" role="alert">
+            {paper.questions.length - answered} unanswered
+          </span>
+          <div className="btn-row">
+            <button type="button" className="btn btn-link" ref={keepWorkingRef} onClick={keepWorking}>
+              Keep working
+            </button>
+            <button type="button" className="btn cta-btn" onClick={() => void grade()} disabled={busy}>
+              {busy ? 'Checking…' : 'Submit anyway'}
+            </button>
+          </div>
+        </div>
+      )}
+      {!result && !(confirming && answered < paper.questions.length) && (
         <div className="footbar">
           <span className="footbar-text" aria-live="polite">
             {answered} of {paper.questions.length} answered
           </span>
-          <button type="button" className="btn cta-btn" onClick={() => void submit()} disabled={busy}>
+          <button type="button" className="btn cta-btn" onClick={submit} disabled={busy}>
             {busy ? 'Checking…' : 'Submit'}
           </button>
         </div>
@@ -202,7 +242,7 @@ function Question({ q, number, answer, result, onAnswer, onAsk }: QuestionProps)
   const headId = `${q.id}-text`;
   const ask = q.answerSide === 'term' ? 'term' : 'definition';
   return (
-    <div className={`q${result ? (result.correct ? ' is-correct' : ' is-incorrect') : ''}`}>
+    <div className={`q${result ? (result.correct ? ' is-correct' : ' is-incorrect') : ''}`} data-qid={q.id}>
       <div className="q-head">
         <span className="q-num">{pad(number)}</span>
         <span className="q-text" id={headId}>
