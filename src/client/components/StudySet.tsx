@@ -195,6 +195,8 @@ type ModeProps = {
   onOpenMode?: (mode: StudyModeId) => void;
   title: string;
   difficulty: number;
+  /** Hand-picked blanks, kept in a backup exported from the card list on this screen. */
+  overrides?: ManualOverrides;
   study: StudySetState;
   /** Ask the learner's AI about a card or a miss; absent when no AI is connected. */
   onAsk?: OnAsk;
@@ -332,7 +334,7 @@ export function ModeGrid({ study, blanks, onOpen, onReview }: HomeProps) {
 }
 
 /** The study screen for one card-based mode. */
-export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMode }: ModeProps) {
+export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMode, overrides }: ModeProps) {
   const { cards, cardsError, progress, updateProgress, source } = study;
   const toggleStar = useCallback((id: string) => updateProgress((p) => ({ ...p, starred: toggle(p.starred, id) })), [updateProgress]);
   const answered = useCallback(
@@ -353,7 +355,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
             {retrying ? 'Retrying…' : 'Retry'}
           </button>
         </section>
-        <SetCardList title={title} difficulty={difficulty} study={study} />
+        <SetCardList title={title} difficulty={difficulty} study={study} overrides={overrides} />
       </>
     );
   }
@@ -365,7 +367,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
           <h3 className="card-title">No cards yet</h3>
           <p>{cardsError ?? 'No cards could be made from these notes.'}</p>
         </section>
-        <SetCardList title={title} difficulty={difficulty} study={study} />
+        <SetCardList title={title} difficulty={difficulty} study={study} overrides={overrides} />
       </>
     );
   }

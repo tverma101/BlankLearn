@@ -235,6 +235,55 @@ describe('set backups', () => {
     expect(merged.cardCount).toBe(5);
     expect(merged.attempts.map((a) => a.at)).toEqual([100, 200]);
   });
+
+  it('does not count a restored sitting twice, overlapped piles stay exclusive, and cardCount keeps the larger (#223 round 1)', () => {
+    const base = (over: Partial<SetProgress>): SetProgress => ({
+      starred: [],
+      known: [],
+      learning: [],
+      mastery: {},
+      testBest: null,
+      matchBest: null,
+      cardCount: null,
+      edits: {},
+      review: {},
+      attempts: [],
+      ...over
+    });
+    const sitting = { at: 100, mode: 'learn' as const, correct: 2, total: 2, missed: [] };
+    const current = base({ known: ['card_0000000000000001'], cardCount: 10, attempts: [sitting] });
+    const restored = base({ learning: ['card_0000000000000001'], cardCount: 3, attempts: [sitting] });
+    const merged = mergeProgress(current, mergeProgress(current, restored));
+    expect(merged.known).toEqual([]);
+    expect(merged.learning).toEqual(['card_0000000000000001']);
+    expect(merged.cardCount).toBe(10);
+    expect(merged.attempts).toEqual([sitting]);
+  });
+
+  it('caps hostile backup progress: id lists, records, and attempt fields (#223 round 1)', () => {
+    const manyIds = Array.from({ length: 5000 }, (_, i) => `card_${String(i).padStart(16, '0')}`);
+    const text = JSON.stringify({
+      format: BACKUP_FORMAT,
+      title: 'T',
+      sourceMarkdown: '# T\n',
+      difficulty: 60,
+      edits: {},
+      cards: [],
+      progress: {
+        starred: [...manyIds, 'not-a-card-id'],
+        known: manyIds,
+        mastery: Object.fromEntries(manyIds.map((id) => [id, 3])),
+        attempts: [{ at: 1, mode: 'learn', correct: 1, total: 1, missed: manyIds, extra: 'drop me' }]
+      }
+    });
+    const parsed = parseBackup(text);
+    expect(parsed?.progress?.starred).toHaveLength(1000);
+    expect(parsed?.progress?.starred).not.toContain('not-a-card-id');
+    expect(parsed?.progress?.known).toHaveLength(200);
+    expect(Object.keys(parsed?.progress?.mastery ?? {})).toHaveLength(1000);
+    const [attempt] = parsed?.progress?.attempts ?? [];
+    expect(attempt).toEqual({ at: 1, mode: 'learn', correct: 1, total: 1, missed: manyIds.slice(0, 200) });
+  });
 });
 
 describe('card edits', () => {

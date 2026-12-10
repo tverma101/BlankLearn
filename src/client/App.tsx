@@ -2280,6 +2280,7 @@ export default function App() {
                   mode={mode}
                   title={quizTitle}
                   difficulty={generationInput.difficulty}
+                  overrides={generationInput.overrides}
                   study={study}
                   onAsk={hasAi ? (text, context) => askAi(text, openSetId, context) : undefined}
                   ai={settings.ai}
