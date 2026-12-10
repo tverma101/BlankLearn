@@ -336,17 +336,28 @@ export function mergedEdits(
       union.push(card);
     }
   }
-  const extractedById = new Map<string, StudyCard>();
+  // Extraction over the merged notes keeps only the first card per term and
+  // per definition across the whole text, so the derivation must compare
+  // against those survivors, not every per-source extracted card.
+  const survivors: StudyCard[] = [];
+  const survivorTerms = new Set<string>();
+  const survivorDefinitions = new Set<string>();
+  const seenIds = new Set<string>();
   for (const source of sources) {
     for (const card of source.extracted) {
-      if (!extractedById.has(card.id)) extractedById.set(card.id, card);
+      if (seenIds.has(card.id)) continue;
+      seenIds.add(card.id);
+      const term = normalizeAnswer(plain(card.term));
+      const definition = normalizeAnswer(plain(card.definition));
+      if (!term || !definition || survivorTerms.has(term) || survivorDefinitions.has(definition)) continue;
+      survivorTerms.add(term);
+      survivorDefinitions.add(definition);
+      survivors.push(card);
     }
   }
   const unionKeys = new Set(union.map((c) => pairKey(c.term, c.definition)));
-  const extractedKeys = new Set([...extractedById.values()].map((c) => pairKey(c.term, c.definition)));
-  const deleted = [...extractedById.values()]
-    .filter((c) => !unionKeys.has(pairKey(c.term, c.definition)))
-    .map((c) => c.id);
+  const extractedKeys = new Set(survivors.map((c) => pairKey(c.term, c.definition)));
+  const deleted = survivors.filter((c) => !unionKeys.has(pairKey(c.term, c.definition))).map((c) => c.id);
   const added = union
     .filter((c) => !extractedKeys.has(pairKey(c.term, c.definition)))
     .map((c) => ({ term: c.term, definition: c.definition }));

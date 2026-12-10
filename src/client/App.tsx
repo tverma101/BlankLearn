@@ -6,7 +6,7 @@ import type {
   GradeResponse,
   ManualOverrides
 } from '../core/types';
-import { MAX_CARDS } from '../core/facts';
+import { MAX_CARDS, type CardEdits } from '../core/facts';
 import { ApiError, fetchCards, fetchHealth, generateCloze, gradeAnswers } from './api';
 import { addBlank, carryAnswers, findInSource, hasOverrides, removeBlank } from './blankEdits';
 import { addCards, fileStem, fitFreshCards, mergedEdits, notesFromCards, plainTerm, type CardPair, type SetBackup } from './cardIO';
@@ -1428,22 +1428,36 @@ export default function App() {
     // Carry each source set's hand edits into the merged set, which starts
     // with no progress of its own. The server supplies each source's cards
     // with and without its edits; that pair is all the derivation needs.
-    try {
-      const sources = [];
-      for (const item of items) {
+    // A source with no cards (every card deleted, or none extractable) is
+    // empty data, not a failure: /api/cards answers it with that code.
+    const fetchCardsOrEmpty = async (source: { sourceMarkdown: string; edits?: CardEdits }) => {
+      try {
+        return (await fetchCards(source)).cards;
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'NO_ELIGIBLE_CANDIDATES') return [];
+        throw err;
+      }
+    };
+    const sources = [];
+    let carryFailed = false;
+    for (const item of items) {
+      try {
         const sourceEdits = loadProgress(item.id).edits;
         const hasEdits = Boolean(sourceEdits.changed || sourceEdits.deleted?.length || sourceEdits.added?.length);
-        const { cards: extracted } = await fetchCards({ sourceMarkdown: item.sourceMarkdown });
+        const extracted = await fetchCardsOrEmpty({ sourceMarkdown: item.sourceMarkdown });
         const effective = hasEdits
-          ? (await fetchCards({ sourceMarkdown: item.sourceMarkdown, edits: sourceEdits })).cards
+          ? await fetchCardsOrEmpty({ sourceMarkdown: item.sourceMarkdown, edits: sourceEdits })
           : extracted;
         sources.push({ extracted, effective });
+      } catch {
+        carryFailed = true;
       }
-      const edits = mergedEdits(sources);
-      if (edits.added?.length || edits.deleted?.length) {
-        updateStoredProgress(recentIdFor(notes), (p) => ({ ...p, edits }));
-      }
-    } catch {
+    }
+    const edits = mergedEdits(sources);
+    if (edits.added?.length || edits.deleted?.length) {
+      updateStoredProgress(recentIdFor(notes), (p) => ({ ...p, edits }));
+    }
+    if (carryFailed) {
       showToast({ text: 'Merged the sets, but hand edits could not be carried over.' });
     }
     void startQuiz(notes, difficulty, undefined, 'overview');

@@ -391,6 +391,34 @@ describe('card edits', () => {
     expect(applied.some((c) => c.term.toLowerCase().includes('insulin'))).toBe(true);
   });
 
+  it('merged edits keep a later card blocked by an earlier deleted card with the same term', () => {
+    const notesA = '# A\n\n- **Glucose**: blood sugar\n';
+    const notesB = '# B\n\n- **Glucose**: plant sugar\n';
+    const cardsA = extractCards(notesA);
+    const cardsB = extractCards(notesB);
+    const notes = `# A + B\n\n${notesA.trim()}\n\n${notesB.trim()}`;
+    const merged = mergedEdits([
+      { extracted: cardsA, effective: applyCardEdits(cardsA, { deleted: [cardsA[0]!.id] }) },
+      { extracted: cardsB, effective: cardsB }
+    ]);
+    const applied = applyCardEdits(extractCards(notes), merged);
+    expect(applied.map((c) => [c.term, c.definition])).toEqual([['Glucose', 'plant sugar']]);
+  });
+
+  it('merged edits keep a later card blocked by an earlier deleted card with the same definition', () => {
+    const notesA = '# A\n\n- **ATP**: energy currency\n';
+    const notesB = '# B\n\n- **Adenosine triphosphate**: energy currency\n';
+    const cardsA = extractCards(notesA);
+    const cardsB = extractCards(notesB);
+    const notes = `# A + B\n\n${notesA.trim()}\n\n${notesB.trim()}`;
+    const merged = mergedEdits([
+      { extracted: cardsA, effective: applyCardEdits(cardsA, { deleted: [cardsA[0]!.id] }) },
+      { extracted: cardsB, effective: cardsB }
+    ]);
+    const applied = applyCardEdits(extractCards(notes), merged);
+    expect(applied.map((c) => [c.term, c.definition])).toEqual([['Adenosine triphosphate', 'energy currency']]);
+  });
+
   it('makes safe file names', () => {
     expect(fileStem('Cellular respiration: feedback!')).toBe('cellular-respiration-feedback');
     expect(fileStem('***')).toBe('blanklearn-set');
