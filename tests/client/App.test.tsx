@@ -144,6 +144,17 @@ beforeEach(() => {
 });
 
 describe('BlankLearn App flow', () => {
+  it('skip link moves focus to the main panel without leaving the current route', async () => {
+    installFetch();
+    render(<App />);
+    const hashBefore = window.location.hash;
+    fireEvent.click(screen.getByRole('link', { name: 'Skip to content' }));
+    expect(window.location.hash).toBe(hashBefore);
+    expect(document.activeElement).toBe(document.getElementById('document-panel'));
+    // Still on the same first screen, not routed home by the fragment.
+    expect(screen.getByRole('heading', { name: 'Paste your notes. Get quizzed.' })).toBeTruthy();
+  });
+
   it('runs paste → difficulty → generate → type → check → retry incorrect → perfect score', async () => {
     const { calls } = installFetch();
     const writeText = vi.fn(async (_text: string) => undefined);

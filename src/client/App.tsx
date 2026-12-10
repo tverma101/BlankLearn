@@ -1464,7 +1464,16 @@ export default function App() {
 
   return (
     <div className="frame">
-      <a className="skip-link" href="#document-panel">
+      <a
+        className="skip-link"
+        href="#document-panel"
+        onClick={(event) => {
+          // The hash is the router's, so follow the link in code instead of
+          // writing #document-panel into it (which reads as the home route).
+          event.preventDefault();
+          document.getElementById('document-panel')?.focus();
+        }}
+      >
         Skip to content
       </a>
       <div className={`stage${railOpen ? '' : ' is-rail-closed'}${iconRail ? ' is-icon-rail' : ''}${askOpen ? ' has-dock' : ''}`}>
@@ -1618,7 +1627,7 @@ export default function App() {
         </aside>
 
         {/* ── Main: one centred column ─────────────────────────────────── */}
-        <main className="main" id="document-panel">
+        <main className="main" id="document-panel" tabIndex={-1}>
           {!railOpen && <h1 className="sr-only">BlankLearn</h1>}
           <div className="crumb-row">
             {!railOpen && (
