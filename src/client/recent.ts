@@ -133,11 +133,44 @@ export function parseRecent(raw: string | null): RecentQuiz[] {
 }
 
 export function loadRecent(storage: StorageLike | null = defaultStorage()): RecentQuiz[] {
+  return readRecent(storage) ?? [];
+}
+
+/** The stored list, or null when storage can't be read (so callers keep what they have in memory). */
+export function readRecent(storage: StorageLike | null = defaultStorage()): RecentQuiz[] | null {
+  if (!storage) return null;
   try {
-    return parseRecent(storage?.getItem(RECENT_KEY) ?? null);
+    return parseRecent(storage.getItem(RECENT_KEY));
   } catch {
-    return [];
+    return null;
   }
+}
+
+/** What one change did to the list: the rows it added or changed, and the ids it removed. */
+export function diffRecent(
+  before: readonly RecentQuiz[],
+  after: readonly RecentQuiz[]
+): { upserts: RecentQuiz[]; deletes: string[] } {
+  const old = new Map(before.map((r) => [r.id, r]));
+  const kept = new Set(after.map((r) => r.id));
+  return {
+    upserts: after.filter((r) => old.get(r.id) !== r),
+    deletes: before.filter((r) => !kept.has(r.id)).map((r) => r.id)
+  };
+}
+
+/**
+ * Apply one tab's changes to the stored list by set id, so sets another tab saved
+ * in the meantime are kept. Newest first, like the stored order.
+ */
+export function mergeRecent(
+  stored: readonly RecentQuiz[],
+  upserts: readonly RecentQuiz[],
+  deletes: Iterable<string>
+): RecentQuiz[] {
+  const drop = new Set(deletes);
+  upserts.forEach((r) => drop.add(r.id));
+  return [...upserts, ...stored.filter((r) => !drop.has(r.id))].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export function saveRecent(list: readonly RecentQuiz[], storage: StorageLike | null = defaultStorage()): void {

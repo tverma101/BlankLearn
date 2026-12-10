@@ -41,7 +41,11 @@ import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './
 import { SAMPLE_MARKDOWN } from './sample';
 import { clearSavedSession, loadSession, saveSession } from './storage';
 import {
+  diffRecent,
   loadRecent,
+  mergeRecent,
+  readRecent,
+  RECENT_KEY,
   recentIdFor,
   recordRecentScore,
   saveRecent,
@@ -301,10 +305,26 @@ export default function App() {
   const recentRef = useRef(recent);
   recentRef.current = recent;
   const updateRecent = useCallback((change: (list: RecentQuiz[]) => RecentQuiz[]) => {
-    const next = change(recentRef.current);
+    const before = recentRef.current;
+    const { upserts, deletes } = diffRecent(before, change(before));
+    // Another tab may have saved since this one last read the list: apply only this
+    // change, by set id, to what is stored now.
+    const next = mergeRecent(readRecent() ?? before, upserts, deletes);
     recentRef.current = next;
     saveRecent(next);
     setRecent(next);
+  }, []);
+  // Keep the Library in step when another tab saves or deletes sets.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== RECENT_KEY && event.key !== null) return;
+      const stored = readRecent();
+      if (!stored) return;
+      recentRef.current = stored;
+      setRecent(stored);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   const generateAbort = useRef<AbortController | null>(null);
