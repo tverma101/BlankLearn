@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { StudyCard } from '../../core/facts';
-import type { CardPair } from '../cardIO';
+import { editProblem, type CardPair } from '../cardIO';
 import ImportPanel from './ImportPanel';
 import Md from './Md';
 
@@ -46,6 +46,8 @@ export function sortCards(
 export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit, onAdd, onUndoDelete, onExport }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<CardPair>({ term: '', definition: '' });
+  /** Why the last Save was refused; cleared when the draft changes. */
+  const [problem, setProblem] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -59,6 +61,11 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
     setDraft({ term: card.term, definition: card.definition });
     setConfirming(false);
     setAdding(false);
+    setProblem(null);
+  };
+  const changeDraft = (patch: Partial<CardPair>) => {
+    setDraft((d) => ({ ...d, ...patch }));
+    setProblem(null);
   };
   const valid = draft.term.trim() !== '' && draft.definition.trim() !== '';
 
@@ -75,12 +82,31 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
     >
       <label>
         <span className="field-label">Term</span>
-        <input className="text-input" autoFocus value={draft.term} onChange={(e) => setDraft((d) => ({ ...d, term: e.target.value }))} />
+        <input
+          className="text-input"
+          autoFocus
+          value={draft.term}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? 'card-edit-problem' : undefined}
+          onChange={(e) => changeDraft({ term: e.target.value })}
+        />
       </label>
       <label>
         <span className="field-label">Definition</span>
-        <textarea className="text-input" rows={2} value={draft.definition} onChange={(e) => setDraft((d) => ({ ...d, definition: e.target.value }))} />
+        <textarea
+          className="text-input"
+          rows={2}
+          value={draft.definition}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? 'card-edit-problem' : undefined}
+          onChange={(e) => changeDraft({ definition: e.target.value })}
+        />
       </label>
+      {problem && (
+        <p id="card-edit-problem" className="field-error" role="alert">
+          {problem}
+        </p>
+      )}
       <div className="btn-row">
         <button type="submit" className="btn btn-primary" disabled={!valid}>
           Save
@@ -189,7 +215,14 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
               <li key={card.id} className="card-row-edit">
                 {editor(
                   () => {
-                    onEdit(card, { term: draft.term.trim(), definition: draft.definition.trim() });
+                    const next = { term: draft.term.trim(), definition: draft.definition.trim() };
+                    // An edit the set's rules would drop must not be saved: keep the draft and say why.
+                    const reason = editProblem(cards, card, next);
+                    if (reason) {
+                      setProblem(reason);
+                      return;
+                    }
+                    onEdit(card, next);
                     setEditing(null);
                   },
                   () => setEditing(null),
@@ -240,6 +273,7 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
           onClick={() => {
             setEditing(null);
             setDraft({ term: '', definition: '' });
+            setProblem(null);
             setAdding(true);
           }}
         >

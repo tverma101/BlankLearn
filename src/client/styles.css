@@ -1385,6 +1385,7 @@ textarea.text-input { resize: vertical; }
 .card-edit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 10px 16px; align-items: start; }
 .card-edit label { display: block; }
 .card-edit .btn-row { grid-column: 1 / -1; }
+.card-edit .field-error { grid-column: 1 / -1; margin: 0; }
 .card-delete { margin-left: auto; }
 .add-card { margin-top: 10px; color: var(--fg-2); }
 .set-cards .notice { margin: 10px 0 0; }
