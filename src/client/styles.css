@@ -1192,7 +1192,8 @@ kbd + kbd { margin-left: 2px; }
   font: 600 13px/1.2 var(--font-sans);
   cursor: pointer;
 }
-.seg:hover { color: var(--fg); }
+.seg:not(:disabled):hover { color: var(--fg); }
+.seg:disabled { opacity: 0.42; cursor: not-allowed; }
 .seg.is-on { background: var(--paper); color: var(--on-paper); box-shadow: none; }
 .test-result {
   display: flex;

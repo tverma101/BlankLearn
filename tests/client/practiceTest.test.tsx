@@ -126,11 +126,14 @@ describe('practice test matching availability', () => {
     installFetch();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={4} matchingCues={2} onGraded={() => {}} />);
     expect(screen.getByText('Matching needs at least 3 cards. This set has 2 different ones.')).toBeTruthy();
+    cleanup();
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={3} matchingCues={1} onGraded={() => {}} />);
+    expect(screen.getByText('Matching needs at least 3 cards. This set has 1 different one.')).toBeTruthy();
   });
 
   it('shows the server fallback when matching could not be built', async () => {
-    // The client count can differ slightly from the server's (it normalizes a
-    // little less), so the paper's own warning is the final word.
+    // If the client's count ever disagrees with the server (or a retake has
+    // too few cards), the paper's own warning is the final word.
     installFetch(CARDS.slice(0, 2));
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={2} matchingCues={3} onGraded={() => {}} />);
     onlyTypes('Matching');

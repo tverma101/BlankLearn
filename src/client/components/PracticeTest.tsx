@@ -183,7 +183,7 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
         {!canMatch && (
           <p className="meta opt-note" id="test-matching-note">
             Matching needs at least {MIN_MATCHING_CUES} cards. This set has {matchingCues}
-            {matchingCues < cardCount ? ' different ones' : ''}.
+            {matchingCues < cardCount ? (matchingCues === 1 ? ' different one' : ' different ones') : ''}.
           </p>
         )}
         <div className="opt-row" role="group" aria-label="Answer with">
