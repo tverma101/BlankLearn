@@ -8,6 +8,8 @@
  *   mock-delay    a slow text stream that notices disconnects
  *   mock-malformed a truncated tool-call argument stream
  *   mock-visuals  a slow stream with a diagram, a chart, a graph and a progress view
+ *   mock-create   complete-set notes (-repair: bad then good, -bad: always bad,
+ *                 -fenced: good notes wrapped in a ```markdown fence)
  *   mock-401      401 with the request's key in the message
  *   mock-429      429 rate limit
  *
@@ -225,6 +227,11 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
         const seen = requests.filter((request) => request.body?.model === model).length;
         const text = model === 'mock-create' || (model === 'mock-create-repair' && seen > 1) ? CREATE_NOTES : EMPTY_NOTES;
         sendChunks(res, textChunksFor(text), 2);
+        return;
+      }
+      if (model === 'mock-create-fenced') {
+        sseHead(res);
+        sendChunks(res, textChunksFor(`\`\`\`markdown\n${CREATE_NOTES}\`\`\`\n`), 2);
         return;
       }
       if (model === 'mock-visuals') {

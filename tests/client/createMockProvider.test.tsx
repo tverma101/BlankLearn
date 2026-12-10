@@ -123,6 +123,16 @@ describe('Create complete set against the mock provider', () => {
     expect(calls.filter((call) => call.url === '/api/test' || call.url === '/api/learn/round')).toHaveLength(2);
   });
 
+  it('validates notes the model wrapped in a Markdown fence without a repair call (#211)', async () => {
+    mock = await startMockAiServer();
+    const calls = installRoutes(mock);
+    renderCreate(provider(mock, 'mock-create-fenced'));
+    expect(await screen.findByRole('button', { name: 'Save as set & study' }, { timeout: 5_000 })).toBeTruthy();
+    expect(mock.requests.filter((request) => request.url === '/v1/chat/completions')).toHaveLength(1);
+    const checked = calls.find((call) => call.url === '/api/cards');
+    expect(JSON.parse(String(checked?.init?.body)).sourceMarkdown).toBe(NOTES.trim());
+  });
+
   it('makes one bounded repair when the first mock reply cannot support the modes', async () => {
     mock = await startMockAiServer();
     installRoutes(mock);
