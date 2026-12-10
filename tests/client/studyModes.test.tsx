@@ -196,8 +196,9 @@ describe('study set page', () => {
     const paperCall = calls.find((c) => c.url === '/api/test');
     expect(paperCall?.body.sourceMarkdown).toBe(NOTES);
 
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Submit anyway' }));
     });
     expect(await screen.findByLabelText('Test result')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retake missed' })).toBeTruthy();
