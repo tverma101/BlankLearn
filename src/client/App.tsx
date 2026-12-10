@@ -40,6 +40,8 @@ import { TOP_BOX, type ReviewOutcome } from '../core/review';
 import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
 import { SAMPLE_MARKDOWN } from './sample';
 import { clearSavedSession, loadSession, saveSession } from './storage';
+import { buildFullBackup } from './backup';
+import { persist, retryUnsaved, unsavedEntries, useSaveProblem } from './saveHealth';
 import {
   diffRecent,
   loadRecent,
@@ -48,7 +50,7 @@ import {
   RECENT_KEY,
   recentIdFor,
   recordRecentScore,
-  saveRecent,
+  serializeRecent,
   titleFromMarkdown,
   upsertRecent,
   type RecentQuiz
@@ -300,6 +302,27 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [toast, showToast, dismissToast] = useToast();
   const fileInput = useRef<HTMLInputElement | null>(null);
+  /** Set when the browser refused a write (#193); stays until everything is saved. */
+  const saveProblem = useSaveProblem();
+  const [retryFailed, setRetryFailed] = useState(false);
+  const saveStatusRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!saveProblem) setRetryFailed(false);
+  }, [saveProblem]);
+  const exportUnsavedBackup = () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const ok = downloadTextFile(`blanklearn-backup-${day}.json`, buildFullBackup(new Date(), undefined, unsavedEntries()));
+    showToast({ text: ok ? 'Backup downloaded.' : 'The browser blocked the download.' });
+  };
+  const retrySaving = () => {
+    if (!retryUnsaved()) {
+      setRetryFailed(true);
+      return;
+    }
+    // The banner goes; keep focus where it stood.
+    saveStatusRef.current?.focus();
+    showToast({ text: 'Saved.' });
+  };
 
   /** The library as of the last change, ahead of the next render (Ask AI's tools read it mid-reply). */
   const recentRef = useRef(recent);
@@ -319,13 +342,14 @@ export default function App() {
       pending.upserts.delete(id);
     });
     // Another tab may have saved since this one last read the list: apply only this
-    // tab's changes, by set id, to what is stored now.
-    const next = mergeRecent(readRecent() ?? before, [...pending.upserts.values()], pending.deletes);
+    // tab's changes, by set id, to what is stored now. A retry merges again the same way.
+    const merged = () => mergeRecent(readRecent() ?? recentRef.current, [...pending.upserts.values()], pending.deletes);
+    const next = merged();
     recentRef.current = next;
-    if (saveRecent(next)) {
+    persist(RECENT_KEY, () => serializeRecent(merged()), () => {
       pending.upserts.clear();
       pending.deletes.clear();
-    }
+    });
     setRecent(next);
   }, []);
   // Keep the Library in step when another tab saves or deletes sets.
@@ -1603,6 +1627,29 @@ export default function App() {
                   ))}
                 </ol>
               </nav>
+            )}
+          </div>
+
+          <div ref={saveStatusRef} className="save-status" tabIndex={-1}>
+            {saveProblem && (
+              <div className="alert alert-error" role="alert">
+                <div>
+                  <strong>Not saved:</strong>{' '}
+                  {saveProblem === 'quota' ? 'browser storage is full.' : 'the browser blocked storage.'}
+                  {retryFailed && <span> Still not saved.</span>}
+                </div>
+                <div className="alert-actions">
+                  <button type="button" className="btn btn-paper" onClick={exportUnsavedBackup}>
+                    Export backup
+                  </button>
+                  <button type="button" className="btn btn-outline" onClick={() => goTo('library')}>
+                    Manage Library
+                  </button>
+                  <button type="button" className="btn btn-outline" onClick={retrySaving}>
+                    Retry
+                  </button>
+                </div>
+              </div>
             )}
           </div>
 

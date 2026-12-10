@@ -53,11 +53,19 @@ function cleanEntry(key: string, value: string): string {
   return key === 'blanklearn:settings:v1' ? JSON.stringify(parseSettings(value)) : value;
 }
 
-export function buildFullBackup(now = new Date(), store: StorageLike | null = storage()): string {
+/** `unsaved` holds work the browser refused to store; it wins over what is stored. */
+export function buildFullBackup(
+  now = new Date(),
+  store: StorageLike | null = storage(),
+  unsaved: Record<string, string> = {}
+): string {
   const entries: Record<string, string> = {};
   for (const key of ownKeys(store)) {
     const value = store?.getItem(key);
     if (typeof value === 'string' && ALLOWED.some((re) => re.test(key))) entries[key] = cleanEntry(key, value);
+  }
+  for (const [key, value] of Object.entries(unsaved)) {
+    if (ALLOWED.some((re) => re.test(key))) entries[key] = cleanEntry(key, value);
   }
   const backup: FullBackup = { format: BACKUP_ALL_FORMAT, exportedAt: now.toISOString(), entries };
   return `${JSON.stringify(backup)}\n`;

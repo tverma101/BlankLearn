@@ -4,6 +4,7 @@ import type {
   GenerationInput,
   GradeResponse
 } from '../core/types';
+import { forgetWrite, persist } from './saveHealth';
 
 export const STORAGE_KEY = 'blanklearn:v1';
 export const SESSION_VERSION = 1;
@@ -111,19 +112,17 @@ export function loadSession(storage: StorageLike | null = defaultStorage()): Per
   }
 }
 
+/** Store the open session; false when the browser refused. */
 export function saveSession(
   session: Omit<PersistedSession, 'version'>,
   storage: StorageLike | null = defaultStorage()
-): void {
-  if (!storage) return;
-  try {
-    storage.setItem(STORAGE_KEY, serializeSession(session));
-  } catch {
-    // Quota / private-mode failures must never break the study flow.
-  }
+): boolean {
+  const text = serializeSession(session);
+  return persist(STORAGE_KEY, () => text, undefined, storage);
 }
 
 export function clearSavedSession(storage: StorageLike | null = defaultStorage()): void {
+  forgetWrite(STORAGE_KEY);
   if (!storage) return;
   try {
     storage.removeItem(STORAGE_KEY);

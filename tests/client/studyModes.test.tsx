@@ -7,6 +7,7 @@ import Match from '../../src/client/components/Match';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { recentIdFor } from '../../src/client/recent';
 import { clearSavedSession } from '../../src/client/storage';
+import { resetSaveHealth } from '../../src/client/saveHealth';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
 import { buildTest, checkLearnAnswer, gradeTest, learnRound } from '../../src/core/study';
@@ -91,6 +92,7 @@ function goToMode(name: string) {
 
 beforeEach(() => {
   localStorage.clear();
+  resetSaveHealth();
   // Screens live in the address (#/library, #/set/…); start every test at the first screen.
   history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
@@ -352,6 +354,30 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     expect(review).toMatchObject({ box: 1, misses: 1, seen: 1 });
     goHome();
     expect(screen.getByRole('heading', { name: 'Progress' })).toBeTruthy();
+  });
+
+  it('keeps progress the browser refused to store, says so, and saves it on Retry (#193)', async () => {
+    installStudyFetch();
+    await openSet();
+    const key = `blanklearn:set:v1:${recentIdFor(NOTES)}`;
+    const realSetItem = Storage.prototype.setItem;
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, value: string) {
+      if (k === key) throw new DOMException('full', 'QuotaExceededError');
+      realSetItem.call(this, k, value);
+    });
+    goToMode('Flashcards');
+    await screen.findByRole('button', { name: 'Flip card' });
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+    const banner = (await screen.findByText(/browser storage is full\./)).closest('[role="alert"]') as HTMLElement;
+    expect(banner.textContent).toContain('Not saved: browser storage is full.');
+    // This visit still has the progress; storage doesn't.
+    expect(loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id]).toMatchObject({ misses: 1 });
+    expect(JSON.parse(localStorage.getItem(key) ?? '{}').review?.[CARDS[0]!.id]).toBeUndefined();
+
+    setItem.mockRestore();
+    fireEvent.click(within(banner).getByRole('button', { name: 'Retry' }));
+    expect(screen.queryByText(/Not saved/)).toBeNull();
+    expect(JSON.parse(localStorage.getItem(key)!).review[CARDS[0]!.id]).toMatchObject({ misses: 1 });
   });
 
   it('records graded notes as an attempt and feeds missed card terms into review', async () => {

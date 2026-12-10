@@ -5,6 +5,7 @@ import App from '../../src/client/App';
 import { clearSavedSession, loadSession, saveSession } from '../../src/client/storage';
 import { loadRecent, RECENT_KEY, saveRecent, upsertRecent } from '../../src/client/recent';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
+import { resetSaveHealth } from '../../src/client/saveHealth';
 import type { GenerateResponse } from '../../src/core/types';
 import { GENERATION_INPUT, makeGenerateResponse, makeGradeResponse } from './fixtures';
 
@@ -136,6 +137,7 @@ function difficultySlider(): HTMLElement {
 
 beforeEach(() => {
   localStorage.clear();
+  resetSaveHealth();
   // Screens live in the address (#/library, #/set/…); start every test at the first screen.
   history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
@@ -540,6 +542,62 @@ describe('two tabs (#192)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New set' }));
     pickUp = within(screen.getByRole('region', { name: 'Pick up' }));
     expect(pickUp.getByRole('button', { name: /First/ })).toBeTruthy();
+  });
+});
+
+describe('storage write failures (#193)', () => {
+  it('shows a banner that stays when creating a set cannot be saved, and Retry saves it', async () => {
+    installFetch();
+    const realSetItem = Storage.prototype.setItem;
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key.startsWith('blanklearn:')) throw new DOMException('full', 'QuotaExceededError');
+      realSetItem.call(this, key, value);
+    });
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: GENERATION_INPUT.sourceMarkdown } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    // The set stays open in memory, but nothing claims it was saved.
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    const banner = () => screen.queryAllByRole('alert').find((el) => el.textContent?.startsWith('Not saved'));
+    expect(banner()?.textContent).toContain('Not saved: browser storage is full.');
+    expect(loadRecent()).toEqual([]);
+    expect(within(banner()!).getByRole('button', { name: 'Export backup' })).toBeTruthy();
+
+    // Still full: Retry keeps the banner.
+    fireEvent.click(within(banner()!).getByRole('button', { name: 'Retry' }));
+    expect(banner()?.textContent).toContain('Still not saved.');
+
+    // Manage Library opens the Library with the unsaved set listed; the banner stays.
+    fireEvent.click(within(banner()!).getByRole('button', { name: 'Manage Library' }));
+    expect(screen.getByRole('heading', { name: 'Library' })).toBeTruthy();
+    expect(banner()).toBeTruthy();
+
+    setItem.mockRestore();
+    fireEvent.click(within(banner()!).getByRole('button', { name: 'Retry' }));
+    expect(banner()).toBeUndefined();
+    expect(loadRecent().map((r) => r.title)).toEqual(['Cells']);
+    expect(loadSession()?.generationInput?.sourceMarkdown).toBe(GENERATION_INPUT.sourceMarkdown);
+    expect(screen.getByText('Saved.')).toBeTruthy();
+  });
+
+  it('names a blocked browser, and a later save that works clears the banner', async () => {
+    installFetch();
+    const realSetItem = Storage.prototype.setItem;
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === RECENT_KEY) throw new DOMException('denied', 'SecurityError');
+      realSetItem.call(this, key, value);
+    });
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: GENERATION_INPUT.sourceMarkdown } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    expect(await screen.findByText(/the browser blocked storage\./)).toBeTruthy();
+
+    setItem.mockRestore();
+    fireEvent.change(screen.getByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]);
+    expect(await screen.findByRole('heading', { name: '1 of 2 correct' })).toBeTruthy();
+    expect(screen.queryByText(/Not saved/)).toBeNull();
+    expect(loadRecent()[0]?.score).toEqual({ correct: 1, total: 2 });
   });
 });
 
