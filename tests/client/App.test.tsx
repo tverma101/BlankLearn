@@ -279,6 +279,19 @@ describe('BlankLearn App flow', () => {
     expect(screen.getByText(/Notes or difficulty changed/)).toBeTruthy();
   });
 
+  it('Anki export before checking explains itself instead of writing placeholders (#197)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Anki cloze' }));
+    expect(await screen.findByText(/Check your answers first/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Download .txt' }));
+    expect(screen.getAllByText(/Check your answers first/)).toHaveLength(1);
+    expect(screen.queryByText(/Downloaded blanklearn-anki/)).toBeNull();
+  });
+
   it('counts only newly submitted answers toward attempts and review (#201)', async () => {
     installFetch();
     render(<App />);
