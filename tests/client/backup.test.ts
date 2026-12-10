@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { buildFullBackup, deleteAllData, formatBytes, ownKeys, parseFullBackup, restoreFullBackup, usedBytes } from '../../src/client/backup';
+import { buildFullBackup, deleteAllData, droppedEntryLabels, formatBytes, ownKeys, parseFullBackup, restoreFullBackup, usedBytes } from '../../src/client/backup';
 import { DEFAULT_GOAL, parseSettings } from '../../src/client/settings';
 
 beforeEach(() => localStorage.clear());
@@ -25,6 +25,24 @@ describe('full backup', () => {
     expect(parseFullBackup('not json')).toBeNull();
     const backup = parseFullBackup(JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:evil': 'x', 'blanklearn:chat:v1': '[]', 'blanklearn:set:v1:../x': 'y' } }));
     expect(backup?.entries).toEqual({ 'blanklearn:chat:v1': '[]' });
+    expect(backup?.dropped).toEqual(['blanklearn:evil', 'blanklearn:set:v1:../x']);
+  });
+
+  it('reports oversize entries as dropped, with plain-language labels (#207)', () => {
+    const big = 'x'.repeat(3_000_000);
+    const backup = parseFullBackup(
+      JSON.stringify({
+        format: 'blanklearn-backup-v1',
+        entries: {
+          'blanklearn:chat:v2': big,
+          'blanklearn:set:v1:abcd1234': big,
+          'blanklearn:set:v1:ffffffff': big,
+          'blanklearn:future-thing': 'x'
+        }
+      })
+    );
+    expect(backup?.entries).toEqual({});
+    expect(droppedEntryLabels(backup?.dropped ?? [])).toEqual(['chat history', 'progress for 2 sets', '1 unrecognised entry']);
   });
 
   it('restores a Library index over 2M characters, since the Library has no set cap (#191)', () => {

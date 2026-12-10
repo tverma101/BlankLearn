@@ -3,6 +3,7 @@ import { version } from '../../../package.json';
 import {
   buildFullBackup,
   deleteAllData,
+  droppedEntryLabels,
   formatBytes,
   isPersisted,
   parseFullBackup,
@@ -84,6 +85,8 @@ export default function Settings({ section, onSection, settings, onChange, setCo
     statusRef.current?.focus();
   }, [status]);
   const [pending, setPending] = useState<ReturnType<typeof parseFullBackup>>(null);
+  /** The learner has seen which backup parts a restore will leave out. */
+  const [restoreAck, setRestoreAck] = useState(false);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [goalText, setGoalText] = useState(String(settings.dailyGoal));
   const fileInput = useRef<HTMLInputElement>(null);
@@ -107,6 +110,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
       return;
     }
     setPending(backup);
+    setRestoreAck(false);
     setConfirm('restore');
     setStatus(null);
   };
@@ -283,10 +287,23 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                     {pending.exportedAt ? ` from ${new Date(pending.exportedAt).toLocaleString()}` : ''} (
                     {Object.keys(pending.entries).filter((k) => k.startsWith('blanklearn:set:')).length} sets)?
                   </p>
+                  {pending.dropped.length > 0 && (
+                    <>
+                      <p>
+                        These parts won’t be restored: {droppedEntryLabels(pending.dropped).join('; ')}. They are too large, or
+                        from a newer version of BlankLearn.
+                      </p>
+                      <label className="restore-ack">
+                        <input type="checkbox" checked={restoreAck} onChange={(e) => setRestoreAck(e.target.checked)} />I understand —
+                        restore the rest anyway
+                      </label>
+                    </>
+                  )}
                   <div className="btn-row">
                     <button
                       type="button"
                       className="btn btn-primary"
+                      disabled={pending.dropped.length > 0 && !restoreAck}
                       onClick={() => {
                         const ok = restoreFullBackup(pending);
                         setConfirm(null);
