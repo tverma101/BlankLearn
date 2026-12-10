@@ -22,11 +22,12 @@ function fakeResponse(body: unknown, status = 200): Response {
 const EXPECTED: Record<string, string> = { BL000001: 'mitochondria', BL000002: 'glucose' };
 
 function installFetch(
-  options: { failGenerate?: boolean; failGenerateTimes?: number; failGradeTimes?: number; generateResponse?: GenerateResponse } = {}
+  options: { failGenerate?: boolean; failGenerateTimes?: number; failGenerateCalls?: number[]; failGradeTimes?: number; generateResponse?: GenerateResponse } = {}
 ) {
   const calls: RecordedCall[] = [];
   let failedGrades = 0;
   let failedGenerates = 0;
+  let generateCalls = 0;
   const fetchMock = vi.fn(async (input: unknown, init?: { method?: string; body?: string }) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
@@ -35,6 +36,13 @@ function installFetch(
 
     if (url === '/api/health') return fakeResponse({ status: 'ok', algorithmVersion: 'test' });
     if (url === '/api/generate') {
+      generateCalls += 1;
+      if (options.failGenerateCalls?.includes(generateCalls)) {
+        return fakeResponse(
+          { type: 'about:blank', title: 'Service unavailable', status: 503, code: 'SERVICE_UNAVAILABLE', detail: 'Generation is temporarily unavailable.' },
+          503
+        );
+      }
       if (options.failGenerateTimes && failedGenerates < options.failGenerateTimes) {
         failedGenerates += 1;
         return fakeResponse(
@@ -283,6 +291,29 @@ describe('BlankLearn App flow', () => {
     expect(screen.queryByLabelText('Blank 1')).toBeNull();
   });
 
+  it('retries a failed Regenerate in place, without closing the open set (#225)', async () => {
+    const { calls } = installFetch({ failGenerateCalls: [2] });
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
+    fireEvent.change(editingTextarea, { target: { value: `${editingTextarea.value}\nExtra line.` } });
+    fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    // The set stays open behind the error; retrying must not reopen it from scratch.
+    expect(screen.getByRole('button', { name: 'Regenerate' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    // Back on the set overview with the editor closed, and the new exercise opens from there.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Regenerate' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: /^Fill in blanks/ }));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(3);
+  });
+
   it('retries a failed grading operation as grading, without regenerating or erasing answers', async () => {
     const { calls } = installFetch({ failGradeTimes: 1 });
     render(<App />);
@@ -448,6 +479,16 @@ describe('first screen: files and recent quizzes', () => {
     expect(screen.queryByLabelText('Blank 1')).toBeNull();
   });
 
+  it('restores the typed draft after a successful upload start (#200)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: 'My typed draft stays.' } });
+    chooseFile(file('cells.md', '# Cells\n\nThe mitochondria makes glucose energy.'));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+    expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('My typed draft stays.');
+  });
+
   it('a successful retry opens the set in the mode the failed attempt chose (#225)', async () => {
     const { calls } = installFetch({ failGenerateTimes: 1 });
     render(<App />);
@@ -456,6 +497,20 @@ describe('first screen: files and recent quizzes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
     expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(2);
+  });
+
+  it('a retry reopens a Library set in its overview mode, not blanks (#225)', async () => {
+    installFetch({ failGenerateTimes: 1 });
+    saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: '# Cells\n\nThe mitochondria makes glucose energy.', difficulty: 45, blankCount: 2 }, Date.now()));
+    render(<App />);
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Library' })).getByRole('button', { name: /^Cells/ }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    // Overview is the bare set address; blanks would carry the mode suffix.
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/set\/[0-9a-f]{8}$/));
+    expect(screen.queryByLabelText('Blank 1')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Fill in blanks/ })).toBeTruthy();
   });
 
   it('rejects unsupported and oversized files before any request', async () => {
