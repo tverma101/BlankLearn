@@ -104,3 +104,54 @@ describe('practice test submit', () => {
     expect(calls.filter((c) => c.url === '/api/test/grade')).toHaveLength(1);
   });
 });
+
+describe('practice test matching availability', () => {
+  it('turns Matching off with a reason when the set cannot build a matching question', async () => {
+    const two = CARDS.slice(0, 2);
+    const calls = installFetch(two);
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={2} matchingCues={2} onGraded={() => {}} />);
+    const matching = screen.getByRole('button', { name: 'Matching' }) as HTMLButtonElement;
+    expect(matching.disabled).toBe(true);
+    expect(matching.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByText('Matching needs at least 3 cards. This set has 2.')).toBeTruthy();
+    expect(matching.getAttribute('aria-describedby')).toBe('test-matching-note');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    await screen.findByRole('button', { name: 'Submit' });
+    expect(calls.find((c) => c.url === '/api/test')?.body.config.types).not.toContain('matching');
+    expect(screen.queryByLabelText('Test warnings')).toBeNull();
+  });
+
+  it('says when only some cards have different answers', () => {
+    installFetch();
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={4} matchingCues={2} onGraded={() => {}} />);
+    expect(screen.getByText('Matching needs at least 3 cards. This set has 2 different ones.')).toBeTruthy();
+    cleanup();
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={3} matchingCues={1} onGraded={() => {}} />);
+    expect(screen.getByText('Matching needs at least 3 cards. This set has 1 different one.')).toBeTruthy();
+  });
+
+  it('shows the server fallback when matching could not be built', async () => {
+    // If the client's count ever disagrees with the server (or a retake has
+    // too few cards), the paper's own warning is the final word.
+    installFetch(CARDS.slice(0, 2));
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={2} matchingCues={3} onGraded={() => {}} />);
+    onlyTypes('Matching');
+    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    const banner = await screen.findByLabelText('Test warnings');
+    expect(banner.textContent).toBe('Matching unavailable: 2 written questions used instead.');
+    expect(banner.getAttribute('role')).toBe('status');
+  });
+
+  it('shows a matching shortfall at the top of the paper', async () => {
+    installFetch();
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);
+    onlyTypes('Matching');
+    fireEvent.click(screen.getByRole('button', { name: '10' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    const banner = await screen.findByLabelText('Test warnings');
+    const groups = Math.floor(CARDS.length / 3);
+    expect(banner.textContent).toBe(`Built ${groups} matching groups instead of 10: not enough cards.`);
+    expect(document.querySelectorAll('.match-prompts')).toHaveLength(groups);
+  });
+});

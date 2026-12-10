@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AnswerWith, PublicQuestion, QuestionType, TestAnswer, TestConfig, TestPaper, TestResult } from '../../core/study';
+import { MIN_MATCHING_CUES, type AnswerWith, type PublicQuestion, type QuestionType, type TestAnswer, type TestConfig, type TestPaper, type TestResult } from '../../core/study';
 import { ApiError, fetchTest, gradeTest, type StudySource, type TestRequest } from '../api';
 import Md from './Md';
 import { missContext, WHY_WRONG, type OnAsk } from '../ai/ask';
@@ -7,6 +7,8 @@ import { missContext, WHY_WRONG, type OnAsk } from '../ai/ask';
 type Props = {
   source: StudySource;
   cardCount: number;
+  /** Cards with distinct answers, which is what a matching question needs; defaults to `cardCount`. */
+  matchingCues?: number;
   /** A graded paper; `retake` is true for "retake missed" papers. */
   onGraded: (result: TestResult, retake: boolean) => void;
   /** Ask the learner's AI why an answer was wrong; absent when no AI is connected. */
@@ -23,6 +25,21 @@ const ANSWER_LABEL: Record<AnswerWith, string> = { term: 'Term', definition: 'De
 const LETTERS = ['a', 'b', 'c', 'd'];
 const pad = (n: number) => String(n).padStart(2, '0');
 
+/** The paper's warnings in plain words: any matching fallback is said out loud. */
+function warningText(paper: TestPaper, request: TestRequest | null): string[] {
+  const questions = (type: QuestionType) => paper.questions.filter((q) => q.type === type).length;
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  return paper.warnings.map((w) => {
+    if (w.code === 'MATCHING_UNAVAILABLE') {
+      const matchingOnly = request?.config.types.every((t) => t === 'matching');
+      return matchingOnly
+        ? `Matching unavailable: ${plural(questions('written'), 'written question')} used instead.`
+        : 'Matching unavailable: not enough different cards, so it was left out.';
+    }
+    return `Built ${plural(questions('matching'), 'matching group')} instead of ${request?.config.count ?? paper.questions.length}: not enough cards.`;
+  });
+}
+
 function isAnswered(answer: TestAnswer | undefined): boolean {
   if (answer === undefined || answer === null) return false;
   if (typeof answer === 'string') return answer.trim() !== '';
@@ -31,12 +48,15 @@ function isAnswered(answer: TestAnswer | undefined): boolean {
 }
 
 /** Practice test: options, a numbered paper, one submit, then results with the missed ones explained. */
-export default function PracticeTest({ source, cardCount, onGraded, onAsk }: Props) {
+export default function PracticeTest({ source, cardCount, matchingCues = cardCount, onGraded, onAsk }: Props) {
+  const canMatch = matchingCues >= MIN_MATCHING_CUES;
   const [config, setConfig] = useState<TestConfig>({
     count: Math.min(20, cardCount),
-    types: ['written', 'choice', 'true-false', 'matching'],
+    types: canMatch ? ['written', 'choice', 'true-false', 'matching'] : ['written', 'choice', 'true-false'],
     answerWith: 'term'
   });
+  // Matching stays off while the set cannot build one, even if it was picked before.
+  const types = canMatch ? config.types : config.types.filter((t) => t !== 'matching');
   const [request, setRequest] = useState<TestRequest | null>(null);
   const [paper, setPaper] = useState<TestPaper | null>(null);
   const [answers, setAnswers] = useState<Record<string, TestAnswer>>({});
@@ -64,7 +84,7 @@ export default function PracticeTest({ source, cardCount, onGraded, onAsk }: Pro
     run(async () => {
       const next: TestRequest = {
         ...source,
-        config: cardIds ? { ...config, count: cardIds.length } : config,
+        config: { ...config, types: types.length ? types : ['written'], ...(cardIds ? { count: cardIds.length } : {}) },
         seed: String(Date.now()),
         ...(cardIds ? { cardIds } : {})
       };
@@ -143,12 +163,29 @@ export default function PracticeTest({ source, cardCount, onGraded, onAsk }: Pro
         </div>
         <div className="opt-row" role="group" aria-label="Question types">
           <span className="field-label">Types</span>
-          {(Object.keys(TYPE_LABEL) as QuestionType[]).map((type) => (
-            <button key={type} type="button" className={`seg${config.types.includes(type) ? ' is-on' : ''}`} aria-pressed={config.types.includes(type)} onClick={() => toggleType(type)}>
-              {TYPE_LABEL[type]}
-            </button>
-          ))}
+          {(Object.keys(TYPE_LABEL) as QuestionType[]).map((type) => {
+            const off = type === 'matching' && !canMatch;
+            return (
+              <button
+                key={type}
+                type="button"
+                className={`seg${types.includes(type) ? ' is-on' : ''}`}
+                aria-pressed={types.includes(type)}
+                disabled={off}
+                aria-describedby={off ? 'test-matching-note' : undefined}
+                onClick={() => toggleType(type)}
+              >
+                {TYPE_LABEL[type]}
+              </button>
+            );
+          })}
         </div>
+        {!canMatch && (
+          <p className="meta opt-note" id="test-matching-note">
+            Matching needs at least {MIN_MATCHING_CUES} cards. This set has {matchingCues}
+            {matchingCues < cardCount ? (matchingCues === 1 ? ' different one' : ' different ones') : ''}.
+          </p>
+        )}
         <div className="opt-row" role="group" aria-label="Answer with">
           <span className="field-label">Answer with</span>
           {(Object.keys(ANSWER_LABEL) as AnswerWith[]).map((side) => (
@@ -191,6 +228,13 @@ export default function PracticeTest({ source, cardCount, onGraded, onAsk }: Pro
             </button>
           </div>
         </section>
+      )}
+      {paper.warnings.length > 0 && (
+        <div className="warnings" role="status" aria-label="Test warnings">
+          {warningText(paper, request).map((text) => (
+            <p key={text}>{text}</p>
+          ))}
+        </div>
       )}
       <section className="card sheet test-paper" aria-label="Practice test" ref={paperRef}>
         {paper.questions.map((q, index) => (

@@ -1179,6 +1179,8 @@ kbd + kbd { margin-left: 2px; }
 .test-options { display: flex; flex-direction: column; gap: 14px; }
 .opt-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .opt-row .field-label { flex: 0 0 110px; margin: 0; }
+.opt-note { margin-top: -8px; padding-left: 116px; }
+.warnings p { margin: 0; }
 .seg {
   min-height: 34px;
   padding: 5px 12px;
@@ -1190,7 +1192,8 @@ kbd + kbd { margin-left: 2px; }
   font: 600 13px/1.2 var(--font-sans);
   cursor: pointer;
 }
-.seg:hover { color: var(--fg); }
+.seg:not(:disabled):hover { color: var(--fg); }
+.seg:disabled { opacity: 0.42; cursor: not-allowed; }
 .seg.is-on { background: var(--paper); color: var(--on-paper); box-shadow: none; }
 .test-result {
   display: flex;
@@ -1340,6 +1343,7 @@ kbd + kbd { margin-left: 2px; }
   .card-row.is-plain { grid-template-columns: minmax(0, 1fr); }
   .card-row.is-plain .card-def { grid-column: 1; }
   .opt-row .field-label { flex-basis: 100%; }
+  .opt-note { padding-left: 0; }
   .lead { flex-wrap: wrap; row-gap: 6px; }
   .lead-title { flex: 1 1 100%; white-space: normal; }
   .lead-dots { display: none; }

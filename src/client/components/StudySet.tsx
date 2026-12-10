@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CardEdits, StudyCard } from '../../core/facts';
+import { dedupeCards, type CardEdits, type StudyCard } from '../../core/facts';
 import type { ReviewOutcome } from '../../core/review';
 import type { TestResult } from '../../core/study';
 import { ApiError, fetchCards, type StudySource } from '../api';
@@ -357,6 +357,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
       <PracticeTest
         source={source}
         cardCount={cards.length}
+        matchingCues={dedupeCards(cards).length}
         onAsk={onAsk}
         onGraded={(result, retake) => {
           const { outcomes, missed } = testOutcomes(result);
