@@ -2020,6 +2020,8 @@ select.text-input { appearance: auto; cursor: pointer; }
 .settings-inline { display: flex; align-items: center; gap: 10px; }
 .settings-row.is-danger { margin-top: 28px; border-top: 1px solid var(--bad); border-bottom: 0; }
 .settings-row.is-danger .settings-label { color: var(--bad-ink); }
+.stale-note.delete-sets-confirm { flex-direction: column; align-items: stretch; }
+.delete-sets-confirm .text-input { max-width: 240px; }
 .settings-prose { margin-top: 8px; }
 .settings-prose p { margin: 4px 0 16px; max-width: 68ch; font-size: 13px; line-height: 1.65; color: var(--fg-2); }
 .settings-sub { margin: 18px 0 0; font-size: 14px; }

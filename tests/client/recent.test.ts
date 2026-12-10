@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   diffRecent,
+  loadPickUpHidden,
   mergeRecent,
   parseRecent,
   recentIdFor,
@@ -114,5 +115,16 @@ describe('parseRecent', () => {
     const parsed = parseRecent(raw);
     expect(parsed.map((r) => r.title)).toEqual(['Good', 'Older']);
     expect(parsed[0].difficulty).toBe(100);
+  });
+});
+
+describe('Pick up hidden list (#216)', () => {
+  it('reads stored lists defensively', () => {
+    const store = (raw: string | null) => ({ getItem: () => raw, setItem: () => {}, removeItem: () => {} });
+    expect(loadPickUpHidden(store(null))).toEqual([]);
+    expect(loadPickUpHidden(store('["a","b"]'))).toEqual(['a', 'b']);
+    expect(loadPickUpHidden(store('{nope'))).toEqual([]);
+    expect(loadPickUpHidden(store('[1,"a"]'))).toEqual(['a']);
+    expect(loadPickUpHidden(null)).toEqual([]);
   });
 });

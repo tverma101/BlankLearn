@@ -189,6 +189,21 @@ export function saveRecent(list: readonly RecentQuiz[], storage: StorageLike | n
   }
 }
 
+/**
+ * Sets hidden from Pick up by Clear history (#216). They stay saved and in the
+ * Library; opening one again takes it off this list.
+ */
+export const PICK_UP_HIDDEN_KEY = 'blanklearn:pickup-hidden:v1';
+
+export function loadPickUpHidden(storage: StorageLike | null = defaultStorage()): string[] {
+  try {
+    const value: unknown = JSON.parse(storage?.getItem(PICK_UP_HIDDEN_KEY) ?? '[]');
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Insert or refresh the entry for this source text and move it to the front. */
 export function upsertRecent(
   list: readonly RecentQuiz[],
