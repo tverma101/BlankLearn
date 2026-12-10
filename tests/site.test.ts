@@ -16,6 +16,15 @@ describe('landing page', () => {
     expect(html).not.toMatch(/<script\b/i);
   });
 
+  it('labels the calls to action as self-hosting and says there is no hosted app', () => {
+    expect(html).not.toContain('Get started');
+    const ctas = [...html.matchAll(/<a class="btn btn-cta" href="([^"]+)">([^<]+)</g)];
+    expect(ctas.map(([, href, label]) => [href, label!.trim()])).toEqual(Array(3).fill(['#run', 'Self-host BlankLearn']));
+    // The note sits with the hero's buttons, right after them.
+    expect(html).toMatch(/Self-host BlankLearn[^]*?View source[^]*?<\/div>\s*<p class="cta-note">There's no hosted app yet\. BlankLearn runs on your own computer with a few commands\.<\/p>/);
+    expect(html.indexOf('class="cta-note"')).toBeLessThan(html.indexOf('class="paper"'));
+  });
+
   it('links only to sections that exist', () => {
     for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) expect(html).toContain(`id="${id}"`);
   });
