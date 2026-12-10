@@ -4,6 +4,7 @@ import {
   BACKUP_FORMAT,
   buildBackup,
   editCard,
+  editProblem,
   fileStem,
   notesFromCards,
   parseBackup,
@@ -176,6 +177,23 @@ describe('card edits', () => {
     const removed = editCard(edits, added, null);
     expect(removed.added).toEqual([]);
     expect(undoDelete(removed, added, edits).added).toEqual([{ term: 'ATP', definition: 'energy' }]);
+  });
+
+  it('refuses edits that the set rules would drop, and allows safe ones', () => {
+    const second = cards[1]!;
+    const saved = (next: { term: string; definition: string }) => applyCardEdits(cards, editCard({}, first, next));
+    // The definition spells out the term: saving it would remove the card.
+    const leak = { term: 'Glycolysis', definition: 'Glycolysis splits glucose.' };
+    expect(saved(leak).some((c) => c.id === first.id)).toBe(false);
+    expect(editProblem(cards, first, leak)).toBe('The definition gives away the term.');
+    // The term repeats another card's: one of the two would disappear.
+    const sameTerm = { term: 'osmosis', definition: 'Splits glucose.' };
+    expect(saved(sameTerm)).toHaveLength(cards.length - 1);
+    expect(editProblem(cards, first, sameTerm)).toBe('Another card already uses this term.');
+    expect(editProblem(cards, second, { term: 'Diffusion', definition: 'splits  glucose.' })).toBe('Another card already uses this definition.');
+    // Ordinary edits, including a no-op, are fine.
+    expect(editProblem(cards, first, { term: 'Glycolysis', definition: 'Splits glucose in two.' })).toBeNull();
+    expect(editProblem(cards, first, { term: first.term, definition: first.definition })).toBeNull();
   });
 
   it('makes safe file names', () => {

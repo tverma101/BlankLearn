@@ -2,7 +2,9 @@
  * Card import and export (PRD-10). Pure functions: no DOM, no storage.
  */
 
-import { addedCardId, type CardEdits, type StudyCard } from '../core/facts';
+import { addedCardId, applyCardEdits, type CardEdits, type StudyCard } from '../core/facts';
+import { plain } from '../core/card-text';
+import { promptStatesAnswer } from '../core/leaks';
 import { normalizeAnswer } from '../core/normalize';
 
 export type CardPair = { term: string; definition: string };
@@ -188,6 +190,27 @@ export function editCard(edits: CardEdits, card: StudyCard, next: CardPair | nul
   delete changed[card.id];
   if (!next) return { ...edits, changed, deleted: [...new Set([...(edits.deleted ?? []), card.id])] };
   return { ...edits, changed: { ...changed, [card.id]: next } };
+}
+
+/**
+ * Why changing `card` to `next` would drop it or another card from the set,
+ * or null when the edit is safe to save. It applies the change to the set's
+ * current cards with the same rules the server uses (`applyCardEdits`), so an
+ * edit that states its own answer or reuses another card's term or definition
+ * is caught before it is saved.
+ */
+export function editProblem(cards: readonly StudyCard[], card: StudyCard, next: CardPair): string | null {
+  const after = applyCardEdits(cards, { changed: { [card.id]: next } });
+  if (after.length === cards.length && after.some((c) => c.id === card.id)) return null;
+  const term = plain(next.term);
+  const definition = plain(next.definition);
+  if (promptStatesAnswer(definition, term)) return 'The definition gives away the term.';
+  if (promptStatesAnswer(term, definition)) return 'The term gives away the definition.';
+  const key = (s: string) => normalizeAnswer(plain(s));
+  const others = cards.filter((c) => c.id !== card.id);
+  if (others.some((c) => key(c.term) === key(next.term))) return 'Another card already uses this term.';
+  if (others.some((c) => key(c.definition) === key(next.definition))) return 'Another card already uses this definition.';
+  return 'This change would remove a card from the set.';
 }
 
 /** Add cards; the server skips any whose term already exists. */

@@ -1,0 +1,45 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import SetCards from '../../src/client/components/SetCards';
+import { extractCards } from '../../src/core/facts';
+
+const cards = extractCards('# Bio\n\n- **Glycolysis**: Splits glucose.\n- **Osmosis**: Water moving.\n');
+
+afterEach(cleanup);
+
+function setup() {
+  const onEdit = vi.fn();
+  render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={onEdit} onAdd={() => {}} onUndoDelete={null} onExport={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Glycolysis' }));
+  return onEdit;
+}
+
+const field = (name: 'Term' | 'Definition') => screen.getByLabelText(name) as HTMLInputElement;
+
+describe('editing a card', () => {
+  it('keeps the draft open and says why when the definition gives away the term', () => {
+    const onEdit = setup();
+    fireEvent.change(field('Definition'), { target: { value: 'Glycolysis splits glucose.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe('The definition gives away the term.');
+    expect(field('Definition').value).toBe('Glycolysis splits glucose.');
+    expect(field('Definition').getAttribute('aria-invalid')).toBe('true');
+    // Fixing the draft clears the message, and the edit saves.
+    fireEvent.change(field('Definition'), { target: { value: 'Splits glucose in two.' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onEdit).toHaveBeenCalledWith(cards[0], { term: 'Glycolysis', definition: 'Splits glucose in two.' });
+    expect(screen.queryByLabelText('Term')).toBeNull();
+  });
+
+  it('refuses a term another card already uses', () => {
+    const onEdit = setup();
+    fireEvent.change(field('Term'), { target: { value: 'Osmosis' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe('Another card already uses this term.');
+    expect(field('Term').value).toBe('Osmosis');
+  });
+});
