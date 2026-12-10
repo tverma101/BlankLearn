@@ -377,6 +377,47 @@ function typoMatch(expected: string, submitted: string): boolean {
 
 const contentWords = (s: string) => s.split(' ').filter((w) => w.length > 2 && !STOPWORDS.has(w));
 
+// Directional word pairs whose swap reverses a definition's meaning, with the
+// common inflected forms spelled out. Word overlap alone cannot see the swap.
+const ANTONYM_PAIRS: ReadonlyArray<readonly [readonly string[], readonly string[]]> = [
+  [['increase', 'increases', 'increased', 'increasing'], ['decrease', 'decreases', 'decreased', 'decreasing']],
+  [['raise', 'raises', 'raised', 'raising'], ['lower', 'lowers', 'lowered', 'lowering']],
+  [['rise', 'rises', 'rose', 'risen', 'rising'], ['fall', 'falls', 'fell', 'fallen', 'falling']],
+  [['expand', 'expands', 'expanded', 'expanding'], ['contract', 'contracts', 'contracted', 'contracting']],
+  [['open', 'opens', 'opened', 'opening'], ['close', 'closes', 'closed', 'closing']],
+  [['attract', 'attracts', 'attracted', 'attracting'], ['repel', 'repels', 'repelled', 'repelling']],
+  [['positive', 'positively'], ['negative', 'negatively']],
+  [['more'], ['less']],
+];
+
+const NEGATIONS = new Set(['not', 'no', 'never', 'without', 'cannot']);
+
+function polarityTokens(s: string): Set<string> {
+  const tokens = new Set<string>();
+  for (const raw of s.split(' ')) {
+    const token = raw.replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, '');
+    if (token) tokens.add(token);
+  }
+  return tokens;
+}
+
+/** True when the submission flips a directional word or the negation of the expected definition. */
+function contradictsPolarity(expected: string, submitted: string): boolean {
+  const want = polarityTokens(expected);
+  const have = polarityTokens(submitted);
+  const negated = (tokens: Set<string>) =>
+    [...tokens].some((t) => NEGATIONS.has(t) || t.endsWith("n't"));
+  if (negated(want) !== negated(have)) return true;
+  for (const [aForms, bForms] of ANTONYM_PAIRS) {
+    const wantA = aForms.some((f) => want.has(f));
+    const wantB = bForms.some((f) => want.has(f));
+    const haveA = aForms.some((f) => have.has(f));
+    const haveB = bForms.some((f) => have.has(f));
+    if ((wantA && !wantB && haveB && !haveA) || (wantB && !wantA && haveA && !haveB)) return true;
+  }
+  return false;
+}
+
 /**
  * Typed answer check. Terms: exact after normalisation, listed alternatives,
  * parentheticals optional, small typos on letter-only words of 5+ letters.
@@ -407,7 +448,11 @@ export function matchTypedAnswer(
   if (side === 'definition') {
     const want = contentWords(variants[0] as string);
     const have = new Set(contentWords(given));
-    if (want.length >= 2 && want.filter((w) => have.has(w)).length / want.length >= 0.8) return { correct: true, close: true };
+    if (
+      want.length >= 2 &&
+      want.filter((w) => have.has(w)).length / want.length >= 0.8 &&
+      !contradictsPolarity(variants[0] as string, given)
+    ) return { correct: true, close: true };
   }
   return { correct: false, close: false };
 }
