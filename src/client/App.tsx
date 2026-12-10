@@ -227,6 +227,8 @@ export default function App() {
   );
   const [answers, setAnswers] = useState<Record<string, string>>(initialSession?.answers ?? {});
   const [grade, setGrade] = useState<GradeResponse | null>(initialSession?.grade ?? null);
+  // The last grade in this exercise, so re-checks count only newly submitted answers.
+  const prevGradeRef = useRef<GradeResponse | null>(initialSession?.grade ?? null);
   const [retryIds, setRetryIds] = useState<string[]>(initialSession?.retryBlankIds ?? []);
   const [busy, setBusy] = useState<'generating' | 'grading' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -505,6 +507,7 @@ export default function App() {
     setGenerationInput(null);
     setAnswers({});
     setGrade(null);
+    prevGradeRef.current = null;
     setRetryIds([]);
     setError(null);
     setErrorOperation(null);
@@ -632,6 +635,7 @@ export default function App() {
           : Object.fromEntries(generated.blanks.map((b) => [b.blankId, '']))
       );
       setGrade(null);
+      prevGradeRef.current = null;
       setRetryIds([]);
         setEditingSource(false);
       setNotice(null);
@@ -700,17 +704,28 @@ export default function App() {
   const studyRef = useRef(study);
   studyRef.current = study;
   const recordNotesAttempt = useCallback(
-    (result: GradeResponse, cards: StudySetState['cards'], study: StudySetState) => {
+    (result: GradeResponse, cards: StudySetState['cards'], study: StudySetState, previous: GradeResponse | null) => {
       if (!result.score.total) return;
       const ids = cards ? cardsForAnswers(cards, result.results.map((r) => r.expected)) : [];
+      // Only newly submitted answers count: blanks left empty and answers
+      // resubmitted unchanged (locked retry blanks included) add nothing.
+      const prevSubmitted = new Map((previous?.results ?? []).map((r) => [r.blankId, r.normalizedSubmitted ?? r.submitted]));
+      const fresh = result.results.filter(
+        (r) => r.status !== 'unanswered' && prevSubmitted.get(r.blankId) !== (r.normalizedSubmitted ?? r.submitted)
+      );
+      if (!fresh.length) return;
       const outcomes = new Map<string, ReviewOutcome>();
-      result.results.forEach((r, i) => {
-        const id = ids[i];
+      fresh.forEach((r) => {
+        const id = ids[result.results.indexOf(r)];
         if (id) outcomes.set(id, r.status === 'correct' && outcomes.get(id) !== 'missed' ? 'correct' : 'missed');
       });
       const missed = [...outcomes].filter(([, o]) => o === 'missed').map(([id]) => id);
       study.updateProgress((p) =>
-        recordOutcomes(addAttempt(p, { at: Date.now(), mode: 'notes', correct: result.score.correct, total: result.score.total, missed }), [...outcomes], today())
+        recordOutcomes(
+          addAttempt(p, { at: Date.now(), mode: 'notes', correct: fresh.filter((r) => r.status === 'correct').length, total: fresh.length, missed }),
+          [...outcomes],
+          today()
+        )
       );
     },
     []
@@ -737,12 +752,14 @@ export default function App() {
       );
       if (epoch !== requestEpoch.current) return;
       justGraded.current = true;
+      const previous = prevGradeRef.current;
+      prevGradeRef.current = result;
       setGrade(result);
       // The cards map each answer to a card for review. Record once they arrive, so
       // a grade that lands mid-load still feeds the missed card into review; showing
       // the result never waits on them.
       void notesStudy.waitForCards().then((cards) => {
-        if (epoch === requestEpoch.current) recordNotesAttempt(result, cards, notesStudy);
+        if (epoch === requestEpoch.current) recordNotesAttempt(result, cards, notesStudy, previous);
       });
       updateRecent((list) =>
         recordRecentScore(
@@ -800,6 +817,7 @@ export default function App() {
     invalidateInFlight();
     setBusy(null);
     setGrade(null);
+    prevGradeRef.current = null;
     setRetryIds([]);
     setError(null);
     setErrorOperation(null);

@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import { clearSavedSession, loadSession, saveSession } from '../../src/client/storage';
-import { loadRecent, RECENT_KEY, saveRecent, upsertRecent } from '../../src/client/recent';
+import { loadRecent, RECENT_KEY, recentIdFor, saveRecent, upsertRecent } from '../../src/client/recent';
+import { loadProgress } from '../../src/client/studyStore';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { resetSaveHealth } from '../../src/client/saveHealth';
 import type { GenerateResponse } from '../../src/core/types';
@@ -276,6 +277,34 @@ describe('BlankLearn App flow', () => {
     expect(screen.getByRole('button', { name: 'Regenerate' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Fill in blanks/ }));
     expect(screen.getByText(/Notes or difficulty changed/)).toBeTruthy();
+  });
+
+  it('counts only newly submitted answers toward attempts and review (#201)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    const progress = () => loadProgress(recentIdFor(SAMPLE_MARKDOWN));
+
+    // One correct answer and one blank left empty: only the filled blank counts.
+    fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check answers' }));
+    await waitFor(() => expect(progress().attempts).toHaveLength(1));
+    expect(progress().attempts[0]).toMatchObject({ mode: 'notes', correct: 1, total: 1, missed: [] });
+
+    // Checking the unchanged answers again adds no attempt.
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await screen.findByRole('heading', { name: '1 of 2 correct' });
+    await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+    expect(progress().attempts).toHaveLength(1);
+
+    // Filling the blank and checking counts just that new answer; the full score still shows.
+    fireEvent.click(screen.getAllByRole('button', { name: /Retry incorrect/ })[0]);
+    await waitFor(() => expect((screen.getByLabelText('Blank 2') as HTMLInputElement).value).toBe(''));
+    fireEvent.change(screen.getByLabelText('Blank 2'), { target: { value: 'glucose' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(progress().attempts).toHaveLength(2));
+    expect(progress().attempts[1]).toMatchObject({ mode: 'notes', correct: 1, total: 1, missed: [] });
+    expect(await screen.findByRole('heading', { name: '2 of 2 correct' })).toBeTruthy();
   });
 
   it('shows a server error alert and keeps the pasted text', async () => {
