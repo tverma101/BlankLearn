@@ -36,9 +36,11 @@ const EMPTY: SetProgress = { starred: [], known: [], learning: [], mastery: {}, 
 function masteryOf(value: unknown): LearnState['mastery'] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   return Object.fromEntries(
-    Object.entries(value).filter(
-      (entry): entry is [string, 0 | 1 | 2 | 3] => /^card_[0-9a-f]{16}$/.test(entry[0]) && [0, 1, 2, 3].includes(entry[1] as number)
-    )
+    Object.entries(value)
+      .filter(
+        (entry): entry is [string, 0 | 1 | 2 | 3] => /^card_[0-9a-f]{16}$/.test(entry[0]) && [0, 1, 2, 3].includes(entry[1] as number)
+      )
+      .slice(0, 1000)
   );
 }
 
@@ -54,10 +56,11 @@ function editsOf(value: unknown): CardEdits {
     out.changed = Object.fromEntries(
       Object.entries(value.changed)
         .filter(([id, v]) => CARD_ID.test(id) && isPair(v))
+        .slice(0, 1000)
         .map(([id, v]) => [id, { term: (v as { term: string }).term, definition: (v as { definition: string }).definition }])
     );
   }
-  if (Array.isArray(value.deleted)) out.deleted = value.deleted.filter((id): id is string => typeof id === 'string' && CARD_ID.test(id));
+  if (Array.isArray(value.deleted)) out.deleted = value.deleted.filter((id): id is string => typeof id === 'string' && CARD_ID.test(id)).slice(0, 1000);
   if (Array.isArray(value.added)) out.added = value.added.filter(isPair).map((v) => ({ term: v.term, definition: v.definition })).slice(0, 200);
   return out;
 }
@@ -70,7 +73,7 @@ function reviewOf(value: unknown): Record<string, ReviewItem> {
     Number.isInteger(v.due) &&
     Number.isInteger(v.seen) &&
     Number.isInteger(v.misses);
-  return Object.fromEntries(Object.entries(value).filter(([id, v]) => CARD_ID.test(id) && ok(v))) as Record<string, ReviewItem>;
+  return Object.fromEntries(Object.entries(value).filter(([id, v]) => CARD_ID.test(id) && ok(v)).slice(0, 1000)) as Record<string, ReviewItem>;
 }
 
 function attemptsOf(value: unknown): Attempt[] {
@@ -89,12 +92,37 @@ function attemptsOf(value: unknown): Attempt[] {
         (a.correct as number) <= (a.total as number) &&
         Array.isArray(a.missed)
     )
-    .map(({ check, ...a }) => ({
-      ...a,
-      ...(check === 'local' || check === 'ai' ? { check } : {}),
-      missed: a.missed.filter((id) => typeof id === 'string' && CARD_ID.test(id))
+    .map((a) => ({
+      at: a.at,
+      mode: a.mode,
+      correct: a.correct,
+      total: a.total,
+      ...(a.check === 'local' || a.check === 'ai' ? { check: a.check } : {}),
+      missed: a.missed.filter((id): id is string => typeof id === 'string' && CARD_ID.test(id)).slice(0, 200)
     }))
     .slice(-MAX_ATTEMPTS);
+}
+
+/** A stored progress value with anything malformed dropped; also used to read a set backup's progress. */
+export function progressFrom(value: unknown): SetProgress {
+  if (!isRecord(value)) return { ...EMPTY };
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+  // A backup file is untrusted input, unlike this browser's own stored progress:
+  // only card-id-shaped entries survive, and the lists are capped.
+  const ids = (v: unknown, cap: number) =>
+    (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && CARD_ID.test(x)) : []).slice(0, cap);
+  return {
+    starred: ids(value.starred, 1000),
+    known: ids(value.known, 200),
+    learning: ids(value.learning, 200),
+    mastery: masteryOf(value.mastery),
+    testBest: num(value.testBest),
+    matchBest: num(value.matchBest),
+    cardCount: num(value.cardCount),
+    edits: editsOf(value.edits),
+    review: reviewOf(value.review),
+    attempts: attemptsOf(value.attempts)
+  };
 }
 
 /** Load progress for one set, dropping anything malformed. */
@@ -103,21 +131,7 @@ export function loadProgress(setId: string): SetProgress {
     // Progress the browser refused to store stays in use for this visit until a retry saves it.
     const raw = unsavedValue(PREFIX + setId) ?? localStorage.getItem(PREFIX + setId);
     if (!raw) return { ...EMPTY };
-    const value = JSON.parse(raw) as Partial<SetProgress>;
-    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
-    const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-    return {
-      starred: ids(value.starred),
-      known: ids(value.known),
-      learning: ids(value.learning),
-      mastery: masteryOf(value.mastery),
-      testBest: num(value.testBest),
-      matchBest: num(value.matchBest),
-      cardCount: num(value.cardCount),
-      edits: editsOf(value.edits),
-      review: reviewOf(value.review),
-      attempts: attemptsOf(value.attempts)
-    };
+    return progressFrom(JSON.parse(raw));
   } catch {
     return { ...EMPTY };
   }
@@ -156,6 +170,36 @@ export function updateStoredProgress(setId: string, change: (progress: SetProgre
   const next = change(loadProgress(setId));
   saveProgress(setId, next);
   return next;
+}
+
+/**
+ * Merge a backup's progress into the progress already stored for a set: lists
+ * union, per-card records take the backup's, best scores keep the higher, and
+ * attempts combine oldest-first within the cap. Card edits stay untouched;
+ * the backup's own edits field is applied by the caller.
+ */
+export function mergeProgress(current: SetProgress, restored: SetProgress): SetProgress {
+  const best = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.max(a, b));
+  const union = (a: string[], b: string[]) => [...new Set([...a, ...b])];
+  // The backup's pile wins: a card sorted differently on each side ends in one pile only.
+  const known = union(current.known, restored.known).filter((id) => !restored.learning.includes(id));
+  const learning = union(current.learning, restored.learning).filter((id) => !restored.known.includes(id));
+  // Restoring the same backup twice must not count its sittings twice.
+  const attemptKey = (a: Attempt) => `${a.at}|${a.mode}|${a.correct}|${a.total}|${a.check ?? ''}|${a.missed.join(',')}`;
+  const currentKeys = new Set(current.attempts.map(attemptKey));
+  const fresh = restored.attempts.filter((a) => !currentKeys.has(attemptKey(a)));
+  return {
+    ...current,
+    starred: union(current.starred, restored.starred),
+    known,
+    learning,
+    mastery: { ...current.mastery, ...restored.mastery },
+    testBest: best(current.testBest, restored.testBest),
+    matchBest: best(current.matchBest, restored.matchBest),
+    cardCount: best(current.cardCount, restored.cardCount),
+    review: { ...current.review, ...restored.review },
+    attempts: [...current.attempts, ...fresh].sort((a, b) => a.at - b.at).slice(-MAX_ATTEMPTS)
+  };
 }
 
 export function addAttempt(progress: SetProgress, attempt: Attempt): SetProgress {

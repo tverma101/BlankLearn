@@ -6,6 +6,8 @@ import { addedCardId, applyCardEdits, type CardEdits, type StudyCard } from '../
 import { plain } from '../core/card-text';
 import { promptStatesAnswer } from '../core/leaks';
 import { normalizeAnswer } from '../core/normalize';
+import type { ManualOverrides } from '../core/types';
+import { progressFrom, type SetProgress } from './studyStore';
 
 export type CardPair = { term: string; definition: string };
 
@@ -143,18 +145,57 @@ export type SetBackup = {
   difficulty: number;
   edits: CardEdits;
   cards: CardPair[];
+  /** Hand-picked blanks for the notes, when the set has any. Absent in older backups. */
+  overrides?: ManualOverrides;
+  /** Study progress (known, mastery, review dates, attempts). Absent in older backups. */
+  progress?: SetProgress;
 };
 
-export function buildBackup(input: { title: string; sourceMarkdown: string; difficulty: number; edits: CardEdits; cards: readonly StudyCard[] }): string {
+export function buildBackup(input: {
+  title: string;
+  sourceMarkdown: string;
+  difficulty: number;
+  edits: CardEdits;
+  cards: readonly StudyCard[];
+  overrides?: ManualOverrides;
+  progress?: SetProgress;
+}): string {
   const backup: SetBackup = {
     format: BACKUP_FORMAT,
     title: input.title,
     sourceMarkdown: input.sourceMarkdown,
     difficulty: input.difficulty,
     edits: input.edits,
-    cards: input.cards.map((c) => ({ term: c.term, definition: c.definition }))
+    cards: input.cards.map((c) => ({ term: c.term, definition: c.definition })),
+    ...(input.overrides ? { overrides: input.overrides } : {}),
+    ...(input.progress ? { progress: input.progress } : {})
   };
   return `${JSON.stringify(backup, null, 2)}\n`;
+}
+
+/** Hand-picked blank ranges that fit these notes; anything else is dropped, as when a recent set is read. */
+function overridesOf(value: unknown, sourceLength: number): ManualOverrides | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const list = (v: unknown) =>
+    (Array.isArray(v) ? v : [])
+      .filter((s): s is { range: { start: number; end: number } } => {
+        const r = (s as { range?: { start?: unknown; end?: unknown } } | null)?.range;
+        return (
+          Boolean(r) &&
+          Number.isInteger(r?.start) &&
+          Number.isInteger(r?.end) &&
+          (r!.start as number) >= 0 &&
+          (r!.end as number) > (r!.start as number) &&
+          (r!.end as number) <= sourceLength
+        );
+      })
+      .map((s) => ({ range: { start: s.range.start, end: s.range.end } }))
+      .slice(0, 200);
+  const v = value as Record<string, unknown>;
+  const include = list(v.include);
+  const exclude = list(v.exclude);
+  if (!include.length && !exclude.length) return undefined;
+  return { ...(include.length ? { include } : {}), ...(exclude.length ? { exclude } : {}) };
 }
 
 /** Read a set backup, or null when the text is not one. */
@@ -174,7 +215,9 @@ export function parseBackup(text: string): SetBackup | null {
     sourceMarkdown: v.sourceMarkdown,
     difficulty: typeof v.difficulty === 'number' && Number.isFinite(v.difficulty) ? Math.min(100, Math.max(0, Math.round(v.difficulty))) : 45,
     edits: v.edits && typeof v.edits === 'object' ? v.edits : {},
-    cards: Array.isArray(v.cards) ? v.cards.filter((c): c is CardPair => typeof c?.term === 'string' && typeof c?.definition === 'string') : []
+    cards: Array.isArray(v.cards) ? v.cards.filter((c): c is CardPair => typeof c?.term === 'string' && typeof c?.definition === 'string') : [],
+    ...(overridesOf(v.overrides, v.sourceMarkdown.length) ? { overrides: overridesOf(v.overrides, v.sourceMarkdown.length) } : {}),
+    ...(v.progress && typeof v.progress === 'object' ? { progress: progressFrom(v.progress) } : {})
   };
 }
 

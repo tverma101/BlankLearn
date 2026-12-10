@@ -35,7 +35,7 @@ import PrivacyNote from './components/PrivacyNote';
 import { enabledConnections } from './ai/connections';
 import type { AskContext } from './ai/ask';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
-import { addAttempt, clearAllProgress, clearProgress, loadProgress, saveProgress, updateStoredProgress, type SetProgress } from './studyStore';
+import { addAttempt, clearAllProgress, clearProgress, loadProgress, mergeProgress, saveProgress, updateStoredProgress, type SetProgress } from './studyStore';
 import { TOP_BOX, type ReviewOutcome } from '../core/review';
 import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
 import { SAMPLE_MARKDOWN } from './sample';
@@ -974,9 +974,12 @@ export default function App() {
         setError('That backup holds more than 100 KB of notes.');
         return;
       }
-      updateStoredProgress(recentIdFor(backup.sourceMarkdown), (p) => ({ ...p, edits: backup.edits }));
+      updateStoredProgress(recentIdFor(backup.sourceMarkdown), (p) => ({
+        ...(backup.progress ? mergeProgress(p, backup.progress) : p),
+        edits: backup.edits
+      }));
       setImportOpen(false);
-      void startQuiz(backup.sourceMarkdown, backup.difficulty, undefined, 'flashcards');
+      void startQuiz(backup.sourceMarkdown, backup.difficulty, backup.overrides, 'flashcards');
     },
     [startQuiz]
   );
@@ -2224,7 +2227,13 @@ export default function App() {
                     onOpen={openMode}
                     onReview={openReview}
                   />
-                  <SetCardList key={study.setId} title={quizTitle} difficulty={generationInput.difficulty} study={study} />
+                  <SetCardList
+                    key={study.setId}
+                    title={quizTitle}
+                    difficulty={generationInput.difficulty}
+                    study={study}
+                    overrides={generationInput.overrides}
+                  />
                 </>
               )}
 
@@ -2271,6 +2280,7 @@ export default function App() {
                   mode={mode}
                   title={quizTitle}
                   difficulty={generationInput.difficulty}
+                  overrides={generationInput.overrides}
                   study={study}
                   onAsk={hasAi ? (text, context) => askAi(text, openSetId, context) : undefined}
                   ai={settings.ai}
