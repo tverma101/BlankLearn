@@ -752,14 +752,16 @@ export default function App() {
       );
       if (epoch !== requestEpoch.current) return;
       justGraded.current = true;
-      const previous = prevGradeRef.current;
-      prevGradeRef.current = result;
       setGrade(result);
       // The cards map each answer to a card for review. Record once they arrive, so
       // a grade that lands mid-load still feeds the missed card into review; showing
-      // the result never waits on them.
+      // the result never waits on them. The previous-grade snapshot advances only
+      // here, so a recording dropped by a newer check never swallows an attempt.
       void notesStudy.waitForCards().then((cards) => {
-        if (epoch === requestEpoch.current) recordNotesAttempt(result, cards, notesStudy, previous);
+        if (epoch !== requestEpoch.current) return;
+        const previous = prevGradeRef.current;
+        prevGradeRef.current = result;
+        recordNotesAttempt(result, cards, notesStudy, previous);
       });
       updateRecent((list) =>
         recordRecentScore(
