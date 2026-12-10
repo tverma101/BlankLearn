@@ -1,6 +1,7 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import {
   describeModel,
+  insecureEndpointWarning,
   modelInfo,
   newConnection,
   pickModel,
@@ -40,6 +41,7 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
   const key = useApiKey(connection.id);
   const [draft, setDraft] = useState('');
   const inputId = useId();
+  useEffect(() => setDraft(''), [connection.id]);
   if (key) {
     return (
       <p className="ai-key-row">
@@ -269,6 +271,10 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
     }
   };
   const lastTest = connection.test;
+  const endpointWarning =
+    connection.type === 'custom'
+      ? insecureEndpointWarning(typeof window === 'undefined' ? '' : window.location.href, connection.baseUrl)
+      : null;
 
   return (
     <li className={`conn${connection.disabled ? ' is-off' : ''}`} aria-label={connection.name}>
@@ -329,6 +335,11 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
             onChange={(event) => change((c) => ({ ...c, baseUrl: event.target.value.trim() }))}
           />
         </label>
+      )}
+      {connection.type === 'custom' && endpointWarning && (
+        <p className="field-error conn-note" role="status">
+          {endpointWarning}
+        </p>
       )}
       {connection.type === 'custom' && info.note && <p className="meta conn-note">{info.note}</p>}
       <div className="conn-row">

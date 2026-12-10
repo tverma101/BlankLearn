@@ -1,14 +1,37 @@
 import { useCallback, useEffect, useState } from 'react';
 
-export type ToastValue = { text: string; undo?: () => void };
+export type ToastValue = {
+  text: string;
+  undo?: () => void;
+  /**
+   * Toasts in the same group merge while one is showing: the counts add up, the text is
+   * `label(total)`, and one Undo reverses every merged action, newest first.
+   */
+  group?: { key: string; count: number; label: (count: number) => string };
+};
 
 /** How long a toast stays before it goes; hovering or focusing it holds it. */
 const TOAST_MS = 6000;
 
-/** One toast at a time: a newer one replaces the last (whose undo window then closes). */
+/** Fold `next` into the showing toast when both belong to one group; otherwise `next` replaces it. */
+export function mergeToast(prev: ToastValue | null, next: ToastValue): ToastValue {
+  if (!prev?.group || !next.group || prev.group.key !== next.group.key || !prev.undo || !next.undo) return next;
+  const count = prev.group.count + next.group.count;
+  const [first, second] = [next.undo, prev.undo];
+  return {
+    text: next.group.label(count),
+    undo: () => {
+      first();
+      second();
+    },
+    group: { ...next.group, count }
+  };
+}
+
+/** One toast at a time: a newer one replaces the last (whose undo window then closes) unless they merge. */
 export function useToast(): [ToastValue | null, (toast: ToastValue) => void, () => void] {
   const [toast, setToast] = useState<ToastValue | null>(null);
-  const show = useCallback((next: ToastValue) => setToast(next), []);
+  const show = useCallback((next: ToastValue) => setToast((prev) => mergeToast(prev, next)), []);
   const dismiss = useCallback(() => setToast(null), []);
   return [toast, show, dismiss];
 }

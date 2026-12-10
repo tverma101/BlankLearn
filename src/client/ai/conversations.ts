@@ -1,0 +1,222 @@
+/**
+ * Ask AI conversations: several saved threads instead of one blob. Version 1
+ * lived in `blanklearn:chat:v1`; the first load moves those messages into one
+ * conversation without changing them, then removes the v1 key only after the
+ * v2 write succeeds. Pure apart from load/save; no network here.
+ */
+
+import { parseChat, MAX_MESSAGES, type ChatMessage } from './chat';
+import type { AiChoice } from './connections';
+
+export const CONVERSATIONS_KEY = 'blanklearn:chat:v2';
+export const LEGACY_CHAT_KEY = 'blanklearn:chat:v1';
+
+/** Enough threads for a term, without letting storage grow without bound. */
+export const MAX_CONVERSATIONS = 60;
+/** About 1.5 M UTF-16 characters, comfortably below a 5 MB localStorage quota. */
+export const MAX_CONVERSATIONS_CHARS = 1_500_000;
+export const MAX_TITLE_CHARS = 80;
+
+export type Conversation = {
+  id: string;
+  title: string;
+  /** The set this conversation was started from, when there was one. */
+  setId?: string;
+  createdAt: number;
+  updatedAt: number;
+  /** The model picked for this conversation; Settings keeps the default. */
+  model?: AiChoice;
+  messages: ChatMessage[];
+};
+
+export type SaveResult = { ok: true; bytes: number } | { ok: false; bytes: number; error: string };
+
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+function storage(): Store | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+const isId = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/i.test(v);
+const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
+const isChoice = (v: unknown): v is AiChoice =>
+  Boolean(v) &&
+  typeof v === 'object' &&
+  typeof (v as AiChoice).connectionId === 'string' &&
+  /^[a-z0-9-]{1,40}$/.test((v as AiChoice).connectionId) &&
+  typeof (v as AiChoice).model === 'string' &&
+  Boolean((v as AiChoice).model.trim()) &&
+  (v as AiChoice).model.length <= 200;
+
+/** A title for a conversation: the first thing the learner asked, shortened. */
+export function conversationTitle(messages: readonly ChatMessage[], fallback = 'New conversation'): string {
+  const first = messages.find((m) => m.role === 'user' && m.content.trim());
+  const text = first?.content.replace(/\s+/g, ' ').trim() ?? '';
+  return (text || fallback).slice(0, MAX_TITLE_CHARS);
+}
+
+/** A stable id for a new conversation. The timestamp keeps saved order readable. */
+export function newConversationId(now = Date.now(), random = Math.random): string {
+  const suffix = Math.floor(random() * 36 ** 6).toString(36).padStart(6, '0');
+  return `c${now.toString(36)}${suffix}`;
+}
+
+export function newConversation(input: { setId?: string | null; model?: AiChoice | null; now?: number; id?: string } = {}): Conversation {
+  const now = input.now ?? Date.now();
+  return {
+    id: input.id ?? newConversationId(now),
+    title: 'New conversation',
+    createdAt: now,
+    updatedAt: now,
+    messages: [],
+    ...(input.setId ? { setId: input.setId } : {}),
+    ...(input.model ? { model: input.model } : {})
+  };
+}
+
+function parseConversation(value: unknown): Conversation | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  if (!isId(v.id) || typeof v.title !== 'string' || !isTime(v.createdAt) || !isTime(v.updatedAt)) return null;
+  const messages = Array.isArray(v.messages)
+    ? v.messages
+        .filter(
+          (m): m is ChatMessage =>
+            Boolean(m) &&
+            typeof m === 'object' &&
+            ((m as ChatMessage).role === 'user' || (m as ChatMessage).role === 'assistant') &&
+            typeof (m as ChatMessage).content === 'string' &&
+            isTime((m as ChatMessage).at)
+        )
+        .map((m) => ({ ...m, content: m.content.slice(0, 40_000) }))
+        .slice(-MAX_MESSAGES)
+    : [];
+  return {
+    id: v.id,
+    title: v.title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE_CHARS) || conversationTitle(messages),
+    createdAt: v.createdAt,
+    updatedAt: v.updatedAt,
+    ...(typeof v.setId === 'string' && /^[0-9a-f]{8}$/.test(v.setId) ? { setId: v.setId } : {}),
+    ...(isChoice(v.model) ? { model: v.model } : {}),
+    messages
+  };
+}
+
+/** One conversation from the v1 message list, keeping every message and action. */
+function fromLegacy(messages: ChatMessage[], now = Date.now()): Conversation {
+  const first = messages[0]?.at ?? now;
+  const last = messages[messages.length - 1]?.at ?? first;
+  return {
+    id: 'legacy',
+    title: conversationTitle(messages, 'Earlier conversation'),
+    createdAt: first,
+    updatedAt: last,
+    messages
+  };
+}
+
+/**
+ * Read a v2 list. When there is no v2 key at all, a v1 message list (when
+ * present) becomes one conversation. An explicit empty v2 list stays empty.
+ */
+export function parseConversations(raw: string | null, legacyRaw: string | null = null): Conversation[] {
+  let value: unknown = null;
+  if (raw !== null) {
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      value = null;
+    }
+    if (Array.isArray(value)) {
+      return value
+        .map(parseConversation)
+        .filter((c): c is Conversation => Boolean(c))
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, MAX_CONVERSATIONS);
+    }
+    return [];
+  }
+  const legacy = parseChat(legacyRaw);
+  return legacy.length ? [fromLegacy(legacy)] : [];
+}
+
+export function loadConversations(store: Store | null = storage()): Conversation[] {
+  try {
+    const raw = store?.getItem(CONVERSATIONS_KEY) ?? null;
+    const conversations = parseConversations(raw, raw === null ? (store?.getItem(LEGACY_CHAT_KEY) ?? null) : null);
+    if (raw === null && conversations.length) {
+      // Move the v1 thread to v2 only when the write succeeds; a blocked or
+      // full store keeps v1 so the learner loses nothing.
+      const saved = saveConversations(conversations, store);
+      if (saved.ok) store?.removeItem(LEGACY_CHAT_KEY);
+    }
+    return conversations;
+  } catch {
+    return [];
+  }
+}
+
+export function conversationsText(conversations: readonly Conversation[]): string {
+  return JSON.stringify(conversations);
+}
+
+/** Save every conversation. A full store is reported, never silently dropped. */
+export function saveConversations(conversations: readonly Conversation[], store: Store | null = storage()): SaveResult {
+  const text = conversationsText(conversations);
+  const bytes = text.length * 2;
+  if (text.length > MAX_CONVERSATIONS_CHARS) {
+    return {
+      ok: false,
+      bytes,
+      error: `This would use about ${formatStorage(bytes)}, more than the ${formatStorage(MAX_CONVERSATIONS_CHARS * 2)} conversation limit. Export or delete an old conversation.`
+    };
+  }
+  try {
+    if (!store) throw new Error('no storage');
+    store.setItem(CONVERSATIONS_KEY, text);
+    return { ok: true, bytes };
+  } catch {
+    return {
+      ok: false,
+      bytes,
+      error: `The browser could not save about ${formatStorage(bytes)} of conversations. Export or delete an old conversation.`
+    };
+  }
+}
+
+/** Conversations whose title or any message matches every word of the query, newest first. */
+export function searchConversations(conversations: readonly Conversation[], query: string): Conversation[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [...conversations].sort((a, b) => b.updatedAt - a.updatedAt);
+  return conversations
+    .filter((c) => {
+      const hay = `${c.title}\n${c.messages.map((m) => m.content).join('\n')}`.toLowerCase();
+      return words.every((w) => hay.includes(w));
+    })
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** Markdown for one conversation: order, roles and cards fences kept as written. */
+export function conversationToMarkdown(conversation: Conversation, now = new Date()): string {
+  const lines = [
+    `# ${conversation.title}`,
+    '',
+    `Exported ${now.toISOString().slice(0, 10)}`,
+    ...(conversation.setId ? [`Set: ${conversation.setId}`] : []),
+    ''
+  ];
+  for (const message of conversation.messages) {
+    lines.push(message.role === 'user' ? '## You' : '## AI', '', message.content.trim(), '');
+  }
+  return `${lines.join('\n').trim()}\n`;
+}
+
+export function formatStorage(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}

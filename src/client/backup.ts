@@ -5,6 +5,8 @@
  * hold only 4 KB). AI keys are never in storage, so never in a backup.
  */
 
+import { parseSettings } from './settings';
+
 export const BACKUP_ALL_FORMAT = 'blanklearn-backup-v1';
 const PREFIX = 'blanklearn:';
 /** Keys a backup may restore. Anything else in a file is ignored. */
@@ -14,7 +16,9 @@ const ALLOWED = [
   /^blanklearn:set:v1:[0-9a-f]{8}$/,
   /^blanklearn:settings:v1$/,
   /^blanklearn:chat:v1$/,
+  /^blanklearn:chat:v2$/,
   /^blanklearn:create:v1$/,
+  /^blanklearn:create:v2$/,
   /^blanklearn:appearance$/,
   /^blanklearn:theme$/,
   /^blanklearn:rail$/,
@@ -45,11 +49,15 @@ export function ownKeys(store: StorageLike | null = storage()): string[] {
 
 export type FullBackup = { format: typeof BACKUP_ALL_FORMAT; exportedAt: string; entries: Record<string, string> };
 
+function cleanEntry(key: string, value: string): string {
+  return key === 'blanklearn:settings:v1' ? JSON.stringify(parseSettings(value)) : value;
+}
+
 export function buildFullBackup(now = new Date(), store: StorageLike | null = storage()): string {
   const entries: Record<string, string> = {};
   for (const key of ownKeys(store)) {
     const value = store?.getItem(key);
-    if (typeof value === 'string' && ALLOWED.some((re) => re.test(key))) entries[key] = value;
+    if (typeof value === 'string' && ALLOWED.some((re) => re.test(key))) entries[key] = cleanEntry(key, value);
   }
   const backup: FullBackup = { format: BACKUP_ALL_FORMAT, exportedAt: now.toISOString(), entries };
   return `${JSON.stringify(backup)}\n`;
@@ -68,7 +76,7 @@ export function parseFullBackup(text: string): FullBackup | null {
   if (v.format !== BACKUP_ALL_FORMAT || !v.entries || typeof v.entries !== 'object') return null;
   const entries: Record<string, string> = {};
   for (const [key, val] of Object.entries(v.entries)) {
-    if (typeof val === 'string' && val.length <= MAX_VALUE_CHARS && ALLOWED.some((re) => re.test(key))) entries[key] = val;
+    if (typeof val === 'string' && val.length <= MAX_VALUE_CHARS && ALLOWED.some((re) => re.test(key))) entries[key] = cleanEntry(key, val);
   }
   return { format: BACKUP_ALL_FORMAT, exportedAt: typeof v.exportedAt === 'string' ? v.exportedAt : '', entries };
 }

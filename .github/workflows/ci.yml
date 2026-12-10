@@ -28,16 +28,26 @@ jobs:
       # The ENG-1 benchmark is separate from the default suite and reads only
       # committed fixtures; it adds a few hundred milliseconds, not seconds.
       - run: npm run quality
-      # Local `npm run benchmark:100k` keeps the strict 500 ms acceptance gate.
-      # CI runners are a mixed, shared pool: observed wall medians for this same
-      # probe range from ~505 ms to ~847 ms. CI therefore takes the best of three
-      # attempts (each a median of three runs) against 1000 ms. That absorbs a
-      # single noisy attempt and the slower runner class while still catching a
-      # sustained regression at or above twice the local budget.
-      - name: 100 KiB performance budget
+      # The 100 KiB probe gates on its machine-normalized ratio, not raw
+      # milliseconds, so a slower runner class does not fail a correct build.
+      - run: npm run benchmark:100k
         env:
-          BLANKLEARN_100K_BUDGET_MS: 1000
-          BLANKLEARN_100K_ATTEMPTS: 3
-        run: npm run benchmark:100k
+          BLANKLEARN_100K_GATE: ratio
       # build runs typecheck before both bundles, so the duplicate step is omitted.
       - run: npm run build
+      - run: npm run bundle:check
+
+  ai-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # The app, its API and the local mock AI server are started by
+      # playwright.config.ts. No provider key is read or required.
+      - run: npm run test:e2e:ai

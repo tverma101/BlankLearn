@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CardEdits, StudyCard } from '../../core/facts';
 import type { ReviewOutcome } from '../../core/review';
 import type { TestResult } from '../../core/study';
@@ -13,10 +13,13 @@ import Learn from './Learn';
 import Match, { formatTenths } from './Match';
 import NavIcon from './NavIcon';
 import PracticeTest from './PracticeTest';
-import Recall from './Recall';
 import ProgressPanel from './ProgressPanel';
 import SetCards from './SetCards';
 import type { OnAsk } from '../ai/ask';
+import type { AiSettings } from '../ai/connections';
+
+// Recall's Markdown/math renderer is large and this mode is opened rarely.
+const Recall = lazy(() => import('./Recall'));
 
 /** A set's home (overview) or one of its study modes, each on its own page. */
 export type Mode = 'overview' | 'blanks' | 'flashcards' | 'learn' | 'test' | 'match' | 'recall';
@@ -173,6 +176,8 @@ type ModeProps = {
   study: StudySetState;
   /** Ask the learner's AI about a card or a miss; absent when no AI is connected. */
   onAsk?: OnAsk;
+  /** AI connections, for Recall's optional accuracy check. */
+  ai?: AiSettings;
 };
 
 function CardsLoading() {
@@ -289,7 +294,7 @@ export function ModeGrid({ study, blanks, onOpen, onReview }: HomeProps) {
 }
 
 /** The study screen for one card-based mode. */
-export function StudyMode({ mode, title, difficulty, study, onAsk, onOpenMode }: ModeProps) {
+export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMode }: ModeProps) {
   const { cards, cardsError, progress, updateProgress, source } = study;
   const toggleStar = useCallback((id: string) => updateProgress((p) => ({ ...p, starred: toggle(p.starred, id) })), [updateProgress]);
   const answered = useCallback(
@@ -367,25 +372,27 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, onOpenMode }:
   }
   if (mode === 'recall') {
     return (
-      <Recall
-        title={title}
-        notes={source.sourceMarkdown}
-        cards={cards}
-        best={recallBest(progress)}
-        onAsk={onAsk}
-        onChecked={({ recalled, missed }) =>
-          updateProgress((p) => {
-            const withAttempt = addAttempt(p, { at: Date.now(), mode: 'recall', correct: recalled.length, total: recalled.length + missed.length, missed });
-            const outcomes = [...recalled.map((id) => [id, 'self-known'] as [string, ReviewOutcome]), ...missed.map((id) => [id, 'self-learning'] as [string, ReviewOutcome])];
-            return recordOutcomes(withAttempt, outcomes, today());
-          })
-        }
-        onStudyMissed={(ids) => {
-          // A new flashcards pass with only the missed cards left to sort: the recalled ones count as known.
-          updateProgress((p) => ({ ...p, known: cards.map((c) => c.id).filter((id) => !ids.includes(id)), learning: [] }));
-          onOpenMode?.('flashcards');
-        }}
-      />
+      <Suspense fallback={<CardsLoading />}>
+        <Recall
+          title={title}
+          notes={source.sourceMarkdown}
+          cards={cards}
+          best={recallBest(progress)}
+          ai={ai}
+          onChecked={({ recalled, missed }, check) =>
+            updateProgress((p) => {
+              const withAttempt = addAttempt(p, { at: Date.now(), mode: 'recall', correct: recalled.length, total: recalled.length + missed.length, missed, check });
+              const outcomes = [...recalled.map((id) => [id, 'self-known'] as [string, ReviewOutcome]), ...missed.map((id) => [id, 'self-learning'] as [string, ReviewOutcome])];
+              return recordOutcomes(withAttempt, outcomes, today());
+            })
+          }
+          onStudyMissed={(ids) => {
+            // A new flashcards pass with only the missed cards left to sort: the recalled ones count as known.
+            updateProgress((p) => ({ ...p, known: cards.map((c) => c.id).filter((id) => !ids.includes(id)), learning: [] }));
+            onOpenMode?.('flashcards');
+          }}
+        />
+      </Suspense>
     );
   }
   return (

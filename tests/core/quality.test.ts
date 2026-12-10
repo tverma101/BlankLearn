@@ -280,6 +280,41 @@ describe('automatic blank quality', () => {
     }
   });
 
+  it('selects a name-led plural compound subject as a whole term', () => {
+    const source = 'Electron transport chains produce ATP in mitochondria.';
+    for (const difficulty of [50, 75, 100]) {
+      expect(blankTexts(source, difficulty)).toEqual(['Electron transport chains']);
+    }
+    // A proper prefix is upgraded to the complete term, never emitted alone.
+    const included = generateCloze({
+      sourceMarkdown: source,
+      difficulty: 50,
+      overrides: { include: [{ text: 'Electron transport' }] },
+    });
+    expect(
+      included.blanks.map((blank) => source.slice(blank.range.start, blank.range.end)),
+    ).toEqual(['Electron transport chains']);
+  });
+
+  it('keeps the name-led plural compound whole before release and generate', () => {
+    for (const source of [
+      'Electron transport chains release energy.',
+      'Electron transport chains generate energy.',
+    ]) {
+      for (const difficulty of [50, 75, 100]) {
+        expect(blankTexts(source, difficulty)).toEqual(['Electron transport chains']);
+      }
+      const included = generateCloze({
+        sourceMarkdown: source,
+        difficulty: 50,
+        overrides: { include: [{ text: 'Electron transport' }] },
+      });
+      expect(
+        included.blanks.map((blank) => source.slice(blank.range.start, blank.range.end)),
+      ).toEqual(['Electron transport chains']);
+    }
+  });
+
   it('keeps illustrative examples intact while blanking the surrounding concept', () => {
     const source =
       '**Entropy** measures the number of accessible microstates. ' +
@@ -533,6 +568,70 @@ describe('automatic blank quality', () => {
       expect(blankTexts('Gap junctions fix carbon.', difficulty), `@${difficulty}`).toEqual([
         'carbon',
       ]);
+    }
+  });
+
+  it('keeps an unproven plural subject whole before a noun-shaped predicate', () => {
+    // `fibers` and `proteins` carry no noun-suffix morphology, so they read as
+    // 3sg predicates and cut the subject, exposing `Spindle` or `Motor` as a
+    // half-term. `function` is spelled like a noun but is the predicate here.
+    for (const difficulty of [50, 70, 85, 100]) {
+      const spindle = blankTexts('Spindle fibers function during mitosis.', difficulty);
+      expect(spindle, `spindle @${difficulty}`).not.toContain('Spindle');
+      const ion = blankTexts('Ion channels function in signalling.', difficulty);
+      expect(ion, `ion @${difficulty}`).not.toContain('Ion');
+      // A phrase may not start on the predicate of the subject before it.
+      // Once the whole subject is provable it is the blank at 50; every
+      // difficulty still blanks a whole term, never the verb tail.
+      const motor = blankTexts('Motor proteins function in transport.', difficulty);
+      expect(motor, `motor @${difficulty}`).not.toContain('function in transport');
+      expect(motor, `motor @${difficulty}`).toEqual(
+        difficulty === 50 ? ['Motor proteins'] : ['transport'],
+      );
+      // The proven compound subject keeps its whole span.
+      expect(
+        blankTexts('Gap junctions function in signalling.', difficulty),
+        `gap @${difficulty}`,
+      ).toEqual(['Gap junctions']);
+    }
+  });
+
+  it('never blanks a productive verb tail after a plural subject', () => {
+    // `phosphorylate` is a productive `-ate` verb, so the pair is a clause, not
+    // a compound. The subject and its predicate stay whole: nothing is
+    // blanked rather than offering the verb phrase as a term.
+    for (const difficulty of [50, 70, 85, 100]) {
+      expect(
+        blankTexts('Protein kinases phosphorylate substrates.', difficulty),
+        `verb tail @${difficulty}`,
+      ).toEqual([]);
+      // The same productive class after a sentence-initial plural subject
+      // still blanks its object, so the pair rule did not over-fire.
+      expect(
+        blankTexts('Enzymes decarboxylate pyruvate.', difficulty),
+        `object @${difficulty}`,
+      ).toEqual(difficulty === 50 ? [] : ['pyruvate']);
+    }
+  });
+
+  it('never blanks a modifier half of a plural subject before its predicate', () => {
+    // A determiner-led or sentence-initial modifier in front of a plural head
+    // is a fragment of the subject, not a term. The copula and the clause-end
+    // predicate both prove the head is a subject, so no half is blankable.
+    for (const difficulty of [50, 70, 85, 100]) {
+      expect(
+        blankTexts('The spindle fibers function.', difficulty),
+        `determiner-led @${difficulty}`,
+      ).toEqual([]);
+      expect(
+        blankTexts('Spindle fibers are dynamic.', difficulty),
+        `copula @${difficulty}`,
+      ).toEqual([]);
+      // The 3sg-verb shape keeps its object: `examines` is not a plural head.
+      expect(
+        blankTexts('The apparatus examines function in cells.', difficulty),
+        `3sg control @${difficulty}`,
+      ).toEqual(['apparatus']);
     }
   });
 

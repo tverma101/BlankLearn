@@ -1,0 +1,11 @@
+{
+  "provider": "openai",
+  "description": "A complete call whose argument JSON is truncated, followed by a non-JSON event. The reader must ignore the bad event and hand the truncated arguments to the agent.",
+  "chunks": [
+    "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Trying.\"}}]}\n\n",
+    "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_bad\",\"type\":\"function\",\"function\":{\"name\":\"get_set\",\"arguments\":\"{\\\"setId\\\":\"}}]}}]}\n\n",
+    "data: not-json\n\n",
+    "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
+    "data: [DONE]\n\n"
+  ]
+}

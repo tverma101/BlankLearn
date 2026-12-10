@@ -27,6 +27,15 @@ describe('full backup', () => {
     expect(backup?.entries).toEqual({ 'blanklearn:chat:v1': '[]' });
   });
 
+  it('scrubs secrets planted in settings on restore and export', () => {
+    const settings = JSON.stringify({ dailyGoal: 20, ai: { connections: [{ id: 'openai', type: 'openai', apiKey: 'sk-planted', picked: ['gpt-5-mini'] }], active: null } });
+    const backup = parseFullBackup(JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:settings:v1': settings } }));
+    expect(JSON.stringify(backup)).not.toContain('sk-planted');
+    expect(restoreFullBackup(backup!)).toBe(true);
+    expect(localStorage.getItem('blanklearn:settings:v1')).not.toContain('sk-planted');
+    expect(buildFullBackup()).not.toContain('sk-planted');
+  });
+
   it('deletes only BlankLearn data and reports usage', () => {
     localStorage.setItem('blanklearn:theme', 'light');
     localStorage.setItem('other-app', 'x');

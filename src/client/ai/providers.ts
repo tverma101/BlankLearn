@@ -246,6 +246,7 @@ export function buildRequest(req: ChatRequest): { url: string; init: { method: '
           body: JSON.stringify({
             model,
             stream: true,
+            max_tokens: req.maxTokens ?? 4096,
             messages: openAiMessages(req.system, req.messages),
             ...(tools.length
               ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) }
@@ -561,6 +562,9 @@ export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[]
       if (!isRecord(m) || typeof m.id !== 'string' || !m.id.trim() || m.id.length > 200) continue;
       if (provider === 'openai' && NOT_CHAT.test(m.id)) continue;
       const info: ModelInfo = { id: m.id };
+      // Some OpenAI-compatible servers state whether a model accepts tools;
+      // OpenAI's own list does not, so this stays optional.
+      if (typeof m.tools === 'boolean') info.tools = m.tools;
       if (provider === 'openrouter') {
         info.context = num(m.context_length);
         const params = Array.isArray(m.supported_parameters) ? m.supported_parameters : [];

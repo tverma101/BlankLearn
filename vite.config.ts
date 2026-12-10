@@ -13,6 +13,28 @@ export default defineConfig({
       '/api': `http://localhost:${apiPort}`
     }
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // Markdown and math are used only by lazy screens (the assistant and
+        // card text). Keeping them in their own async chunk stops them from
+        // being hoisted into the entry chunk shared by those screens.
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react',
+              test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,              priority: 20
+            },
+            {
+              name: 'markdown',
+              test: /node_modules[\\/](?:katex|rehype-katex)[\\/]/,
+              includeDependenciesRecursively: false
+            }
+          ]
+        }
+      }
+    }
+  },
   test: {
     environment: 'node',
     globals: true,

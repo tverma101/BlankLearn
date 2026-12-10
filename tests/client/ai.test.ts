@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { appGuide, cardsFromReply, internalRoute, parseChat, systemPrompt } from '../../src/client/ai/chat';
-import { enabledConnections, newConnection, parseAiSettings, pickModel, removeConnection, resolveChoice, testResult, unpickModel } from '../../src/client/ai/connections';
+import { enabledConnections, insecureEndpointWarning, newConnection, parseAiSettings, pickModel, removeConnection, resolveChoice, testResult, unpickModel } from '../../src/client/ai/connections';
 import { loadSettings, saveSettings } from '../../src/client/settings';
 import { testedAgo } from '../../src/client/components/AiConnections';
 import { createPrompt, notesFromReply, parseCreate } from '../../src/client/ai/create';
@@ -90,12 +90,21 @@ describe('AI providers (bring your own key)', () => {
     await expect(collect({ ...base, provider: 'custom', apiKey: '', baseUrl: '' }, sseResponse([]))).rejects.toThrow(/server address/);
   });
 
-  it('keeps keys per connection, in memory only', () => {
+  it('keeps keys per connection, in memory only, and sends each connection only its own key', () => {
+    const other = 'sk-test-other-0987654321';
     setApiKey('openai', ` ${KEY} `);
+    setApiKey('openai-2', other);
     expect(getApiKey('openai')).toBe(KEY);
-    expect(getApiKey('openai-2')).toBe('');
+    expect(getApiKey('openai-2')).toBe(other);
+    const first = buildModelsRequest('openai', getApiKey('openai'));
+    const second = buildModelsRequest('openai', getApiKey('openai-2'));
+    expect((first.headers as Record<string, string>).authorization).toBe(`Bearer ${KEY}`);
+    expect((second.headers as Record<string, string>).authorization).toBe(`Bearer ${other}`);
+    expect(JSON.stringify(first)).not.toContain(other);
+    expect(JSON.stringify(second)).not.toContain(KEY);
     forgetAllKeys();
     expect(getApiKey('openai')).toBe('');
+    expect(getApiKey('openai-2')).toBe('');
   });
 });
 
@@ -197,6 +206,16 @@ describe('AI connections', () => {
     expect(testResult('ok', 'x'.repeat(500), 1).message).toHaveLength(200);
     expect(parseAiSettings({ connections: [{ ...conn, test: { state: 'maybe', message: 'm', at: 1 } }] }).connections[0]?.test).toBeNull();
     vi.unstubAllGlobals();
+  });
+
+  it('warns before an https page calls an http server, without blocking http pages or https servers', () => {
+    const warning = insecureEndpointWarning('https://blanklearn.example/settings/ai', 'http://192.168.1.5:11434/v1');
+    expect(warning).toMatch(/HTTPS.*mixed content/i);
+    expect(warning).toMatch(/will not silently downgrade/i);
+    expect(insecureEndpointWarning('https://blanklearn.example/settings/ai', 'http://localhost:11434/v1')).toMatch(/mixed content/i);
+    expect(insecureEndpointWarning('https://blanklearn.example/settings/ai', 'https://api.openai.com/v1')).toBeNull();
+    expect(insecureEndpointWarning('http://localhost:5173/', 'http://localhost:11434/v1')).toBeNull();
+    expect(insecureEndpointWarning('https://blanklearn.example/', 'not a url')).toBeNull();
   });
 
   it('says how long ago a connection was tested', () => {

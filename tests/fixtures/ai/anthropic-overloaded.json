@@ -1,0 +1,7 @@
+{
+  "provider": "anthropic",
+  "description": "An Anthropic overloaded_error event that must become a readable AiError.",
+  "chunks": [
+    "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded for sk-test-1234567890abcdef\"}}\n\n"
+  ]
+}

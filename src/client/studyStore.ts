@@ -3,8 +3,10 @@ import type { ReviewItem } from '../core/review';
 import type { LearnState } from '../core/study';
 
 export type AttemptMode = 'notes' | 'learn' | 'test' | 'review' | 'recall';
+/** How a recall attempt was checked: deterministically, or with the learner's own AI. */
+export type AttemptCheck = 'local' | 'ai';
 /** One graded sitting. Missed holds card ids only, never answer text. */
-export type Attempt = { at: number; mode: AttemptMode; correct: number; total: number; missed: string[] };
+export type Attempt = { at: number; mode: AttemptMode; correct: number; total: number; missed: string[]; check?: AttemptCheck };
 export const MAX_ATTEMPTS = 60;
 
 /** Per-set study progress, kept in this browser only. Keyed by the notes' hash. */
@@ -86,7 +88,11 @@ function attemptsOf(value: unknown): Attempt[] {
         (a.correct as number) <= (a.total as number) &&
         Array.isArray(a.missed)
     )
-    .map((a) => ({ ...a, missed: a.missed.filter((id) => typeof id === 'string' && CARD_ID.test(id)) }))
+    .map(({ check, ...a }) => ({
+      ...a,
+      ...(check === 'local' || check === 'ai' ? { check } : {}),
+      missed: a.missed.filter((id) => typeof id === 'string' && CARD_ID.test(id))
+    }))
     .slice(-MAX_ATTEMPTS);
 }
 

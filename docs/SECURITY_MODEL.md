@@ -13,7 +13,7 @@ saved library. A learner who peeks should have to go looking.
 | Learn | one round of questions (prompt, and options for choice) | server only; `/api/learn/answer` checks each answer |
 | Flashcards | both sides of every card (`/api/cards`) | none: self-graded |
 | Match | term/definition pairs from `/api/cards` | client, by design: instant feedback is the game |
-| Recall | term/definition pairs from `/api/cards` | none: the learner's write-up is compared with the terms in the browser (`src/core/recall.ts`) and never sent to the server; only the score and missed card ids are saved |
+| Recall | term/definition pairs from `/api/cards` | none for the default check: the write-up is compared with the terms in the browser (`src/core/recall.ts`) and never sent to BlankLearn's server; only the score, missed card ids and whether the check was local or AI-assisted are saved. An optional AI check sends the write-up, the recalled section's notes and its cards only to the learner's own provider, after an explicit click |
 
 Rules that hold for every mode:
 
@@ -64,6 +64,20 @@ never touches the cloze engine, grading or answer keys.
   creation (`blanklearn:create:v1`) are saved in this browser, like notes, and
   are in backups. Provider error text is shown with any copy of the key
   replaced by `[your key]`, and errors are not saved.
+- **Recall accuracy check (AI-14, #168).** The deterministic check stays the
+  default. Only when the learner presses **Check with AI** and then **Send to
+  AI** does the browser send the first 6,000 characters of the write-up (the
+  pre-send panel says when the write-up is longer), the notes of the part
+  being recalled (the chosen section, or the whole note when that is the
+  scope) and those cards' ids, terms and definitions to their selected
+  provider. The pre-send panel lists exactly that; no other set, notes,
+  progress, answer key or key is included. The reply must be JSON with one known
+  `accurate`/`partial`/`incorrect`/`missing` verdict and evidence for every
+  card id; anything else is an error. Verdicts are shown beside the local
+  result, are untrusted and advisory, and cannot change an attempt, card
+  outcome or review schedule until the learner overrides as needed and presses
+  **Confirm and record**. Errors and cancellation record nothing; the local
+  check remains available throughout.
 - **Replies are untrusted text.** They render through react-markdown without
   raw HTML. A link opens in the app only when it is an address the app would
   make itself (`internalRoute` in `src/client/ai/chat.ts`: a screen or a set's
@@ -97,6 +111,41 @@ never touches the cloze engine, grading or answer keys.
   has no study attempts, and restores a set's card edits only while they are
   exactly what the add left; otherwise it says it can't. A card still waiting
   when the panel closes or the page reloads comes back as cancelled.
+- **Prompt injection is not authority.** Notes, card text, provider errors and
+  AI replies are untrusted input. Tool arguments are data, not permission:
+  every write is an action card unless the learner enabled that exact tool's
+  auto-approve, and delete or overwrite operations are never auto-approved.
+  No tool may fetch an arbitrary URL; the only outbound requests are the
+  learner-configured provider endpoints. Navigation is limited to
+  `internalRoute` hash routes, so replies cannot send the browser to an
+  external or `javascript:` address. Tool results are bounded and redacted
+  before they go back to the provider.
+- **Visuals in replies are data, not code.** Ask AI draws four fenced blocks
+  (`src/client/visuals/specs.ts`, `src/client/components/visuals/`); any
+  other block stays text. ```` ```mermaid ```` renders with
+  `securityLevel: 'strict'`, so labels are sanitised and click handlers are
+  off. ```` ```vega-lite ```` is refused if any key is `url`, `href`,
+  `loader` or `baseURL`, or a mark is `image`; it may hold at most 5,000 data
+  values; expressions run through `vega-interpreter` instead of generated
+  code, and the loader rejects every request. ```` ```plot ```` functions are
+  parsed by our own grammar into closures (arithmetic on `x` only; never
+  `eval` or `new Function`, and names resolve as own properties only).
+  ```` ```stats ```` carries only a view name and a set id: the numbers come
+  from the learner's saved progress in this browser, never from the reply,
+  and are not sent anywhere. A block that fails these checks shows why, its
+  source, and an "Ask AI to fix it" button that sends a normal chat message.
+- **Deploying AI over HTTPS.** A custom `http://` server on an `https://` page
+  is mixed content: the browser may block it. Settings shows that warning
+  (`insecureEndpointWarning` in `src/client/ai/connections.ts`) instead of
+  silently downgrading; use an `https://` endpoint or a tunnel. If you set a
+  CSP, put the exact provider origins in `connect-src` —
+  `'self' https://api.openai.com https://api.anthropic.com
+  https://generativelanguage.googleapis.com https://openrouter.ai` — plus any
+  self-hosted endpoint you intend to use, never `*`. Send
+  `Referrer-Policy: strict-origin-when-cross-origin` (or `no-referrer`).
+  Anthropic browser calls require its
+  `anthropic-dangerous-direct-browser-access` opt-in header, which the client
+  already sets because the key is the learner's own and stays in their tab.
 - Tests: `tests/client/ai.test.ts` and `tests/client/screens.test.tsx` check
   that the key is never in storage, cookies, the address or any `/api/` request.
 

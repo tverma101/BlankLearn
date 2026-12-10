@@ -54,6 +54,22 @@ const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typ
 const modelName = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= 200;
 const validUrl = (v: unknown): v is string => typeof v === 'string' && v.length <= 300 && /^https?:\/\/\S+$/.test(v);
 
+/**
+ * A browser on an https page blocks or restricts calls to an http server as
+ * mixed content. Say so before the learner presses Test or Send; never
+ * silently accept a downgrade. A plain http page or an https server is fine.
+ */
+export function insecureEndpointWarning(pageHref: string, baseUrl: string): string | null {
+  try {
+    const page = new URL(pageHref);
+    const endpoint = new URL(baseUrl);
+    if (page.protocol !== 'https:' || endpoint.protocol !== 'http:') return null;
+    return 'This page is served over HTTPS, so the browser may block calls to an http:// server as mixed content. Use an https:// endpoint or a tunnel; BlankLearn will not silently downgrade.';
+  } catch {
+    return null;
+  }
+}
+
 /** A new connection of a type, with an id no other connection uses. */
 export function newConnection(type: ProviderId, existing: readonly AiConnection[]): AiConnection {
   const taken = new Set(existing.map((c) => c.id));

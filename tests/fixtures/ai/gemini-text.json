@@ -1,0 +1,8 @@
+{
+  "provider": "gemini",
+  "description": "Gemini text parts, including a thought part that must be skipped.",
+  "chunks": [
+    "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Checking\",\"thought\":false},{\"text\":\"hidden\",\"thought\":true}]}}]}\n\n",
+    "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\" now.\"}]},\"finishReason\":\"STOP\"}]}\n\n"
+  ]
+}

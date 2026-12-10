@@ -68,14 +68,21 @@ export function titleFromMarkdown(sourceMarkdown: string): string {
   return clip(words.length > 6 ? `${words.slice(0, 6).join(' ')}…` : plain);
 }
 
-/** Keep only range selectors with sane offsets; the server validates the rest. */
-function overridesOf(value: unknown): ManualOverrides | undefined {
+/** Keep only range selectors that fit these notes; the server validates the rest. */
+function overridesOf(value: unknown, sourceLength: number): ManualOverrides | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const list = (v: unknown) =>
     (Array.isArray(v) ? v : [])
       .filter((s): s is { range: { start: number; end: number } } => {
         const r = (s as { range?: { start?: unknown; end?: unknown } } | null)?.range;
-        return Boolean(r) && Number.isInteger(r?.start) && Number.isInteger(r?.end) && (r!.start as number) >= 0 && (r!.end as number) > (r!.start as number);
+        return (
+          Boolean(r) &&
+          Number.isInteger(r?.start) &&
+          Number.isInteger(r?.end) &&
+          (r!.start as number) >= 0 &&
+          (r!.end as number) > (r!.start as number) &&
+          (r!.end as number) <= sourceLength
+        );
       })
       .map((s) => ({ range: { start: s.range.start, end: s.range.end } }))
       .slice(0, 200);
@@ -118,7 +125,7 @@ export function parseRecent(raw: string | null): RecentQuiz[] {
     .filter(isRecent)
     .map((r) => {
       const { overrides, ...rest } = r;
-      const ok = overridesOf(overrides);
+      const ok = overridesOf(overrides, r.sourceMarkdown.length);
       return { ...rest, difficulty: Math.min(100, Math.max(0, Math.round(r.difficulty))), ...(ok ? { overrides: ok } : {}) };
     })
     .sort((a, b) => b.updatedAt - a.updatedAt)

@@ -1,0 +1,274 @@
+#!/usr/bin/env node
+/**
+ * A tiny OpenAI-compatible AI server for tests. It never calls a provider.
+ *
+ * Models select a scenario:
+ *   mock-text     streamed text
+ *   mock-tool     one tool call, then text after the tool result comes back
+ *   mock-delay    a slow text stream that notices disconnects
+ *   mock-malformed a truncated tool-call argument stream
+ *   mock-visuals  a slow stream with a diagram, a chart, a graph and a progress view
+ *   mock-401      401 with the request's key in the message
+ *   mock-429      429 rate limit
+ *
+ * Run directly to use it from a browser e2e:
+ *   npx tsx tests/e2e/mock-ai-server.ts --port 4319
+ */
+
+import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const fixtures = join(here, '..', 'fixtures', 'ai');
+
+type StreamFixture = { provider: string; description: string; chunks: string[] };
+type MockRequest = { method: string | undefined; url: string | undefined; headers: IncomingHttpHeaders; body?: Record<string, unknown> };
+export type MockAiServer = {
+  server: Server;
+  port: number;
+  baseUrl: string;
+  requests: MockRequest[];
+  close: () => Promise<void>;
+};
+
+const readJson = (name: string): StreamFixture => JSON.parse(readFileSync(join(fixtures, `${name}.json`), 'utf8')) as StreamFixture;
+
+const MODELS = [
+  { id: 'mock-text', object: 'model', owned_by: 'blanklearn-tests', tools: false },
+  { id: 'mock-tool', object: 'model', owned_by: 'blanklearn-tests', tools: true },
+  { id: 'mock-delay', object: 'model', owned_by: 'blanklearn-tests', tools: false },
+  { id: 'mock-malformed', object: 'model', owned_by: 'blanklearn-tests' },
+  { id: 'mock-visuals', object: 'model', owned_by: 'blanklearn-tests', tools: false },
+  { id: 'mock-recall', object: 'model', owned_by: 'blanklearn-tests' },
+  { id: 'mock-recall-bad', object: 'model', owned_by: 'blanklearn-tests' },
+  { id: 'mock-401', object: 'model', owned_by: 'blanklearn-tests' },
+  { id: 'mock-429', object: 'model', owned_by: 'blanklearn-tests' }
+];
+
+function cors(res: ServerResponse) {
+  res.setHeader('access-control-allow-origin', '*');
+  res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+  res.setHeader('access-control-allow-headers', 'authorization, content-type');
+  res.setHeader('access-control-max-age', '600');
+}
+
+function json(res: ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(body));
+}
+
+function sseHead(res: ServerResponse) {
+  res.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-cache',
+    connection: 'keep-alive'
+  });
+}
+
+function sendChunks(res: ServerResponse, chunks: readonly string[], delay = 0) {
+  let i = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+  };
+  res.on('close', stop);
+  const next = () => {
+    if (res.destroyed) return;
+    if (i >= chunks.length) {
+      res.end();
+      return;
+    }
+    res.write(chunks[i]);
+    i += 1;
+    timer = setTimeout(next, delay);
+  };
+  next();
+}
+
+const textChunks = () => ['data: {"choices":[{"index":0,"delta":{"content":"Mock "}}]}\n\n', 'data: {"choices":[{"index":0,"delta":{"content":"reply."}}]}\n\ndata: [DONE]\n\n'];
+
+/** A reply with every kind of visual, for the chat's fenced-block renderers. */
+export const VISUALS_REPLY = [
+  'The light reactions make ATP and NADPH; the Calvin cycle spends them to fix CO₂.',
+  '',
+  '```mermaid',
+  'flowchart LR',
+  '  L[Light] --> LR[Light reactions]',
+  '  W[H₂O] --> LR',
+  '  LR --> O[O₂]',
+  '  LR -->|ATP, NADPH| CC[Calvin cycle]',
+  '  C[CO₂] --> CC',
+  '  CC --> G[Glucose]',
+  '```',
+  '',
+  'Boiling point rises with chain length:',
+  '',
+  '```vega-lite',
+  '{"title":"Boiling points of alkanes","data":{"values":[{"alkane":"Methane","bp":-162},{"alkane":"Ethane","bp":-89},{"alkane":"Propane","bp":-42},{"alkane":"Butane","bp":-1},{"alkane":"Pentane","bp":36},{"alkane":"Hexane","bp":69}]},"mark":"bar","encoding":{"x":{"field":"alkane","type":"nominal","sort":null,"title":null},"y":{"field":"bp","type":"quantitative","title":"°C"}}}',
+  '```',
+  '',
+  'The derivative of sin x is cos x:',
+  '',
+  '```plot',
+  '{"title":"sin x and its derivative","x":["-2pi","2pi"],"fns":["sin(x)","cos(x)"]}',
+  '```',
+  '',
+  'And here is what you have due:',
+  '',
+  '```stats',
+  '{"view":"forecast"}',
+  '```'
+].join('\n');
+
+/** Text cut into small streamed deltas, so a block arrives over several chunks. */
+const streamed = (text: string, size = 24) => {
+  const chunks: string[] = [];
+  for (let i = 0; i < text.length; i += size) {
+    chunks.push(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: text.slice(i, i + size) } }] })}\n\n`);
+  }
+  chunks.push('data: [DONE]\n\n');
+  return chunks;
+};
+
+function errorBody(status: number, key: string) {
+  if (status === 401) return { error: { message: `Incorrect API key provided: ${key || 'none'}` } };
+  return { error: { message: 'Rate limit reached for mock-model.' } };
+}
+
+/** Start the server on 127.0.0.1; port 0 picks a free one. */
+export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise<MockAiServer> {
+  const requests: MockRequest[] = [];
+  const server = createServer((req, res) => {
+    cors(res);
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (req.method === 'GET' && url.pathname === '/v1/models') {
+      requests.push({ method: req.method, url: req.url, headers: req.headers });
+      json(res, 200, { object: 'list', data: MODELS });
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/health') {
+      json(res, 200, { status: 'ok' });
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/__requests') {
+      // Test-only inspection: title, URL and body only; never the Authorization header.
+      json(
+        res,
+        200,
+        requests.map(({ method, url, body }) => ({ method, url, body }))
+      );
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/__reset') {
+      requests.length = 0;
+      json(res, 200, { status: 'ok' });
+      return;
+    }
+    if (req.method !== 'POST' || url.pathname !== '/v1/chat/completions') {
+      json(res, 404, { error: { message: 'Not found' } });
+      return;
+    }
+
+    let raw = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => {
+      raw += chunk;
+    });
+    req.on('end', () => {
+      let body: Record<string, unknown>;
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+      } catch {
+        json(res, 400, { error: { message: 'Invalid JSON body' } });
+        return;
+      }
+      requests.push({ method: req.method, url: req.url, headers: req.headers, body });
+      const key = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+      const model = typeof body?.model === 'string' ? body.model : '';
+
+      if (model === 'mock-401' || model === 'mock-429') {
+        const status = model === 'mock-401' ? 401 : 429;
+        json(res, status, errorBody(status, key));
+        return;
+      }
+      if (model === 'mock-delay') {
+        sseHead(res);
+        const chunks = textChunks();
+        const timer = setTimeout(() => sendChunks(res, chunks, 25), 2_000);
+        res.on('close', () => clearTimeout(timer));
+        return;
+      }
+      if (model === 'mock-visuals') {
+        sseHead(res);
+        sendChunks(res, streamed(VISUALS_REPLY), 15);
+        return;
+      }
+      if (model === 'mock-malformed') {
+        sseHead(res);
+        sendChunks(res, readJson('openai-malformed-arguments').chunks, 2);
+        return;
+      }
+      if (model === 'mock-recall') {
+        sseHead(res);
+        sendChunks(res, readJson('recall-verdicts').chunks, 2);
+        return;
+      }
+      if (model === 'mock-recall-bad') {
+        sseHead(res);
+        sendChunks(res, [`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: '{"verdicts":[]}' } }] })}\n\ndata: [DONE]\n\n`], 2);
+        return;
+      }
+      if (model === 'mock-tool') {
+        sseHead(res);
+        const messages = Array.isArray(body.messages) ? body.messages : [];
+        const hasToolResult = messages.some((m) => Boolean(m) && typeof m === 'object' && (m as { role?: unknown }).role === 'tool');
+        sendChunks(res, hasToolResult ? textChunks() : readJson('openai-tool-split').chunks, 2);
+        return;
+      }
+      sseHead(res);
+      sendChunks(res, textChunks(), 2);
+    });
+  });
+
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        reject(new Error('Mock AI server has no TCP address'));
+        return;
+      }
+      resolve({
+        server,
+        port: address.port,
+        baseUrl: `http://127.0.0.1:${address.port}/v1`,
+        requests,
+        close: () => new Promise((done) => server.close(() => done()))
+      });
+    });
+  });
+}
+
+// Running this file directly starts a fixed-port server for Playwright.
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const at = process.argv.indexOf('--port');
+  const port = at >= 0 ? Number(process.argv[at + 1]) : 4319;
+  const started = await startMockAiServer({ port });
+  console.log(`Mock AI server: ${started.baseUrl}`);
+  const stop = async () => {
+    await started.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+}

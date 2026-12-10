@@ -1,8 +1,41 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchCards } from '../api';
 import { cardsFromReply, cardsSoFar, estimateTokens, formatTokens, systemPrompt } from '../ai/chat';
-import { resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
-import { COUNTS, createPrompt, kindInfo, KINDS, loadCreate, notesFromReply, saveCreate, type CreateKind, type CreateState } from '../ai/create';
+import { modelInfo, resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
+import {
+  costNeedsConfirmation,
+  DEFAULT_COST_WARN_USD,
+  DEFAULT_OUTPUT_TOKENS,
+  estimateContext,
+  estimateLine,
+  formatCost,
+  overageMessage,
+  type ContextEstimate
+} from '../ai/context';
+import {
+  COUNTS,
+  createPrompt,
+  creationTitle,
+  EMPTY_CREATE,
+  kindInfo,
+  KINDS,
+  loadCreations,
+  newCreation,
+  notesFromReply,
+  saveCreations,
+  type CreateKind,
+  type CreateState,
+  type Creation
+} from '../ai/create';
+import {
+  prepareStudyMaterial,
+  repairPrompt,
+  STUDY_MODE_LABELS,
+  STUDY_MODES,
+  type PrepareReport,
+  type StudyMode
+} from '../ai/prepare';
+import { referenceBlock, type AiReference } from '../ai/references';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, streamChat } from '../ai/providers';
 import { copyText } from '../exportAnki';
@@ -15,12 +48,15 @@ import Markdown from './Markdown';
 import Combobox from './Combobox';
 import ModelPicker from './ModelPicker';
 import PrivacyNote from './PrivacyNote';
+import ReferencePicker from './ReferencePicker';
 
 type Props = {
   sets: readonly EditorSet[];
   /** A set to work from, when the learner came here from that set. */
   startSetId: string | null;
   ai: AiSettings;
+  maxOutputTokens?: number;
+  costWarnUsd?: number;
   onAiChange: (ai: AiSettings) => void;
   onManage: () => void;
   onPrivacy: () => void;
@@ -34,17 +70,28 @@ type Props = {
  * save it as a set. The learner's own AI does the writing; BlankLearn turns
  * it into something to study.
  */
-export default function Create({ sets, startSetId, ai, onAiChange, onManage, onPrivacy, onCreateSet, onAddCards, onCreateNotes }: Props) {
+export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT_OUTPUT_TOKENS, costWarnUsd = DEFAULT_COST_WARN_USD, onAiChange, onManage, onPrivacy, onCreateSet, onAddCards, onCreateNotes }: Props) {
+  const initial = useRef<Creation[] | null>(null);
+  if (initial.current === null) initial.current = loadCreations();
+  const [creations, setCreations] = useState<Creation[]>(initial.current);
+  const [creationId, setCreationId] = useState<string | null>(initial.current[0]?.id ?? null);
   const [state, setState] = useState<CreateState>(() => {
-    const saved = loadCreate();
+    const saved = initial.current?.[0]?.state ?? EMPTY_CREATE;
     const setId = startSetId ?? saved.setId;
     return { ...saved, setId: setId && sets.some((s) => s.id === setId) ? setId : null };
   });
   const [streaming, setStreaming] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [refine, setRefine] = useState('');
   const [copied, setCopied] = useState(false);
+  const [confirmCost, setConfirmCost] = useState(false);
+  const [modes, setModes] = useState<StudyMode[]>([...STUDY_MODES]);
+  const [preparing, setPreparing] = useState<PrepareReport | null>(null);
+  const [repairing, setRepairing] = useState(false);
+  const [references, setReferences] = useState<AiReference[]>([]);
   const abort = useRef<AbortController | null>(null);
+  const activeRun = useRef<object | null>(null);
   useKeys();
 
   const resolved = resolveChoice(ai);
@@ -56,23 +103,56 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
   const shown = streaming ?? result;
   const cards = useMemo(() => (kind.makesCards && shown ? (streaming !== null ? cardsSoFar(shown) : cardsFromReply(shown)) : []), [kind.makesCards, shown, streaming]);
   const noteTokens = set ? estimateTokens(set.sourceMarkdown) : 0;
+  const nextPrompt = createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null, modes, references });
+  const createSystem = `${systemPrompt(set ? { title: set.title, sourceMarkdown: set.sourceMarkdown } : null)}${references.length ? `\n\n${referenceBlock(references)}` : ''}`;
+  const estimate: ContextEstimate | null = resolved
+    ? estimateContext({
+        system: createSystem,
+        messages: [...state.turns, { role: 'user', content: nextPrompt }],
+        maxOutputTokens,
+        info: modelInfo(resolved.connection, resolved.model),
+        sections: [
+          ...references.map((reference) => ({ kind: 'reference' as const, label: reference.title, text: reference.text })),
+          ...(set ? [{ kind: 'notes' as const, label: set.title, text: set.sourceMarkdown }] : [])
+        ]
+      })
+    : null;
 
-  useEffect(() => saveCreate(state), [state]);
+  useEffect(() => {
+    if (creationId) {
+      setCreations((list) =>
+        list.map((c) => (c.id === creationId ? { ...c, title: creationTitle(state), updatedAt: Date.now(), state } : c))
+      );
+    } else if (state.turns.length || state.topic.trim() || state.setId) {
+      const made = newCreation(state);
+      setCreationId(made.id);
+      setCreations((list) => [made, ...list].slice(0, 40));
+    }
+  }, [state, creationId]);
+  useEffect(() => {
+    const saved = saveCreations(creations);
+    setStorageWarning(saved.ok ? null : saved.error);
+  }, [creations]);
   useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => setConfirmCost(false), [state.kind, state.count, state.topic, state.setId, state.turns.length]);
   useEffect(() => {
     if (startSetId && sets.some((s) => s.id === startSetId)) setState((s) => ({ ...s, setId: startSetId }));
   }, [startSetId, sets]);
 
   const update = (patch: Partial<CreateState>) => setState((s) => ({ ...s, ...patch }));
 
-  const run = async (turns: CreateState['turns']) => {
+  const run = async (turns: CreateState['turns'], allowRepair = true) => {
     if (!resolved || streaming !== null) return;
     setState((s) => ({ ...s, turns }));
     setError(null);
     setCopied(false);
+    setPreparing(null);
     setStreaming('');
     const controller = new AbortController();
     abort.current = controller;
+    const token = {};
+    activeRun.current = token;
+    const current = () => activeRun.current === token;
     let reply = '';
     try {
       for await (const chunk of streamChat(
@@ -81,28 +161,47 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
           model: resolved.model,
           apiKey: getApiKey(resolved.connection.id),
           baseUrl: resolved.connection.baseUrl,
-          system: systemPrompt(set ? { title: set.title, sourceMarkdown: set.sourceMarkdown } : null),
-          messages: turns
+          system: createSystem,
+          messages: turns,
+          maxTokens: maxOutputTokens
         },
         controller.signal
       )) {
         reply += chunk;
         setStreaming(reply);
       }
-      setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply || '(empty reply)' }] }));
+      const nextTurns: CreateState['turns'] = [...turns, { role: 'assistant', content: reply || '(empty reply)' }];
+      if (current()) setState((s) => ({ ...s, turns: nextTurns }));
+      if (kind.id === 'complete' && current()) {
+        const report = await prepareStudyMaterial(reply, modes, controller.signal);
+        if (!current()) return;
+        setPreparing(report);
+        if (!report.ok && allowRepair && report.error) {
+          setRepairing(true);
+          await run([...nextTurns, { role: 'user', content: repairPrompt(report.error) }], false);
+          if (current()) setRepairing(false);
+        }
+      }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        if (reply) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
-      } else {
+        if (current() && reply) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
+      } else if (current()) {
         setError(err instanceof AiError ? err.message : 'The request failed. Please try again.');
       }
     } finally {
       if (abort.current === controller) abort.current = null;
-      setStreaming(null);
+      if (current()) {
+        activeRun.current = null;
+        setStreaming(null);
+      }
     }
   };
 
   const create = async () => {
+    if (estimate && costNeedsConfirmation(estimate, costWarnUsd) && !confirmCost) {
+      setConfirmCost(true);
+      return;
+    }
     let missed: CardPair[] = [];
     if (state.kind === 'tricks' && set) {
       const progress = loadProgress(set.id);
@@ -113,10 +212,49 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
         missed = [];
       }
     }
-    void run([{ role: 'user', content: createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null, missed }) }]);
+    const fresh = newCreation({ ...state, turns: [] });
+    setCreationId(fresh.id);
+    setCreations((list) => [fresh, ...list].slice(0, 40));
+    void run([
+      {
+        role: 'user',
+        content: createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null, missed, modes, references })
+      }
+    ]);
   };
 
-  const canCreate = ready && streaming === null && Boolean(set || state.topic.trim());
+  const openCreation = (creation: Creation) => {
+    abort.current?.abort();
+    activeRun.current = null;
+    setStreaming(null);
+    setCreationId(creation.id);
+    setState(creation.state);
+    setRefine('');
+    setError(null);
+    setCopied(false);
+    setPreparing(null);
+    setRepairing(false);
+  };
+
+  const startFresh = () => {
+    abort.current?.abort();
+    activeRun.current = null;
+    setStreaming(null);
+    setCreationId(null);
+    setState({ ...EMPTY_CREATE, setId: set?.id ?? null });
+    setRefine('');
+    setError(null);
+    setCopied(false);
+    setPreparing(null);
+    setRepairing(false);
+  };
+
+  const canCreate =
+    ready &&
+    streaming === null &&
+    Boolean(set || state.topic.trim()) &&
+    !estimate?.over &&
+    (state.kind !== 'complete' || modes.length > 0);
   const title = set ? `${set.title} (${kind.label.toLowerCase()})` : state.topic.trim().split('\n')[0]?.slice(0, 60) || 'AI cards';
 
   return (
@@ -124,6 +262,35 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
       <h2 id="create-heading" className="page-title">
         Create with AI
       </h2>
+
+      {creations.length > 0 && (
+        <div className="create-recent" aria-label="Recent creations">
+          <span className="meta">Recent</span>
+          <div className="create-recent-list">
+            {creations.slice(0, 6).map((creation) => (
+              <button
+                key={creation.id}
+                type="button"
+                className={`create-recent-item${creation.id === creationId ? ' is-active' : ''}`}
+                aria-current={creation.id === creationId ? 'true' : undefined}
+                title={creation.title}
+                onClick={() => openCreation(creation)}
+              >
+                {creation.title}
+              </button>
+            ))}
+          </div>
+          <button type="button" className="btn btn-link btn-sm" onClick={startFresh} disabled={streaming !== null}>
+            New
+          </button>
+        </div>
+      )}
+
+      {storageWarning && (
+        <p className="alert alert-error" role="alert">
+          {storageWarning}
+        </p>
+      )}
 
       {!resolved ? (
         <div className="create-connect card">
@@ -167,6 +334,31 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
               ))}
             </div>
           </div>
+          {state.kind === 'complete' && (
+            <div className="create-line">
+              <span className="create-word" id="modes-label">
+                Modes
+              </span>
+              <div className="create-modes" role="group" aria-labelledby="modes-label">
+                {STUDY_MODES.map((mode) => (
+                  <label key={mode} className={`create-mode${modes.includes(mode) ? ' is-on' : ''}`}>
+                    <input
+                      type="checkbox"
+                      className="sr-only"
+                      checked={modes.includes(mode)}
+                      onChange={() =>
+                        setModes((list) => {
+                          const next = list.includes(mode) ? list.filter((m) => m !== mode) : [...list, mode];
+                          return next.length ? next : list;
+                        })
+                      }
+                    />
+                    <span>{STUDY_MODE_LABELS[mode]}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="create-line">
             <label className="create-word" htmlFor="create-from">
               From
@@ -180,6 +372,7 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
             />
             {set && <span className="meta" title="Your notes go to the AI with the request">~{formatTokens(noteTokens)} tokens of notes</span>}
           </div>
+          <ReferencePicker sets={sets} value={references} onChange={setReferences} />
           <label className="sr-only" htmlFor="create-topic">
             {set ? 'Focus (optional)' : 'Topic or text'}
           </label>
@@ -199,7 +392,23 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
               }
             }}
           />
-          {!ready && <KeyForm connection={resolved.connection} onManage={onManage} />}
+          {!ready && <KeyForm key={resolved.connection.id} connection={resolved.connection} onManage={onManage} />}
+          {estimate && (
+            <p className="meta as-estimate">
+              {estimateLine(estimate)} <span className="as-estimate-note">(estimate)</span>
+            </p>
+          )}
+          {estimate?.over && (
+            <p className="alert alert-error" role="alert">
+              {overageMessage(estimate)}
+            </p>
+          )}
+          {estimate && !estimate.over && costNeedsConfirmation(estimate, costWarnUsd) && (
+            <p className="meta as-cost-warn" role="status">
+              This creation could cost up to {formatCost(estimate.cost)}; your warning threshold is ${costWarnUsd.toFixed(2)}.{' '}
+              {confirmCost ? 'Click Create anyway to confirm.' : 'Click Create again to confirm.'}
+            </p>
+          )}
           <div className="create-bar">
             {kind.makesCards && (
               <>
@@ -223,7 +432,7 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
               </button>
             ) : (
               <button type="submit" className="btn btn-primary" disabled={!canCreate}>
-                Create
+                {confirmCost ? 'Create anyway' : 'Create'}
               </button>
             )}
           </div>
@@ -284,19 +493,37 @@ export default function Create({ sets, startSetId, ai, onAiChange, onManage, onP
               />
             )
           ) : (
-            <>
-              <Markdown text={state.kind === 'notes' ? notesFromReply(shown) : shown} />
+            <>              <Markdown text={state.kind === 'notes' || state.kind === 'complete' ? notesFromReply(shown) : shown} />
+              {state.kind === 'complete' && streaming === null && (
+                <section className="create-readiness" aria-label="Mode readiness">
+                  {preparing ? (
+                    <ul className="create-mode-report">
+                      {preparing.modes.map((mode) => (
+                        <li key={mode.mode} className={mode.ok ? 'is-ok' : 'is-bad'}>
+                          <span aria-hidden="true">{mode.ok ? '✓' : '×'}</span> {STUDY_MODE_LABELS[mode.mode]}: {mode.detail}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="meta">{repairing ? 'The first result failed validation; repairing once…' : 'Checking every selected mode…'}</p>
+                  )}
+                  {preparing && !preparing.ok && (
+                    <p className="alert alert-error" role="alert">
+                      {preparing.error} Nothing has been saved.
+                    </p>
+                  )}
+                </section>
+              )}
               {streaming === null && (
                 <div className="btn-row create-actions">
-                  {state.kind === 'notes' && (
+                  {(state.kind === 'notes' || (state.kind === 'complete' && preparing?.ok)) && (
                     <button type="button" className="btn btn-primary" onClick={() => onCreateNotes(notesFromReply(shown))}>
                       Save as set &amp; study
                     </button>
                   )}
                   <button
-                    type="button"
-                    className="btn btn-link"
-                    onClick={() => void copyText(state.kind === 'notes' ? notesFromReply(shown) : shown).then((ok) => setCopied(ok))}
+                    type="button" className="btn btn-link"
+                    onClick={() => void copyText(state.kind === 'notes' || state.kind === 'complete' ? notesFromReply(shown) : shown).then((ok) => setCopied(ok))}
                   >
                     {copied ? 'Copied' : 'Copy'}
                   </button>

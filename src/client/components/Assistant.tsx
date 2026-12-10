@@ -10,21 +10,41 @@ import {
   estimateTokens,
   formatTokens,
   historyTurns,
-  loadChat,
   loadChatChoice,
   matchActions,
-  saveChat,
   saveChatChoice,
   systemPrompt,
   splitAtCards,
   type ChatActionId,
   type ChatMessage
 } from '../ai/chat';
-import { resolveChoice, toolSupport, type AiChoice, type AiSettings } from '../ai/connections';
+import {
+  conversationTitle,
+  conversationToMarkdown,
+  formatStorage,
+  loadConversations,
+  newConversation,
+  saveConversations,
+  searchConversations,
+  type Conversation
+} from '../ai/conversations';
+import { modelInfo, resolveChoice, toolSupport, type AiChoice, type AiSettings } from '../ai/connections';
+import {
+  costNeedsConfirmation,
+  estimateContext,
+  estimateLine,
+  DEFAULT_COST_WARN_USD,
+  DEFAULT_OUTPUT_TOKENS,
+  formatCost,
+  overageMessage,
+  type ContextEstimate
+} from '../ai/context';
+import { referenceBlock, type AiReference } from '../ai/references';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, type AgentTurn } from '../ai/providers';
 import { prepareCall, toolDefinitions, type ToolContext } from '../ai/tools';
-import type { CardPair } from '../cardIO';
+import { fileStem, type CardPair } from '../cardIO';
+import { downloadTextFile } from '../exportAnki';
 import { AddConnection, isReady, KeyForm } from './AiConnections';
 import ActionCard, { CardsPreview, type Decision, type PendingWrite } from './ActionCard';
 import CardEditor, { type EditorSet } from './CardEditor';
@@ -33,6 +53,8 @@ import Markdown from './Markdown';
 import ModelPicker from './ModelPicker';
 import { useScrollFade } from './useScrollFade';
 import PrivacyNote from './PrivacyNote';
+import ReferencePicker from './ReferencePicker';
+import { VisualHostContext, type VisualHost } from './visuals/context';
 
 export type AskRequest = { id: number; text: string; setId: string | null; context?: AskContext };
 
@@ -41,6 +63,8 @@ type Props = {
   /** The set on screen, attached by default. */
   contextSetId: string | null;
   ai: AiSettings;
+  maxOutputTokens?: number;
+  costWarnUsd?: number;
   onAiChange: (ai: AiSettings) => void;
   onManage: () => void;
   /** Opens Settings → About & privacy. */
@@ -66,6 +90,8 @@ const CONTEXT_TURNS = 20;
  */
 const kept: { draft: string; context: AskContext | null } = { draft: '', context: null };
 const undos = new Map<string, { until: number; run: () => boolean }>();
+/** The conversation the panel was on when it closed, so reopening resumes it. */
+let lastActiveId: string | null = null;
 
 /** Text of a run's replies so far, one paragraph per step. */
 const joinText = (parts: readonly string[]) => parts.filter((t) => t.trim()).join('\n\n');
@@ -79,14 +105,31 @@ const settle = (actions: readonly ActionRecord[], why: string): ActionRecord[] =
  * is studying. Replies can link straight to a set's flashcards, a test or
  * review, and cards in a reply can be saved into a set.
  */
-export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage, onPrivacy, onCreate, onCreateSet, onAddCards, tools, autoApprove = [], onClose, request }: Props) {
-  const [messages, setMessages] = useState<ChatMessage[]>(loadChat);
+export default function Assistant({ sets, contextSetId, ai, maxOutputTokens = DEFAULT_OUTPUT_TOKENS, costWarnUsd = DEFAULT_COST_WARN_USD, onAiChange, onManage, onPrivacy, onCreate, onCreateSet, onAddCards, tools, autoApprove = [], onClose, request }: Props) {
+  const initial = useRef<{ threads: Conversation[]; activeId: string } | null>(null);
+  if (initial.current === null) {
+    const saved = loadConversations();
+    const threads = saved.length ? saved : [newConversation()];
+    const active = threads.find((c) => c.id === lastActiveId) ?? threads[0]!;
+    initial.current = { threads, activeId: active.id };
+  }
+  const [threads, setThreads] = useState<Conversation[]>(initial.current.threads);
+  const [activeId, setActiveId] = useState(initial.current.activeId);
+  const active = threads.find((c) => c.id === activeId) ?? threads[0]!;
+  const messages = active.messages;
   const [draft, setDraft] = useState(kept.draft);
   const [streaming, setStreaming] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [attachedId, setAttachedId] = useState<string>(contextSetId ?? '');
+  const [attachedId, setAttachedId] = useState<string>(active.setId ?? contextSetId ?? '');
   const [editing, setEditing] = useState<number | null>(null);
-  const [choice, setChoice] = useState<AiChoice | null>(loadChatChoice);
+  const [choice, setChoice] = useState<AiChoice | null>(active.model ?? loadChatChoice());
+  const [references, setReferences] = useState<AiReference[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [renameId, setRenameId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState('');
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
   /** Context from a study screen (a card, a missed answer), sent with the next message unless removed. */
   const [context, setContext] = useState<AskContext | null>(kept.context);
   /** Tool calls in the reply being written. */
@@ -103,8 +146,11 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
   const [plus, setPlus] = useState<'closed' | 'actions' | 'notes'>('closed');
   const [slashActive, setSlashActive] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
+  const [confirmCost, setConfirmCost] = useState(false);
   const slashId = useId();
   const abort = useRef<AbortController | null>(null);
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fade = useScrollFade<HTMLDivElement>();
@@ -117,8 +163,51 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
   // Picked for this chat but no longer usable (removed, or its connection switched off).
   const fellBack = Boolean(choice && resolved && resolved.connection.id !== choice.connectionId);
 
-  useEffect(() => saveChat(messages), [messages]);
+  const setMessages = (next: ChatMessage[] | ((list: ChatMessage[]) => ChatMessage[])) => {
+    setThreads((list) =>
+      list.map((conversation) => {
+        if (conversation.id !== activeId) return conversation;
+        const messages = typeof next === 'function' ? next(conversation.messages) : next;
+        const title =
+          conversation.title === 'New conversation' || conversation.title === 'Earlier conversation'
+            ? conversationTitle(messages)
+            : conversation.title;
+        return { ...conversation, messages, title, updatedAt: Date.now() };
+      })
+    );
+  };
+
+  const asked = withContext(draft, context).trim();
+  const useTools = Boolean(tools) && resolved ? toolSupport(resolved.connection, resolved.model) : false;
+  const referenceContext = references.length ? `\n\n${referenceBlock(references)}` : '';
+  const estimate: ContextEstimate | null = resolved
+    ? estimateContext({
+        system: `${systemPrompt(attached ? { title: attached.title, sourceMarkdown: attached.sourceMarkdown } : null, sets, useTools, true)}${referenceContext}`,
+        messages: historyTurns([...messages, ...(asked ? [{ role: 'user' as const, content: asked, at: 0 }] : [])].slice(-CONTEXT_TURNS)),
+        tools: useTools ? toolDefinitions() : undefined,
+        maxOutputTokens,
+        info: modelInfo(resolved.connection, resolved.model),
+        sections: [
+          ...(context ? [{ kind: 'context' as const, label: context.label, text: context.text }] : []),
+          ...references.map((reference) => ({ kind: 'reference' as const, label: reference.title, text: reference.text })),
+          ...(attached ? [{ kind: 'notes' as const, label: attached.title, text: attached.sourceMarkdown }] : [])
+        ]
+      })
+    : null;
+
+  useEffect(() => {
+    lastActiveId = activeId;
+  }, [activeId]);
+  useEffect(() => {
+    const saved = saveConversations(threads);
+    setStorageWarning(saved.ok ? null : saved.error);
+  }, [threads]);
+  useEffect(() => setConfirmCost(false), [draft, context, attachedId, messages.length]);
   useEffect(() => saveChatChoice(choice), [choice]);
+  useEffect(() => {
+    if (!choice) return;
+    setThreads((list) => list.map((c) => (c.id === activeId ? { ...c, model: choice } : c)));
+  }, [choice, activeId]);
   useEffect(() => {
     kept.draft = draft;
     kept.context = context;
@@ -129,7 +218,25 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
       if (replyRef.current === null) return;
       abort.current?.abort();
       const actions = settle(liveRef.current, 'Stopped: Ask AI was closed before this finished.');
-      saveChat([...messagesRef.current, { role: 'assistant', content: `${replyRef.current}\n\n*(stopped)*`.trim(), at: Date.now(), ...(actions.length ? { actions } : {}) }]);
+      const stopped: ChatMessage = { role: 'assistant', content: `${replyRef.current}\n\n*(stopped)*`.trim(), at: Date.now(), ...(actions.length ? { actions } : {}) };
+      const conversations = loadConversations();
+      const id = activeIdRef.current;
+      const current = conversations.find((c) => c.id === id);
+      if (current) {
+        const messages = [...messagesRef.current, stopped];
+        saveConversations(
+          conversations.map((c) =>
+            c.id === id
+              ? {
+                  ...c,
+                  messages,
+                  title: c.title === 'New conversation' || c.title === 'Earlier conversation' ? conversationTitle(messages) : c.title,
+                  updatedAt: Date.now()
+                }
+              : c
+          )
+        );
+      }
       replyRef.current = null;
     },
     []
@@ -274,8 +381,9 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
           model: resolved.model,
           apiKey: getApiKey(resolved.connection.id),
           baseUrl: resolved.connection.baseUrl,
-          system: systemPrompt(notes ? { title: notes.title, sourceMarkdown: notes.sourceMarkdown } : null, sets, useTools),
+          system: `${systemPrompt(notes ? { title: notes.title, sourceMarkdown: notes.sourceMarkdown } : null, sets, useTools, true)}${referenceContext}`,
           messages: historyTurns(next.slice(-CONTEXT_TURNS)),
+          maxTokens: maxOutputTokens,
           ...(useTools ? { tools: toolDefinitions() } : {})
         },
         tools ? runner(tools) : async () => ({ error: 'No tools here.' }),
@@ -319,9 +427,30 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
     inputRef.current?.focus();
   }, [request, sets]);
 
-  const canSend = ready && streaming === null && (draft.trim() !== '' || context !== null);
+  const canSend = ready && streaming === null && (draft.trim() !== '' || context !== null) && !estimate?.over;
+  /**
+   * What visuals in replies may use: saved progress for ```stats blocks, and
+   * a follow-up to the AI when one doesn't draw. The draft is kept.
+   */
+  const visualHost: VisualHost = {
+    ...(tools ? { data: { sets: tools.sets, progress: tools.progress, today: tools.today } } : {}),
+    ...(streaming === null && resolved
+      ? {
+          onAsk: (text: string) => {
+            const keep = draft;
+            void send(text);
+            setDraft(keep);
+          }
+        }
+      : {})
+  };
+
   const submit = () => {
     if (!canSend) return;
+    if (estimate && costNeedsConfirmation(estimate, costWarnUsd) && !confirmCost) {
+      setConfirmCost(true);
+      return;
+    }
     const text = withContext(draft, context);
     setContext(null);
     void send(text);
@@ -377,33 +506,217 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
         : [{ key: '', label: 'No sets yet', hint: 'Create one first' }]
       : CHAT_ACTIONS.map((a) => ({ key: a.id, label: a.label, hint: a.hint }));
 
+  const startNew = () => {
+    abort.current?.abort();
+    if (active.messages.length === 0 && active.title === 'New conversation') {
+      setHistoryOpen(false);
+      setEditing(null);
+      setError(null);
+      setContext(null);
+      return;
+    }
+    if (threads.length >= 60) {
+      setStorageWarning('There are too many conversations. Delete one before starting another.');
+      return;
+    }
+    const made = newConversation({ setId: attachedId || null, model: choice });
+    setThreads((list) => [made, ...list]);
+    setActiveId(made.id);
+    setDraft('');
+    setAttachedId(made.setId ?? contextSetId ?? '');
+    setEditing(null);
+    setError(null);
+    setContext(null);
+    setHistoryOpen(false);
+  };
+
+  const switchTo = (id: string) => {
+    const next = threads.find((c) => c.id === id);
+    if (!next) return;
+    abort.current?.abort();
+    setActiveId(next.id);
+    setChoice(next.model ?? loadChatChoice());
+    setAttachedId(next.setId ?? contextSetId ?? '');
+    setEditing(null);
+    setError(null);
+    setContext(null);
+    setHistoryOpen(false);
+    setRenameId(null);
+    setDeleteId(null);
+  };
+
+  const commitRename = (id: string) => {
+    const title = renameText.replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (title) setThreads((list) => list.map((c) => (c.id === id ? { ...c, title, updatedAt: Date.now() } : c)));
+    setRenameId(null);
+  };
+
+  const removeConversation = (id: string) => {
+    abort.current?.abort();
+    const rest = threads.filter((c) => c.id !== id);
+    const made = rest.length ? null : newConversation({ setId: attachedId || null, model: choice });
+    const next = made ? [made, ...rest] : rest;
+    setThreads(next);
+    if (id === activeId) {
+      const pick = next[0]!;
+      setActiveId(pick.id);
+      setChoice(pick.model ?? loadChatChoice());
+      setAttachedId(pick.setId ?? contextSetId ?? '');
+      setEditing(null);
+      setError(null);
+    }
+    setDeleteId(null);
+  };
+
+  const exportConversation = (conversation: Conversation) => {
+    const ok = downloadTextFile(`${fileStem(conversation.title)}.md`, conversationToMarkdown(conversation));
+    setStorageWarning(ok ? null : 'The browser blocked the download.');
+  };
+
+  const visible = searchConversations(threads, query);
+
   return (
     <aside className="assistant" aria-labelledby="assistant-heading" onKeyDown={(event) => event.key === 'Escape' && onClose()}>
       <header className="as-head">
         <h2 id="assistant-heading" className="as-title">
           Ask AI
         </h2>
-        {messages.length > 0 && (
-          <button
-            type="button"
-            className="btn btn-link"
-            onClick={() => {
-              abort.current?.abort();
-              setMessages([]);
-              setEditing(null);
-              setError(null);
-              setChoice(null);
-              setContext(null);
-            }}
-          >
-            New chat
-          </button>
-        )}
+        <button
+          type="button"
+          className="btn btn-link"
+          aria-expanded={historyOpen}
+          onClick={() => setHistoryOpen((open) => !open)}
+        >
+          History
+        </button>
+        <button type="button" className="btn btn-link" onClick={startNew}>
+          New chat
+        </button>
         <button type="button" className="rail-toggle" onClick={onClose} aria-label="Close Ask AI" title="Close (Esc)">
           <span aria-hidden="true">×</span>
         </button>
       </header>
 
+      {storageWarning && (
+        <p className="alert alert-error as-storage" role="alert">
+          {storageWarning}
+        </p>
+      )}
+
+      {historyOpen && (
+        <section className="as-history" aria-label="Conversations">
+          <div className="as-history-head">
+            <label className="sr-only" htmlFor="as-history-search">
+              Search conversations
+            </label>
+            <input
+              id="as-history-search"
+              className="text-input"
+              type="search"
+              value={query}
+              placeholder="Search conversations"
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            <span className="meta">
+              {threads.length} · {formatStorage(JSON.stringify(threads).length * 2)}
+            </span>
+          </div>
+          <ul className="as-history-list">
+            {visible.length === 0 && <li className="as-menu-empty">No conversation matches</li>}
+            {visible.map((conversation) => (
+              <li key={conversation.id} className={`as-history-row${conversation.id === activeId ? ' is-active' : ''}`}>
+                {renameId === conversation.id ? (
+                  <form
+                    className="as-history-rename"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      commitRename(conversation.id);
+                    }}
+                  >
+                    <label className="sr-only" htmlFor={`as-rename-${conversation.id}`}>
+                      Conversation name
+                    </label>
+                    <input
+                      id={`as-rename-${conversation.id}`}
+                      className="text-input"
+                      value={renameText}
+                      autoFocus
+                      onChange={(event) => setRenameText(event.target.value)}
+                    />
+                    <button type="submit" className="btn btn-outline btn-sm">
+                      Save
+                    </button>
+                    <button type="button" className="btn btn-link btn-sm" onClick={() => setRenameId(null)}>
+                      Cancel
+                    </button>
+                  </form>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="as-history-open"
+                      aria-current={conversation.id === activeId ? 'true' : undefined}
+                      onClick={() => switchTo(conversation.id)}
+                    >
+                      <span className="as-history-title">{conversation.title}</span>
+                      <span className="as-history-meta">
+                        {new Date(conversation.updatedAt).toLocaleDateString()} · {conversation.messages.length} messages
+                      </span>
+                    </button>
+                    <div className="as-history-actions">
+                      <button
+                        type="button"
+                        className="btn btn-link btn-sm"
+                        aria-label={`Rename ${conversation.title}`}
+                        onClick={() => {
+                          setRenameId(conversation.id);
+                          setRenameText(conversation.title);
+                        }}
+                      >
+                        Rename
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-link btn-sm"
+                        aria-label={`Export ${conversation.title}`}
+                        onClick={() => exportConversation(conversation)}
+                      >
+                        Export
+                      </button>
+                      {deleteId === conversation.id ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-link btn-sm"
+                            aria-label={`Confirm delete ${conversation.title}`}
+                            onClick={() => removeConversation(conversation.id)}
+                          >
+                            Delete
+                          </button>
+                          <button type="button" className="btn btn-link btn-sm" onClick={() => setDeleteId(null)}>
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-link btn-sm"
+                          aria-label={`Delete ${conversation.title}`}
+                          onClick={() => setDeleteId(conversation.id)}
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <VisualHostContext.Provider value={visualHost}>
       <div ref={fade} className="as-log" aria-live="polite" aria-busy={streaming !== null}>
         {!resolved && (
           <div className="as-empty">
@@ -468,12 +781,12 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
               <article className="chat-msg is-assistant" aria-label="AI">
                 {actionCards(live)}
                 {split.before ? (
-                  <Markdown text={split.before} />
+                  <Markdown text={split.before} live />
                 ) : (
                   sofar.length < 2 && !Object.keys(pending).length && <p className="meta">{live.some((a) => a.state === 'running') ? 'Working…' : 'Thinking…'}</p>
                 )}
                 {sofar.length >= 2 && <CardsPreview cards={sofar} streaming />}
-                {split.after && <Markdown text={split.after} />}
+                {split.after && <Markdown text={split.after} live />}
               </article>
             );
           })()}
@@ -498,6 +811,7 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
         )}
         <div ref={endRef} />
       </div>
+      </VisualHostContext.Provider>
 
       {resolved && (
         <form
@@ -512,7 +826,24 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
               The model picked for this chat isn't available any more, so it uses {resolved.connection.name} › {resolved.model}.
             </p>
           )}
-          {!ready && <KeyForm connection={resolved.connection} onManage={onManage} />}
+          {!ready && <KeyForm key={resolved.connection.id} connection={resolved.connection} onManage={onManage} />}
+          <ReferencePicker sets={sets} value={references} onChange={setReferences} label="Attach materials" />
+          {estimate && (
+            <p className="meta as-estimate">
+              {estimateLine(estimate)} <span className="as-estimate-note">(estimate)</span>
+            </p>
+          )}
+          {estimate?.over && (
+            <p className="alert alert-error" role="alert">
+              {overageMessage(estimate)}
+            </p>
+          )}
+          {estimate && !estimate.over && costNeedsConfirmation(estimate, costWarnUsd) && (
+            <p className="meta as-cost-warn" role="status">
+              This send could cost up to {formatCost(estimate.cost)}; your warning threshold is ${costWarnUsd.toFixed(2)}.{' '}
+              {confirmCost ? 'Click Send anyway to confirm.' : 'Click Send again to confirm.'}
+            </p>
+          )}
           {(attached || context) && (
             <ul className="as-chips" aria-label="Sent with your message">
               {attached && (
@@ -623,7 +954,7 @@ export default function Assistant({ sets, contextSetId, ai, onAiChange, onManage
               </button>
             ) : (
               <button type="submit" className="btn btn-primary btn-sm" disabled={!canSend}>
-                Send
+                {confirmCost ? 'Send anyway' : 'Send'}
               </button>
             )}
           </div>

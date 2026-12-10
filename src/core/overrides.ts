@@ -16,7 +16,14 @@ import {
   normalizeSurface,
 } from './candidate-utils.js';
 import { buildRangeIndex, rangeKeyOf, rangesOverlap, validSourceRange } from './ranges.js';
-import { STOPWORDS, isBareFunctionWordSurface } from './term-proof.js';
+import { tokenizeNode } from './candidates.js';
+import {
+  STOPWORDS,
+  isBareFunctionWordSurface,
+  isClausePredicateAt,
+  isStopword,
+  isSupportingDeterminer,
+} from './term-proof.js';
 
 const EXPLICIT_SCORE = 1_000_000_000;
 
@@ -101,6 +108,63 @@ export function isFragmentRange(source: string, range: SourceRange): boolean {
   const run = contentWordRunAt(source, range);
   if (!run) return false;
   return run.start < range.start || run.end > range.end;
+}
+
+/** A visible word or phrase followed by a proven clause predicate is the
+ * subject of that clause, not a truncated phrase: `Coffee serves energy` must
+ * not make `Coffee` a fragment of `Coffee serves`. The span must start the
+ * clause, or follow a determiner or stopword, so a tail such as `test` in
+ * `Ames test detects` is still a fragment of the compound subject. */
+export function rangeIsClauseSubject(
+  parsed: ParsedDocument,
+  source: string,
+  range: SourceRange,
+): boolean {
+  for (const node of parsed.textNodes) {
+    if (range.start < node.range.start || range.end > node.range.end) continue;
+    const toks = tokenizeNode(node);
+    let firstIndex = -1;
+    let lastIndex = -1;
+    for (let i = 0; i < toks.length; i += 1) {
+      const tok = toks[i];
+      if (tok !== undefined && tok.start >= range.start && tok.end <= range.end) {
+        if (firstIndex < 0) firstIndex = i;
+        lastIndex = i;
+      }
+    }
+    const first = toks[firstIndex];
+    const last = toks[lastIndex];
+    const next = toks[lastIndex + 1];
+    if (first === undefined || last === undefined || next === undefined) return false;
+    if (next.start <= range.end) return false;
+    if (!/^\s+$/u.test(source.slice(range.end, next.start))) return false;
+    if (!isClausePredicateAt(toks, lastIndex + 1)) return false;
+    // `membrane proteins anchor the ...`: the selected word modifies a plural
+    // compound subject, and the following predicate belongs to that subject.
+    // `Café serves coffee.` has no predicate after its object, so the subject
+    // reading stays. This keeps `membrane` a fragment of `membrane proteins`
+    // without a word list.
+    const afterNext = toks[lastIndex + 2];
+    if (
+      afterNext !== undefined &&
+      isClausePredicateAt(toks, lastIndex + 2) &&
+      toks[lastIndex + 3] !== undefined
+    ) {
+      return false;
+    }
+    // A multiword subject starts at its first token: `Electron transport
+    // chains` is sentence-initial even though its last token is not. The
+    // earlier single-token check looked only at the token before the last one,
+    // so any multiword subject was treated as a fragment.
+    const beforeFirst = firstIndex > 0 ? toks[firstIndex - 1] : undefined;
+    return (
+      beforeFirst === undefined ||
+      first.sentenceStart ||
+      isSupportingDeterminer(toks, firstIndex - 1) ||
+      isStopword(beforeFirst)
+    );
+  }
+  return false;
 }
 
 /** True for a selector surface that is exactly one word token. */
@@ -241,7 +305,11 @@ export function resolveOverrides(args: {
       (typeof selectorText === 'string' &&
         selectorText.trim().split(/\s+/).length === 1) ||
       (isRangeSelector && isSingleWordSurface(source.slice(range.start, range.end)));
-    if (oneWordSelector && isFragmentRange(source, range)) {
+    if (
+      oneWordSelector &&
+      isFragmentRange(source, range) &&
+      !rangeIsClauseSubject(parsed, source, range)
+    ) {
       warnings.push({
         code: 'MANUAL_OVERRIDE_REJECTED',
         message:
