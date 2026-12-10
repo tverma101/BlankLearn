@@ -7,7 +7,7 @@
  * paper from the same cards, config and seed.
  */
 
-import { dedupeCards, type StudyCard } from './facts.js';
+import { MAX_CARDS, dedupeCards, type StudyCard } from './facts.js';
 import { computePrefixedId, sha256Hex } from './hash.js';
 import { editDistance, normalizeAnswer } from './normalize.js';
 import { STOPWORDS } from './candidates.js';
@@ -49,7 +49,12 @@ export type TestResult = { testId: string; correct: number; total: number; resul
 
 type Keyed = PublicQuestion & { key: number | boolean | number[] | string; cards: StudyCard[] };
 
-export const MAX_TEST_QUESTIONS = 50;
+/**
+ * A deck holds at most MAX_CARDS cards, so the test limit matches it: every
+ * count the practice-test screen offers ("all N" included) stays valid, and
+ * the bug cannot return on a bigger deck.
+ */
+export const MAX_TEST_QUESTIONS = MAX_CARDS;
 /**
  * ENG-9 allows up to six cues in a matching question. The client renders
  * option letters from a four-letter set, so four is the widest group that is

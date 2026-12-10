@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildServer } from '../../src/server/app.js';
-import { addedCardId, extractCards } from '../../src/core/facts.js';
+import { addedCardId, extractCards, MAX_CARDS } from '../../src/core/facts.js';
 import type { LearnRound, TestAnswer, TestConfig, TestPaper, TestResult } from '../../src/core/study.js';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample.js';
 
@@ -335,6 +335,30 @@ describe('study endpoints', () => {
   it('validates test config', async () => {
     const response = await post('/api/test', { sourceMarkdown: SAMPLE_MARKDOWN, config: { ...config, count: 0 }, seed: 'x' });
     expect(response.statusCode).toBe(400);
+  });
+
+  it('starts and grades an all-deck test on a deck past the old 50-question limit, and rejects counts above the deck cap', async () => {
+    const bigMarkdown = Array.from({ length: 60 }, (_v, i) => `- **Topic${i}x** means explanation number ${i} for lesson ${i}.`).join('\n');
+    const bigCards = extractCards(bigMarkdown);
+    expect(bigCards).toHaveLength(60);
+    const bigConfig: TestConfig = { count: 60, types: ['written', 'choice', 'true-false', 'matching'], answerWith: 'term' };
+    const paperResponse = await post('/api/test', { sourceMarkdown: bigMarkdown, config: bigConfig, seed: 'all-60' });
+    expect(paperResponse.statusCode).toBe(200);
+    const paper = paperResponse.json() as TestPaper;
+    expect(paper.questions).toHaveLength(60);
+    const answers = perfectAnswers(paper, bigCards);
+    const gradeResponse = await post('/api/test/grade', {
+      sourceMarkdown: bigMarkdown, config: bigConfig, seed: 'all-60', testId: paper.testId, answers
+    });
+    expect(gradeResponse.statusCode).toBe(200);
+    const graded = gradeResponse.json() as TestResult;
+    expect(graded.total).toBe(60);
+    expect(graded.correct).toBe(60);
+
+    const overResponse = await post('/api/test', {
+      sourceMarkdown: bigMarkdown, config: { ...bigConfig, count: MAX_CARDS + 1 }, seed: 'all-60'
+    });
+    expect(overResponse.statusCode).toBe(400);
   });
 
   it('runs a learn round and checks an answer server-side', async () => {
