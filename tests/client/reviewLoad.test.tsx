@@ -91,6 +91,8 @@ describe('review loading (#198)', () => {
     });
     expect(await screen.findByText(/1 \/ 2 · Type the term/)).toBeTruthy();
     expect(screen.queryByText("Some sets couldn't load.")).toBeNull();
+    // Focus goes back to the answer, not the page body.
+    expect(document.activeElement?.classList.contains('learn-input')).toBe(true);
   });
 
   it('adds a recovered set after the sitting ends without saving the first cards twice', async () => {
@@ -118,6 +120,35 @@ describe('review loading (#198)', () => {
     });
     expect(await screen.findByText(/2 \/ 2 · Type the term/)).toBeTruthy();
     expect(loadProgress(SET_A.id).attempts).toHaveLength(1);
+    expect(document.activeElement?.classList.contains('learn-input')).toBe(true);
+  });
+
+  it('keeps focus on the done screen when a retry adds no cards', async () => {
+    makeDue(SET_A, 0);
+    makeDue(SET_B, 1);
+    const down = new Set([SET_B.id]);
+    installCardsFetch(down);
+    renderReview([SET_A, SET_B]);
+    expect(await screen.findByText(/1 \/ 1 · Type the term/)).toBeTruthy();
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      fakeResponse({ correct: false, close: false, expected: 'x', context: '', state: { mastery: {} } }),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: "Don't know" }));
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Continue/ }));
+    expect(await screen.findByText('Review done: 0 of 1 right.')).toBeTruthy();
+    // Set B's card was reviewed elsewhere meanwhile, so the retry adds nothing.
+    updateStoredProgress(SET_B.id, (p) => ({ ...p, review: { [CARDS[1]!.id]: { box: 3, due: 1e9, seen: 3, misses: 0 } } }));
+    down.clear();
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    retry.focus();
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+    expect(screen.queryByText("Some sets couldn't load.")).toBeNull();
+    expect(document.activeElement?.tagName).toBe('BUTTON');
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it('still says nothing is due when every request succeeds', async () => {

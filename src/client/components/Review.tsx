@@ -113,6 +113,9 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
   const reported = useRef(0);
   /** The retry in flight, dropped when the sitting reloads. */
   const retryRef = useRef<AbortController | null>(null);
+  /** Set when a retry clears the notice, whose button held focus. */
+  const refocus = useRef(false);
+  const doneActionsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -156,6 +159,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
         return [...(q ?? []), ...fresh].slice(0, Math.max(q?.length ?? 0, MAX_REVIEW));
       });
       setFailed(missing);
+      refocus.current = missing.length === 0;
     } catch {
       // Aborted: the sitting reloaded, which loads every set again.
     } finally {
@@ -169,6 +173,14 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
     if (check) continueRef.current?.focus();
     else if (item) inputRef.current?.focus();
   }, [check, item]);
+
+  // The Retry button is gone once its sets load: put focus back in the sitting.
+  useEffect(() => {
+    if (!refocus.current || retrying) return;
+    refocus.current = false;
+    const target = check ? continueRef.current : item ? inputRef.current : doneActionsRef.current?.querySelector('button');
+    target?.focus();
+  });
 
   const answer = async (response: string, override = false) => {
     if (!item || busy) return;
@@ -303,7 +315,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
           </ul>
         )}
         <div className="card-foot">
-          <div className="btn-row">
+          <div className="btn-row" ref={doneActionsRef}>
             {more > 0 && (
               <button type="button" className="btn btn-primary" onClick={() => setRound((r) => r + 1)}>
                 Review {more} more
