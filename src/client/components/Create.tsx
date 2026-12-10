@@ -249,10 +249,12 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
     setRepairing(false);
   };
 
+  // A saved set or an attached reference is a source on its own; the topic then only narrows it.
+  const hasSource = Boolean(set) || references.some((reference) => reference.text.trim());
   const canCreate =
     ready &&
     streaming === null &&
-    Boolean(set || state.topic.trim()) &&
+    (hasSource || Boolean(state.topic.trim())) &&
     !estimate?.over &&
     (state.kind !== 'complete' || modes.length > 0);
   const title = set ? `${set.title} (${kind.label.toLowerCase()})` : state.topic.trim().split('\n')[0]?.slice(0, 60) || 'AI cards';
@@ -374,7 +376,7 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
           </div>
           <ReferencePicker sets={sets} value={references} onChange={setReferences} />
           <label className="sr-only" htmlFor="create-topic">
-            {set ? 'Focus (optional)' : 'Topic or text'}
+            {hasSource ? 'Focus (optional)' : 'Topic or text'}
           </label>
           <textarea
             id="create-topic"
@@ -382,7 +384,7 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
             rows={set ? 1 : 3}
             value={state.topic}
             placeholder={
-              set ? 'Focus on… (optional, e.g. “only chapter 2” or “the formulas”)' : 'A topic, like “the Krebs cycle”, or paste text to work from'
+              hasSource ? 'Focus on… (optional, e.g. “only chapter 2” or “the formulas”)' : 'A topic, like “the Krebs cycle”, or paste text to work from'
             }
             onChange={(event) => update({ topic: event.target.value })}
             onKeyDown={(event) => {
