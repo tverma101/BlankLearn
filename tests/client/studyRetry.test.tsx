@@ -2,10 +2,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
-import Learn from '../../src/client/components/Learn';
+import Learn, { isLearnShortcutTarget } from '../../src/client/components/Learn';
 import { useStudySet, type StudySetState } from '../../src/client/components/StudySet';
+import { recentIdFor } from '../../src/client/recent';
+import { updateStoredProgress } from '../../src/client/studyStore';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
-import { extractCards } from '../../src/core/facts';
+import { droppedEditCounts, extractCards, applyCardEdits } from '../../src/core/facts';
 import { learnRound } from '../../src/core/study';
 import { makeGenerateResponse } from './fixtures';
 
@@ -115,6 +117,54 @@ describe('retry after a failed first request (#199)', () => {
     await openSetIn('Flashcards');
     expect(await screen.findByText('No cards yet')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('Learn shortcuts still work while focus rests on the document panel', () => {
+    const panel = document.createElement('main');
+    panel.id = 'document-panel';
+    panel.tabIndex = -1;
+    const region = document.createElement('section');
+    document.body.append(panel, region);
+    // After a cards retry the panel holds focus into the choice question;
+    // keys 1-4 must work from there, as they did from the page body.
+    expect(isLearnShortcutTarget(panel, region)).toBe(true);
+    panel.remove();
+    region.remove();
+  });
+
+  it('reports dropped edits once and clears the report when a clean load follows', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown, init?: { body?: string }) => {
+        const url = String(input);
+        const body = init?.body ? JSON.parse(init.body) : undefined;
+        if (url === '/api/cards') {
+          const droppedEdits = droppedEditCounts(extractCards(body.sourceMarkdown), body.edits);
+          const cards = applyCardEdits(extractCards(body.sourceMarkdown), body.edits);
+          return fakeResponse(droppedEdits.changed || droppedEdits.added ? { cards, droppedEdits } : { cards });
+        }
+        return fakeResponse({ status: 404, code: 'NOT_FOUND' }, 404);
+      })
+    );
+    // A saved added card duplicating an extracted card can never be applied.
+    updateStoredProgress(recentIdFor(NOTES), (p) => ({
+      ...p,
+      edits: { added: [{ term: CARDS[0]!.term, definition: CARDS[0]!.definition }] }
+    }));
+    const notices: Array<string | null> = [];
+    let study: StudySetState | null = null;
+    function Probe() {
+      study = useStudySet(NOTES, (message) => notices.push(message));
+      return null;
+    }
+    render(<Probe />);
+    await waitFor(() => expect(notices[0]).toMatch(/saved card edits couldn't be applied/));
+    // Fixing the edit reloads the cards clean: the report must clear, so the
+    // learner is not left with a stale warning that never goes away.
+    await act(async () => {
+      study!.updateProgress((p) => ({ ...p, edits: {} }));
+    });
+    await waitFor(() => expect(notices[notices.length - 1]).toBeNull());
   });
 
   it('waitForCards waits for a retry in flight instead of returning no cards', async () => {

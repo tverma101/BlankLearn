@@ -72,8 +72,12 @@ const isTransient = (err: unknown) =>
 
 const hasEdits = (edits: CardEdits) => Boolean(edits.added?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length);
 
+/** The notice shown when saved card edits could not be applied; a clean load clears it (and only it). */
+export const DROPPED_EDITS_NOTICE =
+  "Some of your saved card edits couldn't be applied. The cards kept their original text, or a card you added is missing.";
+
 /** Cards for the open notes (from the server) and this browser's progress on them. */
-export function useStudySet(sourceMarkdown: string | null, onCardsNotice?: (message: string) => void): StudySetState {
+export function useStudySet(sourceMarkdown: string | null, onCardsNotice?: (message: string | null) => void): StudySetState {
   const setId = sourceMarkdown ? recentIdFor(sourceMarkdown) : null;
   const [cards, setCards] = useState<StudyCard[] | null>(null);
   const [cardsError, setCardsError] = useState<string | null>(null);
@@ -136,9 +140,11 @@ export function useStudySet(sourceMarkdown: string | null, onCardsNotice?: (mess
     const request = fetchCards(source, controller.signal)
       .then(({ cards: next, droppedEdits }) => {
         if (droppedEdits && (droppedEdits.changed > 0 || droppedEdits.added > 0)) {
-          onCardsNotice?.(
-            "Some of your saved card edits couldn't be applied. The cards kept their original text, or a card you added is missing."
-          );
+          onCardsNotice?.(DROPPED_EDITS_NOTICE);
+        } else {
+          // A clean load clears the warning, so fixing the edit does not leave
+          // a false alert on screen with no way to dismiss it.
+          onCardsNotice?.(null);
         }
         if (controller.signal.aborted) return null;
         cardsPendingRef.current = false;
