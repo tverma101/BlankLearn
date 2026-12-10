@@ -602,6 +602,10 @@ export default function App() {
         setEditingBlanks(session.editingBlanks);
         setBlankUndo(session.blankUndo);
         setEditingSource(session.editingSource);
+        // Grouped undos run in one tick, before the next render refreshes the refs:
+        // keep them current so an older delete's undo cannot overwrite this session.
+        exerciseRef.current = session.exercise;
+        generationInputRef.current = session.generationInput;
         focusedExerciseId.current = session.exercise?.exerciseId ?? null;
       };
       const title = recent.find((item) => item.id === ids[0])?.title ?? 'set';
