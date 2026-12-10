@@ -1112,6 +1112,7 @@ kbd + kbd { margin-left: 2px; }
 /* ── Learn ───────────────────────────────────────────────────────── */
 
 .learn { display: flex; flex-direction: column; gap: 14px; }
+.learn:focus { outline: none; }
 .learn-load-error { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .learn-load-error .field-error { margin: 0; }
 .levels { display: flex; gap: 3px; height: 6px; }

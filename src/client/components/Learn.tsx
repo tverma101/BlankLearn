@@ -76,12 +76,20 @@ export default function Learn({ source, cards, mastery, onMastery, onAnswered, o
   }, [nextRound]);
 
   const [retrying, setRetrying] = useState(false);
+  const retried = useRef(false);
   const retry = async () => {
     if (busy) return;
     setRetrying(true);
     await nextRound();
+    retried.current = true;
     setRetrying(false);
   };
+  // The Retry button is gone once a round loads: keep focus in Learn so 1–4 still work.
+  useEffect(() => {
+    if (!retried.current || retrying) return;
+    retried.current = false;
+    if (round !== null) regionRef.current?.focus();
+  }, [retrying, round]);
 
   const question = round?.[index];
   useEffect(() => {
@@ -142,7 +150,7 @@ export default function Learn({ source, cards, mastery, onMastery, onAnswered, o
   const finishedRound = round !== null && !done && index >= total;
 
   return (
-    <section className="learn" aria-label="Learn" ref={regionRef}>
+    <section className="learn" aria-label="Learn" ref={regionRef} tabIndex={-1}>
       <div className="levels" aria-hidden="true">
         {counts.map((n, level) => (
           <div key={level} className={`level l${level}`} style={{ flexGrow: Math.max(n, 0.0001) }} />

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import Learn from '../../src/client/components/Learn';
+import { useStudySet, type StudySetState } from '../../src/client/components/StudySet';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { extractCards } from '../../src/core/facts';
 import { learnRound } from '../../src/core/study';
@@ -85,6 +86,8 @@ describe('retry after a failed first request (#199)', () => {
     expect(count(calls, '/api/learn/round')).toBe(3);
     expect(await screen.findByText(/Pick the term/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    // Focus stays in Learn, where the 1–4 shortcuts work.
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Learn' }));
   });
 
   it('a failed cards load offers Retry in the open mode and loads the cards in place', async () => {
@@ -105,10 +108,36 @@ describe('retry after a failed first request (#199)', () => {
     expect(screen.queryByText("Couldn't load cards.")).toBeNull();
   });
 
-  it('notes that make no cards are not offered a retry', async () => {
-    installFetch(new Map([['/api/cards', 422]]));
+  it.each([422, 413, 400])('notes the server rejects (%i) are not offered a retry', async (status) => {
+    installFetch(new Map([['/api/cards', status]]));
     await openSetIn('Flashcards');
     expect(await screen.findByText('No cards yet')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('waitForCards waits for a retry in flight instead of returning no cards', async () => {
+    const fail = new Map([['/api/cards', 503]]);
+    installFetch(fail);
+    let study: StudySetState | null = null;
+    function Probe() {
+      study = useStudySet(NOTES);
+      return null;
+    }
+    render(<Probe />);
+    await waitFor(() => expect(study!.retryCards).toBeTruthy());
+    fail.clear();
+    // Hold the retried request open so waitForCards is asked mid-retry.
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementationOnce(async (...args) => {
+      await gate;
+      return answer(...args);
+    });
+    act(() => study!.retryCards!());
+    await waitFor(() => expect(study!.cardsRetrying).toBe(true));
+    const waited = study!.waitForCards();
+    await act(async () => release());
+    expect(await waited).toHaveLength(CARDS.length);
   });
 });
