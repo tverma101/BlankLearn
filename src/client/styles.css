@@ -1703,6 +1703,102 @@ select.text-input { appearance: auto; cursor: pointer; }
 .chat-md a { color: var(--blue); }
 .chat-md .cards-table { display: table; width: 100%; margin: 8px 0; font-size: 13px; }
 .chat-md .cards-table th { width: 35%; font-weight: 600; }
+
+/* ── Visuals in AI replies (```mermaid, ```vega-lite, ```plot, ```stats) ── */
+.vis { --vis-mark: var(--cobalt); margin: 12px 0; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); line-height: 1.4; animation: rise-in 180ms ease; }
+.vis.is-mermaid { --vis-mark: var(--violet); }
+.vis.is-plot { --vis-mark: var(--amber); }
+.vis.is-stats { --vis-mark: var(--mint); }
+.vis.has-error { --vis-mark: var(--bad); }
+.vis-head { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 4px 4px 10px; border-bottom: 1px solid var(--line); }
+.vis-kind { display: inline-flex; flex: none; align-items: center; gap: 6px; font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-2); }
+.vis-kind::before { content: ''; width: 7px; height: 7px; background: var(--vis-mark); }
+.vis-title { display: -webkit-box; flex: 1 1 auto; min-width: 0; overflow: hidden; font-size: 13px; font-weight: 500; line-height: 1.3; color: var(--fg); -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.vis-tools { display: flex; flex: none; gap: 2px; margin-left: auto; }
+.vis-tool {
+  display: inline-flex; align-items: center; justify-content: center; height: 28px; min-width: 28px; padding: 0 8px; border: 0; background: transparent;
+  color: var(--fg-2); font: 500 11.5px/1 var(--font-mono); cursor: pointer; transition: background-color 120ms ease, color 120ms ease;
+}
+.vis-tool.is-icon { padding: 0; }
+.vis-tool:hover { background: var(--card-strong); color: var(--fg); }
+.vis-tool[aria-pressed='true'] { background: var(--accent-soft); color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent); }
+.vis-tool:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.vis-subtitle { margin: 10px 12px 0; font-size: 12px; color: var(--fg-2); }
+.vis-body { padding: 12px; overflow-x: auto; scrollbar-width: thin; }
+.vis:is(.is-mermaid, .is-plot, .is-vega-lite) .vis-body.is-drawing { background: var(--dot-paper), var(--stage); }
+.vis-foot { margin: 0; padding: 7px 12px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--fg-3); }
+.vis-foot.is-live::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: var(--mint); vertical-align: 1px; }
+.vis-placeholder {
+  display: flex; align-items: center; justify-content: center; gap: 10px; height: 180px; font: 500 12px/1 var(--font-mono); color: var(--fg-3);
+  background: linear-gradient(90deg, transparent 0%, var(--card-strong) 50%, transparent 100%); background-size: 200% 100%; animation: shimmer 1.6s linear infinite;
+}
+.vis-placeholder.is-stats { height: 140px; }
+.vis-pulse { width: 7px; height: 7px; background: var(--vis-mark); animation: action-pulse 1.2s ease-in-out infinite; }
+.vis-error p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--fg-2); }
+.vis-error strong { color: var(--bad-ink); font-weight: 600; }
+.vis-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.chat-md .vis-actions a.btn { text-decoration: none; color: var(--fg); }
+.chat-md .vis-actions a.btn-paper { color: var(--on-cta); }
+.vis-error .vis-source { margin-top: 12px; }
+.vis-source { position: relative; }
+.chat-md .vis-source pre { max-height: 300px; margin: 0; padding-right: 64px; overflow: auto; font-size: 12px; line-height: 1.5; white-space: pre; }
+.vis-copy { position: absolute; top: 6px; right: 6px; }
+.vis-table-wrap { max-height: 300px; overflow: auto; scrollbar-width: thin; }
+.chat-md .vis-table, .vis-table { display: table; width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.chat-md .vis-table :is(th, td), .vis-table :is(th, td) { padding: 5px 8px; border: 0; border-bottom: 1px solid var(--line); text-align: left; }
+.vis-table thead th { position: sticky; top: 0; background: var(--card); font: 500 10.5px/1.2 var(--font-mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--fg-3); }
+.vis-table tbody th { font-weight: 500; }
+.vis-table td { color: var(--fg-2); }
+
+.vis-mermaid { display: flex; justify-content: safe center; min-height: 60px; }
+.vis-mermaid svg { max-width: 100%; height: auto; }
+.vis-mermaid.is-expanded { min-width: max-content; }
+.vis-mermaid.is-expanded svg { max-width: none; min-width: min(100%, 900px); }
+.vis-vega { min-height: 120px; }
+.vis-vega svg { display: block; max-width: 100%; }
+.vis-plot .function-plot { display: block; max-width: 100%; color: var(--fg-3); font-family: var(--font-mono); }
+.vis-plot .function-plot text { fill: var(--fg-3); font-size: 10px; }
+.vis-plot .function-plot :is(.domain, .tick line) { stroke: var(--line-strong); }
+.vis-plot .function-plot .origin { stroke: var(--fg-3); opacity: 0.6; }
+.vis-plot .function-plot :is(.tip-x-line, .tip-y-line) { stroke: var(--fg-3); }
+.vis-plot .function-plot .inner-tip text { font: 600 11px var(--font-mono); paint-order: stroke; stroke: var(--stage); stroke-width: 3px; }
+.vis-plot .function-plot .graph path { stroke-width: 2px; }
+.vis-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 10px; font-size: 12px; color: var(--fg-2); }
+.vis-key { display: inline-flex; align-items: center; gap: 6px; }
+.vis-key i { display: inline-block; flex: none; width: 10px; height: 10px; }
+.is-plot .vis-key { font-family: var(--font-mono); font-size: 11.5px; }
+.vis-reset { margin-left: auto; padding: 0; font-size: 12px; }
+.vis-hint { margin-top: 6px; font-size: 12px; }
+
+.vis-stats { font-size: 13px; }
+.vis-summary { margin: 0 0 12px; color: var(--fg-2); }
+.vis-summary strong { color: var(--fg); font-weight: 600; }
+.vis-empty { margin: 2px 0; color: var(--fg-2); font-size: 13px; line-height: 1.5; }
+.vis-bars { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 3px; height: 150px; }
+.vis-bars.is-dense { gap: 2px; height: 110px; }
+.vis-col { display: flex; flex-direction: column; min-width: 0; height: 100%; }
+.vis-count { height: 15px; font: 500 10px/15px var(--font-mono); color: var(--fg-2); text-align: center; }
+.vis-track { display: flex; flex: 1 1 auto; align-items: flex-end; min-height: 0; border-bottom: 1px solid var(--line-strong); }
+.vis-bar { display: block; width: 100%; background: var(--cobalt); transition: height 280ms ease; }
+.vis-bar.is-today { background: var(--amber); }
+.vis-bar.is-zero { height: 0; }
+.vis-col:hover .vis-bar { filter: brightness(1.15); }
+.vis-day { height: 16px; margin-top: 4px; overflow: visible; font: 400 9.5px/16px var(--font-mono); color: var(--fg-3); text-align: center; white-space: nowrap; }
+.vis-stack { display: flex; gap: 2px; height: 26px; }
+.vis-stack span { display: flex; flex-basis: 0; align-items: center; justify-content: center; min-width: 4px; font: 600 10.5px/1 var(--font-mono); color: var(--on-mode); }
+
+.vis-backdrop { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.55); animation: fade-in 120ms ease; }
+.vis-modal {
+  display: flex; flex-direction: column; width: min(1040px, 100%); max-height: calc(100dvh - 32px); background: var(--card);
+  box-shadow: 0 0 0 1px var(--line-strong), 0 24px 64px rgba(0, 0, 0, 0.45); animation: rise-in 160ms ease;
+}
+.vis-modal-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--line); }
+.vis-modal-head h2 { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.vis-modal-body { flex: 1 1 auto; min-height: 0; padding: 20px; overflow: auto; background: var(--dot-paper), var(--stage); }
+@media (prefers-reduced-motion: reduce) {
+  .vis, .vis-modal, .vis-backdrop, .vis-placeholder, .vis-pulse { animation: none; }
+  .vis-bar { transition: none; }
+}
 .chat-md .app-link {
   display: inline-block;
   margin: 2px 0;

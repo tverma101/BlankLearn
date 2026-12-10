@@ -51,3 +51,20 @@ async function readDocumentFile(file: File, kind: 'pdf' | 'docx'): Promise<{ tex
   }
   return { text };
 }
+
+/**
+ * Notes from a file with no heading get the file name (without extension) as a top heading,
+ * so the saved set is titled after the file (issue #20). Notes with a heading are unchanged.
+ */
+export function withFileTitle(text: string, fileName: string): string {
+  if (text.split('\n').some((line) => /^#{1,6}\s+\S/.test(line.trim()))) return text;
+  // Drop Markdown and math markers so the name can't start emphasis, code or a $…$ span.
+  const name = fileName
+    .replace(/\.[^.]+$/, '')
+    .replace(/[\\`*_$<>[\]{}|#]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!name) return text;
+  const titled = `# ${name}\n\n${text}`;
+  return byteLength(titled) > MAX_SOURCE_BYTES ? text : titled;
+}

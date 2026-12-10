@@ -35,7 +35,7 @@ import {
   type PrepareReport,
   type StudyMode
 } from '../ai/prepare';
-import type { AiReference } from '../ai/references';
+import { referenceBlock, type AiReference } from '../ai/references';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, streamChat } from '../ai/providers';
 import { copyText } from '../exportAnki';
@@ -91,6 +91,7 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
   const [repairing, setRepairing] = useState(false);
   const [references, setReferences] = useState<AiReference[]>([]);
   const abort = useRef<AbortController | null>(null);
+  const activeRun = useRef<object | null>(null);
   useKeys();
 
   const resolved = resolveChoice(ai);
@@ -103,9 +104,10 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
   const cards = useMemo(() => (kind.makesCards && shown ? (streaming !== null ? cardsSoFar(shown) : cardsFromReply(shown)) : []), [kind.makesCards, shown, streaming]);
   const noteTokens = set ? estimateTokens(set.sourceMarkdown) : 0;
   const nextPrompt = createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null, modes, references });
+  const createSystem = `${systemPrompt(set ? { title: set.title, sourceMarkdown: set.sourceMarkdown } : null)}${references.length ? `\n\n${referenceBlock(references)}` : ''}`;
   const estimate: ContextEstimate | null = resolved
     ? estimateContext({
-        system: systemPrompt(set ? { title: set.title, sourceMarkdown: set.sourceMarkdown } : null),
+        system: createSystem,
         messages: [...state.turns, { role: 'user', content: nextPrompt }],
         maxOutputTokens,
         info: modelInfo(resolved.connection, resolved.model),
@@ -148,6 +150,9 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
     setStreaming('');
     const controller = new AbortController();
     abort.current = controller;
+    const token = {};
+    activeRun.current = token;
+    const current = () => activeRun.current === token;
     let reply = '';
     try {
       for await (const chunk of streamChat(
@@ -156,7 +161,7 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
           model: resolved.model,
           apiKey: getApiKey(resolved.connection.id),
           baseUrl: resolved.connection.baseUrl,
-          system: systemPrompt(set ? { title: set.title, sourceMarkdown: set.sourceMarkdown } : null),
+          system: createSystem,
           messages: turns,
           maxTokens: maxOutputTokens
         },
@@ -166,25 +171,29 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
         setStreaming(reply);
       }
       const nextTurns: CreateState['turns'] = [...turns, { role: 'assistant', content: reply || '(empty reply)' }];
-      setState((s) => ({ ...s, turns: nextTurns }));
-      if (kind.id === 'complete') {
+      if (current()) setState((s) => ({ ...s, turns: nextTurns }));
+      if (kind.id === 'complete' && current()) {
         const report = await prepareStudyMaterial(reply, modes, controller.signal);
+        if (!current()) return;
         setPreparing(report);
         if (!report.ok && allowRepair && report.error) {
           setRepairing(true);
           await run([...nextTurns, { role: 'user', content: repairPrompt(report.error) }], false);
-          setRepairing(false);
+          if (current()) setRepairing(false);
         }
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        if (reply) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
-      } else {
+        if (current() && reply) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
+      } else if (current()) {
         setError(err instanceof AiError ? err.message : 'The request failed. Please try again.');
       }
     } finally {
       if (abort.current === controller) abort.current = null;
-      setStreaming(null);
+      if (current()) {
+        activeRun.current = null;
+        setStreaming(null);
+      }
     }
   };
 
@@ -216,20 +225,28 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
 
   const openCreation = (creation: Creation) => {
     abort.current?.abort();
+    activeRun.current = null;
+    setStreaming(null);
     setCreationId(creation.id);
     setState(creation.state);
     setRefine('');
     setError(null);
     setCopied(false);
+    setPreparing(null);
+    setRepairing(false);
   };
 
   const startFresh = () => {
     abort.current?.abort();
+    activeRun.current = null;
+    setStreaming(null);
     setCreationId(null);
     setState({ ...EMPTY_CREATE, setId: set?.id ?? null });
     setRefine('');
     setError(null);
     setCopied(false);
+    setPreparing(null);
+    setRepairing(false);
   };
 
   const canCreate =
@@ -375,7 +392,7 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
               }
             }}
           />
-          {!ready && <KeyForm connection={resolved.connection} onManage={onManage} />}
+          {!ready && <KeyForm key={resolved.connection.id} connection={resolved.connection} onManage={onManage} />}
           {estimate && (
             <p className="meta as-estimate">
               {estimateLine(estimate)} <span className="as-estimate-note">(estimate)</span>

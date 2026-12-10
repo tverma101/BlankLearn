@@ -114,7 +114,10 @@ sidebar, or pick System in Settings to follow your device.
     ("shorter definitions") without starting over.
   - **Ask AI** (`⌘J` / `Ctrl+J`, on every screen): a side panel for questions
     about what you're studying. Answers can link straight to a set's
-    flashcards, a test or review. Flashcards have an "Explain card" button.
+    flashcards, a test or review, and can draw: diagrams (Mermaid), charts
+    (Vega-Lite), graphs of functions, and charts of your own progress taken
+    from your saved data. Each visual can show its data or source, open
+    large, or be saved as SVG. Flashcards have an "Explain card" button.
     With a provider that supports tools it can look at your sets, make a new
     set or add cards; each change shows as a card you approve, edit or
     cancel, and can be undone for a minute. Settings → Assistant actions can
@@ -144,12 +147,14 @@ either changes on `main`.
 npm run typecheck
 npm test
 npm run quality        # deterministic cloze-quality benchmark and baseline gate
-npm run benchmark:100k # deterministic 100 KiB generation performance budget
 npm run build
 ```
 
 The quality benchmark is documented in
 [`docs/QUALITY_BENCHMARK.md`](docs/QUALITY_BENCHMARK.md).
+`npm run benchmark:100k` reports generation timings for a synthetic 100 KiB
+document on demand. Compare runs on the same machine when investigating
+performance.
 
 ## Project status
 

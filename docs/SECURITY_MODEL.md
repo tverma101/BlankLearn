@@ -120,6 +120,20 @@ never touches the cloze engine, grading or answer keys.
   `internalRoute` hash routes, so replies cannot send the browser to an
   external or `javascript:` address. Tool results are bounded and redacted
   before they go back to the provider.
+- **Visuals in replies are data, not code.** Ask AI draws four fenced blocks
+  (`src/client/visuals/specs.ts`, `src/client/components/visuals/`); any
+  other block stays text. ```` ```mermaid ```` renders with
+  `securityLevel: 'strict'`, so labels are sanitised and click handlers are
+  off. ```` ```vega-lite ```` is refused if any key is `url`, `href`,
+  `loader` or `baseURL`, or a mark is `image`; it may hold at most 5,000 data
+  values; expressions run through `vega-interpreter` instead of generated
+  code, and the loader rejects every request. ```` ```plot ```` functions are
+  parsed by our own grammar into closures (arithmetic on `x` only; never
+  `eval` or `new Function`, and names resolve as own properties only).
+  ```` ```stats ```` carries only a view name and a set id: the numbers come
+  from the learner's saved progress in this browser, never from the reply,
+  and are not sent anywhere. A block that fails these checks shows why, its
+  source, and an "Ask AI to fix it" button that sends a normal chat message.
 - **Deploying AI over HTTPS.** A custom `http://` server on an `https://` page
   is mixed content: the browser may block it. Settings shows that warning
   (`insecureEndpointWarning` in `src/client/ai/connections.ts`) instead of

@@ -8,6 +8,11 @@
 - Build: `npm run build`
 - Dev: `npm run dev` (Fastify on :4242, Vite on :5173)
 
+## Pull requests
+- Use the [PR checklist](.github/pull_request_template.md) when writing or reviewing a PR.
+- Report bugs you can verify from the code and a reachable runtime path. Keep fixes and tests proportional to the behavior being changed. Ask before expanding a fix beyond about two to three times its core change.
+- Do at most two review or revision passes. Use the second pass to verify the core change and check the concrete findings from the first. When it works, say the PR is ready to merge and stop the review.
+
 ## Architecture
 - `src/core/` is framework-independent deterministic cloze logic. No DOM, Fastify, React, wall-clock randomness, or LLM calls.
 - `src/server/` is the thin API layer. Validate input, call core, shape errors. Routes live once in `routes.ts`; `app.ts` (Fastify, Node) and `worker.ts` (Freebuff Sites / Cloudflare Workers, no Node APIs) both serve them. `tests/server/worker.test.ts` checks they reply identically.
