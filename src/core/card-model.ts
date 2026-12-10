@@ -87,24 +87,30 @@ export function dedupeCards(cards: readonly StudyCard[]): StudyCard[] {
  * change keyed to a card the extraction no longer produces is kept as a
  * learner card, never dropped.
  */
-export function applyCardEdits(cards: readonly StudyCard[], edits: CardEdits | undefined): StudyCard[] {
-  if (!edits) return dedupeCards(cards);
+function applyEditsCounted(
+  cards: readonly StudyCard[],
+  edits: CardEdits | undefined
+): { cards: StudyCard[]; changed: number; added: number } {
+  if (!edits) return { cards: dedupeCards(cards), changed: 0, added: 0 };
   const deleted = new Set(edits.deleted ?? []);
   const out: StudyCard[] = [];
   const seenTerms = new Set<string>();
   const seenDefinitions = new Set<string>();
-  const add = (card: StudyCard): void => {
+  let droppedChanged = 0;
+  let droppedAdded = 0;
+  const add = (card: StudyCard): boolean => {
     const term = normalizeAnswer(plain(card.term));
     const definition = normalizeAnswer(plain(card.definition));
-    if (!term || !definition || seenTerms.has(term) || seenDefinitions.has(definition)) return;
+    if (!term || !definition || seenTerms.has(term) || seenDefinitions.has(definition)) return false;
     // Edited and added cards bypass extraction, so the same answer-visibility
     // rule has to live here too; otherwise `/api/test` can print the answer in
     // the question.
-    if (cardStatesItsAnswer(card)) return;
-    if (out.length >= MAX_CARDS) return;
+    if (cardStatesItsAnswer(card)) return false;
+    if (out.length >= MAX_CARDS) return false;
     seenTerms.add(term);
     seenDefinitions.add(definition);
     out.push(card);
+    return true;
   };
   // Card ids are content-derived, so an extraction change between versions
   // gives one card a new id and leaves a saved edit keyed to the old one. The
@@ -113,25 +119,53 @@ export function applyCardEdits(cards: readonly StudyCard[], edits: CardEdits | u
   // same-term dedupe against a refreshed version of the card it belongs to.
   const extracted = new Set(cards.map((card) => card.id));
   for (const [id, change] of Object.entries(edits.changed ?? {})) {
-    if (extracted.has(id) || deleted.has(id)) continue;
+    if (extracted.has(id)) continue;
+    if (deleted.has(id)) {
+      droppedChanged += 1;
+      continue;
+    }
     const term = clean(change.term);
     const definition = clean(change.definition);
     if (!term || !definition) continue;
-    add({ id: addedCardId(term, definition), kind: 'definition', term, definition, context: '', line: 0 });
+    if (!add({ id: addedCardId(term, definition), kind: 'definition', term, definition, context: '', line: 0 })) {
+      droppedChanged += 1;
+    }
   }
   for (const card of cards) {
     if (deleted.has(card.id)) continue;
     const change = edits.changed?.[card.id];
-    const next = change && clean(change.term) && clean(change.definition)
-      ? { ...card, term: clean(change.term), definition: clean(change.definition) }
-      : card;
-    add(next);
+    const cleaned = change && clean(change.term) && clean(change.definition)
+      ? { term: clean(change.term), definition: clean(change.definition) }
+      : null;
+    const next = cleaned ? { ...card, ...cleaned } : card;
+    if (!add(next) && cleaned) droppedChanged += 1;
   }
   for (const added of edits.added ?? []) {
     const term = clean(added.term);
     const definition = clean(added.definition);
     if (!term || !definition) continue;
-    add({ id: addedCardId(term, definition), kind: 'definition', term, definition, context: '', line: 0 });
+    if (!add({ id: addedCardId(term, definition), kind: 'definition', term, definition, context: '', line: 0 })) {
+      droppedAdded += 1;
+    }
   }
-  return out;
+  return { cards: out, changed: droppedChanged, added: droppedAdded };
+}
+
+export function applyCardEdits(cards: readonly StudyCard[], edits: CardEdits | undefined): StudyCard[] {
+  return applyEditsCounted(cards, edits).cards;
+}
+
+/**
+ * How many saved edits `applyCardEdits` would leave out: changes whose new
+ * text never reaches the result (duplicate, answer leaking into the prompt,
+ * over the card cap, or a change to a deleted card) and added cards likewise
+ * missing. An edit counts as applied when its cleaned text is in the result,
+ * so an unchanged edit (the original kept) is not a loss.
+ */
+export function droppedEditCounts(
+  cards: readonly StudyCard[],
+  edits: CardEdits | undefined
+): { changed: number; added: number } {
+  const { changed, added } = applyEditsCounted(cards, edits);
+  return { changed, added };
 }

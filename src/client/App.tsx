@@ -402,7 +402,7 @@ export default function App() {
   exerciseRef.current = exercise;
   const generationInputRef = useRef(generationInput);
   generationInputRef.current = generationInput;
-  const study = useStudySet(generationInput?.sourceMarkdown ?? null);
+  const study = useStudySet(generationInput?.sourceMarkdown ?? null, setNotice);
 
   // --- persistence -------------------------------------------------------
   useEffect(() => {

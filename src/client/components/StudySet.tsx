@@ -73,7 +73,7 @@ const isTransient = (err: unknown) =>
 const hasEdits = (edits: CardEdits) => Boolean(edits.added?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length);
 
 /** Cards for the open notes (from the server) and this browser's progress on them. */
-export function useStudySet(sourceMarkdown: string | null): StudySetState {
+export function useStudySet(sourceMarkdown: string | null, onCardsNotice?: (message: string) => void): StudySetState {
   const setId = sourceMarkdown ? recentIdFor(sourceMarkdown) : null;
   const [cards, setCards] = useState<StudyCard[] | null>(null);
   const [cardsError, setCardsError] = useState<string | null>(null);
@@ -134,7 +134,12 @@ export function useStudySet(sourceMarkdown: string | null): StudySetState {
     cardsPendingRef.current = true;
     setCardsPending(true);
     const request = fetchCards(source, controller.signal)
-      .then(({ cards: next }) => {
+      .then(({ cards: next, droppedEdits }) => {
+        if (droppedEdits && (droppedEdits.changed > 0 || droppedEdits.added > 0)) {
+          onCardsNotice?.(
+            "Some of your saved card edits couldn't be applied. The cards kept their original text, or a card you added is missing."
+          );
+        }
         if (controller.signal.aborted) return null;
         cardsPendingRef.current = false;
         setCardsPending(false);
@@ -349,6 +354,16 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
   );
   /** Each card's schedule before its latest flashcard sort, so Undo can put it back exactly. */
   const reviewBeforeSort = useRef(new Map<string, ReviewItem | undefined>());
+  /** Set by the cards Retry button: when the retry lands, focus would fall to the page body. */
+  const retryFocus = useRef(false);
+  const hadCardsError = useRef(false);
+  useEffect(() => {
+    if (retryFocus.current && hadCardsError.current && !cardsError && cards) {
+      retryFocus.current = false;
+      document.getElementById('document-panel')?.focus();
+    }
+    hadCardsError.current = cardsError !== null;
+  }, [cardsError, cards]);
   const sorted = useCallback(
     (id: string, pile: 'known' | 'learning' | null) => {
       // Read and clear the saved schedule outside the updater, so a re-run updater cannot lose it.
@@ -384,7 +399,16 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
         <section className="card sheet no-blanks" role="alert">
           <h3 className="card-title">Couldn't load cards.</h3>
           <p>{cardsError}</p>
-          <button type="button" className="btn btn-outline" onClick={() => !retrying && study.retryCards?.()} aria-disabled={retrying}>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => {
+              if (retrying) return;
+              retryFocus.current = true;
+              study.retryCards?.();
+            }}
+            aria-disabled={retrying}
+          >
             {retrying ? 'Retrying…' : 'Retry'}
           </button>
         </section>

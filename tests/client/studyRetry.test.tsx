@@ -106,6 +106,8 @@ describe('retry after a failed first request (#199)', () => {
     expect(await screen.findByText(/Pick the term/)).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Learn' })).toBeTruthy();
     expect(screen.queryByText("Couldn't load cards.")).toBeNull();
+    // Focus lands on the panel instead of falling to the page body.
+    await waitFor(() => expect(document.activeElement?.id).toBe('document-panel'));
   });
 
   it.each([422, 413, 400])('notes the server rejects (%i) are not offered a retry', async (status) => {

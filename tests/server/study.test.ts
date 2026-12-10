@@ -54,6 +54,25 @@ describe('study endpoints', () => {
     expect(response.json().cards).toEqual(cards);
   });
 
+  it('POST /api/cards reports saved edits it could not apply, and omits the counts when all apply', async () => {
+    const dropped = await post('/api/cards', {
+      sourceMarkdown: SAMPLE_MARKDOWN,
+      edits: {
+        changed: { [cards[0]!.id]: { term: 'Osmosis', definition: 'Osmosis is water moving across a membrane' } },
+        added: [{ term: cards[1]!.term, definition: cards[1]!.definition }]
+      }
+    });
+    expect(dropped.statusCode).toBe(200);
+    expect(dropped.json().droppedEdits).toEqual({ changed: 1, added: 1 });
+
+    const clean = await post('/api/cards', {
+      sourceMarkdown: SAMPLE_MARKDOWN,
+      edits: { added: [{ term: 'Glycolysis', definition: 'Splits glucose into pyruvate.' }] }
+    });
+    expect(clean.statusCode).toBe(200);
+    expect(clean.json().droppedEdits).toBeUndefined();
+  });
+
   it('POST /api/cards explains when the notes have no cards', async () => {
     const response = await post('/api/cards', { sourceMarkdown: 'plain words only here' });
     expect(response.statusCode).toBe(422);

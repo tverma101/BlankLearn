@@ -14,7 +14,7 @@ import {
   type OverrideRefusal
 } from '../core/override-validation.js';
 import type { GenerateResponse } from '../core/types.js';
-import { applyCardEdits, extractCards, type CardEdits, type StudyCard } from '../core/facts.js';
+import { applyCardEdits, droppedEditCounts, extractCards, type CardEdits, type StudyCard } from '../core/facts.js';
 import { buildTest, checkLearnAnswer, gradeTest, learnRound } from '../core/study.js';
 import { ProblemError, type ProblemCode } from './errors.js';
 import {
@@ -214,7 +214,11 @@ export const API_ROUTES: readonly ApiRoute[] = [
     path: '/api/cards',
     handle: (body) => {
       const input = parseCardsRequest(body);
-      return { cards: cardsFrom(input.sourceMarkdown, input.edits) };
+      const cards = cardsFrom(input.sourceMarkdown, input.edits);
+      // Saved edits the notes no longer allow (duplicate, answer leak, over the
+      // cap) are reported so the client can tell the learner, not drop them silently.
+      const droppedEdits = droppedEditCounts(extractCards(input.sourceMarkdown), input.edits);
+      return droppedEdits.changed || droppedEdits.added ? { cards, droppedEdits } : { cards };
     }
   },
   {
