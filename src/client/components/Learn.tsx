@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StudyCard } from '../../core/facts';
 import type { LearnCheck, LearnQuestion, LearnState } from '../../core/study';
-import type { ReviewOutcome } from '../../core/review';
+import type { ReviewItem, ReviewOutcome } from '../../core/review';
 import { ApiError, checkLearnAnswer, fetchLearnRound, type StudySource } from '../api';
 import Md from './Md';
 import { missContext, WHY_WRONG, type OnAsk } from '../ai/ask';
@@ -11,9 +11,11 @@ type Props = {
   source: StudySource;
   cards: readonly StudyCard[];
   mastery: Mastery;
+  /** Spaced-review schedules, so an override can replace the first answer's record instead of stacking on it. */
+  review?: Record<string, ReviewItem>;
   onMastery: (mastery: Mastery) => void;
   /** Each checked answer, for spaced review. Choice only proves recognition. */
-  onAnswered?: (cardId: string, outcome: ReviewOutcome) => void;
+  onAnswered?: (cardId: string, outcome: ReviewOutcome, before?: ReviewItem | null) => void;
   /** A finished round, for progress. */
   onRoundDone?: (round: { correct: number; total: number; missed: string[] }) => void;
   /** Ask the learner's AI why an answer was wrong; absent when no AI is connected. */
@@ -36,12 +38,12 @@ export function isLearnShortcutTarget(target: EventTarget | null, region: Elemen
 }
 
 /** Learn: rounds of up to seven, choice until recognised, then written until mastered. */
-export default function Learn({ source, cards, mastery, onMastery, onAnswered, onRoundDone, onAsk }: Props) {
+export default function Learn({ source, cards, mastery, review, onMastery, onAnswered, onRoundDone, onAsk }: Props) {
   const [round, setRound] = useState<LearnQuestion[] | null>(null);
   const [index, setIndex] = useState(0);
   const [done, setDone] = useState(false);
   const [typed, setTyped] = useState('');
-  const [check, setCheck] = useState<(LearnCheck & { before: Mastery; response: string; overridden?: boolean }) | null>(null);
+  const [check, setCheck] = useState<(LearnCheck & { before: Mastery; reviewBefore: ReviewItem | null; response: string; overridden?: boolean }) | null>(null);
   const [missed, setMissed] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -50,6 +52,8 @@ export default function Learn({ source, cards, mastery, onMastery, onAnswered, o
   const regionRef = useRef<HTMLElement>(null);
   const masteryRef = useRef(mastery);
   masteryRef.current = mastery;
+  const reviewRef = useRef(review);
+  reviewRef.current = review;
 
   const fail = (err: unknown) => setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
 
@@ -117,9 +121,10 @@ export default function Learn({ source, cards, mastery, onMastery, onAnswered, o
     setError(null);
     try {
       const result = await checkLearnAnswer({ ...source, mastery: before, cardId: question.cardId, type: question.type, response, override });
+      const reviewBefore = override && check ? check.reviewBefore : (reviewRef.current?.[question.cardId] ?? null);
       onMastery(result.state.mastery);
-      onAnswered?.(question.cardId, !result.correct ? 'missed' : question.type === 'choice' ? 'self-known' : 'correct');
-      setCheck({ ...result, before, response, overridden: override });
+      onAnswered?.(question.cardId, !result.correct ? 'missed' : question.type === 'choice' ? 'self-known' : 'correct', reviewBefore);
+      setCheck({ ...result, before, reviewBefore, response, overridden: override });
       setMissed((m) => (result.correct ? m.filter((id) => id !== question.cardId) : [...m, question.cardId]));
     } catch (err) {
       fail(err);
