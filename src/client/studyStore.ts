@@ -138,6 +138,19 @@ export function clearProgress(setId: string): void {
   }
 }
 
+/** Delete every set's stored progress, including sets no longer in the Library. */
+export function clearAllProgress(): void {
+  let ids: string[] = [];
+  try {
+    ids = Object.keys(localStorage)
+      .filter((key) => key.startsWith(PREFIX))
+      .map((key) => key.slice(PREFIX.length));
+  } catch {
+    // Storage blocked: nothing stored to clear.
+  }
+  ids.forEach(clearProgress);
+}
+
 /** Read, change and write one set's progress in one step, so two screens never overwrite each other. */
 export function updateStoredProgress(setId: string, change: (progress: SetProgress) => SetProgress): SetProgress {
   const next = change(loadProgress(setId));

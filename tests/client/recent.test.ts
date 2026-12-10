@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   diffRecent,
+  loadPickUpCutoff,
+  pickUpSets,
+  savePickUpCutoff,
   mergeRecent,
   parseRecent,
   recentIdFor,
@@ -114,5 +117,20 @@ describe('parseRecent', () => {
     const parsed = parseRecent(raw);
     expect(parsed.map((r) => r.title)).toEqual(['Good', 'Older']);
     expect(parsed[0].difficulty).toBe(100);
+  });
+});
+
+describe('Pick up cutoff (#216)', () => {
+  it('lists only sets opened after the cutoff, and round-trips the cutoff', () => {
+    const list = upsertRecent(upsertRecent([], entry('# A'), 10), entry('# B'), 20);
+    expect(pickUpSets(list, 0).map((r) => r.title)).toEqual(['B', 'A']);
+    expect(pickUpSets(list, 15).map((r) => r.title)).toEqual(['B']);
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+    expect(loadPickUpCutoff(storage)).toBe(0);
+    savePickUpCutoff(15, storage);
+    expect(loadPickUpCutoff(storage)).toBe(15);
+    savePickUpCutoff(0, storage);
+    expect(store.size).toBe(0);
   });
 });

@@ -189,6 +189,32 @@ export function saveRecent(list: readonly RecentQuiz[], storage: StorageLike | n
   }
 }
 
+/** When the learner last cleared Pick up (#216). Sets stay saved; Pick up shows only ones opened since. */
+export const PICK_UP_CLEARED_KEY = 'blanklearn:pickup-cleared:v1';
+
+export function loadPickUpCutoff(storage: StorageLike | null = defaultStorage()): number {
+  try {
+    const at = Number(storage?.getItem(PICK_UP_CLEARED_KEY));
+    return Number.isFinite(at) && at > 0 ? at : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function savePickUpCutoff(at: number, storage: StorageLike | null = defaultStorage()): void {
+  try {
+    if (at > 0) storage?.setItem(PICK_UP_CLEARED_KEY, String(at));
+    else storage?.removeItem(PICK_UP_CLEARED_KEY);
+  } catch {
+    // A private window may refuse storage; the cleared list still applies for this visit.
+  }
+}
+
+/** The sets Pick up lists: those opened or studied since it was last cleared. */
+export function pickUpSets(list: readonly RecentQuiz[], cutoff: number): RecentQuiz[] {
+  return list.filter((r) => r.updatedAt > cutoff);
+}
+
 /** Insert or refresh the entry for this source text and move it to the front. */
 export function upsertRecent(
   list: readonly RecentQuiz[],

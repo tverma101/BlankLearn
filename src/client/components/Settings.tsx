@@ -65,12 +65,24 @@ type Props = {
   onAppearance: (next: Appearance) => void;
   /** Storage was replaced or wiped: reload everything from it. */
   onDataReplaced: () => void;
+  /** Delete every saved set and its study progress, keeping settings and chats. */
+  onDeleteAllSets: () => void;
 };
 
 /** Preferences, this browser's saved data, AI connections and how privacy works, one section at a time. */
-export default function Settings({ section, onSection, settings, onChange, setCount, appearance, onAppearance, onDataReplaced }: Props) {
+export default function Settings({ section, onSection, settings, onChange, setCount, appearance, onAppearance, onDataReplaced, onDeleteAllSets }: Props) {
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
-  const [confirm, setConfirm] = useState<'restore' | 'delete' | null>(null);
+  const [confirm, setConfirm] = useState<'restore' | 'delete' | 'delete-sets' | null>(null);
+  const [typedDelete, setTypedDelete] = useState('');
+  const deleteSetsButton = useRef<HTMLButtonElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  /** Set when an action removed the control that had focus; the status line takes it. */
+  const focusStatus = useRef(false);
+  useEffect(() => {
+    if (!focusStatus.current || !status) return;
+    focusStatus.current = false;
+    statusRef.current?.focus();
+  }, [status]);
   const [pending, setPending] = useState<ReturnType<typeof parseFullBackup>>(null);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [goalText, setGoalText] = useState(String(settings.dailyGoal));
@@ -80,6 +92,12 @@ export default function Settings({ section, onSection, settings, onChange, setCo
   useEffect(() => {
     void isPersisted().then(setPersisted);
   }, []);
+
+  const exportBackup = () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const ok = downloadTextFile(`blanklearn-backup-${day}.json`, buildFullBackup());
+    setStatus(ok ? { ok: true, text: 'Backup downloaded.' } : { ok: false, text: 'The browser blocked the download.' });
+  };
 
   const pickBackup = async (file: File | undefined) => {
     if (!file) return;
@@ -123,7 +141,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
   );
 
   const statusLine = status && (
-    <p className={status.ok ? 'meta export-status' : 'field-error'} role="status">
+    <p ref={statusRef} tabIndex={-1} className={status.ok ? 'meta export-status' : 'field-error'} role="status">
       {status.text}
     </p>
   );
@@ -238,11 +256,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 <button
                   type="button"
                   className="btn btn-link is-strong"
-                  onClick={() => {
-                    const day = new Date().toISOString().slice(0, 10);
-                    const ok = downloadTextFile(`blanklearn-backup-${day}.json`, buildFullBackup());
-                    setStatus(ok ? { ok: true, text: 'Backup downloaded.' } : { ok: false, text: 'The browser blocked the download.' });
-                  }}
+                  onClick={exportBackup}
                 >
                   Download backup
                 </button>
@@ -290,6 +304,73 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 </div>
               )}
               {statusLine}
+              <Row
+                label="Delete all sets and progress"
+                hint={setCount ? 'Every saved set and its study progress. Settings and chats stay.' : 'No saved sets.'}
+                danger
+              >
+                <button
+                  ref={deleteSetsButton}
+                  type="button"
+                  className="btn btn-link btn-danger"
+                  disabled={setCount === 0}
+                  onClick={() => {
+                    setTypedDelete('');
+                    setConfirm('delete-sets');
+                    setStatus(null);
+                  }}
+                >
+                  Delete all sets…
+                </button>
+              </Row>
+              {confirm === 'delete-sets' && (
+                <div className="stale-note delete-sets-confirm" role="alertdialog" aria-label="Delete all sets and progress" aria-describedby="delete-sets-text">
+                  <p id="delete-sets-text">
+                    Delete {setCount} {setCount === 1 ? 'set and its' : 'sets and their'} study progress. This can't be undone.
+                  </p>
+                  <label className="settings-hint" htmlFor="delete-sets-typed">
+                    Type DELETE to confirm
+                  </label>
+                  <input
+                    id="delete-sets-typed"
+                    className="text-input"
+                    autoComplete="off"
+                    autoFocus
+                    value={typedDelete}
+                    onChange={(event) => setTypedDelete(event.target.value)}
+                  />
+                  <div className="btn-row">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-danger-fill"
+                      disabled={typedDelete !== 'DELETE'}
+                      onClick={() => {
+                        const count = setCount;
+                        onDeleteAllSets();
+                        setConfirm(null);
+                        // The confirm box goes and its button is disabled with no sets left.
+                        focusStatus.current = true;
+                        setStatus({ ok: true, text: `Deleted ${count} ${count === 1 ? 'set' : 'sets'} and their study progress.` });
+                      }}
+                    >
+                      Delete sets and progress
+                    </button>
+                    <button type="button" className="btn btn-link" onClick={exportBackup}>
+                      Export backup first
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-link"
+                      onClick={() => {
+                        setConfirm(null);
+                        deleteSetsButton.current?.focus();
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
               <Row label="Delete everything" hint="Every set, all progress, chats and settings in this browser." danger>
                 <button type="button" className="btn btn-link btn-danger" onClick={() => setConfirm('delete')}>
                   Delete everything

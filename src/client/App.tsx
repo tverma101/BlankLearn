@@ -35,21 +35,24 @@ import PrivacyNote from './components/PrivacyNote';
 import { enabledConnections } from './ai/connections';
 import type { AskContext } from './ai/ask';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
-import { addAttempt, clearProgress, loadProgress, saveProgress, updateStoredProgress, type SetProgress } from './studyStore';
+import { addAttempt, clearAllProgress, clearProgress, loadProgress, saveProgress, updateStoredProgress, type SetProgress } from './studyStore';
 import { TOP_BOX, type ReviewOutcome } from '../core/review';
 import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
 import { SAMPLE_MARKDOWN } from './sample';
-import { clearSavedSession, loadSession, saveSession } from './storage';
+import { loadSession, saveSession } from './storage';
 import { buildFullBackup } from './backup';
 import { persist, retryUnsaved, unsavedEntries, useSaveProblem } from './saveHealth';
 import {
   diffRecent,
+  loadPickUpCutoff,
   loadRecent,
   mergeRecent,
+  pickUpSets,
   readRecent,
   RECENT_KEY,
   recentIdFor,
   recordRecentScore,
+  savePickUpCutoff,
   serializeRecent,
   titleFromMarkdown,
   upsertRecent,
@@ -535,20 +538,30 @@ export default function App() {
     [recent, updateRecent]
   );
 
-  const clearHistory = useCallback(() => {
-    const ids = [SAMPLE_ID, ...recent.map((item) => item.id)];
-    const undo = snapshotSets(ids);
-    clearSavedSession();
-    ids.forEach(clearProgress);
+  /** Sets opened before this time are hidden from Pick up (#216); they stay in the Library. */
+  const [pickUpCutoff, setPickUpCutoffState] = useState(loadPickUpCutoff);
+  const setPickUpCutoff = useCallback((at: number) => {
+    setPickUpCutoffState(at);
+    savePickUpCutoff(at);
+  }, []);
+  const pickUp = useMemo(() => pickUpSets(recent, pickUpCutoff), [recent, pickUpCutoff]);
+
+  /** Empty Pick up only: saved sets, their progress, the open set and the draft stay. */
+  const clearPickUp = useCallback(() => {
+    const before = pickUpCutoff;
+    setPickUpCutoff(Date.now());
+    // The cleared list goes, so hand focus to the notes box.
+    document.getElementById('feedback-input')?.focus();
+    showToast({ text: 'Cleared Pick up. Your sets are still in the Library.', undo: () => setPickUpCutoff(before) });
+  }, [pickUpCutoff, setPickUpCutoff, showToast]);
+
+  /** Settings' "Delete all sets and progress": no Undo, so Settings confirms first. */
+  const deleteAllSets = useCallback(() => {
+    recentRef.current.forEach((item) => clearProgress(item.id));
+    clearAllProgress();
     updateRecent(() => []);
-    setSource('');
-    setDraft('');
-    setDifficulty(DEFAULT_DIFFICULTY);
-    resetExercise();
-    setView('home');
-    // Undo brings back saved sets and their progress; with none saved there's nothing to bring back.
-    showToast(recent.length ? { text: `Cleared ${recent.length} ${recent.length === 1 ? 'set' : 'sets'}.`, undo } : { text: 'History cleared.' });
-  }, [recent, resetExercise, updateRecent, snapshotSets, showToast]);
+    setSelected([]);
+  }, [updateRecent]);
 
   /** Delete sets right away; the toast's Undo brings them back with their progress. */
   const deleteSets = useCallback(
@@ -1966,6 +1979,7 @@ export default function App() {
                 settings={settings}
                 onChange={updateSettings}
                 setCount={recent.length}
+                onDeleteAllSets={deleteAllSets}
                 appearance={appearance}
                 onAppearance={setAppearance}
                 // Storage now holds the restored (or no) data; start over from it.
@@ -2011,19 +2025,19 @@ export default function App() {
               )}
               {dropzone}
               {optionsPanel}
-              {recent.length > 0 && (
+              {pickUp.length > 0 && (
                 <section className="pickup" aria-labelledby="pickup-heading">
                   <div className="pickup-headrow">
                     <h2 id="pickup-heading" className="pickup-head">
                       Pick up
                     </h2>
-                    <button type="button" className="btn btn-link pickup-clear" onClick={clearHistory}>
+                    <button type="button" className="btn btn-link pickup-clear" onClick={clearPickUp}>
                       Clear history
                     </button>
                   </div>
                   <div className="rule" aria-hidden="true" />
                   <ul className="lead-list">
-                    {recent.slice(0, PICK_UP_ROWS).map((item) => {
+                    {pickUp.slice(0, PICK_UP_ROWS).map((item) => {
                       const pct =
                         item.score && item.score.total > 0
                           ? Math.round((item.score.correct / item.score.total) * 100)
@@ -2055,7 +2069,7 @@ export default function App() {
                       );
                     })}
                   </ul>
-                  {recent.length > PICK_UP_ROWS && (
+                  {recent.length > Math.min(pickUp.length, PICK_UP_ROWS) && (
                     <button type="button" className="btn btn-link pickup-more" onClick={() => goTo('library')}>
                       All {recent.length} sets
                     </button>
@@ -2071,11 +2085,6 @@ export default function App() {
                     Start sample
                   </button>
                 </div>
-              )}
-              {recent.length === 0 && (generationInput || draft) && (
-                <button type="button" className="btn btn-link pickup-clear" onClick={clearHistory}>
-                  Clear history
-                </button>
               )}
             </>
           )}

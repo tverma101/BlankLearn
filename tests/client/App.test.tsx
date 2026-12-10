@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import { clearSavedSession, loadSession, saveSession } from '../../src/client/storage';
@@ -284,7 +284,7 @@ describe('BlankLearn App flow', () => {
     expect((screen.getByLabelText('Blank 2, correct') as HTMLInputElement).value).toBe('glucose');
   });
 
-  it('restores a saved exercise and clears everything on Clear history', async () => {
+  it('restores a saved exercise, and New set has no Clear history to wipe it (#216)', async () => {
     const { calls } = installFetch();
     seedExerciseSession();
 
@@ -294,16 +294,10 @@ describe('BlankLearn App flow', () => {
     expect(screen.queryByLabelText('Your notes')).toBeNull();
     expect(calls.some((c) => c.url === '/api/generate')).toBe(false);
 
+    // Nothing in Pick up, so nothing to clear; the open exercise stays saved.
     fireEvent.click(screen.getByRole('button', { name: 'New set' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Paste your notes. Get quizzed.' })).toBeTruthy();
-    });
-    expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('');
-    await waitFor(() => expect(loadSession()).toBeNull());
-    // No saved sets, so nothing to undo.
-    expect(screen.getByText('History cleared.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear history' })).toBeNull();
+    expect(loadSession()?.exercise).not.toBeNull();
   });
 
   it('New set invalidates an in-flight generation response', async () => {
@@ -476,16 +470,36 @@ describe('first screen: files and recent quizzes', () => {
     expect(generates).toHaveLength(2);
     expect(generates[1].body).toEqual(GENERATION_INPUT);
 
+    // Clear history empties Pick up only (#216): the set, its progress, the open set and the draft stay.
     fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: 'A draft in progress' } });
+    const storedBefore = localStorage.getItem(RECENT_KEY);
+    const progressKeys = Object.keys(localStorage).filter((k) => k.startsWith('blanklearn:set:v1:'));
     fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
-    expect(screen.queryByRole('button', { name: /Cells/ })).toBeNull();
-    expect(localStorage.getItem(RECENT_KEY)).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Pick up' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText('Your notes'));
+    expect(localStorage.getItem(RECENT_KEY)).toBe(storedBefore);
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('blanklearn:set:v1:'))).toEqual(progressKeys);
+    expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('A draft in progress');
+    expect(loadSession()?.generationInput).toEqual(GENERATION_INPUT);
+    expect(screen.getByText('Cleared Pick up. Your sets are still in the Library.')).toBeTruthy();
 
-    // The toast's Undo brings the saved sets back.
-    expect(screen.getByText('Cleared 1 set.')).toBeTruthy();
+    // Undo brings the list back.
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(screen.getByRole('button', { name: /Cells/ })).toBeTruthy();
-    expect(localStorage.getItem(RECENT_KEY)).not.toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Pick up' })).getByRole('button', { name: /Cells/ })).toBeTruthy();
+
+    // Cleared again, the set is still in the Library, and reappears in Pick up once opened again.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
+    cleanup();
+    clearSavedSession();
+    history.replaceState(null, '', '/');
+    render(<App />);
+    expect(screen.queryByRole('region', { name: 'Pick up' })).toBeNull();
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Library' })).getByRole('button', { name: /^Cells/ }));
+    expect(await screen.findByRole('button', { name: /^Fill in blanks/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New set' }));
+    expect(within(screen.getByRole('region', { name: 'Pick up' })).getByRole('button', { name: /Cells/ })).toBeTruthy();
   });
 });
 

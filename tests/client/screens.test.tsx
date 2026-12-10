@@ -6,7 +6,7 @@ import { buildFullBackup } from '../../src/client/backup';
 import { forgetAllKeys } from '../../src/client/ai/keyStore';
 import { newCreation, saveCreations } from '../../src/client/ai/create';
 import { dayOf } from '../../src/client/activity';
-import { recentIdFor, saveRecent, titleFromMarkdown, upsertRecent } from '../../src/client/recent';
+import { loadRecent, recentIdFor, saveRecent, titleFromMarkdown, upsertRecent } from '../../src/client/recent';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
@@ -343,6 +343,43 @@ describe('settings', () => {
     expect(card.getByText(/Connected: gpt-5-mini replied\./)).toBeTruthy();
     expect(card.getByText(/tested just now/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeTruthy();
+  });
+
+  it('deletes all sets and progress only after typing DELETE, keeping settings (#216)', async () => {
+    installFetch();
+    let list = loadRecent();
+    for (const n of [1, 2, 3]) {
+      const notes = `# Topic ${n}\n\nNotes ${n}.`;
+      list = upsertRecent(list, { sourceMarkdown: notes, difficulty: 45, blankCount: 1 }, n);
+      updateStoredProgress(recentIdFor(notes), (p) => ({ ...p, starred: ['card_0000000000000001'] }));
+    }
+    saveRecent(list);
+    localStorage.setItem('blanklearn:settings:v1', JSON.stringify({ dailyGoal: 33 }));
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete all sets…' }));
+    const dialog = within(screen.getByRole('alertdialog', { name: 'Delete all sets and progress' }));
+    expect(dialog.getByText("Delete 3 sets and their study progress. This can't be undone.")).toBeTruthy();
+    expect(dialog.getByRole('button', { name: 'Export backup first' })).toBeTruthy();
+    const destroy = dialog.getByRole('button', { name: 'Delete sets and progress' }) as HTMLButtonElement;
+    expect(destroy.disabled).toBe(true);
+    const typed = dialog.getByLabelText('Type DELETE to confirm');
+    fireEvent.change(typed, { target: { value: 'delete' } });
+    expect(destroy.disabled).toBe(true);
+    // Nothing is deleted before confirming.
+    expect(loadRecent()).toHaveLength(3);
+    fireEvent.change(typed, { target: { value: 'DELETE' } });
+    expect(destroy.disabled).toBe(false);
+    fireEvent.click(destroy);
+
+    expect(loadRecent()).toEqual([]);
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('blanklearn:set:v1:'))).toEqual([]);
+    expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1')!).dailyGoal).toBe(33);
+    const status = screen.getByText('Deleted 3 sets and their study progress.');
+    expect(document.activeElement).toBe(status);
+    expect(screen.queryByRole('alertdialog', { name: 'Delete all sets and progress' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Delete all sets…' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('falls back to General for unknown sections, keeps the old privacy address, and follows Back', async () => {
