@@ -50,6 +50,8 @@ import ModelPicker from './ModelPicker';
 import PrivacyNote from './PrivacyNote';
 import ReferencePicker from './ReferencePicker';
 
+const readinessKey = (notes: string, modes: readonly StudyMode[]) => JSON.stringify([modes, notes]);
+
 type Props = {
   sets: readonly EditorSet[];
   /** A set to work from, when the learner came here from that set. */
@@ -86,8 +88,8 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
   const [refine, setRefine] = useState('');
   const [copied, setCopied] = useState(false);
   const [confirmCost, setConfirmCost] = useState(false);
-  const [modes, setModes] = useState<StudyMode[]>([...STUDY_MODES]);
-  const [preparing, setPreparing] = useState<PrepareReport | null>(null);
+  // Readiness belongs to the exact notes and modes it checked, so it never shows for another reply or creation.
+  const [prepared, setPrepared] = useState<{ key: string; report: PrepareReport } | null>(null);
   const [repairing, setRepairing] = useState(false);
   const [references, setReferences] = useState<AiReference[]>([]);
   const abort = useRef<AbortController | null>(null);
@@ -101,6 +103,10 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
   const kind = kindInfo(state.kind);
   const result = [...state.turns].reverse().find((t) => t.role === 'assistant')?.content ?? null;
   const shown = streaming ?? result;
+  const modes = state.modes?.length ? state.modes : STUDY_MODES;
+  const resultNotes = result === null ? null : notesFromReply(result);
+  const readyKey = resultNotes === null ? null : readinessKey(resultNotes, modes);
+  const preparing = prepared && prepared.key === readyKey ? prepared.report : null;
   const cards = useMemo(() => (kind.makesCards && shown ? (streaming !== null ? cardsSoFar(shown) : cardsFromReply(shown)) : []), [kind.makesCards, shown, streaming]);
   const noteTokens = set ? estimateTokens(set.sourceMarkdown) : 0;
   const nextPrompt = createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null, modes, references });
@@ -139,6 +145,21 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
     if (startSetId && sets.some((s) => s.id === startSetId)) setState((s) => ({ ...s, setId: startSetId }));
   }, [startSetId, sets]);
 
+  // A saved or reopened complete set is checked again locally (no AI request), so Save comes back when it is valid.
+  const needsCheck = state.kind === 'complete' && streaming === null && resultNotes !== null && readyKey !== null && preparing === null;
+  useEffect(() => {
+    if (!needsCheck || resultNotes === null || readyKey === null) return;
+    const controller = new AbortController();
+    prepareStudyMaterial(resultNotes, modes, controller.signal).then(
+      (report) => {
+        if (!controller.signal.aborted) setPrepared({ key: readyKey, report });
+      },
+      () => {}
+    );
+    return () => controller.abort();
+    // `readyKey` already covers `modes` and `resultNotes`.
+  }, [needsCheck, readyKey]);
+
   const update = (patch: Partial<CreateState>) => setState((s) => ({ ...s, ...patch }));
 
   const run = async (turns: CreateState['turns'], allowRepair = true) => {
@@ -146,7 +167,7 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
     setState((s) => ({ ...s, turns }));
     setError(null);
     setCopied(false);
-    setPreparing(null);
+    setPrepared(null);
     setStreaming('');
     const controller = new AbortController();
     abort.current = controller;
@@ -173,9 +194,10 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
       const nextTurns: CreateState['turns'] = [...turns, { role: 'assistant', content: reply || '(empty reply)' }];
       if (current()) setState((s) => ({ ...s, turns: nextTurns }));
       if (kind.id === 'complete' && current()) {
-        const report = await prepareStudyMaterial(notesFromReply(reply), modes, controller.signal);
+        const notes = notesFromReply(reply);
+        const report = await prepareStudyMaterial(notes, modes, controller.signal);
         if (!current()) return;
-        setPreparing(report);
+        setPrepared({ key: readinessKey(notes, modes), report });
         if (!report.ok && allowRepair && report.error) {
           setRepairing(true);
           await run([...nextTurns, { role: 'user', content: repairPrompt(report.error) }], false);
@@ -232,7 +254,7 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
     setRefine('');
     setError(null);
     setCopied(false);
-    setPreparing(null);
+    setPrepared(null);
     setRepairing(false);
   };
 
@@ -241,11 +263,11 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
     activeRun.current = null;
     setStreaming(null);
     setCreationId(null);
-    setState({ ...EMPTY_CREATE, setId: set?.id ?? null });
+    setState({ ...EMPTY_CREATE, setId: set?.id ?? null, modes: [...modes] });
     setRefine('');
     setError(null);
     setCopied(false);
-    setPreparing(null);
+    setPrepared(null);
     setRepairing(false);
   };
 
@@ -348,12 +370,10 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
                       type="checkbox"
                       className="sr-only"
                       checked={modes.includes(mode)}
-                      onChange={() =>
-                        setModes((list) => {
-                          const next = list.includes(mode) ? list.filter((m) => m !== mode) : [...list, mode];
-                          return next.length ? next : list;
-                        })
-                      }
+                      onChange={() => {
+                        const next = STUDY_MODES.filter((m) => (m === mode ? !modes.includes(m) : modes.includes(m)));
+                        if (next.length) update({ modes: next });
+                      }}
                     />
                     <span>{STUDY_MODE_LABELS[mode]}</span>
                   </label>

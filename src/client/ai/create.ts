@@ -7,7 +7,7 @@
 import type { CardPair } from '../cardIO';
 import type { ChatTurn } from './providers';
 import type { SaveResult } from './conversations';
-import { STUDY_MODE_LABELS, type StudyMode } from './prepare';
+import { STUDY_MODE_LABELS, STUDY_MODES, type StudyMode } from './prepare';
 import type { AiReference } from './references';
 
 export const CREATE_KEY = 'blanklearn:create:v1';
@@ -127,6 +127,8 @@ export type CreateState = {
   setId: string | null;
   /** The creation's conversation: the request, the result, then any refinements. */
   turns: ChatTurn[];
+  /** Modes a complete study set is requested and checked for; all of them when absent (older saves). */
+  modes?: StudyMode[];
 };
 
 export const EMPTY_CREATE: CreateState = { kind: 'flashcards', count: 20, topic: '', setId: null, turns: [] };
@@ -150,12 +152,14 @@ export function parseCreate(raw: string | null): CreateState {
           .map((t) => ({ role: t.role, content: t.content.slice(0, MAX_CHARS) }))
           .slice(-MAX_TURNS)
       : [];
+    const modes = Array.isArray(r.modes) ? STUDY_MODES.filter((mode) => (r.modes as unknown[]).includes(mode)) : [];
     return {
       kind,
       count,
       topic: typeof r.topic === 'string' ? r.topic.slice(0, 20_000) : '',
       setId: typeof r.setId === 'string' && /^[0-9a-f]{8}$/.test(r.setId) ? r.setId : null,
-      turns
+      turns,
+      ...(modes.length ? { modes } : {})
     };
   } catch {
     return { ...EMPTY_CREATE };
