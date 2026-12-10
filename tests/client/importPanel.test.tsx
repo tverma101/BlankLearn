@@ -62,8 +62,16 @@ describe('import capacity', () => {
     const backup = JSON.stringify({ format: BACKUP_FORMAT, title: 'Two', sourceMarkdown: '# Two', difficulty: 45, edits: {}, cards: [{ term: 'A', definition: 'first' }, { term: 'B', definition: 'second' }] });
     const file = new File([backup], 'two.blanklearn.json', { type: 'application/json' });
     fireEvent.change(screen.getByLabelText('Cards file'), { target: { files: [file] } });
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('This import has 2 cards but the set has room for 1. Remove rows or split it into another set.'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('This backup has 2 cards but the set has room for 1. Import it as a new set from the Library instead.'));
     expect(onImport).not.toHaveBeenCalled();
+    // Pasting rows instead clears the file's message.
+    fireEvent.change(box(), { target: { value: rows(1) } });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says a full set is full as soon as Import opens', () => {
+    panel(0);
+    expect(screen.getByRole('alert').textContent).toBe('This set is full (200 cards at most). Delete cards or import into another set.');
   });
 
   it("counts the set's own cards in the card list import", () => {
@@ -73,5 +81,15 @@ describe('import capacity', () => {
     fireEvent.change(box(), { target: { value: rows(199) } });
     expect(screen.getByRole('alert').textContent).toContain('This import has 199 cards but the set has room for 198.');
     expect((screen.getByRole('button', { name: 'Add 199 cards' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('leaves out rows whose term the set already has, so they do not use up room', () => {
+    const cards = extractCards('# Bio\n\n- **Glycolysis**: Splits glucose.\n- **Osmosis**: Water moving.\n');
+    const onAdd = vi.fn();
+    render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    fireEvent.change(box(), { target: { value: 'osmosis\tWater moving.\nLactate\tMade without oxygen' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' }));
+    expect(onAdd).toHaveBeenCalledWith([{ term: 'Lactate', definition: 'Made without oxygen' }]);
   });
 });

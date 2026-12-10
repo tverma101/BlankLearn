@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { MAX_CARDS, type StudyCard } from '../../core/facts';
-import { editProblem, type CardPair } from '../cardIO';
+import { editProblem, plainTerm as plainKey, type CardPair } from '../cardIO';
 import ImportPanel from './ImportPanel';
 import Md from './Md';
 
@@ -188,7 +188,11 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
           room={room}
           actionLabel={(n) => `Add ${n} ${n === 1 ? 'card' : 'cards'}`}
           onImport={(pairs) => {
-            onAdd(pairs);
+            // Rows whose term the set already has would be skipped by the server but
+            // still count against the added-card limit, so leave them out.
+            const have = new Set(cards.map((c) => plainKey(c.term)));
+            const fresh = pairs.filter((pair) => !have.has(plainKey(pair.term)));
+            if (fresh.length) onAdd(fresh);
             setImporting(false);
           }}
           onCancel={() => setImporting(false)}

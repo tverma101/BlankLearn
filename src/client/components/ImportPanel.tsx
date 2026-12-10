@@ -21,11 +21,15 @@ const MAX_FILE_BYTES = 512 * 1024;
 
 const cardCount = (n: number) => `${n} ${n === 1 ? 'card' : 'cards'}`;
 
+const SET_FULL = `This set is full (${MAX_CARDS} cards at most). Delete cards or import into another set.`;
+
 /** Why `count` cards can't go into a set with `room` left, or null when they fit. */
-export function overCapacity(count: number, room: number): string | null {
+export function overCapacity(count: number, room: number, source: 'import' | 'backup' = 'import'): string | null {
+  if (room <= 0) return SET_FULL;
   if (count <= room) return null;
-  if (room <= 0) return `This set already has ${MAX_CARDS} cards, the most a set can hold. Delete cards or import into another set.`;
-  return `This import has ${cardCount(count)} but the set has room for ${room}. Remove rows or split it into another set.`;
+  return source === 'backup'
+    ? `This backup has ${cardCount(count)} but the set has room for ${room}. Import it as a new set from the Library instead.`
+    : `This import has ${cardCount(count)} but the set has room for ${room}. Remove rows or split it into another set.`;
 }
 
 /** Paste or open cards from other tools, with a live preview before anything is saved. */
@@ -57,7 +61,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
       if (onBackup) onBackup(backup);
       else {
         // A backup's cards skip the preview, so check they fit before adding them.
-        const full = overCapacity(backup.cards.length, room);
+        const full = overCapacity(backup.cards.length, room, 'backup');
         if (full) setError(full);
         else onImport(backup.cards, backup.title);
       }
@@ -111,7 +115,10 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
         rows={6}
         spellCheck={false}
         placeholder={'term\tdefinition\nterm\tdefinition\n\nPaste from a spreadsheet, Quizlet or Anki export, or open a .csv, .tsv, .txt or set backup .json.'}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          setError(null);
+        }}
       />
       <div className="opt-row" role="group" aria-label="Between term and definition">
         <span className="field-label">Between term and definition</span>
@@ -159,7 +166,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
           {parsed.cards.length > 6 && <p className="meta">and {parsed.cards.length - 6} more</p>}
         </div>
       )}
-      {tooMany && text.trim() && (
+      {tooMany && (text.trim() || room <= 0) && (
         <p className="field-error" role="alert">
           {tooMany}
         </p>
