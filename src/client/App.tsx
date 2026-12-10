@@ -586,7 +586,8 @@ export default function App() {
     [recent, updateRecent, snapshotSets, showToast]
   );
 
-  const lastGenerate = useRef<[string?, number?, ManualOverrides?, KeepAnswers?]>([]);
+  // The fifth slot records the mode startQuiz opened, so a retry can reopen the same way.
+  const lastGenerate = useRef<[string?, number?, ManualOverrides?, KeepAnswers?, Mode?]>([]);
   const handleGenerate = useCallback(async (
     text: string = source,
     level: number = difficulty,
@@ -660,7 +661,9 @@ export default function App() {
       setDifficulty(level);
       setView('set');
       setMode(openMode);
-      return handleGenerate(text, level, overrides);
+      const opened = handleGenerate(text, level, overrides);
+      lastGenerate.current[4] = openMode;
+      return opened;
     },
     [difficulty, resetExercise, handleGenerate]
   );
@@ -677,7 +680,11 @@ export default function App() {
         setError(result.error);
         return;
       }
-      void startQuiz(withFileTitle(result.text, file.name));
+      const text = withFileTitle(result.text, file.name);
+      // Keep the extracted text in the New set draft, so a failed generate
+      // leaves it editable and copyable instead of losing it.
+      setDraft(text);
+      void startQuiz(text);
     },
     [startQuiz]
   );
@@ -755,8 +762,16 @@ export default function App() {
 
   const retryFailedOperation = useCallback(async () => {
     if (errorOperation === 'grade') await handleGrade();
-    else await handleGenerate(...lastGenerate.current);
-  }, [errorOperation, handleGrade, handleGenerate]);
+    else if (!exerciseRef.current && lastGenerate.current[4]) {
+      // The first attempt bounced home before any set opened; replay the
+      // opening (view and mode included), not just the generate call.
+      const [text, level, overrides, , mode] = lastGenerate.current;
+      await startQuiz(text ?? source, level, overrides, mode);
+    } else {
+      const [text, level, overrides, keep] = lastGenerate.current;
+      await handleGenerate(text, level, overrides, keep);
+    }
+  }, [errorOperation, handleGrade, handleGenerate, startQuiz, source]);
 
   const handleRetryIncorrect = useCallback(() => {
     if (!grade) return;

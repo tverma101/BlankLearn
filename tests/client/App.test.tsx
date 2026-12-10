@@ -22,10 +22,11 @@ function fakeResponse(body: unknown, status = 200): Response {
 const EXPECTED: Record<string, string> = { BL000001: 'mitochondria', BL000002: 'glucose' };
 
 function installFetch(
-  options: { failGenerate?: boolean; failGradeTimes?: number; generateResponse?: GenerateResponse } = {}
+  options: { failGenerate?: boolean; failGenerateTimes?: number; failGradeTimes?: number; generateResponse?: GenerateResponse } = {}
 ) {
   const calls: RecordedCall[] = [];
   let failedGrades = 0;
+  let failedGenerates = 0;
   const fetchMock = vi.fn(async (input: unknown, init?: { method?: string; body?: string }) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
@@ -34,6 +35,13 @@ function installFetch(
 
     if (url === '/api/health') return fakeResponse({ status: 'ok', algorithmVersion: 'test' });
     if (url === '/api/generate') {
+      if (options.failGenerateTimes && failedGenerates < options.failGenerateTimes) {
+        failedGenerates += 1;
+        return fakeResponse(
+          { type: 'about:blank', title: 'Service unavailable', status: 503, code: 'SERVICE_UNAVAILABLE', detail: 'Generation is temporarily unavailable.' },
+          503
+        );
+      }
       if (options.failGenerate) {
         return fakeResponse(
           { type: 'about:blank', title: 'Validation failed', status: 400, code: 'VALIDATION_ERROR', detail: 'Too little text to blank safely.' },
@@ -427,6 +435,27 @@ describe('first screen: files and recent quizzes', () => {
     fireEvent.drop(zone, { dataTransfer: { files: [file('notes.txt', GENERATION_INPUT.sourceMarkdown)], types: ['Files'] } });
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
     expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(1);
+  });
+
+  it('keeps extracted file text in the draft when generation fails (#200)', async () => {
+    installFetch({ failGenerateTimes: 1 });
+    render(<App />);
+    chooseFile(file('cells.md', '# Cells\n\nThe mitochondria makes glucose energy.'));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    // Back on New set, the extracted notes are still there to edit or copy.
+    const textarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
+    expect(textarea.value).toContain('mitochondria makes glucose');
+    expect(screen.queryByLabelText('Blank 1')).toBeNull();
+  });
+
+  it('a successful retry opens the set in the mode the failed attempt chose (#225)', async () => {
+    const { calls } = installFetch({ failGenerateTimes: 1 });
+    render(<App />);
+    chooseFile(file('cells.md', '# Cells\n\nThe mitochondria makes glucose energy.'));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(2);
   });
 
   it('rejects unsupported and oversized files before any request', async () => {
