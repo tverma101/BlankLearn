@@ -505,6 +505,8 @@ kbd + kbd { margin-left: 2px; }
   align-items: center;
   gap: 8px;
 }
+/* The skip link focuses the panel; it is a landing spot, not a control. */
+.main:focus { outline: none; }
 .main > * { max-width: var(--col); width: 100%; }
 .main > .crumb-row { margin-bottom: 10px; }
 
