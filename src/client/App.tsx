@@ -229,6 +229,14 @@ export default function App() {
     initialSession?.generationInput ?? null
   );
   const [answers, setAnswers] = useState<Record<string, string>>(initialSession?.answers ?? {});
+  /** Unfinished answers kept per set, restored when that set is opened again. */
+  const [answersBySet, setAnswersBySet] = useState<Record<string, Record<string, string>>>(
+    initialSession?.answersBySet ?? {}
+  );
+  const answersBySetRef = useRef(answersBySet);
+  answersBySetRef.current = answersBySet;
+  const answersRef = useRef(answers);
+  answersRef.current = answers;
   const [grade, setGrade] = useState<GradeResponse | null>(initialSession?.grade ?? null);
   // The last grade in this exercise, so re-checks count only newly submitted answers.
   const prevGradeRef = useRef<GradeResponse | null>(initialSession?.grade ?? null);
@@ -284,7 +292,9 @@ export default function App() {
   const [askOpen, setAskOpen] = useState(false);
   const [askRequest, setAskRequest] = useState<AskRequest | null>(null);
   /** Text on the first screen, kept apart from the open set's notes. */
-  const [draft, setDraft] = useState(initialSession?.exercise ? '' : initialSession?.sourceMarkdown ?? '');
+  const [draft, setDraft] = useState(
+    initialSession?.draftMarkdown ?? (initialSession?.exercise ? '' : initialSession?.sourceMarkdown ?? '')
+  );
   const [dragging, setDragging] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   // Where the learner is. The open set stays in memory while they visit other
@@ -402,10 +412,12 @@ export default function App() {
       generationInput,
       exercise,
       answers,
+      answersBySet,
+      draftMarkdown: draft,
       grade,
       retryBlankIds: retryIds
     });
-  }, [source, draft, difficulty, generationInput, exercise, answers, grade, retryIds]);
+  }, [source, draft, difficulty, generationInput, exercise, answers, answersBySet, grade, retryIds]);
 
   // --- API health (non-blocking indicator) -------------------------------
   useEffect(() => {
@@ -588,7 +600,7 @@ export default function App() {
       // it exactly as it was. The draft stays, as when deleting all sets.
       const openId = generationInput ? recentIdFor(generationInput.sourceMarkdown) : null;
       const closesOpen = openId !== null && ids.includes(openId);
-      const session = { source, difficulty, generationInput, exercise, answers, grade, retryIds, mode, editingBlanks, blankUndo, editingSource };
+      const session = { source, difficulty, generationInput, exercise, answers, answersBySet, grade, retryIds, mode, editingBlanks, blankUndo, editingSource };
       const undo = () => {
         restoreSets();
         // A new exercise opened since the delete wins: never replace it with the deleted set's session.
@@ -596,6 +608,7 @@ export default function App() {
         setGenerationInput(session.generationInput);
         setExercise(session.exercise);
         setAnswers(session.answers);
+        setAnswersBySet(session.answersBySet);
         setGrade(session.grade);
         prevGradeRef.current = session.grade;
         setRetryIds(session.retryIds);
@@ -613,6 +626,11 @@ export default function App() {
       };
       const title = recent.find((item) => item.id === ids[0])?.title ?? 'set';
       ids.forEach(clearProgress);
+      setAnswersBySet((prev) => {
+        const next = { ...prev };
+        ids.forEach((id) => delete next[id]);
+        return next;
+      });
       updateRecent((list) => list.filter((item) => !ids.includes(item.id)));
       setSelected((list) => list.filter((id) => !ids.includes(id)));
       if (closesOpen) {
@@ -634,6 +652,7 @@ export default function App() {
       difficulty,
       exercise,
       answers,
+      answersBySet,
       grade,
       retryIds,
       mode,
@@ -654,7 +673,8 @@ export default function App() {
     level: number = difficulty,
     overrides?: ManualOverrides,
     keep?: KeepAnswers,
-    replaceSetId?: string
+    replaceSetId?: string,
+    restoreAnswers?: Record<string, string>
   ): Promise<boolean> => {
     lastGenerate.current = [text, level, overrides, keep, lastGenerate.current[4], replaceSetId];
     const trimmed = text.trim();
@@ -718,7 +738,9 @@ export default function App() {
       setAnswers(
         keep
           ? carryAnswers(keep.blanks, keep.answers, generated.blanks)
-          : Object.fromEntries(generated.blanks.map((b) => [b.blankId, '']))
+          : Object.fromEntries(
+              generated.blanks.map((b) => [b.blankId, restoreAnswers?.[b.blankId] ?? ''])
+            )
       );
       setGrade(null);
       prevGradeRef.current = null;
@@ -758,12 +780,21 @@ export default function App() {
   /** Open notes as a set: new notes start in blanks, saved sets reopen on their home. */
   const startQuiz = useCallback(
     (text: string, level: number = difficulty, overrides?: ManualOverrides, openMode: Mode = 'blanks') => {
+      // Switching sets keeps the outgoing set's unfinished answers, and
+      // brings back the incoming set's, when it has any stored.
+      const outgoing = generationInputRef.current;
+      if (outgoing && exerciseRef.current && Object.values(answersRef.current).some((v) => v !== '')) {
+        const outgoingId = recentIdFor(outgoing.sourceMarkdown);
+        setAnswersBySet((prev) => ({ ...prev, [outgoingId]: answersRef.current }));
+        answersBySetRef.current = { ...answersBySetRef.current, [outgoingId]: answersRef.current };
+      }
+      const restoreAnswers = answersBySetRef.current[recentIdFor(text)];
       resetExercise();
       setSource(text);
       setDifficulty(level);
       setView('set');
       setMode(openMode);
-      const opened = handleGenerate(text, level, overrides);
+      const opened = handleGenerate(text, level, overrides, undefined, undefined, restoreAnswers);
       lastGenerate.current[4] = openMode;
       return opened;
     },
@@ -930,6 +961,17 @@ export default function App() {
     setError(null);
     setErrorOperation(null);
     setAnswers((prev) => Object.fromEntries(Object.keys(prev).map((id) => [id, ''])));
+    // Resetting also drops this set's stored unfinished answers.
+    const openInput = generationInputRef.current;
+    if (openInput) {
+      const openId = recentIdFor(openInput.sourceMarkdown);
+      setAnswersBySet((prev) => {
+        if (!(openId in prev)) return prev;
+        const next = { ...prev };
+        delete next[openId];
+        return next;
+      });
+    }
     setNotice('Answers cleared. Fill every blank again when ready.');
     const first = exerciseRef.current?.blanks[0];
     if (first) requestAnimationFrame(() => focusBlankById(first.blankId));

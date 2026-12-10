@@ -16,6 +16,8 @@ function validSession(): Omit<PersistedSession, 'version'> {
     generationInput: GENERATION_INPUT,
     exercise: makeGenerateResponse(),
     answers: { BL000001: 'mitochondria', BL000002: '' },
+    answersBySet: { abc12345: { BL000001: 'kept' } },
+    draftMarkdown: 'unsent draft',
     grade: makeGradeResponse(),
     retryBlankIds: ['BL000002']
   };
@@ -41,6 +43,26 @@ describe('session persistence', () => {
     expect(parsed?.generationInput).toEqual(GENERATION_INPUT);
     expect(parsed?.grade?.score.correct).toBe(1);
     expect(parsed?.retryBlankIds).toEqual(['BL000002']);
+    expect(parsed?.answersBySet).toEqual({ abc12345: { BL000001: 'kept' } });
+    expect(parsed?.draftMarkdown).toBe('unsent draft');
+  });
+
+  it('keeps a draft-only session, and drops malformed per-set answers', () => {
+    const raw = JSON.stringify({
+      version: 1,
+      sourceMarkdown: '',
+      difficulty: 45,
+      generationInput: null,
+      exercise: null,
+      answers: {},
+      answersBySet: { good: { B1: 'x', B2: 3 }, bad: 'nope', alsobad: [1] },
+      draftMarkdown: 'still typing',
+      grade: null,
+      retryBlankIds: []
+    });
+    const parsed = parsePersistedSession(raw);
+    expect(parsed?.draftMarkdown).toBe('still typing');
+    expect(parsed?.answersBySet).toEqual({ good: { B1: 'x' } });
   });
 
   it('keeps pasted feedback but drops an exercise that has no grading input', () => {

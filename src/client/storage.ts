@@ -17,6 +17,10 @@ export type PersistedSession = {
   generationInput: GenerationInput | null;
   exercise: GenerateResponse | null;
   answers: Record<string, string>;
+  /** Unfinished answers per set id, kept when switching away from a set. */
+  answersBySet: Record<string, Record<string, string>>;
+  /** The New set draft, kept apart from the open set's notes. */
+  draftMarkdown: string;
   grade: GradeResponse | null;
   retryBlankIds: string[];
 };
@@ -86,7 +90,20 @@ export function parsePersistedSession(raw: string | null): PersistedSession | nu
     ? parsed.retryBlankIds.filter((id): id is string => typeof id === 'string')
     : [];
 
-  if (!sourceMarkdown && !exercise) return null;
+  const answersBySet: Record<string, Record<string, string>> = {};
+  if (isRecord(parsed.answersBySet)) {
+    for (const [setId, setAnswers] of Object.entries(parsed.answersBySet).slice(0, 100)) {
+      if (!isRecord(setAnswers)) continue;
+      const clean: Record<string, string> = {};
+      for (const [key, value] of Object.entries(setAnswers)) {
+        if (typeof value === 'string') clean[key] = value;
+      }
+      answersBySet[setId] = clean;
+    }
+  }
+  const draftMarkdown = typeof parsed.draftMarkdown === 'string' ? parsed.draftMarkdown : '';
+
+  if (!sourceMarkdown && !exercise && !draftMarkdown) return null;
   return {
     version: SESSION_VERSION,
     sourceMarkdown,
@@ -94,6 +111,8 @@ export function parsePersistedSession(raw: string | null): PersistedSession | nu
     generationInput: exercise ? generationInput : generationInput,
     exercise,
     answers,
+    answersBySet,
+    draftMarkdown,
     grade,
     retryBlankIds: grade ? retryBlankIds : []
   };
