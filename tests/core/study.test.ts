@@ -321,6 +321,53 @@ describe('typed answers', () => {
     expect(matchTypedAnswer('water moving across a membrane', 'water moving across membrane', 'definition').correct).toBe(true);
     expect(matchTypedAnswer('water moving across a membrane', 'water', 'definition').correct).toBe(false);
   });
+
+  it('rejects a definition whose directional word or negation is flipped', () => {
+    const expected = 'Increases blood pressure by constricting blood vessels.';
+    expect(
+      matchTypedAnswer(expected, 'Decreases blood pressure by constricting blood vessels.', 'definition'),
+    ).toEqual({ correct: false, close: false });
+    expect(
+      matchTypedAnswer('the catalyst lowers activation energy', 'the catalyst never lowers activation energy', 'definition').correct,
+    ).toBe(false);
+    // Exact, formatting-only and synonym paraphrases still pass.
+    expect(matchTypedAnswer(expected, expected, 'definition')).toEqual({ correct: true, close: false });
+    expect(matchTypedAnswer(expected, 'increases blood pressure by constricting blood vessels', 'definition').correct).toBe(true);
+    expect(matchTypedAnswer(expected, 'Raises blood pressure by constricting blood vessels.', 'definition').correct).toBe(true);
+  });
+
+  it('grades a contradictory written definition wrong through practice-test grading', () => {
+    const deck: StudyCard[] = [
+      {
+        id: 'vaso000000000001',
+        kind: 'definition',
+        term: 'Vasoconstrictor',
+        definition: 'Increases blood pressure by constricting blood vessels.',
+        context: 'Vasoconstrictor — Increases blood pressure by constricting blood vessels.',
+        line: 1,
+      },
+      {
+        id: 'filler0000000001',
+        kind: 'definition',
+        term: 'Diuretic',
+        definition: 'Increases urine production by acting on the kidneys.',
+        context: 'Diuretic — Increases urine production by acting on the kidneys.',
+        line: 2,
+      },
+    ];
+    const config: TestConfig = { count: 2, types: ['written'], answerWith: 'definition' };
+    const paper = buildTest(deck, config, 'polarity');
+    const target = paper.questions.find((q) => q.type === 'written' && q.prompt === 'Vasoconstrictor');
+    expect(target).toBeDefined();
+    const wrong = gradeTest(deck, config, 'polarity', {
+      [target!.id]: 'Decreases blood pressure by constricting blood vessels.',
+    });
+    expect(wrong.results.find((r) => r.id === target!.id)).toMatchObject({ correct: false, close: false });
+    const right = gradeTest(deck, config, 'polarity', {
+      [target!.id]: 'Increases blood pressure by constricting blood vessels.',
+    });
+    expect(right.results.find((r) => r.id === target!.id)).toMatchObject({ correct: true, close: false });
+  });
 });
 
 describe('learn mode', () => {
