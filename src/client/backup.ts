@@ -25,6 +25,9 @@ const ALLOWED = [
   /^blanklearn:library-sort$/
 ];
 const MAX_VALUE_CHARS = 2_000_000;
+/** The Library index holds every set's notes and has no set cap (#191), so it may fill the browser's whole quota. */
+const MAX_LIBRARY_CHARS = 20_000_000;
+const maxCharsFor = (key: string) => (key === 'blanklearn:recent:v1' ? MAX_LIBRARY_CHARS : MAX_VALUE_CHARS);
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key'> & { readonly length: number };
 
@@ -84,7 +87,7 @@ export function parseFullBackup(text: string): FullBackup | null {
   if (v.format !== BACKUP_ALL_FORMAT || !v.entries || typeof v.entries !== 'object') return null;
   const entries: Record<string, string> = {};
   for (const [key, val] of Object.entries(v.entries)) {
-    if (typeof val === 'string' && val.length <= MAX_VALUE_CHARS && ALLOWED.some((re) => re.test(key))) entries[key] = cleanEntry(key, val);
+    if (typeof val === 'string' && val.length <= maxCharsFor(key) && ALLOWED.some((re) => re.test(key))) entries[key] = cleanEntry(key, val);
   }
   return { format: BACKUP_ALL_FORMAT, exportedAt: typeof v.exportedAt === 'string' ? v.exportedAt : '', entries };
 }

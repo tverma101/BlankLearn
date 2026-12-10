@@ -91,7 +91,8 @@ const NONE = { type: 'object', properties: {} };
 
 const listSets: RegisteredTool<Record<string, never>> = {
   name: 'list_sets',
-  description: "List the learner's saved study sets with ids, card counts, cards due today, cards memorized and when each was last studied.",
+  description:
+    "List the learner's saved study sets (the 50 most recent; use search_sets to find older ones) with ids, card counts, cards due today, cards memorized and when each was last studied.",
   schema: NONE,
   validate: z.object({}) as unknown as z.ZodType<Record<string, never>>,
   permission: 'read',
