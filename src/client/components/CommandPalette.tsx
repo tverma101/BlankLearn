@@ -81,6 +81,8 @@ export default function CommandPalette({ commands, onClose }: { commands: readon
               setActive(0);
             }}
             onKeyDown={(event) => {
+              // Enter and the arrows belong to the IME while composing a candidate.
+              if (event.nativeEvent.isComposing) return;
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
                 const step = event.key === 'ArrowDown' ? 1 : -1;

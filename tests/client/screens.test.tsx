@@ -299,6 +299,16 @@ describe('command palette', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it('does not run a command on Enter while composing text with an IME', () => {
+    const run = vi.fn();
+    render(<CommandPalette commands={[{ id: 'n', label: 'Notes', group: 'Library', run }]} onClose={vi.fn()} />);
+    const input = screen.getByRole('combobox', { name: 'Go to a screen, set or action' });
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }));
+    expect(run).not.toHaveBeenCalled();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: false }));
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it('closes on Escape and says when nothing matches', () => {
     installFetch();
     render(<App />);
