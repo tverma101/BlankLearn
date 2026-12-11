@@ -89,6 +89,13 @@ describe('structured Make replies', () => {
     expect(parsed.cards).toEqual([{ term: 'Mitosis', definition: 'Cell division' }]);
   });
 
+  it('keeps a fenced JSON example that is not a whole Make reply as Markdown', () => {
+    const example = '```json\n{"notes": "an example field", "id": 3}\n```';
+    expect(parseMakeReply(example, false, ['notes']).notes).toContain('"id": 3');
+    const partial = '```json\n{"notes": "only notes"}\n```';
+    expect(parseMakeReply(partial, false, ['notes', 'cards']).notes).toContain('```json');
+  });
+
   it('restores LaTeX commands that exact JSON reads as control characters', () => {
     const parsed = parseMakeReply(String.raw`{"notes":"$\frac{1}{2}$ and $\beta$"}`, false, ['notes']);
     expect(parsed.notes).toBe(String.raw`$\frac{1}{2}$ and $\beta$`);

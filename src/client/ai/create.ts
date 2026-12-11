@@ -265,11 +265,13 @@ function restoreControlEscapes(value: unknown): unknown {
 /** A provider-schema reply, whole or still streaming, as the same parts the Markdown reader returns. */
 function structuredMake(text: string, streaming: boolean, parts?: readonly MakePart[]): MakeParts | null {
   // Models that are only asked for JSON often wrap it in one ```json fence.
-  const trimmed = text
+  const unfenced = text
     .trim()
     .replace(/^```(?:json)?[ \t]*\n/i, '')
     .replace(/\n```\s*$/, '')
     .trim();
+  const fenced = unfenced !== text.trim();
+  const trimmed = unfenced;
   if (!trimmed.startsWith('{')) return null;
   let exact: unknown;
   try {
@@ -283,6 +285,12 @@ function structuredMake(text: string, streaming: boolean, parts?: readonly MakeP
   const value = exact === undefined ? parseLoose(closeOpenJson(trimmed)) : restoreControlEscapes(exact);
   if (!isObject(value)) return null;
   if (!['notes', 'tricks', 'cards', 'quiz'].some((key) => own(value, key))) return null;
+  // A fenced object is only a Make reply when it has exactly the schema's
+  // shape: every requested part and nothing else. Otherwise it is a JSON
+  // example inside Markdown notes, which the Markdown reader keeps whole.
+  if (fenced && (Object.keys(value).some((key) => !['notes', 'tricks', 'cards', 'quiz'].includes(key)) || (parts ?? []).some((part) => !own(value, part)))) {
+    return null;
+  }
   const wanted = (part: MakePart) => !parts || parts.includes(part);
   const rows = wanted('cards') && Array.isArray(value.cards) ? value.cards : [];
   const cards = rows.flatMap((row, index): CardPair[] => {
