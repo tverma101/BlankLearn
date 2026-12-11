@@ -264,7 +264,10 @@ function processLatex(text: string, chemistryEquivalence: boolean): string {
   }
 
   // Escaped punctuation such as \% or \$ denotes the literal character.
-  t = t.replace(/\\([%$#&_,;: ])/g, '$1');
+  // The full ASCII punctuation range also covers Markdown escapes that end
+  // up inside source answers ("ATP \| energy" in a table cell): the learner
+  // types the bare character, never the backslash.
+  t = t.replace(/\\([ !-/:-@\[-`{-~])/g, '$1');
 
   // LaTeX sub/superscripts: flatten under chemistry equivalence, otherwise
   // keep an explicit _ / ^ marker (group form `_{23}` == single form `_2_3`
