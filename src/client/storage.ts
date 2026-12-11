@@ -50,11 +50,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isValidExercise(value: unknown): value is GenerateResponse {
   if (!isRecord(value)) return false;
+  // Every field the set page renders or sends to grade must be present: a
+  // blank without its range crashes the page that restores it, on reload
+  // after reload, until storage is cleared by hand.
+  const blankOk = (b: unknown): boolean =>
+    isRecord(b) &&
+    typeof b.blankId === 'string' &&
+    b.blankId !== '' &&
+    typeof b.candidateId === 'string' &&
+    typeof b.blockId === 'string' &&
+    isRecord(b.range) &&
+    Number.isInteger(b.range.start) &&
+    Number.isInteger(b.range.end) &&
+    (b.range.start as number) >= 0 &&
+    (b.range.end as number) > (b.range.start as number) &&
+    typeof b.displayLength === 'number' &&
+    Number.isFinite(b.displayLength) &&
+    (b.displayLength as number) >= 0 &&
+    isRecord(b.hint) &&
+    typeof b.hint.length === 'number' &&
+    Number.isFinite(b.hint.length);
   return (
     typeof value.clozeMarkdown === 'string' &&
     typeof value.algorithmVersion === 'string' &&
     Array.isArray(value.blanks) &&
-    value.blanks.every((b) => isRecord(b) && typeof b.blankId === 'string')
+    value.blanks.every(blankOk)
   );
 }
 
