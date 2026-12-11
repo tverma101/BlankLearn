@@ -20,9 +20,9 @@ key; nothing needs it.
 in any mode ("cell fl" → Cell biology flashcards), a screen, a settings page or
 an action.
 
-![A set's home: six study modes, each named for the learning method behind it, and the set's progress](docs/screenshots/set-home.png)
+![A set's home: its study modes, each named for the learning method behind it, and the set's progress](docs/screenshots/set-home.png)
 
-Each set has a home with its six study modes, each named for the learning
+Each set has a home with its eight study modes, each named for the learning
 method behind it, and honest progress: due today, memorized, recent scores and
 the cards you miss most.
 
@@ -70,10 +70,11 @@ sidebar, or pick System in Settings to follow your device.
 - Edit blanks: remove a blank or blank any word or phrase; answers you typed are kept.
 - Open .md, .txt, .pdf or .docx files; PDF and Word text is read in the browser.
 - Study sets: cards are extracted from your notes (definitions, `Term: definition`
-  lists, tables and bold key terms) and studied in six modes, each built on a
+  lists, tables and bold key terms) and studied in eight modes, each built on a
   well-tested learning method: notes (cloze deletion), flashcards (active
   recall), learn (mastery learning), practice test (retrieval practice), a
-  timed match game (speed drill) and recall (free recall: pick a part of your notes,
+  timed match game (speed drill), an arcade round and a block puzzle where
+  right answers earn the pieces (misses in both games feed Review), and recall (free recall: pick a part of your notes,
   read it, type over it like a typing tutor, then hide it and write what
   you remember; re-read only what you left out and rewrite until nothing is
   left; checked in the browser).
