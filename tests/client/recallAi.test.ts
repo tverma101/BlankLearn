@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { checkRecallWithAi, parseRecallCheck, recalledFromVerdicts, recallCheckPrompt } from '../../src/client/ai/recall';
+import {
+  checkRecallWithAi,
+  parseRecallCheck,
+  recalledFromVerdicts,
+  recallCheckPrompt,
+  recallWriteUp
+} from '../../src/client/ai/recall';
 import type { AiSettings } from '../../src/client/ai/connections';
 import type { StudyCard } from '../../src/core/facts';
 import { startMockAiServer, type MockAiServer } from '../e2e/mock-ai-server';
@@ -44,6 +50,15 @@ let mock: MockAiServer | null = null;
 afterEach(async () => {
   await mock?.close();
   mock = null;
+});
+
+describe('recallWriteUp', () => {
+  it('never splits a character that takes two UTF-16 units at the limit', () => {
+    const text = `${'a'.repeat(5999)}𝄞bcdef`;
+    const writeUp = recallWriteUp(text);
+    expect(writeUp.endsWith('𝄞')).toBe(true);
+    expect([...writeUp]).toHaveLength(6000);
+  });
 });
 
 describe('AI recall check prompt and verdicts', () => {

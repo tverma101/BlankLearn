@@ -59,7 +59,9 @@ const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
 /** The exact write-up prefix sent, shared by the panel's summary and the request. */
 export function recallWriteUp(text: string): string {
-  return text.trim().slice(0, MAX_RECALL_WRITE_UP_CHARS);
+  // Slice by character, not UTF-16 unit, so the cut never leaves half of a
+  // character (a lone surrogate) at the end of what is sent.
+  return [...text.trim()].slice(0, MAX_RECALL_WRITE_UP_CHARS).join('');
 }
 
 export function recallSend(text: string, notes: string, cards: readonly StudyCard[]): RecallSend {
@@ -68,7 +70,7 @@ export function recallSend(text: string, notes: string, cards: readonly StudyCar
   return {
     words: wordCount(sent),
     totalWords: wordCount(trimmed),
-    truncated: trimmed.length > MAX_RECALL_WRITE_UP_CHARS,
+    truncated: [...trimmed].length > MAX_RECALL_WRITE_UP_CHARS,
     noteWords: wordCount(notes),
     cards: cards.length
   };
