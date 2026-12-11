@@ -93,7 +93,8 @@ type Props = {
 
 /** PRD-3: written recall of every due card across all sets. Answers are checked on the server. */
 export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, onAsk }: Props) {
-  const [day] = useState(() => today());
+  // No frozen "today" state: a sitting that crosses midnight schedules
+  // each answer against the day it was answered on.
   const [queue, setQueue] = useState<Item[] | null>(null);
   const [index, setIndex] = useState(0);
   const [typed, setTyped] = useState('');
@@ -126,7 +127,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
     setTyped('');
     setFailed([]);
     reported.current = 0;
-    loadDue(setsRef.current, day, controller.signal)
+    loadDue(setsRef.current, today(), controller.signal)
       .then(({ items, failed: missing }) => {
         if (controller.signal.aborted) return;
         setFailed(missing);
@@ -141,7 +142,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
       controller.abort();
       retryRef.current?.abort();
     };
-  }, [day, round]);
+  }, [round]);
 
   /** Load the sets that failed again and add their due cards to this sitting. */
   const retryFailed = async () => {
@@ -151,7 +152,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
     retryRef.current = controller;
     setRetrying(true);
     try {
-      const { items, failed: missing } = await loadDue(targets, day, controller.signal);
+      const { items, failed: missing } = await loadDue(targets, today(), controller.signal);
       if (controller.signal.aborted) return;
       setQueue((q) => {
         const have = new Set((q ?? []).map((it) => `${it.setId}:${it.card.id}`));
@@ -192,7 +193,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
       const before = override && check ? check.before : (loadProgress(item.setId).review[item.card.id] ?? item.review);
       updateStoredProgress(item.setId, (p) => ({
         ...p,
-        review: { ...p.review, [item.card.id]: scheduleReview(before, result.correct ? 'correct' : 'missed', day) }
+        review: { ...p.review, [item.card.id]: scheduleReview(before, result.correct ? 'correct' : 'missed', today()) }
       }));
       setResults((r) => ({ ...r, [`${item.setId}:${item.card.id}`]: result.correct }));
       setCheck({ correct: result.correct, close: result.close, expected: result.expected, context: result.context, response, before, overridden: override });
@@ -223,7 +224,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
     }
   }, [finished, queue, results]);
 
-  const stillDue = useCallback(() => sets.reduce((n, s) => n + dueCount(loadProgress(s.id), day), 0), [sets, day]);
+  const stillDue = useCallback(() => sets.reduce((n, s) => n + dueCount(loadProgress(s.id), today()), 0), [sets]);
 
   if (queue === null) {
     return (
@@ -283,7 +284,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
         >
           {next === null
             ? 'Cards you study in flashcards, learn, tests or notes come back here on a schedule: tomorrow after a miss, then 2, 4, 8 and 16 days apart as you keep getting them right.'
-            : `Next review ${formatDay(next, day)}.`}
+            : `Next review ${formatDay(next, today())}.`}
         </EmptyState>
       </section>
     );
