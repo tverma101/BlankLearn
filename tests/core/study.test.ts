@@ -351,6 +351,10 @@ describe('typed answers', () => {
     expect(matchTypedAnswer('`![literal](media:abcdef12)`', '`![literal](media:abcdef12)`').correct).toBe(true);
     expect(matchTypedAnswer('\\![literal](media:abcdef12)', '\\![literal](media:abcdef12)').correct).toBe(true);
     expect(matchTypedAnswer('$x+![literal](media:abcdef12)$', '$x+![literal](media:abcdef12)$').correct).toBe(true);
+    expect(matchTypedAnswer('$x `code` ![literal](media:abcdef12)$', '$x `code` ![literal](media:abcdef12)$').correct).toBe(true);
+    expect(matchTypedAnswer('$5 ![diagram](media:abcdef12) to $10', '$5 to $10').correct).toBe(true);
+    expect(matchTypedAnswer('cat![diagram](media:abcdef12)dog', 'cat dog').correct).toBe(true);
+    expect(matchTypedAnswer('x![a](media:abcdef12)![b](media:abcdef12)y', 'x y').correct).toBe(true);
   });
 
   it('rejects wrong answers, blanks and typos on short or numeric words', () => {
