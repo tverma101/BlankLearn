@@ -222,7 +222,13 @@ describe('review quiz questions (#281)', () => {
     expect(screen.getByText(/Choose the right answer/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Mitochondria/ }));
     expect(screen.getByText(/Right\./)).toBeTruthy();
-    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({ box: 2, due: day + 2, seen: 2, misses: 1 });
+    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({
+      box: 2,
+      due: day + 2,
+      seen: 2,
+      misses: 1,
+      fsrs: expect.objectContaining({ due: day + 2, reviews: 2 })
+    });
     expect(dueQuizQuestions(quizStore.all(), day)).toEqual([]);
     // The never-missed second question was never enrolled.
     expect(quizStore.get(quiz.id)?.review?.['1']).toBeUndefined();
@@ -239,7 +245,13 @@ describe('review quiz questions (#281)', () => {
     expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Nucleus/ }));
     expect(screen.getByText(/was the right answer/)).toBeTruthy();
-    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({ box: 1, due: day + 1, seen: 2, misses: 2 });
+    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({
+      box: 1,
+      due: day + 1,
+      seen: 2,
+      misses: 2,
+      fsrs: expect.objectContaining({ due: day + 1, reviews: 2, lapses: 1 })
+    });
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
     expect(await screen.findByText('Review done: 0 of 1 right.')).toBeTruthy();
     expect(screen.getByText(/Right answer: Mitochondria/)).toBeTruthy();
@@ -317,7 +329,13 @@ describe('review quiz shuffle, keys and override', () => {
     // Mitochondria is displayed first with seed 0, not second as stored.
     fireEvent.click(screen.getByRole('button', { name: /Mitochondria/ }));
     expect(screen.getByText(/Right\./)).toBeTruthy();
-    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({ box: 2, due: day + 2, seen: 2, misses: 1 });
+    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({
+      box: 2,
+      due: day + 2,
+      seen: 2,
+      misses: 1,
+      fsrs: expect.objectContaining({ due: day + 2, reviews: 2 })
+    });
     expect(dueQuizQuestions(quizStore.all(), day)).toEqual([]);
   });
 
@@ -327,7 +345,13 @@ describe('review quiz shuffle, keys and override', () => {
     fireEvent.keyDown(window, { key: '1' });
     // Display position 0 holds original choice 1 (Mitochondria), the right answer.
     expect(screen.getByText(/Right\./)).toBeTruthy();
-    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({ box: 2, due: day + 2, seen: 2, misses: 1 });
+    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({
+      box: 2,
+      due: day + 2,
+      seen: 2,
+      misses: 1,
+      fsrs: expect.objectContaining({ due: day + 2, reviews: 2 })
+    });
   });
 
   it('answers with letter keys by display position', async () => {
@@ -337,7 +361,13 @@ describe('review quiz shuffle, keys and override', () => {
     // Display position 2 holds original choice 0 (Nucleus), a wrong answer.
     expect(screen.getByText(/was the right answer/)).toBeTruthy();
     expect(document.querySelector('.quiz-choice.is-wrong .quiz-choice-text')?.textContent).toBe('Nucleus');
-    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({ box: 1, due: day + 1, seen: 2, misses: 2 });
+    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({
+      box: 1,
+      due: day + 1,
+      seen: 2,
+      misses: 2,
+      fsrs: expect.objectContaining({ due: day + 1, reviews: 2, lapses: 1 })
+    });
   });
 
   it('advances with Enter only once the feedback is showing', async () => {
@@ -393,20 +423,32 @@ describe('review quiz shuffle, keys and override', () => {
   it('marks a wrong quiz answer right with "I was right", as if the answer had been right', async () => {
     const day = today();
     const quiz = makeDueQuiz(day - 1);
+    const before = quizStore.get(quiz.id)?.review?.['0']!;
     installCardsFetch(new Set());
     renderReview([SET_A], { quizzes: quizStore.all() });
     expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Nucleus/ }));
     expect(screen.getByText(/was the right answer/)).toBeTruthy();
-    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({ box: 1, due: day + 1, seen: 2, misses: 2 });
+    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({
+      box: 1,
+      due: day + 1,
+      seen: 2,
+      misses: 2,
+      fsrs: expect.objectContaining({ due: day + 1, reviews: 2, lapses: 1 })
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'I was right' }));
     expect(screen.getByText('Marked right.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'I was right' })).toBeNull();
     // The miss is replaced, not stacked: exactly one scheduling from the pre-answer snapshot.
-    const before = { box: 1, due: day, seen: 1, misses: 1 } as const;
     expect(quizStore.get(quiz.id)?.review?.['0']).toEqual(scheduleReview(before, 'correct', day));
-    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({ box: 2, due: day + 2, seen: 2, misses: 1 });
+    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({
+      box: 2,
+      due: day + 2,
+      seen: 2,
+      misses: 1,
+      fsrs: expect.objectContaining({ due: day + 2, reviews: 2 })
+    });
     expect(dueQuizQuestions(quizStore.all(), day)).toEqual([]);
 
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }));

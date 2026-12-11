@@ -402,7 +402,10 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
     expect(loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id]).toMatchObject({ box: 1, misses: 2, seen: 4 });
     fireEvent.keyDown(document.body, { key: 'z' });
-    expect(loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id]).toEqual(prior);
+    expect(loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id]).toEqual({
+      ...prior,
+      fsrs: expect.objectContaining({ due: 12345, stability: 1.2931, reviews: 3, lapses: 1 })
+    });
     expect(screen.getByRole('button', { name: 'Flip card' })).toBeTruthy();
   });
 

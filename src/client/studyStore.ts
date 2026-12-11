@@ -1,5 +1,5 @@
 import type { CardEdits } from '../core/facts';
-import type { ReviewItem } from '../core/review';
+import { hydrateReviewItem, type ReviewItem } from '../core/review';
 import type { LearnState, QuestionType, TestAnswer, TestPaper } from '../core/study';
 import type { TestRequest } from './api';
 import { forgetWrite, persist, unsavedValue } from './saveHealth';
@@ -100,7 +100,14 @@ function reviewOf(value: unknown): Record<string, ReviewItem> {
     Number.isInteger(v.due) &&
     Number.isInteger(v.seen) &&
     Number.isInteger(v.misses);
-  return Object.fromEntries(Object.entries(value).filter(([id, v]) => CARD_ID.test(id) && ok(v)).slice(0, 1000)) as Record<string, ReviewItem>;
+  const out: Record<string, ReviewItem> = {};
+  for (const [id, v] of Object.entries(value)) {
+    if (!CARD_ID.test(id) || !ok(v)) continue;
+    const item: ReviewItem = { box: v.box, due: v.due, seen: v.seen, misses: v.misses, fsrs: v.fsrs };
+    out[id] = hydrateReviewItem(item);
+    if (Object.keys(out).length >= 1000) break;
+  }
+  return out;
 }
 
 function attemptsOf(value: unknown): Attempt[] {

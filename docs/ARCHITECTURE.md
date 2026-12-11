@@ -134,11 +134,36 @@ Data flows one way: parser blocks -> `card-units.ts` -> `card-definitions.ts`
 -> `card-extraction.ts`; `card-model.ts` is the shape used by extraction and
 public callers. None of these modules imports the server, client, or a renderer.
 
+## Spaced review and exam planning
+
+The FSRS work is split by ownership:
+
+- `fsrs.ts` owns the FSRS-6 model: weights, stability/difficulty transitions,
+  retrievability, intervals, and memory-state transitions. It has no saved
+  review shape and no exam-plan result.
+- `review.ts` owns `ReviewItem`, the compatibility box label, migration of
+  saved Leitner boxes, stored-state validation/hydration, outcome-to-rating
+  mapping, and the review-only two-day repeat-success policy. `fsrs` is the
+  source of truth for the due day; top-level `due` is a projection for existing
+  UI code, while `box` is a display/mastery label.
+- `exam-plan.ts` owns the deterministic exam simulation and its result
+  contract: exact average, required peak capacity, supplied capacity,
+  unscheduled work, and the derived `achievable`/`reason`.
+- `studyStore.ts` and `quizzes.ts` parse and persist storage, then call
+  `hydrateReviewItem`; they do not compute review timing. The UI reads
+  `ReviewItem` and calls `scheduleReview`.
+
+Data flows one way: saved JSON -> store parser -> `hydrateReviewItem` -> a
+`ReviewItem` carrying `fsrs` -> `scheduleReview` -> `reviewFsrs`. Exam planning
+reads `FsrsState[]` -> `planExam`; it does not read React, storage, or review
+item shapes.
+
 ## File ownership for parallel implementation
 
 - Core request/difficulty: `src/core/request.ts`, `src/core/difficulty.ts`, `src/core/selection-policy.ts`, related tests.
 - Core parsing/selection: `src/core/markdown.ts`, `src/core/illustrative.ts`, `src/core/term-proof.ts`, `src/core/candidates.ts`, `src/core/overrides.ts`, `src/core/select.ts`, `src/core/final-selection.ts`, `src/core/output.ts`, `src/core/fact-seeds.ts`, `src/core/object-seeds.ts`, `src/core/generate.ts`, related tests.
 - Card extraction: `src/core/facts.ts` (public facade), `src/core/card-model.ts`, `src/core/card-units.ts`, `src/core/card-definitions.ts`, `src/core/card-extraction.ts`, `src/core/card-text.ts`, related tests.
+- Core spaced review: `src/core/fsrs.ts`, `src/core/review.ts`, `src/core/exam-plan.ts`, related tests.
 - Core grading/export/utilities: `src/core/normalize.ts`, `src/core/grade.ts`, `src/core/export.ts`, `src/core/hash.ts`, `src/core/candidate-utils.ts`, `src/core/ranges.ts`, `src/core/leaks.ts`, `src/core/warnings.ts`, related tests.
 - Quality benchmark: `src/core/quality.ts` (pure metrics and gate), `src/cli/quality.ts` (I/O), `tests/quality/*`, `docs/QUALITY_BENCHMARK.md`.
 - API: `src/server/*`, `tests/server/*`.

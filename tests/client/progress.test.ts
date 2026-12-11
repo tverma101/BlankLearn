@@ -24,8 +24,8 @@ describe('progress summary (PRD-4)', () => {
       ]
     };
     const s = summarize(p, cards, DAY + 1);
-    // Both box-1 cards come back the next day.
-    expect(s.due).toBe(2);
+    // The missed card is due tomorrow; the correct card waits two days.
+    expect(s.due).toBe(1);
     expect(s.mastered).toBe(1);
     expect(s.tracked).toBe(3);
     expect(s.recent).toEqual([

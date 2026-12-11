@@ -263,19 +263,39 @@ describe('quizzes', () => {
     recordQuizOutcomes(quiz.id, [{ question: 0, correct: false }, { question: 1, correct: true }], DAY, 100);
     let after = quizStore.get(quiz.id)!;
     // The second question was right but never missed, so it is not enrolled.
-    expect(after.review).toEqual({ '0': { box: 1, due: DAY + 1, seen: 1, misses: 1 } });
+    expect(after.review).toEqual({
+      '0': {
+        box: 1,
+        due: DAY + 1,
+        seen: 1,
+        misses: 1,
+        fsrs: expect.objectContaining({ due: DAY + 1, reviews: 1, lapses: 0 })
+      }
+    });
     expect(dueQuizQuestions([after], DAY)).toEqual([]);
     expect(dueQuizQuestions([after], DAY + 1).map((d) => d.questionIndex)).toEqual([0]);
     expect(nextQuizDueDay([after])).toBe(DAY + 1);
 
     recordQuizOutcomes(quiz.id, [{ question: 0, correct: true }], DAY + 1, 200);
     after = quizStore.get(quiz.id)!;
-    expect(after.review?.['0']).toEqual({ box: 2, due: DAY + 3, seen: 2, misses: 1 });
+    expect(after.review?.['0']).toEqual({
+      box: 2,
+      due: DAY + 3,
+      seen: 2,
+      misses: 1,
+      fsrs: expect.objectContaining({ due: DAY + 3, reviews: 2 })
+    });
     expect(dueQuizQuestions([after], DAY + 1)).toEqual([]);
 
     recordQuizOutcomes(quiz.id, [{ question: 0, correct: false }], DAY + 3, 300);
     after = quizStore.get(quiz.id)!;
-    expect(after.review?.['0']).toEqual({ box: 1, due: DAY + 4, seen: 3, misses: 2 });
+    expect(after.review?.['0']).toEqual({
+      box: 1,
+      due: DAY + 4,
+      seen: 3,
+      misses: 2,
+      fsrs: expect.objectContaining({ due: DAY + 4, reviews: 3, lapses: 1 })
+    });
     // Out-of-range and unknown quizzes change nothing.
     recordQuizOutcomes(quiz.id, [{ question: 9, correct: false }], DAY + 4, 400);
     recordQuizOutcomes('zzzzzz', [{ question: 0, correct: false }], DAY + 4, 400);
@@ -294,8 +314,20 @@ describe('quizzes', () => {
     const after = quizStore.get(quiz.id)!;
     expect(after.questions.map((q) => q.prompt)).toEqual(['Third, edited?', 'First, edited?']);
     expect(after.review).toEqual({
-      '0': { box: 1, due: DAY + 1, seen: 1, misses: 1 },
-      '1': { box: 1, due: DAY + 1, seen: 1, misses: 1 }
+      '0': {
+        box: 1,
+        due: DAY + 1,
+        seen: 1,
+        misses: 1,
+        fsrs: expect.objectContaining({ due: DAY + 1, reviews: 1, lapses: 0 })
+      },
+      '1': {
+        box: 1,
+        due: DAY + 1,
+        seen: 1,
+        misses: 1,
+        fsrs: expect.objectContaining({ due: DAY + 1, reviews: 1, lapses: 0 })
+      }
     });
     expect(dueQuizQuestions(quizStore.all(), DAY + 1).map((d) => d.question.prompt)).toEqual(['Third, edited?', 'First, edited?']);
     // A deleted quiz contributes nothing to review.
@@ -313,7 +345,9 @@ describe('quizzes', () => {
       questions: [question, other],
       review: { '0': valid, '1': { box: 9, due: 5, seen: 1, misses: 0 }, '2': valid, x: valid, '01': valid }
     })!;
-    expect(quiz.review).toEqual({ '0': valid });
+    expect(quiz.review).toEqual({
+      '0': { ...valid, fsrs: expect.objectContaining({ due: 5, reviews: 3, lapses: 1 }) }
+    });
     expect(parseQuiz({ id: newId(), title: 'Old', questions: [question] })?.review).toEqual({});
     expect(parseQuiz({ id: newId(), title: 'Old', questions: [question], review: 'junk' })?.review).toEqual({});
   });
