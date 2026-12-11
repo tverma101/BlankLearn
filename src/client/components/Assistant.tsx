@@ -1005,7 +1005,9 @@ export default function Assistant({
               setSlashActive((slashAt + (event.key === 'ArrowDown' ? 1 : -1) + n) % n);
               return;
             }
-            if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && n) {
+            // Enter that confirms IME composition belongs to the input
+            // method, not to the action list (the send check below agrees).
+            if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && n && !event.nativeEvent.isComposing) {
               event.preventDefault();
               runAction(slashItems[slashAt].id);
               return;
