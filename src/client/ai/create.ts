@@ -264,7 +264,12 @@ function restoreControlEscapes(value: unknown): unknown {
 
 /** A provider-schema reply, whole or still streaming, as the same parts the Markdown reader returns. */
 function structuredMake(text: string, streaming: boolean, parts?: readonly MakePart[]): MakeParts | null {
-  const trimmed = text.trim();
+  // Models that are only asked for JSON often wrap it in one ```json fence.
+  const trimmed = text
+    .trim()
+    .replace(/^```(?:json)?[ \t]*\n/i, '')
+    .replace(/\n```\s*$/, '')
+    .trim();
   if (!trimmed.startsWith('{')) return null;
   let exact: unknown;
   try {

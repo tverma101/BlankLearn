@@ -767,6 +767,8 @@ const lengthLimited = (reason: string): boolean => ['length', 'maxtokens', 'maxo
 /** The part of a continuation that is genuinely new, when a model repeats its tail or restarts. */
 export function continuationAddition(before: string, next: string): string {
   if (next.startsWith(before)) return next.slice(before.length);
+  // A restart that stopped before reaching the cut-off point adds nothing new.
+  if (next.length >= 8 && before.startsWith(next)) return '';
   const longest = Math.min(before.length, next.length);
   for (let size = longest; size >= 8; size -= 1) {
     if (before.endsWith(next.slice(0, size))) return next.slice(size);

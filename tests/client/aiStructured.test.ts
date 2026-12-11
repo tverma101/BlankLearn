@@ -82,6 +82,13 @@ describe('structured Make replies', () => {
     expect(parsed.quiz?.questions).toEqual([{ prompt: 'What is mitosis?', choices: ['Cell division', 'Photosynthesis'], answer: 0, why: 'It divides cells.' }]);
   });
 
+  it('reads a JSON reply wrapped in one json fence', () => {
+    const reply = `\`\`\`json\n${JSON.stringify({ notes: '# Cells', cards: [{ term: 'Mitosis', definition: 'Cell division' }] })}\n\`\`\``;
+    const parsed = parseMakeReply(reply, false, ['notes', 'cards']);
+    expect(parsed.notes).toBe('# Cells');
+    expect(parsed.cards).toEqual([{ term: 'Mitosis', definition: 'Cell division' }]);
+  });
+
   it('restores LaTeX commands that exact JSON reads as control characters', () => {
     const parsed = parseMakeReply(String.raw`{"notes":"$\frac{1}{2}$ and $\beta$"}`, false, ['notes']);
     expect(parsed.notes).toBe(String.raw`$\frac{1}{2}$ and $\beta$`);
@@ -209,6 +216,8 @@ describe('length-limited replies', () => {
     const before = 'abcdefghijklm';
     expect(continuationAddition(before, `${before}[]}`)).toBe('[]}');
     expect(continuationAddition(before, 'fghijklm[]}')).toBe('[]}');
+    // A restart that stops short of the cut-off adds nothing, so the reply stays cut off.
+    expect(continuationAddition(before, 'abcdefghij')).toBe('');
   });
 
   it('clearly reports a reply still cut off after the continuation limit', async () => {
