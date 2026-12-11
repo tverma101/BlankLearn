@@ -279,6 +279,18 @@ describe('library page', () => {
     expect(props.onReview).toHaveBeenCalled();
   });
 
+  it('returns focus to the folder list after creating a folder or cancelling', async () => {
+    setup();
+    const select = screen.getByLabelText('Folder for the new set') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: '__new_folder__' } });
+    fireEvent.change(screen.getByLabelText('New folder name'), { target: { value: 'Trips' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create folder' }));
+    await waitFor(() => expect(document.activeElement).toBe(select));
+    fireEvent.change(select, { target: { value: '__new_folder__' } });
+    fireEvent.keyDown(screen.getByLabelText('New folder name'), { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(select));
+  });
+
   it('keeps a set whose folder is gone at the top level', () => {
     const note = createNote({ title: 'Orphan note', body: 'x', folderId: 'zzzzzzzzzz' });
     const ghost = makeSet('Ghost set', 'zzzzzzzzzz');
