@@ -1,6 +1,6 @@
 /** Notes: pages the learner writes or keeps. A note is never turned into anything until they ask. */
 
-import { createCollection, newId } from './collection';
+import { createCollection, ID_PATTERN, newId } from './collection';
 import { folderIdOf } from './folders';
 
 export const NOTES_KEY = 'blanklearn:notes:v1';
@@ -33,7 +33,7 @@ export function parseNote(value: unknown): Note | null {
     folderId: folderIdOf(v.folderId),
     createdAt: num(v.createdAt),
     updatedAt: num(v.updatedAt),
-    setId: typeof v.setId === 'string' && /^[0-9a-f]{8}$/.test(v.setId) ? v.setId : null
+    setId: typeof v.setId === 'string' && ID_PATTERN.test(v.setId) ? v.setId : null
   };
 }
 

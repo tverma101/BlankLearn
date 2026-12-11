@@ -8,8 +8,7 @@ import { CONVERSATIONS_KEY } from '../../src/client/ai/conversations';
 import { newConnection, type AiSettings } from '../../src/client/ai/connections';
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
 import Assistant from '../../src/client/components/Assistant';
-import { notesFromCards } from '../../src/client/cardIO';
-import { loadRecent, recentIdFor, type RecentQuiz } from '../../src/client/recent';
+import { loadRecent, type RecentQuiz } from '../../src/client/recent';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { parseSettings, SETTINGS_KEY } from '../../src/client/settings';
 import { loadProgress } from '../../src/client/studyStore';
@@ -457,9 +456,11 @@ describe('undo in the app (AI-6)', () => {
   beforeEach(() => history.replaceState(null, '', '/'));
 
   it('adds confirmed cards to stored progress, and Undo puts the edits back exactly', async () => {
-    const id = recentIdFor(NOTES);
-    installAi([() => call('c1', 'add_cards', { setId: id, cards: CARDS }), () => say('Added them.')], studyFetch);
+    const args = { setId: '', cards: CARDS };
+    installAi([() => call('c1', 'add_cards', args), () => say('Added them.')], studyFetch);
     await openAsk();
+    const id = loadRecent().find((row) => row.sourceMarkdown === NOTES)!.id;
+    args.setId = id;
     const before = loadProgress(id).edits;
     await ask('Add two cards');
     // Saves run straight away in the app now (no confirmSaves wired yet).
@@ -472,23 +473,27 @@ describe('undo in the app (AI-6)', () => {
   });
 
   it('creates a confirmed set, can add to it in the same reply, and Undo removes only that new set', async () => {
-    const newId = recentIdFor(notesFromCards('Organelles', CARDS));
+    let had: string[] = [];
     installAi(
       [
         () => call('c1', 'create_set', { title: 'Organelles', cards: CARDS }),
-        () => call('c2', 'add_cards', { setId: newId, cards: [{ term: 'Golgi apparatus', definition: 'Packages proteins' }] }),
+        () => {
+          const made = loadRecent().find((s) => !had.includes(s.id));
+          return call('c2', 'add_cards', { setId: made?.id, cards: [{ term: 'Golgi apparatus', definition: 'Packages proteins' }] });
+        },
         () => say('Made it.')
       ],
       studyFetch
     );
     await openAsk();
-    const had = loadRecent().map((s) => s.id);
+    had = loadRecent().map((s) => s.id);
     await ask('Make a set');
     // Both saves run straight away; the second call sees the set the first one made.
     await screen.findByText('Made it.');
     const made = loadRecent().find((s) => !had.includes(s.id));
-    expect(made?.id).toBe(newId);
-    expect(loadProgress(newId).edits.added?.map((c) => c.term)).toEqual(['Golgi apparatus']);
+    const newId = made?.id;
+    expect(newId).toBeTruthy();
+    expect(loadProgress(newId!).edits.added?.map((c) => c.term)).toEqual(['Golgi apparatus']);
     fireEvent.click(within(card(/^Done: Create set “Organelles”/)).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(loadRecent().map((s) => s.id)).toEqual(had));
     expect(screen.getByText('Deleted Organelles.')).toBeTruthy();

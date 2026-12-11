@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   diffRecent,
   loadPickUpHidden,
+  loadRecent,
   mergeRecent,
   parseRecent,
   recentIdFor,
@@ -38,23 +39,88 @@ describe('upsertRecent', () => {
     let list: RecentQuiz[] = [];
     for (let i = 0; i < 52; i += 1) list = upsertRecent(list, entry(`# Notes ${i}`), i);
     expect(list).toHaveLength(52);
+    const originalId = list.find((r) => r.title === 'Notes 3')?.id;
     list = upsertRecent(list, entry('# Notes 3'), 100);
     expect(list[0].title).toBe('Notes 3');
-    expect(list.filter((r) => r.id === recentIdFor('# Notes 3'))).toHaveLength(1);
+    expect(list.filter((r) => r.id === originalId)).toHaveLength(1);
   });
 
   it('drops the kept score when manual blank picks change the blank count', () => {
     let list = upsertRecent([], entry('# A'), 1);
-    list = recordRecentScore(list, '# A', { correct: 2, total: 4 }, 2);
+    list = recordRecentScore(list, list[0].id, { correct: 2, total: 4 }, 2);
     const repicked = { ...entry('# A'), blankCount: 2 };
     expect(upsertRecent(list, repicked, 3)[0].score).toBeNull();
   });
 
   it('keeps the score at the same difficulty and drops it at a new one', () => {
     let list = upsertRecent([], entry('# A'), 1);
-    list = recordRecentScore(list, '# A', { correct: 2, total: 4 }, 2);
+    list = recordRecentScore(list, list[0].id, { correct: 2, total: 4 }, 2);
     expect(upsertRecent(list, entry('# A'), 3)[0].score).toEqual({ correct: 2, total: 4 });
     expect(upsertRecent(list, entry('# A', 80), 3)[0].score).toBeNull();
+  });
+
+
+  it('keeps a random id when notes are edited, while an identical paste reuses its set (#276)', () => {
+    const first = upsertRecent([], entry('# A'), 1);
+    const id = first[0].id;
+    expect(id).not.toBe(recentIdFor('# A'));
+    expect(id).toMatch(/^[a-z0-9]{6,24}$/);
+
+    const edited = upsertRecent(first, { ...entry('# A edited'), id }, 2);
+    expect(edited).toHaveLength(1);
+    expect(edited[0].id).toBe(id);
+    expect(edited[0].sourceMarkdown).toBe('# A edited');
+
+    const repasted = upsertRecent(edited, entry('# A edited'), 3);
+    expect(repasted).toHaveLength(1);
+    expect(repasted[0].id).toBe(id);
+  });
+
+  it('migrates hash ids, progress, note links, hidden pickups and stored answers once (#276)', () => {
+    const source = '# Legacy';
+    const legacy = recentIdFor(source);
+    const values = new Map<string, string>([
+      [
+        'blanklearn:recent:v1',
+        JSON.stringify([
+          { id: legacy, title: 'Legacy', sourceMarkdown: source, difficulty: 45, blankCount: 2, updatedAt: 1, score: null }
+        ])
+      ],
+      [`blanklearn:set:v1:${legacy}`, '{"starred":[]}'],
+      ['blanklearn:pickup-hidden:v1', JSON.stringify([legacy])],
+      ['blanklearn:notes:v1', JSON.stringify([{ id: 'note01', setId: legacy }])],
+      [
+        'blanklearn:v1',
+        JSON.stringify({ version: 1, setId: legacy, answersBySet: { [legacy]: { answers: { BL000001: 'x' }, blanks: [] } } })
+      ]
+    ]);
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key)
+    };
+
+    const migrated = loadRecent(storage);
+    const id = migrated[0]?.id;
+    expect(id).toBeTruthy();
+    expect(id).not.toBe(legacy);
+    expect(migrated[0]?.legacyId).toBe(legacy);
+    expect(values.get(`blanklearn:set:v1:${id}`)).toBe('{"starred":[]}');
+    expect(values.has(`blanklearn:set:v1:${legacy}`)).toBe(false);
+    expect(JSON.parse(values.get('blanklearn:pickup-hidden:v1')!)).toEqual([id]);
+    expect(JSON.parse(values.get('blanklearn:notes:v1')!)[0].setId).toBe(id);
+    const session = JSON.parse(values.get('blanklearn:v1')!);
+    expect(session.setId).toBe(id);
+    expect(Object.keys(session.answersBySet)).toEqual([id]);
+
+    // The old link can still be resolved after migration, and a companion key
+    // restored or refused after the first pass is remapped on a later load.
+    expect(migrated.find((row) => row.legacyId === legacy)?.id).toBe(id);
+    values.delete(`blanklearn:set:v1:${id}`);
+    values.set(`blanklearn:set:v1:${legacy}`, '{"starred":["card_0000000000000001"]}');
+    expect(loadRecent(storage)[0]?.id).toBe(id);
+    expect(values.get(`blanklearn:set:v1:${id}`)).toBe('{"starred":["card_0000000000000001"]}');
+    expect(values.has(`blanklearn:set:v1:${legacy}`)).toBe(false);
   });
 
   it('ignores scores for notes that are not listed', () => {
@@ -72,13 +138,13 @@ describe('diffRecent and mergeRecent (#192)', () => {
     const after = upsertRecent(ab, entry('# D'), 4).filter((r) => r.title !== 'A');
     const { upserts, deletes } = diffRecent(ab, after);
     expect(upserts.map((r) => r.title)).toEqual(['D']);
-    expect(deletes).toEqual([recentIdFor('# A')]);
+    expect(deletes).toEqual([ab.find((r) => r.title === 'A')?.id]);
     expect(mergeRecent(stored, upserts, deletes).map((r) => r.title)).toEqual(['D', 'C', 'B']);
   });
 
   it('replaces a stored row with this tab\'s newer copy', () => {
     const stored = upsertRecent([], entry('# A'), 1);
-    const scored = recordRecentScore(stored, '# A', { correct: 1, total: 2 }, 5);
+    const scored = recordRecentScore(stored, stored[0].id, { correct: 1, total: 2 }, 5);
     const { upserts, deletes } = diffRecent(stored, scored);
     expect(mergeRecent(stored, upserts, deletes)).toEqual(scored);
   });

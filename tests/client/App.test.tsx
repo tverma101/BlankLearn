@@ -312,7 +312,7 @@ describe('BlankLearn App flow', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
     await openBlanks();
-    const progress = () => loadProgress(recentIdFor(SAMPLE_MARKDOWN));
+    const progress = () => loadProgress(loadRecent().find((r) => r.sourceMarkdown === SAMPLE_MARKDOWN)!.id);
 
     // One correct answer and one blank left empty: only the filled blank counts.
     fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
@@ -373,13 +373,14 @@ describe('BlankLearn App flow', () => {
     expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(3);
   });
 
-  it('regenerating edited notes replaces the set and moves its progress (#196)', async () => {
+  it('regenerating edited notes keeps the set id, address and progress (#276)', async () => {
     installFetch();
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
     await openBlanks();
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
-    const oldId = recentIdFor(SAMPLE_MARKDOWN);
+    const oldId = loadRecent().find((r) => r.sourceMarkdown === SAMPLE_MARKDOWN)!.id;
+    expect(oldId).not.toBe(recentIdFor(SAMPLE_MARKDOWN));
     updateStoredProgress(oldId, (p) => ({
       ...p,
       mastery: { card_0123456789abcdef: 2 },
@@ -394,16 +395,12 @@ describe('BlankLearn App flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save notes' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Save notes' })).toBeNull());
 
-    // One saved set, under the edited notes; the old row is gone.
+    // One saved set, under the same random id; editing the notes did not rekey it.
     const saved = loadRecent();
     expect(saved.map((r) => r.sourceMarkdown)).toEqual([edited]);
-    const newId = recentIdFor(edited);
-    expect(saved[0]!.id).toBe(newId);
-    // Progress moved to the new id; nothing is stranded under the old one.
-    expect(loadProgress(newId).mastery).toEqual({ card_0123456789abcdef: 2 });
-    expect(loadProgress(newId).edits.added).toEqual([{ term: 'Lactate', definition: 'Made without oxygen' }]);
-    expect(loadProgress(oldId).mastery).toEqual({});
-    expect(loadProgress(oldId).edits.added ?? []).toEqual([]);
+    expect(saved[0]!.id).toBe(oldId);
+    expect(loadProgress(oldId).mastery).toEqual({ card_0123456789abcdef: 2 });
+    expect(loadProgress(oldId).edits.added).toEqual([{ term: 'Lactate', definition: 'Made without oxygen' }]);
   });
 
   it('retries a failed grading operation as grading, without regenerating or erasing answers', async () => {
@@ -709,6 +706,24 @@ describe('first screen: files and recent quizzes', () => {
     expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(2);
   });
 
+  it('opens a pre-#276 hash link through its migrated random id', async () => {
+    installFetch();
+    const notes = '# Cells\n\nThe mitochondria makes glucose energy.';
+    const legacy = recentIdFor(notes);
+    localStorage.setItem(
+      RECENT_KEY,
+      JSON.stringify([{ id: legacy, title: 'Cells', sourceMarkdown: notes, difficulty: 45, blankCount: 2, updatedAt: 1, score: null }])
+    );
+    history.replaceState(null, '', `/#/set/${legacy}/blanks`);
+    render(<App />);
+
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    const migrated = loadRecent()[0]!;
+    expect(migrated.id).not.toBe(legacy);
+    expect(migrated.legacyId).toBe(legacy);
+    await waitFor(() => expect(window.location.hash).toBe(`#/set/${migrated.id}/blanks`));
+  });
+
   it('a retry reopens a Library set in its overview mode, not blanks (#225)', async () => {
     installFetch({ failGenerateTimes: 1 });
     saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: '# Cells\n\nThe mitochondria makes glucose energy.', difficulty: 45, blankCount: 2 }, Date.now()));
@@ -718,7 +733,7 @@ describe('first screen: files and recent quizzes', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     // Overview is the bare set address; blanks would carry the mode suffix.
-    await waitFor(() => expect(window.location.hash).toMatch(/^#\/set\/[0-9a-f]{8}$/));
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/set\/[a-z0-9]{6,24}$/));
     expect(screen.queryByLabelText('Blank 1')).toBeNull();
     expect(screen.getByRole('button', { name: /^Fill in blanks/ })).toBeTruthy();
   });

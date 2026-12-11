@@ -13,7 +13,7 @@ const PREFIX = 'blanklearn:';
 const ALLOWED = [
   /^blanklearn:v1$/,
   /^blanklearn:recent:v1$/,
-  /^blanklearn:set:v1:[0-9a-f]{8}$/,
+  /^blanklearn:set:v1:[a-z0-9]{6,24}$/,
   /^blanklearn:(?:folders|notes|quizzes):v1$/,
   /^blanklearn:settings:v1$/,
   /^blanklearn:speech:v1$/,
@@ -89,7 +89,7 @@ export function droppedEntryLabels(dropped: readonly string[]): string[] {
   let setCount = 0;
   let unknownCount = 0;
   for (const key of dropped) {
-    if (/^blanklearn:set:v1:[0-9a-f]{8}$/.test(key)) {
+    if (/^blanklearn:set:v1:[a-z0-9]{6,24}$/.test(key)) {
       setCount += 1;
       continue;
     }
