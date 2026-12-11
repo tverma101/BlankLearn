@@ -8,6 +8,7 @@ import type {
 import type { CardEdits, StudyCard } from '../core/facts';
 import type { LearnCheck, LearnRound, LearnState, TestAnswer, TestConfig, TestPaper, TestResult } from '../core/study';
 import { requestViaOfflineWorker } from './offline/transport';
+import type { OfflineReply } from './offline/handler';
 
 export class ApiError extends Error {
   readonly status?: number;
@@ -112,13 +113,14 @@ async function requestJson<T>(path: string, init: RequestInit, signal?: AbortSig
         offlineBody = undefined;
       }
     }
+    let reply: OfflineReply;
     try {
-      const reply = await requestViaOfflineWorker(path, method, offlineBody, signal);
-      return resultFromBody<T>(reply.body, reply.status);
+      reply = await requestViaOfflineWorker(path, method, offlineBody, signal);
     } catch (error) {
       if (isAbortError(error)) throw error;
       throw new ApiError('The local study engine could not start in this browser.');
     }
+    return resultFromBody<T>(reply.body, reply.status);
   }
   const mayFallBack = path !== '/api/health';
   const knownOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -158,15 +160,16 @@ async function requestJson<T>(path: string, init: RequestInit, signal?: AbortSig
       offlineBody = undefined;
     }
   }
+  let reply: OfflineReply;
   try {
-    const reply = await requestViaOfflineWorker(path, method, offlineBody, signal);
-    return resultFromBody<T>(reply.body, reply.status);
+    reply = await requestViaOfflineWorker(path, method, offlineBody, signal);
   } catch (error) {
     if (isAbortError(error)) throw error;
     // The worker could not answer either: report the original network
     // failure (or the offline equivalent) exactly as before this fallback.
     throw networkError ?? new ApiError(friendlyMessage(null));
   }
+  return resultFromBody<T>(reply.body, reply.status);
 }
 
 /** Generate a public exercise. The response intentionally contains no answers. */

@@ -293,6 +293,24 @@ describe('client API offline fallback', () => {
     expect(FakeWorker.calls[0]).toMatchObject({ method: 'GET', path: '/api/health' });
   });
 
+  it('keeps worker problem details in a static hosting build', async () => {
+    vi.stubEnv('VITE_STATIC_ENGINE', 'true');
+    vi.stubGlobal('Worker', FakeWorker);
+    await expect(generateCloze({ sourceMarkdown: 'just words', difficulty: 70 })).rejects.toMatchObject({
+      status: 422,
+      code: 'NO_ELIGIBLE_CANDIDATES'
+    });
+  });
+
+  it('keeps worker problem details when the network is offline', async () => {
+    vi.stubGlobal('Worker', FakeWorker);
+    vi.stubGlobal('navigator', { onLine: false });
+    await expect(generateCloze({ sourceMarkdown: 'just words', difficulty: 70 })).rejects.toMatchObject({
+      status: 422,
+      code: 'NO_ELIGIBLE_CANDIDATES'
+    });
+  });
+
   it('goes straight to the worker when the browser reports offline', async () => {
     vi.stubGlobal('Worker', FakeWorker);
     vi.stubGlobal('navigator', { onLine: false });
