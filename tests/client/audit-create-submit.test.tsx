@@ -66,7 +66,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function renderCreate(onSave: ReturnType<typeof vi.fn>) {
+function renderCreate(onSave: React.ComponentProps<typeof Create>['onSave']) {
   render(
     <Create
       sets={SETS}
