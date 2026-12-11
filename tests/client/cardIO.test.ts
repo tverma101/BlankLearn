@@ -46,6 +46,12 @@ describe('parseImport', () => {
     expect(cards).toEqual([{ term: 'ATP', definition: 'energy, mostly' }]);
   });
 
+  it('skips a CSV header row after leading blank lines instead of importing it as a card', () => {
+    const parsed = parseImport('\n\nterm,definition\nATP,energy\n', { term: 'comma', card: 'newline' });
+    expect(parsed.cards).toEqual([{ term: 'ATP', definition: 'energy' }]);
+    expect(parsed.skipped).toBe(0);
+  });
+
   it('supports custom separators between term and definition and between cards', () => {
     const { cards } = parseImport('ATP - energy; NADH - carrier;', { term: 'custom', customTerm: ' - ', card: 'semicolon' });
     expect(cards).toEqual([

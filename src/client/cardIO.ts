@@ -105,13 +105,17 @@ export function parseImport(text: string, options: ImportOptions): { cards: Card
   }
   const cards: CardPair[] = [];
   let skipped = 0;
-  rows.forEach((fields, index) => {
+  let firstContentRow = true;
+  rows.forEach((fields) => {
     const [rawTerm = '', ...rest] = fields;
     const term = cleanCardField(rawTerm);
     const definition = cleanCardField(rest.join(termSep));
     if (!term && !definition) return;
-    // A CSV header row ("term,definition") is not a card.
-    if (index === 0 && HEADER.test(term) && /^(definition|back|answer|meaning)$/i.test(definition)) return;
+    // A CSV header row ("term,definition") is not a card. Leading blank
+    // lines do not stop it being the first row.
+    const isFirstContentRow = firstContentRow;
+    firstContentRow = false;
+    if (isFirstContentRow && HEADER.test(term) && /^(definition|back|answer|meaning)$/i.test(definition)) return;
     if (!term || !definition) {
       skipped += 1;
       return;
