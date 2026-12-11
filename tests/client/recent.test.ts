@@ -154,7 +154,13 @@ describe('upsertRecent', () => {
   it('keeps a later review saved under the legacy id by a tab still running old code', () => {
     const legacy = recentIdFor('# Legacy');
     const id = 'mxjcp000abcde';
-    const item = (seen: number, due: number) => ({ box: 2, due, seen, misses: 0 });
+    const item = (seen: number, due: number, lastReview: number) => ({
+      box: 2,
+      due,
+      seen,
+      misses: 0,
+      fsrs: { stability: 2, difficulty: 5, due, lastReview, reviews: seen, lapses: 0 }
+    });
     const values = new Map<string, string>([
       [
         'blanklearn:recent:v1',
@@ -162,9 +168,17 @@ describe('upsertRecent', () => {
           { id, legacyId: legacy, title: 'Legacy', sourceMarkdown: '# Legacy', difficulty: 45, blankCount: 2, updatedAt: 1, score: null }
         ])
       ],
-      // The old tab answered card 1 again after migration; the new id has the later card 2 review.
-      [`blanklearn:set:v1:${legacy}`, JSON.stringify({ review: { card_0000000000000001: item(3, 30), card_0000000000000002: item(1, 10) } })],
-      [`blanklearn:set:v1:${id}`, JSON.stringify({ review: { card_0000000000000001: item(2, 20), card_0000000000000002: item(2, 20) } })]
+      // The old tab answered card 1 on a later day; card 2 was last reviewed later
+      // under the new id although the legacy copy counts more reviews; card 3's
+      // order is unknown (same day), so the new id's copy stays.
+      [
+        `blanklearn:set:v1:${legacy}`,
+        JSON.stringify({ review: { card_0000000000000001: item(1, 30, 12), card_0000000000000002: item(4, 10, 9), card_0000000000000003: item(5, 40, 11) } })
+      ],
+      [
+        `blanklearn:set:v1:${id}`,
+        JSON.stringify({ review: { card_0000000000000001: item(3, 20, 11), card_0000000000000002: item(1, 20, 10), card_0000000000000003: item(1, 15, 11) } })
+      ]
     ]);
     const storage = {
       getItem: (key: string) => values.get(key) ?? null,
@@ -173,8 +187,9 @@ describe('upsertRecent', () => {
     };
     loadRecent(storage);
     const review = JSON.parse(values.get(`blanklearn:set:v1:${id}`)!).review;
-    expect(review.card_0000000000000001).toMatchObject({ seen: 3, due: 30 });
-    expect(review.card_0000000000000002).toMatchObject({ seen: 2, due: 20 });
+    expect(review.card_0000000000000001).toMatchObject({ seen: 1, due: 30 });
+    expect(review.card_0000000000000002).toMatchObject({ seen: 1, due: 20 });
+    expect(review.card_0000000000000003).toMatchObject({ seen: 1, due: 15 });
     expect(values.has(`blanklearn:set:v1:${legacy}`)).toBe(false);
     expect(values.has(`blanklearn:set:v1:${legacy}`)).toBe(false);
   });
