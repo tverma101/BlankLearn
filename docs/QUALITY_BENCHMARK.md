@@ -88,7 +88,7 @@ measurements. At the time of writing:
   card
 - expected facts: **8 fixtures, 32 labelled cue/answer pairs**; cue precision
   and recall are **32/32 (1.000)**; at default difficulty 50, answer precision
-  is **61/61 (1.000)**, answer recall and fact recall are **32/32 (1.000)**, and
+  is **60/60 (1.000)**, answer recall and fact recall are **32/32 (1.000)**, and
   there are **0** expected-answer false positives. No fixture has an
   ordinary-prose blank at any difficulty. The gate pins the per-fixture and
   per-difficulty measured values in the baseline; the #110 floors are 0.80
@@ -104,6 +104,17 @@ measurements. At the time of writing:
   thermodynamics gains `catalyst` and cell-energy regains `electron transport
   chain` (the bin-by-bin diff is recorded above the determinism pins in
   `tests/core/cloze-determinism.test.ts`)
+- named difficulty levels (ENG-7, v42): Gentle/Focused/Demanding/Expert now
+  differ as blank sets on every fixture at representative sliders
+  12/35/60/90, Gentle stays within 5 blanks per 100 words with 0% visible
+  answers, and an exhausted Expert pool surfaces `TARGET_CLAMPED`. The
+  recorded delta is the Demanding share trims at difficulty 25/50 (counts
+  fall by 1-2 on six fixtures at 25; spanish-preterite@50 key-fact recall
+  0.8333 -> 0.6667 because any five-blank Demanding set omits one of the
+  paired `completed actions`/`habitual past actions` key facts, while its
+  cue still covers the fact so expected-fact recall at 50 stays 1.000;
+  neural-synapse gains a key fact at 50 and aggregate key-fact recall at
+  >= 50 stays 123/138). Monotonicity stays 8/8 with zero violations.
 
 The key-fact number is intentionally reported as-is. Some definitions are
 paraphrased by the engine (for example, it may blank a related noun phrase
@@ -154,8 +165,10 @@ and `mass executions`. A vague head that is only complete with its phrase
 start after a predicate and end at a real clause or phrase boundary — so a
 predicate phrase (`packages proteins`) or an interior tail (`actions in the
 past`, the tail of `completed actions in the past`) is never emitted. Object
-seeds run after the difficulty ramp and only when card seeds exist, so they
-never displace a settled blank and add no cost to a non-study document. A
+seeds refill with the other pools before the difficulty ramp (and again
+into slots the ramp frees, never above the level share) and only when card
+seeds exist, so they never displace a selected blank and add no cost to a
+non-study document. A
 definition's subject term and its direct object may both be blanked when the
 only visible token between them is the predicate itself (`preterite tense
 describes completed actions`), because that verb reveals neither answer; the

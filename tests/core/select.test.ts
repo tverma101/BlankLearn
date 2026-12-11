@@ -27,17 +27,21 @@ describe('resolveDifficulty', () => {
   it('resolves endpoints', () => {
     expect(resolveDifficulty(0)).toEqual({
       slider: 0,
+      level: 'gentle',
       blanksPer100Words: 4,
       phraseMaxWords: 1,
       includeMathExpressions: false,
+      includeNumbers: false,
       hintLevel: 'first-and-length',
       minCandidateScore: 10,
     });
     expect(resolveDifficulty(100)).toEqual({
       slider: 100,
+      level: 'expert',
       blanksPer100Words: 22,
       phraseMaxWords: 4,
       includeMathExpressions: true,
+      includeNumbers: true,
       hintLevel: 'none',
       minCandidateScore: 4,
     });
@@ -70,12 +74,16 @@ describe('resolveDifficulty', () => {
     expect(resolveDifficulty(45).phraseMaxWords).toBe(4);
     expect(resolveDifficulty(74).phraseMaxWords).toBe(4);
     expect(resolveDifficulty(75).phraseMaxWords).toBe(4);
-    expect(resolveDifficulty(59).includeMathExpressions).toBe(false);
-    expect(resolveDifficulty(60).includeMathExpressions).toBe(true);
-    expect(resolveDifficulty(33).hintLevel).toBe('first-and-length');
-    expect(resolveDifficulty(34).hintLevel).toBe('length');
-    expect(resolveDifficulty(66).hintLevel).toBe('length');
-    expect(resolveDifficulty(67).hintLevel).toBe('none');
+    // ENG-7 level steps: numbers join at Demanding (45), math and the
+    // no-hint rule join at Expert (75), first-letter hints are Gentle only.
+    expect(resolveDifficulty(44).includeNumbers).toBe(false);
+    expect(resolveDifficulty(45).includeNumbers).toBe(true);
+    expect(resolveDifficulty(74).includeMathExpressions).toBe(false);
+    expect(resolveDifficulty(75).includeMathExpressions).toBe(true);
+    expect(resolveDifficulty(24).hintLevel).toBe('first-and-length');
+    expect(resolveDifficulty(25).hintLevel).toBe('length');
+    expect(resolveDifficulty(74).hintLevel).toBe('length');
+    expect(resolveDifficulty(75).hintLevel).toBe('none');
   });
 
   it('lets explicit options override the slider', () => {
