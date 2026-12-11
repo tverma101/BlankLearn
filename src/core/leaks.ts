@@ -1,4 +1,4 @@
-import type { SourceRange } from './types.js';
+import type { ProtectedSpan, SourceRange } from './types.js';
 import { buildRangeIndex } from './ranges.js';
 import { inflectionalVariants } from './morphology.js';
 
@@ -164,7 +164,25 @@ function findOccurrences(
   return ranges;
 }
 
-export function createAnswerVisibility(source: string): AnswerVisibility {
+/**
+ * Source ranges that render as nothing: HTML comments. An answer that occurs
+ * only inside a comment is not readable in the preserved output, so it must
+ * not suppress the blank. Other protected spans (code, URLs, tags) still
+ * count as visible text.
+ */
+export function htmlCommentRanges(
+  source: string,
+  protectedSpans: readonly ProtectedSpan[],
+): SourceRange[] {
+  return protectedSpans
+    .filter((span) => span.kind === 'html' && source.startsWith('<!--', span.range.start))
+    .map((span) => span.range);
+}
+
+export function createAnswerVisibility(
+  source: string,
+  ignoredRanges: readonly SourceRange[] = [],
+): AnswerVisibility {
   const sourceLower = source.toLowerCase();
   const offsetsAligned = sourceLower.length === source.length;
   // When lowercasing changes UTF-16 length, a word extracted from sourceLower
@@ -192,6 +210,8 @@ export function createAnswerVisibility(source: string): AnswerVisibility {
     return ranges;
   };
 
+  const ignored = ignoredRanges.length ? buildRangeIndex(ignoredRanges) : null;
+
   return {
     leakedKeys(entries: readonly AnswerLeakEntry[]): Set<string> {
       const groups = new Map<string, AnswerLeakEntry[]>();
@@ -205,7 +225,9 @@ export function createAnswerVisibility(source: string): AnswerVisibility {
       for (const [key, group] of groups) {
         for (const entry of group) {
           const visible = occurrencesFor(entry.surface).some(
-            (occurrence) => !covered.covers(occurrence.start, occurrence.end),
+            (occurrence) =>
+              !covered.covers(occurrence.start, occurrence.end) &&
+              !(ignored?.covers(occurrence.start, occurrence.end) ?? false),
           );
           if (visible) {
             leaked.add(key);
