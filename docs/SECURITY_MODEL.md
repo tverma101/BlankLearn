@@ -12,6 +12,7 @@ saved library. A learner who peeks should have to go looking.
 | Test: choice, true/false, matching | prompt and options, unlabelled and seeded-shuffled | server only; the paper never says which option is right |
 | Learn | one round of questions (prompt, and options for choice) | server only; `/api/learn/answer` checks each answer |
 | Flashcards | both sides of every card (`/api/cards`) | none: self-graded |
+| Read aloud, Spell | the same card sides already shown; the browser's own speechSynthesis voices the learner's own card text in the tab | none: the typed spelling is checked in the browser with the same matcher written answers use and self-graded like a flashcard sort; BlankLearn sends no audio or text anywhere (what a browser voice itself does is the browser's own setting) |
 | Match | term/definition pairs from `/api/cards` | client, by design: instant feedback is the game |
 | Arcade, Blocks | term/definition pairs from `/api/cards` | client, by design, like Match: the term is shown and its definition side is picked; a miss (wrong pick or, in Arcade, a timeout) is recorded to spaced review, and no answer key is stored |
 | Recall | term/definition pairs from `/api/cards` | none for the default check: the write-up is compared with the terms in the browser (`src/core/recall.ts`) and never sent to BlankLearn's server; only the score, missed card ids and whether the check was local or AI-assisted are saved. An optional AI check sends the write-up, the recalled section's notes and its cards only to the learner's own provider, after an explicit click |
@@ -22,7 +23,8 @@ Rules that hold for every mode:
   the clock or randomness for generation.
 - Browser storage keeps notes, difficulty, blank edits (source ranges only),
   card ids, sorting, mastery levels, review boxes and due days, graded
-  attempts (counts and missed card ids) and best scores. It also keeps the
+  attempts (counts and missed card ids), best scores and speech preferences
+  (term and definition languages and autoplay). It also keeps the
   learner's own card edits and imported cards: that is text the learner typed
   or imported, like the notes, and it is sent with each study request so the
   server can rebuild the cards. Expected answers from grading are never stored.
