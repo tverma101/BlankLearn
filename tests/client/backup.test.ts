@@ -20,6 +20,10 @@ describe('full backup', () => {
     expect(localStorage.getItem('other-app')).toBe('x');
   });
 
+  it('refuses a backup whose entries are an array, which would restore as empty', () => {
+    expect(parseFullBackup(JSON.stringify({ format: 'blanklearn-backup-v1', entries: [] }))).toBeNull();
+  });
+
   it('refuses files that are not backups and drops unknown keys', () => {
     expect(parseFullBackup('{"format":"blanklearn-set-v1"}')).toBeNull();
     expect(parseFullBackup('not json')).toBeNull();

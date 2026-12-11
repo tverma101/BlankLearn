@@ -138,7 +138,9 @@ export function parseFullBackup(text: string): FullBackup | null {
   }
   if (!value || typeof value !== 'object') return null;
   const v = value as Partial<FullBackup>;
-  if (v.format !== BACKUP_ALL_FORMAT || !v.entries || typeof v.entries !== 'object') return null;
+  // An array would pass the object check and read as an empty backup,
+  // whose restore then deletes everything the learner has.
+  if (v.format !== BACKUP_ALL_FORMAT || !v.entries || typeof v.entries !== 'object' || Array.isArray(v.entries)) return null;
   const entries: Record<string, string> = {};
   const dropped: string[] = [];
   for (const [key, val] of Object.entries(v.entries)) {
