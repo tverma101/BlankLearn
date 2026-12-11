@@ -153,7 +153,7 @@ describe('review loading (#198)', () => {
   });
 
   it('schedules answers against today when the sitting crosses midnight', async () => {
-    const entry = { box: 2, due: 0, seen: 2, misses: 0 };
+    const entry = { box: 2 as const, due: 0, seen: 2, misses: 0 };
     updateStoredProgress(SET_A.id, (p) => ({ ...p, review: { [CARDS[0]!.id]: entry, [CARDS[1]!.id]: entry } }));
     installCardsFetch(new Set());
     const beforeMidnight = new Date(2026, 0, 10, 23, 59).getTime();

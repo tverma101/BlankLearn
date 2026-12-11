@@ -451,10 +451,10 @@ describe('settings', () => {
     });
     persist('blanklearn:notes:v1', () => 'unsaved-note-text');
     failing.mockRestore();
-    const made = vi.fn(() => 'blob:mock');
+    const made = vi.fn((_blob: Blob) => 'blob:mock');
     vi.stubGlobal('URL', { ...URL, createObjectURL: made, revokeObjectURL: vi.fn() });
     fireEvent.click(screen.getByRole('button', { name: 'Download backup' }));
-    const blob = (made.mock.calls[0]?.[0] ?? null) as Blob | null;
+    const blob = made.mock.calls[0]?.[0] ?? null;
     expect(blob).not.toBeNull();
     expect(JSON.parse(await blob!.text()).entries['blanklearn:notes:v1']).toBe('unsaved-note-text');
     vi.unstubAllGlobals();
