@@ -278,6 +278,10 @@ export default function LibraryPage(props: LibraryPageProps) {
   const moveFolder = (folder: Folder, parentId: string | null) => {
     const before = inFolder(folder.parentId);
     if (before === parentId) return;
+    if (childFolders(folders, parentId).some((f) => f.id !== folder.id && f.name.toLowerCase() === folder.name.toLowerCase())) {
+      showToast({ text: `There is already a folder called ${folder.name} there.` });
+      return;
+    }
     folderStore.change(folder.id, (f) => ({ ...f, parentId }));
     showToast({
       text: parentId ? `Moved folder ${folder.name} to ${folderName(parentId)}.` : `Moved folder ${folder.name} to Library.`,

@@ -323,6 +323,18 @@ describe('folder cards', () => {
     expect(folderStore.get(biology.id)?.parentId).toBeNull();
   });
 
+  it('refuses to move a folder under a parent that already has a folder with its name', () => {
+    const biology = createFolder('Biology')!;
+    createFolder('Unit 1', biology.id);
+    const unit = createFolder('Unit 1')!;
+    const { props } = setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Unit 1' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to…' }));
+    fireEvent.change(screen.getByLabelText('Move Unit 1 to folder'), { target: { value: biology.id } });
+    expect(folderStore.get(unit.id)?.parentId).toBeNull();
+    expect(toastOf(props).text).toBe('There is already a folder called Unit 1 there.');
+  });
+
   it('deleting a folder moves its contents up, and Undo restores everything', () => {
     const biology = createFolder('Biology')!;
     const unit = createFolder('Unit 1', biology.id)!;
