@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StudyCard } from '../../core/facts';
 import { isDue, scheduleReview, type ReviewItem } from '../../core/review';
 import { ApiError, checkLearnAnswer, fetchCards, type StudySource } from '../api';
-import { dueCount, formatDay, quizzesDueCount, today } from '../progress';
+import { activeReviewItems, dueCount, formatDay, quizzesDueCount, reconcileProgressCards, today } from '../progress';
 import { dueQuizQuestions, nextQuizDueDay, quizStore, recordQuizOutcomes, type Quiz, type QuizQuestion } from '../quizzes';
+import { permFor } from '../quizShuffle';
 import { addAttempt, loadProgress, updateStoredProgress } from '../studyStore';
 import Md from './Md';
 import EmptyState from './EmptyState';
@@ -21,7 +22,7 @@ const itemKey = (item: Item): string => (item.kind === 'card' ? `card:${item.set
 /** Quiz prop snapshots go stale once an answer is scheduled; the store's copy wins when the quiz is stored. */
 const freshQuizzes = (quizzes: readonly Quiz[]): Quiz[] => quizzes.map((q) => quizStore.get(q.id) ?? q);
 const LETTERS = 'ABCDEF';
-type Check = { correct: boolean; close: boolean; expected: string; context: string; response: string; before: ReviewItem; overridden?: boolean };
+type Check = { correct: boolean; close: boolean; expected: string; context: string; response: string; before: ReviewItem; overridden?: boolean; choice?: number };
 
 /** Most cards in one sitting; the rest stay due. */
 export const MAX_REVIEW = 30;
@@ -45,8 +46,12 @@ async function loadDue(sets: readonly ReviewSet[], quizzes: readonly Quiz[], day
     const source: StudySource = edits.added?.length || edits.deleted?.length || Object.keys(edits.changed ?? {}).length ? { sourceMarkdown: set.sourceMarkdown, edits } : { sourceMarkdown: set.sourceMarkdown };
     try {
       const { cards } = await fetchCards(source, signal);
+      // Migrate pre-fix stale added-card rows once the real card list is known.
+      // The reconciled copy is what this load uses, so a phantom row cannot
+      // survive into the next due count after Review shows nothing.
+      const reconciled = signal.aborted ? progress : updateStoredProgress(set.id, (p) => reconcileProgressCards(p, cards));
       for (const card of cards) {
-        const review = progress.review[card.id];
+        const review = reconciled.review[card.id];
         if (review && isDue(review, day)) items.push({ kind: 'card', setId: set.id, title: set.title, source, card, review });
       }
     } catch (err) {
@@ -96,9 +101,8 @@ function nextDueDay(sets: readonly ReviewSet[], quizzes: readonly Quiz[]): numbe
   let next: number | null = null;
   for (const set of sets) {
     const progress = loadProgress(set.id);
-    const gone = new Set(progress.edits.deleted ?? []);
-    for (const [id, item] of Object.entries(progress.review)) {
-      if (!gone.has(id) && (next === null || item.due < next)) next = item.due;
+    for (const [, item] of activeReviewItems(progress)) {
+      if (next === null || item.due < next) next = item.due;
     }
   }
   const quizNext = nextQuizDueDay(quizzes);
@@ -152,6 +156,8 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   const inputRef = useRef<HTMLInputElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
   const quizPromptRef = useRef<HTMLParagraphElement>(null);
+  /** One shuffle seed per sitting, so quiz choices are re-dealt each round but stable within it. */
+  const quizSeed = useRef(0);
   const setsRef = useRef(sets);
   setsRef.current = sets;
   const quizzesRef = useRef(quizzes);
@@ -166,6 +172,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
 
   useEffect(() => {
     const controller = new AbortController();
+    quizSeed.current = Math.floor(Math.random() * 1_000_000_000);
     setQueue(null);
     setIndex(0);
     setResults({});
@@ -251,9 +258,14 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
     }
   };
 
+  /** Displayed position -> original choice index for the current quiz question in this sitting. */
+  const quizPerm = item?.kind === 'quiz' ? permFor(quizSeed.current, item.questionIndex, item.question.choices.length) : [];
+
   /** A due quiz question (#281): checked locally against the quiz's own answer, then scheduled like a card. */
-  const answerQuiz = (choice: number) => {
+  const answerQuiz = (displayPos: number) => {
     if (!item || item.kind !== 'quiz' || check) return;
+    const choice = quizPerm[displayPos];
+    if (choice === undefined) return;
     const right = choice === item.question.answer;
     recordQuizOutcomes(item.quizId, [{ question: item.questionIndex, correct: right }], day);
     setResults((r) => ({ ...r, [itemKey(item)]: right }));
@@ -263,8 +275,25 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
       expected: item.question.choices[item.question.answer] as string,
       context: '',
       response: item.question.choices[choice] ?? '',
-      before: item.review
+      before: item.review,
+      choice
     });
+  };
+
+  /** "I was right" replaces the miss rather than adding to it, exactly as for typed card answers. */
+  const overrideQuiz = () => {
+    if (!item || item.kind !== 'quiz' || !check || check.correct) return;
+    const before = check.before;
+    quizStore.change(item.quizId, (quiz) => {
+      if (!quiz.questions[item.questionIndex]) return quiz;
+      return {
+        ...quiz,
+        review: { ...(quiz.review ?? {}), [String(item.questionIndex)]: scheduleReview(before, 'correct', day) },
+        updatedAt: Date.now()
+      };
+    });
+    setResults((r) => ({ ...r, [itemKey(item)]: true }));
+    setCheck({ ...check, correct: true, overridden: true });
   };
 
   const advance = () => {
@@ -272,6 +301,34 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
     setTyped('');
     setIndex((i) => i + 1);
   };
+
+  // Quiz choices answer with 1-6 or A-F, Enter continues — the same keys as QuizPage.
+  useEffect(() => {
+    if (!item || item.kind !== 'quiz') return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      if (event.key === 'Enter') {
+        if (tag === 'BUTTON' || !check) return;
+        event.preventDefault();
+        advance();
+        return;
+      }
+      if (check) return;
+      const key = event.key.toLowerCase();
+      let at = -1;
+      if (/^[1-6]$/.test(key)) at = Number(key) - 1;
+      else if (/^[a-f]$/.test(key)) at = key.charCodeAt(0) - 97;
+      if (at >= 0 && at < item.question.choices.length) {
+        event.preventDefault();
+        answerQuiz(at);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const finished = queue !== null && queue.length > 0 && index >= queue.length;
   useEffect(() => {
@@ -350,7 +407,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
           }
         >
           {next === null
-            ? 'Cards you study in flashcards, learn, tests or notes, and questions you miss in a quiz, come back here on a schedule: tomorrow after a miss, then 2, 4, 8 and 16 days apart as you keep getting them right.'
+            ? 'Cards you study in flashcards, learn, tests, recall or notes — and whatever you miss in Arcade, Blocks or a quiz — come back here on a schedule: tomorrow after a miss, then 2, 4, 8 and 16 days apart as you keep getting them right.'
             : `Next review ${formatDay(next, day)}.`}
         </EmptyState>
       </section>
@@ -440,19 +497,20 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
               {current.question.prompt}
             </p>
             <ol className="quiz-choices">
-              {current.question.choices.map((choice, choiceIndex) => {
+              {quizPerm.map((choiceIndex, displayPos) => {
+                const choice = current.question.choices[choiceIndex] as string;
                 const isRight = choiceIndex === current.question.answer;
-                const isPicked = check !== null && check.response === choice;
+                const isPicked = check !== null && check.choice === choiceIndex;
                 return (
                   <li key={choiceIndex}>
                     <button
                       type="button"
                       className={`quiz-choice${check && isRight ? ' is-right' : ''}${check && isPicked && !isRight ? ' is-wrong' : ''}`}
                       disabled={check !== null}
-                      onClick={() => answerQuiz(choiceIndex)}
+                      onClick={() => answerQuiz(displayPos)}
                     >
                       <span className="quiz-choice-key" aria-hidden="true">
-                        {LETTERS[choiceIndex]}
+                        {LETTERS[displayPos]}
                       </span>
                       <span className="quiz-choice-text">{choice}</span>
                       {check && isRight && (
@@ -474,12 +532,15 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
                 );
               })}
             </ol>
+            <p className="meta quiz-keys">
+              <kbd>1</kbd>–<kbd>6</kbd> or <kbd>A</kbd>–<kbd>F</kbd> to answer · <kbd>Enter</kbd> next
+            </p>
             {check && (
               <div className={`learn-feedback ${check.correct ? 'is-ok' : 'is-bad'}`} role="status">
                 <div>
                   {check.correct ? (
                     <p>
-                      <strong>Right.</strong>
+                      <strong>{check.overridden ? 'Marked right.' : 'Right.'}</strong>
                       {current.question.why ? ` ${current.question.why}` : ''}
                     </p>
                   ) : (
@@ -490,6 +551,11 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
                   )}
                 </div>
                 <span className="learn-actions">
+                  {!check.correct && (
+                    <button type="button" className="btn btn-link" onClick={overrideQuiz}>
+                      I was right
+                    </button>
+                  )}
                   {!check.correct && onAsk && (
                     <button
                       type="button"

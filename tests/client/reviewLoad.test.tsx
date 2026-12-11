@@ -7,6 +7,7 @@ import { loadProgress, updateStoredProgress } from '../../src/client/studyStore'
 import { today } from '../../src/client/progress';
 import { createQuiz, dueQuizQuestions, quizStore, recordQuizOutcomes, type Quiz } from '../../src/client/quizzes';
 import { extractCards } from '../../src/core/facts';
+import { scheduleReview } from '../../src/core/review';
 
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
 const CARDS = extractCards(NOTES);
@@ -61,7 +62,10 @@ beforeEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('review loading (#198)', () => {
   it('shows an error with Retry, not "Nothing due", when the cards request fails', async () => {
@@ -244,5 +248,135 @@ describe('review quiz questions (#281)', () => {
     renderReview([SET_A], { quizzes: quizStore.all() });
     expect(await screen.findByText('Nothing due today.')).toBeTruthy();
     expect(screen.queryByText('Which organelle makes ATP?')).toBeNull();
+  });
+});
+
+describe('review quiz shuffle, keys and override', () => {
+  // createQuiz makes its id with crypto.getRandomValues (collection.ts newId),
+  // never Math.random, so mocking random here only pins the sitting's shuffle
+  // seed to 0 (the mock must be installed before rendering, when the seed is
+  // dealt; afterEach's restoreAllMocks cleans it up). With seed 0, permFor
+  // deals question 0's three choices as [1, 2, 0]: display order
+  // Mitochondria, Ribosome, Nucleus.
+  function renderSeededQuiz() {
+    const day = today();
+    const quiz = makeDueQuiz(day - 1);
+    installCardsFetch(new Set());
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    renderReview([SET_A], { quizzes: quizStore.all() });
+    return { day, quiz };
+  }
+
+  it('deals quiz choices shuffled for the sitting, not in stored order', async () => {
+    renderSeededQuiz();
+    expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
+    const displayed = [...document.querySelectorAll('.quiz-choice-text')].map((el) => el.textContent);
+    expect(displayed).not.toEqual(['Nucleus', 'Mitochondria', 'Ribosome']);
+    expect(displayed).toEqual(['Mitochondria', 'Ribosome', 'Nucleus']);
+    // The letter hints follow the display positions.
+    const letters = [...document.querySelectorAll('.quiz-choice-key')].map((el) => el.textContent);
+    expect(letters).toEqual(['A', 'B', 'C']);
+  });
+
+  it('records a right answer clicked wherever it was shuffled to', async () => {
+    const { day, quiz } = renderSeededQuiz();
+    expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
+    // Mitochondria is displayed first with seed 0, not second as stored.
+    fireEvent.click(screen.getByRole('button', { name: /Mitochondria/ }));
+    expect(screen.getByText(/Right\./)).toBeTruthy();
+    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({ box: 2, due: day + 2, seen: 2, misses: 1 });
+    expect(dueQuizQuestions(quizStore.all(), day)).toEqual([]);
+  });
+
+  it('answers the displayed first choice with the 1 key', async () => {
+    const { day, quiz } = renderSeededQuiz();
+    expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
+    fireEvent.keyDown(window, { key: '1' });
+    // Display position 0 holds original choice 1 (Mitochondria), the right answer.
+    expect(screen.getByText(/Right\./)).toBeTruthy();
+    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({ box: 2, due: day + 2, seen: 2, misses: 1 });
+  });
+
+  it('answers with letter keys by display position', async () => {
+    const { day, quiz } = renderSeededQuiz();
+    expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'c' });
+    // Display position 2 holds original choice 0 (Nucleus), a wrong answer.
+    expect(screen.getByText(/was the right answer/)).toBeTruthy();
+    expect(document.querySelector('.quiz-choice.is-wrong .quiz-choice-text')?.textContent).toBe('Nucleus');
+    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({ box: 1, due: day + 1, seen: 2, misses: 2 });
+  });
+
+  it('advances with Enter only once the feedback is showing', async () => {
+    const day = today();
+    makeDueQuiz(day - 1);
+    installCardsFetch(new Set());
+    renderReview([SET_A], { quizzes: quizStore.all() });
+    expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
+    // Nothing to continue from yet: Enter does not end the question.
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(screen.queryByRole('button', { name: /Continue/ })).toBeNull();
+    expect(screen.getByText('Which organelle makes ATP?')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Mitochondria/ }));
+    expect(screen.getByRole('button', { name: /Continue/ })).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(await screen.findByText('Review done: 1 of 1 right.')).toBeTruthy();
+  });
+
+  it('ignores keys in inputs and with a modifier held, even in a mixed sitting', async () => {
+    const day = today();
+    makeDueQuiz(day - 1);
+    makeDue(SET_A, 0);
+    installCardsFetch(new Set());
+    renderReview([SET_A], { quizzes: quizStore.all() });
+    // The card, due long ago, comes first; keys pressed in its input are the learner's typing.
+    expect(await screen.findByText(/1 \/ 2 · Type the term/)).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: '1' });
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      fakeResponse({ correct: false, close: false, expected: 'x', context: '', state: { mastery: {} } }),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: "Don't know" }));
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Continue/ }));
+
+    expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Continue/ })).toBeNull();
+    // A held modifier (browser shortcuts) must not answer.
+    fireEvent.keyDown(window, { key: '1', ctrlKey: true });
+    expect(screen.queryByRole('button', { name: /Continue/ })).toBeNull();
+    // Nor keys typed into another input on the page, like the Ask AI chat box.
+    const chatBox = document.createElement('input');
+    document.body.appendChild(chatBox);
+    fireEvent.keyDown(chatBox, { key: '1' });
+    chatBox.remove();
+    expect(screen.queryByRole('button', { name: /Continue/ })).toBeNull();
+    // The plain key still answers.
+    fireEvent.keyDown(window, { key: '1' });
+    expect(screen.getByRole('button', { name: /Continue/ })).toBeTruthy();
+  });
+
+  it('marks a wrong quiz answer right with "I was right", as if the answer had been right', async () => {
+    const day = today();
+    const quiz = makeDueQuiz(day - 1);
+    installCardsFetch(new Set());
+    renderReview([SET_A], { quizzes: quizStore.all() });
+    expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Nucleus/ }));
+    expect(screen.getByText(/was the right answer/)).toBeTruthy();
+    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({ box: 1, due: day + 1, seen: 2, misses: 2 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'I was right' }));
+    expect(screen.getByText('Marked right.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'I was right' })).toBeNull();
+    // The miss is replaced, not stacked: exactly one scheduling from the pre-answer snapshot.
+    const before = { box: 1, due: day, seen: 1, misses: 1 } as const;
+    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual(scheduleReview(before, 'correct', day));
+    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({ box: 2, due: day + 2, seen: 2, misses: 1 });
+    expect(dueQuizQuestions(quizStore.all(), day)).toEqual([]);
+
+    fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+    expect(await screen.findByText('Review done: 1 of 1 right.')).toBeTruthy();
   });
 });
