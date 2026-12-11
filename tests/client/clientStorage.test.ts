@@ -2,6 +2,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { buildFullBackup, parseFullBackup, restoreFullBackup } from '../../src/client/backup';
+import { mergeStoredText } from '../../src/client/clientStorage';
 
 const DB_NAME = 'blanklearn-library';
 const NOTES_KEY = 'blanklearn:notes:v1';
@@ -23,6 +24,23 @@ function rawValue(key: string): Promise<string | null> {
     };
   });
 }
+
+describe('mergeStoredText', () => {
+  const row = (id: string, text = id) => ({ id, text });
+  const text = (rows: unknown[]) => JSON.stringify(rows);
+
+  it('keeps rows added independently in two tabs', () => {
+    expect(mergeStoredText(text([]), text([row('a')]), text([row('b')]))).toBe(text([row('b'), row('a')]));
+  });
+
+  it('keeps another tab’s deletion when this tab did not revive that row', () => {
+    expect(mergeStoredText(text([row('a'), row('b')]), text([row('a')]), text([row('a'), row('b'), row('c')]))).toBe(text([row('a'), row('c')]));
+  });
+
+  it('keeps this tab’s deletion when the other tab did not change that row', () => {
+    expect(mergeStoredText(text([row('a'), row('b')]), text([row('a'), row('b')]), text([row('a')]))).toBe(text([row('a')]));
+  });
+});
 
 describe('clientStorage (#275)', () => {
   it('migrates localStorage once, stores large notes in IndexedDB, and restores them through backup', async () => {

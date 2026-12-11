@@ -22,6 +22,8 @@ let database: IDBDatabase | null = null;
 let initPromise: Promise<void> | null = null;
 let queue: Promise<void> = Promise.resolve();
 let channel: BroadcastChannel | null = null;
+const writeVersions = new Map<string, number>();
+let writeVersion = 0;
 const hasIndexedDb = typeof indexedDB !== 'undefined';
 let mode: 'indexeddb' | 'localstorage' = hasIndexedDb ? 'indexeddb' : 'localstorage';
 
@@ -61,6 +63,58 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
+
+type TableRow = Record<string, unknown> & { id: string };
+
+function rowsWithIds(value: string | null): TableRow[] | null {
+  if (value === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.every((row) => Boolean(row) && typeof row === 'object' && !Array.isArray(row) && typeof (row as TableRow).id === 'string')
+      ? (parsed as TableRow[])
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+const sameJson = (a: unknown, b: unknown): boolean => (a === undefined && b === undefined) || JSON.stringify(a) === JSON.stringify(b);
+
+/** Three-way merge collection-shaped arrays by id, so concurrent tabs keep each other's rows. */
+function mergeRows(base: readonly TableRow[], current: readonly TableRow[], next: readonly TableRow[]): TableRow[] {
+  const byId = (rows: readonly TableRow[]) => new Map(rows.map((row) => [row.id, row]));
+  const before = byId(base);
+  const stored = byId(current);
+  const ours = byId(next);
+  const order = [...ours.keys(), ...[...stored.keys()].filter((id) => !ours.has(id))];
+  const out: TableRow[] = [];
+  for (const id of order) {
+    const old = before.get(id);
+    const shared = stored.get(id);
+    const own = ours.get(id);
+    // Rows unchanged on one side take the other side's change. A true conflict
+    // over the same row keeps this write, while non-conflicting rows survive.
+    const chosen = sameJson(own, old) ? shared : sameJson(shared, old) ? own : own;
+    if (chosen !== undefined) out.push(chosen);
+  }
+  return out;
+}
+
+/**
+ * Merge the value this tab wrote (`next`) with what another tab committed first.
+ * `base` is what this tab had before writing; null means no key was present.
+ */
+export function mergeStoredText(base: string | null, current: string | null, next: string): string {
+  if (current === null || current === base) return next;
+  if (next === base) return current;
+  const beforeRows = rowsWithIds(base) ?? [];
+  const storedRows = rowsWithIds(current);
+  const ownRows = rowsWithIds(next);
+  if (!storedRows || !ownRows || (base !== null && !rowsWithIds(base))) return next;
+  return JSON.stringify(mergeRows(beforeRows, storedRows, ownRows));
+}
+
 async function readEntries(db: IDBDatabase): Promise<Entry[]> {
   const tx = db.transaction(STORE, 'readonly');
   return (await requestValue(tx.objectStore(STORE).getAll() as IDBRequest<Entry[]>)).filter(
@@ -75,6 +129,34 @@ async function writeRaw(entries: readonly Entry[], removals: readonly string[] =
   removals.forEach((key) => store.delete(key));
   entries.forEach((entry) => store.put(entry));
   await transactionDone(tx);
+}
+
+
+async function readEntry(db: IDBDatabase, key: string): Promise<string | null> {
+  const tx = db.transaction(STORE, 'readonly');
+  const row = await requestValue(tx.objectStore(STORE).get(key) as IDBRequest<Entry | undefined>);
+  return typeof row?.value === 'string' ? row.value : null;
+}
+
+/** Commit one key with a three-way merge against what another tab committed since this write began. */
+function writeMergedRaw(key: string, value: string, base: string | null): Promise<string> {
+  const db = database;
+  if (!db) return Promise.reject(new Error('IndexedDB is not open'));
+  return new Promise((resolve, reject) => {
+    let committed = value;
+    const tx = db.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    const existing = store.get(key);
+    existing.onsuccess = () => {
+      const row = existing.result as Entry | undefined;
+      const current = typeof row?.value === 'string' ? row.value : null;
+      committed = mergeStoredText(base, current, value);
+      store.put({ key, value: committed });
+    };
+    tx.oncomplete = () => resolve(committed);
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));
+  });
 }
 
 /** Copy the old localStorage keys, verify them from IndexedDB, then remove the old copies. */
@@ -169,7 +251,7 @@ function ensureChannel(): BroadcastChannel | null {
   if (typeof BroadcastChannel === 'undefined') return null;
   if (!channel) {
     channel = new BroadcastChannel(CHANNEL);
-    channel.onmessage = (event: MessageEvent<{ key: string | null; value: string | null; replace?: boolean }>) => {
+    channel.onmessage = (event: MessageEvent<{ key: string | null; value: string | null; replace?: boolean; durable?: boolean }>) => {
       const message = event.data;
       if (!message || typeof message !== 'object') return;
       if (message.replace) {
@@ -191,6 +273,23 @@ function ensureChannel(): BroadcastChannel | null {
         return;
       }
       if (typeof message.key !== 'string') return;
+      if (message.durable) {
+        // A committed-write notice is only a signal: read the shared database so
+        // an older notice arriving after a newer commit cannot restore stale bytes.
+        const key = message.key;
+        queue = queue.then(async () => {
+          if (!database) return;
+          try {
+            const stored = await readEntry(database, key);
+            if (stored === null) cache.delete(key);
+            else cache.set(key, stored);
+            emitStorageEvent(key, stored);
+          } catch {
+            // A later write notice or reload can refresh the key again.
+          }
+        });
+        return;
+      }
       if (message.value === null) cache.delete(message.key);
       else if (typeof message.value === 'string') cache.set(message.key, message.value);
       else return;
@@ -203,6 +302,14 @@ function ensureChannel(): BroadcastChannel | null {
 function broadcast(key: string | null, value: string | null): void {
   try {
     ensureChannel()?.postMessage({ key, value });
+  } catch {
+    // Cross-tab refresh is best effort; the database still has the write.
+  }
+}
+
+function broadcastDurable(key: string): void {
+  try {
+    ensureChannel()?.postMessage({ key, value: null, durable: true });
   } catch {
     // Cross-tab refresh is best effort; the database still has the write.
   }
@@ -331,13 +438,21 @@ export const clientStorage: Storage = {
       local.setItem(key, value);
       return;
     }
+    const base = cachedGet(key);
+    const version = ++writeVersion;
+    writeVersions.set(key, version);
     cache.set(key, value);
-    // Optimistic cross-tab sharing keeps row-level merges current; the post-commit
-    // broadcast below covers a tab that started while this commit was still queued.
+    // Optimistic cross-tab sharing keeps row-level merges current. The commit
+    // itself is three-way merged and other tabs re-read it, so a stale broadcast
+    // cannot reintroduce the whole-list overwrite localStorage had.
     broadcast(key, value);
     enqueue(key, async () => {
-      await writeRaw([{ key, value }]);
-      broadcast(key, value);
+      const committed = await writeMergedRaw(key, value, base);
+      if (writeVersions.get(key) === version && cachedGet(key) !== committed) {
+        cache.set(key, committed);
+        emitStorageEvent(key, committed);
+      }
+      broadcastDurable(key);
     });
   },
   removeItem(key: string): void {
@@ -347,11 +462,12 @@ export const clientStorage: Storage = {
       local.removeItem(key);
       return;
     }
+    writeVersions.set(key, ++writeVersion);
     cache.delete(key);
     broadcast(key, null);
     enqueue(key, async () => {
       await writeRaw([], [key]);
-      broadcast(key, null);
+      broadcastDurable(key);
     });
   },
   clear(): void {
