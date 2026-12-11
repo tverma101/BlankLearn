@@ -471,6 +471,10 @@ export function normalizeAnswer(
   // itself is kept, so "Newton's" never collapses to "Newtons").
   s = s.replace(/[\u2018\u2019\u201A\u201B\u2032\u02BC]/g, "'");
   s = s.replace(/[\u201C\u201D\u201E\u00AB\u00BB]/g, '"');
+  // Typographic dashes (en dash in ranges, em dash in compounds) are the
+  // same character to a learner typing a hyphen-minus; the digits and words
+  // around it still decide equality.
+  s = s.replace(/[\u2010-\u2015]/g, '-');
 
   if (opts.stripDiacritics) {
     s = stripDiacriticMarks(s);

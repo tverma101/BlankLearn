@@ -25,4 +25,13 @@ describe('typographic punctuation typed straight', () => {
   it('grades straight quotes against curly quotes inside an answer', () => {
     expect(answersMatch('say “hi” now', 'say "hi" now')).toBe(true);
   });
+
+  it('grades a hyphen against an en dash in a range', () => {
+    expect(answersMatch('20–30°C', '20-30°C')).toBe(true);
+    expect(answersMatch('well—known', 'well-known')).toBe(true);
+  });
+
+  it('keeps different ranges distinct across the dash fold', () => {
+    expect(answersMatch('32–34 ATP', '32–35 ATP')).toBe(false);
+  });
 });
