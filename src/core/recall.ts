@@ -220,7 +220,9 @@ function typingLine(line: string): string {
  */
 export function typingText(markdown: string): string {
   const out: string[] = [];
-  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  // Compose decomposed accents (e + combining acute) once, so every line is
+  // the single character a keyboard or IME produces for it.
+  const lines = markdown.normalize('NFC').replace(/\r\n?/g, '\n').split('\n');
   let i = 0;
   if (lines[0]?.trim() === '---') {
     const end = lines.findIndex((l, j) => j > 0 && /^(---|\.\.\.)\s*$/.test(l));

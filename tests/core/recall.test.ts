@@ -131,6 +131,14 @@ describe('typing it out', () => {
     ]);
   });
 
+  it('composes decomposed accents so an IME can type the line', () => {
+    // Notes saved decomposed (e + combining acute) type as one composed
+    // character (é), which is what a keyboard produces; otherwise the
+    // learner's keystroke never matches the decomposed target.
+    expect(typingText('Le café fermé.')).toBe('Le café fermé.');
+    expect([...typingText('café')]).toHaveLength(4);
+  });
+
   it('is deterministic', () => {
     const md = '## A\n\n**B** is _c_.';
     expect(typingText(md)).toBe(typingText(md));
