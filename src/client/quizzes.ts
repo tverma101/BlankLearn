@@ -2,7 +2,7 @@
 
 import { createCollection, newId } from './collection';
 import { folderIdOf } from './folders';
-import { isDue, scheduleReview, type ReviewItem } from '../core/review';
+import { hydrateReviewItem, isDue, scheduleReview, type ReviewItem } from '../core/review';
 
 export const QUIZZES_KEY = 'blanklearn:quizzes:v1';
 export const MAX_QUESTIONS = 100;
@@ -35,7 +35,7 @@ export type Quiz = {
   last: { correct: number; total: number; at: number } | null;
   /**
    * Spaced-review state per question (#281), keyed by question index as a
-   * string, using the same Leitner scheduler as cards (`../core/review`).
+   * string, using the same FSRS scheduler as cards (`../core/review`).
    * A missing index means the question was never missed, so it is not due.
    * Absent on quizzes saved before this field existed; parsing fills `{}`.
    */
@@ -87,7 +87,8 @@ function parseReview(value: unknown, questionCount: number): Record<string, Revi
   const out: Record<string, ReviewItem> = {};
   for (const [key, item] of Object.entries(value)) {
     if (!REVIEW_KEY.test(key) || Number(key) >= questionCount || !ok(item)) continue;
-    out[key] = { box: item.box, due: item.due, seen: item.seen, misses: item.misses };
+    const normalized: ReviewItem = { box: item.box, due: item.due, seen: item.seen, misses: item.misses };
+    out[key] = hydrateReviewItem(normalized, (item as unknown as Record<string, unknown>).fsrs);
     if (Object.keys(out).length >= MAX_QUESTIONS) break;
   }
   return out;

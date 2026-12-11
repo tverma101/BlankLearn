@@ -19,8 +19,6 @@
  * `tests/core/fsrs.test.ts` are those published reference values.
  */
 
-import { BOX_DAYS } from './review.js';
-
 /** FSRS-6 default weights. w0..w3 initial stability, w4/w5 initial difficulty,
  * w6/w7 difficulty update, w8..w10 recall stability, w11..w14 lapse stability,
  * w15 Hard penalty, w16 Easy bonus, w17..w19 same-day reviews, w20 decay. */
@@ -269,14 +267,21 @@ export function createFsrsState(rating: FsrsRating, today: number, options: Fsrs
 }
 
 /**
- * Convert a saved Leitner item without changing its due day. A box's fixed
- * gap becomes the stability, a neutral difficulty is used, and `lastReview` is
- * placed so the item's current interval is preserved. New FSRS reviews then
- * take over from the next rating.
+ * Convert a saved Leitner item without changing its due day. The box maps to
+ * the FSRS initial stability for the rating that most likely put it there
+ * (Again, Hard, Good, Easy, then an extended Easy gap for the top box), with a
+ * neutral difficulty. `lastReview` is placed so the item's current interval is
+ * preserved; hydrate overrides `reviews`/`lapses` with the saved counters.
  */
 export function migrateBoxToFsrs(box: 1 | 2 | 3 | 4 | 5, due: number): FsrsState {
   validateDay(due, 'due');
-  const stability = BOX_DAYS[box - 1];
+  const stability = [
+    FSRS_DEFAULT_PARAMETERS[0]!,
+    FSRS_DEFAULT_PARAMETERS[1]!,
+    FSRS_DEFAULT_PARAMETERS[2]!,
+    FSRS_DEFAULT_PARAMETERS[3]!,
+    16,
+  ][box - 1];
   if (stability === undefined) throw new RangeError('A Leitner box must be 1..5.');
   return {
     stability,

@@ -162,15 +162,17 @@ describe('reviewFsrs', () => {
 });
 
 describe('migrateBoxToFsrs', () => {
-  it('keeps the saved due day and turns the box gap into stability', () => {
+  it('keeps the saved due day and maps the box to an FSRS initial stability', () => {
     expect(migrateBoxToFsrs(3, 100)).toEqual({
-      stability: 4,
+      stability: 2.3065,
       difficulty: 5,
       due: 100,
-      lastReview: 96,
+      lastReview: 98,
       reviews: 3,
       lapses: 0,
     });
+    expect(migrateBoxToFsrs(1, 1).stability).toBe(0.212);
+    expect(migrateBoxToFsrs(2, 1).stability).toBe(1.2931);
     expect(migrateBoxToFsrs(5, 16).due).toBe(16);
     expect(migrateBoxToFsrs(1, 1).lastReview).toBe(0);
   });
