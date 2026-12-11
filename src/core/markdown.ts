@@ -170,7 +170,7 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
   const protectedSpans: ProtectedSpan[] = [];
   const warnings: ClozeWarning[] = [];
   const protectedKeys = new Set<string>();
-  const demotedTextNodeIds = new Set<string>();
+  const demotedNodes: ParsedTextNode[] = [];
   let blockCounter = 0;
   let textCounter = 0;
 
@@ -209,7 +209,7 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
     warnings.push({ code, message, ...(range ? { range: { start: range.start, end: range.end } } : {}) });
   }
 
-  function addTextNode(range: SourceRange, ctx: WalkCtx, demoted = false): ParsedTextNode | null {
+  function addTextNode(range: SourceRange, ctx: WalkCtx): ParsedTextNode | null {
     if (range.end <= range.start) return null;
     textCounter += 1;
     const node: ParsedTextNode = {
@@ -228,7 +228,6 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
       },
     };
     textNodes.push(node);
-    if (demoted) demotedTextNodeIds.add(node.nodeId);
     return node;
   }
 
@@ -478,7 +477,8 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
         if (!range) return;
         const blockId = ctx.blockId ?? newBlock('other', range).blockId;
         if (isCurrencyDemotion(node, range, nextStartsDigit)) {
-          addTextNode(range, { ...ctx, blockId }, true);
+          const demotedNode = addTextNode(range, { ...ctx, blockId });
+          if (demotedNode) demotedNodes.push(demotedNode);
           return;
         }
         const raw = source.slice(range.start, range.end);
@@ -641,6 +641,17 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
           i += 1;
           continue;
         }
+        // Currency opener in prose that also carries real math later ("$5
+        // and the formula $x+1$"): the amount's `$` must not pair with the
+        // math opener, or the formula loses its protection. An amount
+        // followed by whitespace before the next `$` is currency prose.
+        if (/^\d/.test(next)) {
+          const probeEnd = raw.indexOf('$', i + 1);
+          if (probeEnd > i && /^\d[\d,]*(?:\.\d+)?\s/.test(raw.slice(i + 1, probeEnd))) {
+            i += 1;
+            continue;
+          }
+        }
         if (next === '$') {
           const closeIdx = raw.indexOf('$$', i + 2);
           if (closeIdx >= 0) {
@@ -704,8 +715,31 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
     inTableCell: false,
   });
 
+  // Demotion pairs the currency `$` with the next `$` in the source, which
+  // may be the opener of a real formula ("$5 and the formula $x+1$"). When a
+  // demoted node ends with that stolen `$` and the following source is one
+  // spaceless run ending in `$`, the run between the two dollars is math:
+  // protect it (opening dollar included) so no fragment of it can be blanked.
+  for (const demotedNode of demotedNodes) {
+    if (source[demotedNode.range.end - 1] !== '$') continue;
+    const block = blocks.find((candidate) => candidate.blockId === demotedNode.blockId);
+    const bound = block ? block.range.end : source.length;
+    const following = source.slice(demotedNode.range.end, bound);
+    const close = /^[^\s$][^$\s]*\$/.exec(following);
+    if (!close) continue;
+    addProtected(
+      'inline-math',
+      { start: demotedNode.range.end - 1, end: demotedNode.range.end + close[0].length },
+      demotedNode.blockId,
+    );
+  }
+
+  // Demoted currency nodes are scanned too: demotion only reclassifies the
+  // currency pair itself, and a later real math span in the same text node
+  // must still be protected. The scanner's own currency rule skips the
+  // amount opener instead of pairing it with a later math opener.
   for (const tp of textNodes) {
-    if (!demotedTextNodeIds.has(tp.nodeId)) scanTextNode(tp);
+    scanTextNode(tp);
   }
 
   protectedSpans.sort(
