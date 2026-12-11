@@ -13,7 +13,7 @@ export function byteLength(text: string): number {
  * otherwise strict UTF-8, falling back to Windows-1252 for the ANSI files
  * older Windows editors still save, instead of replacing their accents.
  */
-function decodeTextFile(bytes: Uint8Array): string {
+export function decodeTextFile(bytes: Uint8Array): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
   try {

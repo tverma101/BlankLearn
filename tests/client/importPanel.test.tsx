@@ -111,6 +111,20 @@ describe('import capacity', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('reads a UTF-16 cards file instead of calling it binary', async () => {
+    panel();
+    const text = 'Mitochondria\tMakes energy';
+    const bytes = new Uint8Array(2 + text.length * 2);
+    bytes[0] = 0xff;
+    bytes[1] = 0xfe;
+    for (let i = 0; i < text.length; i += 1) {
+      bytes[2 + i * 2] = text.charCodeAt(i) & 0xff;
+      bytes[3 + i * 2] = text.charCodeAt(i) >> 8;
+    }
+    fireEvent.change(screen.getByLabelText('Cards file'), { target: { files: [new File([bytes], 'cards.tsv')] } });
+    expect(await screen.findByText(/1 card · room for 199 more/)).toBeTruthy();
+  });
+
   it('says a full set is full as soon as Import opens', () => {
     panel(0);
     expect(screen.getByRole('alert').textContent).toBe('This set is full (200 cards at most). Delete cards or import into another set.');
