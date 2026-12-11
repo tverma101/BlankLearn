@@ -211,7 +211,7 @@ describe('audit probes: undo honesty', () => {
 
 describe('audit probes: connections screen', () => {
   it('does not add a thirteenth connection that a reload would drop', () => {
-    const conns = [];
+    const conns: Array<ReturnType<typeof newConnection>> = [];
     for (let i = 0; i < 12; i += 1) conns.push(newConnection(i % 2 ? 'anthropic' : 'openai', conns));
     const onChange = vi.fn();
     render(<AiConnections ai={{ connections: conns, active: null }} onChange={onChange} />);

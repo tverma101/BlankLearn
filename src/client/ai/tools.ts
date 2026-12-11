@@ -36,7 +36,7 @@ export type ToolContext = {
   /** Save cards as a new set (the import path), in a folder when given. */
   createSet: (cards: CardPair[], title: string, folderId?: string | null) => Promise<{ setId: string }>;
   /** Add cards to a saved set, skipping ones it has (the add-cards path). */
-  addCards: (setId: string, cards: CardPair[]) => Promise<{ added: number; skipped: number }>;
+  addCards: (setId: string, cards: CardPair[]) => Promise<{ added: number; skipped: number; overflow?: number }>;
   /** Save notes as a new set (the paste path), in a folder when given. */
   createNotesSet: (markdown: string, folderId?: string | null) => Promise<{ setId: string }>;
   /** Put a set in a folder (or take it out, with null). */

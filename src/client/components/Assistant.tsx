@@ -340,7 +340,7 @@ export default function Assistant({
       patchAction(call.id, { state: 'running', tool: prepared.tool.name, summary: prepared.summary });
     }
     // The writes report what Undo needs; the model only sees the tool's result.
-    const undo: { run?: () => boolean } = {};
+    const undo: { run?: () => boolean | Promise<boolean> } = {};
     const contextTools: ToolContext = {
       ...app,
       createSet: async (cards, title, folderId) => {
