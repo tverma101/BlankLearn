@@ -85,7 +85,9 @@ export const MAX_CARD_FIELD = 1_000;
 
 /** A card field as import stores it: whitespace (pasted line breaks too) collapsed, trimmed, clipped. */
 export function cleanCardField(s: string): string {
-  return s.replace(/\s+/g, ' ').trim().slice(0, MAX_CARD_FIELD);
+  // Clip by character, not by UTF-16 unit, so an emoji at the boundary is
+  // kept whole instead of leaving a lone surrogate half behind.
+  return [...s.replace(/\s+/g, ' ').trim()].slice(0, MAX_CARD_FIELD).join('');
 }
 
 export function parseImport(text: string, options: ImportOptions): { cards: CardPair[]; skipped: number } {

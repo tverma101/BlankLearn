@@ -3,6 +3,7 @@ import {
   addCards,
   BACKUP_FORMAT,
   buildBackup,
+  cleanCardField,
   editCard,
   editProblem,
   fileStem,
@@ -44,6 +45,12 @@ describe('parseImport', () => {
   it('skips a CSV header row', () => {
     const { cards } = parseImport('term,definition\nATP,"energy, mostly"\n', { term: 'comma', card: 'newline' });
     expect(cards).toEqual([{ term: 'ATP', definition: 'energy, mostly' }]);
+  });
+
+  it('clips a long field at a character boundary instead of splitting an emoji in half', () => {
+    const cleaned = cleanCardField(`${'a'.repeat(999)}\u{1F600}${'b'.repeat(10)}`);
+    expect([...cleaned]).toHaveLength(1000);
+    expect(cleaned.endsWith('\u{1F600}')).toBe(true);
   });
 
   it('skips a CSV header row after leading blank lines instead of importing it as a card', () => {
