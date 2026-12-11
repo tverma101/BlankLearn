@@ -9,6 +9,7 @@ import {
   creationTitle,
   EMPTY_CREATE,
   loadCreations,
+  makeJsonSchema,
   MAKE_PARTS,
   newCreation,
   parseMakeReply,
@@ -22,7 +23,7 @@ import {
 } from '../ai/create';
 import { referenceBlock, type AiReference } from '../ai/references';
 import { getApiKey, useKeys } from '../ai/keyStore';
-import { AiError, streamChat } from '../ai/providers';
+import { AiError, streamChat, supportsJsonSchema } from '../ai/providers';
 import { copyText } from '../exportAnki';
 import { noteMarkdown, noteStore, noteTitle } from '../notes';
 import type { CardPair } from '../cardIO';
@@ -131,10 +132,13 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
   const resolved = resolveChoice(ai);
   const choice: AiChoice | null = resolved ? { connectionId: resolved.connection.id, model: resolved.model } : null;
   const ready = resolved ? isReady(resolved.connection, getApiKey(resolved.connection.id)) : false;
+  const resolvedModelInfo = resolved ? modelInfo(resolved.connection, resolved.model) : undefined;
   const set = sets.find((s) => s.id === state.setId) ?? null;
   const note = notesAll.find((n) => n.id === state.noteId) ?? null;
   const parts = partsOf(state);
   const partsKey = parts.join(',');
+  const structured = Boolean(resolved && supportsJsonSchema(resolved.connection.type, resolved.model, resolvedModelInfo));
+  const replyFormat = structured ? 'json' : 'markdown';
   const attached = set
     ? { title: set.title, sourceMarkdown: set.sourceMarkdown }
     : note
@@ -204,10 +208,10 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
         system: createSystem,
         messages: [
           ...state.turns,
-          { role: 'user', content: createPrompt({ count: state.count, topic: state.topic, notesTitle: set?.title ?? null, noteTitle: note ? noteTitle(note) : null, parts, references }) }
+          { role: 'user', content: createPrompt({ count: state.count, topic: state.topic, notesTitle: set?.title ?? null, noteTitle: note ? noteTitle(note) : null, parts, references }, replyFormat) }
         ],
         maxOutputTokens: MAX_REPLY_TOKENS,
-        info: modelInfo(resolved.connection, resolved.model)
+        info: resolvedModelInfo
       })
     : null;
 
@@ -234,6 +238,7 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
           baseUrl: resolved.connection.baseUrl,
           system: createSystem,
           messages: turns,
+          ...(structured ? { jsonSchema: makeJsonSchema(parts) } : {}),
           maxTokens: MAX_REPLY_TOKENS
         },
         controller.signal
@@ -293,15 +298,18 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
       await run([
         {
           role: 'user',
-          content: createPrompt({
-            count: state.count,
-            topic: state.topic,
-            notesTitle: set?.title ?? null,
-            noteTitle: note ? noteTitle(note) : null,
-            parts,
-            missed,
-            references
-          })
+          content: createPrompt(
+            {
+              count: state.count,
+              topic: state.topic,
+              notesTitle: set?.title ?? null,
+              noteTitle: note ? noteTitle(note) : null,
+              parts,
+              missed,
+              references
+            },
+            replyFormat
+          )
         }
       ]);
     } finally {

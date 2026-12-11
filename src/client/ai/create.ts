@@ -10,7 +10,8 @@ import { folderIdOf } from '../folders';
 import { cardsFromReply, cardsSoFar } from './chat';
 import type { ChatTurn } from './providers';
 import type { SaveResult } from './conversations';
-import { quizFromReply, QUIZ_FORMAT, splitAtQuiz, type ParsedQuiz } from './quizBlock';
+import { quizFromReply, QUIZ_FORMAT, splitAtQuiz, closeOpenJson, type ParsedQuiz } from './quizBlock';
+import { parseLoose } from '../visuals/json';
 import type { AiReference } from './references';
 
 export const CREATE_KEY = 'blanklearn:create:v1';
@@ -41,6 +42,58 @@ export const PART_LABELS: Record<MakePart, string> = {
   quiz: 'Quiz',
   tricks: 'Memory tricks'
 };
+
+export const MAKE_SCHEMA_NAME = 'blanklearn_make';
+
+const MAKE_JSON_PART_SCHEMA: Record<MakePart, Record<string, unknown>> = {
+  notes: { type: 'string' },
+  tricks: { type: 'string' },
+  cards: {
+    type: 'array',
+    items: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { term: { type: 'string' }, definition: { type: 'string' } },
+      required: ['term', 'definition']
+    }
+  },
+  quiz: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      title: { type: 'string' },
+      questions: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            prompt: { type: 'string' },
+            choices: { type: 'array', items: { type: 'string' } },
+            answer: { type: 'integer' },
+            why: { type: 'string' }
+          },
+          required: ['prompt', 'choices', 'answer', 'why']
+        }
+      }
+    },
+    required: ['title', 'questions']
+  }
+};
+
+/** The JSON schema for one Make reply; only the requested parts exist, which strict schema providers require. */
+export function makeJsonSchema(parts: readonly MakePart[]): { name: string; schema: Record<string, unknown> } {
+  const wanted = [...new Set(parts.filter((p) => MAKE_PARTS.includes(p)))];
+  return {
+    name: MAKE_SCHEMA_NAME,
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: Object.fromEntries(wanted.map((part) => [part, MAKE_JSON_PART_SCHEMA[part]])),
+      required: wanted
+    }
+  };
+}
 
 /** The parts an old single-kind creation asked for. */
 export function partsForKind(kind: CreateKind): MakePart[] {
@@ -102,18 +155,19 @@ function tricksAsk(input: CreateInput, from: string): string {
 }
 
 /** The first message of a Make request: everything asked for, in one reply. */
-export function createPrompt(input: CreateInput): string {
+export function createPrompt(input: CreateInput, format: 'markdown' | 'json' = 'markdown'): string {
   const wanted = (input.parts?.length ? input.parts : partsForKind(input.kind ?? 'flashcards')).filter((p) =>
     MAKE_PARTS.includes(p)
   );
   const from = source(input);
   const bits: string[] = [];
+  const json = format === 'json';
   if (wanted.includes('notes')) {
     bits.push(
-      'Write study notes in Markdown: a # title, ## sections, short paragraphs and bullet lists. Put each key term in **bold** where it is defined, and keep each fact in one plain sentence. Stay under 900 words.'
+      `${json ? 'In the "notes" string, write' : 'Write'} study notes in Markdown: a # title, ## sections, short paragraphs and bullet lists. Put each key term in **bold** where it is defined, and keep each fact in one plain sentence. Stay under 900 words.`
     );
   }
-  if (wanted.includes('tricks') && wanted.includes('notes')) {
+  if (wanted.includes('tricks') && wanted.includes('notes') && !json) {
     const missed = input.missed ?? [];
     bits.push(
       missed.length
@@ -125,16 +179,27 @@ export function createPrompt(input: CreateInput): string {
   }
   if (wanted.includes('cards')) {
     bits.push(
-      `Then a \`\`\`cards block, one card per line as \`term | definition\`: ${input.count} cards covering the most important terms, facts and formulas, each once. Keep each definition under 25 words.`
+      json
+        ? `In the "cards" array, make ${input.count} objects covering the most important terms, facts and formulas, each once, with "term" and "definition" strings. Keep each definition under 25 words.`
+        : `Then a \`\`\`cards block, one card per line as \`term | definition\`: ${input.count} cards covering the most important terms, facts and formulas, each once. Keep each definition under 25 words.`
     );
   }
   if (wanted.includes('quiz')) {
-    bits.push(`Then the quiz. ${QUIZ_FORMAT} Write ${input.count} questions.`);
+    bits.push(
+      json
+        ? `In the "quiz" object, write ${input.count} multiple-choice questions. Each question has prompt, choices, answer and why. Prompts, choices and whys are Markdown; put any code or visual fence inside the prompt string.`
+        : `Then the quiz. ${QUIZ_FORMAT} Write ${input.count} questions.`
+    );
   }
-  if (wanted.includes('tricks') && !wanted.includes('notes')) {
-    bits.push(`Then ${tricksAsk(input, from)} Use Markdown with a ## heading per idea.`);
+  if (wanted.includes('tricks') && (json || !wanted.includes('notes'))) {
+    const ask = tricksAsk(input, from);
+    bits.push(json ? `In the "tricks" string, ${ask} Use Markdown with a ## heading per idea.` : `Then ${ask} Use Markdown with a ## heading per idea.`);
   }
-  return `Make study material ${from}.\n\n${bits.join('\n')}\n\nReply with only that, in that order: no introduction and no explanation outside the parts.`;
+  return `Make study material ${from}.\n\n${bits.join('\n')}\n\n${
+    json
+      ? 'Reply with only JSON matching the schema: no Markdown fence, introduction or explanation.'
+      : 'Reply with only that, in that order: no introduction and no explanation outside the parts.'
+  }`;
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
@@ -186,12 +251,42 @@ function stripCardsBlocks(text: string): string {
   return text.replace(/\n?[ \t]{0,3}(?:```|~~~)[^\n]*\bcards\b[^\n]*\n[\s\S]*?(?:```|~~~|$)/g, '\n');
 }
 
+const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const own = (value: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key);
+
+/** A provider-schema reply, whole or still streaming, as the same parts the Markdown reader returns. */
+function structuredMake(text: string, parts?: readonly MakePart[]): MakeParts | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('{')) return null;
+  const value = parseLoose(trimmed) ?? parseLoose(closeOpenJson(trimmed));
+  if (!isObject(value)) return null;
+  if (!['notes', 'tricks', 'cards', 'quiz'].some((key) => own(value, key))) return null;
+  const wanted = (part: MakePart) => !parts || parts.includes(part);
+  const cards = wanted('cards') && Array.isArray(value.cards)
+    ? value.cards.flatMap((row): CardPair[] => {
+        if (!isObject(row) || typeof row.term !== 'string' || typeof row.definition !== 'string') return [];
+        const term = row.term.trim();
+        const definition = row.definition.trim();
+        return term && definition ? [{ term, definition }] : [];
+      })
+    : [];
+  const quiz = wanted('quiz') && value.quiz !== undefined ? quizFromReply(JSON.stringify(value.quiz)) : null;
+  return {
+    notes: wanted('notes') && typeof value.notes === 'string' ? value.notes.trim() : '',
+    cards,
+    quiz,
+    tricks: wanted('tricks') && typeof value.tricks === 'string' ? value.tricks.trim() : ''
+  };
+}
+
 /**
  * Split a Make reply into its parts. Notes are whatever prose remains once the
  * cards and quiz blocks are lifted out; memory tricks asked for without notes
  * are the prose after the quiz block (or the whole prose of an old tricks reply).
  */
 export function parseMakeReply(text: string, streaming = false, parts?: readonly MakePart[]): MakeParts {
+  const structured = structuredMake(text, parts);
+  if (structured) return structured;
   const cards = streaming ? cardsSoFar(text) : cardsFromReply(text);
   const quiz = quizFromReply(text);
   const { before, after } = splitAtQuiz(text);

@@ -277,6 +277,37 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
         sendChunks(res, textChunksFor(`\`\`\`markdown\n${CREATE_NOTES}\`\`\`\n`), 2);
         return;
       }
+      if (model === 'mock-create-json') {
+        sseHead(res);
+        sendChunks(
+          res,
+          textChunksFor(
+            JSON.stringify({
+              notes: CREATE_NOTES,
+              cards: [
+                { term: 'Mitochondria', definition: 'makes ATP' },
+                { term: 'Ribosome', definition: 'makes proteins' }
+              ],
+              quiz: { title: 'Cells', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0, why: 'Mitochondria makes ATP.' }] }
+            })
+          ),
+          2
+        );
+        return;
+      }
+      if (model === 'mock-cutoff') {
+        sseHead(res);
+        sendChunks(
+          res,
+          [
+            `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: '# Cells\n\n```cards\nMitochondria | makes ATP\nRibosome | makes pro' } }] })}\n\n`,
+            `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'length' }] })}\n\n`,
+            'data: [DONE]\n\n'
+          ],
+          2
+        );
+        return;
+      }
       if (model === 'mock-visuals') {
         sseHead(res);
         sendChunks(res, streamed(VISUALS_REPLY), 15);
