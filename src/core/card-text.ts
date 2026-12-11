@@ -12,76 +12,93 @@ export const stripEmphasis = (s: string) =>
 export const plain = (s: string) => stripEmphasis(s).replace(/\s+/g, ' ').trim();
 
 /**
- * Where each stretch of code begins and ends: fenced blocks and inline spans.
- * Image syntax inside either one is literal text, never an image.
+ * Literal text spans: fenced code, inline code, and dollar math. Inline spans
+ * are found in one left-to-right pass because whichever marker opens first
+ * wins; this also keeps dollar currency out of math using the renderer's rule.
  */
-function codeSpans(text: string): Array<[number, number]> {
-  const spans: Array<[number, number]> = [];
+function literalSpans(text: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
   const fence = /^ {0,3}(?:(?:[-*+>]|\d+[.)]) +)*(`{3,}|~{3,})[^\n]*$/gm;
-  let at = 0;
   for (let open = fence.exec(text); open; open = fence.exec(text)) {
     const marks = open[1] as string;
     const close = new RegExp(`^[ >]*${marks[0] === '~' ? '~' : '`'}{${marks.length},}[ \t]*$`, 'gm');
     close.lastIndex = fence.lastIndex;
     const end = close.exec(text) ? close.lastIndex : text.length;
-    spans.push([open.index, end]);
+    ranges.push([open.index, end]);
     fence.lastIndex = end;
   }
-  const inline = /(?<!`)(`+)(?!`)/g;
-  const out: Array<[number, number]> = [];
-  for (const [from, to] of [...spans, [text.length, text.length] as [number, number]]) {
-    inline.lastIndex = at;
-    for (let open = inline.exec(text); open && open.index < from; open = inline.exec(text)) {
-      if (text[open.index - 1] === '\\') continue;
-      const run = open[1] as string;
-      let end = -1;
-      for (let i = text.indexOf(run, inline.lastIndex); i >= 0 && i < from; i = text.indexOf(run, i + 1)) {
-        if (text[i - 1] !== '`' && text[i + run.length] !== '`') {
-          end = i + run.length;
+
+  const scanInline = (from: number, to: number) => {
+    let i = from;
+    while (i < to) {
+      if (text[i] === '\\') {
+        i += 2;
+        continue;
+      }
+      if (text[i] === '`') {
+        let runLength = 0;
+        while (text[i + runLength] === '`') runLength += 1;
+        const run = text.slice(i, i + runLength);
+        let close = -1;
+        for (let at = i + runLength; at < to; at += 1) {
+          if (!text.startsWith(run, at) || text[at + runLength] === '`') continue;
+          close = at + runLength;
           break;
         }
-        while (text[i + 1] === '`') i += 1;
+        // Inline code stops at a blank line.
+        if (close > 0 && close <= to && !/\n[ \t]*\n/.test(text.slice(i, close))) {
+          ranges.push([i, close]);
+          i = close;
+          continue;
+        }
+        i += runLength;
+        continue;
       }
-      // Inline code stops at a blank line.
-      if (end < 0 || /\n[ \t]*\n/.test(text.slice(open.index, end))) continue;
-      out.push([open.index, end]);
-      inline.lastIndex = end;
+      if (text[i] === '$') {
+        if (text[i + 1] === '$') {
+          let close = -1;
+          for (let at = i + 2; at < to - 1; at += 1) {
+            if (text[at] === '\\') {
+              at += 1;
+              continue;
+            }
+            if (text.startsWith('$$', at)) {
+              close = at + 2;
+              break;
+            }
+          }
+          if (close > 0 && close <= to) {
+            ranges.push([i, close]);
+            i = close;
+            continue;
+          }
+          i += 2;
+          continue;
+        }
+        let end = i + 1;
+        while (end < to && text[end] !== '$') end += text[end] === '\\' ? 2 : 1;
+        const inside = text.slice(i + 1, end);
+        if (end < to && !/\n[ \t]*\n/.test(inside)) {
+          const padded = /^\s/.test(inside) && /\s$/.test(inside);
+          const money = !padded && (/\s$/.test(inside) || /\d/.test(text[end + 1] ?? ''));
+          if (!money) {
+            ranges.push([i, end + 1]);
+            i = end + 1;
+            continue;
+          }
+        }
+      }
+      i += 1;
     }
-    if (to > from) out.push([from, to]);
+  };
+
+  let at = 0;
+  for (const [from, to] of [...ranges].sort((a, b) => a[0] - b[0])) {
+    scanInline(at, from);
     at = to;
   }
-  return out;
-}
-
-/** Dollar math spans, using the same currency rule as the card renderer. */
-function mathSpans(text: string): Array<[number, number]> {
-  const spans: Array<[number, number]> = [];
-  for (let i = 0; i < text.length; i += 1) {
-    if (text[i] === '\\') {
-      i += 1;
-      continue;
-    }
-    if (text[i] !== '$') continue;
-    if (text[i + 1] === '$') {
-      const end = text.indexOf('$$', i + 2);
-      if (end >= 0) {
-        spans.push([i, end + 2]);
-        i = end + 1;
-      }
-      continue;
-    }
-    let end = i + 1;
-    while (end < text.length && text[end] !== '$') end += text[end] === '\\' ? 2 : 1;
-    const inside = text.slice(i + 1, end);
-    if (end >= text.length || /\n[ \t]*\n/.test(inside)) continue;
-    const padded = /^\s/.test(inside) && /\s$/.test(inside);
-    const money = !padded && (/\s$/.test(inside) || /\d/.test(text[end + 1] ?? ''));
-    if (!money) {
-      spans.push([i, end + 1]);
-      i = end;
-    }
-  }
-  return spans;
+  scanInline(at, text.length);
+  return ranges.sort((a, b) => a[0] - b[0]);
 }
 
 /** End offset after a Markdown inline image starting at `at`, or -1. */
@@ -147,17 +164,9 @@ function stripImagesOutsideSpans(text: string): string {
  * math, and backslash-escaped image-looking text are literal and stay intact.
  */
 export const stripMarkdownImages = (s: string) => {
-  const ranges: Array<[number, number]> = [];
-  let at = 0;
-  for (const [from, to] of codeSpans(s)) {
-    ranges.push(...mathSpans(s.slice(at, from)).map(([a, b]) => [a + at, b + at] as [number, number]), [from, to]);
-    at = to;
-  }
-  ranges.push(...mathSpans(s.slice(at)).map(([a, b]) => [a + at, b + at] as [number, number]));
-  ranges.sort((a, b) => a[0] - b[0]);
-
+  const ranges = literalSpans(s);
   let out = '';
-  at = 0;
+  let at = 0;
   for (const [from, to] of ranges) {
     out += stripImagesOutsideSpans(s.slice(at, from)) + s.slice(from, to);
     at = to;
