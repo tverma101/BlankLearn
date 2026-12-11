@@ -175,7 +175,7 @@ describe('visuals in AI replies', () => {
 
   it('leaves other code blocks and cards alone', () => {
     renderWith('```js\nconst a = 1;\n```\n\n```cards\nATP | energy\n```\n');
-    expect(screen.getByText('const a = 1;')).toBeTruthy();
+    expect(document.querySelector('.code-block pre')?.textContent).toBe('const a = 1;');
     expect(screen.getByRole('rowheader', { name: 'ATP' })).toBeTruthy();
     expect(screen.queryByRole('figure')).toBeNull();
   });

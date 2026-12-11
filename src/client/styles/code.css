@@ -1,0 +1,24 @@
+/* Code: in AI replies, notes, quizzes and cards. */
+:root {
+  --tok-key: color-mix(in srgb, var(--violet) 72%, var(--fg));
+  --tok-str: color-mix(in srgb, var(--mint) 62%, var(--fg));
+  --tok-num: color-mix(in srgb, var(--coral) 75%, var(--fg));
+  --tok-fn: color-mix(in srgb, var(--cobalt) 60%, var(--fg));
+}
+.tok-com { color: var(--fg-2); font-style: italic; }
+.tok-str { color: var(--tok-str); }
+.tok-num { color: var(--tok-num); }
+.tok-key, .tok-tag { color: var(--tok-key); }
+.tok-fn { color: var(--tok-fn); }
+
+.code-block { margin: 12px 0; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); }
+.code-head { display: flex; align-items: center; justify-content: space-between; min-height: 30px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--line); font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.04em; color: var(--fg-2); }
+.code-head button { min-height: 26px; padding: 0 8px; border: 0; background: transparent; color: var(--fg-2); font: inherit; cursor: pointer; }
+.code-head button:hover { color: var(--fg); background: var(--card-strong); }
+.code-head button:focus-visible, .code-block pre:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.code-block pre, .chat-md .code-block pre, .cloze-document .code-block pre { margin: 0; padding: 10px 12px; overflow-x: auto; background: transparent; box-shadow: none; line-height: 1.55; tab-size: 4; scrollbar-width: thin; }
+.code-block code, .chat-md .code-block code, .cloze-document .code-block code { padding: 0; background: transparent; font: 400 13px/1.55 var(--font-mono); white-space: pre; }
+
+/* Code inside a card, a question or a choice, where only inline elements fit. */
+.md code:not(.md-code) { padding: 1px 5px; background: var(--card-strong); font-size: 0.88em; overflow-wrap: anywhere; }
+.md-code { display: block; max-width: 100%; margin: 6px 0; padding: 8px 10px; overflow-x: auto; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); font: 400 13px/1.5 var(--font-mono); text-align: left; white-space: pre; tab-size: 4; }

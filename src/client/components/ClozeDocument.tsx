@@ -5,7 +5,9 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import type { BlankMetadata, GradeResult, HintLevel } from '../../core/types';
+import { keepMoney } from '../mathText';
 import { buildBlankLookup, transformChildren, type BlankToken } from '../placeholder';
+import Fence from './Fence';
 import BlankInput, { visualStateFor } from './BlankInput';
 
 type ClozeDocumentProps = {
@@ -39,6 +41,7 @@ export default function ClozeDocument({
   onRemoveBlank
 }: ClozeDocumentProps) {
   const editing = Boolean(onRemoveBlank);
+  const source = useMemo(() => keepMoney(clozeMarkdown), [clozeMarkdown]);
   const lookup = useMemo(() => buildBlankLookup(clozeMarkdown, blanks), [clozeMarkdown, blanks]);
   const numberByBlankId = useMemo(() => {
     const map = new Map<string, number>();
@@ -123,7 +126,7 @@ export default function ClozeDocument({
       // many spans, and plain Markdown/LaTeX never needs span-level blanks.
       // Code and math are protected territory: render verbatim, no transform.
       code: ({ node: _node, children, ...props }) => <code {...props}>{children}</code>,
-      pre: ({ node: _node, children, ...props }) => <pre {...props}>{children}</pre>,
+      pre: Fence,
       table: ({ node: _node, children, ...props }) => (
         <div className="table-scroll">
           <table {...props}>{children}</table>
@@ -141,7 +144,7 @@ export default function ClozeDocument({
         components={components}
         skipHtml
       >
-        {clozeMarkdown}
+        {source}
       </ReactMarkdown>
     </div>
   );
