@@ -16,7 +16,7 @@
  *   #/settings/<section>    study, data, ai or about (#/settings/privacy, an
  *                           older address, lands on about; unknown sections on general)
  *   #/set/<id>              a set's home: its study modes, progress and cards
- *   #/set/<id>/<mode>       one mode: blanks, flashcards, learn, test or match
+ *   #/set/<id>/<mode>       one mode: blanks, flashcards, learn, test, match, arcade, blocks or recall
  *                           (#/set/<id>/notes, the old address of blanks, lands there)
  *
  * Hash routing needs no server rewrite rules, and the set id is the hash of
@@ -50,7 +50,7 @@ export const SETTINGS_LABELS: Readonly<Record<SettingsSection, string>> = {
 };
 
 const TOP_VIEWS = ['library', 'review', 'dashboard', 'create', 'ask', 'settings'] as const;
-const SET_MODES: readonly Mode[] = ['blanks', 'flashcards', 'learn', 'test', 'match', 'recall'];
+const SET_MODES: readonly Mode[] = ['blanks', 'flashcards', 'learn', 'test', 'match', 'arcade', 'blocks', 'recall'];
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);

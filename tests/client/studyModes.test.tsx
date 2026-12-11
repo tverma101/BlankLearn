@@ -117,7 +117,7 @@ beforeEach(() => {
 });
 
 describe('study set page', () => {
-  it("opens new notes in blanks, with the set's home one step back listing all six modes", async () => {
+  it("opens new notes in blanks, with the set's home one step back listing all eight modes", async () => {
     installStudyFetch();
     await openSet();
     expect(modeHeading('Fill in blanks')).toBeTruthy();
@@ -126,8 +126,8 @@ describe('study set page', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Cellular respiration feedback' })).toBeTruthy();
     expect(await screen.findByText(new RegExp(`${CARDS.length} cards`))).toBeTruthy();
     const modes = within(screen.getByRole('navigation', { name: 'Study modes' })).getAllByRole('button');
-    expect(modes.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Fill in blanks', 'Flashcards', 'Learn', 'Test', 'Match', 'Recall']);
-    expect(modes.map((m) => m.querySelector('.mode-card-method')?.textContent)).toEqual(['Cloze deletion', 'Active recall', 'Mastery learning', 'Retrieval practice', 'Speed drill', 'Free recall']);
+    expect(modes.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Fill in blanks', 'Flashcards', 'Learn', 'Test', 'Match', 'Arcade', 'Blocks', 'Recall']);
+    expect(modes.map((m) => m.querySelector('.mode-card-method')?.textContent)).toEqual(['Cloze deletion', 'Active recall', 'Mastery learning', 'Retrieval practice', 'Speed drill', 'Timed drill', 'Block puzzle', 'Free recall']);
     // The cards and progress sit on the home, under the modes.
     expect(screen.getByRole('heading', { name: /^Cards/ })).toBeTruthy();
   });

@@ -46,7 +46,7 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | Spaced review across every set | Anki, RemNote | Have; FSRS and exam dates: [#284](https://github.com/tverma101/BlankLearn/issues/284) |
 | Missed quiz questions come back | Quizlet | [#281](https://github.com/tverma101/BlankLearn/issues/281) |
 | Audio, read aloud, spelling | Quizlet, Anki | [#285](https://github.com/tverma101/BlankLearn/issues/285) |
-| Solo games (Blast, Blocks) | Quizlet, Blooket, Gizmo | [#287](https://github.com/tverma101/BlankLearn/issues/287) |
+| Solo games (Arcade, Blocks) | Quizlet, Blooket, Gizmo | Have |
 | Streaks, goals, calendar | Quizlet, Gizmo | Have |
 
 ### AI
