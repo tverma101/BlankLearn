@@ -138,6 +138,12 @@ describe('blocks board (pure logic)', () => {
     expect(cleared.placed).toBe(true);
     expect(cleared.cleared).toBe(1);
     expect(filledCells(cleared.board)).toBe(3);
+    // The cleared bottom row is gone; the tower's surviving cells fall onto it.
+    expect(cleared.placedCells).toEqual([
+      [BOARD_COLS - 1, BOARD_ROWS - 3],
+      [BOARD_COLS - 1, BOARD_ROWS - 2],
+      [BOARD_COLS - 1, BOARD_ROWS - 1]
+    ]);
   });
 
   it('reports a top-out when a piece no longer fits, and clearLines pads the top', () => {
@@ -146,8 +152,9 @@ describe('blocks board (pure logic)', () => {
     expect(dropPiece(full, PIECES[1]!, 0).placed).toBe(false);
     const board = emptyBoard();
     board[BOARD_ROWS - 1] = Array<number | null>(BOARD_COLS).fill(1);
-    const { board: after, cleared } = clearLines(board);
+    const { board: after, cleared, clearedRows } = clearLines(board);
     expect(cleared).toBe(1);
+    expect(clearedRows).toEqual([BOARD_ROWS - 1]);
     expect(after).toHaveLength(BOARD_ROWS);
     expect(after[0]).toEqual(Array(BOARD_COLS).fill(null));
   });
@@ -330,9 +337,13 @@ describe('blocks game', () => {
     const aimed = () => document.querySelector<HTMLButtonElement>('.blocks-column-btn.is-aimed');
     const before = Number(aimed()?.dataset.col);
     fireEvent.keyDown(aimed()!, { key: 'ArrowRight' });
-    expect(Number(aimed()?.dataset.col)).toBe(Math.min(before + 1, 7));
-    fireEvent.keyDown(document.querySelector('.blocks')!, { key: 'Enter' });
+    const maxAim = 7;
+    expect(Number(aimed()?.dataset.col)).toBe(Math.min(before + 1, maxAim));
+    // Focus follows the aim, and Enter on that focused column drops the aimed piece.
+    expect(document.activeElement).toBe(aimed());
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
     await waitFor(() => expect(screen.getByText(/Card 2 \/ 5/)).toBeTruthy());
+    expect(document.querySelectorAll('.blocks-cell.is-just-placed').length).toBeGreaterThan(0);
   });
 
   it('pause stops play until resumed', () => {
@@ -344,6 +355,22 @@ describe('blocks game', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
     expect(screen.queryByText('Paused')).toBeNull();
     expect(optionButtons().length).toBeGreaterThan(0);
+  });
+
+  it('pause freezes the wrong-answer feedback countdown', async () => {
+    render(<Blocks cards={CARDS} best={null} random={mulberry32(21)} feedbackMs={40} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+    const asked = askedCard();
+    clickOption(CARDS.find((c) => c.id !== asked.id)!);
+    expect(await screen.findByText(/Not that one\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 70));
+    });
+    expect(screen.getByText('Paused')).toBeTruthy();
+    expect(screen.getByText(/Card 1 \/ 5/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(screen.getByText(/Card 2 \/ 5/)).toBeTruthy());
   });
 
   it('finishing the deck reports the round and the score', async () => {

@@ -101,7 +101,6 @@ export default function Blocks({
     }
     setWrongId(null);
     setEarned(null);
-    setJustPlaced(new Set());
     setSub('asking');
     setIndex(index + 1);
   }, [index, questions.length, finish]);
@@ -143,6 +142,7 @@ export default function Blocks({
       setScore(tally.current.score);
       const pieceShape = nextPiece(random);
       setEarned(pieceShape);
+      setJustPlaced(new Set());
       setGhostCol(Math.min(3, BOARD_COLS - pieceShape.width));
       setCue('Right — a piece is yours. Choose a column to drop it in.');
       setSub('placing');
@@ -159,7 +159,7 @@ export default function Blocks({
     if (phase !== 'playing' || paused || sub !== 'placing' || !earned) return;
     const result = dropPiece(board, earned, col);
     if (!result.placed) {
-      setCue('No room for that piece — the board is full.');
+      setCue(`No room for that piece in column ${col + 1} — the game is over.`);
       finish(true);
       return;
     }
@@ -168,16 +168,7 @@ export default function Blocks({
     setBoard(result.board);
     setLines(tally.current.lines);
     setScore(tally.current.score);
-    setJustPlaced(
-      new Set(
-        earned.cells
-          .map(([x, y]) => `${result.col + x},${result.row + y}`)
-          .filter((key) => {
-            const [cx, cy] = key.split(',').map(Number);
-            return result.board[cy]?.[cx] !== null && result.board[cy]?.[cx] !== undefined;
-          })
-      )
-    );
+    setJustPlaced(new Set(result.placedCells.map(([x, y]) => `${x},${y}`)));
     setCue(result.cleared > 0 ? `Line${result.cleared > 1 ? 's' : ''} cleared. +${LINE_SCORES[Math.min(result.cleared, LINE_SCORES.length - 1)]} points.` : 'Piece placed.');
     setEarned(null);
     nextQuestion();
@@ -185,17 +176,18 @@ export default function Blocks({
 
   /* Wrong-answer feedback, then the next question. */
   useEffect(() => {
-    if (phase !== 'playing' || sub !== 'feedback') return;
+    if (phase !== 'playing' || sub !== 'feedback' || paused) return;
     const timer = setTimeout(nextQuestion, feedbackMs);
     return () => clearTimeout(timer);
-  }, [phase, sub, nextQuestion, feedbackMs]);
+  }, [phase, sub, paused, nextQuestion, feedbackMs]);
 
   /* Focus follows the phase: answers, then the drop columns. */
   useEffect(() => {
     if (phase !== 'playing' || paused) return;
     if (sub === 'asking') optionsRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
     if (sub === 'placing') columnsRef.current?.querySelector<HTMLButtonElement>(`button[data-col="${ghostCol}"]`)?.focus();
-    // ghostCol is deliberately absent: aiming must not steal focus on every arrow press.
+    // Arrow presses move focus within the column group themselves; ghostCol is
+    // absent here so aiming cannot steal focus from the game-bar controls.
   }, [phase, sub, paused, index]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -207,13 +199,26 @@ export default function Blocks({
     if (sub === 'placing') {
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault();
-        setGhostCol((col) => Math.max(0, Math.min(BOARD_COLS - 1, col + (event.key === 'ArrowRight' ? 1 : -1))));
+        const maxCol = earned ? BOARD_COLS - earned.width : BOARD_COLS - 1;
+        const next = Math.max(0, Math.min(maxCol, ghostCol + (event.key === 'ArrowRight' ? 1 : -1)));
+        setGhostCol(next);
+        // When the key came from the column group, focus travels with the aim.
+        // Outside it (for example on Pause), aiming does not steal focus.
+        if (columnsRef.current?.contains(document.activeElement)) {
+          columnsRef.current.querySelector<HTMLButtonElement>(`button[data-col="${next}"]`)?.focus();
+        }
         return;
       }
-      if (event.key === 'Enter' && !(event.target as HTMLElement)?.closest('button')) {
-        event.preventDefault();
-        drop(earned ? Math.min(ghostCol, BOARD_COLS - earned.width) : ghostCol);
-        return;
+      if (event.key === 'Enter') {
+        const columnTarget = (event.target as HTMLElement)?.closest<HTMLElement>('.blocks-column-btn');
+        const inColumns = Boolean(columnTarget && columnsRef.current?.contains(columnTarget));
+        if (inColumns || !(event.target as HTMLElement)?.closest('button')) {
+          event.preventDefault();
+          const focusedCol = inColumns ? Number(columnTarget?.dataset.col) : NaN;
+          const aim = earned ? Math.min(ghostCol, BOARD_COLS - earned.width) : ghostCol;
+          drop(Number.isInteger(focusedCol) ? focusedCol : aim);
+          return;
+        }
       }
       moveFocus(event, columnsRef.current);
       return;
@@ -246,7 +251,7 @@ export default function Blocks({
             <p className="meta">
               {final.correct} of {final.total} right · {final.lines} line{final.lines === 1 ? '' : 's'} cleared
               {final.total - final.correct > 0 && ` · ${final.total - final.correct} missed — they are in Review tomorrow.`}
-              {final.toppedOut ? ' · the board filled up.' : ''}
+              {final.toppedOut ? ' · the piece could not fit where you dropped it.' : ''}
             </p>
           </>
         ) : (

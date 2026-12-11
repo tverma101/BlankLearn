@@ -154,22 +154,32 @@ export function dropPiece(
   board: Board,
   pieceShape: Piece,
   col: number
-): { board: Board; placed: boolean; cleared: number; row: number; col: number } {
+): { board: Board; placed: boolean; cleared: number; row: number; col: number; placedCells: ReadonlyArray<readonly [number, number]> } {
   const left = Math.max(0, Math.min(col, BOARD_COLS - pieceShape.width));
   const row = landingRow(board, pieceShape, left);
-  if (row < 0) return { board, placed: false, cleared: 0, row: -1, col: left };
+  if (row < 0) return { board, placed: false, cleared: 0, row: -1, col: left, placedCells: [] };
   const next = board.map((r) => [...r]);
   for (const [x, y] of pieceShape.cells) next[row + y]![left + x] = pieceShape.tone;
-  const { board: clearedBoard, cleared } = clearLines(next);
-  return { board: clearedBoard, placed: true, cleared, row, col: left };
+  const { board: clearedBoard, cleared, clearedRows } = clearLines(next);
+  const clearedRowSet = new Set(clearedRows);
+  // Coordinates are post-clear coordinates: cells in a cleared row are gone,
+  // and cells above it fall by the number of cleared rows below them.
+  const placedCells = pieceShape.cells.flatMap(([x, y]) => {
+    const boardY = row + y;
+    if (clearedRowSet.has(boardY)) return [];
+    const fall = clearedRows.filter((clearedY) => clearedY > boardY).length;
+    return [[left + x, boardY + fall] as const];
+  });
+  return { board: clearedBoard, placed: true, cleared, row, col: left, placedCells };
 }
 
 /** Remove full rows and let everything above fall. */
-export function clearLines(board: Board): { board: Board; cleared: number } {
+export function clearLines(board: Board): { board: Board; cleared: number; clearedRows: number[] } {
+  const clearedRows = board.flatMap((row, y) => (row.every((cell) => cell !== null) ? [y] : []));
   const kept = board.filter((row) => row.some((cell) => cell === null));
   const cleared = board.length - kept.length;
   while (kept.length < BOARD_ROWS) kept.unshift(Array<number | null>(BOARD_COLS).fill(null));
-  return { board: kept, cleared };
+  return { board: kept, cleared, clearedRows };
 }
 
 /** Filled cells, for tests and the board's summary text. */
