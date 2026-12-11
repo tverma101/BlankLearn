@@ -96,6 +96,8 @@ export default function Combobox({ id, label, options, value, onChange, placehol
           setActive(0);
         }}
         onKeyDown={(event) => {
+          // Enter and the arrows belong to the IME while composing a candidate.
+          if (event.nativeEvent.isComposing) return;
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             if (!open) return openList();

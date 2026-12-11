@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
+import Combobox from '../../src/client/components/Combobox';
 import CommandPalette from '../../src/client/components/CommandPalette';
 import { buildFullBackup } from '../../src/client/backup';
 import { forgetAllKeys } from '../../src/client/ai/keyStore';
@@ -318,6 +319,29 @@ describe('command palette', () => {
     expect(screen.getByText('Nothing matches “zzzz”.')).toBeTruthy();
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('combobox', () => {
+  it('does not pick on Enter while composing text with an IME', () => {
+    const onChange = vi.fn();
+    render(
+      <Combobox
+        label="Model"
+        options={[
+          { value: 'a', label: 'Alpha' },
+          { value: 'b', label: 'Beta' }
+        ]}
+        value="a"
+        onChange={onChange}
+      />
+    );
+    const input = screen.getByRole('combobox', { name: 'Model' });
+    fireEvent.focus(input);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }));
+    expect(onChange).not.toHaveBeenCalled();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: false }));
+    expect(onChange).toHaveBeenCalledWith('a');
   });
 });
 
