@@ -1147,6 +1147,8 @@ export default function App() {
   // ⌘J or ⌘. (Ctrl on Windows and Linux) opens and closes Ask AI from any screen; ⌘K the palette.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // Ctrl+K and Ctrl+J convert text in some IMEs; leave them to it while composing.
+      if (event.isComposing) return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
       const key = event.key.toLowerCase();
       if (key === 'j' || key === '.') {

@@ -322,6 +322,21 @@ describe('command palette', () => {
   });
 });
 
+describe('keyboard shortcuts with an IME', () => {
+  it('leaves Ctrl+K to the IME while composing text', () => {
+    installFetch();
+    render(<App />);
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, isComposing: true }));
+    });
+    expect(screen.queryByRole('dialog', { name: 'Go to' })).toBeNull();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, isComposing: false }));
+    });
+    expect(screen.getByRole('dialog', { name: 'Go to' })).toBeTruthy();
+  });
+});
+
 describe('combobox', () => {
   it('does not pick on Enter while composing text with an IME', () => {
     const onChange = vi.fn();
