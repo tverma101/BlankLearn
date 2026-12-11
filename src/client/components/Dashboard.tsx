@@ -12,6 +12,8 @@ type Props = {
   sets: readonly DashboardSet[];
   day: number;
   dailyGoal: number;
+  /** Due missed quiz questions (#281), counted in "Due now" alongside cards. */
+  quizDue?: number;
   onOpenSet: (id: string) => void;
   onOpenMode: (id: string, mode: Mode) => void;
   onReview: () => void;
@@ -37,7 +39,7 @@ function ago(at: number | null, now = Date.now()): string {
 }
 
 /** Study tracking across every set: today's goal, streak, a four-week calendar, what to do next and each set's standing. */
-export default function Dashboard({ sets, day, dailyGoal, onOpenSet, onOpenMode, onReview, onNewSet, onSettings }: Props) {
+export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, onOpenSet, onOpenMode, onReview, onNewSet, onSettings }: Props) {
   // Read once per render of this screen; storage is the source of truth.
   const progress = useMemo(() => sets.map((s) => [s, loadProgress(s.id)] as const), [sets]);
   const activity = summarizeActivity(
@@ -45,7 +47,7 @@ export default function Dashboard({ sets, day, dailyGoal, onOpenSet, onOpenMode,
     day
   );
   const rows = progress.map(([s, p]) => snapshotSet(s.id, s.title, p, day));
-  const totalDue = rows.reduce((n, r) => n + r.due, 0);
+  const totalDue = rows.reduce((n, r) => n + r.due, 0) + quizDue;
   const memorized = rows.reduce((n, r) => n + r.memorized, 0);
   const totalCards = rows.reduce((n, r) => n + (r.cards ?? 0), 0);
   const goalPct = Math.min(100, Math.round((activity.todayAnswers / dailyGoal) * 100));

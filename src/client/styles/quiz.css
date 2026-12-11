@@ -35,6 +35,7 @@
 .quiz-progress-bar { height: 100%; background: var(--fg); transition: width 160ms ease; }
 .quiz-prompt { margin: 0; font-size: 20px; line-height: 1.4; font-weight: 600; overflow-wrap: anywhere; }
 .quiz-prompt:focus { outline: none; }
+.review .learn-prompt:focus { outline: none; }
 .quiz-choices { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .quiz-choice {
   display: flex; align-items: flex-start; gap: 12px; width: 100%; min-height: 48px; padding: 12px 14px;

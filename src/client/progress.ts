@@ -6,6 +6,7 @@
 import { normalizeAnswer } from '../core/normalize';
 import type { StudyCard } from '../core/facts';
 import { dayNumber, isDue, scheduleReview, TOP_BOX, type ReviewOutcome } from '../core/review';
+import { dueQuizQuestions, type Quiz } from './quizzes';
 import type { Attempt, SetProgress } from './studyStore';
 
 /** Today as a whole local day number. */
@@ -53,6 +54,16 @@ export function summarize(progress: SetProgress, cards: readonly StudyCard[], da
 export function dueCount(progress: SetProgress, day: number): number {
   const deleted = new Set(progress.edits.deleted ?? []);
   return Object.entries(progress.review).filter(([id, item]) => !deleted.has(id) && isDue(item, day)).length;
+}
+
+/** Due missed quiz questions in one quiz (#281). Questions that no longer exist contribute nothing. */
+export function quizDueCount(quiz: Quiz, day: number): number {
+  return dueQuizQuestions([quiz], day).length;
+}
+
+/** Due missed quiz questions across quizzes (#281), for the same due totals as cards. */
+export function quizzesDueCount(quizzes: readonly Quiz[], day: number): number {
+  return dueQuizQuestions(quizzes, day).length;
 }
 
 /** Record review outcomes for several cards at once. */
