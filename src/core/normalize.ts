@@ -375,7 +375,7 @@ const DECIMAL_DIGIT_ZEROES = [
 ];
 const NON_LATIN_DIGIT_RE = new RegExp(
   DECIMAL_DIGIT_ZEROES.map((zero) => `[${String.fromCodePoint(zero)}-${String.fromCodePoint(zero + 9)}]`).join('|'),
-  'g',
+  'gu',
 );
 
 function foldDecimalDigits(text: string): string {
