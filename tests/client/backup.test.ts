@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildFullBackup, deleteAllData, droppedEntryLabels, formatBytes, ownKeys, parseFullBackup, restoreFullBackup, usedBytes } from '../../src/client/backup';
-import { DEFAULT_GOAL, parseSettings } from '../../src/client/settings';
+import { currentSaveProblem, resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
+import { DEFAULT_GOAL, parseSettings, saveSettings, SETTINGS_KEY } from '../../src/client/settings';
 
 beforeEach(() => localStorage.clear());
 
@@ -88,6 +89,20 @@ describe('full backup', () => {
 });
 
 describe('settings', () => {
+  it('keeps a refused settings save pending for the banner, backup and retry', () => {
+    resetSaveHealth();
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    saveSettings({ ...parseSettings(null), dailyGoal: 7 });
+    spy.mockRestore();
+    expect(currentSaveProblem()).toBe('quota');
+    expect(unsavedEntries()[SETTINGS_KEY]).toContain('"dailyGoal":7');
+    expect(retryUnsaved()).toBe(true);
+    expect(localStorage.getItem(SETTINGS_KEY)).toContain('"dailyGoal":7');
+    expect(currentSaveProblem()).toBeNull();
+  });
+
   it('falls back field by field and clamps the daily goal', () => {
     expect(parseSettings(null).dailyGoal).toBe(DEFAULT_GOAL);
     const s = parseSettings(JSON.stringify({ dailyGoal: 9999, ai: { provider: 'nope', models: { openai: 'gpt-x', evil: 1 }, customBaseUrl: 'javascript:alert(1)' } }));
