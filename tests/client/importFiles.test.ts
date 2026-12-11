@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { unzipSync, zipSync } from 'fflate';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { extractCards } from '../../src/core/facts';
 import { usableImportCards } from '../../src/client/cardIO';
 import { readZipEntry } from '../../src/client/fileText';
 import { createFolderPath, folderPath, folderStore } from '../../src/client/folders';
@@ -17,6 +18,8 @@ import {
   readSqliteTables
 } from '../../src/client/importFiles';
 import { createNote, noteStore } from '../../src/client/notes';
+import { readNotesFile, withFileTitle } from '../../src/client/readNotes';
+import { titleFromMarkdown } from '../../src/client/recent';
 
 const fixture = (name: string) => new Uint8Array(readFileSync(`tests/fixtures/import/${name}`));
 const enc = new TextEncoder();
@@ -91,6 +94,92 @@ function storedZip(files: Record<string, string | Uint8Array>): Uint8Array {
 
 beforeEach(() => {
   localStorage.clear();
+});
+
+const DOCX_MARKDOWN = [
+  '# Cell energy',
+  '',
+  '## Glycolysis',
+  '',
+  '**ATP** is the energy currency of the cell.',
+  '',
+  "**Mitochondria**: make most of the cell's ATP.",
+  '',
+  'Glycolysis splits glucose into two pyruvate molecules.',
+  '',
+  '- **Fermentation**: regenerates NAD+ without oxygen.',
+  '',
+  '## Key terms',
+  '',
+  '| Term | Meaning |',
+  '| --- | --- |',
+  '| NADH | Electron carrier |',
+  '| Osmosis | Water moving across a membrane |',
+  ''
+].join('\n');
+
+describe('Google Docs .docx import (issue #283)', () => {
+  it('turns the real fixture into notes and the cards a study set exposes', async () => {
+    const file = new File([fixture('google-docs-notes.docx')], 'Cell energy.docx');
+    const imported = await readNotesFile(file);
+    expect(imported).toEqual({ text: DOCX_MARKDOWN });
+    if (!('text' in imported)) return;
+
+    // The same title and notes the New set flow gives a picked document.
+    const notes = withFileTitle(imported.text, file.name);
+    expect(notes).toBe(DOCX_MARKDOWN);
+    expect(titleFromMarkdown(notes)).toBe('Cell energy');
+
+    const cards = extractCards(notes);
+    expect(cards.map(({ kind, term, definition }) => [kind, term, definition])).toEqual([
+      ['definition', 'ATP', 'the energy currency of the cell'],
+      ['definition', 'Mitochondria', "make most of the cell's ATP."],
+      ['definition', 'Glycolysis', 'splits glucose into two pyruvate molecules'],
+      ['definition', 'Fermentation', 'regenerates NAD+ without oxygen.'],
+      ['definition', 'NADH', 'Electron carrier'],
+      ['definition', 'Osmosis', 'Water moving across a membrane']
+    ]);
+    expect(new Set(cards.map((card) => card.id)).size).toBe(cards.length);
+  });
+
+  it('reports a non-Word file, a zip without document.xml, and malformed XML', async () => {
+    await expect(readNotesFile(new File(['plain text'], 'broken.docx'))).resolves.toEqual({
+      error: "broken.docx isn't a Word .docx file."
+    });
+
+    const missing = new File([new Uint8Array(storedZip({ '[Content_Types].xml': '<Types/>' }))], 'missing.docx');
+    await expect(readNotesFile(missing)).resolves.toEqual({ error: "missing.docx isn't a Word .docx file." });
+
+    const malformed = new File(
+      [
+        new Uint8Array(
+          storedZip({
+            'word/document.xml':
+              '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p></w:body></w:document>'
+          })
+        )
+      ],
+      'malformed.docx'
+    );
+    await expect(readNotesFile(malformed)).resolves.toEqual({
+      error: "malformed.docx isn't a readable Word document."
+    });
+  });
+
+  it('reports a Word file with no text instead of importing an empty set', async () => {
+    const empty = new File(
+      [
+        new Uint8Array(
+          storedZip({
+            'word/document.xml':
+              '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p/></w:body></w:document>'
+          })
+        )
+      ],
+      'empty.docx'
+    );
+    await expect(readNotesFile(empty)).resolves.toEqual({ error: 'empty.docx has no text.' });
+  });
 });
 
 describe('Anki .apkg import (issue #283)', () => {
