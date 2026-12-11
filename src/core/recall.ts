@@ -122,9 +122,11 @@ export function recallSections(markdown: string): RecallSection[] {
     const line = lines[i] as string;
     const f = FENCE.exec(line);
     if (f) {
-      const mark = (f[1] as string)[0] as string;
-      if (fence === null) fence = mark;
-      else if (fence === mark) fence = null;
+      // A shorter fence line inside a longer fence is code, not the close:
+      // only a run at least as long as the opener (and of its mark) closes it.
+      const run = f[1] as string;
+      if (fence === null) fence = run;
+      else if (run[0] === fence[0] && run.length >= fence.length) fence = null;
       continue;
     }
     if (fence !== null) continue;
@@ -234,8 +236,9 @@ export function typingText(markdown: string): string {
     const line = lines[i]!;
     const open = FENCE.exec(line);
     if (open) {
-      if (!fence) fence = open[1]![0]!;
-      else if (open[1]![0] === fence) fence = null;
+      const run = open[1]!;
+      if (!fence) fence = run;
+      else if (run[0] === fence[0] && run.length >= fence.length) fence = null;
       continue;
     }
     if (/^\s*\$\$\s*$/.test(line)) {

@@ -73,6 +73,11 @@ describe('recall sections', () => {
     expect(recallSections('---\ntitle: x\n---\n## A\nx\n## B\ny').map((p) => p.startLine)).toEqual([4, 6]);
   });
 
+  it('keeps a four-backtick fence open past a three-backtick line inside it', () => {
+    const md = ['# T', '## A', '````', '```md', '## not a heading', '```', '````', '## B', 'x', '## C', 'y'].join('\n');
+    expect(recallSections(md).map((p) => p.title)).toEqual(['A', 'B', 'C']);
+  });
+
   it('picks the cards whose line falls in a part; added cards stay in the whole notes', () => {
     const cards = [{ line: 6 }, { line: 11 }, { line: 0 }];
     const [, cells] = recallSections(NOTES);
@@ -129,6 +134,11 @@ describe('typing it out', () => {
       'It costs $5.',
       'E = mc^2 × ( 1 )'
     ]);
+  });
+
+  it('keeps code verbatim past a shorter fence line inside a longer fence', () => {
+    const md = ['````', '```', '**not bold**', '```', '````'].join('\n');
+    expect(typingText(md)).toBe('```\n**not bold**\n```');
   });
 
   it('composes decomposed accents so an IME can type the line', () => {
