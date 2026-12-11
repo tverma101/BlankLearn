@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { dayNumber } from '../../src/core/review';
-import { cardsForAnswers, dueCount, formatDay, recordOutcomes, summarize, today } from '../../src/client/progress';
+import { cardsForAnswers, dueCount, formatDay, quizDueCount, quizzesDueCount, reconcileProgressCards, recordOutcomes, summarize, today } from '../../src/client/progress';
+import { nextQuizDueDay, type Quiz } from '../../src/client/quizzes';
 import { progressFrom, type SetProgress } from '../../src/client/studyStore';
-import { extractCards } from '../../src/core/facts';
+import { addCards, editCard, undoDelete } from '../../src/client/cardIO';
+import { applyCardEdits, extractCards } from '../../src/core/facts';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 
 const DAY = 20_000;
@@ -41,6 +43,69 @@ describe('progress summary (PRD-4)', () => {
     const p = recordOutcomes(empty, [[a.id, 'missed'], [b.id, 'missed']], DAY);
     expect(dueCount(p, DAY + 1)).toBe(2);
     expect(dueCount({ ...p, edits: { deleted: [a.id] } }, DAY + 1)).toBe(1);
+  });
+
+  it('reconciles loaded cards without deleting dormant history for deliberately removed cards', () => {
+    const stale = b.id;
+    const retired = c.id;
+    const p: SetProgress = {
+      ...empty,
+      edits: { deleted: [retired] },
+      starred: [a.id, stale, retired],
+      review: {
+        [a.id]: { box: 1, due: DAY, seen: 1, misses: 1 },
+        [stale]: { box: 1, due: DAY, seen: 1, misses: 1 },
+        [retired]: { box: 2, due: DAY, seen: 2, misses: 1 }
+      }
+    };
+    const reconciled = reconcileProgressCards(p, [a]);
+    expect(reconciled.cardCount).toBe(1);
+    expect(reconciled.starred).toEqual([a.id, retired]);
+    expect(Object.keys(reconciled.review).sort()).toEqual([a.id, retired].sort());
+    expect(dueCount(reconciled, DAY)).toBe(1);
+  });
+
+  it('retires review counts for edited or deleted added cards, and undo reactivates them', () => {
+    const original = { term: 'ATP', definition: 'energy' };
+    const before = addCards({}, [original]);
+    const added = applyCardEdits([], before)[0]!;
+    const progress = { ...recordOutcomes(empty, [[added.id, 'missed']], DAY), edits: before };
+    expect(dueCount(progress, DAY + 1)).toBe(1);
+
+    const renamed = editCard(before, added, { term: 'ATP', definition: 'energy currency' });
+    expect(dueCount({ ...progress, edits: renamed }, DAY + 1)).toBe(0);
+
+    const removed = editCard(before, added, null);
+    expect(dueCount({ ...progress, edits: removed }, DAY + 1)).toBe(0);
+
+    const restored = undoDelete(removed, added, before);
+    expect(dueCount({ ...progress, edits: restored }, DAY + 1)).toBe(1);
+  });
+
+  it('counts due quiz questions beside cards, ignoring future and gone questions (#281)', () => {
+    const quiz: Quiz = {
+      id: 'quiz00001',
+      title: 'Cells',
+      folderId: null,
+      questions: [
+        { prompt: 'One?', choices: ['A', 'B'], answer: 0, why: '' },
+        { prompt: 'Two?', choices: ['C', 'D'], answer: 1, why: '' }
+      ],
+      createdAt: 0,
+      updatedAt: 0,
+      best: null,
+      last: null,
+      review: {
+        '0': { box: 1, due: DAY + 1, seen: 1, misses: 1 },
+        '1': { box: 2, due: DAY + 5, seen: 2, misses: 1 },
+        '7': { box: 1, due: DAY, seen: 1, misses: 1 }
+      }
+    };
+    expect(quizDueCount(quiz, DAY)).toBe(0);
+    expect(quizDueCount(quiz, DAY + 1)).toBe(1);
+    expect(quizzesDueCount([quiz], DAY + 5)).toBe(2);
+    expect(nextQuizDueDay([quiz])).toBe(DAY + 1);
+    expect(quizDueCount({ ...quiz, review: undefined }, DAY + 9)).toBe(0);
   });
 
   it('maps graded notes blanks to cards by term, ignoring case and Markdown', () => {

@@ -295,9 +295,7 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
   };
   const lastTest = connection.test;
   const endpointWarning =
-    connection.type === 'custom'
-      ? insecureEndpointWarning(typeof window === 'undefined' ? '' : window.location.href, connection.baseUrl)
-      : null;
+    connection.type === 'custom' ? insecureEndpointWarning(typeof window === 'undefined' ? '' : window.location.href, connection.baseUrl) : null;
 
   return (
     <li className={`conn${connection.disabled ? ' is-off' : ''}`} aria-label={connection.name}>
@@ -360,12 +358,17 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
           />
         </label>
       )}
-      {connection.type === 'custom' && endpointWarning && (
+      {info.baseUrl && connection.type !== 'custom' && (
+        <p className="meta conn-note">
+          Endpoint: <code>{info.baseUrl}</code>
+        </p>
+      )}
+      {endpointWarning && (
         <p className="field-error conn-note" role="status">
           {endpointWarning}
         </p>
       )}
-      {connection.type === 'custom' && info.note && <p className="meta conn-note">{info.note}</p>}
+      {info.note && <p className="meta conn-note">{info.note}</p>}
       <div className="conn-row">
         <span className="conn-label">Key</span>
         <KeyForm connection={connection} />

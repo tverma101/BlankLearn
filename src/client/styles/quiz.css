@@ -37,6 +37,7 @@
 .quiz-progress-bar { height: 100%; background: var(--fg); transition: width 160ms ease; }
 .quiz-prompt { margin: 0; font-size: 20px; line-height: 1.4; font-weight: 600; overflow-wrap: anywhere; }
 .quiz-prompt:focus { outline: none; }
+.review .learn-prompt:focus { outline: none; }
 .quiz-prompt.is-rich { font-size: 16px; font-weight: 400; line-height: 1.55; }
 .quiz-prompt.is-rich > .chat-md > p:first-child { font-size: 20px; line-height: 1.4; font-weight: 600; }
 :is(.quiz-feedback, .quiz-missed, .quiz-q-detail, .quiz-q-prompt) .chat-md > :first-child { margin-top: 0; }

@@ -152,14 +152,26 @@ export function usableImportCards(cards: readonly CardPair[], existing: readonly
   return { cards: kept, dropped: cards.length - kept.length };
 }
 
-const csvField = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+// A cell starting with = + - or @ runs as a formula when the CSV is opened
+// in a spreadsheet (CSV injection); the standard mitigation is a leading
+// apostrophe, which spreadsheets read as plain text. Re-importing keeps it,
+// since an import cannot tell it apart from a typed one.
+const csvField = (s: string) => {
+  const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
 
 export function toCsv(cards: readonly CardPair[]): string {
   return ['term,definition', ...cards.map((c) => `${csvField(c.term)},${csvField(c.definition)}`)].join('\n') + '\n';
 }
 
 export function toTsv(cards: readonly CardPair[]): string {
-  return cards.map((c) => `${c.term.replace(/[\t\n]/g, ' ')}\t${c.definition.replace(/[\t\n]/g, ' ')}`).join('\n') + '\n';
+  // TSVs opened in a spreadsheet evaluate formula-leading cells like CSVs.
+  const cell = (t: string) => {
+    const flat = t.replace(/[\t\n]/g, ' ');
+    return /^[=+\-@]/.test(flat) ? `'${flat}` : flat;
+  };
+  return cards.map((c) => `${cell(c.term)}\t${cell(c.definition)}`).join('\n') + '\n';
 }
 
 /** Notes for an import-only set: a heading and one "**term**: definition" item per card. */
@@ -258,7 +270,13 @@ export function editCard(edits: CardEdits, card: StudyCard, next: CardPair | nul
   const addedIndex = added.findIndex((pair) => addedCardId(pair.term, pair.definition) === card.id);
   if (addedIndex >= 0) {
     const rest = added.filter((_p, i) => i !== addedIndex);
-    return { ...edits, added: next ? [...rest.slice(0, addedIndex), next, ...rest.slice(addedIndex)] : rest };
+    const nextAdded = next ? [...rest.slice(0, addedIndex), next, ...rest.slice(addedIndex)] : rest;
+    // An added card's id comes from its text. Deleting it, or editing it into
+    // a different id, retires the old id so stored review history cannot count
+    // as due for a card that no longer exists.
+    const retired = !next || addedCardId(next.term, next.definition) !== card.id;
+    const deleted = retired ? [...new Set([...(edits.deleted ?? []), card.id])] : (edits.deleted ?? []);
+    return { ...edits, added: nextAdded, ...(deleted.length ? { deleted } : {}) };
   }
   const changed = { ...(edits.changed ?? {}) };
   delete changed[card.id];
@@ -336,7 +354,10 @@ export function addCards(edits: CardEdits, cards: readonly CardPair[]): CardEdit
 /** Bring back a card deleted from `before`, keeping any edits made since. */
 export function undoDelete(edits: CardEdits, card: StudyCard, before: CardEdits): CardEdits {
   const added = (before.added ?? []).find((pair) => addedCardId(pair.term, pair.definition) === card.id);
-  if (added) return { ...edits, added: [...(edits.added ?? []), added] };
+  if (added) {
+    const deleted = (edits.deleted ?? []).filter((id) => id !== card.id);
+    return { ...edits, added: [...(edits.added ?? []), added], ...(deleted.length ? { deleted } : { deleted: [] }) };
+  }
   const deleted = (edits.deleted ?? []).filter((id) => id !== card.id);
   const changed = before.changed?.[card.id];
   return { ...edits, deleted, ...(changed ? { changed: { ...(edits.changed ?? {}), [card.id]: changed } } : {}) };

@@ -1,0 +1,4 @@
+ATP	Energy currency of the cell
+NADH	Electron carrier
+Glycolysis	Splits glucose into pyruvate
+Incomplete line without a separator

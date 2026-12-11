@@ -133,11 +133,26 @@ export type AnalyzeResponse = {
   };
 };
 
+/**
+ * Named difficulty levels (ENG-7). The 0..100 slider stays the wire format;
+ * the level names what is tested, not only how much:
+ * - `gentle` (0-24): top key terms only, first-letter hints. Ordinary
+ *   blanks are single words; complete card-subject seeds are the one
+ *   high-evidence multiword exception.
+ * - `focused` (25-44): key terms plus the definition sides of card facts.
+ * - `demanding` (45-74): adds numbers/units and the wider multiword pool.
+ * - `expert` (75-100): adds math and supporting terms, no hints.
+ */
+export type DifficultyLevel = 'gentle' | 'focused' | 'demanding' | 'expert';
+
 export type DifficultyResolution = {
   slider: number;
+  level: DifficultyLevel;
   blanksPer100Words: number;
+  /** Cap for ordinary extractor/backfill phrases; fact-subject seeds have their own evidence gate. */
   phraseMaxWords: number;
   includeMathExpressions: boolean;
+  includeNumbers: boolean;
   hintLevel: HintLevel;
   minCandidateScore: number;
 };

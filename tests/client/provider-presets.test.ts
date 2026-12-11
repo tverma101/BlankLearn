@@ -1,0 +1,183 @@
+import { describe, expect, it, vi } from 'vitest';
+import { SHORT_NAMES, newConnection, parseAiSettings, toolSupport } from '../../src/client/ai/connections';
+import {
+  buildModelsRequest,
+  buildRequest,
+  listModels,
+  parseModelList,
+  providerInfo,
+  streamEvents,
+  type ChatRequest,
+  type ProviderId,
+  type StreamEvent
+} from '../../src/client/ai/providers';
+
+const KEY = '[REDACTED]';
+const base: ChatRequest = { provider: 'groq', model: '', apiKey: KEY, system: 'sys', messages: [{ role: 'user', content: 'hi' }] };
+
+const PRESET_URLS: [ProviderId, string][] = [
+  ['openrouter', 'https://openrouter.ai/api/v1/chat/completions'],
+  ['groq', 'https://api.groq.com/openai/v1/chat/completions'],
+  ['deepseek', 'https://api.deepseek.com/chat/completions'],
+  ['xai', 'https://api.x.ai/v1/chat/completions'],
+  ['mistral', 'https://api.mistral.ai/v1/chat/completions'],
+  ['together', 'https://api.together.ai/v1/chat/completions'],
+  ['fireworks', 'https://api.fireworks.ai/inference/v1/chat/completions'],
+  ['cerebras', 'https://api.cerebras.ai/v1/chat/completions']
+];
+
+function sseResponse(chunks: string[]): Response {
+  const encoder = new TextEncoder();
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const c of chunks) controller.enqueue(encoder.encode(c));
+        controller.close();
+      }
+    }),
+    { status: 200 }
+  );
+}
+
+async function collectEvents(req: ChatRequest, chunks: string[]): Promise<{ events: StreamEvent[]; url: string; init: RequestInit }> {
+  const fetchImpl = vi.fn(async () => sseResponse(chunks));
+  const events: StreamEvent[] = [];
+  for await (const e of streamEvents(req, undefined, fetchImpl as unknown as typeof fetch)) events.push(e);
+  const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+  return { events, url, init };
+}
+
+describe('OpenAI-compatible presets', () => {
+  it('posts each chat request to the documented host with the key in a header, never the URL', () => {
+    for (const [provider, url] of PRESET_URLS) {
+      const req = buildRequest({ ...base, provider });
+      expect(req.url, provider).toBe(url);
+      expect(req.url).not.toContain(KEY);
+      expect(req.init.headers.authorization).toBe(`Bearer ${KEY}`);
+      const body = JSON.parse(req.init.body) as { model: string; stream: boolean };
+      expect(body.model, provider).toBe(providerInfo(provider).defaultModel);
+      expect(body.stream).toBe(true);
+    }
+  });
+
+  it('uses defaults that are current serverless catalogue models', () => {
+    expect(providerInfo('groq').defaultModel).toBe('openai/gpt-oss-20b');
+    expect(providerInfo('together').defaultModel).toBe('Qwen/Qwen3.5-9B');
+    expect(providerInfo('cerebras').defaultModel).toBe('qwen-3.8-27b');
+  });
+
+  it('never lets a saved or crafted baseUrl move a fixed preset key to another host', () => {
+    for (const [provider] of PRESET_URLS) {
+      const req = buildRequest({ ...base, provider, baseUrl: 'https://evil.example/v1' });
+      expect(req.url, provider).not.toContain('evil.example');
+      expect(new URL(req.url).host).toBe(new URL(providerInfo(provider).baseUrl ?? '').host);
+    }
+  });
+
+  it('reads the OpenAI-compatible stream format through every preset', async () => {
+    const chunks = [
+      'data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n',
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"list_sets","arguments":"{}"}}]}}]}\n\n',
+      'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n'
+    ];
+    for (const provider of ['groq', 'deepseek', 'xai', 'mistral', 'together', 'fireworks', 'cerebras'] as const) {
+      const { events } = await collectEvents({ ...base, provider }, chunks);
+      expect(events.flatMap((e) => (e.type === 'text' ? [e.text] : [])).join(''), provider).toBe('Hel');
+      expect(events.flatMap((e) => (e.type === 'tool-call-end' ? [e.call] : [])), provider).toEqual([{ id: 'call_1', name: 'list_sets', arguments: '{}' }]);
+    }
+  });
+
+  it('says an unreachable fixed provider may not allow direct browser requests', async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const iter = streamEvents({ ...base, provider: 'groq' }, undefined, fetchImpl as unknown as typeof fetch);
+    await expect(iter.next()).rejects.toThrow(/allows direct browser requests/);
+  });
+});
+
+describe('preset model lists', () => {
+  it('asks each fixed host for /models with a bearer key, except the public catalogues', () => {
+    for (const [provider, url] of PRESET_URLS) {
+      const { url: got, headers } = buildModelsRequest(provider, KEY);
+      expect(got, provider).toBe(`${url.replace('/chat/completions', '/models')}`);
+      expect(got).not.toContain(KEY);
+      if (providerInfo(provider).modelsPublic) expect(headers, provider).toEqual({});
+      else expect(headers.authorization, provider).toBe(`Bearer ${KEY}`);
+    }
+    expect(buildModelsRequest('deepseek', KEY).url).toBe('https://api.deepseek.com/models');
+  });
+
+  it('keeps chat models only, with context and prices where the catalogue states them', () => {
+    expect(parseModelList('groq', { data: [{ id: 'openai/gpt-oss-20b' }, { id: 'whisper-large-v3' }, { id: 'text-embedding-004' }] }).map((m) => m.id)).toEqual([
+      'openai/gpt-oss-20b'
+    ]);
+    expect(
+      parseModelList('openrouter', {
+        data: [{ id: 'anthropic/claude-sonnet-4.5', context_length: 200000, pricing: { prompt: '0.000003', completion: '0.000015' } }]
+      })
+    ).toEqual([{ id: 'anthropic/claude-sonnet-4.5', context: 200000, priceIn: 3, priceOut: 15 }]);
+    expect(parseModelList('mistral', { data: [{ id: 'mistral-small-latest', max_context_length: 128000 }] })).toEqual([
+      { id: 'mistral-small-latest', context: 128000 }
+    ]);
+    expect(parseModelList('deepseek', { data: [{ id: 'deepseek-flash', tools: true }] })).toEqual([{ id: 'deepseek-flash', tools: true }]);
+  });
+
+  it('keeps the custom server address for model loading and reports fetch failures readably', async () => {
+    expect(buildModelsRequest('custom', KEY, 'http://localhost:11434/v1')).toEqual({
+      url: 'http://localhost:11434/v1/models',
+      headers: { authorization: `Bearer ${KEY}` }
+    });
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(listModels('custom', KEY, 'http://localhost:11434/v1', undefined, fetchImpl as unknown as typeof fetch)).rejects.toThrow(
+      /allows requests from this site/
+    );
+  });
+});
+
+describe('preset connections and saved settings', () => {
+  it('creates preset connections with the documented defaults', () => {
+    expect(newConnection('groq', [])).toMatchObject({ id: 'groq', name: 'Groq', baseUrl: '', defaultModel: 'openai/gpt-oss-20b' });
+    expect(newConnection('together', [])).toMatchObject({ id: 'together', name: 'Together', defaultModel: 'Qwen/Qwen3.5-9B' });
+    expect(newConnection('cerebras', [])).toMatchObject({ id: 'cerebras', name: 'Cerebras', defaultModel: 'qwen-3.8-27b' });
+    const groq2 = newConnection('groq', [newConnection('groq', [])]);
+    expect([groq2.id, groq2.name]).toEqual(['groq-2', 'Groq 2']);
+    expect(SHORT_NAMES.groq).toBe('Groq');
+    expect(SHORT_NAMES.cerebras).toBe('Cerebras');
+  });
+
+  it('drops a stored baseUrl for fixed presets, so old saves cannot redirect a key', () => {
+    const groq = { ...newConnection('groq', []), baseUrl: 'https://evil.example/v1' };
+    const parsed = parseAiSettings({ connections: [groq] }).connections[0];
+    expect(parsed?.type).toBe('groq');
+    expect(parsed?.baseUrl).toBe('');
+  });
+
+  it('drops connections whose provider is no longer a browser-reachable preset', () => {
+    const retired = [
+      { ...newConnection('groq', []), id: 'kilo', type: 'kilo' },
+      { ...newConnection('groq', []), id: 'cloudflare', type: 'cloudflare' }
+    ];
+    expect(parseAiSettings({ connections: retired }).connections).toEqual([]);
+  });
+
+  it('still migrates the pre-connections settings shape', () => {
+    const old = parseAiSettings({ provider: 'anthropic', models: { anthropic: 'claude-x' } });
+    expect(old.connections).toHaveLength(1);
+    expect(old.connections[0]).toMatchObject({ type: 'anthropic', defaultModel: 'claude-x', baseUrl: '' });
+    expect(parseAiSettings({ provider: 'evil', models: {} }).connections).toEqual([]);
+  });
+
+  it('offers tools only where the preset or the model list says they work', () => {
+    expect(toolSupport(newConnection('deepseek', []), 'deepseek-flash')).toBe(true);
+    expect(toolSupport(newConnection('xai', []), 'grok-4.7')).toBe(true);
+    expect(toolSupport(newConnection('xai', []), 'grok-imagine-image')).toBe(false);
+    expect(toolSupport(newConnection('mistral', []), 'mistral-small-latest')).toBe(true);
+    expect(toolSupport(newConnection('mistral', []), 'mistral-embed-small')).toBe(false);
+    const groq = newConnection('groq', []);
+    expect(toolSupport(groq, 'openai/gpt-oss-20b')).toBe(false);
+    expect(toolSupport({ ...groq, models: [{ id: 'openai/gpt-oss-20b', tools: true }] }, 'openai/gpt-oss-20b')).toBe(true);
+  });
+});

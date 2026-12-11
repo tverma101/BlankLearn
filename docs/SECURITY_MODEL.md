@@ -12,7 +12,9 @@ saved library. A learner who peeks should have to go looking.
 | Test: choice, true/false, matching | prompt and options, unlabelled and seeded-shuffled | server only; the paper never says which option is right |
 | Learn | one round of questions (prompt, and options for choice) | server only; `/api/learn/answer` checks each answer |
 | Flashcards | both sides of every card (`/api/cards`) | none: self-graded |
+| Read aloud, Spell | the same card sides already shown; the browser's own speechSynthesis voices the learner's own card text in the tab | none: the typed spelling is checked in the browser with the same matcher written answers use and self-graded like a flashcard sort; BlankLearn sends no audio or text anywhere (what a browser voice itself does is the browser's own setting) |
 | Match | term/definition pairs from `/api/cards` | client, by design: instant feedback is the game |
+| Arcade, Blocks | term/definition pairs from `/api/cards` | client, by design, like Match: the term is shown and its definition side is picked; a miss (wrong pick or, in Arcade, a timeout) is recorded to spaced review, and no answer key is stored |
 | Recall | term/definition pairs from `/api/cards` | none for the default check: the write-up is compared with the terms in the browser (`src/core/recall.ts`) and never sent to BlankLearn's server; only the score, missed card ids and whether the check was local or AI-assisted are saved. An optional AI check sends the write-up, the recalled section's notes and its cards only to the learner's own provider, after an explicit click |
 
 Rules that hold for every mode:
@@ -21,19 +23,63 @@ Rules that hold for every mode:
   the clock or randomness for generation.
 - Browser storage keeps notes, difficulty, blank edits (source ranges only),
   card ids, sorting, mastery levels, review boxes and due days, graded
-  attempts (counts and missed card ids) and best scores. It also keeps the
+  attempts (counts and missed card ids), best scores and speech preferences
+  (term and definition languages and autoplay). It also keeps the
   learner's own card edits and imported cards: that is text the learner typed
   or imported, like the notes, and it is sent with each study request so the
   server can rebuild the cards. Expected answers from grading are never stored.
-- Spaced review checks typed answers with `/api/learn/answer`, like learn.
+- Spaced review checks typed card answers with `/api/learn/answer`, like learn. A due
+  quiz question (#281) is instead checked in the browser against the learner's own quiz,
+  whose choices and answer already live in this browser's quizzes storage; nothing new
+  is sent or stored beyond that question's review box and due day.
 - PDF and Word files are read in the browser (pdf.js for PDF, the browser's
   own DecompressionStream and DOMParser for .docx). Nothing is uploaded, no
   OCR, no scripts in the PDF run (pdf.js does not evaluate PDF JavaScript and
   XFA is off), and files over 10 MB or zip entries over 20 MB unpacked are
   refused.
+- Import files from other apps are read the same way, in the browser
+  (`src/client/importFiles.ts`): an Anki `.apkg` (a zip holding a SQLite
+  database, scanned table by table — nothing in the file is executed — with
+  media files skipped and listed, never fetched or written) and an
+  Obsidian/Notion Markdown-export zip (one note per Markdown file, other
+  files skipped and listed). The same 10 MB file and 20 MB unpacked limits
+  apply, and an import only ever adds: it previews first, and anything it
+  skips is listed before anything is saved.
 - Tests walk the generate, test and learn responses to check that no answer
   appears outside its allowed fields (`tests/core/study.test.ts`,
   `tests/server/study.test.ts`).
+- Printing and downloads (cut-out cards, paper tests with a separate answer
+  sheet, notes, quiz CSV and the Anki `.apkg`) happen only on an explicit
+  click, in the browser, and include only what the learner already owns on
+  screen: their cards, notes and saved quizzes. A practice test's answer
+  sheet prints only from a graded result already shown; an ungraded paper
+  keeps its answers on the server and prints questions only. PDF output is
+  the browser's own "Save as PDF", so no print content leaves the device.
+
+## Offline and installed (PWA)
+
+After one online visit the app shell is cached by a service worker
+(`public/sw.js`, scope `/`) and BlankLearn can be installed as an app.
+The worker caches only same-origin static files: navigations fall back to
+the cached shell, hashed `/assets/*` files are cache-first, and other
+statics revalidate behind the cache. `/api/*` is never intercepted or
+cached, so study data and grading replies never sit in Cache Storage.
+`/sw.js`, `/precache.json`, the manifest and `index.html` are served with
+`Cache-Control: no-cache`; hashed assets are immutable.
+
+Study also works with no connection. When the network call fails (or the
+browser reports offline) the client sends the same request to a dedicated
+Web Worker (`src/client/offline/`) that runs the server route table
+(`src/server/routes.ts`) over `src/core/` in the browser. HTTP error
+responses never fall back, and `/api/health` never does either (it is the
+connectivity probe). The exposure rules above hold unchanged: generate,
+test and learn replies are stripped of answer keys by the same builders
+the server uses, grading replays inside the worker, and only grading
+results carry expected answers back — as over HTTP. The worker is
+stateless and stores nothing: no answer key enters localStorage, a
+backup, a URL or an ordinary page message beyond those grading replies.
+Bring-your-own-key AI is unaffected and still needs a connection to the
+learner's own provider.
 
 ## Bring-your-own-key AI
 
@@ -45,9 +91,9 @@ side panel while studying). It never touches the cloze engine, grading or answer
   connection id, so a request only carries the key given for that connection.
   They are used from the tab's memory. They are never written to localStorage,
   sessionStorage, cookies, the URL, a backup file or BlankLearn's server.
-  Saved settings hold only non-secret connection details (name, type, server
-  address, chosen models, the provider's model list); parsing drops any other
-  field, so a key pasted into a settings file is not kept.
+  Saved settings hold only non-secret connection details (name, type, a
+  custom server address, chosen models, the provider's model list); parsing
+  drops any other field, so a key pasted into a settings file is not kept.
 - **Remembering a key (#280, decided by the owner 2026-12-10).** "Remember on
   this device" is ticked by default when adding a key; unticked, a reload
   forgets it. A remembered key is kept in IndexedDB (`src/client/ai/keyVault.ts`),
@@ -63,9 +109,20 @@ side panel while studying). It never touches the cloze engine, grading or answer
 - **The browser calls the provider directly** (`src/client/ai/providers.ts`).
   BlankLearn's server does not proxy, log or see the key, prompts or replies.
   Keys go in request headers, never in URLs, including model-list requests
-  (OpenRouter's public list is fetched without the key). Anthropic needs its
-  `anthropic-dangerous-direct-browser-access` opt-in header for browser calls;
-  that is set, because the key is the learner's own, in their own tab.
+  (OpenRouter's public list is fetched without the key).
+  Anthropic needs its `anthropic-dangerous-direct-browser-access` opt-in
+  header for browser calls; that is set, because the key is the learner's
+  own, in their own tab. Preset endpoints (OpenAI, OpenRouter, Groq,
+  DeepSeek, xAI, Mistral, Together, Fireworks, Cerebras) are fixed in code
+  from each provider's documented OpenAI-compatible base URL: a base URL
+  stored in settings is ignored for them, so a preset's key can only go to
+  that preset's host. Only a `custom` connection uses a learner-typed server
+  address. Kilo Gateway and Cloudflare Workers AI are deliberately not fixed
+  presets: neither API sends the CORS headers a browser needs even to read a
+  reply. They can still be reached through a learner-controlled CORS-enabled
+  reverse proxy or tunnel as a custom OpenAI-compatible server, or the same
+  hosted models can be used through OpenRouter; BlankLearn itself never
+  proxies the calls.
 - **What is sent:** the request or conversation (Ask AI sends the last 20
   turns) and the notes, sets or files the learner picks or attaches. Memory
   tricks also send the terms and definitions of the set's most-missed cards.
@@ -100,12 +157,15 @@ side panel while studying). It never touches the cloze engine, grading or answer
   button. Only a tool call the app has checked can save, as below.
 - **Tool calling (AI-4, #46)** runs in the browser (`src/client/ai/agent.ts`).
   Tools go only to models known to support them (`toolSupport` in
-  `src/client/ai/connections.ts`; OpenRouter and custom servers must report
-  it). Every request, including tool results, goes to the learner's chosen
+  `src/client/ai/connections.ts`; what the model list reports wins, native
+  Anthropic and Gemini formats take tools, some preset families are known
+  to accept them, and everything else — OpenRouter, custom servers, and
+  presets without a known family — must report support). Every request,
+  including tool results, goes to the learner's chosen
   provider and nowhere else. Calls in one reply run one at a time, in order;
   malformed arguments and tool failures go back to the model as errors;
   results are cut to 8,000 characters with the key removed; Stop aborts the
-  whole loop; and a request stops after six rounds of tool use.
+  whole loop; and a request stops after 24 rounds of tool use.
 - **Tools and saving (AI-5 #47, AI-6 #48).** The tools
   (`src/client/ai/tools.ts`) read only what the browser already holds (saved
   sets, notes, quizzes, folders, flashcard pairs from `/api/cards`, stored
@@ -115,7 +175,10 @@ side panel while studying). It never touches the cloze engine, grading or answer
 - **AI saves straight away, and only ever adds.** Asking for notes and then
   having to approve them was the wrong trade for a study app, so by default
   tools create folders, notes, quizzes and sets, add cards, and move items
-  between folders without asking. Each shows as a card in the chat with Undo.
+  between folders without asking. A multi-part job can save several folders,
+  notes, sets and quizzes through one checked `create_study_packs` call; its
+  progress shows while it runs. Each save shows as a card in the chat with Undo,
+  and Undo on a batch reverses every item that call made, newest first.
   Settings → "When AI saves something" → **Ask me** makes every write wait on
   that card instead. No tool can delete or overwrite anything, in either
   setting. Undo removes only an item this chat made that is still exactly as
@@ -160,7 +223,10 @@ side panel while studying). It never touches the cloze engine, grading or answer
   silently downgrading; use an `https://` endpoint or a tunnel. If you set a
   CSP, put the exact provider origins in `connect-src` —
   `'self' https://api.openai.com https://api.anthropic.com
-  https://generativelanguage.googleapis.com https://openrouter.ai` — plus any
+  https://generativelanguage.googleapis.com https://openrouter.ai
+  https://api.groq.com https://api.deepseek.com https://api.x.ai
+  https://api.mistral.ai https://api.together.ai
+  https://api.fireworks.ai https://api.cerebras.ai` — plus any
   self-hosted endpoint you intend to use, never `*`. Send
   `Referrer-Policy: strict-origin-when-cross-origin` (or `no-referrer`).
   Anthropic browser calls require its

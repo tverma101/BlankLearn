@@ -13,6 +13,7 @@ import { loadRecent, recentIdFor, type RecentQuiz } from '../../src/client/recen
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { parseSettings, SETTINGS_KEY } from '../../src/client/settings';
 import { loadProgress } from '../../src/client/studyStore';
+import type { QuizQuestion } from '../../src/client/quizzes';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
 import { makeGenerateResponse } from './fixtures';
 
@@ -219,6 +220,150 @@ describe('assistant action cards (AI-6)', () => {
     expect(within(done).getByText("Couldn't undo: it has changed since.")).toBeTruthy();
   });
 
+
+  it('one Undo reverses every item made by a batch study-pack call, newest first', async () => {
+    const tools = fakeTools({
+      createFolder: vi.fn((name: string, parentId?: string | null) => ({ id: 'folder002', name, parentId: parentId ?? null, createdAt: 5, color: 'cobalt' as const, createdNew: true })),
+      createNote: vi.fn((input: { title: string; markdown: string; folderId?: string | null }) => ({ id: 'note00002', title: input.title, body: input.markdown, folderId: input.folderId ?? null, createdAt: 5, updatedAt: 5, setId: null })),
+      createSet: vi.fn(async () => ({ setId: 'set00001', created: true })),
+      createQuiz: vi.fn((input: { title: string; questions: QuizQuestion[]; folderId?: string | null }) => ({ id: 'quiz00002', title: input.title, questions: input.questions, folderId: input.folderId ?? null, createdAt: 5, updatedAt: 5, best: null, last: null })),
+      undoCreate: vi.fn(() => true),
+      undoItem: vi.fn(() => true)
+    });
+    installAi([
+      () =>
+        call('batch1', 'create_study_packs', {
+          packs: [
+            {
+              folder: { name: 'Chapter 1' },
+              note: { title: 'Chapter 1 notes', markdown: '# Chapter 1' },
+              set: { title: 'Chapter 1 cards', cards: CARDS },
+              quiz: { title: 'Chapter 1 quiz', questions: [{ prompt: 'Q?', choices: ['a', 'b'], answer: 0 }] }
+            }
+          ]
+        }),
+      () => say('Built the pack.')
+    ]);
+    render(<Assistant {...props(tools, false)} />);
+    await ask('Make one chapter pack');
+    await screen.findByText('Built the pack.');
+    expect(tools.createFolder).toHaveBeenCalledWith('Chapter 1', null);
+    expect(tools.createNote).toHaveBeenCalledWith({ title: 'Chapter 1 notes', markdown: '# Chapter 1', folderId: 'folder002' });
+    expect(tools.createSet).toHaveBeenCalledWith(CARDS, 'Chapter 1 cards', 'folder002');
+    expect(tools.createQuiz).toHaveBeenCalledWith({
+      title: 'Chapter 1 quiz',
+      questions: [{ prompt: 'Q?', choices: ['a', 'b'], answer: 0, why: '' }],
+      folderId: 'folder002'
+    });
+
+    fireEvent.click(within(card(/^Done: Create 1 study pack/)).getByRole('button', { name: 'Undo' }));
+    expect(tools.undoCreate).toHaveBeenCalledWith('set00001');
+    expect(tools.undoItem).toHaveBeenCalledWith('quiz', 'quiz00002', 5);
+    expect(tools.undoItem).toHaveBeenCalledWith('note', 'note00002', 5);
+    expect(tools.undoItem).toHaveBeenCalledWith('folder', 'folder002', 5);
+    const undoOrder = [
+      ...vi.mocked(tools.undoCreate).mock.invocationCallOrder.map((order) => [order, 'set'] as const),
+      ...vi.mocked(tools.undoItem).mock.invocationCallOrder.map((order, i) => [order, vi.mocked(tools.undoItem).mock.calls[i]![0]] as const)
+    ].sort((a, b) => a[0] - b[0]).map(([, kind]) => kind);
+    expect(undoOrder).toEqual(['quiz', 'set', 'note', 'folder']);
+  });
+
+  it('does not undo a reused existing folder after a batch save', async () => {
+    const tools = fakeTools({
+      createFolder: vi.fn((name: string, parentId?: string | null) => ({ id: 'folder001', name, parentId: parentId ?? null, createdAt: 1, color: 'cobalt' as const, createdNew: false })),
+      createNote: vi.fn((input: { title: string; markdown: string; folderId?: string | null }) => ({ id: 'note00002', title: input.title, body: input.markdown, folderId: input.folderId ?? null, createdAt: 5, updatedAt: 5, setId: null })),
+      createSet: vi.fn(async () => ({ setId: 'set00001', created: true })),
+      createQuiz: vi.fn((input: { title: string; questions: QuizQuestion[]; folderId?: string | null }) => ({ id: 'quiz00002', title: input.title, questions: input.questions, folderId: input.folderId ?? null, createdAt: 5, updatedAt: 5, best: null, last: null }))
+    });
+    installAi([
+      () =>
+        call('batch1', 'create_study_packs', {
+          packs: [
+            {
+              folder: { name: 'Chapter 1' },
+              note: { title: 'Notes', markdown: 'Body' },
+              set: { title: 'Cards', cards: CARDS },
+              quiz: { title: 'Quiz', questions: [{ prompt: 'Q?', choices: ['a', 'b'], answer: 0 }] }
+            }
+          ]
+        }),
+      () => say('Done.')
+    ]);
+    render(<Assistant {...props(tools, false)} />);
+    await ask('Make the pack');
+    await screen.findByText('Done.');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(vi.mocked(tools.undoItem).mock.calls.map((args) => args[0])).not.toContain('folder');
+  });
+
+
+
+  it('one request builds five chapter packs and one Undo removes every piece', async () => {
+    let folder = 0;
+    let note = 0;
+    let set = 0;
+    let quiz = 0;
+    const tools = fakeTools({
+      createFolder: vi.fn((name: string, parentId?: string | null) => ({ id: `folder${String(++folder).padStart(3, '0')}`, name, parentId: parentId ?? null, createdAt: 5, color: 'cobalt' as const, createdNew: true })),
+      createNote: vi.fn((input: { title: string; markdown: string; folderId?: string | null }) => ({ id: `note${String(++note).padStart(5, '0')}`, title: input.title, body: input.markdown, folderId: input.folderId ?? null, createdAt: 5, updatedAt: 5, setId: null })),
+      createSet: vi.fn(async () => ({ setId: `set${String(++set).padStart(5, '0')}`, created: true })),
+      createQuiz: vi.fn((input: { title: string; questions: QuizQuestion[]; folderId?: string | null }) => ({ id: `quiz${String(++quiz).padStart(5, '0')}`, title: input.title, questions: input.questions, folderId: input.folderId ?? null, createdAt: 5, updatedAt: 5, best: null, last: null })),
+      undoCreate: vi.fn(() => true),
+      undoItem: vi.fn(() => true)
+    });
+    const packs = Array.from({ length: 5 }, (_, i) => ({
+      folder: { name: `Chapter ${i + 1}` },
+      note: { title: `Chapter ${i + 1} notes`, markdown: `# Chapter ${i + 1}` },
+      set: { title: `Chapter ${i + 1} cards`, cards: CARDS },
+      quiz: { title: `Chapter ${i + 1} quiz`, questions: [{ prompt: `Q${i + 1}?`, choices: ['a', 'b'], answer: 0 }] }
+    }));
+    installAi([() => call('batch5', 'create_study_packs', { packs }), () => say('Built five packs.')]);
+    render(<Assistant {...props(tools, false)} />);
+    await ask('Make a folder for each chapter with notes, cards and a quiz');
+    await screen.findByText('Built five packs.');
+    expect(tools.createFolder).toHaveBeenCalledTimes(5);
+    expect(tools.createNote).toHaveBeenCalledTimes(5);
+    expect(tools.createSet).toHaveBeenCalledTimes(5);
+    expect(tools.createQuiz).toHaveBeenCalledTimes(5);
+
+    fireEvent.click(within(card(/^Done: Create 5 study packs/)).getByRole('button', { name: 'Undo' }));
+    expect(tools.undoCreate).toHaveBeenCalledTimes(5);
+    expect(vi.mocked(tools.undoItem).mock.calls.filter((args) => args[0] === 'folder')).toHaveLength(5);
+    expect(vi.mocked(tools.undoItem).mock.calls.filter((args) => args[0] === 'note')).toHaveLength(5);
+    expect(vi.mocked(tools.undoItem).mock.calls.filter((args) => args[0] === 'quiz')).toHaveLength(5);
+    expect(card(/^Undone: Create 5 study packs/)).toBeTruthy();
+  });
+
+  it('shows what a proposed batch will save before the learner approves it', async () => {
+    const tools = fakeTools();
+    installAi([
+      () =>
+        call('batch1', 'create_study_packs', {
+          packs: [
+            {
+              folder: { name: 'Chapter 1' },
+              note: { title: 'Chapter 1 notes', markdown: '# Chapter 1' },
+              set: { title: 'Chapter 1 cards', cards: CARDS },
+              quiz: { title: 'Chapter 1 quiz', questions: [{ prompt: 'Q?', choices: ['a', 'b'], answer: 0 }] }
+            },
+            { folder: { name: 'Chapter 2' }, set: { title: 'Chapter 2 cards', cards: CARDS } }
+          ]
+        }),
+      () => say('Built.')
+    ]);
+    render(<Assistant {...props(tools, true)} />);
+    await ask('Make two chapter packs');
+    const proposed = card(/^Needs your OK: Create 2 study packs/);
+    expect(within(proposed).getByText('Chapter 1 — note, set, quiz')).toBeTruthy();
+    expect(within(proposed).getByText('Chapter 2 — set')).toBeTruthy();
+    expect(tools.createFolder).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(within(proposed).getByRole('button', { name: 'Save all' }));
+    });
+    await screen.findByText('Built.');
+    expect(tools.createFolder).toHaveBeenCalledTimes(2);
+  });
+
   it('shows failures, and never runs unknown tools or bad input', async () => {
     const tools = fakeTools({ createSet: vi.fn(async () => Promise.reject(new Error('Those cards make more than 100 KB of notes.'))) });
     const sent = installAi([
@@ -280,6 +425,10 @@ describe('assistant action cards (AI-6)', () => {
     expect(resultDetail('add_cards', { added: 0, skipped: 2 })).toBe('Nothing new to add (2 already there).');
     expect(resultDetail('add_cards', { added: 1, skipped: 0, overflow: 3 })).toBe('Added 1 card (3 cards over the 200-card limit).');
     expect(resultDetail('add_cards', { added: 0, skipped: 1, overflow: 1 })).toBe('Nothing new to add (1 already there; 1 card over the 200-card limit).');
+    expect(resultDetail('create_study_packs', { created: { folders: 2, notes: 2, sets: 2, quizzes: 2 }, errors: [] })).toBe('Saved 2 folders, 2 notes, 2 sets and 2 quizzes.');
+    expect(resultDetail('create_study_packs', { created: { folders: 1, notes: 1, sets: 1, quizzes: 0 }, errors: [{ pack: 1, part: 'quiz', error: 'bad' }] })).toBe(
+      'Saved 1 folder, 1 note and 1 set; 1 part failed.'
+    );
   });
 });
 

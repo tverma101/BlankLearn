@@ -91,6 +91,30 @@ export function isSpaFallbackRequest(
   );
 }
 
+const IMMUTABLE_ASSET_CACHE = 'public, max-age=31536000, immutable';
+const REVALIDATE_CACHE = 'no-cache';
+
+/**
+ * Cache-Control for a built-client path. Hashed /assets/* files never
+ * change under their name, so they cache forever. The shell, manifest,
+ * service worker and its precache list must revalidate every time: a
+ * cached sw.js or index.html would pin returning learners to an old
+ * deploy. Other paths keep the static server's own headers (null).
+ */
+export function cacheControlForPath(pathname: string): string | null {
+  if (pathname.startsWith('/assets/')) return IMMUTABLE_ASSET_CACHE;
+  if (
+    pathname === '/' ||
+    pathname === '/sw.js' ||
+    pathname === '/precache.json' ||
+    pathname === '/manifest.webmanifest' ||
+    isExplicitHtmlPath(pathname)
+  ) {
+    return REVALIDATE_CACHE;
+  }
+  return null;
+}
+
 export function isHtmlContentType(contentType: string | null | undefined): boolean {
   if (!contentType) return false;
   const mediaType = contentType.split(';', 1)[0]?.trim().toLowerCase();

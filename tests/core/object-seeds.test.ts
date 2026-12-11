@@ -56,9 +56,19 @@ describe('object/complement seeds', () => {
 
   it('keeps a longer proven term that contains a copula complement seed', () => {
     const source = fixture('french-revolution');
-    expect(blankTexts(source, 50)).toEqual(
+    // At Demanding (50) the level share trims the lowest-scored term, so the
+    // longer proven term appears once Expert admits the full safe pool.
+    expect(blankTexts(source, 75)).toEqual(
       expect.arrayContaining([
         'symbol of royal authority',
+        'representative assembly',
+        'three estates',
+        'revolutionary tribunals',
+        'mass executions',
+      ]),
+    );
+    expect(blankTexts(source, 50)).toEqual(
+      expect.arrayContaining([
         'representative assembly',
         'three estates',
         'revolutionary tribunals',

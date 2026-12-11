@@ -42,7 +42,7 @@ export default function BlankInput({
   // With length hints shown, grow to fit longer typed text so it isn't clipped.
   // With hints off, widths stay uniform by design.
   const widthCh = hintLevel === 'none' ? baseCh : Math.min(Math.max(baseCh, value.length + 1), 30);
-  // Easy levels show the first letter in the blank itself (the old word bank's "A" toggle).
+  // Gentle shows the first letter in the blank itself (the old word bank's "A" toggle).
   const firstLetterHint = hintLevel === 'first-and-length' ? metadata?.hint.firstLetter ?? '' : '';
   const inputId = `blank-${blankId}`;
   const describedBy = expected ? `${inputId}-feedback` : undefined;

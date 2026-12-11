@@ -15,7 +15,11 @@ export const libraryTools: Pick<AppTools, 'folders' | 'notes' | 'quizzes' | 'cre
   folders: () => folderStore.all(),
   notes: () => noteStore.all(),
   quizzes: () => quizStore.all(),
-  createFolder: (name, parentId) => makeFolder(name, parentId ?? null),
+  createFolder: (name, parentId) => {
+    const before = new Set(folderStore.all().map((f) => f.id));
+    const folder = makeFolder(name, parentId ?? null);
+    return folder ? { ...folder, createdNew: !before.has(folder.id) } : null;
+  },
   createNote: (input) => makeNote({ title: input.title, body: input.markdown, folderId: input.folderId ?? null }),
   createQuiz: (input) => makeQuiz({ title: input.title, questions: input.questions, folderId: input.folderId ?? null }),
   moveItem: (kind, id, folderId) => {

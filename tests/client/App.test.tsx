@@ -204,15 +204,15 @@ describe('BlankLearn App flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
     await openBlanks();
     await screen.findByLabelText('Blank 1');
-    expect((screen.getByRole('radio', { name: 'Medium' }) as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(screen.getByRole('radio', { name: 'Hard' }));
-    await waitFor(() => expect((screen.getByRole('radio', { name: 'Hard' }) as HTMLInputElement).checked).toBe(true));
+    expect((screen.getByRole('radio', { name: 'Demanding' }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: 'Expert' }));
+    await waitFor(() => expect((screen.getByRole('radio', { name: 'Expert' }) as HTMLInputElement).checked).toBe(true));
     const blank1 = (await screen.findByLabelText('Blank 1')) as HTMLInputElement;
     const blank2 = (await screen.findByLabelText('Blank 2')) as HTMLInputElement;
 
     expect(calls.filter((c) => c.url === '/api/generate').map((c) => c.body)).toEqual([
       { sourceMarkdown: sourceText, difficulty: 45 },
-      { sourceMarkdown: sourceText, difficulty: 80 }
+      { sourceMarkdown: sourceText, difficulty: 90 }
     ]);
     expect(document.querySelector('.cloze-document')?.textContent).not.toContain('⟦BL');
     expect(screen.queryByLabelText('Your notes')).toBeNull();
@@ -243,7 +243,7 @@ describe('BlankLearn App flow', () => {
     expect(document.activeElement).toBe(gradedBlank2);
 
     const gradeCall = calls.find((c) => c.url === '/api/grade');
-    expect(gradeCall?.body.generationInput).toEqual({ sourceMarkdown: sourceText, difficulty: 80 });
+    expect(gradeCall?.body.generationInput).toEqual({ sourceMarkdown: sourceText, difficulty: 90 });
     expect(gradeCall?.body.exerciseId).toBe('exercise-test-1');
     expect(gradeCall?.body.answers).toEqual([
       { blankId: 'BL000001', value: 'mitochondria' },
@@ -261,7 +261,7 @@ describe('BlankLearn App flow', () => {
     await waitFor(() => {
       const saved = loadSession();
       expect(saved?.exercise?.exerciseId).toBe('exercise-test-1');
-      expect(saved?.generationInput).toEqual({ sourceMarkdown: sourceText, difficulty: 80 });
+      expect(saved?.generationInput).toEqual({ sourceMarkdown: sourceText, difficulty: 90 });
       expect(saved?.grade?.score.correct).toBe(1);
     });
 
@@ -564,7 +564,7 @@ describe('BlankLearn App flow', () => {
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
 
     // Choosing a difficulty makes new blanks right away.
-    fireEvent.click(screen.getByRole('radio', { name: 'Easy' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Gentle' }));
     await waitFor(() => expect(pending.generate).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: 'Home' }));
     expect(screen.getByRole('heading', { name: /^(Home|What are you studying\?)$/ })).toBeTruthy();
@@ -746,8 +746,8 @@ describe('first screen: files and recent quizzes', () => {
     };
     fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: GENERATION_INPUT.sourceMarkdown } });
     await startFromDraft();
-    fireEvent.click(await screen.findByRole('radio', { name: 'Hard' }));
-    await waitFor(() => expect((screen.getByRole('radio', { name: 'Hard' }) as HTMLInputElement).checked).toBe(true));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Expert' }));
+    await waitFor(() => expect((screen.getByRole('radio', { name: 'Expert' }) as HTMLInputElement).checked).toBe(true));
     fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]);
     expect(await screen.findByRole('heading', { name: '1 of 2 correct' })).toBeTruthy();
@@ -772,7 +772,7 @@ describe('first screen: files and recent quizzes', () => {
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
     const generates = calls.filter((c) => c.url === '/api/generate');
     expect(generates).toHaveLength(3);
-    expect(generates[2].body).toEqual({ ...GENERATION_INPUT, difficulty: 80 });
+    expect(generates[2].body).toEqual({ ...GENERATION_INPUT, difficulty: 90 });
 
     // Clear history empties Pick up only (#216): the set, its progress, the open set and the draft stay.
     fireEvent.click(screen.getByRole('button', { name: 'Home' }));
@@ -785,7 +785,7 @@ describe('first screen: files and recent quizzes', () => {
     expect(localStorage.getItem(RECENT_KEY)).toBe(storedBefore);
     expect(Object.keys(localStorage).filter((k) => k.startsWith('blanklearn:set:v1:'))).toEqual(progressKeys);
     expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('A draft in progress');
-    expect(loadSession()?.generationInput).toEqual({ ...GENERATION_INPUT, difficulty: 80 });
+    expect(loadSession()?.generationInput).toEqual({ ...GENERATION_INPUT, difficulty: 90 });
     expect(screen.getByText('Cleared. Everything is still in your library.')).toBeTruthy();
 
     // Undo brings the list back.

@@ -20,7 +20,7 @@ export type RecallDraft = {
   recalled?: string[];
 };
 
-export type AttemptMode = 'notes' | 'learn' | 'test' | 'review' | 'recall';
+export type AttemptMode = 'notes' | 'learn' | 'test' | 'review' | 'recall' | 'arcade' | 'blocks';
 /** How a recall attempt was checked: deterministically, or with the learner's own AI. */
 export type AttemptCheck = 'local' | 'ai';
 /** One graded sitting. Missed holds card ids only, never answer text. */
@@ -37,6 +37,10 @@ export type SetProgress = {
   testBest: number | null;
   /** Fastest match game, in tenths of a second. */
   matchBest: number | null;
+  /** Best arcade score. Optional so older stored progress keeps its exact shape. */
+  arcadeBest?: number | null;
+  /** Best blocks score. */
+  blocksBest?: number | null;
   /** Number of cards when last opened, for the library's progress line. */
   cardCount: number | null;
   /** The learner's own card edits (PRD-10). Text the learner typed, like the notes. */
@@ -101,7 +105,7 @@ function reviewOf(value: unknown): Record<string, ReviewItem> {
 
 function attemptsOf(value: unknown): Attempt[] {
   if (!Array.isArray(value)) return [];
-  const modes: AttemptMode[] = ['notes', 'learn', 'test', 'review', 'recall'];
+  const modes: AttemptMode[] = ['notes', 'learn', 'test', 'review', 'recall', 'arcade', 'blocks'];
   return value
     .filter(
       (a): a is Attempt =>
@@ -242,6 +246,10 @@ export function progressFrom(value: unknown): SetProgress {
     review: reviewOf(value.review),
     attempts: attemptsOf(value.attempts)
   };
+  const arcadeBest = num(value.arcadeBest);
+  if (arcadeBest !== null) progress.arcadeBest = arcadeBest;
+  const blocksBest = num(value.blocksBest);
+  if (blocksBest !== null) progress.blocksBest = blocksBest;
   // Draft fields stay absent (not null) when there is nothing saved, so older
   // stored progress and backups keep their exact shape.
   const testDraft = testDraftOf(value.testDraft);
@@ -308,7 +316,15 @@ export function updateStoredProgress(setId: string, change: (progress: SetProgre
  */
 export function mergeProgress(current: SetProgress, restored: SetProgress): SetProgress {
   const best = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.max(a, b));
-  // A match best is a time, so the smaller value wins there.
+  const gameBests = (cur: SetProgress, res: SetProgress): Pick<SetProgress, 'arcadeBest' | 'blocksBest'> => {
+    const out: Pick<SetProgress, 'arcadeBest' | 'blocksBest'> = {};
+    const arcade = best(cur.arcadeBest ?? null, res.arcadeBest ?? null);
+    if (arcade !== null) out.arcadeBest = arcade;
+    const blocks = best(cur.blocksBest ?? null, res.blocksBest ?? null);
+    if (blocks !== null) out.blocksBest = blocks;
+    return out;
+  };
+  // A match best is a time, so the smaller value wins there; game bests are scores where bigger wins.
   const fastest = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.min(a, b));
   const union = (a: string[], b: string[]) => [...new Set([...a, ...b])];
   // The backup's pile wins: a card sorted differently on each side ends in one pile only.
@@ -326,6 +342,7 @@ export function mergeProgress(current: SetProgress, restored: SetProgress): SetP
     mastery: { ...current.mastery, ...restored.mastery },
     testBest: best(current.testBest, restored.testBest),
     matchBest: fastest(current.matchBest, restored.matchBest),
+    ...gameBests(current, restored),
     cardCount: best(current.cardCount, restored.cardCount),
     review: { ...current.review, ...restored.review },
     attempts: [...current.attempts, ...fresh].sort((a, b) => a.at - b.at).slice(-MAX_ATTEMPTS),

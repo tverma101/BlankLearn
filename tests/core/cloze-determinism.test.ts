@@ -59,20 +59,75 @@ const DIFFICULTIES = [25, 50, 75, 100] as const;
  * Every hash changed because ALGORITHM_VERSION is part of the hashed
  * response.
  *
- * v42 fixes quantities and units, titles and abbreviations, measured results in
- * the past tense, HTML comments and currency next to math. All 32 hashes matched
- * v41 with the fixes in and before the version changed, so no fixture's blanks
- * moved.
+ * v42 (ENG-7) gives the slider named levels — Gentle/Focused/Demanding/
+ * Expert add numbers at 45 and math/no-hints at 75 — ramps the safe pool by
+ * per-level share after every refill pool (coverage-first trim), excludes
+ * narrative terms before the ramp, and warns TARGET_CLAMPED when an Expert
+ * pool is exhausted. At d50 the Demanding share now trims
+ * spanish-preterite's `habitual past actions` (its paired cue
+ * `imperfect tense` still covers the fact, so expected-fact recall at d50
+ * stays 1.000) and french-revolution's `symbol of royal authority`
+ * (returns at d75); neural-synapse gains a key fact at d50, so aggregate
+ * key-fact recall at difficulty >= 50 stays 123/138. Every hash changed because
+ * ALGORITHM_VERSION and the new `level`/`includeNumbers` resolution fields
+ * are part of the hashed response. See docs/QUALITY_BENCHMARK.md.
+ *
+ * v43 keeps Gentle from collapsing to an empty exercise on phrase-heavy
+ * notes: fact seeds apply the structural noun proof directly rather than
+ * depending on extractor phrase rows Gentle never emits, and fill-only
+ * fact-card subjects may use that proof as the one multiword exception at
+ * Gentle. The d25-d100 blank surfaces are unchanged; every hash changed
+ * because ALGORITHM_VERSION is part of the hashed response.
  */
-const GOLDEN: Record<string, readonly string[]> = {
-  'acid-base': ['65d5b938b5d13cc0', 'c129a6143827902e', '72eb2556253cee62', '1a723b038e9318ea'],
-  'binary-search': ['68cde542f53f0773', 'bcbe3e99fee8486a', '885492383e03a02f', 'bffbea54131473cf'],
-  'cell-energy': ['f56fea97d024356d', '36c99486231f8aeb', 'e08204f67a86f675', '4daa1764180919f4'],
-  derivatives: ['7dca963310276be9', 'c15a38e390d9c899', 'b997dd7b3170d04a', '7fd86b493650a357'],
-  'french-revolution': ['49ac31bb3efe745e', 'd34a335159f6ed18', '009363b0cec90ff3', 'e0ea60fdda66cc83'],
-  'neural-synapse': ['8226a85ef1c524c2', '81b0bbe98d2aa760', '940f1c788f719432', 'cae0b7eded317fa2'],
-  'spanish-preterite': ['b02e4f48b27b7000', 'fe27c153e1f8819b', '2865482476f1569c', 'bb0fca833cd6f437'],
-  thermodynamics: ['1d9f6df024be29a5', 'c416d46858aeaf07', 'e66f6db60fa77485', 'cfacbee8f9589072'],
+const GOLDEN: Record<string, string[]> = {
+  "acid-base": [
+    "d581e36fff1ed793",
+    "43713b3b4f5c36fd",
+    "e0e4ce28631c90a7",
+    "8f59f869088d7a0c"
+  ],
+  "binary-search": [
+    "2b1f692a550030ff",
+    "8d50fe286b54771d",
+    "b88e3af54a95f22b",
+    "b4ad99e46874abbb"
+  ],
+  "cell-energy": [
+    "e1682945e38db9a5",
+    "44d48318b56a80ac",
+    "ca87fa75b09aad05",
+    "e6287d953db5fcd2"
+  ],
+  "derivatives": [
+    "486b8eeb3ead0ca3",
+    "50436ae64f85c391",
+    "92110ff6167b91e2",
+    "206403ef8584f3d1"
+  ],
+  "french-revolution": [
+    "cff48e7aa659c687",
+    "9f61abf26c7b38fe",
+    "192faa2136682f00",
+    "3dfa88c62e44b24a"
+  ],
+  "neural-synapse": [
+    "d2ad10e65c8c815c",
+    "8e64ef0a4a6c4127",
+    "d72f959c704637bd",
+    "aa2f139a9d43cd1b"
+  ],
+  "spanish-preterite": [
+    "cfb042e8ddc4a3e9",
+    "944e1e0ffd9b9311",
+    "eda374a452e947c4",
+    "f4a4cda74ba6ed10"
+  ],
+  "thermodynamics": [
+    "28def41e264a0be8",
+    "a26e85a81b5e9382",
+    "411de7ed63e6e339",
+    "5e54de7f5ab4aacd"
+  ]
 };
 
 describe('deterministic cloze output', () => {

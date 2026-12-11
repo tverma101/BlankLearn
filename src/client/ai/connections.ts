@@ -11,7 +11,10 @@ export type AiConnection = {
   id: string;
   type: ProviderId;
   name: string;
-  /** OpenAI-compatible servers only. */
+  /**
+   * Endpoint details that are not secret: the learner's server for `custom`,
+   * else ''. Fixed presets take their host from providers.ts, never from here.
+   */
   baseUrl: string;
   /** Models offered in the chat's picker, in order. */
   picked: string[];
@@ -39,21 +42,14 @@ export const MAX_CONNECTIONS = 12;
 export const MAX_PICKED = 50;
 export const DEFAULT_BASE_URL = 'http://localhost:11434/v1';
 
-/** Short names for buttons and the model picker. */
-export const SHORT_NAMES: Record<ProviderId, string> = {
-  openai: 'OpenAI',
-  anthropic: 'Claude',
-  gemini: 'Gemini',
-  openrouter: 'OpenRouter',
-  custom: 'Local server'
-};
+/** Short names for buttons and the model picker, from the provider descriptors. */
+export const SHORT_NAMES: Record<ProviderId, string> = Object.fromEntries(PROVIDERS.map((p) => [p.id, p.short])) as Record<ProviderId, string>;
 
 export const EMPTY_AI: AiSettings = { connections: [], active: null };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const modelName = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= 200;
 const validUrl = (v: unknown): v is string => typeof v === 'string' && v.length <= 300 && /^https?:\/\/\S+$/.test(v);
-
 /**
  * A browser on an https page blocks or restricts calls to an http server as
  * mixed content. Say so before the learner presses Test or Send; never
@@ -125,6 +121,7 @@ function parseConnection(v: unknown): AiConnection | null {
   const type = v.type as ProviderId;
   const picked = Array.isArray(v.picked) ? [...new Set(v.picked.filter(modelName).map((m) => m.trim()))].slice(0, MAX_PICKED) : [];
   const fallback = picked[0] ?? providerInfo(type).defaultModel;
+  // A stored baseUrl for a fixed preset is dropped: providers.ts owns those hosts.
   return {
     id: v.id,
     type,
@@ -222,16 +219,19 @@ export function modelInfo(c: AiConnection, model: string): ModelInfo | undefined
 
 /**
  * Whether BlankLearn offers tools to this model (AI-4). What the provider's
- * model list reported wins; without it, Anthropic and Gemini chat models and
- * OpenAI's GPT and o-series take tools. OpenRouter and custom servers must
+ * model list reported wins; without it, the native Anthropic and Gemini
+ * formats take tools, and each OpenAI-compatible preset names the model
+ * families known to accept them (see its descriptor). Everything else —
+ * OpenRouter, custom servers, and presets without a family list — must
  * report support, so models that can't use tools are never sent them.
  */
 export function toolSupport(c: AiConnection, model: string): boolean {
   const reported = modelInfo(c, model)?.tools;
   if (reported !== undefined) return reported;
-  if (c.type === 'anthropic' || c.type === 'gemini') return true;
-  if (c.type === 'openai') return /^(gpt-[4-9]|gpt-\d{2}|o\d|chatgpt-)/i.test(model) && !/instruct|audio|realtime|search|image/i.test(model);
-  return false;
+  const info = providerInfo(c.type);
+  if (info.wire === 'anthropic' || info.wire === 'gemini') return true;
+  if (!info.toolModels) return false;
+  return info.toolModels.test(model) && !(info.noToolModels?.test(model) ?? false);
 }
 
 /** Badges for a model, from what the provider reported: "128k ctx", "tools", "$0.15/$0.60 per M" (or "free"). */

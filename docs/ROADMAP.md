@@ -29,9 +29,9 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | Saved multiple-choice quizzes | Quizlet, Kahoot | Have |
 | PDF, Word, Markdown files | Quizlet, Knowt | Have |
 | Math, code, tables, diagrams | RemNote | Have |
-| Import `.apkg`, Notion, Obsidian, better Quizlet paste | Knowt, RemNote | [#283](https://github.com/tverma101/BlankLearn/issues/283) |
+| Import `.apkg`, Notion, Obsidian, better Quizlet paste | Knowt, RemNote | Have; Anki media is skipped and listed |
 | Images on cards, image occlusion, diagram labelling | Anki, Quizlet, RemNote | [#286](https://github.com/tverma101/BlankLearn/issues/286) |
-| Print and export (worksheets, cards, quizzes) | Quizlet, Anki | Anki and CSV: have. Rest: [#288](https://github.com/tverma101/BlankLearn/issues/288) |
+| Print and export (worksheets, cards, quizzes) | Quizlet, Anki | Have |
 
 ### Studying
 
@@ -44,9 +44,9 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | Fill in the blanks from your own notes | Anki (by hand) | Have, automatic |
 | Write it from memory (free recall) | none of these | Have |
 | Spaced review across every set | Anki, RemNote | Have; FSRS and exam dates: [#284](https://github.com/tverma101/BlankLearn/issues/284) |
-| Missed quiz questions come back | Quizlet | [#281](https://github.com/tverma101/BlankLearn/issues/281) |
-| Audio, read aloud, spelling | Quizlet, Anki | [#285](https://github.com/tverma101/BlankLearn/issues/285) |
-| Solo games (Blast, Blocks) | Quizlet, Blooket, Gizmo | [#287](https://github.com/tverma101/BlankLearn/issues/287) |
+| Missed quiz questions come back | Quizlet | Have |
+| Audio, read aloud, spelling | Quizlet, Anki | Have |
+| Solo games (Arcade, Blocks) | Quizlet, Blooket, Gizmo | Have |
 | Streaks, goals, calendar | Quizlet, Gizmo | Have |
 
 ### AI
@@ -56,7 +56,7 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | Notes, cards and quiz from a topic or file | Quizlet, Knowt, Gizmo | Have |
 | Chat that makes and files things for you | Knowt | Have |
 | Pick any AI (OpenAI, Claude, Gemini, OpenRouter, local) | none of these | Have |
-| Big documents in one go | NotebookLM | [#279](https://github.com/tverma101/BlankLearn/issues/279) |
+| Big documents in one go | NotebookLM | Multi-part jobs finish; a single prompt is still bounded by the provider's context |
 | Replies that can't come back broken or cut off | | [#278](https://github.com/tverma101/BlankLearn/issues/278) |
 | Lecture recordings, YouTube, photos of notes | Knowt, Quizlet, Turbo | [#294](https://github.com/tverma101/BlankLearn/issues/294) |
 | Tutor and answers that cite your notes, podcasts | NotebookLM, Quizlet | [#295](https://github.com/tverma101/BlankLearn/issues/295) |
@@ -69,7 +69,7 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | Share links, public library | Quizlet, Anki, Knowt | [#291](https://github.com/tverma101/BlankLearn/issues/291) |
 | Classes and assignments | Quizlet, Knowt | [#292](https://github.com/tverma101/BlankLearn/issues/292) |
 | Live games | Quizlet Live, Kahoot, Blooket, Gimkit | [#293](https://github.com/tverma101/BlankLearn/issues/293) |
-| Works offline, installs like an app | Quizlet, Anki | [#289](https://github.com/tverma101/BlankLearn/issues/289) |
+| Works offline, installs like an app | Quizlet, Anki | Have after one online visit; AI still needs its provider |
 | Browser extension, phone apps, Canvas and Google Classroom | Knowt, Quizlet | [#296](https://github.com/tverma101/BlankLearn/issues/296) |
 | Millions of ready-made sets | Quizlet | Can't copy; other people's work. Import plus #291 is the answer |
 | Textbook solutions | Quizlet | Can't copy; licensed. #295 explains a problem you paste instead |

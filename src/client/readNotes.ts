@@ -28,7 +28,7 @@ export async function readNotesFile(file: File): Promise<{ text: string } | { er
   const document = /\.(pdf|docx)$/i.exec(file.name)?.[1]?.toLowerCase();
   if (document) return readDocumentFile(file, document as 'pdf' | 'docx');
   if (!/\.(md|markdown|txt)$/i.test(file.name)) {
-    return { error: `${file.name} isn't a .md, .txt, .pdf or .docx file. Paste its text instead.` };
+    return { error: `${file.name} isn't a .md, .txt, .pdf or .docx file. For Google Docs, download it as .docx first; otherwise paste its text instead.` };
   }
   // UTF-16 takes two bytes a character, so the raw size may be double the
   // text's; the limit below applies to the decoded text.

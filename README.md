@@ -20,9 +20,9 @@ key; nothing needs it.
 in any mode ("cell fl" → Cell biology flashcards), a screen, a settings page or
 an action.
 
-![A set's home: six study modes, each named for the learning method behind it, and the set's progress](docs/screenshots/set-home.png)
+![A set's home: its study modes, each named for the learning method behind it, and the set's progress](docs/screenshots/set-home.png)
 
-Each set has a home with its six study modes, each named for the learning
+Each set has a home with its eight study modes, each named for the learning
 method behind it, and honest progress: due today, memorized, recent scores and
 the cards you miss most.
 
@@ -43,8 +43,9 @@ next round.
 ![Ask AI after making a note and a quiz, each with Open and Undo](docs/screenshots/ask-ai-actions.png)
 
 **Ask AI** (optional, your own key) is a full page that can make notes,
-flashcards, quizzes and folders for you. It saves as it goes, every change can
-be undone, and it can't delete anything.
+flashcards, quizzes and folders for you, including multi-chapter jobs in one
+batch. It saves as it goes, every change can be undone together, and it can't
+delete anything.
 
 On phones the destinations move to a bottom bar and the study buttons float
 above it, within thumb reach. The app starts light; switch to dark from the
@@ -70,17 +71,24 @@ sidebar, or pick System in Settings to follow your device.
 - Edit blanks: remove a blank or blank any word or phrase; answers you typed are kept.
 - Open .md, .txt, .pdf or .docx files; PDF and Word text is read in the browser.
 - Study sets: cards are extracted from your notes (definitions, `Term: definition`
-  lists, tables and bold key terms) and studied in six modes, each built on a
+  lists, tables and bold key terms) and studied in eight modes, each built on a
   well-tested learning method: notes (cloze deletion), flashcards (active
   recall), learn (mastery learning), practice test (retrieval practice), a
-  timed match game (speed drill) and recall (free recall: pick a part of your notes,
+  timed match game (speed drill), an arcade round and a block puzzle where
+  right answers earn the pieces (misses in both games feed Review), and recall (free recall: pick a part of your notes,
   read it, type over it like a typing tutor, then hide it and write what
   you remember; re-read only what you left out and rewrite until nothing is
   left; checked in the browser).
-- Edit, add and delete cards; import from a spreadsheet, Quizlet or Anki export;
-  export as .csv, tab-separated text or a set backup.
-- Spaced review: missed cards come back tomorrow, known ones 2, 4, 8 and 16 days later,
-  across every set, with sets interleaved so a sitting mixes topics.
+- Edit, add and delete cards; import from a spreadsheet, Quizlet Export text
+  (separators detected), an Anki `.apkg` deck (one set per deck, in folders),
+  or an Obsidian/Notion Markdown zip (one note per file, folders kept — a
+  Google Doc comes in as a downloaded `.docx`); export as .csv,
+  tab-separated text, an Anki `.apkg` deck or a set backup.
+- Print cut-out cards (double-sided, lined up front to back), notes, and
+  paper quizzes or practice tests with a separate answer sheet; save as PDF
+  from the browser's print dialog. Quizzes also download as .csv.
+- Spaced review: missed cards and missed quiz questions come back tomorrow, known ones
+  2, 4, 8 and 16 days later, across every set and quiz, interleaved so a sitting mixes topics.
 - Optional Ask AI study actions (with your own key): make flashcards, explain
   simply, memory tricks, quiz me, teach it back (Feynman technique), ask me why
   (elaborative questioning) and a spaced study plan, from `/` or `+` in the
@@ -107,10 +115,13 @@ sidebar, or pick System in Settings to follow your device.
   account). Settings can download a backup of everything, restore it on another
   device, ask the browser to protect the data, or delete it all.
 - Optional AI, bring your own key. Register connections in Settings → AI
-  connections: OpenAI, Anthropic, Google Gemini, OpenRouter or any
-  OpenAI-compatible server (Ollama, LM Studio, Groq…). Each connection can load
-  its provider's model list, so you choose models from a searchable picker
-  instead of typing names.
+  connections: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, DeepSeek,
+  xAI, Mistral, Together, Fireworks, Cerebras or any other OpenAI-compatible
+  server (Ollama, LM Studio…). Each connection can load its provider's model
+  list, so you choose models from a searchable picker instead of typing names.
+  Kilo Gateway and Cloudflare Workers AI do not allow direct browser requests;
+  use their models through OpenRouter, or point an OpenAI-compatible-server
+  connection at a relay you control.
   - **Make with AI** (`#/create`): notes, flashcards, a quiz and memory tricks
     in one go, from a topic, pasted text, files, or a note or set you have.
     Keep the parts you want, choose a folder and save. Ask for changes

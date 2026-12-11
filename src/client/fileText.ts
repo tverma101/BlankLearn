@@ -160,7 +160,9 @@ export async function readZipEntry(bytes: Uint8Array, name: string, limit = MAX_
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 0xffff); i -= 1) {
-    if (view.getUint32(i, true) === 0x06054b50) {
+    // The end record's own comment length must land exactly at the end of the
+    // file; a signature inside the comment (or other trailing bytes) is not it.
+    if (view.getUint32(i, true) === 0x06054b50 && i + 22 + view.getUint16(i + 20, true) === bytes.length) {
       end = i;
       break;
     }
@@ -182,8 +184,16 @@ export async function readZipEntry(bytes: Uint8Array, name: string, limit = MAX_
       if (unpacked > limit) throw new FileTextError('is too large once unpacked');
       if (local + 30 > bytes.length || view.getUint32(local, true) !== 0x04034b50) return null;
       const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+      // The compressed bytes the central directory declares must actually be in
+      // the file; a subarray would otherwise clamp the shortfall silently.
+      if (start + size > bytes.length) return null;
       const data = bytes.subarray(start, start + size);
-      if (method === 0) return data;
+      if (method === 0) {
+        // Stored bytes unpack one for one, so the compressed length is the
+        // unpacked length — the same actual-size limit inflateRaw enforces.
+        if (size > limit) throw new FileTextError('is too large once unpacked');
+        return data;
+      }
       if (method === 8) return inflateRaw(data, limit);
       return null;
     }

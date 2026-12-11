@@ -5,10 +5,12 @@ import { scheduleReview, type ReviewItem, type ReviewOutcome } from '../../core/
 import { ApiError, fetchCards, type StudySource } from '../api';
 import { addCards, buildBackup, editCard, fileStem, toCsv, toTsv, undoDelete } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
-import { recordOutcomes, today } from '../progress';
+import { reconcileProgressCards, recordOutcomes, today } from '../progress';
 import { recentIdFor } from '../recent';
 import { addAttempt, loadProgress, updateStoredProgress, type SetProgress } from '../studyStore';
 import { testOutcomes } from '../testOutcomes';
+import Arcade from './Arcade';
+import Blocks from './Blocks';
 import Flashcards from './Flashcards';
 import Learn from './Learn';
 import Match, { formatTenths } from './Match';
@@ -23,7 +25,7 @@ import type { AiSettings } from '../ai/connections';
 const Recall = lazy(() => import('./Recall'));
 
 /** A set's home (overview) or one of its study modes, each on its own page. */
-export type Mode = 'overview' | 'blanks' | 'flashcards' | 'learn' | 'test' | 'match' | 'recall';
+export type Mode = 'overview' | 'blanks' | 'flashcards' | 'learn' | 'test' | 'match' | 'arcade' | 'blocks' | 'recall';
 export type StudyModeId = Exclude<Mode, 'overview'>;
 /**
  * The study modes, each named with the learning method it uses. Spaced review
@@ -35,6 +37,8 @@ export const MODES: ReadonlyArray<{ id: StudyModeId; label: string; blurb: strin
   { id: 'learn', label: 'Learn', blurb: 'Short rounds until every card is mastered.', method: 'Mastery learning', why: 'Cards move from multiple choice to typed answers, and missed ones come back until you get them.' },
   { id: 'test', label: 'Test', blurb: 'A practice test, graded at the end.', method: 'Retrieval practice', why: 'Mixed question types under test conditions show what you actually know.' },
   { id: 'match', label: 'Match', blurb: 'Pair terms and definitions against the clock.', method: 'Speed drill', why: 'Fast pairing builds quick, automatic links between a term and its meaning.' },
+  { id: 'arcade', label: 'Arcade', blurb: 'Pick the right answer before it lands.', method: 'Timed drill', why: 'Answering under a gentle clock turns slow recognition into quick recall.' },
+  { id: 'blocks', label: 'Blocks', blurb: 'Right answers earn pieces. Clear lines to score.', method: 'Block puzzle', why: 'Earning each piece keeps you answering, and placing it well keeps the pressure on.' },
   { id: 'recall', label: 'Recall', blurb: 'Write all you remember, then see what you left out.', method: 'Free recall', why: 'Pulling everything from memory with no cues is the hardest and most durable kind of practice.' }
 ];
 /** One colour per mode, the same as on the project page (styles.css .c-*). */
@@ -44,6 +48,8 @@ export const MODE_COLOR: Record<StudyModeId, string> = {
   learn: 'c-violet',
   test: 'c-mint',
   match: 'c-amber',
+  arcade: 'c-rose',
+  blocks: 'c-teal',
   recall: 'c-coral'
 };
 export const modeLabel = (mode: Mode): string => (mode === 'overview' ? 'Overview' : MODES.find((m) => m.id === mode)?.label ?? 'Overview');
@@ -152,21 +158,7 @@ export function useStudySet(sourceMarkdown: string | null, onCardsNotice?: (mess
         setCards(next);
         setCardsError(null);
         setCardsRetryable(false);
-        // Forget sorting for cards that no longer exist. Deleted cards keep their
-        // history so "undo" brings them back whole.
-        const ids = new Set(next.map((c) => c.id));
-        updateProgress((p) => {
-          const gone = new Set(p.edits.deleted ?? []);
-          const keep = (id: string) => ids.has(id) || gone.has(id);
-          return {
-            ...p,
-            cardCount: next.length,
-            starred: p.starred.filter(keep),
-            known: p.known.filter(keep),
-            learning: p.learning.filter(keep),
-            mastery: Object.fromEntries(Object.entries(p.mastery).filter(([id]) => keep(id)))
-          };
-        });
+        updateProgress((p) => reconcileProgressCards(p, next));
         return next;
       })
       .catch((err: unknown) => {
@@ -262,15 +254,26 @@ export function SetCardList({
             }
           : null
       }
-      onExport={(format) => {
+      title={title}
+      onExport={async (format) => {
         const stem = fileStem(title);
-        if (format === 'csv') downloadTextFile(`${stem}.csv`, toCsv(cards));
-        else if (format === 'tsv') downloadTextFile(`${stem}.txt`, toTsv(cards));
-        else
-          downloadTextFile(
-            `${stem}.blanklearn.json`,
-            buildBackup({ title, sourceMarkdown: source.sourceMarkdown, difficulty, edits: progress.edits, cards, overrides, progress })
-          );
+        const blocked = 'The browser blocked the download.';
+        if (format === 'csv') return downloadTextFile(`${stem}.csv`, toCsv(cards)) ? null : blocked;
+        if (format === 'tsv') return downloadTextFile(`${stem}.txt`, toTsv(cards)) ? null : blocked;
+        if (format === 'apkg') {
+          try {
+            const { downloadApkg } = await import('../exportApkg');
+            return (await downloadApkg(cards, { deckName: title || 'BlankLearn' })) ? null : blocked;
+          } catch {
+            return 'Could not build the Anki file. Please try again.';
+          }
+        }
+        return downloadTextFile(
+          `${stem}.blanklearn.json`,
+          buildBackup({ title, sourceMarkdown: source.sourceMarkdown, difficulty, edits: progress.edits, cards, overrides, progress })
+        )
+          ? null
+          : blocked;
       }}
     />
   );
@@ -298,6 +301,10 @@ function modeStat(id: StudyModeId, study: StudySetState, blanks: { answered: num
       return progress.testBest === null ? 'not taken yet' : `best ${progress.testBest}%`;
     case 'match':
       return progress.matchBest === null ? 'not played yet' : `best ${formatTenths(progress.matchBest)}`;
+    case 'arcade':
+      return progress.arcadeBest == null ? 'not played yet' : `best ${progress.arcadeBest}`;
+    case 'blocks':
+      return progress.blocksBest == null ? 'not played yet' : `best ${progress.blocksBest}`;
     case 'recall': {
       const best = recallBest(progress);
       return best === null ? 'not tried yet' : `best ${best}%`;
@@ -468,6 +475,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
   if (mode === 'test') {
     return (
       <PracticeTest
+        title={title}
         source={source}
         cardCount={cards.length}
         matchingCues={dedupeCards(cards).length}
@@ -511,6 +519,28 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
           }}
         />
       </Suspense>
+    );
+  }
+  if (mode === 'arcade') {
+    return (
+      <Arcade
+        cards={cards}
+        best={progress.arcadeBest ?? null}
+        onAnswered={(id, outcome) => answered(id, outcome)}
+        onFinish={(score) => updateProgress((p) => ({ ...p, arcadeBest: Math.max(p.arcadeBest ?? 0, score) }))}
+        onRoundDone={(round) => updateProgress((p) => addAttempt(p, { at: Date.now(), mode: 'arcade', ...round }))}
+      />
+    );
+  }
+  if (mode === 'blocks') {
+    return (
+      <Blocks
+        cards={cards}
+        best={progress.blocksBest ?? null}
+        onAnswered={(id, outcome) => answered(id, outcome)}
+        onFinish={(score) => updateProgress((p) => ({ ...p, blocksBest: Math.max(p.blocksBest ?? 0, score) }))}
+        onRoundDone={(round) => updateProgress((p) => addAttempt(p, { at: Date.now(), mode: 'blocks', ...round }))}
+      />
     );
   }
   return (

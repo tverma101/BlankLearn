@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { WHY_WRONG, missContext, type AskContext } from '../ai/ask';
-import { parseQuestion, quizStore, recordQuiz, type Quiz, type QuizQuestion } from '../quizzes';
+import { quizDueCount, today } from '../progress';
+import { fileStem } from '../cardIO';
+import { downloadTextFile } from '../exportAnki';
+import { printViaBrowser } from '../print';
+import { parseQuestion, quizStore, quizToCsv, recordQuiz, recordQuizOutcomes, replaceQuizQuestions, type Quiz, type QuizQuestion } from '../quizzes';
+import { correctPos, permFor, rng, shuffledIndices } from '../quizShuffle';
+import { PrintArea, QuizPrintSheet } from './PrintSheets';
 import type { ToastValue } from './Toast';
 import EmptyState from './EmptyState';
 import RichText, { hasBlocks } from './RichText';
@@ -17,46 +23,10 @@ type Props = {
 };
 
 type Screen = 'start' | 'play' | 'results' | 'edit';
-type DraftQuestion = { prompt: string; choices: string[]; answer: number; why: string };
+/** `origin` is the question's index before editing (null for a newly added one), so its review history follows it. */
+type DraftQuestion = { prompt: string; choices: string[]; answer: number; why: string; origin: number | null };
 
 const LETTERS = 'ABCDEF';
-
-/** A small seeded shuffle: the same seed always deals the same sitting. */
-function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function shuffledIndices(count: number, rand: () => number): number[] {
-  const list = [...Array(count).keys()];
-  for (let i = list.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rand() * (i + 1));
-    [list[i], list[j]] = [list[j] as number, list[i] as number];
-  }
-  return list;
-}
-
-/** "All of the above" belongs last, and "Both A and B" only makes sense unshuffled. */
-const LAST = /^(?:all|none|both|neither|some|any) of (?:the|these|those)(?: \w+)?(?: above| choices| options| answers)?\W*$|^(?:all|none|both|neither) (?:of )?(?:the )?above\W*$/i;
-const BY_LETTER = /^(?:(?:both|only|either|neither) )?\(?[a-f]\)?(?:, \(?[a-f]\)?)*,? (?:and|or|nor|&) \(?[a-f]\)?(?: only)?\W*$/i;
-
-/** Displayed position -> original choice index, for one question in one sitting. */
-function permFor(seed: number, questionIndex: number, { choices }: QuizQuestion): number[] {
-  const order = shuffledIndices(choices.length, rng((seed + questionIndex * 1_000_003) >>> 0));
-  if (choices.some((c) => BY_LETTER.test(c.trim()))) return [...choices.keys()];
-  const last = (i: number) => LAST.test((choices[i] as string).trim());
-  return [...order.filter((i) => !last(i)), ...order.filter(last)];
-}
-
-function correctPos(question: QuizQuestion, questionIndex: number, seed: number): number {
-  return permFor(seed, questionIndex, question).indexOf(question.answer);
-}
 
 /** Tall enough to show what's in it. */
 const rowsFor = (text: string, least: number) => Math.min(14, Math.max(least, text.split('\n').length));
@@ -83,6 +53,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [draft, setDraft] = useState<DraftQuestion[]>([]);
   const [editError, setEditError] = useState<string | null>(null);
+  const [printing, setPrinting] = useState(false);
 
   const promptRef = useRef<HTMLHeadingElement>(null);
   const resultsRef = useRef<HTMLHeadingElement>(null);
@@ -155,9 +126,15 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
     const correct = sitting.order.filter(
       (qi) => picks[qi] === correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed)
     ).length;
-    // Only a full sitting counts; a missed-only retry never overwrites the score.
-    if (sitting.kind === 'full' && !recorded) {
-      recordQuiz(quiz.id, { correct, total: sitting.order.length });
+    // Only a full sitting counts as the quiz score; a missed-only retry still
+    // moves those questions' review boxes because that practice is the point of the retry.
+    if (!recorded) {
+      if (sitting.kind === 'full') recordQuiz(quiz.id, { correct, total: sitting.order.length });
+      recordQuizOutcomes(
+        quiz.id,
+        sitting.order.map((qi) => ({ question: qi, correct: picks[qi] === correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed) })),
+        today()
+      );
       setRecorded(true);
     }
     setScreen('results');
@@ -221,7 +198,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
 
   const openEdit = () => {
     if (!quiz) return;
-    setDraft(quiz.questions.map((q) => ({ ...q, choices: [...q.choices] })));
+    setDraft(quiz.questions.map((q, i) => ({ ...q, choices: [...q.choices], origin: i })));
     setEditError(null);
     setScreen('edit');
   };
@@ -235,9 +212,22 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
       return;
     }
     const questions = parsed.filter((q): q is QuizQuestion => q !== null);
-    quizStore.change(quiz.id, (q) => ({ ...q, questions, updatedAt: Date.now() }));
+    replaceQuizQuestions(quiz.id, questions, draft.map((d) => d.origin));
     showToast({ text: 'Quiz saved.' });
     setScreen('start');
+  };
+
+  /** Print the saved questions as a paper test, with the answer sheet after them. */
+  const printQuiz = () => {
+    if (!quiz) return;
+    setPrinting(true);
+    requestAnimationFrame(() => printViaBrowser(quiz.title, () => setPrinting(false)));
+  };
+
+  const downloadCsv = () => {
+    if (!quiz) return;
+    const ok = downloadTextFile(`${fileStem(quiz.title)}.csv`, quizToCsv(quiz));
+    showToast({ text: ok ? 'Quiz CSV downloaded.' : 'The browser blocked the download.' });
   };
 
   const deleteQuiz = () => {
@@ -326,6 +316,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
                 Last: {quiz.last.correct}/{quiz.last.total} ({pct(quiz.last.correct, quiz.last.total)}%)
               </span>
             )}
+            {quizDueCount(quiz, today()) > 0 && <span>{quizDueCount(quiz, today())} due in review</span>}
           </p>
           <FolderPicker
             label="Folder"
@@ -346,6 +337,12 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
             </button>
             <button type="button" className="btn btn-outline" onClick={openEdit}>
               Edit questions
+            </button>
+            <button type="button" className="btn btn-link" onClick={printQuiz}>
+              Print test
+            </button>
+            <button type="button" className="btn btn-link" onClick={downloadCsv}>
+              Download .csv
             </button>
           </div>
           <div className="quiz-danger-zone">
@@ -494,7 +491,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
               ? quiz.best
                 ? `Best so far: ${quiz.best.correct}/${quiz.best.total}.`
                 : ''
-              : 'Missed questions only — this score was not saved.'}
+              : 'Missed questions only — this score was not saved; answers still update spaced review.'}
           </p>
           {resultMissed.length === 0 ? (
             <p className="meta">Everything right. Nice work.</p>
@@ -648,7 +645,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
             className="btn btn-outline"
             disabled={draft.length >= 100}
             onClick={() =>
-              setDraft((list) => [...list, { prompt: '', choices: ['', ''], answer: 0, why: '' }])
+              setDraft((list) => [...list, { prompt: '', choices: ['', ''], answer: 0, why: '', origin: null }])
             }
           >
             Add question
@@ -662,6 +659,12 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
             </button>
           </div>
         </div>
+      )}
+
+      {printing && (
+        <PrintArea>
+          <QuizPrintSheet title={quiz.title} questions={quiz.questions} />
+        </PrintArea>
       )}
     </section>
     </VisualHostContext.Provider>

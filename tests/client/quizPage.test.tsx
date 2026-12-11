@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import QuizPage from '../../src/client/components/QuizPage';
-import { createQuiz, quizStore, recordQuiz, type QuizQuestion } from '../../src/client/quizzes';
+import { today } from '../../src/client/progress';
+import { createQuiz, dueQuizQuestions, quizStore, recordQuiz, recordQuizOutcomes, type QuizQuestion } from '../../src/client/quizzes';
 import { WHY_WRONG, type AskContext } from '../../src/client/ai/ask';
 
 vi.mock('../../src/client/components/FolderPicker', async () => {
@@ -149,7 +150,7 @@ describe('QuizPage playing with instant feedback', () => {
     clickChoice('Nucleus');
     fireEvent.click(screen.getByRole('button', { name: 'See results' }));
     expect(screen.getByRole('status').textContent).toContain('You got 2 of 2 (100%)');
-    expect(screen.getByText(/was not saved/)).toBeTruthy();
+    expect(screen.getByText(/was not saved; answers still update spaced review/)).toBeTruthy();
     expect(is(quiz.id)?.best).toMatchObject({ correct: 1, total: 3 });
     expect(is(quiz.id)?.last).toMatchObject({ correct: 1, total: 3 });
   });
@@ -187,6 +188,87 @@ describe('QuizPage exam style', () => {
     fireEvent.click(screen.getByRole('button', { name: 'See results' }));
     expect(screen.getByRole('status').textContent).toContain('You got 3 of 3 (100%)');
     expect(is(quiz.id)?.best).toMatchObject({ correct: 3, total: 3 });
+  });
+});
+
+describe('QuizPage spaced review (#281)', () => {
+  it('sends questions missed in a full sitting into review due tomorrow', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    startQuiz();
+    clickChoice('Nucleus'); // wrong (Q1)
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    clickChoice('Nucleus'); // right (Q2)
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    clickChoice('Lysosome'); // wrong (Q3)
+    fireEvent.click(screen.getByRole('button', { name: 'See results' }));
+    const after = is(quiz.id)!;
+    const day = today();
+    expect(after.review?.['0']).toEqual({ box: 1, due: day + 1, seen: 1, misses: 1 });
+    expect(after.review?.['1']).toBeUndefined();
+    expect(after.review?.['2']).toEqual({ box: 1, due: day + 1, seen: 1, misses: 1 });
+    expect(dueQuizQuestions([after], day)).toEqual([]);
+    expect(dueQuizQuestions([after], day + 1).map((d) => d.questionIndex)).toEqual([0, 2]);
+  });
+
+  it('moves a due question out when a full sitting gets it right', () => {
+    const quiz = seedQuiz();
+    const day = today();
+    recordQuizOutcomes(quiz.id, [{ question: 0, correct: false }], day - 1, 100);
+    renderPage(quiz.id);
+    startQuiz();
+    clickChoice('Mitochondria');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    clickChoice('Nucleus');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    clickChoice('Ribosome');
+    fireEvent.click(screen.getByRole('button', { name: 'See results' }));
+    expect(is(quiz.id)?.review?.['0']).toEqual({ box: 2, due: day + 2, seen: 2, misses: 1 });
+    expect(dueQuizQuestions(quizStore.all(), day)).toEqual([]);
+  });
+
+  it('moves a review box when a missed-only retry gets the question right', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    startQuiz();
+    clickChoice('Nucleus'); // wrong (Q1)
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    clickChoice('Nucleus');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    clickChoice('Ribosome');
+    fireEvent.click(screen.getByRole('button', { name: 'See results' }));
+    const day = today();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry missed' }));
+    clickChoice('Mitochondria');
+    fireEvent.click(screen.getByRole('button', { name: 'See results' }));
+    expect(is(quiz.id)?.review?.['0']).toEqual({ box: 2, due: day + 2, seen: 2, misses: 1 });
+  });
+
+  it('keeps a question history when the question is edited', () => {
+    const quiz = seedQuiz();
+    recordQuizOutcomes(quiz.id, [{ question: 0, correct: false }], today() - 1, 100);
+    renderPage(quiz.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    fireEvent.change(screen.getByLabelText('Prompt for question 1'), { target: { value: 'What makes ATP?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save questions' }));
+    const after = is(quiz.id)!;
+    expect(after.questions[0]?.prompt).toBe('What makes ATP?');
+    expect(after.review?.['0']).toEqual({ box: 1, due: today(), seen: 1, misses: 1 });
+    expect(dueQuizQuestions([after], today()).map((d) => d.question.prompt)).toEqual(['What makes ATP?']);
+  });
+
+  it('takes a deleted quiz out of review, and undo brings its history back', () => {
+    const quiz = seedQuiz();
+    recordQuizOutcomes(quiz.id, [{ question: 1, correct: false }], today() - 1, 100);
+    const { showToast } = renderPage(quiz.id);
+    expect(screen.getByText('1 due in review')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete quiz' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(dueQuizQuestions(quizStore.all(), today())).toEqual([]);
+    const toast = (showToast.mock.calls[0]?.[0] ?? {}) as { undo?: () => void };
+    toast.undo?.();
+    expect(is(quiz.id)?.review?.['1']).toEqual({ box: 1, due: today(), seen: 1, misses: 1 });
+    expect(dueQuizQuestions(quizStore.all(), today()).map((d) => d.questionIndex)).toEqual([1]);
   });
 });
 

@@ -166,12 +166,20 @@ describe('card coverage on the ENG-1 fixtures', () => {
     }
   });
 
-  it('does not let a fact seed bypass the difficulty phrase cap', () => {
+  it("limits Gentle's multiword exception to complete fact-card subjects", () => {
     const { source } = fixture('spanish-preterite');
-    const result = generateCloze({ sourceMarkdown: source, difficulty: 0 });
+    const input = { sourceMarkdown: source, difficulty: 0 };
+    const result = generateCloze(input);
     const surfaces = result.blanks.map((blank) => source.slice(blank.range.start, blank.range.end));
-    expect(surfaces).not.toContain('preterite tense');
+    // Ordinary extractor phrases and object seeds still wait for Focused, but
+    // the note's own card subjects are strong enough key-term evidence to keep
+    // the easiest exercise non-empty on phrase-heavy notes.
+    expect(surfaces).toEqual(['preterite tense', 'Regular -ar verbs']);
+    expect(surfaces).not.toContain('completed actions');
     expect(surfaces).not.toContain('Stem-changing verbs');
+    expect(generateClozeInternal(input, { factCandidates: false }).blanks).toEqual([]);
+    const noPhrases = generateCloze({ ...input, options: { allowPhrases: false } });
+    expect(noPhrases.blanks.every((blank) => !source.slice(blank.range.start, blank.range.end).includes(' '))).toBe(true);
   });
 
   // A card term is the note's own answer side, so a compound card must beat

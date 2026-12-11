@@ -1,17 +1,18 @@
-/** How hard the blanks are: three plain choices over the engine's 0–100 difficulty. */
+/** How hard the blanks are: four named levels over the engine's 0–100 difficulty (ENG-7). */
 
 export const LEVELS = [
-  { id: 'easy', label: 'Easy', value: 25, hint: 'Fewer blanks, first letters shown' },
-  { id: 'medium', label: 'Medium', value: 45, hint: 'Key terms, lengths shown' },
-  { id: 'hard', label: 'Hard', value: 80, hint: 'More blanks, no hints' }
+  { id: 'gentle', label: 'Gentle', value: 15, hint: 'Top key terms only, first letters shown' },
+  { id: 'focused', label: 'Focused', value: 35, hint: 'Key terms and definitions, lengths shown' },
+  { id: 'demanding', label: 'Demanding', value: 60, hint: 'Adds numbers and quantities' },
+  { id: 'expert', label: 'Expert', value: 90, hint: 'Adds math and supporting terms, no hints' }
 ] as const;
 export type Level = (typeof LEVELS)[number];
 
 export const DEFAULT_DIFFICULTY = 45;
 
-/** The level a stored difficulty belongs to; older sets hold any number, split where the engine's hints change. */
+/** The level a stored difficulty belongs to; older sets hold any number, split on the engine's level bands. */
 export function levelFor(difficulty: number): Level {
-  return LEVELS[difficulty <= 33 ? 0 : difficulty <= 66 ? 1 : 2];
+  return LEVELS[difficulty < 25 ? 0 : difficulty < 45 ? 1 : difficulty < 75 ? 2 : 3];
 }
 
 type Props = { difficulty: number; disabled?: boolean; onChange: (difficulty: number) => void };

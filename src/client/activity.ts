@@ -5,6 +5,7 @@
  */
 
 import { dayNumber, isDue, TOP_BOX } from '../core/review';
+import { activeReviewItems } from './progress';
 import type { Attempt, SetProgress } from './studyStore';
 
 export type DayActivity = { day: number; answers: number; correct: number; sittings: number };

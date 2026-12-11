@@ -2,6 +2,7 @@
 
 import { createCollection, newId } from './collection';
 import { folderIdOf } from './folders';
+import { isDue, scheduleReview, type ReviewItem } from '../core/review';
 
 export const QUIZZES_KEY = 'blanklearn:quizzes:v1';
 export const MAX_QUESTIONS = 100;
@@ -32,6 +33,13 @@ export type Quiz = {
   /** Finished sittings. */
   best: { correct: number; total: number; at: number } | null;
   last: { correct: number; total: number; at: number } | null;
+  /**
+   * Spaced-review state per question (#281), keyed by question index as a
+   * string, using the same Leitner scheduler as cards (`../core/review`).
+   * A missing index means the question was never missed, so it is not due.
+   * Absent on quizzes saved before this field existed; parsing fills `{}`.
+   */
+  review?: Record<string, ReviewItem>;
 };
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -63,6 +71,28 @@ export function parseQuestions(value: unknown): QuizQuestion[] {
   return (Array.isArray(value) ? value : []).map(parseQuestion).filter((q): q is QuizQuestion => q !== null).slice(0, MAX_QUESTIONS);
 }
 
+const REVIEW_KEY = /^(0|[1-9]\d*)$/;
+
+/** Per-question review items from stored data; anything malformed, or past the last question, is dropped. */
+function parseReview(value: unknown, questionCount: number): Record<string, ReviewItem> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const ok = (v: unknown): v is ReviewItem =>
+    Boolean(v) &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    [1, 2, 3, 4, 5].includes((v as ReviewItem).box) &&
+    Number.isInteger((v as ReviewItem).due) &&
+    Number.isInteger((v as ReviewItem).seen) &&
+    Number.isInteger((v as ReviewItem).misses);
+  const out: Record<string, ReviewItem> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (!REVIEW_KEY.test(key) || Number(key) >= questionCount || !ok(item)) continue;
+    out[key] = { box: item.box, due: item.due, seen: item.seen, misses: item.misses };
+    if (Object.keys(out).length >= MAX_QUESTIONS) break;
+  }
+  return out;
+}
+
 function parseScore(value: unknown): Quiz['best'] {
   if (!value || typeof value !== 'object') return null;
   const v = value as Record<string, unknown>;
@@ -84,7 +114,8 @@ export function parseQuiz(value: unknown): Quiz | null {
     createdAt: num(v.createdAt),
     updatedAt: num(v.updatedAt),
     best: parseScore(v.best),
-    last: parseScore(v.last)
+    last: parseScore(v.last),
+    review: parseReview(v.review, questions.length)
   };
 }
 
@@ -103,10 +134,41 @@ export function createQuiz(input: { title: string; questions: readonly unknown[]
     createdAt: now,
     updatedAt: now,
     best: null,
-    last: null
+    last: null,
+    review: {}
   };
   quizStore.put(quiz);
   return quiz;
+}
+
+// A cell starting with = + - or @ runs as a formula when the CSV is opened
+// in a spreadsheet (CSV injection); the standard mitigation is a leading
+// apostrophe, which spreadsheets read as plain text. Kept in sync with the
+// copy in cardIO.ts.
+const csvField = (s: string) => {
+  const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
+  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
+
+/**
+ * The quiz as a spreadsheet: one row per question with up to six choices,
+ * the right letter and its text, and why it is right. Opens in Excel,
+ * Sheets or LibreOffice, and reads back with the card CSV parser.
+ */
+export function quizToCsv(quiz: Pick<Quiz, 'questions'>): string {
+  const header = ['prompt', 'choice_a', 'choice_b', 'choice_c', 'choice_d', 'choice_e', 'choice_f', 'answer', 'answer_text', 'why'];
+  const rows = quiz.questions.map((q) => {
+    const cells = [q.prompt, ...q.choices, ...Array.from({ length: 6 - q.choices.length }, () => '')];
+    return [
+      ...cells,
+      String.fromCharCode(65 + q.answer),
+      q.choices[q.answer] ?? '',
+      q.why
+    ]
+      .map(csvField)
+      .join(',');
+  });
+  return [[header.join(','), ...rows].join('\n'), ''].join('\n');
 }
 
 /** Record a finished sitting. */
@@ -116,4 +178,97 @@ export function recordQuiz(id: string, score: { correct: number; total: number }
     const better = !quiz.best || last.correct / last.total >= quiz.best.correct / quiz.best.total;
     return { ...quiz, last, best: better ? last : quiz.best, updatedAt: now };
   });
+}
+
+/**
+ * Apply one sitting's (or one review answer's) per-question outcomes to the
+ * spaced-review boxes (#281), with the card scheduler: a miss creates or
+ * resets the question to box 1, due tomorrow; a correct answer advances a
+ * question that already has a box, and never enrols a never-missed one.
+ * `day` is a whole local day number from the caller, never read here.
+ */
+export function recordQuizOutcomes(
+  id: string,
+  outcomes: ReadonlyArray<{ question: number; correct: boolean }>,
+  day: number,
+  now = Date.now()
+): void {
+  if (!outcomes.length || !quizStore.get(id)) return;
+  quizStore.change(id, (quiz) => {
+    const review: Record<string, ReviewItem> = { ...(quiz.review ?? {}) };
+    let changed = false;
+    for (const outcome of outcomes) {
+      const qi = outcome.question;
+      if (!Number.isInteger(qi) || qi < 0 || qi >= quiz.questions.length) continue;
+      const key = String(qi);
+      const existing = review[key];
+      if (!outcome.correct) {
+        review[key] = scheduleReview(existing, 'missed', day);
+        changed = true;
+      } else if (existing) {
+        review[key] = scheduleReview(existing, 'correct', day);
+        changed = true;
+      }
+    }
+    return changed ? { ...quiz, review, updatedAt: now } : quiz;
+  });
+}
+
+export type DueQuizQuestion = { quiz: Quiz; questionIndex: number; question: QuizQuestion; review: ReviewItem };
+
+/** Questions due for spaced review on `day`, in quiz order then question order. Deleted quizzes are not passed in, so they contribute nothing. */
+export function dueQuizQuestions(quizzes: readonly Quiz[], day: number): DueQuizQuestion[] {
+  const due: DueQuizQuestion[] = [];
+  for (const quiz of quizzes) {
+    const keys = Object.keys(quiz.review ?? {}).sort((a, b) => Number(a) - Number(b));
+    for (const key of keys) {
+      const questionIndex = Number(key);
+      const question = quiz.questions[questionIndex];
+      const item = (quiz.review ?? {})[key] as ReviewItem;
+      if (!question || !isDue(item, day)) continue;
+      due.push({ quiz, questionIndex, question, review: item });
+    }
+  }
+  return due;
+}
+
+/** Earliest day any quiz question is due, or null when none has been missed. */
+export function nextQuizDueDay(quizzes: readonly Quiz[]): number | null {
+  let next: number | null = null;
+  for (const quiz of quizzes) {
+    for (const [key, item] of Object.entries(quiz.review ?? {})) {
+      if (!quiz.questions[Number(key)]) continue;
+      if (next === null || item.due < next) next = item.due;
+    }
+  }
+  return next;
+}
+
+/**
+ * Review items for an edited question list. `origins[i]` is the index the
+ * new question `i` had before editing, or null for a newly added one, so
+ * editing a question keeps its history, a removed question's history goes
+ * with it, and the rest follow their questions when the list shifts.
+ */
+export function remappedReview(
+  oldReview: Record<string, ReviewItem> | undefined,
+  origins: readonly (number | null)[]
+): Record<string, ReviewItem> {
+  const review: Record<string, ReviewItem> = {};
+  origins.forEach((origin, index) => {
+    if (origin === null || !Number.isInteger(origin) || origin < 0) return;
+    const item = oldReview?.[String(origin)];
+    if (item && !review[String(index)]) review[String(index)] = item;
+  });
+  return review;
+}
+
+/** Replace a quiz's questions (already parsed), keeping each one's review history by its origin index. */
+export function replaceQuizQuestions(
+  id: string,
+  questions: readonly QuizQuestion[],
+  origins: readonly (number | null)[],
+  now = Date.now()
+): void {
+  quizStore.change(id, (quiz) => ({ ...quiz, questions: [...questions], review: remappedReview(quiz.review, origins), updatedAt: now }));
 }

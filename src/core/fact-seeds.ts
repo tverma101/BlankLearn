@@ -24,6 +24,7 @@ import {
   isClausePredicateAt,
   isProvenNounPhrase,
   isProvenNounWord,
+  isThirdPersonLike,
   type TermToken,
 } from './term-proof.js';
 import type { Candidate, CandidateOrigin } from './types.js';
@@ -67,25 +68,42 @@ export function buildFactSeeds(
     }
     return tokens;
   };
-  const isCompleteSubject = (
+  const nominalProof = (
     node: ParsedDocument['textNodes'][number],
     range: { start: number; end: number },
   ): boolean => {
-    // The extractor already proved this exact span is a blankable nominal
-    // unit. The seed only supplies the card's priority; re-deriving
-    // completeness here with the conservative predicate proof rejects real
-    // subjects whose predicate it cannot prove (`A stationary point occurs
-    // where …`). A term the extractor never emitted still needs the guard.
+    const tokens = tokensFor(node);
+    const from = tokens.findIndex((token) => token.start === range.start);
+    const to = tokens.findIndex((token) => token.end === range.end);
+    return (
+      from >= 0 &&
+      to >= from &&
+      to < tokens.length &&
+      (isProvenNounPhrase(source, node, tokens, from, to) ||
+        (from === to && isProvenNounWord(source, node, tokens, from)))
+    );
+  };
+  const isCompleteSubject = (
+    node: ParsedDocument['textNodes'][number],
+    range: { start: number; end: number },
+    hasNominalProof: boolean,
+  ): boolean => {
+    // The extractor may already have proved this exact span a blankable
+    // nominal unit. The same direct noun proof also stands alone: it is what
+    // lets a complete card subject survive a copula/passive predicate whose
+    // continuation the heuristic below cannot read (`is used`). Only terms
+    // with neither proof need the subject-then-predicate heuristic.
     if (
       extracted.some(
         (candidate) =>
-          candidate.eligible === true &&
           candidate.range.start === range.start &&
-          candidate.range.end === range.end,
+          candidate.range.end === range.end &&
+          candidate.eligible === true,
       )
     ) {
       return true;
     }
+    if (hasNominalProof) return true;
     const tokens = tokensFor(node);
     const from = tokens.findIndex((token) => token.start === range.start);
     const to = tokens.findIndex((token) => token.end === range.end);
@@ -111,12 +129,7 @@ export function buildFactSeeds(
       }
       if (next.cls === 'word' && !STOPWORDS.has(next.normalized)) return false;
     }
-    // A bold key term inside a sentence may be an object instead, so accept
-    // the ordinary noun-phrase proof at a phrase boundary.
-    return (
-      isProvenNounPhrase(source, node, tokens, from, to) ||
-      (from === to && isProvenNounWord(source, node, tokens, from))
-    );
+    return false;
   };
   const out: Candidate[] = [];
   for (const range of termRanges) {
@@ -133,20 +146,33 @@ export function buildFactSeeds(
     if (!node || skippedBlocks.has(node.blockId)) continue;
     if (protectedIndex.overlaps(range.start, range.end)) continue;
     if (illustrativeIndex.overlaps(range.start, range.end)) continue;
-    // A card term the extractor already accepted as an eligible exact span
-    // has stronger evidence than the ambiguous sentence-start guard. Keep the
-    // guard for terms with no extracted candidate, where the card is the only
-    // evidence and could resurrect a predicate-shaped window.
+    // Exact extractor acceptance is the strongest evidence. At Gentle the
+    // extractor emits no phrase rows, so also accept the same structural noun
+    // proof directly for a non-plural head: it distinguishes complete subjects
+    // such as `Binary search` from predicate-shaped windows. A trailing `-s`
+    // head is different: the subject/predicate reading itself is the ambiguity
+    // (`Gap junctions connect`, `Sodium ions flow`), so direct proof may not
+    // override the guard for it. Keep the guard whenever neither strong form
+    // of evidence exists.
     const hasExtractedExact = extracted.some(
       (candidate) =>
-        candidate.eligible === true &&
         candidate.range.start === range.start &&
-        candidate.range.end === range.end,
+        candidate.range.end === range.end &&
+        candidate.eligible === true,
     );
-    if (!hasExtractedExact && ambiguousSubjectStarts.has(`${node.blockId}:${range.start}`)) {
+    const hasNominalProof = nominalProof(node, range);
+    const rangeTokens = tokensFor(node);
+    const headIndex = rangeTokens.findIndex((token) => token.end === range.end);
+    const headIsThirdPersonLike =
+      headIndex >= 0 && isThirdPersonLike(rangeTokens[headIndex]);
+    if (
+      !hasExtractedExact &&
+      !(hasNominalProof && !headIsThirdPersonLike) &&
+      ambiguousSubjectStarts.has(`${node.blockId}:${range.start}`)
+    ) {
       continue;
     }
-    if (!isCompleteSubject(node, range)) continue;
+    if (!isCompleteSubject(node, range, hasNominalProof)) continue;
     const normalizedSurface = normalizeAnswer(surface);
     if (!normalizedSurface) continue;
     out.push({

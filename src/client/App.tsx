@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   BlankMetadata,
+  DifficultyLevel,
   GenerateResponse,
   GenerationInput,
   GradeResponse,
@@ -26,8 +27,9 @@ import type { AskRequest } from './components/Assistant';
 import { summarizeActivity } from './activity';
 import { loadSettings, saveSettings, type Appearance, type Settings as SettingsValue } from './settings';
 import type { ReviewSet } from './components/Review';
-import { cardsForAnswers, dueCount, recordOutcomes, today } from './progress';
-import { childFolders, createFolder, folderPath, folderStore } from './folders';
+import { cardsForAnswers, dueCount, quizzesDueCount, recordOutcomes, today } from './progress';
+import { childFolders, createFolder, createFolderPath, folderPath, folderStore } from './folders';
+import type { ImportedCardGroup } from './importFiles';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { createQuiz, quizStore, type QuizQuestion } from './quizzes';
 import { libraryTools } from './ai/libraryTools';
@@ -84,6 +86,14 @@ const MOD_KEY =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
 
 const SAMPLE_ID = recentIdFor(SAMPLE_MARKDOWN);
+
+const NEXT_BLANK_LEVEL: Record<DifficultyLevel, string | null> = {
+  gentle: 'Focused',
+  focused: 'Demanding',
+  demanding: 'Expert',
+  expert: null
+};
+
 /** Answers to carry over when only the blanks change (UX-1). */
 type KeepAnswers = { blanks: readonly BlankMetadata[]; answers: Readonly<Record<string, string>> };
 function wordCount(text: string): number {
@@ -399,14 +409,44 @@ export default function App() {
   }, [source, draft, difficulty, generationInput, exercise, answers, answersBySet, grade, retryIds]);
 
   // --- API health (non-blocking indicator) -------------------------------
+  // Probed once on load, again whenever connectivity returns, and slowly
+  // while the server looks down (it may just have started after the page):
+  // the banner must track the connection, not the first probe's luck. The
+  // offline worker answers generation and grading without the network, so
+  // "offline" here only means network-dependent features are unavailable.
   useEffect(() => {
-    const controller = new AbortController();
-    fetchHealth(controller.signal)
-      .then(() => setApiOnline(true))
-      .catch(() => {
-        if (!controller.signal.aborted) setApiOnline(false);
-      });
-    return () => controller.abort();
+    let cancelled = false;
+    let serverDown = false;
+    const probe = () => {
+      fetchHealth()
+        .then(() => {
+          if (cancelled) return;
+          serverDown = false;
+          setApiOnline(true);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          serverDown = true;
+          setApiOnline(false);
+        });
+    };
+    probe();
+    const onOnline = () => probe();
+    const onOffline = () => {
+      serverDown = true;
+      setApiOnline(false);
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    const retry = window.setInterval(() => {
+      if (serverDown) probe();
+    }, 20000);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.clearInterval(retry);
+    };
   }, []);
 
   useEffect(() => {
@@ -1093,6 +1133,24 @@ export default function App() {
     [saveSet]
   );
 
+  /** Save each imported deck as its own set, in folders from the deck names. Adds only; nothing is overwritten. */
+  const importGroups = useCallback(
+    async (groups: ImportedCardGroup[], baseFolderId: string | null): Promise<void> => {
+      for (const group of groups) {
+        const folderId = group.folderPath.length ? createFolderPath(group.folderPath) : baseFolderId;
+        await saveCards(group.cards, group.title, folderId);
+      }
+      setImportOpen(false);
+      showToast({
+        text:
+          groups.length === 1
+            ? `Imported \u201C${groups[0]?.title}\u201D as a set.`
+            : `Imported ${groups.length} decks as sets.`
+      });
+    },
+    [saveCards, showToast]
+  );
+
   /** Save cards as a set and open it. */
   const importSet = useCallback(
     async (pairs: CardPair[], title: string, folderId?: string | null): Promise<void> => {
@@ -1188,7 +1246,8 @@ export default function App() {
       : [{ id: SAMPLE_ID, title: titleFromMarkdown(SAMPLE_MARKDOWN), sourceMarkdown: SAMPLE_MARKDOWN }])
   ];
   const day = today();
-  const totalDue = reviewSets.reduce((n, set) => n + dueCount(loadProgress(set.id), day), 0);
+  const quizDue = quizzesDueCount(quizzes, day);
+  const totalDue = reviewSets.reduce((n, set) => n + dueCount(loadProgress(set.id), day), 0) + quizDue;
 
   // --- navigation -------------------------------------------------------------
   const openSetId = generationInput ? recentIdFor(generationInput.sourceMarkdown) : null;
@@ -1832,9 +1891,9 @@ export default function App() {
 
           <div className="rail-foot">
             {apiOnline === false && (
-              <p className="api-status is-offline" role="status" title="Server offline: sets can't be made or checked">
+              <p className="api-status is-offline" role="status" title="Offline: studying still works locally; AI features need a connection">
                 <span className="api-dot" aria-hidden="true" />
-                <span className="api-text">Server offline: sets can't be made or checked</span>
+                <span className="api-text">Offline: studying still works locally; AI features need a connection</span>
               </p>
             )}
             <FocusTimer />
@@ -2000,6 +2059,7 @@ export default function App() {
                 onMergeSets={(ids) => void mergeSets(setsById(ids))}
                 onExportSets={(ids) => exportSets(setsById(ids))}
                 onImportSet={(cards, title, folderId) => void importSet(cards, title, folderId)}
+                onImportGroups={(groups, folderId) => void importGroups(groups, folderId)}
                 onRestoreSet={restoreBackup}
                 importOpen={importOpen}
                 onImportOpen={setImportOpen}
@@ -2012,12 +2072,14 @@ export default function App() {
                 <h2 id="review-heading" className="page-title">
                   Review
                 </h2>
-                <p className="meta set-meta">Due cards from every set, typed from memory.</p>
+                <p className="meta set-meta">Due cards from every set, typed from memory, and due quiz questions.</p>
                 <Review
                   sets={reviewSets}
+                  quizzes={quizzes}
                   onExit={closeReview}
                   exitLabel={reviewExitLabel}
                   onAsk={hasAi ? (text, context) => askAi(text, null, context) : undefined}
+                  onOpenQuiz={(quizId) => openRoute({ view: 'quiz', quizId })}
                   onOpenSet={(set) => {
                     const saved = recent.find((item) => item.id === set.id);
                     void startQuiz(set.sourceMarkdown, saved?.difficulty ?? difficulty, saved?.overrides, 'flashcards');
@@ -2031,6 +2093,7 @@ export default function App() {
                 sets={recent}
                 day={day}
                 dailyGoal={settings.dailyGoal}
+                quizDue={quizDue}
                 onOpenSet={(id) => openRoute({ view: 'set', setId: id, mode: 'overview' })}
                 onOpenMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
                 onReview={openReview}
@@ -2426,7 +2489,11 @@ export default function App() {
                 {blanks.length === 0 ? (
                   <div className="no-blanks">
                     <h3 className="card-title">No blanks at this difficulty</h3>
-                    <p>Try Hard, or add more detail to your notes.</p>
+                    <p>
+                      {NEXT_BLANK_LEVEL[exercise.difficulty.level]
+                        ? `Try ${NEXT_BLANK_LEVEL[exercise.difficulty.level]}, or add more detail to your notes.`
+                        : 'Add more detail to your notes.'}
+                    </p>
                   </div>
                 ) : (
                   <Suspense fallback={<div className="card sheet is-loading" aria-busy="true" aria-label="Loading blanks" />}>

@@ -110,6 +110,20 @@ const EXAMPLES: Record<string, { valid: unknown; invalid: unknown; error: RegExp
     invalid: { title: 'Cells quiz', questions: [{ prompt: 'Q?', choices: ['only one'], answer: 0 }] },
     error: /questions/
   },
+  create_study_packs: {
+    valid: {
+      packs: [
+        {
+          folder: { name: 'Chapter 1' },
+          note: { title: 'Chapter 1 notes', markdown: '# Chapter 1\n\nNotes.' },
+          set: { title: 'Chapter 1 cards', cards: [{ term: 'ATP', definition: 'energy' }] },
+          quiz: { title: 'Chapter 1 quiz', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0 }] }
+        }
+      ]
+    },
+    invalid: { packs: [] },
+    error: /packs: /
+  },
   move_to_folder: { valid: { kind: 'note', id: 'note00001', folderId: null }, invalid: { kind: 'set', id: 'nope/../x', folderId: null }, error: /id: / }
 };
 
@@ -299,6 +313,75 @@ describe('library tools', () => {
     expect(await runTool('create_quiz', { title: 'Q', questions: [{ prompt: 'P?', choices: ['a', 'b'], answer: 5 }] }, ctx)).toMatchObject({ error: expect.stringContaining('is not one of its 2 choices') });
     expect(await runTool('create_quiz', { title: 'Q', questions: [{ prompt: 'P?', choices: ['a', 'A'], answer: 0 }] }, ctx)).toMatchObject({ error: expect.stringContaining('must all be different') });
     expect(ctx.createQuiz).not.toHaveBeenCalled();
+  });
+
+
+  it('create_study_packs creates folders, notes, sets and quizzes in order and reports progress', async () => {
+    const progress: string[] = [];
+    const ctx = context({ reportProgress: (text) => progress.push(text) });
+    const input = {
+      packs: Array.from({ length: 5 }, (_, i) => ({
+        folder: { name: `Chapter ${i + 1}` },
+        note: { title: `Chapter ${i + 1} notes`, markdown: `# Chapter ${i + 1}
+
+Notes.` },
+        set: { title: `Chapter ${i + 1} cards`, cards: [{ term: `Term ${i + 1}`, definition: `Definition ${i + 1}` }] },
+        quiz: { title: `Chapter ${i + 1} quiz`, questions: [{ prompt: `Question ${i + 1}?`, choices: ['Yes', 'No'], answer: 0 }] }
+      }))
+    };
+    const out = (await runTool('create_study_packs', input, ctx)) as Record<string, any>;
+    expect(out.errors).toEqual([]);
+    expect(out.created).toEqual({ folders: 5, notes: 5, sets: 5, quizzes: 5 });
+    expect(out.packs).toHaveLength(5);
+    expect(ctx.createFolder).toHaveBeenCalledTimes(5);
+    expect(ctx.createNote).toHaveBeenCalledTimes(5);
+    expect(ctx.createSet).toHaveBeenCalledTimes(5);
+    expect(ctx.createQuiz).toHaveBeenCalledTimes(5);
+    expect(ctx.createNote).toHaveBeenLastCalledWith({ title: 'Chapter 5 notes', markdown: `# Chapter 5\n\nNotes.`, folderId: 'folder002' });
+    expect(ctx.createSet).toHaveBeenLastCalledWith([{ term: 'Term 5', definition: 'Definition 5' }], 'Chapter 5 cards', 'folder002');
+    expect(progress.length).toBeGreaterThanOrEqual(5);
+    expect(progress.at(-1)).toMatch(/Chapter 5/);
+  });
+
+
+  it('an aborted batch stops before making anything', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const ctx = context({ signal: controller.signal });
+    const prepared = prepareCall(
+      'create_study_packs',
+      { packs: [{ folder: { name: 'Chapter 1' }, note: { title: 'Notes', markdown: 'Body' } }] },
+      ctx
+    );
+    if (!prepared.ok) throw new Error(prepared.error);
+    await expect(prepared.tool.handler(prepared.input, ctx)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(ctx.createFolder).not.toHaveBeenCalled();
+    expect(ctx.createNote).not.toHaveBeenCalled();
+  });
+
+  it('create_study_packs keeps partial successes and item failures visible instead of silently dropping them', async () => {
+    const ctx = context({
+      createQuiz: vi.fn(() => {
+        throw new Error('quiz path failed');
+      })
+    });
+    const out = (await runTool(
+      'create_study_packs',
+      {
+        packs: [
+          {
+            folder: { name: 'Chapter 1' },
+            note: { title: 'Notes', markdown: 'Body' },
+            set: { title: 'Cards', cards: [{ term: 'a', definition: 'b' }] },
+            quiz: { title: 'Quiz', questions: [{ prompt: 'Q?', choices: ['a', 'b'], answer: 0 }] }
+          }
+        ]
+      },
+      ctx
+    )) as Record<string, any>;
+    expect(out.created).toMatchObject({ folders: 1, notes: 1, sets: 1, quizzes: 0 });
+    expect(out.errors).toHaveLength(1);
+    expect(out.errors[0].error).toContain('quiz path failed');
   });
 
   it('move_to_folder moves sets, notes and quizzes, and refuses unknown ids', async () => {

@@ -87,6 +87,26 @@ export function createFolder(name: string, parentId: string | null = null, color
   return folder;
 }
 
+/**
+ * The folder at the end of a path ("Biology / Unit 1"), creating each level
+ * (reusing a same-named folder in the same place) — how an imported deck or
+ * vault hierarchy becomes folders. Deeper paths fold their middle into the
+ * second level's name, because folders nest at most MAX_FOLDER_DEPTH deep.
+ * Null when the path has no names.
+ */
+export function createFolderPath(names: readonly string[]): string | null {
+  const parts = names.map((name) => cleanName(name)).filter(Boolean);
+  if (!parts.length) return null;
+  const path = parts.length > MAX_FOLDER_DEPTH ? [parts[0] as string, parts.slice(1).join(' / ')] : parts;
+  let parentId: string | null = null;
+  for (const name of path) {
+    const folder = createFolder(name, parentId);
+    if (!folder) return parentId;
+    parentId = folder.id;
+  }
+  return parentId;
+}
+
 /** Rename a folder; false (and no change) for a blank name, a missing folder, or a sibling already using that name. */
 export function renameFolder(id: string, name: string): boolean {
   const clean = cleanName(name);

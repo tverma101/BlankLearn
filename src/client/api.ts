@@ -7,6 +7,7 @@ import type {
 } from '../core/types';
 import type { CardEdits, StudyCard } from '../core/facts';
 import type { LearnCheck, LearnRound, LearnState, TestAnswer, TestConfig, TestPaper, TestResult } from '../core/study';
+import { requestViaOfflineWorker } from './offline/transport';
 
 export class ApiError extends Error {
   readonly status?: number;
@@ -72,29 +73,79 @@ function parseProblem(body: unknown, status: number): ProblemDetails | null {
   };
 }
 
-async function requestJson<T>(path: string, init: RequestInit, signal?: AbortSignal): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(path, { ...init, signal });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    throw new ApiError(friendlyMessage(null));
+function resultFromBody<T>(body: unknown, status: number): T {
+  if (status < 200 || status >= 300) {
+    const problem = parseProblem(body, status);
+    throw new ApiError(friendlyMessage(problem), { status, code: problem?.code });
   }
-  const text = await response.text().catch(() => '');
-  let body: unknown = null;
-  if (text) {
+  if (body === null || body === undefined) {
+    throw new ApiError('The study service returned an unexpected response.');
+  }
+  return body as T;
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError';
+}
+
+/**
+ * One JSON API call. The network is tried first; only a network-level
+ * failure (no connection, dead server) or a known-offline browser switches
+ * to the offline worker, which answers with the same contract from
+ * src/core. HTTP error responses are real answers and never fall back, so
+ * validation and generation problems mean the same online and offline.
+ * `/api/health` never falls back: it is the connectivity probe, and the
+ * offline worker would always answer "ok".
+ */
+async function requestJson<T>(path: string, init: RequestInit, signal?: AbortSignal): Promise<T> {
+  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+  const mayFallBack = path !== '/api/health';
+  const knownOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  let networkError: ApiError | null = null;
+
+  if (!mayFallBack || !knownOffline) {
+    let response: Response;
     try {
-      body = JSON.parse(text) as unknown;
-    } catch {
-      body = null;
+      response = await fetch(path, { ...init, signal });
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      networkError = new ApiError(friendlyMessage(null));
+      if (!mayFallBack) throw networkError;
+      response = null as unknown as Response;
+    }
+    if (networkError === null) {
+      const text = await response.text().catch(() => '');
+      let body: unknown = null;
+      if (text) {
+        try {
+          body = JSON.parse(text) as unknown;
+        } catch {
+          body = null;
+        }
+      }
+      return resultFromBody<T>(body, response.status);
     }
   }
-  if (!response.ok) {
-    const problem = parseProblem(body, response.status);
-    throw new ApiError(friendlyMessage(problem), { status: response.status, code: problem?.code });
+
+  // Offline path: the same request, answered by the worker from src/core.
+  const method = (init.method ?? 'GET').toUpperCase();
+  let offlineBody: unknown;
+  if (typeof init.body === 'string') {
+    try {
+      offlineBody = JSON.parse(init.body) as unknown;
+    } catch {
+      offlineBody = undefined;
+    }
   }
-  if (body === null) throw new ApiError('The study service returned an unexpected response.');
-  return body as T;
+  try {
+    const reply = await requestViaOfflineWorker(path, method, offlineBody, signal);
+    return resultFromBody<T>(reply.body, reply.status);
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    // The worker could not answer either: report the original network
+    // failure (or the offline equivalent) exactly as before this fallback.
+    throw networkError ?? new ApiError(friendlyMessage(null));
+  }
 }
 
 /** Generate a public exercise. The response intentionally contains no answers. */

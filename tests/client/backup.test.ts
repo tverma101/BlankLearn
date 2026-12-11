@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildFullBackup, deleteAllData, droppedEntryLabels, formatBytes, ownKeys, parseFullBackup, restoreFullBackup, usedBytes } from '../../src/client/backup';
 import { currentSaveProblem, resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
 import { DEFAULT_GOAL, parseSettings, saveSettings, SETTINGS_KEY } from '../../src/client/settings';
+import { createQuiz, quizStore, recordQuizOutcomes } from '../../src/client/quizzes';
 
 beforeEach(() => localStorage.clear());
 
@@ -19,6 +20,16 @@ describe('full backup', () => {
     expect(restoreFullBackup(backup!)).toBe(true);
     expect(ownKeys()).toEqual(['blanklearn:recent:v1', 'blanklearn:set:v1:abcd1234']);
     expect(localStorage.getItem('other-app')).toBe('x');
+  });
+
+  it('round-trips speech preferences in a full backup', () => {
+    const prefs = JSON.stringify({ termLang: 'fr-FR', definitionLang: 'en-GB', autoplay: true });
+    localStorage.setItem('blanklearn:speech:v1', prefs);
+    const backup = parseFullBackup(buildFullBackup(new Date('2026-12-07T00:00:00Z')));
+    expect(backup?.entries['blanklearn:speech:v1']).toBe(prefs);
+    localStorage.clear();
+    expect(restoreFullBackup(backup!)).toBe(true);
+    expect(localStorage.getItem('blanklearn:speech:v1')).toBe(prefs);
   });
 
   it('refuses a backup whose entries are an array, which would restore as empty', () => {
@@ -75,6 +86,19 @@ describe('full backup', () => {
     expect(restoreFullBackup(backup!)).toBe(true);
     expect(localStorage.getItem('blanklearn:settings:v1')).not.toContain('sk-planted');
     expect(buildFullBackup()).not.toContain('sk-planted');
+  });
+
+  it('round-trips quiz review boxes inside the quizzes entry (#281)', () => {
+    const quiz = createQuiz({
+      title: 'Cells',
+      questions: [{ prompt: 'Which organelle makes ATP?', choices: ['Nucleus', 'Mitochondria'], answer: 1, why: '' }]
+    })!;
+    recordQuizOutcomes(quiz.id, [{ question: 0, correct: false }], 100, 1000);
+    const backup = parseFullBackup(buildFullBackup(new Date('2026-12-07T00:00:00Z')));
+    expect(backup?.entries['blanklearn:quizzes:v1']).toContain('"review"');
+    localStorage.clear();
+    expect(restoreFullBackup(backup!)).toBe(true);
+    expect(quizStore.get(quiz.id)?.review).toEqual({ '0': { box: 1, due: 101, seen: 1, misses: 1 } });
   });
 
   it('deletes only BlankLearn data and reports usage', () => {

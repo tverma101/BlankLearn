@@ -286,7 +286,7 @@ describe('the tool loop (AI-4)', () => {
     expect(result.stopped).toBe('limit');
     expect(p.urls).toHaveLength(MAX_TOOL_STEPS);
     expect(result.turns.filter((t) => t.role === 'tool')).toHaveLength(MAX_TOOL_STEPS);
-    expect(LIMIT_NOTE).toMatch(/Stopped after 6 rounds/);
+    expect(LIMIT_NOTE).toMatch(/Stopped after 24 rounds/);
   });
 
   it('aborts the whole loop, including a tool waiting on the learner', async () => {

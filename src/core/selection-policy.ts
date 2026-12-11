@@ -1,5 +1,5 @@
 import type { ParsedDocument, ParsedTextNode } from './internal.js';
-import type { Candidate, GenerationOptions } from './types.js';
+import type { Candidate, CandidateKind, DifficultyLevel, GenerationOptions } from './types.js';
 import { COMMON_CLAUSE_VERBS } from './illustrative.js';
 
 /** A bare infinitive is a predicate, not a content noun: `… to continue`,
@@ -153,15 +153,64 @@ export function createBlockCapPolicy(args: {
 }
 
 /**
+ * Whether a candidate kind may be blanked automatically at a named level
+ * (ENG-7). Levels add kinds in order: Gentle takes single key terms (words
+ * and one-token chemistry formulas), plus complete card-subject seed phrases
+ * in final selection because those are the note's own top key terms. Focused
+ * adds ordinary multiword terms, Demanding adds numbers and quantities, and
+ * Expert adds math expressions. Manual includes bypass this gate; they are
+ * explicit learner intent.
+ */
+export function kindAllowedAtLevel(level: DifficultyLevel, kind: CandidateKind): boolean {
+  switch (kind) {
+    case 'word':
+    case 'chemistry':
+    case 'explicit':
+      return true;
+    case 'phrase':
+      return level !== 'gentle';
+    case 'number':
+    case 'unit':
+      return level === 'demanding' || level === 'expert';
+    case 'math':
+      return level === 'expert';
+  }
+}
+
+/**
  * Share of the safe, distinct terms a difficulty may blank. The word-based
  * target is an aspirational density; on a real guide the unique complete
  * terms are far fewer than that target, so the difficulty ramp is applied to
  * the pool that actually survived proof, answer visibility, caps and spacing.
- * At 0 two-fifths of the pool is enough for an easy quiz; 100 uses all of it.
+ * The share is anchored per named level (ENG-7) and interpolates inside a
+ * band: Gentle keeps roughly the top third to half of the safe pool, each
+ * higher level keeps more, and Expert at slider 100 uses all of it. Anchors
+ * are spaced so that on a small guide (six to ten safe terms) the top of one
+ * level still differs from the representative settings of the next.
  */
+const POOL_SHARE_ANCHORS: ReadonlyArray<readonly [slider: number, share: number]> = [
+  [0, 0.35],
+  [24, 0.5],
+  [25, 0.66],
+  [44, 0.66],
+  [45, 0.80],
+  [74, 0.84],
+  [75, 0.92],
+  [100, 1],
+];
+
 export function difficultyPoolShare(slider: number): number {
   const clamped = Math.min(100, Math.max(0, slider));
-  return 0.4 + 0.6 * (clamped / 100);
+  for (let i = 1; i < POOL_SHARE_ANCHORS.length; i += 1) {
+    const [hiSlider, hiShare] = POOL_SHARE_ANCHORS[i] as readonly [number, number];
+    if (clamped <= hiSlider) {
+      const [loSlider, loShare] = POOL_SHARE_ANCHORS[i - 1] as readonly [number, number];
+      if (hiSlider === loSlider) return hiShare;
+      const t = (clamped - loSlider) / (hiSlider - loSlider);
+      return loShare + (hiShare - loShare) * t;
+    }
+  }
+  return 1;
 }
 
 /**

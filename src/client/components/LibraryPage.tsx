@@ -10,6 +10,7 @@ import {
   childFolders,
   colorFolder,
   createFolder,
+  createFolderPath,
   folderOptions,
   folderPath,
   folderStore,
@@ -19,9 +20,10 @@ import {
   type Folder,
   type FolderColor
 } from '../folders';
-import { noteStore, notePreview, noteTitle, type Note } from '../notes';
+import { createNote, noteStore, notePreview, noteTitle, type Note } from '../notes';
+import type { ImportedCardGroup, ImportedNoteFile } from '../importFiles';
 import { quizStore, type Quiz } from '../quizzes';
-import { dueCount } from '../progress';
+import { activeReviewItems, dueCount, quizDueCount, quizzesDueCount } from '../progress';
 import type { RecentQuiz } from '../recent';
 import { loadProgress } from '../studyStore';
 import { TOP_BOX } from '../../core/review';
@@ -59,6 +61,8 @@ export type LibraryPageProps = {
   onMergeSets: (ids: readonly string[]) => void;
   onExportSets: (ids: readonly string[]) => void;
   onImportSet: (cards: CardPair[], title: string, folderId: string | null) => void;
+  /** Anki decks: one set per deck, folders from the deck hierarchy, under the folder on screen when a deck has none. */
+  onImportGroups?: (groups: ImportedCardGroup[], baseFolderId: string | null) => void;
   onRestoreSet: (backup: SetBackup) => void;
   importOpen: boolean;
   onImportOpen: (open: boolean) => void;
@@ -224,8 +228,8 @@ export default function LibraryPage(props: LibraryPageProps) {
   const itemCount = (id: string): number =>
     allItems.filter((i) => i.folderId === id).length + childFolders(folders, id).length;
 
-  const totalDue = sets.reduce((n, s) => n + dueCount(loadProgress(s.id), day), 0);
-  const setsMemorized = sets.reduce((n, s) => n + Object.values(loadProgress(s.id).review).filter((r) => r.box === TOP_BOX).length, 0);
+  const totalDue = sets.reduce((n, s) => n + dueCount(loadProgress(s.id), day), 0) + quizzesDueCount(quizzes, day);
+  const setsMemorized = sets.reduce((n, s) => n + activeReviewItems(loadProgress(s.id)).filter(([, r]) => r.box === TOP_BOX).length, 0);
   const libraryEmpty = sets.length === 0 && notes.length === 0 && quizzes.length === 0 && folders.length === 0;
   const totalItems = sets.length + notes.length + quizzes.length;
   const selectedSets = sets.filter((s) => selected.includes(s.id));
@@ -602,6 +606,7 @@ export default function LibraryPage(props: LibraryPageProps) {
     [
       `${item.quiz?.questions.length ?? 0} question${item.quiz?.questions.length === 1 ? '' : 's'}`,
       item.quiz?.best ? `best ${item.quiz.best.correct}/${item.quiz.best.total}` : null,
+      item.quiz && quizDueCount(item.quiz, day) ? `${quizDueCount(item.quiz, day)} due` : null,
       formatDate(item.updatedAt),
       folderMeta(item)
     ]
@@ -722,6 +727,14 @@ export default function LibraryPage(props: LibraryPageProps) {
           askTitle
           actionLabel={(n) => `Create set with ${n} ${n === 1 ? 'card' : 'cards'}`}
           onImport={(pairs, title) => props.onImportSet(pairs, title, currentId)}
+          onImportMany={props.onImportGroups ? (groups) => props.onImportGroups?.(groups, currentId) : undefined}
+          onImportNotes={(notes: ImportedNoteFile[]) => {
+            for (const note of notes) {
+              createNote({ title: note.title, body: note.body, folderId: createFolderPath(note.folderPath) });
+            }
+            props.onImportOpen(false);
+            props.showToast({ text: `Imported ${notes.length} ${notes.length === 1 ? 'note' : 'notes'}.` });
+          }}
           onBackup={(backup) => props.onRestoreSet(backup)}
           onCancel={() => props.onImportOpen(false)}
         />

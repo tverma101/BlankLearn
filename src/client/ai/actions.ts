@@ -47,7 +47,7 @@ export const AUTO_APPROVE_LABELS: Record<AutoApproveTool, string> = {
 };
 
 /** Every save: runs at once by default, behind a card only when confirmSaves is on. */
-export const SAVE_TOOLS = ['create_set', 'add_cards', 'create_notes_set', 'create_note', 'create_quiz', 'create_folder', 'move_to_folder'] as const;
+export const SAVE_TOOLS = ['create_set', 'add_cards', 'create_notes_set', 'create_note', 'create_quiz', 'create_folder', 'create_study_packs', 'move_to_folder'] as const;
 export type SaveTool = (typeof SAVE_TOOLS)[number];
 
 /** What a note, quiz or folder save reports back, enough to link and undo it. */
@@ -144,7 +144,7 @@ export type AppTools = Omit<
   undoAdd: (setId: string, before: CardEdits, after: CardEdits) => boolean;
 };
 
-const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The line a finished write shows under its summary. */
 export function resultDetail(tool: string, result: unknown): string | undefined {
@@ -156,6 +156,18 @@ export function resultDetail(tool: string, result: unknown): string | undefined 
     ];
     const suffix = notes.length ? ` (${notes.join('; ')})` : '';
     return r.added ? `Added ${count(r.added, 'card')}${suffix}.` : `Nothing new to add${suffix}.`;
+  }
+  if (tool === 'create_study_packs') {
+    const created = (r.created && typeof r.created === 'object' ? r.created : {}) as Record<string, unknown>;
+    const parts = [
+      typeof created.folders === 'number' && created.folders ? count(created.folders, 'folder') : '',
+      typeof created.notes === 'number' && created.notes ? count(created.notes, 'note') : '',
+      typeof created.sets === 'number' && created.sets ? count(created.sets, 'set') : '',
+      typeof created.quizzes === 'number' && created.quizzes ? count(created.quizzes, 'quiz', 'quizzes') : ''
+    ].filter(Boolean);
+    const saved = parts.length ? `Saved ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]}` : 'Nothing saved';
+    const failed = Array.isArray(r.errors) ? r.errors.length : 0;
+    return `${saved}${failed ? `; ${count(failed, 'part')} failed` : ''}.`;
   }
   if (tool === 'create_set' || tool === 'create_notes_set') return 'Saved as a set.';
   if (tool === 'create_note') return 'Saved as a note.';
@@ -170,6 +182,17 @@ export function resultHref(tool: string, result: unknown, input?: unknown): stri
   const r = (result && typeof result === 'object' ? result : {}) as Record<string, unknown>;
   const inp = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const id = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+  if (tool === 'create_study_packs') {
+    const packs = Array.isArray(r.packs) ? (r.packs as Array<Record<string, unknown>>) : [];
+    if (packs.length === 1) {
+      const pack = packs[0] ?? {};
+      if (id(pack.folderId)) return `#/folder/${pack.folderId}`;
+      if (id(pack.noteId)) return `#/note/${pack.noteId}`;
+      if (id(pack.setId)) return `#/set/${pack.setId}`;
+      if (id(pack.quizId)) return `#/quiz/${pack.quizId}`;
+    }
+    return packs.length ? '#/library' : undefined;
+  }
   if (tool === 'create_set' || tool === 'create_notes_set') return id(r.setId) ? `#/set/${r.setId}` : undefined;
   if (tool === 'add_cards') return id(r.setId) ? `#/set/${r.setId}` : id(inp.setId) ? `#/set/${inp.setId}` : undefined;
   if (tool === 'create_note') return id(r.id) ? `#/note/${r.id}` : undefined;

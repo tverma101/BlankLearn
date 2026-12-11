@@ -75,8 +75,8 @@ describe('expected-fact gate', () => {
       cuePrecision: 1,
       cueRecall: 1,
       defaultDifficulty: 50,
-      defaultBlankCount: 61,
-      defaultAnswerHits: 61,
+      defaultBlankCount: 60,
+      defaultAnswerHits: 60,
       defaultAnswerFalsePositiveCount: 0,
       defaultAnswerPrecision: 1,
       defaultAnswerRecall: 1,
@@ -181,11 +181,13 @@ describe('expected-fact gate', () => {
     // so the labelled ordinary-prose count is zero and every definition
     // still has an answer.
     expect(point?.ordinaryProseBlankCount).toBe(0);
-    // All four definitions, `symbol of royal authority` (inside the
-    // Storming-of-the-Bastille answer), the `Estates-General` cue, and the
-    // copula complements `representative assembly`, `three estates`,
-    // `revolutionary tribunals` and `mass executions` now have answers.
-    expect(expected?.answerHits).toBe(10);
+    // All four definitions and the `Estates-General` cue now have answers,
+    // as do the copula complements `representative assembly`, `three
+    // estates`, `revolutionary tribunals` and `mass executions`.
+    // `symbol of royal authority` is trimmed at Demanding by the ENG-7
+    // level share and returns at Expert; fact recall stays complete via
+    // the Storming cue in the same answer.
+    expect(expected?.answerHits).toBe(9);
     expect(expected?.answerFalsePositiveCount).toBe(0);
     expect(expected?.answerPrecision).toBe(1);
   });

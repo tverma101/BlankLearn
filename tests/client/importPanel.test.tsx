@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_FORMAT, notesFromCards, parseImport } from '../../src/client/cardIO';
@@ -148,5 +149,76 @@ describe('import capacity', () => {
     // The preview already leaves the duplicate out, so it never counts against the room.
     fireEvent.click(screen.getByRole('button', { name: 'Add 1 card' }));
     expect(onAdd).toHaveBeenCalledWith([{ term: 'Lactate', definition: 'Made without oxygen' }]);
+  });
+});
+
+describe('import files from other apps (#283)', () => {
+  const fixtureFile = (name: string) => new File([readFileSync(`tests/fixtures/import/${name}`)], name);
+  const openFixture = (name: string) => fireEvent.change(screen.getByLabelText('Cards file'), { target: { files: [fixtureFile(name)] } });
+
+  it('previews an Anki deck per deck with its skipped items, then hands the groups over', async () => {
+    const onImportMany = vi.fn();
+    render(<ImportPanel actionLabel={(n) => `Add ${n} cards`} onImport={() => {}} onImportMany={onImportMany} onCancel={() => {}} />);
+    openFixture('anki-bio.apkg');
+    expect(await screen.findByText(/6 cards in 2 decks/)).toBeTruthy();
+    expect(screen.getByText('Biology / Cell energy')).toBeTruthy();
+    expect(screen.getByText('Biology / Cell energy / Respiration')).toBeTruthy();
+    expect(screen.getByText(/Skipped from the file/)).toBeTruthy();
+    expect(screen.getByText('leaf.jpg')).toBeTruthy();
+    expect(screen.getByText('What is ATP synthase?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 6 cards' }));
+    expect(onImportMany).toHaveBeenCalledTimes(1);
+    const groups = onImportMany.mock.calls[0]![0];
+    expect(groups.map((g: { title: string }) => g.title)).toEqual(['Cell energy', 'Respiration']);
+    expect(groups[1].folderPath).toEqual(['Biology', 'Cell energy']);
+    expect(groups[1].cards[0]).toEqual({ term: 'The ______ produces NADH.', definition: 'Krebs cycle · Anaerobic steps first.' });
+  });
+
+  it('flattens an Anki deck into the set being edited when there is no library import', async () => {
+    const onImport = vi.fn();
+    render(<ImportPanel actionLabel={(n) => `Add ${n} cards`} onImport={onImport} onCancel={() => {}} />);
+    openFixture('anki-bio.apkg');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add 6 cards' }));
+    expect(onImport).toHaveBeenCalledTimes(1);
+    expect(onImport.mock.calls[0]![0]).toHaveLength(6);
+  });
+
+  it('imports a Markdown-export zip as notes, and says so where notes cannot go', async () => {
+    const onImportNotes = vi.fn();
+    render(<ImportPanel actionLabel={(n) => `Add ${n} cards`} onImport={() => {}} onImportNotes={onImportNotes} onCancel={() => {}} />);
+    openFixture('obsidian-vault.zip');
+    expect(await screen.findByText(/4 notes — one per file/)).toBeTruthy();
+    expect(screen.getByText('Biology / Unit 1 / Cells')).toBeTruthy();
+    expect(screen.getByText('Empty.md')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Import 4 notes' }));
+    expect(onImportNotes.mock.calls[0]![0]).toHaveLength(4);
+
+    cleanup();
+    render(<ImportPanel actionLabel={(n) => `Add ${n} cards`} onImport={() => {}} onCancel={() => {}} />);
+    openFixture('obsidian-vault.zip');
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('imports as notes from the Library'));
+  });
+
+  it('refuses a malformed .apkg with a readable message', async () => {
+    render(<ImportPanel actionLabel={(n) => `Add ${n} cards`} onImport={() => {}} onCancel={() => {}} />);
+    fireEvent.change(screen.getByLabelText('Cards file'), { target: { files: [new File(['not a deck'], 'broken.apkg')] } });
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain("broken.apkg isn't a zip file"));
+  });
+
+  it('detects Quizlet Export separators on demand', async () => {
+    const onImport = panel();
+    fireEvent.change(box(), { target: { value: 'ATP - energy currency; NADH - electron carrier;' } });
+    expect(screen.getByText(/0 cards · 1 line will be skipped/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Detect Quizlet Export separators' }));
+    expect(await screen.findByText(/Detected/)).toBeTruthy();
+    expect(screen.getByText(/2 cards · room for 198 more/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' }));
+    expect(onImport).toHaveBeenCalledWith(
+      [
+        { term: 'ATP', definition: 'energy currency' },
+        { term: 'NADH', definition: 'electron carrier' }
+      ],
+      ''
+    );
   });
 });

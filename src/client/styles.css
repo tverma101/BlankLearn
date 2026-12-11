@@ -15,12 +15,16 @@
   --mint: #17d69e;
   --amber: #ffc81f;
   --coral: #ff6b4a;
+  --rose: #ff5c8a;
+  --teal: #2dd4bf;
   --lime-soft: #222b05;
   --cobalt-soft: #0c1b3f;
   --violet-soft: #230f40;
   --mint-soft: #06291f;
   --amber-soft: #2b2106;
   --coral-soft: #2e100a;
+  --rose-soft: #2e0a16;
+  --teal-soft: #04231e;
   --on-mode: #0a0e0c;
 
   --blue: #5b8cff;
@@ -84,6 +88,8 @@
   --mint-soft: #e9fbf5;
   --amber-soft: #fff9e5;
   --coral-soft: #fff1ed;
+  --rose-soft: #fff0f4;
+  --teal-soft: #e6faf6;
   --blue: #2f6fff;
   --blue-hover: #1546c2;
   --indigo: #0a0e0c;
@@ -128,6 +134,8 @@
 .c-mint { --c: var(--mint); --soft: var(--mint-soft); }
 .c-amber { --c: var(--amber); --soft: var(--amber-soft); }
 .c-coral { --c: var(--coral); --soft: var(--coral-soft); }
+.c-rose { --c: var(--rose); --soft: var(--rose-soft); }
+.c-teal { --c: var(--teal); --soft: var(--teal-soft); }
 .c-ink { --c: var(--line-strong); --soft: var(--card); }
 
 * { box-sizing: border-box; }
@@ -967,8 +975,8 @@ kbd + kbd { margin-left: 2px; }
 .set-count { margin-left: auto; white-space: nowrap; }
 .mode-grid {
   display: grid;
-  /* Six modes fill two rows of three. */
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  /* Eight modes fill two rows of four. */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px;
   margin: 8px 0 0;
   padding: 1px;
@@ -989,7 +997,6 @@ kbd + kbd { margin-left: 2px; }
   cursor: pointer;
   transition: background 160ms ease;
 }
-.mode-card { grid-column: span 2; }
 .mode-card:hover { background: var(--soft, var(--card-strong)); }
 .mode-card:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .mode-card-top { display: flex; align-items: flex-start; justify-content: space-between; padding-bottom: 22px; }
@@ -1111,6 +1118,22 @@ kbd + kbd { margin-left: 2px; }
 .flash-right:hover { background: var(--ok-bg); box-shadow: inset 0 0 0 1px var(--ok); }
 .flash-keys { margin-top: 2px; }
 .flash-done { display: flex; flex-direction: column; gap: 16px; }
+.flash-speech { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.flash-speech-lang { display: inline-flex; align-items: baseline; gap: 6px; font-size: 13px; color: var(--fg-2); }
+.flash-speech-lang select {
+  min-height: 32px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--inset);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--fg);
+  font: 600 13px var(--font-sans);
+}
+.spell-card { cursor: default; }
+.spell-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.spell-form label { font-size: 13px; font-weight: 600; color: var(--fg-2); }
+@media (prefers-reduced-motion: reduce) { .flash-face { animation: none; } }
 
 /* ── Learn ───────────────────────────────────────────────────────── */
 
@@ -1291,6 +1314,119 @@ kbd + kbd { margin-left: 2px; }
 .match-tile.is-gone { opacity: 0; transform: scale(0.96); pointer-events: none; }
 @keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 
+/* ── Card games: Arcade and Blocks ──────────────────────────────── */
+
+.game-intro { display: flex; flex-direction: column; gap: 12px; }
+.game { display: flex; flex-direction: column; gap: 12px; }
+.game-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.game-score { font-size: 34px; font-variant-numeric: tabular-nums; }
+.game-bar-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.game-timer { height: 8px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.game-timer-fill { display: block; height: 100%; background: var(--c, var(--blue)); transition: width 100ms linear; }
+.game.arcade { --c: var(--rose); }
+.game.blocks { --c: var(--teal); }
+.game.is-calm .game-timer-fill { transition: none; }
+.game-seconds { color: var(--fg-3); }
+.game-prompt-text { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.game-feedback { margin: 0; font-size: 14px; }
+.game-feedback.is-correct { color: var(--ok-ink); }
+.game-feedback.is-wrong, .game-feedback.is-timeout { color: var(--bad-ink); }
+.game-paused { display: flex; flex-direction: column; gap: 10px; }
+.game-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.game-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 56px;
+  padding: 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--fg);
+  font: 500 14px/1.45 var(--font-sans);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: box-shadow 120ms ease, background-color 120ms ease;
+}
+.game-option:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--fg-2); }
+.game-option:disabled { cursor: default; }
+.game-option.is-correct { box-shadow: inset 0 0 0 2px var(--ok); background: var(--ok-bg); }
+.game-option.is-wrong { box-shadow: inset 0 0 0 2px var(--bad); background: var(--bad-bg); animation: shake 300ms ease; }
+.game-option-key {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  font: 600 12px/1 var(--font-mono);
+  background: var(--card-strong);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--fg-2);
+}
+/* The falling prompt: its `top` and upward shift are set from the time left,
+   so it starts at the top and lands at the bottom as the timer runs out. */
+.arcade-zone { position: relative; height: 168px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.arcade-fall { position: absolute; left: 12px; right: 12px; will-change: top, transform; }
+.arcade-prompt {
+  display: block;
+  padding: 10px 14px;
+  background: var(--card-strong);
+  box-shadow: inset 0 0 0 2px var(--c, var(--rose));
+  font: 600 17px/1.35 var(--font-sans);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.game.is-calm .arcade-zone { height: 72px; }
+.game.is-calm .game-option.is-wrong { animation: none; }
+
+/* Blocks board: eight columns, piece-tone cells, a ghost where it will land. */
+.blocks-stage { display: flex; gap: 16px; align-items: flex-start; }
+.blocks-board {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
+  width: min(100%, 380px);
+  padding: 8px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.blocks-cell { aspect-ratio: 1; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); }
+.blocks-cell.tone-0 { background: var(--lime); }
+.blocks-cell.tone-1 { background: var(--cobalt); }
+.blocks-cell.tone-2 { background: var(--violet); }
+.blocks-cell.tone-3 { background: var(--mint); }
+.blocks-cell.tone-4 { background: var(--amber); }
+.blocks-cell.tone-5 { background: var(--coral); }
+.blocks-cell.tone-6 { background: var(--rose); }
+.blocks-cell.is-ghost { background: transparent; box-shadow: inset 0 0 0 2px var(--fg-2); }
+.blocks-cell.is-just-placed { animation: block-drop 180ms ease; }
+@keyframes block-drop { from { transform: translateY(-8px); opacity: 0.4; } }
+.game.is-calm .blocks-cell.is-just-placed { animation: none; }
+.blocks-next { display: flex; flex-direction: column; gap: 8px; }
+.blocks-piece-preview { display: grid; gap: 3px; width: fit-content; }
+.blocks-mini { width: 18px; height: 18px; aspect-ratio: auto; }
+.blocks-mini:not([class*='tone-']) { background: transparent; box-shadow: none; }
+.blocks-columns { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; max-width: 396px; }
+.blocks-column-btn {
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--fg-2);
+  font: 600 13px/1 var(--font-mono);
+  cursor: pointer;
+}
+.blocks-column-btn:hover { box-shadow: inset 0 0 0 1px var(--fg-2); color: var(--fg); }
+.blocks-column-btn.is-aimed { background: var(--c, var(--teal)); color: var(--on-mode); box-shadow: inset 0 0 0 1px var(--c, var(--teal)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .game-option.is-wrong, .blocks-cell.is-just-placed { animation: none; }
+  .game-timer-fill { transition: none; }
+}
+
 /* ── Responsive ──────────────────────────────────────────────────── */
 
 /* Coarse pointers have no keyboard shortcuts to advertise. */
@@ -1337,6 +1473,12 @@ kbd + kbd { margin-left: 2px; }
 @media (max-width: 640px) {
   .match-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .match-tile { min-height: 96px; padding: 8px; font-size: 12px; }
+  .game-options { grid-template-columns: minmax(0, 1fr); }
+  .arcade-zone { height: 136px; }
+  .game.is-calm .arcade-zone { height: 64px; }
+  .blocks-stage { flex-direction: column; }
+  .blocks-board { width: 100%; }
+  .blocks-columns { max-width: none; }
   .match { grid-template-columns: minmax(0, 1fr); }
   .q-body, .q-feedback, .q-close { margin-left: 0; }
   .flash-card { aspect-ratio: auto; min-height: 260px; padding: 40px 18px; }

@@ -36,9 +36,11 @@ function makeEngine(
     algorithmVersion: 'test-v1',
     difficulty: {
       slider: 50,
+      level: 'demanding',
       blanksPer100Words: 10,
       phraseMaxWords: 2,
       includeMathExpressions: true,
+      includeNumbers: true,
       hintLevel: 'length',
       minCandidateScore: 0,
     },
