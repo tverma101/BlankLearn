@@ -43,6 +43,13 @@ describe('upsertRecent', () => {
     expect(list.filter((r) => r.id === recentIdFor('# Notes 3'))).toHaveLength(1);
   });
 
+  it('drops the kept score when manual blank picks change the blank count', () => {
+    let list = upsertRecent([], entry('# A'), 1);
+    list = recordRecentScore(list, '# A', { correct: 2, total: 4 }, 2);
+    const repicked = { ...entry('# A'), blankCount: 2 };
+    expect(upsertRecent(list, repicked, 3)[0].score).toBeNull();
+  });
+
   it('keeps the score at the same difficulty and drops it at a new one', () => {
     let list = upsertRecent([], entry('# A'), 1);
     list = recordRecentScore(list, '# A', { correct: 2, total: 4 }, 2);

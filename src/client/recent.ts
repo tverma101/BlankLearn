@@ -258,7 +258,9 @@ export function upsertRecent(
     blankCount: entry.blankCount,
     updatedAt: now,
     // A new difficulty is a different quiz, so an old score no longer applies.
-    score: previous && previous.difficulty === entry.difficulty ? previous.score : null,
+    // Manual blank picks change the count without the difficulty: a score
+    // out of the old count is not a score for the new set of blanks.
+    score: previous && previous.difficulty === entry.difficulty && previous.blankCount === entry.blankCount ? previous.score : null,
     ...(entry.overrides && (entry.overrides.include?.length || entry.overrides.exclude?.length) ? { overrides: entry.overrides } : {}),
     ...(folderId ? { folderId } : {})
   };
