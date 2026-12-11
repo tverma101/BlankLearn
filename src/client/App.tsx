@@ -1511,8 +1511,14 @@ export default function App() {
     // address, not a stale first render to overwrite. Follow it once instead
     // of replacing it back to Home.
     if (first && location.hash && location.hash !== routeKey) {
-      openRouteRef.current(currentRoute());
-      return;
+      const addressed = currentRoute();
+      // Only a different route means the address changed while storage loaded.
+      // The same route with a legacy or non-canonical spelling still belongs to
+      // this render and is canonicalized below.
+      if (JSON.stringify(addressed) !== JSON.stringify(initialRoute)) {
+        openRouteRef.current(addressed);
+        return;
+      }
     }
     firstRouteSync.current = false;
     if (location.hash === routeKey || (!hasHash() && routeKey === '#/')) return;
