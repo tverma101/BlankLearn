@@ -249,6 +249,19 @@ async function writeRaw(entries: readonly Entry[], removals: readonly string[] =
   await transactionDone(tx);
 }
 
+/** Put each entry only where its key is still absent, in one transaction, so a copy never overwrites a newer value. */
+async function writeAbsentRaw(entries: readonly Entry[]): Promise<void> {
+  if (!database) throw new Error('IndexedDB is not open');
+  const tx = database.transaction(STORE, 'readwrite');
+  const store = tx.objectStore(STORE);
+  entries.forEach((entry) => {
+    const existing = store.get(entry.key);
+    existing.onsuccess = () => {
+      if (existing.result === undefined) store.put(entry);
+    };
+  });
+  await transactionDone(tx);
+}
 
 async function readEntry(db: IDBDatabase, key: string): Promise<string | null> {
   const tx = db.transaction(STORE, 'readonly');
@@ -356,7 +369,7 @@ async function migrateLocalStorage(db: IDBDatabase): Promise<void> {
   const firstMigration = !metaRow;
   const local = nativeLocalStorage();
   const legacy = new Map<string, string>();
-  const journaled: Array<{ id: string; entry: JournalOperation }> = [];
+  const journaled: Array<{ id: string; raw: string; entry: JournalOperation }> = [];
   if (local) {
     for (let i = 0; i < local.length; i += 1) {
       const key = local.key(i);
@@ -365,17 +378,19 @@ async function migrateLocalStorage(db: IDBDatabase): Promise<void> {
       if (key.startsWith(PREFIX)) legacy.set(key, value);
       else if (key.startsWith(JOURNAL_PREFIX)) {
         const parsed = parseJournal(key, value);
-        if (parsed) journaled.push(parsed);
+        if (parsed) journaled.push({ ...parsed, raw: value });
       }
     }
   }
   journaled.sort((a, b) => a.entry.time - b.entry.time || a.entry.writer.localeCompare(b.entry.writer) || a.entry.seq - b.entry.seq);
 
   if (firstMigration && legacy.size) {
-    await writeRaw([...legacy].map(([key, value]) => ({ key, value })));
+    // Another tab may be migrating at the same time and already committing
+    // newer values; only fill keys IndexedDB does not have yet.
+    await writeAbsentRaw([...legacy].map(([key, value]) => ({ key, value })));
     const copied = new Map((await readEntries(db)).map((row) => [row.key, row.value]));
     for (const [key, value] of legacy) {
-      if (copied.get(key) !== value) throw new Error('IndexedDB migration could not be read back');
+      if (!copied.has(key)) throw new Error('IndexedDB migration could not be read back');
       meta.copies[key] = fingerprint(value);
     }
   } else {
@@ -423,8 +438,16 @@ async function migrateLocalStorage(db: IDBDatabase): Promise<void> {
   // this marker fails, localStorage is still intact and the next launch tries again.
   await writeRaw([{ key: MIGRATION_KEY, value: JSON.stringify(meta) }]);
   try {
-    legacy.forEach((_value, key) => local?.removeItem(key));
-    if (!replayFailed) journaled.forEach(({ id }) => local?.removeItem(id));
+    // A pre-upgrade tab may have written since these were read. Keep any copy
+    // that changed so the next launch imports it instead of losing it.
+    legacy.forEach((value, key) => {
+      if (local?.getItem(key) === value) local.removeItem(key);
+    });
+    if (!replayFailed) {
+      journaled.forEach(({ id, raw }) => {
+        if (local?.getItem(id) === raw) local.removeItem(id);
+      });
+    }
   } catch {
     // Keep going with IndexedDB; leftover copies replay idempotently or are
     // recognised by their migration fingerprint.
@@ -694,10 +717,11 @@ export async function replaceClientStorageEntries(entries: Record<string, string
     replaceLocalStorage(clean);
     return;
   }
-  const started = Date.now();
   await runQueued(async () => {
     await replaceRaw([...clean].map(([key, value]) => ({ key, value })));
-    clearJournalEntriesBefore(started);
+    // Every operation journaled before the restore committed was based on the
+    // replaced library; replaying one on the next launch would undo the restore.
+    clearJournalEntriesBefore(Date.now());
     cache.clear();
     durableValues.clear();
     clean.forEach((value, key) => {
