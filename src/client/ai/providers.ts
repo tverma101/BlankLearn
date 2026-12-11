@@ -329,6 +329,9 @@ type OpenCall = { id: string; name: string; args: string; signature?: string };
  */
 export function createStreamReader(provider: ProviderId): { read: (event: SseEvent) => StreamEvent[]; finish: () => StreamEvent[] } {
   const open = new Map<number, OpenCall>();
+  // Index-less OpenAI-style streams: the call most recently touched, so a
+  // fragment with neither index nor id continues it instead of position 0.
+  let lastIndex: number | null = null;
   let geminiCount = 0;
   let finished = false;
   const end = (key: number): StreamEvent[] => {
@@ -407,7 +410,19 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
     const calls = Array.isArray(delta.tool_calls) ? delta.tool_calls : [];
     calls.forEach((raw: unknown, position: number) => {
       if (!isRecord(raw)) return;
-      const index = typeof raw.index === 'number' ? raw.index : position;
+      // Some compatible servers omit `index` and stream one call at a time:
+      // a fragment with a new id opens a new call, and one with neither index
+      // nor id continues the call most recently touched.
+      const rawId = typeof raw.id === 'string' && raw.id ? raw.id : undefined;
+      let index: number;
+      if (typeof raw.index === 'number') index = raw.index;
+      else if (rawId && [...open.values()].some((c) => c.id === rawId)) index = [...open.entries()].find(([, c]) => c.id === rawId)![0];
+      else if (rawId) {
+        index = position;
+        while (open.has(index)) index += 1;
+      } else if (lastIndex !== null && open.has(lastIndex)) index = lastIndex;
+      else index = position;
+      lastIndex = index;
       const fn = isRecord(raw.function) ? raw.function : {};
       let call = open.get(index);
       if (!call) {
