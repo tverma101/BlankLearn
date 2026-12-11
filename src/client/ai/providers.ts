@@ -429,7 +429,12 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
         call = { id: typeof raw.id === 'string' && raw.id ? raw.id : `call_${index}`, name: typeof fn.name === 'string' ? fn.name : '', args: '' };
         open.set(index, call);
         out.push({ type: 'tool-call-start', id: call.id, name: call.name });
-      } else if (!call.name && typeof fn.name === 'string') call.name = fn.name;
+      } else {
+        // A later fragment may carry the real id the first one lacked; the
+        // finished call (and its tool result) must use that id, not ours.
+        if (rawId && call.id === `call_${index}`) call.id = rawId;
+        if (!call.name && typeof fn.name === 'string') call.name = fn.name;
+      }
       if (typeof fn.arguments === 'string' && fn.arguments) {
         call.args += fn.arguments;
         out.push({ type: 'tool-call-arguments', id: call.id, delta: fn.arguments });
