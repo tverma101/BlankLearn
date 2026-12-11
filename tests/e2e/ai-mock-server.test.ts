@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runAgent } from '../../src/client/ai/agent';
 import { AiError, listModels, streamChat, type ChatRequest } from '../../src/client/ai/providers';
-import { startMockAiServer, type MockAiServer } from './mock-ai-server';
+import { PACK, startMockAiServer, type MockAiServer } from './mock-ai-server';
 
 const KEY = 'sk-test-abcdef1234567890';
 let mock: MockAiServer;
@@ -31,6 +31,7 @@ describe('the local mock AI server', () => {
       'mock-429',
       'mock-delay',
       'mock-malformed',
+      'mock-pack',
       'mock-recall',
       'mock-recall-bad',
       'mock-text',
@@ -64,6 +65,35 @@ describe('the local mock AI server', () => {
     expect(result.stopped).toBe('done');
     expect(result.turns.map((t) => t.role)).toEqual(['assistant', 'tool', 'tool', 'assistant']);
     expect(result.turns.at(-1)).toEqual({ role: 'assistant', content: 'Mock reply.' });
+  });
+
+  it('saves a whole pack: folder first, then note, set and quiz into it', async () => {
+    const ran: Array<[string, unknown]> = [];
+    const tools = [
+      { name: 'create_folder', description: 'Make a folder.', parameters: { type: 'object', properties: {} } },
+      { name: 'create_note', description: 'Save a note.', parameters: { type: 'object', properties: {} } },
+      { name: 'create_set', description: 'Save a set.', parameters: { type: 'object', properties: {} } },
+      { name: 'create_quiz', description: 'Save a quiz.', parameters: { type: 'object', properties: {} } }
+    ];
+    const result = await runAgent(
+      { ...request('mock-pack'), tools },
+      async (call, args) => {
+        ran.push([call.name, args]);
+        if (call.name === 'create_folder') return { id: 'folder001', name: PACK.folder, parentId: null };
+        if (call.name === 'create_note') return { id: 'note00001', title: PACK.noteTitle, folderId: 'folder001' };
+        if (call.name === 'create_set') return { setId: 'abc123d4', title: PACK.setTitle, cards: 2, folderId: 'folder001' };
+        return { id: 'quiz00001', title: PACK.quizTitle, questions: 1, folderId: 'folder001' };
+      },
+      new AbortController().signal
+    );
+    expect(ran).toEqual([
+      ['create_folder', { name: PACK.folder }],
+      ['create_note', { title: PACK.noteTitle, markdown: PACK.noteMarkdown, folderId: 'folder001' }],
+      ['create_set', { title: PACK.setTitle, cards: [...PACK.setCards], folderId: 'folder001' }],
+      ['create_quiz', { title: PACK.quizTitle, questions: [...PACK.quizQuestions], folderId: 'folder001' }]
+    ]);
+    expect(result.stopped).toBe('done');
+    expect(result.turns.at(-1)).toEqual({ role: 'assistant', content: PACK.reply });
   });
 
   it('turns 401 and 429 into readable errors without the key', async () => {
