@@ -589,7 +589,8 @@ export default function Assistant({
     const made = newConversation({ setId: attachedId || null, model: choice });
     setThreads((list) => [made, ...list]);
     setActiveId(made.id);
-    setDraft('');
+    // The draft stays: switching conversations keeps it, and New chat is no
+    // different to the person still typing.
     setAttachedId(made.setId ?? contextSetId ?? '');
     setEditing(null);
     setError(null);
