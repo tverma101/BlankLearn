@@ -303,7 +303,17 @@ function quantityUnitEnd(
   if (next === undefined) return null;
   const between = source.slice(endAbs, next.start);
   if (!PLAIN_BETWEEN_RE.test(between)) return null;
-  if (next.acronym) return next.end;
+  if (next.acronym) {
+    // A counted molecule ("2 ATP in the cell") ends the quantity, but an
+    // acronym naming the thing counted ("5 NASA engineers", "Chapter 3 MIT
+    // lectures") is followed by its noun and is not part of the quantity.
+    const after = toks[ti + 2];
+    const boundary =
+      after !== undefined &&
+      (after.sentenceStart || /[.!?\n]/.test(source.slice(next.end, after.start)));
+    if (after && after.cls === 'word' && !boundary && !STOPWORDS.has(after.normalized)) return null;
+    return next.end;
+  }
   return null;
 }
 
