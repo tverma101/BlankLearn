@@ -16,8 +16,20 @@ export type RecallResult = {
 /** Markdown emphasis, code ticks and math delimiters around a term are not part of it. */
 const plain = (s: string) => s.replace(/\*\*|__|`|\\_|\$/g, '').replace(/[*_]/g, ' ');
 
-/** Words of a normalized string, split on anything that is not a letter or digit. */
-const words = (s: string): string[] => normalizeAnswer(plain(s)).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/**
+ * Words of a normalized string, split on anything that is not a letter or
+ * digit. A possessive clings to its word ("cell's" is "cell", not "cell s"),
+ * so writing "cells" or "cell" recalls it either way.
+ */
+const words = (s: string): string[] =>
+  normalizeAnswer(
+    plain(s)
+      .replace(/['’]s(?=[\s.,;:!?)]|$)/gi, '')
+      .replace(/['’](?=[\s.,;:!?)]|$)/g, '')
+      .replace(/['’]/g, '')
+  )
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
 
 /** Singular-ish stem, so "enzymes" recalls "enzyme" and "mitochondria" stays itself. */
 function stem(w: string): string {

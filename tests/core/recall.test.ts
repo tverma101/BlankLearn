@@ -36,6 +36,12 @@ describe('free recall check', () => {
     expect(checkRecall([card('h', 'ion')], 'mitochondrion').recalled).toEqual([]);
   });
 
+  it('treats a possessive as part of the word, not a word of its own', () => {
+    expect(checkRecall([card('x', "Baker's yeast")], 'baker yeast rises').recalled).toEqual(['x']);
+    expect(checkRecall([card('x', "Baker's yeast")], 'bakers yeast').recalled).toEqual(['x']);
+    expect(checkRecall([card('x', "O'Brien")], 'obrien').recalled).toEqual(['x']);
+  });
+
   it('recalls nothing from empty text and is deterministic', () => {
     expect(checkRecall(CARDS, '   ')).toEqual({ recalled: [], missed: ['a', 'b', 'c', 'd', 'e', 'f'] });
     const text = 'Enzymes and mitochondria';
