@@ -216,7 +216,8 @@ describe('audit probes: connections screen', () => {
     const onChange = vi.fn();
     render(<AiConnections ai={{ connections: conns, active: null }} onChange={onChange} />);
     const group = screen.getByRole('group', { name: 'Add a connection' });
-    fireEvent.click(within(group).getByRole('button', { name: 'OpenAI' }));
+    expect(within(group).queryByRole('button', { name: 'OpenAI' })).toBeNull();
+    expect(within(group).getByText(/Remove one to add another/)).toBeTruthy();
     expect(onChange).not.toHaveBeenCalled();
   });
 
