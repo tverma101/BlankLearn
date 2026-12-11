@@ -25,7 +25,7 @@ const words = (s: string): string[] =>
   normalizeAnswer(
     plain(s)
       .replace(/['’]s(?=[\s.,;:!?)]|$)/gi, '')
-      .replace(/(?<=\p{L})['’](?=(?:t|d|m|re|ve|ll)(?!\p{L}))/giu, '')
+      .replace(/(?<=\p{L})['’](?=(?:t|d|m|re|ve|ll)(?!\p{L}))|(?<=(?<!\p{L})o)['’](?=\p{L})/giu, '')
   )
     // Recall is remembered from memory, often on a keyboard with no accent
     // keys: "cafe" recalls "café".
