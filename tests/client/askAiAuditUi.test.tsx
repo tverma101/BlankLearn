@@ -1,0 +1,249 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import Assistant from '../../src/client/components/Assistant';
+import AiConnections from '../../src/client/components/AiConnections';
+import { CONVERSATIONS_KEY } from '../../src/client/ai/conversations';
+import { newConnection, type AiSettings } from '../../src/client/ai/connections';
+import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
+import type { AppTools } from '../../src/client/ai/actions';
+
+const KEY = 'sk-audit-key-123456';
+const SET = { id: 'set1', title: 'Cell biology', sourceMarkdown: '# Cells\n\n- **Mitochondria**: makes ATP\n' };
+const AT = 1_700_000_000_000;
+
+function aiSettings(): AiSettings {
+  setApiKey('openai', KEY);
+  const conn = newConnection('openai', []);
+  return { connections: [conn], active: { connectionId: conn.id, model: conn.defaultModel } };
+}
+
+function seedTwo() {
+  localStorage.setItem(
+    CONVERSATIONS_KEY,
+    JSON.stringify([
+      { id: 'convnew', title: 'Newest chat', createdAt: AT, updatedAt: AT + 20, messages: [{ role: 'user', content: 'Newest question', at: AT + 19 }, { role: 'assistant', content: 'Newest answer', at: AT + 20 }] },
+      { id: 'convold', title: 'Older chat', createdAt: AT, updatedAt: AT, messages: [{ role: 'user', content: 'Older question', at: AT }, { role: 'assistant', content: 'Older answer', at: AT + 1 }] }
+    ])
+  );
+}
+
+function renderAssistant(over: Record<string, unknown> = {}) {
+  const props = {
+    sets: [SET],
+    contextSetId: null,
+    ai: aiSettings(),
+    onAiChange: () => {},
+    onManage: () => {},
+    onPrivacy: () => {},
+    onCreate: () => {},
+    onCreateSet: () => {},
+    onAddCards: () => {},
+    onClose: () => {},
+    request: null,
+    ...over
+  };
+  return render(<Assistant {...props} />);
+}
+
+const box = () => screen.getByLabelText('Message') as HTMLTextAreaElement;
+const data = (v: unknown) => `data: ${JSON.stringify(v)}\n\n`;
+function sse(chunks: string[]): Response {
+  return new Response(new ReadableStream({ start: (c) => (chunks.forEach((x) => c.enqueue(new TextEncoder().encode(x))), c.close()) }), { status: 200 });
+}
+const say = (text: string) => sse([data({ choices: [{ index: 0, delta: { content: text } }] }), 'data: [DONE]\n\n']);
+const call = (id: string, name: string, args: unknown) =>
+  sse([
+    data({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } }] }),
+    data({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }),
+    'data: [DONE]\n\n'
+  ]);
+
+function fakeTools(over: Partial<AppTools> = {}): AppTools {
+  const folders = [{ id: 'folder001', name: 'Biology', parentId: null, createdAt: 1, color: 'cobalt' }];
+  return {
+    sets: () => [SET],
+    progress: () => ({ starred: [], known: [], learning: [], mastery: {}, testBest: null, matchBest: null, cardCount: null, edits: {}, review: {}, attempts: [] }),
+    cards: async () => [],
+    today: () => 20_000,
+    dailyGoal: () => 20,
+    createSet: vi.fn(async () => ({ setId: 'new00001', created: true })),
+    addCards: vi.fn(async () => ({ added: 1, skipped: 0, before: {}, after: {} })),
+    createNotesSet: vi.fn(async () => ({ setId: 'new00002', created: true })),
+    moveSet: vi.fn(async () => true),
+    folders: () => folders,
+    notes: () => [],
+    quizzes: () => [],
+    // Dedupe like the real store: an existing name in the same place comes back.
+    createFolder: vi.fn((name: string, parentId?: string | null) => folders.find((f) => f.name === name && f.parentId === (parentId ?? null)) ?? { id: 'folder002', name, parentId: parentId ?? null, createdAt: 5, color: 'cobalt' }),
+    createNote: vi.fn((input) => ({ id: 'note00001', title: input.title, body: input.markdown, folderId: input.folderId ?? null, createdAt: 7, updatedAt: 7, setId: null })),
+    createQuiz: vi.fn((input) => ({ id: 'quiz00001', title: input.title, questions: input.questions, folderId: input.folderId ?? null, createdAt: 9, updatedAt: 9 })),
+    moveItem: vi.fn(() => true),
+    undoItem: vi.fn(() => true),
+    undoCreate: vi.fn(() => true),
+    undoAdd: vi.fn(() => true),
+    ...over
+  } as AppTools;
+}
+
+async function ask(text: string) {
+  fireEvent.change(box(), { target: { value: text } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  });
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  forgetAllKeys();
+  vi.unstubAllGlobals();
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => (fn(0), 0));
+});
+afterEach(cleanup);
+
+describe('audit probes: assistant chrome', () => {
+  it('deleting another conversation does not stop the streaming reply', async () => {
+    seedTwo();
+    let release: ((r: Response) => void) | null = null;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: unknown, init?: { signal?: AbortSignal }) => {
+        const signal = init?.signal;
+        return new Promise<Response>((resolve, reject) => {
+          release = resolve;
+          signal?.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')), { once: true });
+        });
+      })
+    );
+    renderAssistant();
+    await ask('Streaming question');
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Older chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete Older chat' }));
+    // Still streaming in the newest conversation once the delete settles.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy());
+    await act(async () => {
+      release?.(say('Stream finished.'));
+    });
+    expect(await screen.findByText('Stream finished.')).toBeTruthy();
+  });
+
+  it('New chat keeps the draft being written', async () => {
+    seedTwo();
+    renderAssistant();
+    fireEvent.change(box(), { target: { value: 'Draft worth keeping' } });
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    expect(box().value).toBe('Draft worth keeping');
+  });
+
+  it('references do not carry into another conversation', async () => {
+    seedTwo();
+    renderAssistant();
+    fireEvent.click(screen.getByRole('button', { name: 'Attach materials' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Cell biology/ }));
+    expect(screen.getByText('Set: Cell biology')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    const history = screen.getByRole('region', { name: 'Conversations' });
+    fireEvent.click(within(history).getByRole('button', { name: /^Older chat/ }));
+    expect(screen.getByText('Older answer')).toBeTruthy();
+    expect(screen.queryByText('Set: Cell biology')).toBeNull();
+  });
+
+  it('Escape in the rename box cancels the rename, not the panel', async () => {
+    seedTwo();
+    const onClose = vi.fn();
+    renderAssistant({ onClose });
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Newest chat' }));
+    const input = screen.getByLabelText('Conversation name');
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Conversation name')).toBeNull();
+  });
+
+  it('Enter that confirms IME composition does not pick a slash action', async () => {
+    renderAssistant();
+    fireEvent.change(box(), { target: { value: '/qu' } });
+    expect(screen.getByRole('listbox', { name: 'Study actions' })).toBeTruthy();
+    const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'isComposing', { value: true });
+    fireEvent(box(), ev);
+    expect(box().value).toBe('/qu');
+  });
+});
+
+describe('audit probes: undo honesty', () => {
+  it('offers no Undo for a folder that already existed', async () => {
+    const tools = fakeTools();
+    let i = 0;
+    const replies = [call('c1', 'create_folder', { name: 'Biology' }), say('Folder ready.')];
+    vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
+    renderAssistant({ layout: 'page', tools });
+    await ask('Make a Biology folder');
+    await screen.findByText('Folder ready.');
+    const done = screen.getByRole('group', { name: /^Done: Create folder/ });
+    expect(within(done).queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(tools.undoItem).not.toHaveBeenCalled();
+  });
+
+  it('says it could not undo a move that failed', async () => {
+    const moveSet = vi.fn(async () => true);
+    let moves = 0;
+    moveSet.mockImplementation(async () => {
+      moves += 1;
+      return moves === 1;
+    });
+    const tools = fakeTools({ moveSet });
+    let i = 0;
+    const replies = [call('c1', 'move_to_folder', { kind: 'set', id: 'set1', folderId: 'folder001' }), say('Move complete.')];
+    vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
+    renderAssistant({ layout: 'page', tools });
+    await ask('Move the set into Biology');
+    await screen.findByText('Move complete.');
+    const done = screen.getByRole('group', { name: /^Done: Move/ });
+    fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText(/Couldn't undo/)).toBeTruthy();
+    expect(screen.queryByRole('group', { name: /^Undone: Move/ })).toBeNull();
+  });
+});
+
+describe('audit probes: connections screen', () => {
+  it('does not add a thirteenth connection that a reload would drop', () => {
+    const conns = [];
+    for (let i = 0; i < 12; i += 1) conns.push(newConnection(i % 2 ? 'anthropic' : 'openai', conns));
+    const onChange = vi.fn();
+    render(<AiConnections ai={{ connections: conns, active: null }} onChange={onChange} />);
+    const group = screen.getByRole('group', { name: 'Add a connection' });
+    fireEvent.click(within(group).getByRole('button', { name: 'OpenAI' }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('a slow model load does not overwrite edits made meanwhile', async () => {
+    const conn = newConnection('custom', []);
+    let release: ((r: Response) => void) | null = null;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            release = resolve;
+          })
+      )
+    );
+    function Harness() {
+      const [ai, setAi] = useState<AiSettings>({ connections: [conn], active: { connectionId: conn.id, model: conn.defaultModel } });
+      return <AiConnections ai={ai} onChange={setAi} />;
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Load list' }));
+    const nameInput = screen.getByLabelText('Connection name') as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: 'Renamed box' } });
+    await act(async () => {
+      release?.(new Response(JSON.stringify({ data: [{ id: 'm1' }] }), { status: 200 }));
+    });
+    expect(await screen.findByText(/1 model found/)).toBeTruthy();
+    await waitFor(() => expect((screen.getByLabelText('Connection name') as HTMLInputElement).value).toBe('Renamed box'));
+  });
+});
