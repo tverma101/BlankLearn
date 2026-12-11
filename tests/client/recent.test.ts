@@ -22,6 +22,11 @@ describe('titleFromMarkdown', () => {
     expect(titleFromMarkdown('The Krebs cycle runs in the mitochondrial matrix.')).toBe('The Krebs cycle runs in the…');
   });
 
+  it('ignores headings inside code fences', () => {
+    expect(titleFromMarkdown('```\n# not a title\n```\n\n## Real heading\n\nx')).toBe('Real heading');
+    expect(titleFromMarkdown('```\n# code only\n```\n\nPlain words follow here.')).toBe('Plain words follow here.');
+  });
+
   it('clips long titles and names empty notes', () => {
     expect(titleFromMarkdown(`# ${'x'.repeat(100)}`)).toHaveLength(60);
     expect(titleFromMarkdown('  \n ')).toBe('Untitled notes');

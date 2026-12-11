@@ -77,7 +77,19 @@ async function readDocumentFile(file: File, kind: 'pdf' | 'docx'): Promise<{ tex
  * so the saved set is titled after the file (issue #20). Notes with a heading are unchanged.
  */
 export function withFileTitle(text: string, fileName: string): string {
-  if (text.split('\n').some((line) => /^#{1,6}\s+\S/.test(line.trim()))) return text;
+  // A heading-shaped line inside a code fence is code, not the notes' heading.
+  let fence: string | null = null;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    const f = /^(`{3,}|~{3,})/.exec(line);
+    if (f) {
+      const run = f[1] as string;
+      if (fence === null) fence = run;
+      else if (run[0] === fence[0] && run.length >= fence.length) fence = null;
+      continue;
+    }
+    if (fence === null && /^#{1,6}\s+\S/.test(line)) return text;
+  }
   // Drop Markdown and math markers so the name can't start emphasis, code or a $…$ span.
   const name = fileName
     .replace(/\.[^.]+$/, '')

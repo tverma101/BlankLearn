@@ -53,9 +53,27 @@ function clip(text: string): string {
   return `${text.slice(0, MAX_TITLE_CHARS - 1).trimEnd()}…`;
 }
 
+/** The notes' lines outside code fences: a "# comment" in code is not a heading. */
+function visibleLines(sourceMarkdown: string): string[] {
+  const out: string[] = [];
+  let fence: string | null = null;
+  for (const raw of sourceMarkdown.split('\n')) {
+    const line = raw.trim();
+    const f = /^(`{3,}|~{3,})/.exec(line);
+    if (f) {
+      const run = f[1] as string;
+      if (fence === null) fence = run;
+      else if (run[0] === fence[0] && run.length >= fence.length) fence = null;
+      continue;
+    }
+    if (fence === null) out.push(line);
+  }
+  return out;
+}
+
 /** Plain-text title: the first heading, else the first few words. */
 export function titleFromMarkdown(sourceMarkdown: string): string {
-  const lines = sourceMarkdown.split('\n').map((line) => line.trim());
+  const lines = visibleLines(sourceMarkdown);
   const heading = lines.find((line) => /^#{1,6}\s+\S/.test(line));
   const raw = heading ?? lines.find(Boolean) ?? '';
   const plain = raw

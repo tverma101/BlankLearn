@@ -183,5 +183,6 @@ describe('withFileTitle', () => {
     expect(withFileTitle('Intro\n\n## Part\n\nText.', 'a.md')).toBe('Intro\n\n## Part\n\nText.');
     expect(withFileTitle('Text.', 'cost_$5 *draft*.md')).toBe('# cost 5 draft\n\nText.');
     expect(withFileTitle('Text.', '.md')).toBe('Text.');
+    expect(withFileTitle('```\n# comment\n```\n\nBody.', 'My Notes.md')).toBe('# My Notes\n\n```\n# comment\n```\n\nBody.');
   });
 });
