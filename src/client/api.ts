@@ -8,6 +8,7 @@ import type {
 import type { CardEdits, StudyCard } from '../core/facts';
 import type { LearnCheck, LearnRound, LearnState, TestAnswer, TestConfig, TestPaper, TestResult } from '../core/study';
 import { requestViaOfflineWorker } from './offline/transport';
+import type { OfflineReply } from './offline/handler';
 
 export class ApiError extends Error {
   readonly status?: number;
@@ -94,11 +95,33 @@ function isAbortError(error: unknown): boolean {
  * to the offline worker, which answers with the same contract from
  * src/core. HTTP error responses are real answers and never fall back, so
  * validation and generation problems mean the same online and offline.
- * `/api/health` never falls back: it is the connectivity probe, and the
- * offline worker would always answer "ok".
+ * `/api/health` never falls back on a server deployment: it is the
+ * connectivity probe, and the offline worker would always answer "ok".
+ * Static hosting builds set VITE_STATIC_ENGINE and use the same worker as
+ * the primary engine because no API server exists there.
  */
 async function requestJson<T>(path: string, init: RequestInit, signal?: AbortSignal): Promise<T> {
   if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+  const staticEngine = import.meta.env.VITE_STATIC_ENGINE === 'true';
+  if (staticEngine) {
+    const method = (init.method ?? 'GET').toUpperCase();
+    let offlineBody: unknown;
+    if (typeof init.body === 'string') {
+      try {
+        offlineBody = JSON.parse(init.body) as unknown;
+      } catch {
+        offlineBody = undefined;
+      }
+    }
+    let reply: OfflineReply;
+    try {
+      reply = await requestViaOfflineWorker(path, method, offlineBody, signal);
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      throw new ApiError('The local study engine could not start in this browser.');
+    }
+    return resultFromBody<T>(reply.body, reply.status);
+  }
   const mayFallBack = path !== '/api/health';
   const knownOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
   let networkError: ApiError | null = null;
@@ -137,15 +160,16 @@ async function requestJson<T>(path: string, init: RequestInit, signal?: AbortSig
       offlineBody = undefined;
     }
   }
+  let reply: OfflineReply;
   try {
-    const reply = await requestViaOfflineWorker(path, method, offlineBody, signal);
-    return resultFromBody<T>(reply.body, reply.status);
+    reply = await requestViaOfflineWorker(path, method, offlineBody, signal);
   } catch (error) {
     if (isAbortError(error)) throw error;
     // The worker could not answer either: report the original network
     // failure (or the offline equivalent) exactly as before this fallback.
     throw networkError ?? new ApiError(friendlyMessage(null));
   }
+  return resultFromBody<T>(reply.body, reply.status);
 }
 
 /** Generate a public exercise. The response intentionally contains no answers. */

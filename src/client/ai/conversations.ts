@@ -8,6 +8,7 @@
 import { parseChat, MAX_MESSAGES, type ChatMessage } from './chat';
 import { clientStorage } from '../clientStorage';
 import type { AiChoice } from './connections';
+import { ID_PATTERN } from '../collection';
 
 export const CONVERSATIONS_KEY = 'blanklearn:chat:v2';
 export const LEGACY_CHAT_KEY = 'blanklearn:chat:v1';
@@ -97,7 +98,7 @@ function parseConversation(value: unknown): Conversation | null {
     title: v.title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE_CHARS) || conversationTitle(messages),
     createdAt: v.createdAt,
     updatedAt: v.updatedAt,
-    ...(typeof v.setId === 'string' && /^[0-9a-f]{8}$/.test(v.setId) ? { setId: v.setId } : {}),
+    ...(typeof v.setId === 'string' && ID_PATTERN.test(v.setId) ? { setId: v.setId } : {}),
     ...(isChoice(v.model) ? { model: v.model } : {}),
     messages
   };

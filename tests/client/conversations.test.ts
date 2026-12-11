@@ -35,6 +35,11 @@ function conversation(overrides: Partial<Conversation> = {}): Conversation {
 }
 
 describe('conversation history', () => {
+  it('keeps a random set id across a save and reload (#276)', () => {
+    const raw = JSON.stringify([conversation({ setId: 'mxjcp000abcde' })]);
+    expect(parseConversations(raw, null)[0]?.setId).toBe('mxjcp000abcde');
+  });
+
   it('migrates the v1 thread losslessly and removes v1 only after v2 saves', () => {
     const legacy = [
       { role: 'user', content: 'What is ATP?', at: 10 },
