@@ -79,6 +79,15 @@ type Payload = { kind: Kind; id: string; ids?: readonly string[] };
 
 const KIND_ICON: Record<Kind, 'set' | 'blanks' | 'test'> = { set: 'set', note: 'blanks', quiz: 'test' };
 
+/** Search text with accents and spacing folded away, so "cafe" finds "Café" and a line break reads as a space. */
+const fold = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+
 function formatDate(updatedAt: number): string {
   const day = 24 * 60 * 60 * 1000;
   const startOfToday = new Date().setHours(0, 0, 0, 0);
@@ -160,7 +169,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   const currentFolder = currentId ? folders.find((f) => f.id === currentId) : undefined;
   const path = folderPath(folders, currentId);
 
-  const query = search.trim().toLowerCase();
+  const query = fold(search);
   const searching = query.length > 0;
 
   const allItems: Item[] = [
@@ -169,13 +178,13 @@ export default function LibraryPage(props: LibraryPageProps) {
     ...quizzes.map((quiz) => ({ kind: 'quiz' as const, id: quiz.id, title: quiz.title, folderId: inFolder(quiz.folderId), updatedAt: quiz.updatedAt, quiz }))
   ];
   const matches = (item: Item): boolean => {
-    if (item.kind === 'set') return item.title.toLowerCase().includes(query) || (item.set?.sourceMarkdown.toLowerCase().includes(query) ?? false);
-    if (item.kind === 'note') return item.title.toLowerCase().includes(query) || (item.note?.body.toLowerCase().includes(query) ?? false);
-    return item.title.toLowerCase().includes(query);
+    if (item.kind === 'set') return fold(item.title).includes(query) || fold(item.set?.sourceMarkdown ?? '').includes(query);
+    if (item.kind === 'note') return fold(item.title).includes(query) || fold(item.note?.body ?? '').includes(query);
+    return fold(item.title).includes(query);
   };
   const scoped = searching ? allItems.filter(matches) : allItems.filter((i) => i.folderId === currentId);
   const shownFolders = searching
-    ? folders.filter((f) => f.name.toLowerCase().includes(query))
+    ? folders.filter((f) => fold(f.name).includes(query))
     : childFolders(folders, currentId);
 
   const presentKinds = (['note', 'set', 'quiz'] as Kind[]).filter((k) => scoped.some((i) => i.kind === k));

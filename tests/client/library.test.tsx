@@ -161,6 +161,19 @@ describe('library page', () => {
     void quiz;
   });
 
+  it('finds accented titles and notes without the accents, across line breaks', () => {
+    createNote({ title: 'Café notes', body: 'The Żubr\nsurvey results' });
+    createFolder('Café');
+    setup({ sets: [makeSet('Rivers'), makeSet('Atoms'), makeSet('Poems'), makeSet('Rocks')] });
+    const search = screen.getByLabelText('Search library');
+    fireEvent.change(search, { target: { value: 'cafe' } });
+    expect(screen.getByText('Café notes')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Café' })).toBeTruthy();
+    expect(screen.queryByText('Rivers')).toBeNull();
+    fireEvent.change(search, { target: { value: 'zubr survey' } });
+    expect(screen.getByText('Café notes')).toBeTruthy();
+  });
+
   it('filters by type only when more than one type is around', () => {
     const note = createNote({ title: 'Sunlight notes', body: 'plants' });
     const quiz = createQuiz({
