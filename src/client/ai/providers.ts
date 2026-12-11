@@ -5,50 +5,278 @@
  * stores anything (see keyStore.ts for where the key lives).
  */
 
-export type ProviderId = 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'custom';
+export type ProviderId =
+  | 'openai'
+  | 'anthropic'
+  | 'gemini'
+  | 'openrouter'
+  | 'kilo'
+  | 'cloudflare'
+  | 'groq'
+  | 'deepseek'
+  | 'xai'
+  | 'mistral'
+  | 'together'
+  | 'fireworks'
+  | 'cerebras'
+  | 'custom';
 
+/** How a provider speaks: native Anthropic/Gemini formats, or OpenAI chat completions. */
+export type ProviderWire = 'openai-compatible' | 'anthropic' | 'gemini';
+
+/**
+ * One descriptor per provider. Everything provider-specific (endpoint, key
+ * rules, catalogue quirks, which model families take tools) lives here, so
+ * request building is driven by the descriptor instead of conditionals.
+ * Fixed endpoints are in code, never taken from saved settings: a preset's
+ * key can only ever go to that preset's host. Only `custom` (the learner's
+ * own server) and Cloudflare's account id (not secret) come from settings.
+ */
 export type ProviderInfo = {
   id: ProviderId;
   label: string;
+  /** Short name for buttons and tiles. */
+  short: string;
+  wire: ProviderWire;
   defaultModel: string;
   keyRequired: boolean;
   /** Where to create a key. */
   keyUrl?: string;
   keyPlaceholder: string;
   note?: string;
+  /**
+   * Fixed OpenAI-compatible base URL. Cloudflare's is a template holding
+   * `{accountId}`. Absent for the native wire formats and for `custom`,
+   * whose base the learner supplies.
+   */
+  baseUrl?: string;
+  /** Cloudflare Workers AI only: the account id goes in the URL path. */
+  needsAccountId?: boolean;
+  /** Extra headers on chat requests (OpenRouter's x-title). */
+  extraHeaders?: Readonly<Record<string, string>>;
+  /** The model catalogue is public: no key is sent when listing models. */
+  modelsPublic?: boolean;
+  /** The model list carries context_length, pricing and supported_parameters (OpenRouter, Kilo). */
+  catalogExtras?: boolean;
+  /** Drop non-chat models (embeddings, speech, images…) from the model list. */
+  filterNonChat?: boolean;
+  /** OpenAI's newer models refuse max_tokens. */
+  omitMaxTokens?: boolean;
+  /** Model families known to accept tools, when the model list doesn't say. */
+  toolModels?: RegExp;
+  noToolModels?: RegExp;
 };
 
+const OPENAI_TOOL_MODELS = /^(gpt-[4-9]|gpt-\d{2}|o\d|chatgpt-)/i;
+const OPENAI_NO_TOOLS = /instruct|audio|realtime|search|image/i;
+
+// Fixed endpoints below are the providers' documented OpenAI-compatible base
+// URLs (Groq, DeepSeek, xAI, Mistral, Together, Fireworks and Cerebras each
+// publish one; Kilo's is at kilo.ai/docs/gateway; Cloudflare's template at
+// developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility).
 export const PROVIDERS: readonly ProviderInfo[] = [
-  { id: 'openai', label: 'OpenAI', defaultModel: 'gpt-5-mini', keyRequired: true, keyUrl: 'https://platform.openai.com/api-keys', keyPlaceholder: 'sk-…' },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    short: 'OpenAI',
+    wire: 'openai-compatible',
+    defaultModel: 'gpt-5-mini',
+    keyRequired: true,
+    keyUrl: 'https://platform.openai.com/api-keys',
+    keyPlaceholder: 'sk-…',
+    baseUrl: 'https://api.openai.com/v1',
+    filterNonChat: true,
+    omitMaxTokens: true,
+    toolModels: OPENAI_TOOL_MODELS,
+    noToolModels: OPENAI_NO_TOOLS
+  },
   {
     id: 'anthropic',
     label: 'Anthropic (Claude)',
+    short: 'Claude',
+    wire: 'anthropic',
     defaultModel: 'claude-sonnet-5-5',
     keyRequired: true,
     keyUrl: 'https://console.anthropic.com/settings/keys',
     keyPlaceholder: 'sk-ant-…'
   },
-  { id: 'gemini', label: 'Google Gemini', defaultModel: 'gemini-2.5-flash', keyRequired: true, keyUrl: 'https://aistudio.google.com/apikey', keyPlaceholder: 'AIza…' },
+  {
+    id: 'gemini',
+    label: 'Google Gemini',
+    short: 'Gemini',
+    wire: 'gemini',
+    defaultModel: 'gemini-2.5-flash',
+    keyRequired: true,
+    keyUrl: 'https://aistudio.google.com/apikey',
+    keyPlaceholder: 'AIza…'
+  },
   {
     id: 'openrouter',
     label: 'OpenRouter (many models)',
+    short: 'OpenRouter',
+    wire: 'openai-compatible',
     defaultModel: 'openrouter/auto',
     keyRequired: true,
     keyUrl: 'https://openrouter.ai/keys',
-    keyPlaceholder: 'sk-or-…'
+    keyPlaceholder: 'sk-or-…',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    extraHeaders: { 'x-title': 'BlankLearn' },
+    modelsPublic: true,
+    catalogExtras: true
+  },
+  {
+    id: 'kilo',
+    label: 'Kilo Gateway',
+    short: 'Kilo',
+    wire: 'openai-compatible',
+    defaultModel: 'anthropic/claude-sonnet-4.6',
+    // Kilo's gateway serves free models anonymously; paid models need a key.
+    keyRequired: false,
+    keyUrl: 'https://app.kilo.ai',
+    keyPlaceholder: '…',
+    note: 'One key for hundreds of models. Free models work without a key; paid models need one. Model ids look like anthropic/claude-sonnet-4.6.',
+    baseUrl: 'https://ai-gateway.kilo.ai/api/v1',
+    modelsPublic: true,
+    catalogExtras: true,
+    filterNonChat: true,
+    toolModels: /^(anthropic\/claude|openai\/(gpt-[4-9]|gpt-\d{2}|o\d)|google\/gemini|x-ai\/grok|deepseek\/deepseek|moonshotai\/kimi|mistral\/)/i,
+    noToolModels: /(embed|image|audio|video|imagine)/i
+  },
+  {
+    id: 'cloudflare',
+    label: 'Cloudflare Workers AI',
+    short: 'Cloudflare',
+    wire: 'openai-compatible',
+    defaultModel: '@cf/meta/llama-3.1-8b-instruct',
+    keyRequired: true,
+    keyUrl: 'https://dash.cloudflare.com/profile/api-tokens',
+    keyPlaceholder: '…',
+    note: 'Add your Cloudflare account ID in Settings (it is not secret); the API token is the key. The dashboard Workers AI page shows both.',
+    baseUrl: 'https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1',
+    needsAccountId: true,
+    filterNonChat: true
+  },
+  {
+    id: 'groq',
+    label: 'Groq',
+    short: 'Groq',
+    wire: 'openai-compatible',
+    defaultModel: 'llama-3.1-8b-instant',
+    keyRequired: true,
+    keyUrl: 'https://console.groq.com/keys',
+    keyPlaceholder: 'gsk_…',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    filterNonChat: true
+  },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    short: 'DeepSeek',
+    wire: 'openai-compatible',
+    defaultModel: 'deepseek-flash',
+    keyRequired: true,
+    keyUrl: 'https://platform.deepseek.com/api_keys',
+    keyPlaceholder: 'sk-…',
+    baseUrl: 'https://api.deepseek.com',
+    filterNonChat: true,
+    toolModels: /^deepseek-/i
+  },
+  {
+    id: 'xai',
+    label: 'xAI (Grok)',
+    short: 'xAI',
+    wire: 'openai-compatible',
+    defaultModel: 'grok-4.7',
+    keyRequired: true,
+    keyUrl: 'https://console.x.ai',
+    keyPlaceholder: 'xai-…',
+    baseUrl: 'https://api.x.ai/v1',
+    filterNonChat: true,
+    toolModels: /^grok-/i,
+    noToolModels: /imagine|embed/i
+  },
+  {
+    id: 'mistral',
+    label: 'Mistral AI',
+    short: 'Mistral',
+    wire: 'openai-compatible',
+    defaultModel: 'mistral-small-latest',
+    keyRequired: true,
+    keyUrl: 'https://console.mistral.ai/api-keys',
+    keyPlaceholder: '…',
+    baseUrl: 'https://api.mistral.ai/v1',
+    filterNonChat: true,
+    toolModels: /^(mistral-|magistral-|codestral)/i,
+    noToolModels: /embed|title|moderation/i
+  },
+  {
+    id: 'together',
+    label: 'Together AI',
+    short: 'Together',
+    wire: 'openai-compatible',
+    defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+    keyRequired: true,
+    keyUrl: 'https://api.together.ai/settings/projects/~current/api-keys',
+    keyPlaceholder: '…',
+    baseUrl: 'https://api.together.ai/v1',
+    filterNonChat: true
+  },
+  {
+    id: 'fireworks',
+    label: 'Fireworks AI',
+    short: 'Fireworks',
+    wire: 'openai-compatible',
+    defaultModel: 'accounts/fireworks/models/gpt-oss-120b',
+    keyRequired: true,
+    keyUrl: 'https://app.fireworks.ai/settings/users/api-keys',
+    keyPlaceholder: 'fw_…',
+    baseUrl: 'https://api.fireworks.ai/inference/v1',
+    filterNonChat: true
+  },
+  {
+    id: 'cerebras',
+    label: 'Cerebras',
+    short: 'Cerebras',
+    wire: 'openai-compatible',
+    defaultModel: 'llama-3.3-70b',
+    keyRequired: true,
+    keyUrl: 'https://cloud.cerebras.ai',
+    keyPlaceholder: 'csk-…',
+    baseUrl: 'https://api.cerebras.ai/v1',
+    filterNonChat: true
   },
   {
     id: 'custom',
     label: 'OpenAI-compatible server',
+    short: 'Local server',
+    wire: 'openai-compatible',
     defaultModel: 'llama3.2',
     keyRequired: false,
     keyPlaceholder: 'optional',
-    note: 'Ollama, LM Studio, Groq, Together, vLLM and others. A local server must allow requests from this site (Ollama: set OLLAMA_ORIGINS).'
+    note: 'Ollama, LM Studio, vLLM and any server not listed above. A local server must allow requests from this site (Ollama: set OLLAMA_ORIGINS).'
   }
 ];
 
 export function providerInfo(id: ProviderId): ProviderInfo {
   return PROVIDERS.find((p) => p.id === id) ?? (PROVIDERS[0] as ProviderInfo);
+}
+
+/** A Cloudflare account id: letters, digits and dashes, as the dashboard shows it. Not secret. */
+const ACCOUNT_ID = /^[A-Za-z0-9-]{1,64}$/;
+
+export const isAccountId = (v: unknown): v is string => typeof v === 'string' && ACCOUNT_ID.test(v.trim());
+
+/** The resolved Workers AI base URL for an account id, or '' when the id is not usable. */
+export function cloudflareBaseUrl(accountId: string): string {
+  const id = accountId.trim();
+  return ACCOUNT_ID.test(id) ? `https://api.cloudflare.com/client/v4/accounts/${id}/ai/v1` : '';
+}
+
+const CLOUDFLARE_BASE = /^https:\/\/api\.cloudflare\.com\/client\/v4\/accounts\/([A-Za-z0-9-]{1,64})\/ai\/v1$/;
+
+/** The account id inside a resolved Cloudflare base URL, or '' when it is not one. */
+export function cloudflareAccountId(baseUrl: string): string {
+  return CLOUDFLARE_BASE.exec(baseUrl.replace(/\/+$/, ''))?.[1] ?? '';
 }
 
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
@@ -80,8 +308,15 @@ export type ChatRequest = {
   provider: ProviderId;
   model: string;
   apiKey: string;
-  /** OpenAI-compatible base URL, used by `custom` only. */
+  /**
+   * Endpoint override, honoured only where the learner owns the address:
+   * `custom` (their server) and Cloudflare (the resolved account URL).
+   * Fixed presets ignore it and always use their documented host, so a
+   * saved or crafted value can never redirect a preset's key elsewhere.
+   */
   baseUrl?: string;
+  /** Cloudflare Workers AI account id (not secret). Used when baseUrl is not a resolved Cloudflare URL. */
+  accountId?: string;
   system: string;
   messages: readonly AgentTurn[];
   /** Tools offered to the model; omitted or empty for a plain chat. */
@@ -184,6 +419,22 @@ function geminiContents(turns: readonly AgentTurn[]): GeminiContent[] {
   return out;
 }
 
+/**
+ * The OpenAI-compatible base URL for a request: the learner's server for
+ * `custom`, the account URL for Cloudflare, else the preset's fixed host.
+ * '' when the address is missing or unusable (callers say why).
+ */
+function compatBase(req: Pick<ChatRequest, 'provider' | 'baseUrl' | 'accountId'>): string {
+  if (req.provider === 'custom') return trimSlash(req.baseUrl ?? '');
+  const info = providerInfo(req.provider);
+  if (info.needsAccountId) {
+    const given = trimSlash(req.baseUrl ?? '');
+    if (CLOUDFLARE_BASE.test(given)) return given;
+    return cloudflareBaseUrl(req.accountId ?? cloudflareAccountId(given));
+  }
+  return trimSlash(info.baseUrl ?? '');
+}
+
 /** The HTTP request for one streamed chat reply. Keys go in headers, never in the URL. */
 export function buildRequest(req: ChatRequest): { url: string; init: { method: 'POST'; headers: Record<string, string>; body: string } } {
   const model = req.model.trim() || providerInfo(req.provider).defaultModel;
@@ -230,17 +481,11 @@ export function buildRequest(req: ChatRequest): { url: string; init: { method: '
         }
       };
     default: {
-      const base =
-        req.provider === 'openai'
-          ? 'https://api.openai.com/v1'
-          : req.provider === 'openrouter'
-            ? 'https://openrouter.ai/api/v1'
-            : trimSlash(req.baseUrl ?? '');
-      const headers: Record<string, string> = { ...json };
+      const info = providerInfo(req.provider);
+      const headers: Record<string, string> = { ...json, ...info.extraHeaders };
       if (req.apiKey) headers.authorization = `Bearer ${req.apiKey}`;
-      if (req.provider === 'openrouter') headers['x-title'] = 'BlankLearn';
       return {
-        url: `${base}/chat/completions`,
+        url: `${compatBase(req)}/chat/completions`,
         init: {
           method: 'POST',
           headers,
@@ -248,7 +493,7 @@ export function buildRequest(req: ChatRequest): { url: string; init: { method: '
             model,
             stream: true,
             // OpenAI's newer models refuse max_tokens; elsewhere it keeps OpenRouter from reserving a model's whole limit.
-            ...(req.provider === 'openai' ? {} : { max_tokens: req.maxTokens ?? 8192 }),
+            ...(info.omitMaxTokens ? {} : { max_tokens: req.maxTokens ?? 8192 }),
             messages: openAiMessages(req.system, req.messages),
             ...(tools.length
               ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) }
@@ -294,12 +539,13 @@ export function readDelta(provider: ProviderId, event: SseEvent): { text?: strin
   if (!isRecord(value)) return {};
   const error = isRecord(value.error) && typeof value.error.message === 'string' ? value.error.message : undefined;
   if (error) return { error };
-  if (provider === 'anthropic') {
+  const wire = providerInfo(provider).wire;
+  if (wire === 'anthropic') {
     if (value.type === 'message_stop') return { done: true };
     const delta = value.delta;
     return isRecord(delta) && delta.type === 'text_delta' && typeof delta.text === 'string' ? { text: delta.text } : {};
   }
-  if (provider === 'gemini') {
+  if (wire === 'gemini') {
     const candidate = Array.isArray(value.candidates) ? value.candidates[0] : undefined;
     const parts = isRecord(candidate) && isRecord(candidate.content) && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
     const text = parts.map((p: unknown) => (isRecord(p) && typeof p.text === 'string' && p.thought !== true ? p.text : '')).join('');
@@ -356,8 +602,9 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
     const error = isRecord(value.error) && typeof value.error.message === 'string' ? value.error.message : undefined;
     if (error) return [{ type: 'error', message: error }];
     const out: StreamEvent[] = [];
+    const wire = providerInfo(provider).wire;
 
-    if (provider === 'anthropic') {
+    if (wire === 'anthropic') {
       const index = typeof value.index === 'number' ? value.index : -1;
       if (value.type === 'content_block_start' && isRecord(value.content_block) && value.content_block.type === 'tool_use') {
         const id = typeof value.content_block.id === 'string' ? value.content_block.id : `toolu_${index}`;
@@ -377,7 +624,7 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
       return out;
     }
 
-    if (provider === 'gemini') {
+    if (wire === 'gemini') {
       const candidate = Array.isArray(value.candidates) ? value.candidates[0] : undefined;
       const parts = isRecord(candidate) && isRecord(candidate.content) && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
       for (const part of parts) {
@@ -476,6 +723,7 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
   const info = providerInfo(req.provider);
   if (info.keyRequired && !req.apiKey.trim()) throw new AiError(`Add your ${info.label} key in Settings first.`);
   if (req.provider === 'custom' && !/^https?:\/\//.test(req.baseUrl ?? '')) throw new AiError('Set the server address in Settings first.');
+  if (info.needsAccountId && !compatBase(req)) throw new AiError('Add your Cloudflare account ID in Settings first.');
   const { url, init } = buildRequest(req);
   let res: Response;
   try {
@@ -539,18 +787,42 @@ export type ModelInfo = { id: string; context?: number; tools?: boolean; priceIn
 /** At most this many models are kept from one provider's list. */
 export const MAX_MODELS = 500;
 
-/** Not chat models: OpenAI's list also holds speech, image and embedding models. */
-const NOT_CHAT = /(embed|whisper|tts|dall-e|moderation|davinci|babbage|transcribe|image|realtime|audio|search-preview|sora|computer-use)/i;
+/** Not chat models: provider lists also hold speech, image and embedding models. */
+const NOT_CHAT = /(embed|whisper|tts|dall-e|moderation|davinci|babbage|transcribe|image|realtime|audio|search-preview|sora|computer-use|video|imagine|voice)/i;
 
 const num = (v: unknown): number | undefined => {
   const n = typeof v === 'string' ? Number(v) : v;
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined;
 };
 
+/** Workers AI model search: `{ result: [{ name: '@cf/…', task, properties: [{ property_id: 'context_window', value }] }] }`. */
+function parseCloudflareModels(body: unknown): ModelInfo[] {
+  const out: ModelInfo[] = [];
+  const list = isRecord(body) && Array.isArray(body.result) ? body.result : [];
+  for (const m of list) {
+    if (!isRecord(m)) continue;
+    const id = typeof m.name === 'string' ? m.name : typeof m.id === 'string' ? m.id : '';
+    if (!id.trim() || id.length > 200 || NOT_CHAT.test(id)) continue;
+    const task = typeof m.task === 'string' ? m.task : isRecord(m.task) && typeof m.task.name === 'string' ? m.task.name : '';
+    if (task && !/text generation/i.test(task)) continue;
+    const info: ModelInfo = { id };
+    let context: number | undefined = num(m.context_window) ?? num(m.context_length);
+    if (context === undefined && Array.isArray(m.properties)) {
+      for (const p of m.properties) {
+        if (isRecord(p) && p.property_id === 'context_window') context = num(p.value);
+      }
+    }
+    if (context !== undefined) info.context = context;
+    out.push(info);
+  }
+  return out;
+}
+
 /** The models in a provider's list response, chat models only, sorted by id. */
 export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[] {
+  const desc = providerInfo(provider);
   const out: ModelInfo[] = [];
-  if (provider === 'gemini') {
+  if (desc.wire === 'gemini') {
     const list = isRecord(body) && Array.isArray(body.models) ? body.models : [];
     for (const m of list) {
       if (!isRecord(m) || typeof m.name !== 'string') continue;
@@ -558,26 +830,29 @@ export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[]
       if (!methods.includes('generateContent')) continue;
       out.push({ id: m.name.replace(/^models\//, ''), context: num(m.inputTokenLimit), tools: true });
     }
+  } else if (desc.needsAccountId) {
+    out.push(...parseCloudflareModels(body));
   } else {
     const list = isRecord(body) && Array.isArray(body.data) ? body.data : [];
     for (const m of list) {
       if (!isRecord(m) || typeof m.id !== 'string' || !m.id.trim() || m.id.length > 200) continue;
-      if (provider === 'openai' && NOT_CHAT.test(m.id)) continue;
+      if (desc.filterNonChat && NOT_CHAT.test(m.id)) continue;
       const info: ModelInfo = { id: m.id };
       // Some OpenAI-compatible servers state whether a model accepts tools;
       // OpenAI's own list does not, so this stays optional.
       if (typeof m.tools === 'boolean') info.tools = m.tools;
-      if (provider === 'openrouter') {
+      if (desc.catalogExtras) {
         info.context = num(m.context_length);
-        const params = Array.isArray(m.supported_parameters) ? m.supported_parameters : [];
-        info.tools = params.includes('tools');
+        if (Array.isArray(m.supported_parameters)) info.tools = m.supported_parameters.includes('tools');
         const pricing = isRecord(m.pricing) ? m.pricing : {};
         const pin = num(pricing.prompt);
         const pout = num(pricing.completion);
         if (pin !== undefined) info.priceIn = Math.round(pin * 1e6 * 1000) / 1000;
         if (pout !== undefined) info.priceOut = Math.round(pout * 1e6 * 1000) / 1000;
-      } else if (provider === 'anthropic') {
-        info.tools = true;
+      } else {
+        const context = num(m.context_length) ?? num(m.max_context_length);
+        if (context !== undefined) info.context = context;
+        if (desc.wire === 'anthropic') info.tools = true;
       }
       out.push(info);
     }
@@ -589,8 +864,14 @@ export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[]
     .slice(0, MAX_MODELS);
 }
 
-/** The request that lists a connection's models. Keys go in headers, never the URL. */
-export function buildModelsRequest(provider: ProviderId, apiKey: string, baseUrl = ''): { url: string; headers: Record<string, string> } {
+/**
+ * The request that lists a connection's models. Keys go in headers, never
+ * the URL. For Cloudflare, `baseUrl` is the resolved account URL (or pass
+ * `accountId`): its OpenAI-compatible `/models` answers 405, so the
+ * documented model-search endpoint is used instead.
+ */
+export function buildModelsRequest(provider: ProviderId, apiKey: string, baseUrl = '', accountId = ''): { url: string; headers: Record<string, string> } {
+  const info = providerInfo(provider);
   switch (provider) {
     case 'anthropic':
       return {
@@ -599,11 +880,17 @@ export function buildModelsRequest(provider: ProviderId, apiKey: string, baseUrl
       };
     case 'gemini':
       return { url: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', headers: { 'x-goog-api-key': apiKey } };
-    case 'openrouter':
-      // The catalogue is public; no key needed.
-      return { url: 'https://openrouter.ai/api/v1/models', headers: {} };
     default: {
-      const base = provider === 'openai' ? 'https://api.openai.com/v1' : trimSlash(baseUrl);
+      if (info.needsAccountId) {
+        const id = cloudflareAccountId(baseUrl) || (isAccountId(accountId) ? accountId.trim() : '');
+        const url = `https://api.cloudflare.com/client/v4/accounts/${id}/ai/models/search?task=Text%20Generation`;
+        return { url, headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {} };
+      }
+      if (info.modelsPublic) {
+        // The catalogue is public; no key needed.
+        return { url: `${trimSlash(info.baseUrl ?? '')}/models`, headers: {} };
+      }
+      const base = provider === 'custom' ? trimSlash(baseUrl) : trimSlash(info.baseUrl ?? '');
       return { url: `${base}/models`, headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {} };
     }
   }
@@ -615,12 +902,14 @@ export async function listModels(
   apiKey: string,
   baseUrl = '',
   signal?: AbortSignal,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  accountId = ''
 ): Promise<ModelInfo[]> {
   const info = providerInfo(provider);
-  if (info.keyRequired && provider !== 'openrouter' && !apiKey.trim()) throw new AiError(`Add your ${info.label} key first.`);
+  if (info.keyRequired && !info.modelsPublic && !apiKey.trim()) throw new AiError(`Add your ${info.label} key first.`);
   if (provider === 'custom' && !/^https?:\/\//.test(baseUrl)) throw new AiError('Set the server address first.');
-  const { url, headers } = buildModelsRequest(provider, apiKey, baseUrl);
+  if (info.needsAccountId && !cloudflareAccountId(baseUrl) && !isAccountId(accountId)) throw new AiError('Add your Cloudflare account ID first.');
+  const { url, headers } = buildModelsRequest(provider, apiKey, baseUrl, accountId);
   let res: Response;
   try {
     res = await fetchImpl(url, { method: 'GET', headers, signal });

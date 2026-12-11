@@ -17,7 +17,7 @@ import { getApiKey, isRemembered, setApiKey, useApiKey } from '../ai/keyStore';
 import { canRemember } from '../ai/keyVault';
 import ProviderLogo from './ProviderLogo';
 import { useScrollFade } from './useScrollFade';
-import { AiError, listModels, PROVIDERS, providerInfo, streamChat, type ProviderId } from '../ai/providers';
+import { AiError, cloudflareBaseUrl, listModels, PROVIDERS, providerInfo, streamChat, type ProviderId } from '../ai/providers';
 
 /** "just now", "5 min ago", "3 h ago", or a date, for when a connection was last tested. */
 export function testedAgo(at: number, now: number): string {
@@ -249,7 +249,7 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
   const loadModels = async () => {
     setStatus({ state: 'busy', text: 'Loading models…' });
     try {
-      const models = await listModels(connection.type, getApiKey(connection.id), connection.baseUrl);
+      const models = await listModels(connection.type, getApiKey(connection.id), connection.baseUrl, undefined, undefined, connection.accountId);
       change((c) => ({ ...c, models, fetchedAt: Date.now() }));
       setStatus({ state: 'ok', text: `${models.length} ${models.length === 1 ? 'model' : 'models'} found. Tick the ones you want in the model picker.` });
     } catch (err) {
@@ -266,6 +266,7 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
         model: connection.defaultModel,
         apiKey: getApiKey(connection.id),
         baseUrl: connection.baseUrl,
+        accountId: connection.accountId,
         system: 'Reply with the single word OK.',
         messages: [{ role: 'user', content: 'Say OK.' }],
         maxTokens: 16
@@ -282,7 +283,7 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
   };
   const lastTest = connection.test;
   const endpointWarning =
-    connection.type === 'custom'
+    connection.type === 'custom' || connection.type === 'cloudflare'
       ? insecureEndpointWarning(typeof window === 'undefined' ? '' : window.location.href, connection.baseUrl)
       : null;
 
@@ -347,12 +348,44 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
           />
         </label>
       )}
-      {connection.type === 'custom' && endpointWarning && (
+      {connection.type === 'cloudflare' && (
+        <label className="conn-row">
+          <span className="conn-label">Account</span>
+          <input
+            className="text-input"
+            value={connection.accountId}
+            placeholder="Cloudflare account ID"
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(event) => {
+              const accountId = event.target.value.trim();
+              change((c) => ({ ...c, accountId, baseUrl: cloudflareBaseUrl(accountId) }));
+            }}
+          />
+        </label>
+      )}
+      {connection.type === 'cloudflare' && (
+        <p className="meta conn-note">
+          {connection.baseUrl ? (
+            <>
+              Endpoint: <code>{connection.baseUrl}</code>
+            </>
+          ) : (
+            'No account ID yet: chat and model loading wait until one is set. The ID is not secret; your token stays in the Key field below.'
+          )}
+        </p>
+      )}
+      {info.baseUrl && !info.needsAccountId && connection.type !== 'custom' && (
+        <p className="meta conn-note">
+          Endpoint: <code>{info.baseUrl}</code>
+        </p>
+      )}
+      {endpointWarning && (
         <p className="field-error conn-note" role="status">
           {endpointWarning}
         </p>
       )}
-      {connection.type === 'custom' && info.note && <p className="meta conn-note">{info.note}</p>}
+      {info.note && <p className="meta conn-note">{info.note}</p>}
       <div className="conn-row">
         <span className="conn-label">Key</span>
         <KeyForm connection={connection} />
