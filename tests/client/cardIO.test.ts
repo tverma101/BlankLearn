@@ -81,6 +81,16 @@ describe('parseImport', () => {
     expect(lines[5]).toBe('ordinary,mid-text = is fine');
   });
 
+  it('shields formula-leading cells in TSV exports the same way', () => {
+    const tsv = toTsv([
+      { term: '=2+5', definition: 'crafted' },
+      { term: 'ATP', definition: 'energy' }
+    ]);
+    const lines = tsv.split('\n');
+    expect(lines[0]).toBe("'=2+5\tcrafted");
+    expect(lines[1]).toBe('ATP\tenergy');
+  });
+
   it('round-trips ordinary terms exactly and keeps the shield on formula-leading ones', () => {
     // Documented round-trip behavior: the protective apostrophe is part of the
     // file, so re-importing a formula-leading term keeps it (an import cannot

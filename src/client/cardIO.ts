@@ -160,7 +160,12 @@ export function toCsv(cards: readonly CardPair[]): string {
 }
 
 export function toTsv(cards: readonly CardPair[]): string {
-  return cards.map((c) => `${c.term.replace(/[\t\n]/g, ' ')}\t${c.definition.replace(/[\t\n]/g, ' ')}`).join('\n') + '\n';
+  // TSVs opened in a spreadsheet evaluate formula-leading cells like CSVs.
+  const cell = (t: string) => {
+    const flat = t.replace(/[\t\n]/g, ' ');
+    return /^[=+\-@]/.test(flat) ? `'${flat}` : flat;
+  };
+  return cards.map((c) => `${cell(c.term)}\t${cell(c.definition)}`).join('\n') + '\n';
 }
 
 /** Notes for an import-only set: a heading and one "**term**: definition" item per card. */
