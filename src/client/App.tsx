@@ -1443,8 +1443,9 @@ export default function App() {
         if (!setId) throw new Error('Those notes could not be turned into a set. The learner sees why on screen.');
         return { setId, created };
       },
-      undoCreate: (setId) => {
-        if (!exists(setId) || loadProgress(setId).attempts.length) return false;
+      undoCreate: (setId, sourceMarkdown) => {
+        const saved = recentRef.current.find((set) => set.id === setId);
+        if (!saved || saved.sourceMarkdown !== sourceMarkdown || loadProgress(setId).attempts.length) return false;
         if (openSetIdRef.current === setId) latest.current.goTo('library');
         latest.current.deleteSets([setId]);
         return true;

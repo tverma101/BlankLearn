@@ -35,7 +35,7 @@ import { referenceBlock, type AiReference } from '../ai/references';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, type AgentTurn } from '../ai/providers';
 import { prepareCall, toolDefinitions, type ToolContext } from '../ai/tools';
-import { fileStem, type CardPair } from '../cardIO';
+import { fileStem, notesFromCards, type CardPair } from '../cardIO';
 import { copyText, downloadTextFile } from '../exportAnki';
 import { AddConnection, isReady, KeyForm } from './AiConnections';
 import ActionCard, { CardsPreview, type Decision, type PendingWrite } from './ActionCard';
@@ -387,7 +387,7 @@ export default function Assistant({
       signal,
       createSet: async (cards, title, folderId) => {
         const made = await app.createSet(cards, title, folderId);
-        if (made.created) addUndo(() => app.undoCreate(made.setId));
+        if (made.created) addUndo(() => app.undoCreate(made.setId, notesFromCards(title || 'Imported cards', cards)));
         return made;
       },
       addCards: async (setId, cards) => {
@@ -397,7 +397,7 @@ export default function Assistant({
       },
       createNotesSet: async (markdown, folderId) => {
         const made = await app.createNotesSet(markdown, folderId);
-        if (made.created) addUndo(() => app.undoCreate(made.setId));
+        if (made.created) addUndo(() => app.undoCreate(made.setId, markdown));
         return made;
       },
       createNote: (input) => {

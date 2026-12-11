@@ -2,13 +2,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
+import { notesFromCards } from '../../src/client/cardIO';
 import { actionNotes, parseActions, resultDetail, type AppTools } from '../../src/client/ai/actions';
 import { historyTurns } from '../../src/client/ai/chat';
 import { CONVERSATIONS_KEY } from '../../src/client/ai/conversations';
 import { newConnection, type AiSettings } from '../../src/client/ai/connections';
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
 import Assistant from '../../src/client/components/Assistant';
-import { loadRecent, type RecentQuiz } from '../../src/client/recent';
+import { loadRecent, saveRecent, RECENT_KEY, type RecentQuiz } from '../../src/client/recent';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { parseSettings, SETTINGS_KEY } from '../../src/client/settings';
 import { loadProgress } from '../../src/client/studyStore';
@@ -146,7 +147,7 @@ describe('assistant action cards (AI-6)', () => {
 
     // Undo, while it's offered, uses the app's own undo and stays in the transcript.
     fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
-    expect(tools.undoCreate).toHaveBeenCalledWith('new00001');
+    expect(tools.undoCreate).toHaveBeenCalledWith('new00001', notesFromCards('Organelles', CARDS));
     const undone = card(/^Undone: Create set “Organelles”/);
     expect(undone.className).toContain('is-undone');
     expect(within(undone).queryByRole('button', { name: 'Undo' })).toBeNull();
@@ -256,7 +257,7 @@ describe('assistant action cards (AI-6)', () => {
     });
 
     fireEvent.click(within(card(/^Done: Create 1 study pack/)).getByRole('button', { name: 'Undo' }));
-    expect(tools.undoCreate).toHaveBeenCalledWith('set00001');
+    expect(tools.undoCreate).toHaveBeenCalledWith('set00001', notesFromCards('Chapter 1 cards', CARDS));
     expect(tools.undoItem).toHaveBeenCalledWith('quiz', 'quiz00002', 5);
     expect(tools.undoItem).toHaveBeenCalledWith('note', 'note00002', 5);
     expect(tools.undoItem).toHaveBeenCalledWith('folder', 'folder002', 5);
@@ -497,5 +498,24 @@ describe('undo in the app (AI-6)', () => {
     fireEvent.click(within(card(/^Done: Create set “Organelles”/)).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(loadRecent().map((s) => s.id)).toEqual(had));
     expect(screen.getByText('Deleted Organelles.')).toBeTruthy();
+  });
+
+  it('does not undo an AI-created set after its notes were edited under the same stable id (#276)', async () => {
+    let had: string[] = [];
+    installAi([() => call('c1', 'create_set', { title: 'Organelles', cards: CARDS }), () => say('Made it.')], studyFetch);
+    await openAsk();
+    had = loadRecent().map((s) => s.id);
+    await ask('Make a set');
+    await screen.findByText('Made it.');
+    const made = loadRecent().find((s) => !had.includes(s.id))!;
+
+    saveRecent(loadRecent().map((row) => (row.id === made.id ? { ...row, sourceMarkdown: `${row.sourceMarkdown}\nLearner edit.` } : row)));
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: RECENT_KEY }));
+    });
+    fireEvent.click(within(card(/^Done: Create set “Organelles”/)).getByRole('button', { name: 'Undo' }));
+
+    expect(loadRecent().some((s) => s.id === made.id)).toBe(true);
+    expect(screen.queryByRole('group', { name: /^Undone: Create set “Organelles”/ })).toBeNull();
   });
 });
