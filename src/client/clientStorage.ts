@@ -35,6 +35,27 @@ function nativeLocalStorage(): Storage | null {
   }
 }
 
+
+/** Keep a small pending write in localStorage until IndexedDB commits it. */
+function mirrorPendingWrite(key: string, value: string): void {
+  try {
+    // This is a write-ahead journal for reloads/crashes, not a second library:
+    // the commit path removes it. Oversized values can refuse the 5 MB journal;
+    // their IndexedDB transaction is still the primary write path.
+    nativeLocalStorage()?.setItem(key, value);
+  } catch {
+    // The save-health banner still reports the IndexedDB write if that fails.
+  }
+}
+
+function clearPendingWrite(key: string): void {
+  try {
+    nativeLocalStorage()?.removeItem(key);
+  } catch {
+    // A leftover journal row is imported idempotently on the next launch.
+  }
+}
+
 function requestValue<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -483,6 +504,7 @@ export const clientStorage: Storage = {
     const base = cachedGet(key);
     const version = ++writeVersion;
     writeVersions.set(key, version);
+    mirrorPendingWrite(key, value);
     cache.set(key, value);
     // Optimistic cross-tab sharing keeps row-level merges current. The commit
     // itself is three-way merged and other tabs re-read it, so a stale broadcast
@@ -490,6 +512,7 @@ export const clientStorage: Storage = {
     broadcast(key, value);
     enqueue(key, async () => {
       const committed = await writeMergedRaw(key, value, base);
+      if (writeVersions.get(key) === version) clearPendingWrite(key);
       if (writeVersions.get(key) === version && cachedGet(key) !== committed) {
         cache.set(key, committed);
         emitStorageEvent(key, committed);
