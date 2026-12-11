@@ -24,6 +24,7 @@ let initPromise: Promise<void> | null = null;
 let queue: Promise<void> = Promise.resolve();
 let channel: BroadcastChannel | null = null;
 const writeVersions = new Map<string, number>();
+const durableValues = new Map<string, string>();
 let writeVersion = 0;
 const hasIndexedDb = typeof indexedDB !== 'undefined';
 let mode: 'indexeddb' | 'localstorage' = hasIndexedDb ? 'indexeddb' : 'localstorage';
@@ -401,8 +402,12 @@ export function initClientStorage(): Promise<void> {
       // commit, so a slow commit during this startup can never leave this tab stale.
       ensureChannel();
       cache.clear();
+      durableValues.clear();
       for (const row of await readEntries(database)) {
-        if (row.key.startsWith(PREFIX)) cache.set(row.key, row.value);
+        if (row.key.startsWith(PREFIX)) {
+          cache.set(row.key, row.value);
+          durableValues.set(row.key, row.value);
+        }
       }
       mode = 'indexeddb';
     } catch {
@@ -478,6 +483,8 @@ function ensureChannel(): BroadcastChannel | null {
           if (!database) return;
           try {
             const stored = await readEntry(database, key);
+            if (stored === null) durableValues.delete(key);
+            else durableValues.set(key, stored);
             // A local optimistic write that happened while this read was in
             // flight is newer than the notice; its own commit will refresh us.
             if ((writeVersions.get(key) ?? 0) !== versionAtNotice) return;
@@ -538,6 +545,11 @@ export function onClientStorageWriteFailure(listener: WriteFailureListener): () 
 /** The value currently known for a key, whether or not its queued IndexedDB write has finished. */
 function cachedGet(key: string): string | null {
   return cache.get(key) ?? null;
+}
+
+/** The newest value known to be durable, not merely this tab's optimistic cache. */
+function durableGet(key: string): string | null {
+  return durableValues.get(key) ?? null;
 }
 
 
@@ -609,7 +621,11 @@ export async function replaceClientStorageEntries(entries: Record<string, string
   await runQueued(async () => {
     await replaceRaw([...clean].map(([key, value]) => ({ key, value })));
     cache.clear();
-    clean.forEach((value, key) => cache.set(key, value));
+    durableValues.clear();
+    clean.forEach((value, key) => {
+      cache.set(key, value);
+      durableValues.set(key, value);
+    });
     broadcastReplace();
   });
 }
@@ -638,7 +654,7 @@ export const clientStorage: Storage = {
       local.setItem(key, value);
       return;
     }
-    const base = cachedGet(key);
+    const base = durableGet(key);
     const version = ++writeVersion;
     writeVersions.set(key, version);
     const journalId = writeJournalForPut(key, value, base);
@@ -649,6 +665,7 @@ export const clientStorage: Storage = {
     broadcast(key, value);
     enqueue(key, async () => {
       const committed = await writeMergedRaw(key, value, base);
+      durableValues.set(key, committed);
       if (writeVersions.get(key) === version) clearJournalEntry(journalId);
       if (writeVersions.get(key) === version && cachedGet(key) !== committed) {
         cache.set(key, committed);
@@ -671,6 +688,7 @@ export const clientStorage: Storage = {
     broadcast(key, null);
     enqueue(key, async () => {
       await writeRaw([], [key]);
+      durableValues.delete(key);
       if (writeVersions.get(key) === version) clearJournalEntry(journalId);
       broadcastDurable(key);
     });
@@ -687,6 +705,7 @@ export const clientStorage: Storage = {
     broadcast(null, null);
     enqueue('', async () => {
       await replaceRaw([]);
+      durableValues.clear();
       clearJournalEntry(journalId);
       broadcastReplace();
     });
