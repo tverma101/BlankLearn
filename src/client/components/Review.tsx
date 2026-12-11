@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StudyCard } from '../../core/facts';
+import { recallsDefinition } from '../../core/card-text';
 import { isDue, scheduleReview, type ReviewItem } from '../../core/review';
 import { ApiError, checkLearnAnswer, fetchCards, type StudySource } from '../api';
 import { activeReviewItems, dueCount, formatDay, quizzesDueCount, reconcileProgressCards, today } from '../progress';
@@ -576,13 +577,13 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
         ) : (
           <>
         <p className="meta learn-step">
-          {index + 1} / {queue.length} · Type the term ·{' '}
+          {index + 1} / {queue.length} · {recallsDefinition(current.card) ? 'Type the answer' : 'Type the term'} ·{' '}
           <button type="button" className="btn btn-link review-set" onClick={() => onOpenSet(sets.find((s) => s.id === current.setId) as ReviewSet)}>
             {current.title}
           </button>
         </p>
         <p className="learn-prompt" id="review-prompt">
-          <Md>{current.card.definition}</Md>
+          <Md>{recallsDefinition(current.card) ? current.card.term : current.card.definition}</Md>
         </p>
         <form
           className="learn-written"
@@ -655,7 +656,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
                   type="button"
                   className="btn btn-link"
                   onClick={() =>
-                    onAsk(WHY_WRONG, missContext({ prompt: current.card.definition, response: check.response, expected: check.expected, context: check.context }))
+                    onAsk(WHY_WRONG, missContext({ prompt: recallsDefinition(current.card) ? current.card.term : current.card.definition, response: check.response, expected: check.expected, context: check.context }))
                   }
                 >
                   Why was I wrong?

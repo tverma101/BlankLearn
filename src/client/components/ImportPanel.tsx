@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import { MAX_CARDS } from '../../core/facts';
 import { MAX_SET_BACKUP_FILE_BYTES, parseBackup, parseImport, usableImportCards, type CardPair, type CardSeparator, type ImportOptions, type SetBackup, type TermSeparator } from '../cardIO';
 import type { ImportedCardGroup, ImportedNoteFile, SkippedItem } from '../importFiles';
+import { restoreMediaAssets } from '../media';
 import { decodeTextFile } from '../readNotes';
 
 // The import-file parsers (Anki, Markdown zips, Quizlet detection) load only
@@ -153,7 +154,11 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
         // A backup's cards skip the preview, so check they fit before adding them.
         const full = overCapacity(backup.cards.length, room, 'backup');
         if (full) setError(full);
-        else onImport(backup.cards, backup.title);
+        else {
+          // Card images live outside the card text; restore them or the cards show missing images.
+          restoreMediaAssets(backup.media);
+          onImport(backup.cards, backup.title);
+        }
       }
       return;
     }

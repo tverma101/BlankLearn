@@ -467,6 +467,33 @@ describe('learn mode', () => {
     expect(miss.state.mastery[card.id]).toBe(2);
   });
 
+  it('asks image occlusion cards for their label, so they can be mastered by typing (#286)', () => {
+    const occluded = (n: number, label: string): StudyCard => ({
+      id: `card_occ${n}`.padEnd(21, '0'),
+      kind: 'definition',
+      term: `![Hidden label](media:abcdef12#box=0.${n},0.1,0.1,0.1)`,
+      definition: label,
+      context: '',
+      line: n
+    });
+    const deck = [occluded(1, 'Mitochondria'), occluded(2, 'Nucleus'), occluded(3, 'Ribosome')];
+    const card = deck[0] as StudyCard;
+    const round = learnRound(deck, { mastery: { [card.id]: 1 } }, 'occ');
+    const written = round.questions.find((q) => q.cardId === card.id);
+    expect(written).toMatchObject({ type: 'written', prompt: card.term });
+    const check = checkLearnAnswer(deck, { mastery: { [card.id]: 1 } }, card.id, 'written', 'mitochondria')!;
+    expect(check).toMatchObject({ correct: true, expected: 'Mitochondria' });
+    expect(check.state.mastery[card.id]).toBe(2);
+    const fresh = learnRound(deck, { mastery: {} }, 'occ').questions.find((q) => q.cardId === card.id);
+    expect(fresh).toMatchObject({ type: 'choice', prompt: card.term });
+    expect(fresh?.type === 'choice' && fresh.options).toContain('Mitochondria');
+
+    const config: TestConfig = { count: 3, types: ['written'], answerWith: 'term' };
+    const paper = buildTest(deck, config, 'occ');
+    expect(paper.questions.every((q) => q.type === 'written' && q.answerSide === 'definition')).toBe(true);
+    expect(gradeTest(deck, config, 'occ', perfectAnswers(paper, deck)).correct).toBe(3);
+  });
+
   it('records "I was right" as correct and finishes when every card is mastered', () => {
     const card = cards[0] as StudyCard;
     const override = checkLearnAnswer(cards, { mastery: { [card.id]: 1 } }, card.id, 'written', 'my wording', true);

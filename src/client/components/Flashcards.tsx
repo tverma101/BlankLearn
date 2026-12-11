@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { StudyCard } from '../../core/facts';
+import { recallsDefinition } from '../../core/card-text';
 import { answersMatch } from '../../core/normalize';
 import { cardContext, EXPLAIN_CARD, type OnAsk } from '../ai/ask';
 import {
@@ -171,6 +172,12 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
 
   const occlusion = card ? firstMediaReference(card.term) : null;
   const revealOcclusion = Boolean(showing === 'definition' && occlusion?.box);
+  // Spell reads out and grades the term; an image occlusion card has only a
+  // picture there, so it shows the picture and spells the label instead.
+  const spellLabel = card ? recallsDefinition(card) : false;
+  const spellAnswer = card ? (spellLabel ? card.definition : card.term) : '';
+  const spellShown = card ? (spellLabel ? card.term : card.definition) : '';
+  const spellLang = spellLabel ? prefs.definitionLang : prefs.termLang;
   const showingText = card && showing ? spoken(showing === 'term' ? card.term : card.definition) : '';
   const showingLang = showing === 'term' ? prefs.termLang : prefs.definitionLang;
   const langOptions = [...new Set(['', prefs.termLang, prefs.definitionLang, ...voiceLanguages(speech.voices)])].filter(
@@ -184,7 +191,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   useEffect(() => {
     if (!card || !speechVisible) return;
     if (mode === 'spell') {
-      speak(spoken(card.term), prefs.termLang);
+      speak(spoken(spellAnswer), spellLang);
     } else if (prefs.autoplay && showing) {
       speak(showingText, showingLang);
     }
@@ -203,7 +210,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
       setSpeaking(false);
       return;
     }
-    if (mode === 'spell') speak(spoken(card.term), prefs.termLang);
+    if (mode === 'spell') speak(spoken(spellAnswer), spellLang);
     else if (showing) speak(showingText, showingLang);
   };
 
@@ -212,7 +219,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
     if (!card || spellResult) return;
     cancelSpeech();
     setSpeaking(false);
-    setSpellResult({ correct: !giveUp && answersMatch(spoken(card.term), typed) });
+    setSpellResult({ correct: !giveUp && answersMatch(spoken(spellAnswer), typed) });
   };
 
   /** Next in Spell records the grade like a flashcard sort, which moves the pass on. */
@@ -328,11 +335,11 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
                 </button>
                 <div className="flash-card spell-card">
                   <span key={card.id} className="flash-face flash-back">
-                    <Md>{card.definition}</Md>
+                    <Md>{spellShown}</Md>
                   </span>
                 </div>
                 <p className="sr-only" aria-live="polite" data-testid="flash-announce">
-                  {`${tag('definition', card.kind)}: ${spoken(card.definition)}`}
+                  {`${tag(spellLabel ? 'term' : 'definition', card.kind)}: ${spoken(spellShown)}`}
                 </p>
               </div>
               <form
@@ -342,7 +349,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
                   checkSpell();
                 }}
               >
-                <label htmlFor="spell-input">Type the term you heard</label>
+                <label htmlFor="spell-input">{spellLabel ? 'Type the answer you heard' : 'Type the term you heard'}</label>
                 <input
                   id="spell-input"
                   ref={spellInputRef}
@@ -373,7 +380,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
                       </p>
                     ) : (
                       <p>
-                        The term is <strong>{spoken(card.term)}</strong>.
+                        The {spellLabel ? 'answer' : 'term'} is <strong>{spoken(spellAnswer)}</strong>.
                       </p>
                     )}
                   </div>

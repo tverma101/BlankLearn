@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_FORMAT, notesFromCards, parseImport } from '../../src/client/cardIO';
 import ImportPanel from '../../src/client/components/ImportPanel';
+import { mediaDataUrl, mediaKey } from '../../src/client/media';
 import SetCards from '../../src/client/components/SetCards';
 import { applyCardEdits, extractCards, MAX_CARDS } from '../../src/core/facts';
 
@@ -98,6 +99,25 @@ describe('import capacity', () => {
     panel();
     fireEvent.change(box(), { target: { value: rows(201) } });
     expect(screen.getByRole('alert').textContent).toContain('room for 200');
+  });
+
+  it('restores card images from a backup file opened into a set (#286)', async () => {
+    const onImport = panel();
+    const key = mediaKey('abcdef12');
+    const asset = JSON.stringify({ v: 1, mime: 'image/png', data: 'iVBORw0KGgo=', name: 'cell.png' });
+    const media = { [key]: asset };
+    const backup = JSON.stringify({
+      format: BACKUP_FORMAT,
+      title: 'Cell',
+      sourceMarkdown: '# Cell',
+      difficulty: 45,
+      edits: {},
+      cards: [{ term: '![cell](media:abcdef12)', definition: 'Cell' }],
+      media
+    });
+    fireEvent.change(screen.getByLabelText('Cards file'), { target: { files: [new File([backup], 'cell.blanklearn.json', { type: 'application/json' })] } });
+    await waitFor(() => expect(onImport).toHaveBeenCalled());
+    expect(mediaDataUrl('abcdef12')).toMatch(/^data:image\/png;base64,/);
   });
 
   it('checks the cards of a backup file opened into a set', async () => {

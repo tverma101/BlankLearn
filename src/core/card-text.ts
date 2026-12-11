@@ -174,6 +174,15 @@ export const stripMarkdownImages = (s: string) => {
   return out + stripImagesOutsideSpans(s.slice(at));
 };
 
+const TYPEABLE = /[\p{L}\p{N}]/u;
+
+/**
+ * Image occlusion cards are only a picture on the term side, so they are
+ * recalled by typing the definition (the label) instead of the term.
+ */
+export const recallsDefinition = (card: { kind?: string; term: string; definition: string }): boolean =>
+  card.kind !== 'cloze' && !TYPEABLE.test(stripMarkdownImages(card.term)) && TYPEABLE.test(stripMarkdownImages(card.definition));
+
 export const wordsIn = (s: string) => plain(s).split(' ').filter(Boolean);
 
 /** Card text on one line. */
