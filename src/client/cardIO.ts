@@ -13,6 +13,17 @@ import { validMediaSnapshot } from './media';
 
 export type CardPair = { term: string; definition: string };
 
+/** Largest single-set backup file the importer reads. Whole-library backups are restored from Settings instead. */
+export const MAX_SET_BACKUP_FILE_BYTES = 60 * 1024 * 1024;
+
+/** Why this set backup should not be downloaded, or null when BlankLearn can restore it again. */
+export function setBackupSizeProblem(text: string, limit = MAX_SET_BACKUP_FILE_BYTES): string | null {
+  const bytes = new TextEncoder().encode(text).byteLength;
+  if (bytes <= limit) return null;
+  const mib = Math.ceil(bytes / 1024 / 1024);
+  return `This backup is ${mib} MB with its images; the restore limit is 60 MB. Use Settings → Your data → Download backup instead.`;
+}
+
 /** A term as compared for duplicates: no bold markers, case and spacing folded. */
 export const plainTerm = (s: string) => normalizeAnswer(s.replace(/\*\*|__/g, ''));
 export type TermSeparator = 'tab' | 'comma' | 'custom';

@@ -11,6 +11,7 @@ import {
   mergedEdits,
   notesFromCards,
   parseBackup,
+  setBackupSizeProblem,
   parseCsv,
   parseImport,
   toCsv,
@@ -258,6 +259,11 @@ describe('set backups', () => {
     const parsedMalformed = parseBackup(malformed);
     expect(parsedMalformed?.examDate).toBeUndefined();
     expect(parsedMalformed?.examCapacity).toBeUndefined();
+  });
+
+  it('knows which backup sizes it can restore', () => {
+    expect(setBackupSizeProblem('{"format":"blanklearn-set-v1"}', 64)).toBeNull();
+    expect(setBackupSizeProblem('x'.repeat(65), 64)).toContain('restore limit is 60 MB');
   });
 
   it('round-trips hand-picked blanks and progress (#213, #223)', () => {
