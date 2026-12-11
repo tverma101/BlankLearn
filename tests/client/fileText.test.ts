@@ -154,6 +154,29 @@ describe('PDF text (PRD-1 phase 2)', () => {
   });
 });
 
+describe('notes file encoding', () => {
+  const utf16le = (s: string) => {
+    const bytes = new Uint8Array(2 + s.length * 2);
+    bytes[0] = 0xff;
+    bytes[1] = 0xfe;
+    for (let i = 0; i < s.length; i += 1) {
+      bytes[2 + i * 2] = s.charCodeAt(i) & 0xff;
+      bytes[3 + i * 2] = s.charCodeAt(i) >> 8;
+    }
+    return bytes;
+  };
+
+  it('reads a UTF-16 text file instead of calling it binary', async () => {
+    const file = new File([utf16le('Café notes.')], 'notes.txt');
+    expect(await readNotesFile(file)).toEqual({ text: 'Café notes.' });
+  });
+
+  it('reads a Windows-1252 text file without mojibake', async () => {
+    const file = new File([new Uint8Array([0x43, 0x61, 0x66, 0xe9, 0x0a])], 'notes.txt');
+    expect(await readNotesFile(file)).toEqual({ text: 'Café\n' });
+  });
+});
+
 describe('withFileTitle', () => {
   it('adds the file name as a heading only when the notes have none', () => {
     expect(withFileTitle('Plain text.', 'Unit 4 Exam Notes.txt')).toBe('# Unit 4 Exam Notes\n\nPlain text.');
