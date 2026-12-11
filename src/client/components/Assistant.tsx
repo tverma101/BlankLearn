@@ -89,7 +89,7 @@ const CONTEXT_TURNS = 20;
  * between dock and page) returns to the same draft, context and Undo buttons.
  */
 const kept: { draft: string; context: AskContext | null } = { draft: '', context: null };
-const undos = new Map<string, { until: number; run: () => boolean }>();
+const undos = new Map<string, { until: number; run: () => boolean | Promise<boolean> }>();
 /** The conversation the panel was on when it closed, so reopening resumes it. */
 let lastActiveId: string | null = null;
 
@@ -379,7 +379,7 @@ export default function Assistant({
       moveSet: async (id, folderId) => {
         const before = app.sets().find((s) => s.id === id)?.folderId ?? null;
         const moved = await app.moveSet(id, folderId);
-        if (moved) undo.run = () => { void app.moveSet(id, before); return true; };
+        if (moved) undo.run = () => app.moveSet(id, before);
         return moved;
       },
       moveItem: (kind, id, folderId) => {
@@ -408,8 +408,17 @@ export default function Assistant({
   const undoAction = (id: string) => {
     const entry = undos.get(id);
     undos.delete(id);
-    const ok = Boolean(entry && Date.now() < entry.until && entry.run());
-    patchAction(id, ok ? { undone: true, detail: 'Undone.' } : { detail: "Couldn't undo: it has changed since." });
+    const settle = (ok: boolean) =>
+      patchAction(id, ok ? { undone: true, detail: 'Undone.' } : { detail: "Couldn't undo: it has changed since." });
+    if (!entry || Date.now() >= entry.until) return settle(false);
+    try {
+      const ran = entry.run();
+      // Moving a set back settles asynchronously; only claim success once it lands.
+      if (ran instanceof Promise) void ran.then(settle, () => settle(false));
+      else settle(Boolean(ran));
+    } catch {
+      settle(false);
+    }
   };
 
   const send = async (text: string, history: ChatMessage[] = messages, notes = attachedNotes) => {
