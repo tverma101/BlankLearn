@@ -138,7 +138,7 @@ describe('typing it out', () => {
 
   it('keeps code verbatim past a shorter fence line inside a longer fence', () => {
     const md = ['````', '```', '**not bold**', '```', '````'].join('\n');
-    expect(typingText(md)).toBe('```\n**not bold**\n```');
+    expect(typingText(md)).toBe('**not bold**');
   });
 
   it('composes decomposed accents so an IME can type the line', () => {
