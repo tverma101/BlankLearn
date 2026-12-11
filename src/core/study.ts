@@ -11,6 +11,7 @@ import { MAX_CARDS, dedupeCards, type StudyCard } from './facts.js';
 import { computePrefixedId, sha256Hex } from './hash.js';
 import { editDistance, normalizeAnswer } from './normalize.js';
 import { STOPWORDS } from './candidates.js';
+import { stripMarkdownImages } from './card-text.js';
 
 export type QuestionType = 'written' | 'choice' | 'true-false' | 'matching';
 export type AnswerWith = 'term' | 'definition' | 'both';
@@ -98,6 +99,7 @@ const plain = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 const norm = (s: string) => normalizeAnswer(plain(s));
+const typeablePlain = (s: string) => plain(stripMarkdownImages(s));
 
 /** Cloze cards can only be asked one way: the sentence prompts the hidden term. */
 function sideFor(card: StudyCard, answerWith: AnswerWith, rng: () => number): Side {
@@ -367,7 +369,7 @@ export function gradeTest(
 const ARTICLE = /^(the|a|an)\s+/;
 
 function variantsOf(expected: string, alternatives = true): string[] {
-  const base = plain(expected);
+  const base = typeablePlain(expected);
   // A term may list alternative names, but one side of a definition's
   // "or" is not the definition, so definitions never split into parts.
   const parts = alternatives ? base.split(/\s*(?:\/|;|\bor\b)\s*/).filter(Boolean) : [];
@@ -451,7 +453,7 @@ export function matchTypedAnswer(
   if (!given) return { correct: false, close: false };
   // The exact expected surface always wins, even if another card lists the same
   // text as an alternative; the card being asked is the unambiguous key.
-  if (given === normalizeAnswer(plain(expected)).replace(ARTICLE, '')) {
+  if (given === normalizeAnswer(typeablePlain(expected)).replace(ARTICLE, '')) {
     return { correct: true, close: false };
   }
   // Typo tolerance and definition paraphrasing must not accept another card's

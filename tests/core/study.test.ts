@@ -344,6 +344,12 @@ describe('typed answers', () => {
     expect(matchTypedAnswer('photosynthesis', 'photosynthesys')).toEqual({ correct: true, close: true });
   });
 
+  it('ignores Markdown image attachments when matching the typeable text', () => {
+    expect(matchTypedAnswer('Mitochondria ![diagram](media:abcdef12)', 'mitochondria')).toEqual({ correct: true, close: false });
+    expect(matchTypedAnswer('![diagram](https://example.com/x.png) respiration', 'respiration').correct).toBe(true);
+    expect(matchTypedAnswer('![diagram](media:abcdef12)', 'anything').correct).toBe(false);
+  });
+
   it('rejects wrong answers, blanks and typos on short or numeric words', () => {
     expect(matchTypedAnswer('glucose', 'fructose').correct).toBe(false);
     expect(matchTypedAnswer('glucose', '   ').correct).toBe(false);

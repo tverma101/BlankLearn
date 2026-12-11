@@ -11,6 +11,11 @@ export const stripEmphasis = (s: string) =>
 
 export const plain = (s: string) => stripEmphasis(s).replace(/\s+/g, ' ').trim();
 
+/** Markdown image syntax is visual content, not typeable answer text. */
+export const stripMarkdownImages = (s: string) =>
+  s.replace(/!\[[^\]]*\]\([^)\s]+(?:\s+["'][^"']*["'])?\)/g, ' ');
+
+
 export const wordsIn = (s: string) => plain(s).split(' ').filter(Boolean);
 
 /** Card text on one line. */
