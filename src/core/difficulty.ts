@@ -31,7 +31,7 @@ const LEVEL_DENSITY_CAP: Record<DifficultyLevel, number> = {
  * |-------------|-----------|-----------------|------------|---------|------|------------------|-----------|
  * | 0-24        | gentle    | 5               | 1          | off     | off  | first-and-length | 10.0-8.6  |
  * | 25-44       | focused   | 10              | 4          | off     | off  | length           | 8.5-7.4   |
- * | 45-74       | demanding | 16              | 4          | on      | off  | length           | 7.3-5.6   |
+ * | 45-74       | demanding | 17              | 4          | on      | off  | length           | 7.3-5.6   |
  * | 75-100      | expert    | 22              | 4          | on      | on   | none             | 5.5-4.0   |
  *
  * - Gentle blanks only the top single-word key terms, with first-letter
