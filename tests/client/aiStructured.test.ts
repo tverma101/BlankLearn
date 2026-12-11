@@ -82,6 +82,12 @@ describe('structured Make replies', () => {
     expect(parsed.quiz?.questions).toEqual([{ prompt: 'What is mitosis?', choices: ['Cell division', 'Photosynthesis'], answer: 0, why: 'It divides cells.' }]);
   });
 
+  it('keeps valid JSON tab escapes in structured notes exact', () => {
+    const notes = '```python\ndef f():\n\text = 1\n```';
+    const parsed = parseMakeReply(JSON.stringify({ notes }), false, ['notes']);
+    expect(parsed.notes).toBe(notes);
+  });
+
   it('reads only finished rows from a JSON reply still streaming', () => {
     const partial = '{"cards":[{"term":"a","definition":"b"},{"term":"c","definition":"d"';
     expect(parseMakeReply(partial, true, ['cards']).cards).toEqual([{ term: 'a', definition: 'b' }]);

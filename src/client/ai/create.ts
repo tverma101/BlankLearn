@@ -265,7 +265,9 @@ function structuredMake(text: string, streaming: boolean, parts?: readonly MakeP
     exact = undefined;
   }
   const complete = exact !== undefined;
-  const value = parseLoose(trimmed) ?? parseLoose(closeOpenJson(trimmed));
+  // Exact JSON is already unambiguous: its `\t` is a tab, not the start of
+  // a LaTeX command. Only a broken/partial reply needs the loose reader.
+  const value = exact ?? parseLoose(closeOpenJson(trimmed));
   if (!isObject(value)) return null;
   if (!['notes', 'tricks', 'cards', 'quiz'].some((key) => own(value, key))) return null;
   const wanted = (part: MakePart) => !parts || parts.includes(part);
