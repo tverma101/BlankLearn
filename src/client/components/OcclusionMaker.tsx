@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import type { CardPair } from '../cardIO';
+import { plain } from '../../core/card-text';
+import { normalizeAnswer } from '../../core/normalize';
 import { occlusionMarkdown, saveMedia } from '../media';
 
 type Box = { x: number; y: number; w: number; h: number; label: string };
@@ -7,6 +9,7 @@ type Point = { x: number; y: number };
 
 type Props = {
   room: number;
+  existing: readonly CardPair[];
   onAdd: (cards: CardPair[]) => void;
   onCancel: () => void;
 };
@@ -15,7 +18,7 @@ const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const boxCount = (n: number) => `${n} ${n === 1 ? 'card' : 'cards'}`;
 
 /** Draw labelled rectangles on a diagram; every rectangle becomes one flashcard. */
-export default function OcclusionMaker({ room, onAdd, onCancel }: Props) {
+export default function OcclusionMaker({ room, existing, onAdd, onCancel }: Props) {
   const [asset, setAsset] = useState<{ id: string; url: string } | null>(null);
   const [boxes, setBoxes] = useState<Box[]>([]);
   const [drawing, setDrawing] = useState<{ start: Point; box: Box } | null>(null);
@@ -95,8 +98,15 @@ export default function OcclusionMaker({ room, onAdd, onCancel }: Props) {
       setProblem('Name every hidden label.');
       return;
     }
-    if (new Set(labels.map((label) => label.toLowerCase())).size !== labels.length) {
+    const key = (label: string) => normalizeAnswer(plain(label));
+    if (new Set(labels.map(key)).size !== labels.length) {
       setProblem('Hidden labels need different names.');
+      return;
+    }
+    const used = new Set(existing.map((card) => key(card.definition)));
+    const repeated = labels.find((label) => used.has(key(label)));
+    if (repeated) {
+      setProblem(`Another card already uses “${repeated}”.`);
       return;
     }
     if (boxes.length > room) {

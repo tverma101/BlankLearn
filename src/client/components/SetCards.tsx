@@ -302,6 +302,7 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
       {occluding && (
         <OcclusionMaker
           room={room}
+          existing={cards}
           onAdd={(pairs) => {
             onAdd(pairs);
             setOccluding(false);

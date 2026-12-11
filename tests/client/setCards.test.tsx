@@ -128,4 +128,25 @@ describe('images and occlusion (#286)', () => {
       }
     ]);
   });
+
+  it('keeps the maker open when a label repeats an existing card answer', async () => {
+    const onAdd = vi.fn();
+    const { container } = render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Image occlusion' }));
+    fireEvent.change(screen.getByLabelText('Occlusion image file'), { target: { files: [pngFile()] } });
+    expect(await screen.findByAltText('Diagram being occluded')).toBeTruthy();
+    const surface = container.querySelector('.occlusion-surface') as HTMLElement;
+    Object.defineProperty(surface, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => ({}) })
+    });
+    fireEvent.pointerDown(surface, { pointerId: 1, clientX: 10, clientY: 20 });
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 40, clientY: 60 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 40, clientY: 60 });
+    fireEvent.change(screen.getByLabelText('Label 1'), { target: { value: 'Splits glucose.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 card' }));
+
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe('Another card already uses “Splits glucose.”.');
+    expect(screen.getByLabelText('Label 1')).toBeTruthy();
+  });
 });
