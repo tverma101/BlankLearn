@@ -150,10 +150,10 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
     const correct = sitting.order.filter(
       (qi) => picks[qi] === correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed)
     ).length;
-    // Only a full sitting counts; a missed-only retry never overwrites the score
-    // and never moves a review box either (the spaced due day still stands).
-    if (sitting.kind === 'full' && !recorded) {
-      recordQuiz(quiz.id, { correct, total: sitting.order.length });
+    // Only a full sitting counts as the quiz score; a missed-only retry still
+    // moves those questions' review boxes because that practice is the point of the retry.
+    if (!recorded) {
+      if (sitting.kind === 'full') recordQuiz(quiz.id, { correct, total: sitting.order.length });
       recordQuizOutcomes(
         quiz.id,
         sitting.order.map((qi) => ({ question: qi, correct: picks[qi] === correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed) })),

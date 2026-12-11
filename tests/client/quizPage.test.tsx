@@ -227,7 +227,7 @@ describe('QuizPage spaced review (#281)', () => {
     expect(dueQuizQuestions(quizStore.all(), day)).toEqual([]);
   });
 
-  it('does not move a review box on a missed-only retry', () => {
+  it('moves a review box when a missed-only retry gets the question right', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
     startQuiz();
@@ -241,7 +241,7 @@ describe('QuizPage spaced review (#281)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry missed' }));
     clickChoice('Mitochondria');
     fireEvent.click(screen.getByRole('button', { name: 'See results' }));
-    expect(is(quiz.id)?.review?.['0']).toEqual({ box: 1, due: day + 1, seen: 1, misses: 1 });
+    expect(is(quiz.id)?.review?.['0']).toEqual({ box: 2, due: day + 2, seen: 2, misses: 1 });
   });
 
   it('keeps a question history when the question is edited', () => {
