@@ -254,6 +254,14 @@ function stripCardsBlocks(text: string): string {
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const own = (value: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key);
 
+/** Exact JSON decodes `\frac` as a form feed and `\beta` as a backspace; in study text those are broken LaTeX commands, never useful control characters. */
+function restoreControlEscapes(value: unknown): unknown {
+  if (typeof value === 'string') return value.replace(/[\b\f]/g, (ch) => (ch === '\b' ? '\\b' : '\\f'));
+  if (Array.isArray(value)) return value.map(restoreControlEscapes);
+  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([key, row]) => [key, restoreControlEscapes(row)]));
+  return value;
+}
+
 /** A provider-schema reply, whole or still streaming, as the same parts the Markdown reader returns. */
 function structuredMake(text: string, streaming: boolean, parts?: readonly MakePart[]): MakeParts | null {
   const trimmed = text.trim();
@@ -267,7 +275,7 @@ function structuredMake(text: string, streaming: boolean, parts?: readonly MakeP
   const complete = exact !== undefined;
   // Exact JSON is already unambiguous: its `\t` is a tab, not the start of
   // a LaTeX command. Only a broken/partial reply needs the loose reader.
-  const value = exact ?? parseLoose(closeOpenJson(trimmed));
+  const value = exact === undefined ? parseLoose(closeOpenJson(trimmed)) : restoreControlEscapes(exact);
   if (!isObject(value)) return null;
   if (!['notes', 'tricks', 'cards', 'quiz'].some((key) => own(value, key))) return null;
   const wanted = (part: MakePart) => !parts || parts.includes(part);
