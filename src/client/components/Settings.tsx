@@ -12,7 +12,7 @@ import {
   usedBytes
 } from '../backup';
 import { forgetAllKeys } from '../ai/keyStore';
-import { clientStorageKind } from '../clientStorage';
+import { clientStorageKind, flushClientStorage } from '../clientStorage';
 import { unsavedEntries } from '../saveHealth';
 import { downloadTextFile } from '../exportAnki';
 import { routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from '../route';
@@ -406,7 +406,11 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                       onClick={() => {
                         deleteAllData();
                         setConfirm(null);
-                        void forgetAllKeys().then(onDataReplaced);
+                        void (async () => {
+                          await flushClientStorage();
+                          await forgetAllKeys();
+                          onDataReplaced();
+                        })();
                       }}
                     >
                       Delete everything
