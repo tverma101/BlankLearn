@@ -5,6 +5,8 @@
  * Models select a scenario:
  *   mock-text     streamed text
  *   mock-tool     one tool call, then text after the tool result comes back
+ *   mock-pack     create_folder, then create_note + create_set + create_quiz
+ *                 into that folder (ids read from the tool results), then text
  *   mock-delay    a slow text stream that notices disconnects
  *   mock-malformed a truncated tool-call argument stream
  *   mock-visuals  a slow stream with a diagram, a chart, a graph and a progress view
@@ -40,6 +42,7 @@ const readJson = (name: string): StreamFixture => JSON.parse(readFileSync(join(f
 const MODELS = [
   { id: 'mock-text', object: 'model', owned_by: 'blanklearn-tests', tools: false },
   { id: 'mock-tool', object: 'model', owned_by: 'blanklearn-tests', tools: true },
+  { id: 'mock-pack', object: 'model', owned_by: 'blanklearn-tests', tools: true },
   { id: 'mock-delay', object: 'model', owned_by: 'blanklearn-tests', tools: false },
   { id: 'mock-malformed', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-visuals', object: 'model', owned_by: 'blanklearn-tests', tools: false },
@@ -147,6 +150,46 @@ const streamed = (text: string, size = 24) => {
   return chunks;
 };
 
+/** OpenAI-compatible SSE chunks for one reply carrying parallel tool calls. */
+function toolCallChunks(calls: ReadonlyArray<{ id: string; name: string; args: Record<string, unknown> }>): string[] {
+  return [
+    ...calls.map((call, index) =>
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index, id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }] } }] })}\n\n`
+    ),
+    `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] })}\n\n`,
+    'data: [DONE]\n\n'
+  ];
+}
+
+/** The whole study pack `mock-pack` saves, one step at a time. */
+export const PACK = {
+  folder: 'Mock pack',
+  noteTitle: 'Mock pack notes',
+  noteMarkdown: '# Mock pack notes\n\n- **Mitochondria**: makes ATP\n- **Ribosome**: makes proteins\n',
+  setTitle: 'Mock pack cards',
+  setCards: [
+    { term: 'Mitochondria', definition: 'makes ATP' },
+    { term: 'Ribosome', definition: 'makes proteins' }
+  ],
+  quizTitle: 'Mock pack quiz',
+  quizQuestions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0, why: 'Mitochondria makes ATP.' }],
+  reply: 'Your pack is ready.'
+} as const;
+
+/** The folder id out of a tool-result message's JSON content, or null. */
+function toolResultId(message: unknown): string | null {
+  if (!message || typeof message !== 'object') return null;
+  const content = (message as { content?: unknown }).content;
+  if (typeof content !== 'string') return null;
+  try {
+    const parsed: unknown = JSON.parse(content);
+    const id = parsed && typeof parsed === 'object' ? (parsed as { id?: unknown }).id : undefined;
+    return typeof id === 'string' && id ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 function errorBody(status: number, key: string) {
   if (status === 401) return { error: { message: `Incorrect API key provided: ${key || 'none'}` } };
   return { error: { message: 'Rate limit reached for mock-model.' } };
@@ -252,6 +295,33 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
       if (model === 'mock-recall-bad') {
         sseHead(res);
         sendChunks(res, [`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: '{"verdicts":[]}' } }] })}\n\ndata: [DONE]\n\n`], 2);
+        return;
+      }
+      if (model === 'mock-pack') {
+        sseHead(res);
+        const messages = Array.isArray(body.messages) ? body.messages : [];
+        const results = messages.filter(
+          (m) => Boolean(m) && typeof m === 'object' && (m as { role?: unknown }).role === 'tool'
+        ) as Array<Record<string, unknown>>;
+        const folderResult = results.find((m) => m.tool_call_id === 'call_pack_folder');
+        if (!results.length) {
+          sendChunks(res, toolCallChunks([{ id: 'call_pack_folder', name: 'create_folder', args: { name: PACK.folder } }]), 2);
+          return;
+        }
+        const folderId = folderResult ? toolResultId(folderResult) : null;
+        if (results.length === 1 && folderId) {
+          sendChunks(
+            res,
+            toolCallChunks([
+              { id: 'call_pack_note', name: 'create_note', args: { title: PACK.noteTitle, markdown: PACK.noteMarkdown, folderId } },
+              { id: 'call_pack_set', name: 'create_set', args: { title: PACK.setTitle, cards: [...PACK.setCards], folderId } },
+              { id: 'call_pack_quiz', name: 'create_quiz', args: { title: PACK.quizTitle, questions: [...PACK.quizQuestions], folderId } }
+            ]),
+            2
+          );
+          return;
+        }
+        sendChunks(res, textChunksFor(PACK.reply), 2);
         return;
       }
       if (model === 'mock-tool') {
