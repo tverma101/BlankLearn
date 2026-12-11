@@ -179,12 +179,15 @@ export default function LibraryPage(props: LibraryPageProps) {
     : childFolders(folders, currentId);
 
   const presentKinds = (['note', 'set', 'quiz'] as Kind[]).filter((k) => scoped.some((i) => i.kind === k));
-  const visible = tab === 'all' ? scoped : scoped.filter((i) => i.kind === tab);
+  // A filter chosen elsewhere (another folder, a search) may name a type that
+  // is not here; fall back to everything instead of hiding what there is.
+  const effTab: Tab = tab === 'all' || presentKinds.includes(tab) ? tab : 'all';
+  const visible = effTab === 'all' ? scoped : scoped.filter((i) => i.kind === effTab);
   const scopedSets = scoped.filter((i) => i.kind === 'set').map((i) => i.set!);
   const orderedSets = sortLibrary(scopedSets, sort, day);
   const shown: Item[] = (() => {
-    if (tab !== 'all') {
-      if (tab === 'set') {
+    if (effTab !== 'all') {
+      if (effTab === 'set') {
         const byId = new Map(visible.map((i) => [i.id, i]));
         return orderedSets.flatMap((s) => byId.get(s.id) ?? []);
       }
@@ -587,7 +590,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   if (!currentFolder && sets.length && quizzes.length) summaryParts.push(`${quizzes.length} ${quizzes.length === 1 ? 'quiz' : 'quizzes'}`);
   if (!currentFolder && sets.length) summaryParts.push(`${totalDue} due today`, `${setsMemorized} memorized`);
 
-  const shownFoldersVisible = tab === 'all' || !searching ? shownFolders : [];
+  const shownFoldersVisible = effTab === 'all' || !searching ? shownFolders : [];
 
   return (
     <section className="library lib-page" aria-labelledby="library-heading">
@@ -759,15 +762,15 @@ export default function LibraryPage(props: LibraryPageProps) {
       )}
       {presentKinds.length > 1 && (
         <div className="lib-tabs" role="group" aria-label="Filter by type">
-          <button type="button" className={`lib-tab${tab === 'all' ? ' is-on' : ''}`} aria-pressed={tab === 'all'} onClick={() => setTab('all')}>
+          <button type="button" className={`lib-tab${effTab === 'all' ? ' is-on' : ''}`} aria-pressed={effTab === 'all'} onClick={() => setTab('all')}>
             All
           </button>
           {presentKinds.map((kind) => (
             <button
               key={kind}
               type="button"
-              className={`lib-tab${tab === kind ? ' is-on' : ''}`}
-              aria-pressed={tab === kind}
+              className={`lib-tab${effTab === kind ? ' is-on' : ''}`}
+              aria-pressed={effTab === kind}
               onClick={() => setTab(kind)}
             >
               {kind === 'note' ? 'Notes' : kind === 'set' ? 'Sets' : 'Quizzes'}
@@ -961,12 +964,12 @@ export default function LibraryPage(props: LibraryPageProps) {
               })}
             </ul>
           )}
-          {tab !== 'all' && shown.length === 0 && scoped.length > 0 && (
+          {effTab !== 'all' && shown.length === 0 && scoped.length > 0 && (
             <p className="meta">
-              No {tab === 'note' ? 'notes' : tab === 'set' ? 'sets' : 'quizzes'} here.
+              No {effTab === 'note' ? 'notes' : effTab === 'set' ? 'sets' : 'quizzes'} here.
             </p>
           )}
-          {tab === 'all' && shown.length === 0 && shownFoldersVisible.length > 0 && !searching && (
+          {effTab === 'all' && shown.length === 0 && shownFoldersVisible.length > 0 && !searching && (
             <p className="meta">No notes, sets or quizzes here yet.</p>
           )}
         </>

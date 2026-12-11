@@ -180,6 +180,31 @@ describe('library page', () => {
     void quiz;
   });
 
+  it('shows a search match of another type instead of saying nothing matches', () => {
+    createNote({ title: 'Sunlight notes', body: 'plants' });
+    setup({ sets: [makeSet('Rivers')] });
+    const tabs = screen.getByRole('group', { name: 'Filter by type' });
+    fireEvent.click(within(tabs).getByRole('button', { name: 'Notes' }));
+    fireEvent.change(screen.getByLabelText('Search library'), { target: { value: 'Rivers' } });
+    expect(screen.getByText('Rivers')).toBeTruthy();
+    expect(screen.queryByText(/Nothing matches/)).toBeNull();
+  });
+
+  it('falls back to every type in a folder that has none of the filtered type', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    createNote({ title: 'Sunlight notes', body: 'plants', folderId: biology.id });
+    const rivers = makeSet('Rivers', biology.id);
+    const atoms = makeSet('Atoms', chemistry.id);
+    const { props, view } = setup({ folderId: biology.id, sets: [rivers, atoms] });
+    const tabs = screen.getByRole('group', { name: 'Filter by type' });
+    fireEvent.click(within(tabs).getByRole('button', { name: 'Notes' }));
+    expect(screen.getByText('Sunlight notes')).toBeTruthy();
+    view.rerender(<LibraryPage {...props} folderId={chemistry.id} sets={[rivers, atoms]} />);
+    expect(screen.getByText('Atoms')).toBeTruthy();
+    expect(screen.queryByText('Nothing here yet')).toBeNull();
+  });
+
   it('hides the type filter when only one type is around', () => {
     setup({ sets: [makeSet('Rivers'), makeSet('Atoms')] });
     expect(screen.queryByRole('group', { name: 'Filter by type' })).toBeNull();
