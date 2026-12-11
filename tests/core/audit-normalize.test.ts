@@ -35,3 +35,15 @@ describe('typographic punctuation typed straight', () => {
     expect(answersMatch('32–34 ATP', '32–35 ATP')).toBe(false);
   });
 });
+
+describe('non-Latin digits', () => {
+  it('grades Western digits against Arabic-Indic digits in the source', () => {
+    expect(answersMatch('٥', '5')).toBe(true);
+    expect(answersMatch('١٠٠', '100')).toBe(true);
+    expect(answersMatch('The dose is ٥ mg', 'The dose is 5 mg')).toBe(true);
+  });
+
+  it('keeps different digit values distinct', () => {
+    expect(answersMatch('٥', '6')).toBe(false);
+  });
+});
