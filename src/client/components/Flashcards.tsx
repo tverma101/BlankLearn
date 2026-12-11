@@ -1,6 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { StudyCard } from '../../core/facts';
+import { answersMatch } from '../../core/normalize';
 import { cardContext, EXPLAIN_CARD, type OnAsk } from '../ai/ask';
+import {
+  cancelSpeech,
+  loadSpeechPrefs,
+  saveSpeechPrefs,
+  showSpeechControls,
+  speakText,
+  spokenText,
+  useSpeechVoices,
+  voiceLanguages,
+  type SpeechPrefs
+} from '../speech';
 import Md from './Md';
 
 type Props = {
@@ -19,12 +31,7 @@ type Props = {
 };
 
 /** Card Markdown as it is read aloud: emphasis marks dropped, a blank spoken as "blank". */
-const spoken = (md: string) =>
-  md
-    .replace(/(?:\\_){2,}/g, 'blank')
-    .replace(/\*\*|__|`|\$/g, '')
-    .replace(/\\(.)/g, '$1')
-    .trim();
+const spoken = spokenText;
 
 /**
  * One card at a time. Space flips, ← still learning, → know, S stars, Z undoes.
@@ -37,6 +44,32 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   const [history, setHistory] = useState<string[]>([]);
   /** Shuffle order: a random rank per card, or null for note order. */
   const [order, setOrder] = useState<Map<string, number> | null>(() => (savedOrder ? new Map(Object.entries(savedOrder)) : null));
+  // Speech (#285): browser voices only. The controls hide where the browser
+  // has no speech synthesis (or, once voices settle, no voice at all).
+  const speech = useSpeechVoices();
+  const speechVisible = showSpeechControls(speech);
+  const [prefs, setPrefs] = useState<SpeechPrefs>(loadSpeechPrefs);
+  const [mode, setMode] = useState<'cards' | 'spell'>('cards');
+  const [speaking, setSpeaking] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [spellResult, setSpellResult] = useState<{ correct: boolean; overridden?: boolean } | null>(null);
+  const spellInputRef = useRef<HTMLInputElement>(null);
+
+  const updatePrefs = useCallback((patch: Partial<SpeechPrefs>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveSpeechPrefs(next);
+      return next;
+    });
+  }, []);
+
+  const speak = useCallback(
+    (text: string, lang: string) => {
+      if (!speechVisible) return;
+      setSpeaking(speakText(text, { lang, onEnd: () => setSpeaking(false) }));
+    },
+    [speechVisible]
+  );
 
   const deck = useMemo(() => {
     const chosen = cards.filter((c) => !starredOnly || starred.includes(c.id));
@@ -61,6 +94,16 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
 
   useEffect(() => setFlipped(false), [card?.id]);
 
+  // A new card (or switching to Spell) starts the typed answer afresh.
+  useEffect(() => {
+    setTyped('');
+    setSpellResult(null);
+  }, [card?.id, mode]);
+
+  // Stop talking when this screen goes away. Card and flip changes cancel in
+  // the autoplay effect below, whose cleanup runs first on every change.
+  useEffect(() => () => cancelSpeech(), []);
+
   const sort = useCallback(
     (pile: 'known' | 'learning') => {
       if (!card) return;
@@ -81,6 +124,15 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input, textarea, select')) return;
+      if (mode === 'spell') {
+        // Spell has no flip or ungraded sort: space jumps to the answer box.
+        if (event.key === ' ' && !target?.closest('input, button')) {
+          event.preventDefault();
+          spellInputRef.current?.focus();
+        } else if (event.key.toLowerCase() === 's' && card) onToggleStar(card.id);
+        else if (event.key.toLowerCase() === 'z') undo();
+        return;
+      }
       if (event.key === ' ' && !target?.closest('button')) {
         event.preventDefault();
         setFlipped((f) => !f);
@@ -91,7 +143,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sort, undo, card, onToggleStar]);
+  }, [sort, undo, card, onToggleStar, mode]);
 
   const learningInDeck = deck.filter((c) => learning.includes(c.id)).length;
   const knownInDeck = deck.filter((c) => known.includes(c.id)).length;
@@ -101,6 +153,73 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   const showing = card && ((front === 'term') !== flipped ? 'term' : 'definition');
   const tag = (side: 'term' | 'definition', kind: StudyCard['kind']) =>
     side === 'term' ? (kind === 'cloze' ? 'answer' : 'term') : kind === 'cloze' ? 'sentence' : 'definition';
+
+  const showingText = card && showing ? spoken(showing === 'term' ? card.term : card.definition) : '';
+  const showingLang = showing === 'term' ? prefs.termLang : prefs.definitionLang;
+  const langOptions = [...new Set(['', prefs.termLang, prefs.definitionLang, ...voiceLanguages(speech.voices)])].filter(
+    (lang, i, all) => all.indexOf(lang) === i
+  );
+
+  // Autoplay reads the showing side as cards and flips come; Spell always
+  // speaks the term for its card. Either way the previous utterance is
+  // cancelled first (cleanup), so speech never trails behind the card on
+  // screen. Manual listening is the Listen button below.
+  useEffect(() => {
+    if (!card || !speechVisible) return;
+    if (mode === 'spell') {
+      speak(spoken(card.term), prefs.termLang);
+    } else if (prefs.autoplay && showing) {
+      speak(showingText, showingLang);
+    }
+    return () => {
+      cancelSpeech();
+      setSpeaking(false);
+    };
+    // showingText/showingLang are derived from card, showing and prefs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [card?.id, showing, mode, prefs.autoplay, prefs.termLang, prefs.definitionLang, speechVisible, speak]);
+
+  const toggleListen = () => {
+    if (!card) return;
+    if (speaking) {
+      cancelSpeech();
+      setSpeaking(false);
+      return;
+    }
+    if (mode === 'spell') speak(spoken(card.term), prefs.termLang);
+    else if (showing) speak(showingText, showingLang);
+  };
+
+  /** Grade the typed spelling with the same matching every written answer uses. */
+  const checkSpell = (giveUp = false) => {
+    if (!card || spellResult) return;
+    cancelSpeech();
+    setSpeaking(false);
+    setSpellResult({ correct: !giveUp && answersMatch(spoken(card.term), typed) });
+  };
+
+  /** Next in Spell records the grade like a flashcard sort, which moves the pass on. */
+  const nextSpell = () => {
+    if (!card || !spellResult) return;
+    sort(spellResult.correct ? 'known' : 'learning');
+  };
+
+  const langSelect = (side: 'term' | 'definition') => (
+    <label className="flash-speech-lang">
+      {side === 'term' ? 'Term language' : 'Definition language'}
+      <select
+        aria-label={side === 'term' ? 'Term language' : 'Definition language'}
+        value={side === 'term' ? prefs.termLang : prefs.definitionLang}
+        onChange={(e) => updatePrefs(side === 'term' ? { termLang: e.target.value } : { definitionLang: e.target.value })}
+      >
+        {langOptions.map((lang) => (
+          <option key={lang} value={lang}>
+            {lang === '' ? 'Auto' : lang}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 
   return (
     <section className="flash" aria-label="Flashcards">
@@ -114,6 +233,16 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
         >
           {termFirst ? 'Front: term' : 'Front: definition'}
         </button>
+        {speechVisible && (
+          <>
+            <button type="button" className="btn btn-link" onClick={() => setMode('cards')} aria-pressed={mode === 'cards'}>
+              Cards
+            </button>
+            <button type="button" className="btn btn-link" onClick={() => setMode('spell')} aria-pressed={mode === 'spell'}>
+              Spell
+            </button>
+          </>
+        )}
         <button type="button" className="btn btn-link" onClick={toggleShuffle} aria-pressed={order !== null}>
           {order ? 'Shuffled' : 'In order'}
         </button>
@@ -141,8 +270,106 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
         </span>
       </div>
 
+      {speechVisible && card && (
+        <div className="flash-speech">
+          <button type="button" className="btn btn-link" onClick={toggleListen} aria-pressed={speaking}>
+            {speaking ? 'Stop' : mode === 'spell' ? 'Listen to the term' : 'Listen'}
+          </button>
+          {mode === 'cards' && (
+            <button
+              type="button"
+              className="btn btn-link"
+              onClick={() => updatePrefs({ autoplay: !prefs.autoplay })}
+              aria-pressed={prefs.autoplay}
+            >
+              Autoplay {prefs.autoplay ? 'on' : 'off'}
+            </button>
+          )}
+          {langSelect('term')}
+          {langSelect('definition')}
+        </div>
+      )}
+
       {card && showing ? (
         <>
+          {mode === 'spell' ? (
+            <>
+              <div className="flash-wrap">
+                <span className="flash-tag">spell</span>
+                <button
+                  type="button"
+                  className={`flash-star star${starred.includes(card.id) ? ' is-on' : ''}`}
+                  aria-pressed={starred.includes(card.id)}
+                  aria-label="Star this card"
+                  onClick={() => onToggleStar(card.id)}
+                >
+                  <span aria-hidden="true">{starred.includes(card.id) ? '★' : '☆'}</span> s
+                </button>
+                <div className="flash-card spell-card">
+                  <span key={card.id} className="flash-face flash-back">
+                    <Md>{card.definition}</Md>
+                  </span>
+                </div>
+                <p className="sr-only" aria-live="polite" data-testid="flash-announce">
+                  {`${tag('definition', card.kind)}: ${spoken(card.definition)}`}
+                </p>
+              </div>
+              <form
+                className="spell-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  checkSpell();
+                }}
+              >
+                <label htmlFor="spell-input">Type the term you heard</label>
+                <input
+                  id="spell-input"
+                  ref={spellInputRef}
+                  className={`blank-input learn-input spell-input${spellResult ? (spellResult.correct ? ' is-correct' : ' is-incorrect') : ''}`}
+                  value={typed}
+                  readOnly={Boolean(spellResult)}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => setTyped(e.target.value)}
+                />
+                {!spellResult && (
+                  <>
+                    <button type="submit" className="btn btn-primary" disabled={!typed.trim()}>
+                      Check
+                    </button>
+                    <button type="button" className="btn btn-link" onClick={() => checkSpell(true)}>
+                      Don't know
+                    </button>
+                  </>
+                )}
+              </form>
+              {spellResult && (
+                <div className={`learn-feedback ${spellResult.correct ? 'is-ok' : 'is-bad'}`} role="status">
+                  <div>
+                    {spellResult.correct ? (
+                      <p>
+                        <strong>{spellResult.overridden ? 'Marked right.' : 'Correct.'}</strong>
+                      </p>
+                    ) : (
+                      <p>
+                        The term is <strong>{spoken(card.term)}</strong>.
+                      </p>
+                    )}
+                  </div>
+                  <span className="learn-actions">
+                    {!spellResult.correct && typed.trim() !== '' && (
+                      <button type="button" className="btn btn-link" onClick={() => setSpellResult({ correct: true, overridden: true })}>
+                        I was right
+                      </button>
+                    )}
+                    <button type="button" className="btn btn-primary" autoFocus onClick={nextSpell}>
+                      Next
+                    </button>
+                  </span>
+                </div>
+              )}
+            </>
+          ) : (
           <div className="flash-wrap">
             <span className="flash-tag">{tag(showing, card.kind)}</span>
             <button
@@ -172,22 +399,27 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
               {`${tag(showing, card.kind)}: ${spoken(showing === 'term' ? card.term : card.definition)}`}
             </p>
           </div>
+          )}
           <div className="meter flash-meter" aria-hidden="true">
             <div className="meter-fill" style={{ width: `${deck.length ? (done / deck.length) * 100 : 0}%` }} />
           </div>
-          <div className="flash-sort">
-            <button type="button" className="btn flash-left" onClick={() => sort('learning')}>
-              <span>← Still learning</span>
-              <span>{learningInDeck}</span>
-            </button>
-            <button type="button" className="btn flash-right" onClick={() => sort('known')}>
-              <span>Know →</span>
-              <span>{knownInDeck}</span>
-            </button>
-          </div>
-          <p className="meta flash-keys">
-            <kbd>space</kbd> flip · <kbd>←</kbd> <kbd>→</kbd> sort · <kbd>s</kbd> star · <kbd>z</kbd> undo
-          </p>
+          {mode === 'cards' && (
+            <>
+              <div className="flash-sort">
+                <button type="button" className="btn flash-left" onClick={() => sort('learning')}>
+                  <span>← Still learning</span>
+                  <span>{learningInDeck}</span>
+                </button>
+                <button type="button" className="btn flash-right" onClick={() => sort('known')}>
+                  <span>Know →</span>
+                  <span>{knownInDeck}</span>
+                </button>
+              </div>
+              <p className="meta flash-keys">
+                <kbd>space</kbd> flip · <kbd>←</kbd> <kbd>→</kbd> sort · <kbd>s</kbd> star · <kbd>z</kbd> undo
+              </p>
+            </>
+          )}
         </>
       ) : (
         <div className="flash-done card sheet" role="status">

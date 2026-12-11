@@ -1,0 +1,314 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import Flashcards from '../../src/client/components/Flashcards';
+import {
+  cancelSpeech,
+  parseSpeechPrefs,
+  pickVoice,
+  showSpeechControls,
+  speakText,
+  spokenText,
+  voiceLanguages,
+  type SynthLike,
+  type UtteranceLike,
+  type VoiceLike
+} from '../../src/client/speech';
+import type { StudyCard } from '../../src/core/facts';
+
+const VOICES: VoiceLike[] = [
+  { lang: 'en-US', name: 'Samantha', default: true },
+  { lang: 'es-ES', name: 'Monica' },
+  { lang: 'en-GB', name: 'Daniel' }
+];
+
+class FakeUtterance implements UtteranceLike {
+  lang = '';
+  voice: VoiceLike | null = null;
+  rate = 1;
+  onend: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(public text: string) {}
+}
+
+/** A mocked speechSynthesis: records utterances, holds voices back until told. */
+function installSpeech(initial: VoiceLike[] = VOICES) {
+  let voices = initial;
+  const listeners = new Set<() => void>();
+  const spoken: FakeUtterance[] = [];
+  const synth: SynthLike & { speak: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn> } = {
+    getVoices: () => voices,
+    speak: vi.fn((u: unknown) => {
+      spoken.push(u as FakeUtterance);
+    }),
+    cancel: vi.fn(() => {}),
+    addEventListener: (_type, listener) => listeners.add(listener),
+    removeEventListener: (_type, listener) => listeners.delete(listener)
+  };
+  vi.stubGlobal('speechSynthesis', synth);
+  vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
+  return {
+    synth,
+    spoken,
+    /** Simulate the browser's voices arriving (Chrome) or changing. */
+    setVoices(next: VoiceLike[]) {
+      voices = next;
+      listeners.forEach((l) => l());
+    },
+    lastText: () => spoken[spoken.length - 1]?.text
+  };
+}
+
+const card1: StudyCard = {
+  id: 'card_0000000000000001',
+  kind: 'definition',
+  term: '**Mitochondria**',
+  definition: 'The powerhouse of the cell',
+  context: '',
+  line: 1
+};
+const card2: StudyCard = {
+  id: 'card_0000000000000002',
+  kind: 'definition',
+  term: '**Glucose**',
+  definition: 'Sugar made by photosynthesis',
+  context: '',
+  line: 2
+};
+
+/** Flashcards with a real pass behind it, like StudySet's sorting. */
+function Harness({ cards }: { cards: StudyCard[] }) {
+  const [known, setKnown] = useState<string[]>([]);
+  const [learning, setLearning] = useState<string[]>([]);
+  return (
+    <Flashcards
+      cards={cards}
+      starred={[]}
+      known={known}
+      learning={learning}
+      onSort={(id, pile) => {
+        setKnown((k) => (pile === 'known' ? [...k.filter((x) => x !== id), id] : k.filter((x) => x !== id)));
+        setLearning((l) => (pile === 'learning' ? [...l.filter((x) => x !== id), id] : l.filter((x) => x !== id)));
+      }}
+      onToggleStar={() => {}}
+      onRestart={(keepKnown) => {
+        setKnown(keepKnown);
+        setLearning([]);
+      }}
+    />
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('speech utility', () => {
+  it('pickVoice prefers exact, then prefix, then the default voice', () => {
+    expect(pickVoice(VOICES, 'es-ES')?.name).toBe('Monica');
+    expect(pickVoice(VOICES, 'ES-es')?.name).toBe('Monica');
+    expect(pickVoice(VOICES, 'en')?.name).toBe('Samantha');
+    expect(pickVoice(VOICES, 'en-GB')?.name).toBe('Daniel');
+    expect(pickVoice(VOICES, 'fr-FR')?.name).toBe('Samantha');
+    expect(pickVoice(VOICES, '')?.name).toBe('Samantha');
+    expect(pickVoice([], 'en')).toBeUndefined();
+    expect(voiceLanguages(VOICES)).toEqual(['en-GB', 'en-US', 'es-ES']);
+  });
+
+  it('speakText speaks with the picked voice and language, cancelling first', () => {
+    const fake = installSpeech();
+    const end = vi.fn();
+    expect(speakText('Hola', { lang: 'es-ES', onEnd: end }, fake.synth, (t) => new FakeUtterance(t))).toBe(true);
+    expect(fake.synth.cancel).toHaveBeenCalledTimes(1);
+    const said = fake.spoken[0]!;
+    expect(said.text).toBe('Hola');
+    expect(said.lang).toBe('es-ES');
+    expect(said.voice?.name).toBe('Monica');
+    said.onend?.();
+    expect(end).toHaveBeenCalledTimes(1);
+  });
+
+  it('speakText does nothing without an engine, and cancelSpeech is safe there too', () => {
+    expect(speakText('Hola', { lang: 'es' }, undefined)).toBe(false);
+    expect(() => cancelSpeech(undefined)).not.toThrow();
+  });
+
+  it('spokenText drops Markdown marks and reads a blank as "blank"', () => {
+    expect(spokenText('The **cell** has a \\_\\_\\_\\_')).toBe('The cell has a blank');
+  });
+
+  it('controls show until voices settle empty, then hide; identical with no engine', () => {
+    expect(showSpeechControls({ supported: true, voices: [], loaded: false })).toBe(true);
+    expect(showSpeechControls({ supported: true, voices: [], loaded: true })).toBe(false);
+    expect(showSpeechControls({ supported: true, voices: VOICES, loaded: true })).toBe(true);
+    expect(showSpeechControls({ supported: false, voices: [], loaded: true })).toBe(false);
+  });
+
+  it('speech prefs parse field by field with safe fallbacks', () => {
+    expect(parseSpeechPrefs(null)).toEqual({ termLang: '', definitionLang: '', autoplay: false });
+    expect(parseSpeechPrefs('{"termLang":"es-ES","definitionLang":7,"autoplay":true}')).toEqual({
+      termLang: 'es-ES',
+      definitionLang: '',
+      autoplay: true
+    });
+    expect(parseSpeechPrefs('{"termLang":"../etc","autoplay":"yes"}')).toEqual({
+      termLang: '',
+      definitionLang: '',
+      autoplay: false
+    });
+  });
+});
+
+describe('flashcard speech controls', () => {
+  it('hides itself where the browser has no speech synthesis', () => {
+    render(<Harness cards={[card1, card2]} />);
+    expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Spell' })).toBeNull();
+    expect(screen.queryByLabelText('Term language')).toBeNull();
+    // Cards still work as before.
+    expect(screen.getByRole('button', { name: 'Flip card' }).textContent).toContain('Mitochondria');
+  });
+
+  it('hides itself once voices have settled with no voice at all', () => {
+    const fake = installSpeech([]);
+    render(<Harness cards={[card1]} />);
+    // Chrome starts empty: controls wait for voiceschanged before hiding.
+    expect(screen.getByRole('button', { name: 'Listen' })).toBeTruthy();
+    act(() => fake.setVoices([]));
+    expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Spell' })).toBeNull();
+  });
+
+  it('offers languages once voices arrive, and keeps a saved choice listed', () => {
+    localStorage.setItem('blanklearn:speech:v1', JSON.stringify({ termLang: 'fr-FR', definitionLang: '', autoplay: false }));
+    const fake = installSpeech([]);
+    render(<Harness cards={[card1]} />);
+    act(() => fake.setVoices(VOICES));
+    const termLang = screen.getByLabelText('Term language') as HTMLSelectElement;
+    expect(termLang.value).toBe('fr-FR');
+    expect([...termLang.options].map((o) => o.value)).toContain('es-ES');
+  });
+
+  it('Listen reads the showing side in that side\'s language; Stop cancels', () => {
+    const fake = installSpeech();
+    render(<Harness cards={[card1, card2]} />);
+    fireEvent.change(screen.getByLabelText('Term language'), { target: { value: 'es-ES' } });
+    fireEvent.change(screen.getByLabelText('Definition language'), { target: { value: 'en-GB' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
+    expect(fake.lastText()).toBe('Mitochondria');
+    expect(fake.spoken[0]!.lang).toBe('es-ES');
+
+    // While speaking the button stops; flipping cancels speech too.
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+    const cancels = fake.synth.cancel.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Flip card' }));
+    expect(fake.synth.cancel.mock.calls.length).toBeGreaterThan(cancels);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
+    expect(fake.lastText()).toBe('The powerhouse of the cell');
+    expect(fake.spoken[fake.spoken.length - 1]!.lang).toBe('en-GB');
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(screen.getByRole('button', { name: 'Listen' })).toBeTruthy();
+  });
+
+  it('autoplay reads each new card and flip, and saves the choice', () => {
+    const fake = installSpeech();
+    render(<Harness cards={[card1, card2]} />);
+    expect(fake.spoken).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Autoplay off' }));
+    expect(fake.lastText()).toBe('Mitochondria');
+    expect(JSON.parse(localStorage.getItem('blanklearn:speech:v1') ?? '{}').autoplay).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Flip card' }));
+    expect(fake.lastText()).toBe('The powerhouse of the cell');
+
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(fake.lastText()).toBe('Glucose');
+  });
+
+  it('cancels speech on unmount', () => {
+    const fake = installSpeech();
+    const { unmount } = render(<Harness cards={[card1]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
+    const cancels = fake.synth.cancel.mock.calls.length;
+    unmount();
+    expect(fake.synth.cancel.mock.calls.length).toBeGreaterThan(cancels);
+  });
+});
+
+describe('spell mode', () => {
+  function openSpell() {
+    fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
+  }
+
+  it('speaks the term, hides it behind the definition, and grades the typing', () => {
+    const fake = installSpeech();
+    render(<Harness cards={[card1, card2]} />);
+    openSpell();
+
+    expect(fake.lastText()).toBe('Mitochondria');
+    const prompt = document.querySelector('.spell-card');
+    expect(prompt?.textContent).toContain('powerhouse');
+    expect(prompt?.textContent).not.toContain('Mitochondria');
+
+    // Case and trailing punctuation do not matter (existing answer matching).
+    fireEvent.change(screen.getByLabelText('Type the term you heard'), { target: { value: 'MITOCHONDRIA.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(screen.getByText('Correct.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText('2 / 2')).toBeTruthy();
+    expect(fake.lastText()).toBe('Glucose');
+  });
+
+  it('shows the term after a miss and sorts it still learning', () => {
+    installSpeech();
+    render(<Harness cards={[card1, card2]} />);
+    openSpell();
+    fireEvent.change(screen.getByLabelText('Type the term you heard'), { target: { value: 'chloroplast' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(screen.getByText(/The term is/)).toBeTruthy();
+    expect(document.body.textContent).toContain('Mitochondria');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText('2 / 2')).toBeTruthy();
+  });
+
+  it('Don\'t know counts as a miss, and "I was right" rescues a typed answer', () => {
+    installSpeech();
+    render(<Harness cards={[card1, card2]} />);
+    openSpell();
+    fireEvent.click(screen.getByRole('button', { name: "Don't know" }));
+    expect(screen.getByText(/The term is/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'I was right' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    fireEvent.change(screen.getByLabelText('Type the term you heard'), { target: { value: 'glucoze' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    fireEvent.click(screen.getByRole('button', { name: 'I was right' }));
+    expect(screen.getByText('Marked right.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText(/Pass done: 1 known, 1 still learning/)).toBeTruthy();
+  });
+
+  it('replays the term with Listen to the term', () => {
+    const fake = installSpeech();
+    render(<Harness cards={[card1]} />);
+    openSpell();
+    const before = fake.spoken.length;
+    // The auto-spoken term is still "speaking" in the mock until it ends, so
+    // stop first, then listen again.
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Listen to the term' }));
+    expect(fake.spoken.length).toBe(before + 1);
+    expect(fake.lastText()).toBe('Mitochondria');
+  });
+});
