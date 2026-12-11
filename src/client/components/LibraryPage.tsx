@@ -763,6 +763,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                 max={MAX_EXAM_CAPACITY}
                 value={currentFolder.examCapacity ?? DEFAULT_EXAM_CAPACITY}
                 onChange={(event) => {
+                  if (event.target.value === '') return changeFolderExam({ examCapacity: null });
                   const capacity = Number(event.target.value);
                   if (Number.isInteger(capacity) && capacity >= 1 && capacity <= MAX_EXAM_CAPACITY) changeFolderExam({ examCapacity: capacity });
                 }}

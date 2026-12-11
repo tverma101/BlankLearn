@@ -106,6 +106,8 @@ export default function ProgressPanel({ progress, cards, day, onReview, exam, on
                 max={MAX_EXAM_CAPACITY}
                 value={examCapacity}
                 onChange={(event) => {
+                  // Emptying the field drops this set's own capacity so the folder's applies again.
+                  if (event.target.value === '') return onExamChange({ examCapacity: null });
                   const capacity = Number(event.target.value);
                   if (Number.isInteger(capacity) && capacity >= 1 && capacity <= MAX_EXAM_CAPACITY) {
                     onExamChange({ examCapacity: capacity });

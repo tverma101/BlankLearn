@@ -446,6 +446,11 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     fireEvent.change(screen.getByLabelText('Reviews/day'), { target: { value: '1' } });
     expect(await screen.findByText(/not achievable at 1\/day/)).toBeTruthy();
     expect(loadRecent().find((row) => row.id === currentSetId())).toMatchObject({ examCapacity: 1 });
+
+    // Emptying the field drops the set's own capacity so the default (or folder's) applies again.
+    fireEvent.change(screen.getByLabelText('Reviews/day'), { target: { value: '' } });
+    await waitFor(() => expect(loadRecent().find((row) => row.id === currentSetId())?.examCapacity).toBeUndefined());
+    expect(await screen.findByText(/achievable at 20\/day/)).toBeTruthy();
   });
 
   it('undoing a flashcard sort restores the review schedule it replaced (#217)', async () => {
