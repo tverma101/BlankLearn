@@ -62,6 +62,14 @@ describe('card media (#286)', () => {
     expect(cards).toHaveLength(2);
   });
 
+  it('keeps edge-aligned masks inside the image after rounding', () => {
+    const markdown = occlusionMarkdown('abcdef12', { x: 0.12345, y: 0.12345, w: 0.87655, h: 0.87655 });
+    const parsed = parseMediaReference(markdown.match(/media:[^)]+/)?.[0]);
+    expect(parsed?.box).toBeTruthy();
+    expect((parsed?.box?.x ?? 0) + (parsed?.box?.w ?? 0)).toBeLessThanOrEqual(1);
+    expect((parsed?.box?.y ?? 0) + (parsed?.box?.h ?? 0)).toBeLessThanOrEqual(1);
+  });
+
   it('parses valid occlusion references and ignores malformed rectangles', () => {
     expect(parseMediaReference('media:abcdef12#0.1,0.2,0.3,0.4')).toEqual({ id: 'abcdef12', box: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 } });
     expect(parseMediaReference('media:abcdef12#0.9,0.9,0.3,0.4')).toEqual({ id: 'abcdef12' });

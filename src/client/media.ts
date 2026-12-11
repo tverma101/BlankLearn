@@ -120,9 +120,15 @@ export function parseMediaReference(src: string | undefined): MediaReference | n
 }
 
 const fixed = (value: number) => value.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
-/** Markdown for the question side of one occlusion box. */
+const rounded01 = (value: number) => Math.min(1, Math.max(0, Number(value.toFixed(4))));
+
+/** Markdown for the question side of one occlusion box. Widths are clipped after rounding so a mask can never round outside the image. */
 export function occlusionMarkdown(id: string, box: { x: number; y: number; w: number; h: number }): string {
-  return `![Hidden label](media:${id}#${fixed(box.x)},${fixed(box.y)},${fixed(box.w)},${fixed(box.h)})`;
+  const x = rounded01(box.x);
+  const y = rounded01(box.y);
+  const w = Math.max(0, Math.min(rounded01(box.w), 1 - x));
+  const h = Math.max(0, Math.min(rounded01(box.h), 1 - y));
+  return `![Hidden label](media:${id}#${fixed(x)},${fixed(y)},${fixed(w)},${fixed(h)})`;
 }
 
 /** The first media reference in Markdown text, if one is there. */
