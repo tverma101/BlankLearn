@@ -33,6 +33,15 @@ function setup() {
 const field = (name: 'Term' | 'Definition') => screen.getByLabelText(name) as HTMLInputElement;
 
 describe('editing a card', () => {
+  it('lands focus on the Undo button after a card is deleted', () => {
+    render(
+      <SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={() => {}} onUndoDelete={() => {}} onExport={() => {}} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Glycolysis' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete card' }));
+    expect(screen.getByRole('button', { name: 'Undo' })).toBe(document.activeElement);
+  });
   it('keeps the draft open and says why when the definition gives away the term', () => {
     const onEdit = setup();
     fireEvent.change(field('Definition'), { target: { value: 'Glycolysis splits glucose.' } });

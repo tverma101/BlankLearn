@@ -208,6 +208,7 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
           <button
             type="button"
             className="btn btn-link"
+            autoFocus
             onClick={() => {
               onUndoDelete();
               setDeleted(null);
