@@ -149,6 +149,33 @@ describe('upsertRecent', () => {
     expect(merged.starred).toEqual(['card_0000000000000001', 'card_0000000000000002']);
     // The copy under the new id is newer, so its mastery wins over the stale legacy copy.
     expect(merged.mastery).toEqual({ card_0000000000000003: 3 });
+  });
+
+  it('keeps a later review saved under the legacy id by a tab still running old code', () => {
+    const legacy = recentIdFor('# Legacy');
+    const id = 'mxjcp000abcde';
+    const item = (seen: number, due: number) => ({ box: 2, due, seen, misses: 0 });
+    const values = new Map<string, string>([
+      [
+        'blanklearn:recent:v1',
+        JSON.stringify([
+          { id, legacyId: legacy, title: 'Legacy', sourceMarkdown: '# Legacy', difficulty: 45, blankCount: 2, updatedAt: 1, score: null }
+        ])
+      ],
+      // The old tab answered card 1 again after migration; the new id has the later card 2 review.
+      [`blanklearn:set:v1:${legacy}`, JSON.stringify({ review: { card_0000000000000001: item(3, 30), card_0000000000000002: item(1, 10) } })],
+      [`blanklearn:set:v1:${id}`, JSON.stringify({ review: { card_0000000000000001: item(2, 20), card_0000000000000002: item(2, 20) } })]
+    ]);
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key)
+    };
+    loadRecent(storage);
+    const review = JSON.parse(values.get(`blanklearn:set:v1:${id}`)!).review;
+    expect(review.card_0000000000000001).toMatchObject({ seen: 3, due: 30 });
+    expect(review.card_0000000000000002).toMatchObject({ seen: 2, due: 20 });
+    expect(values.has(`blanklearn:set:v1:${legacy}`)).toBe(false);
     expect(values.has(`blanklearn:set:v1:${legacy}`)).toBe(false);
   });
 

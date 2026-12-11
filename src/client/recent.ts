@@ -291,11 +291,18 @@ function migrateProgressKeys(storage: StorageLike, mapping: ReadonlyMap<string, 
       if (existing === null) {
         storage.setItem(newKey, old);
       } else if (existing !== old) {
-        // A first attempt may have copied only part-way, or the learner may have
-        // opened the set before the retry wrote anything. Never discard either copy,
-        // and let the copy under the new id win: it is the newer one.
+        // A first attempt may have copied only part-way, the learner may have
+        // studied under the new id, or a tab still running the old code may have
+        // kept reviewing under the legacy id. Never discard either copy: the new
+        // id's copy wins in general, but each card keeps whichever review
+        // schedule has seen more reviews, so a later answer is never undone.
+        const legacyCopy = progressFrom(JSON.parse(old));
         const newer = progressFrom(JSON.parse(existing));
-        const merged = { ...mergeProgress(progressFrom(JSON.parse(old)), newer), edits: newer.edits };
+        const merged = { ...mergeProgress(legacyCopy, newer), edits: newer.edits };
+        for (const [cardId, item] of Object.entries(legacyCopy.review)) {
+          const other = newer.review[cardId];
+          if (!other || item.seen > other.seen) merged.review[cardId] = item;
+        }
         storage.setItem(newKey, JSON.stringify(merged));
       }
       storage.removeItem(oldKey);
