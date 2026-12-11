@@ -23,8 +23,7 @@ import {
   type FsrsState,
 } from './fsrs.js';
 
-/** Days until the next review for legacy boxes 1–5. Kept for saved data and display. */
-export const BOX_DAYS = [1, 2, 4, 8, 16] as const;
+/** The mastery box shown by the UI; it is a label, not a schedule. */
 export const TOP_BOX = 5;
 
 export type Box = 1 | 2 | 3 | 4 | 5;

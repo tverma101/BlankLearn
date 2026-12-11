@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BOX_DAYS,
   TOP_BOX,
   dayNumber,
   hydrateReviewItem,
@@ -49,7 +48,8 @@ describe('scheduleReview (FSRS scheduler with a legacy box label)', () => {
     const sorted = scheduleReview(typed, 'self-known', DAY);
     expect(sorted.box).toBe(4);
     expect(sorted.due).toBe(sorted.fsrs!.due);
-    expect(sorted.due).toBeGreaterThan(DAY + BOX_DAYS[3]);
+    // More than the old box-4 interval of eight days.
+    expect(sorted.due).toBeGreaterThan(DAY + 8);
   });
 
   it('is pure: the same item, outcome and day give the same result', () => {
