@@ -34,6 +34,13 @@ Rules that hold for every mode:
 - Tests walk the generate, test and learn responses to check that no answer
   appears outside its allowed fields (`tests/core/study.test.ts`,
   `tests/server/study.test.ts`).
+- Printing and downloads (cut-out cards, paper tests with a separate answer
+  sheet, notes, quiz CSV and the Anki `.apkg`) happen only on an explicit
+  click, in the browser, and include only what the learner already owns on
+  screen: their cards, notes and saved quizzes. A practice test's answer
+  sheet prints only from a graded result already shown; an ungraded paper
+  keeps its answers on the server and prints questions only. PDF output is
+  the browser's own "Save as PDF", so no print content leaves the device.
 
 ## Bring-your-own-key AI
 

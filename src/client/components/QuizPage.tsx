@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { WHY_WRONG, missContext, type AskContext } from '../ai/ask';
-import { parseQuestion, quizStore, recordQuiz, type Quiz, type QuizQuestion } from '../quizzes';
+import { fileStem } from '../cardIO';
+import { downloadTextFile } from '../exportAnki';
+import { printViaBrowser } from '../print';
+import { parseQuestion, quizStore, quizToCsv, recordQuiz, type Quiz, type QuizQuestion } from '../quizzes';
+import { PrintArea, QuizPrintSheet } from './PrintSheets';
 import type { ToastValue } from './Toast';
 import EmptyState from './EmptyState';
 import FolderPicker from './FolderPicker';
@@ -71,6 +75,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [draft, setDraft] = useState<DraftQuestion[]>([]);
   const [editError, setEditError] = useState<string | null>(null);
+  const [printing, setPrinting] = useState(false);
 
   const promptRef = useRef<HTMLHeadingElement>(null);
   const resultsRef = useRef<HTMLHeadingElement>(null);
@@ -226,6 +231,19 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
     setScreen('start');
   };
 
+  /** Print the saved questions as a paper test, with the answer sheet after them. */
+  const printQuiz = () => {
+    if (!quiz) return;
+    setPrinting(true);
+    requestAnimationFrame(() => printViaBrowser(quiz.title, () => setPrinting(false)));
+  };
+
+  const downloadCsv = () => {
+    if (!quiz) return;
+    const ok = downloadTextFile(`${fileStem(quiz.title)}.csv`, quizToCsv(quiz));
+    showToast({ text: ok ? 'Quiz CSV downloaded.' : 'The browser blocked the download.' });
+  };
+
   const deleteQuiz = () => {
     if (!quiz) return;
     const gone = quiz;
@@ -329,6 +347,12 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
             </button>
             <button type="button" className="btn btn-outline" onClick={openEdit}>
               Edit questions
+            </button>
+            <button type="button" className="btn btn-link" onClick={printQuiz}>
+              Print test
+            </button>
+            <button type="button" className="btn btn-link" onClick={downloadCsv}>
+              Download .csv
             </button>
           </div>
           <div className="quiz-danger-zone">
@@ -616,6 +640,12 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
             </button>
           </div>
         </div>
+      )}
+
+      {printing && (
+        <PrintArea>
+          <QuizPrintSheet title={quiz.title} questions={quiz.questions} />
+        </PrintArea>
       )}
     </section>
   );

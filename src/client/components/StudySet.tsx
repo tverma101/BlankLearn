@@ -262,15 +262,26 @@ export function SetCardList({
             }
           : null
       }
-      onExport={(format) => {
+      title={title}
+      onExport={async (format) => {
         const stem = fileStem(title);
-        if (format === 'csv') downloadTextFile(`${stem}.csv`, toCsv(cards));
-        else if (format === 'tsv') downloadTextFile(`${stem}.txt`, toTsv(cards));
-        else
-          downloadTextFile(
-            `${stem}.blanklearn.json`,
-            buildBackup({ title, sourceMarkdown: source.sourceMarkdown, difficulty, edits: progress.edits, cards, overrides, progress })
-          );
+        const blocked = 'The browser blocked the download.';
+        if (format === 'csv') return downloadTextFile(`${stem}.csv`, toCsv(cards)) ? null : blocked;
+        if (format === 'tsv') return downloadTextFile(`${stem}.txt`, toTsv(cards)) ? null : blocked;
+        if (format === 'apkg') {
+          try {
+            const { downloadApkg } = await import('../exportApkg');
+            return (await downloadApkg(cards, { deckName: title || 'BlankLearn' })) ? null : blocked;
+          } catch {
+            return 'Could not build the Anki file. Please try again.';
+          }
+        }
+        return downloadTextFile(
+          `${stem}.blanklearn.json`,
+          buildBackup({ title, sourceMarkdown: source.sourceMarkdown, difficulty, edits: progress.edits, cards, overrides, progress })
+        )
+          ? null
+          : blocked;
       }}
     />
   );
@@ -468,6 +479,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
   if (mode === 'test') {
     return (
       <PracticeTest
+        title={title}
         source={source}
         cardCount={cards.length}
         matchingCues={dedupeCards(cards).length}

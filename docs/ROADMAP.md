@@ -31,7 +31,7 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | Math, code, tables, diagrams | RemNote | Have |
 | Import `.apkg`, Notion, Obsidian, better Quizlet paste | Knowt, RemNote | [#283](https://github.com/tverma101/BlankLearn/issues/283) |
 | Images on cards, image occlusion, diagram labelling | Anki, Quizlet, RemNote | [#286](https://github.com/tverma101/BlankLearn/issues/286) |
-| Print and export (worksheets, cards, quizzes) | Quizlet, Anki | Anki and CSV: have. Rest: [#288](https://github.com/tverma101/BlankLearn/issues/288) |
+| Print and export (worksheets, cards, quizzes) | Quizlet, Anki | Have |
 
 ### Studying
 
