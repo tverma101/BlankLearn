@@ -255,21 +255,30 @@ const isObject = (value: unknown): value is Record<string, unknown> => Boolean(v
 const own = (value: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key);
 
 /** A provider-schema reply, whole or still streaming, as the same parts the Markdown reader returns. */
-function structuredMake(text: string, parts?: readonly MakePart[]): MakeParts | null {
+function structuredMake(text: string, streaming: boolean, parts?: readonly MakePart[]): MakeParts | null {
   const trimmed = text.trim();
   if (!trimmed.startsWith('{')) return null;
+  let exact: unknown;
+  try {
+    exact = JSON.parse(trimmed);
+  } catch {
+    exact = undefined;
+  }
+  const complete = exact !== undefined;
   const value = parseLoose(trimmed) ?? parseLoose(closeOpenJson(trimmed));
   if (!isObject(value)) return null;
   if (!['notes', 'tricks', 'cards', 'quiz'].some((key) => own(value, key))) return null;
   const wanted = (part: MakePart) => !parts || parts.includes(part);
-  const cards = wanted('cards') && Array.isArray(value.cards)
-    ? value.cards.flatMap((row): CardPair[] => {
-        if (!isObject(row) || typeof row.term !== 'string' || typeof row.definition !== 'string') return [];
-        const term = row.term.trim();
-        const definition = row.definition.trim();
-        return term && definition ? [{ term, definition }] : [];
-      })
-    : [];
+  const rows = wanted('cards') && Array.isArray(value.cards) ? value.cards : [];
+  const cards = rows.flatMap((row, index): CardPair[] => {
+    // A streaming repair closes the last object early. Keep it hidden until
+    // another row (or the exact final JSON) proves its fields were complete.
+    if (streaming && !complete && index === rows.length - 1) return [];
+    if (!isObject(row) || typeof row.term !== 'string' || typeof row.definition !== 'string') return [];
+    const term = row.term.trim();
+    const definition = row.definition.trim();
+    return term && definition ? [{ term, definition }] : [];
+  });
   const quiz = wanted('quiz') && value.quiz !== undefined ? quizFromReply(JSON.stringify(value.quiz)) : null;
   return {
     notes: wanted('notes') && typeof value.notes === 'string' ? value.notes.trim() : '',
@@ -285,7 +294,7 @@ function structuredMake(text: string, parts?: readonly MakePart[]): MakeParts | 
  * are the prose after the quiz block (or the whole prose of an old tricks reply).
  */
 export function parseMakeReply(text: string, streaming = false, parts?: readonly MakePart[]): MakeParts {
-  const structured = structuredMake(text, parts);
+  const structured = structuredMake(text, streaming, parts);
   if (structured) return structured;
   const cards = streaming ? cardsSoFar(text) : cardsFromReply(text);
   const quiz = quizFromReply(text);

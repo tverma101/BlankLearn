@@ -82,11 +82,12 @@ describe('structured Make replies', () => {
     expect(parsed.quiz?.questions).toEqual([{ prompt: 'What is mitosis?', choices: ['Cell division', 'Photosynthesis'], answer: 0, why: 'It divides cells.' }]);
   });
 
-  it('reads finished rows from a JSON reply still streaming', () => {
-    const parsed = parseMakeReply('{"cards":[{"term":"a","definition":"b"},{"term":"c","definition":"d"', true, ['cards']);
-    expect(parsed.cards).toEqual([
+  it('reads only finished rows from a JSON reply still streaming', () => {
+    const partial = '{"cards":[{"term":"a","definition":"b"},{"term":"c","definition":"d"';
+    expect(parseMakeReply(partial, true, ['cards']).cards).toEqual([{ term: 'a', definition: 'b' }]);
+    expect(parseMakeReply(`${partial.slice(0, -1)}e"}]}`, true, ['cards']).cards).toEqual([
       { term: 'a', definition: 'b' },
-      { term: 'c', definition: 'd' }
+      { term: 'c', definition: 'de' }
     ]);
   });
 
