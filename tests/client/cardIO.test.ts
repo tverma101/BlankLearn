@@ -251,6 +251,15 @@ describe('set backups', () => {
     expect(parseBackup('not json')).toBeNull();
   });
 
+  it('round-trips exam settings and drops malformed ones', () => {
+    const input = { title: 'T', sourceMarkdown: '# T\n', difficulty: 60, edits: {}, cards: [], examDate: '2026-03-01', examCapacity: 12 };
+    expect(parseBackup(buildBackup(input))).toMatchObject({ examDate: '2026-03-01', examCapacity: 12 });
+    const malformed = JSON.stringify({ ...input, format: BACKUP_FORMAT, examDate: '2026-02-29', examCapacity: 0 });
+    const parsedMalformed = parseBackup(malformed);
+    expect(parsedMalformed?.examDate).toBeUndefined();
+    expect(parsedMalformed?.examCapacity).toBeUndefined();
+  });
+
   it('round-trips hand-picked blanks and progress (#213, #223)', () => {
     const progress = {
       starred: ['card_0000000000000001'],

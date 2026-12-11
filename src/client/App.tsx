@@ -1261,9 +1261,25 @@ export default function App() {
         edits: backup.edits
       }));
       setImportOpen(false);
-      void startQuiz(backup.sourceMarkdown, backup.difficulty, backup.overrides, 'flashcards', setId);
+      void startQuiz(backup.sourceMarkdown, backup.difficulty, backup.overrides, 'flashcards', setId).then((opened) => {
+        if (!opened) return;
+        const examDate = validExamDate(backup.examDate);
+        const examCapacity = validExamCapacity(backup.examCapacity);
+        if (!examDate && !examCapacity) return;
+        updateRecent((list) =>
+          list.map((row) =>
+            row.id === setId
+              ? {
+                  ...row,
+                  ...(examDate ? { examDate } : {}),
+                  ...(examCapacity ? { examCapacity } : {})
+                }
+              : row
+          )
+        );
+      });
     },
-    [startQuiz]
+    [startQuiz, updateRecent]
   );
 
   // --- review across sets (PRD-3) ---------------------------------------------
@@ -2404,6 +2420,7 @@ export default function App() {
                     difficulty={generationInput.difficulty}
                     study={study}
                     overrides={generationInput.overrides}
+                    exam={openExam}
                   />
                 </>
               )}

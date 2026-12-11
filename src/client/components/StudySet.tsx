@@ -222,12 +222,14 @@ export function SetCardList({
   title,
   difficulty,
   study,
-  overrides
+  overrides,
+  exam
 }: {
   title: string;
   difficulty: number;
   study: StudySetState;
   overrides?: ManualOverrides;
+  exam?: ExamSettings;
 }) {
   const { cards, progress, updateProgress, source } = study;
   const [undo, setUndo] = useState<{ card: StudyCard; before: CardEdits } | null>(null);
@@ -270,7 +272,17 @@ export function SetCardList({
         }
         return downloadTextFile(
           `${stem}.blanklearn.json`,
-          buildBackup({ title, sourceMarkdown: source.sourceMarkdown, difficulty, edits: progress.edits, cards, overrides, progress })
+          buildBackup({
+            title,
+            sourceMarkdown: source.sourceMarkdown,
+            difficulty,
+            edits: progress.edits,
+            cards,
+            overrides,
+            progress,
+            examDate: exam?.examDate,
+            examCapacity: exam?.examCapacity
+          })
         )
           ? null
           : blocked;

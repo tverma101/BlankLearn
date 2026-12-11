@@ -8,6 +8,7 @@ import { promptStatesAnswer } from '../core/leaks';
 import { normalizeAnswer } from '../core/normalize';
 import type { ManualOverrides } from '../core/types';
 import { progressFrom, type SetProgress } from './studyStore';
+import { validExamCapacity, validExamDate } from './exam';
 
 export type CardPair = { term: string; definition: string };
 
@@ -192,6 +193,9 @@ export type SetBackup = {
   overrides?: ManualOverrides;
   /** Study progress (known, mastery, review dates, attempts). Absent in older backups. */
   progress?: SetProgress;
+  /** Exam plan saved with the set. Absent in older backups. */
+  examDate?: string;
+  examCapacity?: number;
 };
 
 export function buildBackup(input: {
@@ -202,6 +206,8 @@ export function buildBackup(input: {
   cards: readonly StudyCard[];
   overrides?: ManualOverrides;
   progress?: SetProgress;
+  examDate?: string;
+  examCapacity?: number;
 }): string {
   const backup: SetBackup = {
     format: BACKUP_FORMAT,
@@ -211,7 +217,9 @@ export function buildBackup(input: {
     edits: input.edits,
     cards: input.cards.map((c) => ({ term: c.term, definition: c.definition })),
     ...(input.overrides ? { overrides: input.overrides } : {}),
-    ...(input.progress ? { progress: input.progress } : {})
+    ...(input.progress ? { progress: input.progress } : {}),
+    ...(validExamDate(input.examDate) ? { examDate: validExamDate(input.examDate) } : {}),
+    ...(validExamCapacity(input.examCapacity) ? { examCapacity: validExamCapacity(input.examCapacity) } : {})
   };
   return `${JSON.stringify(backup, null, 2)}\n`;
 }
@@ -252,6 +260,8 @@ export function parseBackup(text: string): SetBackup | null {
   if (!value || typeof value !== 'object') return null;
   const v = value as Partial<SetBackup>;
   if (v.format !== BACKUP_FORMAT || typeof v.sourceMarkdown !== 'string' || !v.sourceMarkdown.trim()) return null;
+  const examDate = validExamDate(v.examDate);
+  const examCapacity = validExamCapacity(v.examCapacity);
   return {
     format: BACKUP_FORMAT,
     title: typeof v.title === 'string' ? v.title : '',
@@ -260,7 +270,9 @@ export function parseBackup(text: string): SetBackup | null {
     edits: v.edits && typeof v.edits === 'object' ? v.edits : {},
     cards: Array.isArray(v.cards) ? v.cards.filter((c): c is CardPair => typeof c?.term === 'string' && typeof c?.definition === 'string') : [],
     ...(overridesOf(v.overrides, v.sourceMarkdown.length) ? { overrides: overridesOf(v.overrides, v.sourceMarkdown.length) } : {}),
-    ...(v.progress && typeof v.progress === 'object' ? { progress: progressFrom(v.progress) } : {})
+    ...(v.progress && typeof v.progress === 'object' ? { progress: progressFrom(v.progress) } : {}),
+    ...(examDate ? { examDate } : {}),
+    ...(examCapacity ? { examCapacity } : {})
   };
 }
 
