@@ -214,6 +214,38 @@ describe('upsertRecent', () => {
     expect(values.get(`blanklearn:set:v1:${legacy}`)).toBe('{"starred":[]}');
   });
 
+  it('never orders reviews by the estimated day of a pre-FSRS schedule', () => {
+    const legacy = recentIdFor('# Legacy');
+    const id = 'mxjcp000abcde';
+    const real = { box: 2, due: 103, seen: 2, misses: 0, fsrs: { stability: 3, difficulty: 5, due: 103, lastReview: 100, reviews: 2, lapses: 0 } };
+    const values = new Map<string, string>([
+      [
+        'blanklearn:recent:v1',
+        JSON.stringify([
+          { id, legacyId: legacy, title: 'Legacy', sourceMarkdown: '# Legacy', difficulty: 45, blankCount: 2, updatedAt: 1, score: null }
+        ])
+      ],
+      // Card 1: hydrating the box-only row estimates day 101, after the real day-100 review.
+      // Card 2: the new copy is the untouched original; the old tab has since missed the card.
+      [
+        `blanklearn:set:v1:${legacy}`,
+        JSON.stringify({ review: { card_0000000000000001: { box: 2, due: 102, seen: 1, misses: 0 }, card_0000000000000002: { box: 1, due: 101, seen: 3, misses: 1 } } })
+      ],
+      [
+        `blanklearn:set:v1:${id}`,
+        JSON.stringify({ review: { card_0000000000000001: real, card_0000000000000002: { box: 2, due: 102, seen: 2, misses: 0 } } })
+      ]
+    ]);
+    loadRecent({
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key)
+    });
+    const review = JSON.parse(values.get(`blanklearn:set:v1:${id}`)!).review;
+    expect(review.card_0000000000000001).toMatchObject({ seen: 2, due: 103 });
+    expect(review.card_0000000000000002).toMatchObject({ seen: 3, due: 101, misses: 1 });
+  });
+
   it('ignores scores for notes that are not listed', () => {
     const list = upsertRecent([], entry('# A'), 1);
     expect(recordRecentScore(list, '# B', { correct: 1, total: 1 }, 2)).toEqual(list);

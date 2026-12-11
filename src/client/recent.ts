@@ -276,6 +276,13 @@ function migrateSessionIds(storage: StorageLike, mapping: ReadonlyMap<string, st
   }
 }
 
+/** The review day a stored schedule recorded itself, or null for a pre-FSRS one, whose hydrated day is only an estimate. */
+function recordedReviewDay(progress: unknown, cardId: string): number | null {
+  const review = (progress as { review?: Record<string, { fsrs?: { lastReview?: unknown } } | undefined> } | null)?.review;
+  const day = review?.[cardId]?.fsrs?.lastReview;
+  return typeof day === 'number' ? day : null;
+}
+
 function migrateProgressKeys(storage: StorageLike, mapping: ReadonlyMap<string, string>): void {
   for (const [legacy, current] of mapping) {
     try {
@@ -291,16 +298,20 @@ function migrateProgressKeys(storage: StorageLike, mapping: ReadonlyMap<string, 
         // A first attempt may have copied only part-way, the learner may have
         // studied under the new id, or a tab still running the old code may have
         // kept reviewing under the legacy id. Never discard either copy: the new
-        // id's copy wins in general, but a card whose legacy schedule was
-        // reviewed on a strictly later day keeps that schedule, so a later
-        // answer is never undone. When the order is unknown the new copy stays.
-        const legacyCopy = progressFrom(JSON.parse(old));
-        const newer = progressFrom(JSON.parse(existing));
+        // id's copy wins in general, but a card keeps its legacy schedule when
+        // that one recorded a strictly later review day, or when the new copy
+        // has no recorded day: reviews under the new id always record one, so it
+        // is still the migrated original. Days are whole days, so two reviews on
+        // the same day cannot be ordered and the new copy stays.
+        const legacyRaw: unknown = JSON.parse(old);
+        const newerRaw: unknown = JSON.parse(existing);
+        const legacyCopy = progressFrom(legacyRaw);
+        const newer = progressFrom(newerRaw);
         const merged = { ...mergeProgress(legacyCopy, newer), edits: newer.edits };
         for (const [cardId, item] of Object.entries(legacyCopy.review)) {
-          const other = newer.review[cardId];
-          const lastDay = (entry: typeof item | undefined) => entry?.fsrs?.lastReview ?? -Infinity;
-          if (!other || lastDay(item) > lastDay(other)) merged.review[cardId] = item;
+          const legacyDay = recordedReviewDay(legacyRaw, cardId);
+          const newerDay = recordedReviewDay(newerRaw, cardId);
+          if (newerDay === null || (legacyDay !== null && legacyDay > newerDay)) merged.review[cardId] = item;
         }
         storage.setItem(newKey, JSON.stringify(merged));
       }
