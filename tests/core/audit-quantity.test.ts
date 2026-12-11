@@ -38,3 +38,30 @@ describe('quantity followed by an acronym name', () => {
     expect(unitSurfaces('Glycolysis makes 2 ATP.')).toContain('2 ATP');
   });
 });
+
+describe('quantity followed by a function word', () => {
+  it('does not take the preposition "in" as an inch unit', () => {
+    const source = 'The pH was 7.4 in the sample.';
+    expect(unitSurfaces(source)).not.toContain('7.4 in');
+    expect(blankAnswers(source)).not.toContain('7.4 in');
+  });
+
+  it('does not take "in" in "at 7 in the morning"', () => {
+    const source = 'At 7 in the morning the lab opens today.';
+    expect(unitSurfaces(source)).not.toContain('7 in');
+  });
+
+  it('does not take the preposition "at" as a unit', () => {
+    const source = 'Tickets cost $5 and $10 at the door.';
+    expect(unitSurfaces(source)).not.toContain('10 at');
+    expect(blankAnswers(source)).not.toContain('10 at');
+  });
+
+  it('still keeps inches before an adjective', () => {
+    expect(unitSurfaces('The board is 5 in long and 2 in wide.')).toContain('5 in');
+  });
+
+  it('still keeps spaced symbol units', () => {
+    expect(unitSurfaces('The tower is 5 ft tall beside the river.')).toContain('5 ft');
+  });
+});

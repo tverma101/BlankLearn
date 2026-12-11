@@ -228,6 +228,13 @@ const FOLD_RE = /^[\p{Zs}\t]*[-‑]fold(?![\p{L}\p{N}])/u;
 const UNIT_ATTACH_RE =
   /^[\p{Zs}\t]*(°[\p{Zs}\t]*)?(%|‰|[A-Za-zµμΩ][A-Za-zµμΩ0-9²³¹⁻⁺^/·⋅*]*)/u;
 const PLAIN_BETWEEN_RE = /^[\p{Zs}\t]*$/u;
+/** Words that open a prepositional phrase ("in the morning", "in my bag"),
+ * used to tell the inch unit "5 in" from the preposition "in". */
+const PREPOSITION_OBJECT_STARTERS = new Set([
+  'the', 'a', 'an', 'this', 'that', 'these', 'those', 'my', 'your', 'his',
+  'her', 'its', 'our', 'their', 'each', 'every', 'any', 'some', 'no',
+  'it', 'them', 'us', 'him', 'me', 'you', 'he', 'she', 'we', 'they',
+]);
 const RANGE_BETWEEN_RE = new RegExp(
   '^[\\p{Zs}\\t]*(?:([–—-])[\\p{Zs}\\t]*(?:([-−])[\\p{Zs}\\t]*)?|to[\\p{Zs}\\t]*(?:([-−])[\\p{Zs}\\t]*)?)$',
   'iu',
@@ -296,7 +303,29 @@ function quantityUnitEnd(
   const match = UNIT_ATTACH_RE.exec(rest);
   if (match) {
     const unitText = match[2] ?? '';
-    if (isUnitExpression(unitText)) return endAbs + match[0].length;
+    if (isUnitExpression(unitText)) {
+      const unitEndAbs = endAbs + match[0].length;
+      const unitWord = unitText.toLowerCase();
+      // A spaced function word is prose, not a unit: "7.4 in the sample"
+      // ("in" for inches is only kept before an adjective, as in "5 in
+      // long"), "10 at the door", "5 a day". Attached forms ("5in") keep
+      // their unit reading.
+      if (/^\s/.test(match[0]) && STOPWORDS.has(unitWord)) {
+        const following = toks.find((token) => token.start >= unitEndAbs);
+        const determiner =
+          following?.cls === 'word' &&
+          !following.sentenceStart &&
+          PREPOSITION_OBJECT_STARTERS.has(following.normalized);
+        if (unitWord !== 'in' || determiner) {
+          // Fall through: the generic token path below cannot accept the
+          // function word itself, so the number stays a bare number.
+        } else {
+          return unitEndAbs;
+        }
+      } else {
+        return unitEndAbs;
+      }
+    }
   }
 
   const next = toks[ti + 1];
