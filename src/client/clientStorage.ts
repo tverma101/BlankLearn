@@ -12,6 +12,7 @@ const STORE = 'entries';
 const MIGRATION_KEY = '__blanklearn_storage_migrated_v1';
 const CHANNEL = 'blanklearn-storage-v1';
 const PREFIX = 'blanklearn:';
+const JOURNAL_PREFIX = 'blanklearn-journal:v1:';
 
 type Entry = { key: string; value: string };
 type WriteFailureListener = (key: string, error: unknown) => void;
@@ -36,23 +37,89 @@ function nativeLocalStorage(): Storage | null {
 }
 
 
-/** Keep a small pending write in localStorage until IndexedDB commits it. */
-function mirrorPendingWrite(key: string, value: string): void {
+type JournalOperation = {
+  v: 1;
+  writer: string;
+  seq: number;
+  time: number;
+  op: 'put' | 'remove' | 'clear' | 'patch';
+  key: string;
+  value?: string;
+  base?: string | null;
+  upserts?: TableRow[];
+  removeIds?: string[];
+  order?: string[];
+};
+
+const journalWriter = (() => {
   try {
-    // This is a write-ahead journal for reloads/crashes, not a second library:
-    // the commit path removes it. Oversized values can refuse the 5 MB journal;
-    // their IndexedDB transaction is still the primary write path.
-    nativeLocalStorage()?.setItem(key, value);
+    return globalThis.crypto.randomUUID();
   } catch {
-    // The save-health banner still reports the IndexedDB write if that fails.
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  }
+})();
+let journalSeq = 0;
+
+function journalKeyFor(op: Pick<JournalOperation, 'op' | 'key'>): string {
+  return `${JOURNAL_PREFIX}${journalWriter}:${encodeURIComponent(op.op === 'clear' ? '__clear__' : op.key)}`;
+}
+
+/** Write one pending operation to this tab's journal before IndexedDB starts it. */
+function writeJournal(op: Omit<JournalOperation, 'v' | 'writer' | 'seq' | 'time'>): string | null {
+  try {
+    const seq = ++journalSeq;
+    const id = journalKeyFor(op);
+    const entry: JournalOperation = { v: 1, writer: journalWriter, seq, time: Date.now(), ...op };
+    const text = JSON.stringify(entry);
+    // A journal row this large cannot fit in the small synchronous journal
+    // anyway; IndexedDB is its primary write path.
+    if (text.length > 1_000_000) return null;
+    // The writer id keeps one tab's cleanup from erasing another tab's copy;
+    // one slot per key keeps rapid typing from filling the small journal with
+    // superseded snapshots.
+    nativeLocalStorage()?.setItem(id, text);
+    return id;
+  } catch {
+    return null;
   }
 }
 
-function clearPendingWrite(key: string): void {
+/** Compact a whole-value write to changed rows when it is an id-keyed collection. */
+function writeJournalForPut(key: string, value: string, base: string | null): string | null {
+  const beforeRows = rowsWithIds(base);
+  const nextRows = rowsWithIds(value);
+  if (beforeRows && nextRows) {
+    const before = new Map(beforeRows.map((row) => [row.id, row]));
+    const next = new Map(nextRows.map((row) => [row.id, row]));
+    const upserts = nextRows.filter((row) => !sameJson(before.get(row.id), row));
+    const removeIds = beforeRows.filter((row) => !next.has(row.id)).map((row) => row.id);
+    return writeJournal({ op: 'patch', key, upserts, removeIds, order: nextRows.map((row) => row.id) });
+  }
+  return writeJournal({ op: 'put', key, value, base });
+}
+
+function clearJournalEntry(id: string | null): void {
+  if (!id) return;
   try {
-    nativeLocalStorage()?.removeItem(key);
+    nativeLocalStorage()?.removeItem(id);
   } catch {
-    // A leftover journal row is imported idempotently on the next launch.
+    // A leftover operation replays idempotently on the next launch.
+  }
+}
+
+function parseJournal(key: string, text: string): { id: string; entry: JournalOperation } | null {
+  try {
+    const entry: unknown = JSON.parse(text);
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+    const row = entry as JournalOperation;
+    if (row.v !== 1 || typeof row.writer !== 'string' || typeof row.seq !== 'number') return null;
+    if (row.op !== 'put' && row.op !== 'remove' && row.op !== 'clear' && row.op !== 'patch') return null;
+    if (typeof row.key !== 'string' || (row.op !== 'clear' && !row.key.startsWith(PREFIX))) return null;
+    if (row.op === 'put' && typeof row.value !== 'string') return null;
+    if (row.op === 'patch' && (!Array.isArray(row.upserts) || !Array.isArray(row.removeIds) || !Array.isArray(row.order))) return null;
+    return { id: key, entry: row };
+  } catch {
+    return null;
   }
 }
 
@@ -181,6 +248,49 @@ function writeMergedRaw(key: string, value: string, base: string | null): Promis
 }
 
 
+/** Apply a compact row journal to the current collection value. */
+function applyRowsPatch(currentText: string | null, upserts: readonly TableRow[], removeIds: readonly string[], order: readonly string[]): string {
+  const currentRows = rowsWithIds(currentText) ?? [];
+  const current = new Map(currentRows.map((row) => [row.id, row]));
+  const changed = new Map(upserts.filter((row) => row && typeof row.id === 'string').map((row) => [row.id, row]));
+  const removed = new Set(removeIds);
+  const ordered = new Set(order);
+  const out: TableRow[] = [];
+  for (const id of order) {
+    if (removed.has(id)) continue;
+    const row = changed.get(id) ?? current.get(id);
+    if (row) out.push(row);
+  }
+  // Rows another tab added after this write was journaled are not in its order;
+  // keep them rather than treating the whole value as a replacement.
+  for (const row of currentRows) {
+    if (!ordered.has(row.id) && !removed.has(row.id)) out.push(changed.get(row.id) ?? row);
+  }
+  return JSON.stringify(out);
+}
+
+/** Commit a compact row patch atomically against the newest stored collection. */
+function writePatchRaw(key: string, upserts: readonly TableRow[], removeIds: readonly string[], order: readonly string[]): Promise<string> {
+  const db = database;
+  if (!db) return Promise.reject(new Error('IndexedDB is not open'));
+  return new Promise((resolve, reject) => {
+    let committed = '[]';
+    const tx = db.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    const existing = store.get(key);
+    existing.onsuccess = () => {
+      const row = existing.result as Entry | undefined;
+      const current = typeof row?.value === 'string' ? row.value : null;
+      committed = applyRowsPatch(current, upserts, removeIds, order);
+      store.put({ key, value: committed });
+    };
+    tx.oncomplete = () => resolve(committed);
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));
+  });
+}
+
+
 type MigrationMeta = { version: 1; copies: Record<string, string> };
 
 function fingerprint(value: string): string {
@@ -208,7 +318,7 @@ function parseMigrationMeta(value: string | undefined): MigrationMeta {
   }
 }
 
-/** Copy localStorage keys, verify them from IndexedDB, then remove the old copies. */
+/** Copy legacy keys and replay journaled writes, verifying IndexedDB before removing their recovery copies. */
 async function migrateLocalStorage(db: IDBDatabase): Promise<void> {
   const rows = await readEntries(db);
   const metaRow = rows.find((row) => row.key === MIGRATION_KEY);
@@ -216,13 +326,20 @@ async function migrateLocalStorage(db: IDBDatabase): Promise<void> {
   const firstMigration = !metaRow;
   const local = nativeLocalStorage();
   const legacy = new Map<string, string>();
+  const journaled: Array<{ id: string; entry: JournalOperation }> = [];
   if (local) {
     for (let i = 0; i < local.length; i += 1) {
       const key = local.key(i);
       const value = key ? local.getItem(key) : null;
-      if (key?.startsWith(PREFIX) && value !== null) legacy.set(key, value);
+      if (!key || value === null) continue;
+      if (key.startsWith(PREFIX)) legacy.set(key, value);
+      else if (key.startsWith(JOURNAL_PREFIX)) {
+        const parsed = parseJournal(key, value);
+        if (parsed) journaled.push(parsed);
+      }
     }
   }
+  journaled.sort((a, b) => a.entry.time - b.entry.time || a.entry.writer.localeCompare(b.entry.writer) || a.entry.seq - b.entry.seq);
 
   if (firstMigration && legacy.size) {
     await writeRaw([...legacy].map(([key, value]) => ({ key, value })));
@@ -243,17 +360,33 @@ async function migrateLocalStorage(db: IDBDatabase): Promise<void> {
     }
   }
 
-  // Mark the copy complete before touching the old copy. If writing this marker
-  // fails, localStorage is still intact and the next launch tries again.
-  await writeRaw([{ key: MIGRATION_KEY, value: JSON.stringify(meta) }]);
-  if (legacy.size) {
-    try {
-      // Only now that every value was read back or merged may the old localStorage copy go.
-      // A refusal here is harmless: fingerprints make IndexedDB authoritative.
-      legacy.forEach((_value, key) => local?.removeItem(key));
-    } catch {
-      // Keep going with IndexedDB; leftover keys are recognised after migration.
+  // Operations interrupted by a reload carry their own merge base. Replaying
+  // them here preserves deletes as deletes instead of treating a missing row as
+  // one this tab had never seen.
+  for (const { entry } of journaled) {
+    if (entry.op === 'put' && typeof entry.value === 'string') {
+      const committed = await writeMergedRaw(entry.key, entry.value, entry.base ?? null);
+      if ((await readEntry(db, entry.key)) !== committed) throw new Error('IndexedDB journal replay could not be read back');
+    } else if (entry.op === 'patch') {
+      const committed = await writePatchRaw(entry.key, entry.upserts ?? [], entry.removeIds ?? [], entry.order ?? []);
+      if ((await readEntry(db, entry.key)) !== committed) throw new Error('IndexedDB journal replay could not be read back');
+    } else if (entry.op === 'remove') {
+      await writeRaw([], [entry.key]);
+      if ((await readEntry(db, entry.key)) !== null) throw new Error('IndexedDB journal replay could not be read back');
+    } else if (entry.op === 'clear') {
+      await replaceRaw([]);
     }
+  }
+
+  // Mark migration/replay complete before touching recovery copies. If writing
+  // this marker fails, localStorage is still intact and the next launch tries again.
+  await writeRaw([{ key: MIGRATION_KEY, value: JSON.stringify(meta) }]);
+  try {
+    legacy.forEach((_value, key) => local?.removeItem(key));
+    journaled.forEach(({ id }) => local?.removeItem(id));
+  } catch {
+    // Keep going with IndexedDB; leftover copies replay idempotently or are
+    // recognised by their migration fingerprint.
   }
 }
 /** Load IndexedDB and migrate existing BlankLearn keys once. Falls back to localStorage when IndexedDB is unavailable. */
@@ -508,7 +641,7 @@ export const clientStorage: Storage = {
     const base = cachedGet(key);
     const version = ++writeVersion;
     writeVersions.set(key, version);
-    mirrorPendingWrite(key, value);
+    const journalId = writeJournalForPut(key, value, base);
     cache.set(key, value);
     // Optimistic cross-tab sharing keeps row-level merges current. The commit
     // itself is three-way merged and other tabs re-read it, so a stale broadcast
@@ -516,7 +649,7 @@ export const clientStorage: Storage = {
     broadcast(key, value);
     enqueue(key, async () => {
       const committed = await writeMergedRaw(key, value, base);
-      if (writeVersions.get(key) === version) clearPendingWrite(key);
+      if (writeVersions.get(key) === version) clearJournalEntry(journalId);
       if (writeVersions.get(key) === version && cachedGet(key) !== committed) {
         cache.set(key, committed);
         emitStorageEvent(key, committed);
@@ -531,12 +664,14 @@ export const clientStorage: Storage = {
       local.removeItem(key);
       return;
     }
-    writeVersions.set(key, ++writeVersion);
-    clearPendingWrite(key);
+    const version = ++writeVersion;
+    writeVersions.set(key, version);
+    const journalId = writeJournal({ op: 'remove', key });
     cache.delete(key);
     broadcast(key, null);
     enqueue(key, async () => {
       await writeRaw([], [key]);
+      if (writeVersions.get(key) === version) clearJournalEntry(journalId);
       broadcastDurable(key);
     });
   },
@@ -547,12 +682,13 @@ export const clientStorage: Storage = {
       local.clear();
       return;
     }
-    const removals = [...cache.keys()];
+    const journalId = writeJournal({ op: 'clear', key: '' });
     cache.clear();
     broadcast(null, null);
     enqueue('', async () => {
-      await writeRaw([], removals);
-      broadcast(null, null);
+      await replaceRaw([]);
+      clearJournalEntry(journalId);
+      broadcastReplace();
     });
   }
 };

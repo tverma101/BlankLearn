@@ -98,5 +98,26 @@ describe('clientStorage (#275)', () => {
     await third.initClientStorage();
     expect(JSON.parse(third.clientStorage.getItem(NOTES_KEY)!).map((row: { id: string }) => row.id)).toEqual(['note0002', 'note0001']);
     expect(localStorage.getItem(NOTES_KEY)).toBeNull();
+
+    // A journaled save interrupted after deleting one note keeps that deletion:
+    // its stored merge base proves note0001 was deliberately removed, not unseen.
+    const interruptedEdit = 'blanklearn-journal:v1:testwriter:1';
+    localStorage.setItem(interruptedEdit, JSON.stringify({ v: 1, writer: 'testwriter', seq: 1, time: 1, op: 'patch', key: NOTES_KEY, upserts: [], removeIds: ['note0001'], order: ['note0002'] }));
+    vi.resetModules();
+    const fourth = await import('../../src/client/clientStorage');
+    await fourth.initClientStorage();
+    expect(JSON.parse(fourth.clientStorage.getItem(NOTES_KEY)!).map((row: { id: string }) => row.id)).toEqual(['note0002']);
+    expect(localStorage.getItem(interruptedEdit)).toBeNull();
+
+    // Removing the last record removes the whole key, so the journal operation
+    // itself is the only deletion evidence. It still replays after a reload.
+    const interruptedDelete = 'blanklearn-journal:v1:testwriter:2';
+    localStorage.setItem(interruptedDelete, JSON.stringify({ v: 1, writer: 'testwriter', seq: 2, time: 2, op: 'remove', key: NOTES_KEY }));
+    vi.resetModules();
+    const fifth = await import('../../src/client/clientStorage');
+    await fifth.initClientStorage();
+    expect(fifth.clientStorage.getItem(NOTES_KEY)).toBeNull();
+    expect(await rawValue(NOTES_KEY)).toBeNull();
+    expect(localStorage.getItem(interruptedDelete)).toBeNull();
   }, 20_000);
 });
