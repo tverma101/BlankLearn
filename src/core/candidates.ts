@@ -287,6 +287,17 @@ function signedNumberStart(source: string, tok: Tok): number {
   return signed ? tok.start - 1 : tok.start;
 }
 
+const TEMPERATURE_SCALE_RE = /^\s*(?:Celsius|Fahrenheit|Kelvin|Centigrade|Réaumur)(?![\p{L}\p{N}])/iu;
+
+/** "100 degrees" leaves its scale visible ("…⟦⟧ Celsius…"); a named
+ * temperature scale right after "degrees" belongs to the quantity. */
+function extendDegreesScale(source: string, node: ParsedTextNode, unitEndAbs: number, unitWord: string): number {
+  if (unitWord !== 'degree' && unitWord !== 'degrees') return unitEndAbs;
+  const rest = source.slice(unitEndAbs, Math.min(node.range.end, unitEndAbs + 24));
+  const scale = TEMPERATURE_SCALE_RE.exec(rest);
+  return scale ? unitEndAbs + scale[0].length : unitEndAbs;
+}
+
 /** Optional unit after a number, including attached symbols, percentages,
  * degree units, `-fold`, compound SI units, and NBSP-separated units. */
 function quantityUnitEnd(
@@ -320,10 +331,10 @@ function quantityUnitEnd(
           // Fall through: the generic token path below cannot accept the
           // function word itself, so the number stays a bare number.
         } else {
-          return unitEndAbs;
+          return extendDegreesScale(source, node, unitEndAbs, unitWord);
         }
       } else {
-        return unitEndAbs;
+        return extendDegreesScale(source, node, unitEndAbs, unitWord);
       }
     }
   }

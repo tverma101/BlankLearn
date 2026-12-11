@@ -65,3 +65,21 @@ describe('quantity followed by a function word', () => {
     expect(unitSurfaces('The tower is 5 ft tall beside the river.')).toContain('5 ft');
   });
 });
+
+describe('degrees with a named scale', () => {
+  it('keeps Celsius with the quantity', () => {
+    const source = 'Water boils at 100 degrees Celsius at sea level.';
+    expect(unitSurfaces(source)).toContain('100 degrees Celsius');
+    expect(blankAnswers(source)).toContain('100 degrees Celsius');
+  });
+
+  it('keeps Fahrenheit with the quantity', () => {
+    expect(unitSurfaces('The oven heated to 350 degrees Fahrenheit before baking.')).toContain(
+      '350 degrees Fahrenheit',
+    );
+  });
+
+  it('keeps a bare degrees quantity when no scale follows', () => {
+    expect(unitSurfaces('The angle is 90 degrees in the diagram.')).toContain('90 degrees');
+  });
+});
