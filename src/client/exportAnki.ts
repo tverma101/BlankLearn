@@ -79,6 +79,25 @@ export function downloadTextFile(filename: string, text: string): boolean {
   }
 }
 
+/** Download binary content (for example an .apkg) as a file. */
+export function downloadBytesFile(filename: string, bytes: Uint8Array, mime = 'application/octet-stream'): boolean {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') return false;
+  try {
+    const blob = new Blob([bytes as BlobPart], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Copy text, preferring the async Clipboard API with a textarea fallback. */
 export async function copyText(text: string): Promise<boolean> {
   try {

@@ -80,7 +80,10 @@ sidebar, or pick System in Settings to follow your device.
   you remember; re-read only what you left out and rewrite until nothing is
   left; checked in the browser).
 - Edit, add and delete cards; import from a spreadsheet, Quizlet or Anki export;
-  export as .csv, tab-separated text or a set backup.
+  export as .csv, tab-separated text, an Anki .apkg deck or a set backup.
+- Print cut-out cards (double-sided, lined up front to back), notes, and
+  paper quizzes or practice tests with a separate answer sheet; save as PDF
+  from the browser's print dialog. Quizzes also download as .csv.
 - Spaced review: missed cards and missed quiz questions come back tomorrow, known ones
   2, 4, 8 and 16 days later, across every set and quiz, interleaved so a sitting mixes topics.
 - Optional Ask AI study actions (with your own key): make flashcards, explain

@@ -4,9 +4,13 @@ import { ApiError, fetchTest, gradeTest, type StudySource, type TestRequest } fr
 import Md from './Md';
 import { missContext, WHY_WRONG, type OnAsk } from '../ai/ask';
 import { testOutcomes } from '../testOutcomes';
+import { printViaBrowser } from '../print';
 import type { TestDraft } from '../studyStore';
+import { PracticeTestPrintSheet, PrintArea } from './PrintSheets';
 
 type Props = {
+  /** The set's title, for the printed paper's heading. */
+  title?: string;
   source: StudySource;
   cardCount: number;
   /** Cards with distinct answers, which is what a matching question needs; defaults to `cardCount`. */
@@ -54,7 +58,7 @@ function isAnswered(answer: TestAnswer | undefined): boolean {
 }
 
 /** Practice test: options, a numbered paper, one submit, then results with the missed ones explained. */
-export default function PracticeTest({ source, cardCount, matchingCues = cardCount, onGraded, onAsk, draft, onDraftChange }: Props) {
+export default function PracticeTest({ title, source, cardCount, matchingCues = cardCount, onGraded, onAsk, draft, onDraftChange }: Props) {
   const canMatch = matchingCues >= MIN_MATCHING_CUES;
   const [config, setConfig] = useState<TestConfig>(
     () =>
@@ -74,6 +78,7 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
   const [error, setError] = useState<string | null>(null);
   /** Submit was pressed with questions left blank: ask before grading. */
   const [confirming, setConfirming] = useState(false);
+  const [printing, setPrinting] = useState(false);
   /** Latest answers, so successive answers before a re-render persist every one. */
   const answersRef = useRef(draft?.answers ?? {});
   const keepWorkingRef = useRef<HTMLButtonElement>(null);
@@ -148,6 +153,16 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
   const submit = () => {
     if (paper && answered < paper.questions.length) setConfirming(true);
     else void grade();
+  };
+
+  /**
+   * Print this paper as a worksheet. The answer sheet joins the printout
+   * only once the paper has been graded on screen; before that the answers
+   * exist only on the server, so they are not printed.
+   */
+  const printPaper = () => {
+    setPrinting(true);
+    requestAnimationFrame(() => printViaBrowser(title || 'Practice test', () => setPrinting(false)));
   };
 
   /** Back to the paper, at the first question still blank. */
@@ -246,6 +261,9 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
                 Retake missed
               </button>
             )}
+            <button type="button" className="btn btn-outline" onClick={printPaper}>
+              Print test
+            </button>
             <button
               type="button"
               className="btn btn-link"
@@ -292,10 +310,18 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
           <span className="footbar-text" aria-live="polite">
             {answered} of {paper.questions.length} answered
           </span>
+          <button type="button" className="btn btn-link" onClick={printPaper}>
+            Print test
+          </button>
           <button type="button" className="btn cta-btn" onClick={submit} disabled={busy}>
             {busy ? 'Checking…' : 'Submit'}
           </button>
         </div>
+      )}
+      {printing && (
+        <PrintArea>
+          <PracticeTestPrintSheet title={title} paper={paper} result={result} />
+        </PrintArea>
       )}
     </>
   );

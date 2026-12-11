@@ -126,6 +126,29 @@ export function createQuiz(input: { title: string; questions: readonly unknown[]
   return quiz;
 }
 
+const csvField = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+
+/**
+ * The quiz as a spreadsheet: one row per question with up to six choices,
+ * the right letter and its text, and why it is right. Opens in Excel,
+ * Sheets or LibreOffice, and reads back with the card CSV parser.
+ */
+export function quizToCsv(quiz: Pick<Quiz, 'questions'>): string {
+  const header = ['prompt', 'choice_a', 'choice_b', 'choice_c', 'choice_d', 'choice_e', 'choice_f', 'answer', 'answer_text', 'why'];
+  const rows = quiz.questions.map((q) => {
+    const cells = [q.prompt, ...q.choices, ...Array.from({ length: 6 - q.choices.length }, () => '')];
+    return [
+      ...cells,
+      String.fromCharCode(65 + q.answer),
+      q.choices[q.answer] ?? '',
+      q.why
+    ]
+      .map(csvField)
+      .join(',');
+  });
+  return [[header.join(','), ...rows].join('\n'), ''].join('\n');
+}
+
 /** Record a finished sitting. */
 export function recordQuiz(id: string, score: { correct: number; total: number }, now = Date.now()): void {
   quizStore.change(id, (quiz) => {

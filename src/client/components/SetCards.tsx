@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { MAX_CARDS, type StudyCard } from '../../core/facts';
 import { editProblem, plainTerm as plainKey, type CardPair } from '../cardIO';
+import { printViaBrowser } from '../print';
 import ImportPanel from './ImportPanel';
 import Md from './Md';
+import { CardsPrintSheet, PrintArea } from './PrintSheets';
 
 type Props = {
   cards: readonly StudyCard[];
@@ -15,7 +17,10 @@ type Props = {
   onAdd: (cards: CardPair[]) => void;
   /** Undo the last delete, when there is one. */
   onUndoDelete: (() => void) | null;
-  onExport: (format: 'csv' | 'tsv' | 'json') => void;
+  /** Export the cards; resolves to a message to show, or null on success. */
+  onExport: (format: 'csv' | 'tsv' | 'json' | 'apkg') => void | Promise<string | null>;
+  /** The set's title, for print headings and the .apkg deck name. */
+  title?: string;
   /** How many more cards the set can take; defaults to MAX_CARDS less the cards shown. */
   room?: number;
 };
@@ -45,7 +50,7 @@ export function sortCards(
 }
 
 /** The set's cards as leader rows: star, term ····· definition, [edit]. */
-export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit, onAdd, onUndoDelete, onExport, room = MAX_CARDS - cards.length }: Props) {
+export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit, onAdd, onUndoDelete, onExport, title, room = MAX_CARDS - cards.length }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<CardPair>({ term: '', definition: '' });
   /** Why the last Save was refused; cleared when the draft changes. */
@@ -56,7 +61,22 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
   const [exporting, setExporting] = useState(false);
   const [deleted, setDeleted] = useState<string | null>(null);
   const [sort, setSort] = useState<CardSort>('notes');
+  const [printing, setPrinting] = useState(false);
+  const [exportMessage, setExportMessage] = useState<string | null>(null);
   const shown = sortCards(cards, sort, starred, mastery);
+
+  const runExport = (format: 'csv' | 'tsv' | 'json' | 'apkg') => {
+    setExportMessage(null);
+    void Promise.resolve(onExport(format)).then((message) => {
+      if (message) setExportMessage(message);
+    });
+  };
+
+  /** Mount the cut-out sheets, print them once laid out, then unmount. */
+  const printCards = () => {
+    setPrinting(true);
+    requestAnimationFrame(() => printViaBrowser(title || 'Cards', () => setPrinting(false)));
+  };
 
   const startEdit = (card: StudyCard) => {
     setEditing(card.id);
@@ -168,19 +188,32 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
           <button type="button" className="btn btn-link" aria-expanded={exporting} onClick={() => setExporting((v) => !v)}>
             Export
           </button>
+          {cards.length > 0 && (
+            <button type="button" className="btn btn-link" onClick={printCards}>
+              Print cards
+            </button>
+          )}
         </div>
       </div>
       {exporting && (
         <div className="page-tools export-row" role="group" aria-label="Export cards">
-          <button type="button" className="btn btn-link" onClick={() => onExport('csv')}>
+          <button type="button" className="btn btn-link" onClick={() => runExport('csv')}>
             Download .csv
           </button>
-          <button type="button" className="btn btn-link" onClick={() => onExport('tsv')}>
+          <button type="button" className="btn btn-link" onClick={() => runExport('tsv')}>
             Download tab-separated .txt
           </button>
-          <button type="button" className="btn btn-link" onClick={() => onExport('json')}>
+          <button type="button" className="btn btn-link" onClick={() => runExport('apkg')}>
+            Download .apkg for Anki
+          </button>
+          <button type="button" className="btn btn-link" onClick={() => runExport('json')}>
             Download set backup .json
           </button>
+          {exportMessage && (
+            <span className="meta export-status" role="status">
+              {exportMessage}
+            </span>
+          )}
         </div>
       )}
       {importing && (
@@ -287,6 +320,11 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
         >
           Add card
         </button>
+      )}
+      {printing && (
+        <PrintArea>
+          <CardsPrintSheet title={title} cards={shown} />
+        </PrintArea>
       )}
     </section>
   );

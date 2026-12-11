@@ -6,9 +6,11 @@ import { useEffect, useRef, useState } from 'react';
 import { editNote, noteMarkdown, noteStore, noteTitle, type Note } from '../notes';
 import { fileStem } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
+import { printViaBrowser } from '../print';
 import EmptyState from './EmptyState';
 import FolderPicker from './FolderPicker';
 import Markdown from './Markdown';
+import { NotePrintSheet, PrintArea } from './PrintSheets';
 import '../styles/library.css';
 
 export type NotePageProps = {
@@ -44,6 +46,7 @@ export default function NotePage(props: NotePageProps) {
   const [title, setTitle] = useState(() => noteStore.get(noteId)?.title ?? '');
   const [body, setBody] = useState(() => noteStore.get(noteId)?.body ?? '');
   const [view, setView] = useState<'write' | 'read'>('write');
+  const [printing, setPrinting] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const synced = useRef({ title: '', body: '' });
 
@@ -162,6 +165,11 @@ export default function NotePage(props: NotePageProps) {
 
   const exportMd = () => {
     downloadTextFile(`${fileStem(noteTitle(current()))}.md`, `${noteMarkdown(current())}\n`);
+  };
+
+  const printNote = () => {
+    setPrinting(true);
+    requestAnimationFrame(() => printViaBrowser(noteTitle(current()), () => setPrinting(false)));
   };
 
   const remove = () => {
@@ -295,6 +303,9 @@ export default function NotePage(props: NotePageProps) {
           </button>
         )}
         <span className="grow" />
+        <button type="button" className="btn btn-link" onClick={printNote}>
+          Print
+        </button>
         <button type="button" className="btn btn-link" onClick={exportMd}>
           Export .md
         </button>
@@ -302,6 +313,11 @@ export default function NotePage(props: NotePageProps) {
           Delete
         </button>
       </div>
+      {printing && (
+        <PrintArea>
+          <NotePrintSheet markdown={noteMarkdown(current())} />
+        </PrintArea>
+      )}
     </section>
   );
 }
