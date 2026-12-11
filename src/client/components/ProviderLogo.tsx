@@ -29,8 +29,6 @@ const FILL: Partial<Record<ProviderId, string>> = { anthropic: '#d97757', openro
 
 /** Letter marks for presets without a path above: initial on a tinted tile. */
 const MONOGRAMS: Partial<Record<ProviderId, { ch: string; bg: string }>> = {
-  kilo: { ch: 'K', bg: '#7c3aed' },
-  cloudflare: { ch: 'C', bg: '#f6821f' },
   groq: { ch: 'G', bg: '#f55036' },
   deepseek: { ch: 'D', bg: '#4d6bfe' },
   xai: { ch: 'X', bg: '#000000' },

@@ -3,7 +3,6 @@ import { SHORT_NAMES, newConnection, parseAiSettings, toolSupport } from '../../
 import {
   buildModelsRequest,
   buildRequest,
-  cloudflareBaseUrl,
   listModels,
   parseModelList,
   providerInfo,
@@ -14,11 +13,10 @@ import {
 } from '../../src/client/ai/providers';
 
 const KEY = '[REDACTED]';
-const ACCOUNT = '0123456789abcdef0123456789abcdef';
 const base: ChatRequest = { provider: 'groq', model: '', apiKey: KEY, system: 'sys', messages: [{ role: 'user', content: 'hi' }] };
 
 const PRESET_URLS: [ProviderId, string][] = [
-  ['kilo', 'https://ai-gateway.kilo.ai/api/v1/chat/completions'],
+  ['openrouter', 'https://openrouter.ai/api/v1/chat/completions'],
   ['groq', 'https://api.groq.com/openai/v1/chat/completions'],
   ['deepseek', 'https://api.deepseek.com/chat/completions'],
   ['xai', 'https://api.x.ai/v1/chat/completions'],
@@ -62,6 +60,12 @@ describe('OpenAI-compatible presets', () => {
     }
   });
 
+  it('uses defaults that are current serverless catalogue models', () => {
+    expect(providerInfo('groq').defaultModel).toBe('openai/gpt-oss-20b');
+    expect(providerInfo('together').defaultModel).toBe('Qwen/Qwen3.5-9B');
+    expect(providerInfo('cerebras').defaultModel).toBe('qwen-3.8-27b');
+  });
+
   it('never lets a saved or crafted baseUrl move a fixed preset key to another host', () => {
     for (const [provider] of PRESET_URLS) {
       const req = buildRequest({ ...base, provider, baseUrl: 'https://evil.example/v1' });
@@ -76,63 +80,19 @@ describe('OpenAI-compatible presets', () => {
       'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"list_sets","arguments":"{}"}}]}}]}\n\n',
       'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n'
     ];
-    for (const provider of ['kilo', 'groq', 'deepseek', 'xai', 'mistral', 'together', 'fireworks', 'cerebras', 'cloudflare'] as const) {
-      const { events } = await collectEvents(
-        { ...base, provider, ...(provider === 'cloudflare' ? { accountId: ACCOUNT } : {}) },
-        chunks
-      );
+    for (const provider of ['groq', 'deepseek', 'xai', 'mistral', 'together', 'fireworks', 'cerebras'] as const) {
+      const { events } = await collectEvents({ ...base, provider }, chunks);
       expect(events.flatMap((e) => (e.type === 'text' ? [e.text] : [])).join(''), provider).toBe('Hel');
       expect(events.flatMap((e) => (e.type === 'tool-call-end' ? [e.call] : [])), provider).toEqual([{ id: 'call_1', name: 'list_sets', arguments: '{}' }]);
     }
   });
 
-  it('lets Kilo free models run without a key, and sends no Authorization header then', async () => {
-    const { events, init } = await collectEvents({ ...base, provider: 'kilo', apiKey: '' }, ['data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n']);
-    expect(events.flatMap((e) => (e.type === 'text' ? [e.text] : [])).join('')).toBe('Hi');
-    expect((init.headers as Record<string, string>).authorization).toBeUndefined();
-  });
-});
-
-describe('Cloudflare Workers AI account endpoint', () => {
-  const expected = `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/ai/v1/chat/completions`;
-
-  it('builds the account URL from the account id, or accepts the resolved URL', () => {
-    expect(buildRequest({ ...base, provider: 'cloudflare', accountId: ACCOUNT }).url).toBe(expected);
-    expect(buildRequest({ ...base, provider: 'cloudflare', baseUrl: `${cloudflareBaseUrl(ACCOUNT)}/` }).url).toBe(expected);
-    expect(cloudflareBaseUrl('bad/id')).toBe('');
-    expect(cloudflareBaseUrl('')).toBe('');
-  });
-
-  it('refuses to send without an account id, and ignores a look-alike host', async () => {
-    await expect(collectEvents({ ...base, provider: 'cloudflare' }, [])).rejects.toThrow(/account ID/);
-    await expect(collectEvents({ ...base, provider: 'cloudflare', baseUrl: 'https://evil.example/ai/v1' }, [])).rejects.toThrow(/account ID/);
-    const req = buildRequest({ ...base, provider: 'cloudflare', baseUrl: 'https://evil.example/ai/v1', accountId: ACCOUNT });
-    expect(req.url).toBe(expected);
-  });
-
-  it('lists models through the documented search endpoint, with the token in a header only', async () => {
-    const byAccount = buildModelsRequest('cloudflare', KEY, '', ACCOUNT);
-    expect(byAccount.url).toBe(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/ai/models/search?task=Text%20Generation`);
-    expect(byAccount.url).not.toContain(KEY);
-    expect(byAccount.headers.authorization).toBe(`Bearer ${KEY}`);
-    expect(buildModelsRequest('cloudflare', KEY, cloudflareBaseUrl(ACCOUNT))).toEqual(byAccount);
-    await expect(listModels('cloudflare', KEY, '')).rejects.toThrow(/account ID first/);
-  });
-
-  it('parses the search envelope, keeping text-generation models with their context', () => {
-    const body = {
-      success: true,
-      result: [
-        { name: '@cf/meta/llama-3.1-8b-instruct', task: { name: 'Text Generation' }, properties: [{ property_id: 'context_window', value: 131072 }] },
-        { name: '@cf/baai/bge-large-en-v1.5', task: { name: 'Text Embedding' } },
-        { name: '@cf/openai/gpt-oss-120b', task: 'Text Generation' }
-      ]
-    };
-    expect(parseModelList('cloudflare', body)).toEqual([
-      { id: '@cf/meta/llama-3.1-8b-instruct', context: 131072 },
-      { id: '@cf/openai/gpt-oss-120b' }
-    ]);
-    expect(parseModelList('cloudflare', 'nonsense')).toEqual([]);
+  it('says an unreachable fixed provider may not allow direct browser requests', async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const iter = streamEvents({ ...base, provider: 'groq' }, undefined, fetchImpl as unknown as typeof fetch);
+    await expect(iter.next()).rejects.toThrow(/allows direct browser requests/);
   });
 });
 
@@ -149,47 +109,43 @@ describe('preset model lists', () => {
   });
 
   it('keeps chat models only, with context and prices where the catalogue states them', () => {
+    expect(parseModelList('groq', { data: [{ id: 'openai/gpt-oss-20b' }, { id: 'whisper-large-v3' }, { id: 'text-embedding-004' }] }).map((m) => m.id)).toEqual([
+      'openai/gpt-oss-20b'
+    ]);
     expect(
-      parseModelList('groq', { data: [{ id: 'llama-3.1-8b-instant' }, { id: 'whisper-large-v3' }, { id: 'text-embedding-004' }] }).map((m) => m.id)
-    ).toEqual(['llama-3.1-8b-instant']);
-    // Kilo's documented list shape: context_length plus per-token pricing strings.
-    expect(
-      parseModelList('kilo', { data: [{ id: 'anthropic/claude-sonnet-4.5', context_length: 200000, pricing: { prompt: '0.000003', completion: '0.000015' } }] })
+      parseModelList('openrouter', {
+        data: [{ id: 'anthropic/claude-sonnet-4.5', context_length: 200000, pricing: { prompt: '0.000003', completion: '0.000015' } }]
+      })
     ).toEqual([{ id: 'anthropic/claude-sonnet-4.5', context: 200000, priceIn: 3, priceOut: 15 }]);
     expect(parseModelList('mistral', { data: [{ id: 'mistral-small-latest', max_context_length: 128000 }] })).toEqual([
       { id: 'mistral-small-latest', context: 128000 }
     ]);
     expect(parseModelList('deepseek', { data: [{ id: 'deepseek-flash', tools: true }] })).toEqual([{ id: 'deepseek-flash', tools: true }]);
   });
+
+  it('keeps the custom server address for model loading and reports fetch failures readably', async () => {
+    expect(buildModelsRequest('custom', KEY, 'http://localhost:11434/v1')).toEqual({
+      url: 'http://localhost:11434/v1/models',
+      headers: { authorization: `Bearer ${KEY}` }
+    });
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(listModels('custom', KEY, 'http://localhost:11434/v1', undefined, fetchImpl as unknown as typeof fetch)).rejects.toThrow(
+      /allows requests from this site/
+    );
+  });
 });
 
 describe('preset connections and saved settings', () => {
   it('creates preset connections with the documented defaults', () => {
-    const cf = newConnection('cloudflare', []);
-    expect(cf).toMatchObject({ id: 'cloudflare', name: 'Cloudflare', accountId: '', baseUrl: '', defaultModel: '@cf/meta/llama-3.1-8b-instruct' });
-    const kilo = newConnection('kilo', []);
-    const kilo2 = newConnection('kilo', [kilo]);
-    expect([kilo.id, kilo.name]).toEqual(['kilo', 'Kilo']);
-    expect([kilo2.id, kilo2.name]).toEqual(['kilo-2', 'Kilo 2']);
+    expect(newConnection('groq', [])).toMatchObject({ id: 'groq', name: 'Groq', baseUrl: '', defaultModel: 'openai/gpt-oss-20b' });
+    expect(newConnection('together', [])).toMatchObject({ id: 'together', name: 'Together', defaultModel: 'Qwen/Qwen3.5-9B' });
+    expect(newConnection('cerebras', [])).toMatchObject({ id: 'cerebras', name: 'Cerebras', defaultModel: 'qwen-3.8-27b' });
+    const groq2 = newConnection('groq', [newConnection('groq', [])]);
+    expect([groq2.id, groq2.name]).toEqual(['groq-2', 'Groq 2']);
     expect(SHORT_NAMES.groq).toBe('Groq');
-    expect(SHORT_NAMES.kilo).toBe('Kilo');
-    expect(SHORT_NAMES.cloudflare).toBe('Cloudflare');
-  });
-
-  it('keeps a Cloudflare account id (not secret) and derives its URL; a token never survives parsing', () => {
-    const conn = { ...newConnection('cloudflare', []), accountId: ACCOUNT, baseUrl: 'https://evil.example/v1', apiKey: KEY };
-    const parsed = parseAiSettings({ connections: [conn], active: null }).connections[0];
-    expect(parsed?.accountId).toBe(ACCOUNT);
-    expect(parsed?.baseUrl).toBe(cloudflareBaseUrl(ACCOUNT));
-    expect(JSON.stringify(parsed)).not.toContain(KEY);
-  });
-
-  it('recovers the account id from a saved resolved URL, and drops unusable ids', () => {
-    const fromUrl = parseAiSettings({ connections: [{ ...newConnection('cloudflare', []), baseUrl: cloudflareBaseUrl(ACCOUNT) }] }).connections[0];
-    expect(fromUrl?.accountId).toBe(ACCOUNT);
-    const bad = parseAiSettings({ connections: [{ ...newConnection('cloudflare', []), accountId: 'bad/id!' }] }).connections[0];
-    expect(bad?.accountId).toBe('');
-    expect(bad?.baseUrl).toBe('');
+    expect(SHORT_NAMES.cerebras).toBe('Cerebras');
   });
 
   it('drops a stored baseUrl for fixed presets, so old saves cannot redirect a key', () => {
@@ -197,13 +153,20 @@ describe('preset connections and saved settings', () => {
     const parsed = parseAiSettings({ connections: [groq] }).connections[0];
     expect(parsed?.type).toBe('groq');
     expect(parsed?.baseUrl).toBe('');
-    expect(parsed?.accountId).toBe('');
+  });
+
+  it('drops connections whose provider is no longer a browser-reachable preset', () => {
+    const retired = [
+      { ...newConnection('groq', []), id: 'kilo', type: 'kilo' },
+      { ...newConnection('groq', []), id: 'cloudflare', type: 'cloudflare' }
+    ];
+    expect(parseAiSettings({ connections: retired }).connections).toEqual([]);
   });
 
   it('still migrates the pre-connections settings shape', () => {
     const old = parseAiSettings({ provider: 'anthropic', models: { anthropic: 'claude-x' } });
     expect(old.connections).toHaveLength(1);
-    expect(old.connections[0]).toMatchObject({ type: 'anthropic', defaultModel: 'claude-x', accountId: '' });
+    expect(old.connections[0]).toMatchObject({ type: 'anthropic', defaultModel: 'claude-x', baseUrl: '' });
     expect(parseAiSettings({ provider: 'evil', models: {} }).connections).toEqual([]);
   });
 
@@ -213,10 +176,8 @@ describe('preset connections and saved settings', () => {
     expect(toolSupport(newConnection('xai', []), 'grok-imagine-image')).toBe(false);
     expect(toolSupport(newConnection('mistral', []), 'mistral-small-latest')).toBe(true);
     expect(toolSupport(newConnection('mistral', []), 'mistral-embed-small')).toBe(false);
-    expect(toolSupport(newConnection('kilo', []), 'anthropic/claude-sonnet-4.6')).toBe(true);
-    expect(toolSupport(newConnection('cloudflare', []), '@cf/meta/llama-3.1-8b-instruct')).toBe(false);
     const groq = newConnection('groq', []);
-    expect(toolSupport(groq, 'llama-3.1-8b-instant')).toBe(false);
-    expect(toolSupport({ ...groq, models: [{ id: 'llama-3.1-8b-instant', tools: true }] }, 'llama-3.1-8b-instant')).toBe(true);
+    expect(toolSupport(groq, 'openai/gpt-oss-20b')).toBe(false);
+    expect(toolSupport({ ...groq, models: [{ id: 'openai/gpt-oss-20b', tools: true }] }, 'openai/gpt-oss-20b')).toBe(true);
   });
 });

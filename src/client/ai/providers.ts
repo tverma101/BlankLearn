@@ -10,8 +10,6 @@ export type ProviderId =
   | 'anthropic'
   | 'gemini'
   | 'openrouter'
-  | 'kilo'
-  | 'cloudflare'
   | 'groq'
   | 'deepseek'
   | 'xai'
@@ -30,7 +28,7 @@ export type ProviderWire = 'openai-compatible' | 'anthropic' | 'gemini';
  * request building is driven by the descriptor instead of conditionals.
  * Fixed endpoints are in code, never taken from saved settings: a preset's
  * key can only ever go to that preset's host. Only `custom` (the learner's
- * own server) and Cloudflare's account id (not secret) come from settings.
+ * own server or relay) takes its address from settings.
  */
 export type ProviderInfo = {
   id: ProviderId;
@@ -44,19 +42,13 @@ export type ProviderInfo = {
   keyUrl?: string;
   keyPlaceholder: string;
   note?: string;
-  /**
-   * Fixed OpenAI-compatible base URL. Cloudflare's is a template holding
-   * `{accountId}`. Absent for the native wire formats and for `custom`,
-   * whose base the learner supplies.
-   */
+  /** Fixed OpenAI-compatible base URL. Absent for the native wire formats and for `custom`, whose base the learner supplies. */
   baseUrl?: string;
-  /** Cloudflare Workers AI only: the account id goes in the URL path. */
-  needsAccountId?: boolean;
   /** Extra headers on chat requests (OpenRouter's x-title). */
   extraHeaders?: Readonly<Record<string, string>>;
   /** The model catalogue is public: no key is sent when listing models. */
   modelsPublic?: boolean;
-  /** The model list carries context_length, pricing and supported_parameters (OpenRouter, Kilo). */
+  /** The model list carries context_length, pricing and supported_parameters (OpenRouter). */
   catalogExtras?: boolean;
   /** Drop non-chat models (embeddings, speech, images…) from the model list. */
   filterNonChat?: boolean;
@@ -71,9 +63,10 @@ const OPENAI_TOOL_MODELS = /^(gpt-[4-9]|gpt-\d{2}|o\d|chatgpt-)/i;
 const OPENAI_NO_TOOLS = /instruct|audio|realtime|search|image/i;
 
 // Fixed endpoints below are the providers' documented OpenAI-compatible base
-// URLs (Groq, DeepSeek, xAI, Mistral, Together, Fireworks and Cerebras each
-// publish one; Kilo's is at kilo.ai/docs/gateway; Cloudflare's template at
-// developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility).
+// URLs. Kilo Gateway and Cloudflare Workers AI are deliberately absent: their
+// APIs do not send CORS headers, so a browser fetch cannot read even a failed
+// reply. Those providers remain usable through a learner-controlled custom
+// relay, or their hosted models through OpenRouter.
 export const PROVIDERS: readonly ProviderInfo[] = [
   {
     id: 'openai',
@@ -125,43 +118,11 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     catalogExtras: true
   },
   {
-    id: 'kilo',
-    label: 'Kilo Gateway',
-    short: 'Kilo',
-    wire: 'openai-compatible',
-    defaultModel: 'anthropic/claude-sonnet-4.6',
-    // Kilo's gateway serves free models anonymously; paid models need a key.
-    keyRequired: false,
-    keyUrl: 'https://app.kilo.ai',
-    keyPlaceholder: '…',
-    note: 'One key for hundreds of models. Free models work without a key; paid models need one. Model ids look like anthropic/claude-sonnet-4.6.',
-    baseUrl: 'https://ai-gateway.kilo.ai/api/v1',
-    modelsPublic: true,
-    catalogExtras: true,
-    filterNonChat: true,
-    toolModels: /^(anthropic\/claude|openai\/(gpt-[4-9]|gpt-\d{2}|o\d)|google\/gemini|x-ai\/grok|deepseek\/deepseek|moonshotai\/kimi|mistral\/)/i,
-    noToolModels: /(embed|image|audio|video|imagine)/i
-  },
-  {
-    id: 'cloudflare',
-    label: 'Cloudflare Workers AI',
-    short: 'Cloudflare',
-    wire: 'openai-compatible',
-    defaultModel: '@cf/meta/llama-3.1-8b-instruct',
-    keyRequired: true,
-    keyUrl: 'https://dash.cloudflare.com/profile/api-tokens',
-    keyPlaceholder: '…',
-    note: 'Add your Cloudflare account ID in Settings (it is not secret); the API token is the key. The dashboard Workers AI page shows both.',
-    baseUrl: 'https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1',
-    needsAccountId: true,
-    filterNonChat: true
-  },
-  {
     id: 'groq',
     label: 'Groq',
     short: 'Groq',
     wire: 'openai-compatible',
-    defaultModel: 'llama-3.1-8b-instant',
+    defaultModel: 'openai/gpt-oss-20b',
     keyRequired: true,
     keyUrl: 'https://console.groq.com/keys',
     keyPlaceholder: 'gsk_…',
@@ -214,7 +175,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Together AI',
     short: 'Together',
     wire: 'openai-compatible',
-    defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+    defaultModel: 'Qwen/Qwen3.5-9B',
     keyRequired: true,
     keyUrl: 'https://api.together.ai/settings/projects/~current/api-keys',
     keyPlaceholder: '…',
@@ -238,7 +199,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Cerebras',
     short: 'Cerebras',
     wire: 'openai-compatible',
-    defaultModel: 'llama-3.3-70b',
+    defaultModel: 'qwen-3.8-27b',
     keyRequired: true,
     keyUrl: 'https://cloud.cerebras.ai',
     keyPlaceholder: 'csk-…',
@@ -253,30 +214,12 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     defaultModel: 'llama3.2',
     keyRequired: false,
     keyPlaceholder: 'optional',
-    note: 'Ollama, LM Studio, vLLM and any server not listed above. A local server must allow requests from this site (Ollama: set OLLAMA_ORIGINS).'
+    note: 'Ollama, LM Studio, vLLM and any server not listed above, including your own relay for a provider whose API does not allow browser calls. The server must allow requests from this site (Ollama: set OLLAMA_ORIGINS).'
   }
 ];
 
 export function providerInfo(id: ProviderId): ProviderInfo {
   return PROVIDERS.find((p) => p.id === id) ?? (PROVIDERS[0] as ProviderInfo);
-}
-
-/** A Cloudflare account id: letters, digits and dashes, as the dashboard shows it. Not secret. */
-const ACCOUNT_ID = /^[A-Za-z0-9-]{1,64}$/;
-
-export const isAccountId = (v: unknown): v is string => typeof v === 'string' && ACCOUNT_ID.test(v.trim());
-
-/** The resolved Workers AI base URL for an account id, or '' when the id is not usable. */
-export function cloudflareBaseUrl(accountId: string): string {
-  const id = accountId.trim();
-  return ACCOUNT_ID.test(id) ? `https://api.cloudflare.com/client/v4/accounts/${id}/ai/v1` : '';
-}
-
-const CLOUDFLARE_BASE = /^https:\/\/api\.cloudflare\.com\/client\/v4\/accounts\/([A-Za-z0-9-]{1,64})\/ai\/v1$/;
-
-/** The account id inside a resolved Cloudflare base URL, or '' when it is not one. */
-export function cloudflareAccountId(baseUrl: string): string {
-  return CLOUDFLARE_BASE.exec(baseUrl.replace(/\/+$/, ''))?.[1] ?? '';
 }
 
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
@@ -309,14 +252,11 @@ export type ChatRequest = {
   model: string;
   apiKey: string;
   /**
-   * Endpoint override, honoured only where the learner owns the address:
-   * `custom` (their server) and Cloudflare (the resolved account URL).
-   * Fixed presets ignore it and always use their documented host, so a
-   * saved or crafted value can never redirect a preset's key elsewhere.
+   * Endpoint override, honoured only for `custom`, where the learner owns
+   * the address. Fixed presets ignore it and always use their documented
+   * host, so a saved or crafted value can never redirect a preset's key.
    */
   baseUrl?: string;
-  /** Cloudflare Workers AI account id (not secret). Used when baseUrl is not a resolved Cloudflare URL. */
-  accountId?: string;
   system: string;
   messages: readonly AgentTurn[];
   /** Tools offered to the model; omitted or empty for a plain chat. */
@@ -421,18 +361,11 @@ function geminiContents(turns: readonly AgentTurn[]): GeminiContent[] {
 
 /**
  * The OpenAI-compatible base URL for a request: the learner's server for
- * `custom`, the account URL for Cloudflare, else the preset's fixed host.
- * '' when the address is missing or unusable (callers say why).
+ * `custom`, else the preset's fixed host.
  */
-function compatBase(req: Pick<ChatRequest, 'provider' | 'baseUrl' | 'accountId'>): string {
+function compatBase(req: Pick<ChatRequest, 'provider' | 'baseUrl'>): string {
   if (req.provider === 'custom') return trimSlash(req.baseUrl ?? '');
-  const info = providerInfo(req.provider);
-  if (info.needsAccountId) {
-    const given = trimSlash(req.baseUrl ?? '');
-    if (CLOUDFLARE_BASE.test(given)) return given;
-    return cloudflareBaseUrl(req.accountId ?? cloudflareAccountId(given));
-  }
-  return trimSlash(info.baseUrl ?? '');
+  return trimSlash(providerInfo(req.provider).baseUrl ?? '');
 }
 
 /** The HTTP request for one streamed chat reply. Keys go in headers, never in the URL. */
@@ -723,7 +656,6 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
   const info = providerInfo(req.provider);
   if (info.keyRequired && !req.apiKey.trim()) throw new AiError(`Add your ${info.label} key in Settings first.`);
   if (req.provider === 'custom' && !/^https?:\/\//.test(req.baseUrl ?? '')) throw new AiError('Set the server address in Settings first.');
-  if (info.needsAccountId && !compatBase(req)) throw new AiError('Add your Cloudflare account ID in Settings first.');
   const { url, init } = buildRequest(req);
   let res: Response;
   try {
@@ -733,7 +665,7 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
     throw new AiError(
       req.provider === 'custom'
         ? `Couldn't reach ${trimSlash(req.baseUrl ?? '')}. Check the server is running and allows requests from this site.`
-        : `Couldn't reach ${info.label}. Check your connection.`
+        : `Couldn't reach ${info.label}. Check your connection, and that the provider allows direct browser requests.`
     );
   }
   if (!res.ok) throw new AiError(await describeFailure(res, req), res.status);
@@ -795,29 +727,6 @@ const num = (v: unknown): number | undefined => {
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined;
 };
 
-/** Workers AI model search: `{ result: [{ name: '@cf/…', task, properties: [{ property_id: 'context_window', value }] }] }`. */
-function parseCloudflareModels(body: unknown): ModelInfo[] {
-  const out: ModelInfo[] = [];
-  const list = isRecord(body) && Array.isArray(body.result) ? body.result : [];
-  for (const m of list) {
-    if (!isRecord(m)) continue;
-    const id = typeof m.name === 'string' ? m.name : typeof m.id === 'string' ? m.id : '';
-    if (!id.trim() || id.length > 200 || NOT_CHAT.test(id)) continue;
-    const task = typeof m.task === 'string' ? m.task : isRecord(m.task) && typeof m.task.name === 'string' ? m.task.name : '';
-    if (task && !/text generation/i.test(task)) continue;
-    const info: ModelInfo = { id };
-    let context: number | undefined = num(m.context_window) ?? num(m.context_length);
-    if (context === undefined && Array.isArray(m.properties)) {
-      for (const p of m.properties) {
-        if (isRecord(p) && p.property_id === 'context_window') context = num(p.value);
-      }
-    }
-    if (context !== undefined) info.context = context;
-    out.push(info);
-  }
-  return out;
-}
-
 /** The models in a provider's list response, chat models only, sorted by id. */
 export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[] {
   const desc = providerInfo(provider);
@@ -830,8 +739,6 @@ export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[]
       if (!methods.includes('generateContent')) continue;
       out.push({ id: m.name.replace(/^models\//, ''), context: num(m.inputTokenLimit), tools: true });
     }
-  } else if (desc.needsAccountId) {
-    out.push(...parseCloudflareModels(body));
   } else {
     const list = isRecord(body) && Array.isArray(body.data) ? body.data : [];
     for (const m of list) {
@@ -864,13 +771,8 @@ export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[]
     .slice(0, MAX_MODELS);
 }
 
-/**
- * The request that lists a connection's models. Keys go in headers, never
- * the URL. For Cloudflare, `baseUrl` is the resolved account URL (or pass
- * `accountId`): its OpenAI-compatible `/models` answers 405, so the
- * documented model-search endpoint is used instead.
- */
-export function buildModelsRequest(provider: ProviderId, apiKey: string, baseUrl = '', accountId = ''): { url: string; headers: Record<string, string> } {
+/** The request that lists a connection's models. Keys go in headers, never the URL. */
+export function buildModelsRequest(provider: ProviderId, apiKey: string, baseUrl = ''): { url: string; headers: Record<string, string> } {
   const info = providerInfo(provider);
   switch (provider) {
     case 'anthropic':
@@ -881,11 +783,6 @@ export function buildModelsRequest(provider: ProviderId, apiKey: string, baseUrl
     case 'gemini':
       return { url: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', headers: { 'x-goog-api-key': apiKey } };
     default: {
-      if (info.needsAccountId) {
-        const id = cloudflareAccountId(baseUrl) || (isAccountId(accountId) ? accountId.trim() : '');
-        const url = `https://api.cloudflare.com/client/v4/accounts/${id}/ai/models/search?task=Text%20Generation`;
-        return { url, headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {} };
-      }
       if (info.modelsPublic) {
         // The catalogue is public; no key needed.
         return { url: `${trimSlash(info.baseUrl ?? '')}/models`, headers: {} };
@@ -897,19 +794,11 @@ export function buildModelsRequest(provider: ProviderId, apiKey: string, baseUrl
 }
 
 /** Ask the provider which models this key can use. Throws AiError with a readable message. */
-export async function listModels(
-  provider: ProviderId,
-  apiKey: string,
-  baseUrl = '',
-  signal?: AbortSignal,
-  fetchImpl: typeof fetch = fetch,
-  accountId = ''
-): Promise<ModelInfo[]> {
+export async function listModels(provider: ProviderId, apiKey: string, baseUrl = '', signal?: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<ModelInfo[]> {
   const info = providerInfo(provider);
   if (info.keyRequired && !info.modelsPublic && !apiKey.trim()) throw new AiError(`Add your ${info.label} key first.`);
   if (provider === 'custom' && !/^https?:\/\//.test(baseUrl)) throw new AiError('Set the server address first.');
-  if (info.needsAccountId && !cloudflareAccountId(baseUrl) && !isAccountId(accountId)) throw new AiError('Add your Cloudflare account ID first.');
-  const { url, headers } = buildModelsRequest(provider, apiKey, baseUrl, accountId);
+  const { url, headers } = buildModelsRequest(provider, apiKey, baseUrl);
   let res: Response;
   try {
     res = await fetchImpl(url, { method: 'GET', headers, signal });
@@ -918,7 +807,7 @@ export async function listModels(
     throw new AiError(
       provider === 'custom'
         ? `Couldn't reach ${trimSlash(baseUrl)}. Check the server is running and allows requests from this site.`
-        : `Couldn't reach ${info.label}. Check your connection.`
+        : `Couldn't reach ${info.label}. Check your connection, and that the provider allows direct browser requests.`
     );
   }
   if (!res.ok) throw new AiError(await describeFailure(res, { provider, apiKey }), res.status);

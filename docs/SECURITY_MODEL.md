@@ -89,12 +89,9 @@ side panel while studying). It never touches the cloze engine, grading or answer
   connection id, so a request only carries the key given for that connection.
   They are used from the tab's memory. They are never written to localStorage,
   sessionStorage, cookies, the URL, a backup file or BlankLearn's server.
-  Saved settings hold only non-secret connection details (name, type, server
-  address, a Cloudflare account ID, chosen models, the provider's model
-  list); parsing drops any other field, so a key pasted into a settings file
-  is not kept. A Cloudflare account ID is an identifier, not a credential:
-  it is stored with the connection and put in the request URL path, while
-  the API token stays in the key store and goes only in a header.
+  Saved settings hold only non-secret connection details (name, type, a
+  custom server address, chosen models, the provider's model list); parsing
+  drops any other field, so a key pasted into a settings file is not kept.
 - **Remembering a key (#280, decided by the owner 2026-12-10).** "Remember on
   this device" is ticked by default when adding a key; unticked, a reload
   forgets it. A remembered key is kept in IndexedDB (`src/client/ai/keyVault.ts`),
@@ -110,16 +107,20 @@ side panel while studying). It never touches the cloze engine, grading or answer
 - **The browser calls the provider directly** (`src/client/ai/providers.ts`).
   BlankLearn's server does not proxy, log or see the key, prompts or replies.
   Keys go in request headers, never in URLs, including model-list requests
-  (OpenRouter's and Kilo's public lists are fetched without the key).
+  (OpenRouter's public list is fetched without the key).
   Anthropic needs its `anthropic-dangerous-direct-browser-access` opt-in
   header for browser calls; that is set, because the key is the learner's
-  own, in their own tab. Preset endpoints (OpenAI, OpenRouter, Kilo,
-  Cloudflare Workers AI, Groq, DeepSeek, xAI, Mistral, Together, Fireworks,
-  Cerebras) are fixed in code from each provider's documented
-  OpenAI-compatible base URL: a base URL stored in settings is ignored for
-  them, so a preset's key can only go to that preset's host. Only a `custom`
-  connection uses a learner-typed server address, and only Cloudflare
-  builds its address from the stored account ID on its fixed host.
+  own, in their own tab. Preset endpoints (OpenAI, OpenRouter, Groq,
+  DeepSeek, xAI, Mistral, Together, Fireworks, Cerebras) are fixed in code
+  from each provider's documented OpenAI-compatible base URL: a base URL
+  stored in settings is ignored for them, so a preset's key can only go to
+  that preset's host. Only a `custom` connection uses a learner-typed server
+  address. Kilo Gateway and Cloudflare Workers AI are deliberately not fixed
+  presets: neither API sends the CORS headers a browser needs even to read a
+  reply. They can still be reached through a learner-controlled CORS-enabled
+  reverse proxy or tunnel as a custom OpenAI-compatible server, or the same
+  hosted models can be used through OpenRouter; BlankLearn itself never
+  proxies the calls.
 - **What is sent:** the request or conversation (Ask AI sends the last 20
   turns) and the notes, sets or files the learner picks or attaches. Memory
   tricks also send the terms and definitions of the set's most-missed cards.
@@ -212,7 +213,6 @@ side panel while studying). It never touches the cloze engine, grading or answer
   CSP, put the exact provider origins in `connect-src` —
   `'self' https://api.openai.com https://api.anthropic.com
   https://generativelanguage.googleapis.com https://openrouter.ai
-  https://ai-gateway.kilo.ai https://api.cloudflare.com
   https://api.groq.com https://api.deepseek.com https://api.x.ai
   https://api.mistral.ai https://api.together.ai
   https://api.fireworks.ai https://api.cerebras.ai` — plus any
