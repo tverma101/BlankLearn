@@ -5,6 +5,7 @@ import { fileStem } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
 import { printViaBrowser } from '../print';
 import { parseQuestion, quizStore, quizToCsv, recordQuiz, recordQuizOutcomes, replaceQuizQuestions, type Quiz, type QuizQuestion } from '../quizzes';
+import { correctPos, permFor, rng, shuffledIndices } from '../quizShuffle';
 import { PrintArea, QuizPrintSheet } from './PrintSheets';
 import type { ToastValue } from './Toast';
 import EmptyState from './EmptyState';
@@ -24,36 +25,6 @@ type Screen = 'start' | 'play' | 'results' | 'edit';
 type DraftQuestion = { prompt: string; choices: string[]; answer: number; why: string; origin: number | null };
 
 const LETTERS = 'ABCDEF';
-
-/** A small seeded shuffle: the same seed always deals the same sitting. */
-function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function shuffledIndices(count: number, rand: () => number): number[] {
-  const list = [...Array(count).keys()];
-  for (let i = list.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rand() * (i + 1));
-    [list[i], list[j]] = [list[j] as number, list[i] as number];
-  }
-  return list;
-}
-
-/** Displayed position -> original choice index, for one question in one sitting. */
-function permFor(seed: number, questionIndex: number, choiceCount: number): number[] {
-  return shuffledIndices(choiceCount, rng((seed + questionIndex * 1_000_003) >>> 0));
-}
-
-function correctPos(question: QuizQuestion, questionIndex: number, seed: number): number {
-  return permFor(seed, questionIndex, question.choices.length).indexOf(question.answer);
-}
 
 const pct = (correct: number, total: number) => (total ? Math.round((correct / total) * 100) : 0);
 
@@ -496,7 +467,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
               ? quiz.best
                 ? `Best so far: ${quiz.best.correct}/${quiz.best.total}.`
                 : ''
-              : 'Missed questions only — this score was not saved.'}
+              : 'Missed questions only — this score was not saved; answers still update spaced review.'}
           </p>
           {resultMissed.length === 0 ? (
             <p className="meta">Everything right. Nice work.</p>

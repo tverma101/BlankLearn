@@ -150,7 +150,7 @@ describe('QuizPage playing with instant feedback', () => {
     clickChoice('Nucleus');
     fireEvent.click(screen.getByRole('button', { name: 'See results' }));
     expect(screen.getByRole('status').textContent).toContain('You got 2 of 2 (100%)');
-    expect(screen.getByText(/was not saved/)).toBeTruthy();
+    expect(screen.getByText(/was not saved; answers still update spaced review/)).toBeTruthy();
     expect(is(quiz.id)?.best).toMatchObject({ correct: 1, total: 3 });
     expect(is(quiz.id)?.last).toMatchObject({ correct: 1, total: 3 });
   });
