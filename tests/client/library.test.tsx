@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import FolderPicker from '../../src/client/components/FolderPicker';
 import LibraryPage, { type LibraryPageProps } from '../../src/client/components/LibraryPage';
 import { createFolder, folderStore } from '../../src/client/folders';
 import { LIBRARY_SORT_KEY } from '../../src/client/librarySort';
@@ -280,11 +281,13 @@ describe('library page', () => {
   });
 
   it('returns focus to the folder list after creating a folder or cancelling', async () => {
-    setup();
+    const onChange = vi.fn();
+    render(<FolderPicker value={null} onChange={onChange} label="Folder for the new set" />);
     const select = screen.getByLabelText('Folder for the new set') as HTMLSelectElement;
     fireEvent.change(select, { target: { value: '__new_folder__' } });
     fireEvent.change(screen.getByLabelText('New folder name'), { target: { value: 'Trips' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create folder' }));
+    expect(onChange).toHaveBeenCalledWith(expect.any(String));
     await waitFor(() => expect(document.activeElement).toBe(select));
     fireEvent.change(select, { target: { value: '__new_folder__' } });
     fireEvent.keyDown(screen.getByLabelText('New folder name'), { key: 'Escape' });
