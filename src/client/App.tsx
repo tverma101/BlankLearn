@@ -1560,10 +1560,12 @@ export default function App() {
     if (!generationInput || !exercise || isGenerating) return;
     const { overrides } = generationInput;
     // Difficulty is not a notes edit: when another tab saved newer notes for this
-    // stable set id, regenerate those notes rather than reverting them.
-    const sourceMarkdown = latestOpenSource(generationInput.sourceMarkdown);
+    // stable set id, regenerate those notes rather than reverting them. An unsaved
+    // draft in this tab wins, though: changing difficulty must never erase it.
+    const draftEdited = source !== generationInput.sourceMarkdown;
+    const sourceMarkdown = draftEdited ? generationInput.sourceMarkdown : latestOpenSource(generationInput.sourceMarkdown);
     if (await handleGenerate(sourceMarkdown, level, overrides, { blanks: exercise.blanks, answers })) {
-      setSource(sourceMarkdown);
+      if (!draftEdited) setSource(sourceMarkdown);
       setDifficulty(level);
     }
   };

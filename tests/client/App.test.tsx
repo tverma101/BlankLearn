@@ -293,6 +293,29 @@ describe('BlankLearn App flow', () => {
     expect(screen.getByText(/Your notes changed/)).toBeTruthy();
   });
 
+  it('changing difficulty does not erase notes edited but not saved yet (#276)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    await openBlanks();
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
+    const edited = `${editingTextarea.value}\nUnsaved draft.`;
+    fireEvent.change(editingTextarea, { target: { value: edited } });
+    fireEvent.click(screen.getByRole('button', { name: /^Fill in blanks/ }));
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Expert' }));
+    await waitFor(() => expect((screen.getByRole('radio', { name: 'Expert' }) as HTMLInputElement).checked).toBe(true));
+    expect(loadSession()?.sourceMarkdown).toBe(edited);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe(edited);
+  });
+
   it('Anki export before checking explains itself instead of writing placeholders (#197)', async () => {
     installFetch();
     render(<App />);
