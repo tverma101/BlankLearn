@@ -53,7 +53,15 @@ const UNITS = new Set(
   (
     'm cm mm km nm µm μm kg g mg µg μg lb lbs oz s ms sec secs second seconds min mins minute minutes h hr hrs hour hours ' +
     'day days week weeks month months year years yr yrs l ml liter liters litre litres mol mols pa n j w hz khz mhz k cal kcal ev atm psi mph kph ' +
-    'ft foot feet in inch inches yd yard yards mi mile miles percent degree degrees mv cm² cm³ m² m³ mm² km²'
+    'ft foot feet in inch inches yd yard yards mi mile miles percent degree degrees mv cm² cm³ m² m³ mm² km² ' +
+    // Spelled-out unit names ("5 kilograms", "5 meters") and concentration
+    // adjectives ("5 to 10 millimolar") are quantities too; admitting a
+    // spelled form only affects the word right after a number.
+    'kilogram kilograms gram grams milligram milligrams microgram micrograms nanogram nanograms ' +
+    'meter meters metre metres centimeter centimeters centimetre centimetres millimeter millimeters millimetre millimetres ' +
+    'kilometer kilometers kilometre kilometres nanometer nanometers micrometer micrometers inch ' +
+    'milliliter milliliters millilitre millilitres microliter microliters newton newtons pascal pascals hertz volts watts amperes ohms ' +
+    'calorie calories kilocalorie kilocalories millimolar micromolar nanomolar molar millimoles micromoles'
   ).split(/\s+/),
 );
 

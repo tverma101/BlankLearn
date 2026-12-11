@@ -83,3 +83,25 @@ describe('degrees with a named scale', () => {
     expect(unitSurfaces('The angle is 90 degrees in the diagram.')).toContain('90 degrees');
   });
 });
+
+describe('spelled-out units', () => {
+  it('keeps kilograms with the number', () => {
+    const source = 'The sample weighs 5 kilograms in the lab.';
+    expect(unitSurfaces(source)).toContain('5 kilograms');
+    expect(blankAnswers(source)).toContain('5 kilograms');
+  });
+
+  it('keeps meters with the number', () => {
+    expect(unitSurfaces('She walked 5 meters to the door.')).toContain('5 meters');
+  });
+
+  it('keeps milligrams with the number', () => {
+    expect(unitSurfaces('The dose is 5 milligrams per kilogram.')).toContain('5 milligrams');
+  });
+
+  it('keeps a range unit spelled out', () => {
+    expect(unitSurfaces('Concentrations were 5 to 10 millimolar in the solution.')).toContain(
+      '5 to 10 millimolar',
+    );
+  });
+});
