@@ -14,8 +14,9 @@ export function registerServiceWorker(): void {
       return;
     }
     const register = () => {
+      const base = import.meta.env.BASE_URL || '/';
       void navigator.serviceWorker
-        .register('/sw.js', { scope: '/' })
+        .register(`${base}sw.js`, { scope: base })
         .catch(() => undefined);
     };
     if (document.readyState === 'complete') {

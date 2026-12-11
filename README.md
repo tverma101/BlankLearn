@@ -10,7 +10,7 @@ tables, code and math intact and picks blanks with deterministic rules, so the
 same notes always give the same set. AI is an optional extra that uses your own
 key; nothing needs it.
 
-**Website:** [tverma101.github.io/BlankLearn](https://tverma101.github.io/BlankLearn/)
+**Website:** [tverma101.github.io/BlankLearn](https://tverma101.github.io/BlankLearn/) · **Open the app:** [tverma101.github.io/BlankLearn/app](https://tverma101.github.io/BlankLearn/app/)
 
 ## A quick tour
 
