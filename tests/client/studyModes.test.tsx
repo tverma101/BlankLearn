@@ -226,7 +226,7 @@ describe('study set page', () => {
     const base = { starred: [starredCard!.id], onSort: () => {}, onToggleStar: () => {}, onRestart };
     const { rerender } = render(<Flashcards cards={CARDS} {...base} known={[outsideKnown!.id]} learning={[outsideLearning!.id]} />);
     fireEvent.click(screen.getByRole('button', { name: 'All cards' }));
-    fireEvent.click(screen.getByRole('button', { name: /Know/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Good/ }));
     // The parent records the sort; the pass over the one starred card is done.
     rerender(<Flashcards cards={CARDS} {...base} known={[outsideKnown!.id, starredCard!.id]} learning={[outsideLearning!.id]} />);
     fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
@@ -404,6 +404,48 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     expect(review).toMatchObject({ box: 1, misses: 1, seen: 1 });
     goHome();
     expect(screen.getByRole('heading', { name: 'Progress' })).toBeTruthy();
+  });
+
+  it('uses the four flashcard ratings as different FSRS reviews', async () => {
+    installStudyFetch();
+    await openSet();
+    goToMode('Flashcards');
+    await screen.findByRole('button', { name: 'Flip card' });
+    fireEvent.keyDown(document.body, { key: '1' });
+    fireEvent.keyDown(document.body, { key: '4' });
+    const review = loadProgress(currentSetId()).review;
+    const again = review[CARDS[0]!.id]!.fsrs!;
+    const easy = review[CARDS[1]!.id]!.fsrs!;
+    expect(easy.due - again.due).toBe(7);
+    expect(review[CARDS[0]!.id]).toMatchObject({ misses: 1 });
+    expect(review[CARDS[1]!.id]).toMatchObject({ misses: 0 });
+  });
+
+  const inputDate = (daysAhead: number): string => {
+    const date = new Date();
+    date.setDate(date.getDate() + daysAhead);
+    const month = `${date.getMonth() + 1}`.padStart(2, '0');
+    const day = `${date.getDate()}`.padStart(2, '0');
+    return `${date.getFullYear()}-${month}-${day}`;
+  };
+
+  it('saves an exam date and changes the visible daily target predictably', async () => {
+    installStudyFetch();
+    await openSet();
+    goHome();
+    const examInput = await screen.findByLabelText('Exam date');
+    fireEvent.change(examInput, { target: { value: inputDate(1) } });
+    expect(await screen.findByText(new RegExp(`^${CARDS.length}/day average`))).toBeTruthy();
+    expect(screen.getByText(/achievable at 20\/day/)).toBeTruthy();
+
+    fireEvent.change(examInput, { target: { value: inputDate(2) } });
+    const halved = Math.ceil((CARDS.length / 2) * 10) / 10;
+    expect(await screen.findByText(new RegExp(`^${halved}/day average`))).toBeTruthy();
+    expect(loadRecent().find((row) => row.id === currentSetId())).toMatchObject({ examDate: inputDate(2) });
+
+    fireEvent.change(screen.getByLabelText('Reviews/day'), { target: { value: '1' } });
+    expect(await screen.findByText(/not achievable at 1\/day/)).toBeTruthy();
+    expect(loadRecent().find((row) => row.id === currentSetId())).toMatchObject({ examCapacity: 1 });
   });
 
   it('undoing a flashcard sort restores the review schedule it replaced (#217)', async () => {

@@ -6,6 +6,7 @@ import { ApiError, fetchCards, type StudySource } from '../api';
 import { addCards, buildBackup, editCard, fileStem, toCsv, toTsv, undoDelete } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
 import { reconcileProgressCards, recordOutcomes, today } from '../progress';
+import type { ExamSettings } from '../exam';
 import { addAttempt, loadProgress, updateStoredProgress, type SetProgress } from '../studyStore';
 import { testOutcomes } from '../testOutcomes';
 import Arcade from './Arcade';
@@ -316,10 +317,12 @@ type HomeProps = {
   blanks: { answered: number; total: number; score: string | null };
   onOpen: (mode: StudyModeId) => void;
   onReview?: () => void;
+  exam?: ExamSettings & { inheritedFrom?: string };
+  onExamChange?: (change: { examDate?: string | null; examCapacity?: number | null }) => void;
 };
 
 /** The set home: one button per study mode, then progress. The card list follows (SetCardList). */
-export function ModeGrid({ study, blanks, onOpen, onReview }: HomeProps) {
+export function ModeGrid({ study, blanks, onOpen, onReview, exam, onExamChange }: HomeProps) {
   const { cards, cardsError, progress } = study;
   const noCards = cards !== null && (cardsError !== null || cards.length === 0);
   return (
@@ -345,7 +348,9 @@ export function ModeGrid({ study, blanks, onOpen, onReview }: HomeProps) {
           );
         })}
       </nav>
-      {cards && cards.length > 0 && <ProgressPanel progress={progress} cards={cards} day={today()} onReview={onReview} />}
+      {cards && cards.length > 0 && (
+        <ProgressPanel progress={progress} cards={cards} day={today()} onReview={onReview} exam={exam} onExamChange={onExamChange} />
+      )}
     </>
   );
 }
@@ -377,7 +382,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
     hadCardsError.current = cardsError !== null;
   }, [cardsError, cards]);
   const sorted = useCallback(
-    (id: string, pile: 'known' | 'learning' | null) => {
+    (id: string, pile: 'known' | 'learning' | null, rating?: 1 | 2 | 3 | 4) => {
       // Read and clear the saved schedule outside the updater, so a re-run updater cannot lose it.
       const before = pile ? undefined : reviewBeforeSort.current.get(id);
       const hadBefore = !pile && reviewBeforeSort.current.has(id);
@@ -395,7 +400,19 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
           return { ...piles, review };
         }
         reviewBeforeSort.current.set(id, p.review[id]);
-        return recordOutcomes(piles, [[id, pile === 'known' ? 'self-known' : 'self-learning']], today());
+        const outcome: ReviewOutcome =
+          rating === 1
+            ? 'self-again'
+            : rating === 2
+              ? 'self-hard'
+              : rating === 3
+                ? 'self-good'
+                : rating === 4
+                  ? 'self-easy'
+                  : pile === 'known'
+                    ? 'self-known'
+                    : 'self-learning';
+        return recordOutcomes(piles, [[id, outcome]], today());
       });
       if (hadBefore) reviewBeforeSort.current.delete(id);
     },

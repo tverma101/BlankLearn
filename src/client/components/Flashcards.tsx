@@ -20,7 +20,7 @@ type Props = {
   starred: readonly string[];
   known: readonly string[];
   learning: readonly string[];
-  onSort: (cardId: string, pile: 'known' | 'learning' | null) => void;
+  onSort: (cardId: string, pile: 'known' | 'learning' | null, rating?: 1 | 2 | 3 | 4) => void;
   onToggleStar: (cardId: string) => void;
   /** Start a new pass over the deck, keeping these known and learning ids. */
   onRestart: (keepKnown: string[], keepLearning: string[]) => void;
@@ -35,8 +35,9 @@ type Props = {
 const spoken = spokenText;
 
 /**
- * One card at a time. Space flips, ← still learning, → know, S stars, Z undoes.
- * A pass goes through every unsorted card; a new pass keeps only "still learning".
+ * One card at a time. Space flips, ←/1 Again, 2 Hard, →/3 Good, 4 Easy,
+ * S stars, Z undoes. A pass goes through every unsorted card; a new pass keeps
+ * only the Again/Hard cards in its learning pile.
  */
 export default function Flashcards({ cards, starred, known, learning, onSort, onToggleStar, onRestart, onAsk, order: savedOrder, onOrderChange }: Props) {
   const [termFirst, setTermFirst] = useState(true);
@@ -115,13 +116,14 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   useEffect(() => () => cancelSpeech(), []);
 
   const sort = useCallback(
-    (pile: 'known' | 'learning') => {
+    (pile: 'known' | 'learning', rating?: 1 | 2 | 3 | 4) => {
       if (!card) return;
       setHistory((h) => [...h, card.id]);
-      onSort(card.id, pile);
+      onSort(card.id, pile, rating);
     },
     [card, onSort]
   );
+  const rate = useCallback((rating: 1 | 2 | 3 | 4) => sort(rating <= 2 ? 'learning' : 'known', rating), [sort]);
   const undo = useCallback(() => {
     const last = history[history.length - 1];
     if (!last) return;
@@ -146,14 +148,15 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
       if (event.key === ' ' && !target?.closest('button')) {
         event.preventDefault();
         setFlipped((f) => !f);
-      } else if (event.key === 'ArrowLeft') sort('learning');
-      else if (event.key === 'ArrowRight') sort('known');
+      } else if (event.key === 'ArrowLeft') rate(1);
+      else if (event.key === 'ArrowRight') rate(3);
+      else if (['1', '2', '3', '4'].includes(event.key)) rate(Number(event.key) as 1 | 2 | 3 | 4);
       else if (event.key.toLowerCase() === 's' && card) onToggleStar(card.id);
       else if (event.key.toLowerCase() === 'z') undo();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [sort, undo, card, onToggleStar, mode]);
+  }, [rate, undo, card, onToggleStar, mode]);
 
   const learningInDeck = deck.filter((c) => learning.includes(c.id)).length;
   const knownInDeck = deck.filter((c) => known.includes(c.id)).length;
@@ -211,7 +214,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   /** Next in Spell records the grade like a flashcard sort, which moves the pass on. */
   const nextSpell = () => {
     if (!card || !spellResult) return;
-    sort(spellResult.correct ? 'known' : 'learning');
+    sort(spellResult.correct ? 'known' : 'learning', spellResult.correct ? 3 : 1);
   };
 
   const langSelect = (side: 'term' | 'definition') => (
@@ -420,17 +423,25 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
           {mode === 'cards' && (
             <>
               <div className="flash-sort">
-                <button type="button" className="btn flash-left" onClick={() => sort('learning')}>
-                  <span>← Still learning</span>
-                  <span>{learningInDeck}</span>
+                <button type="button" className="btn flash-left" onClick={() => rate(1)}>
+                  <span>← Again</span>
+                  <span>1</span>
                 </button>
-                <button type="button" className="btn flash-right" onClick={() => sort('known')}>
-                  <span>Know →</span>
-                  <span>{knownInDeck}</span>
+                <button type="button" className="btn flash-hard" onClick={() => rate(2)}>
+                  <span>Hard</span>
+                  <span>2</span>
+                </button>
+                <button type="button" className="btn flash-good" onClick={() => rate(3)}>
+                  <span>Good →</span>
+                  <span>3</span>
+                </button>
+                <button type="button" className="btn flash-right" onClick={() => rate(4)}>
+                  <span>Easy</span>
+                  <span>4</span>
                 </button>
               </div>
               <p className="meta flash-keys">
-                <kbd>space</kbd> flip · <kbd>←</kbd> <kbd>→</kbd> sort · <kbd>s</kbd> star · <kbd>z</kbd> undo
+                <kbd>space</kbd> flip · <kbd>1</kbd>–<kbd>4</kbd> rate · <kbd>←</kbd> again · <kbd>→</kbd> good · <kbd>s</kbd> star · <kbd>z</kbd> undo
               </p>
             </>
           )}

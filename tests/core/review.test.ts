@@ -52,6 +52,20 @@ describe('scheduleReview (FSRS scheduler with a legacy box label)', () => {
     expect(sorted.due).toBeGreaterThan(DAY + 8);
   });
 
+  it('maps exact flashcard ratings to the four FSRS buttons', () => {
+    const again = scheduleReview(undefined, 'self-again', DAY);
+    const hard = scheduleReview(undefined, 'self-hard', DAY);
+    const good = scheduleReview(undefined, 'self-good', DAY);
+    const easy = scheduleReview(undefined, 'self-easy', DAY);
+    expect(again.due).toBe(DAY + 1);
+    expect(again.misses).toBe(1);
+    expect(hard.due).toBe(DAY + 1);
+    expect(good.due).toBe(DAY + 2);
+    expect(easy.due).toBe(DAY + 8);
+    expect(easy.due).toBeGreaterThan(good.due);
+    expect(good.due).toBeGreaterThan(hard.due);
+  });
+
   it('is pure: the same item, outcome and day give the same result', () => {
     const item: ReviewItem = { box: 3, due: DAY - 2, seen: 3, misses: 1 };
     const before = { ...item };

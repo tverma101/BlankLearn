@@ -30,6 +30,7 @@ import { loadSettings, saveSettings, type Appearance, type Settings as SettingsV
 import type { ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, quizzesDueCount, recordOutcomes, today } from './progress';
 import { childFolders, createFolder, createFolderPath, folderPath, folderStore } from './folders';
+import { examSettingsForSet, validExamCapacity, validExamDate } from './exam';
 import type { ImportedCardGroup } from './importFiles';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { createQuiz, quizStore, type QuizQuestion } from './quizzes';
@@ -1634,6 +1635,27 @@ export default function App() {
 
   // Only a set sits below the top level, so only a set gets a trail (library › set › mode).
   const openSaved = recent.find((item) => item.id === openSetId);
+  const openExam = openSaved ? examSettingsForSet(openSaved, folders) : undefined;
+  const changeOpenExam = (change: { examDate?: string | null; examCapacity?: number | null }) => {
+    if (!openSaved) return;
+    updateRecent((list) =>
+      list.map((row) => {
+        if (row.id !== openSaved.id) return row;
+        const next = { ...row };
+        if (change.examDate === null) delete next.examDate;
+        else {
+          const examDate = validExamDate(change.examDate);
+          if (examDate) next.examDate = examDate;
+        }
+        if (change.examCapacity === null) delete next.examCapacity;
+        else {
+          const examCapacity = validExamCapacity(change.examCapacity);
+          if (examCapacity) next.examCapacity = examCapacity;
+        }
+        return next;
+      })
+    );
+  };
   const crumbs: Array<{ label: string; onClick?: () => void }> = showSet
     ? [
         { label: 'Library', onClick: () => goTo('library') },
@@ -2373,6 +2395,8 @@ export default function App() {
                     }}
                     onOpen={openMode}
                     onReview={openReview}
+                    exam={openExam}
+                    onExamChange={openSaved ? changeOpenExam : undefined}
                   />
                   <SetCardList
                     key={study.setId}

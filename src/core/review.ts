@@ -39,17 +39,28 @@ export type ReviewItem = {
 /**
  * - `correct`: recalled (typed). FSRS Good.
  * - `missed`: FSRS Again.
- * - `self-known`: a flashcard sorted into "know". FSRS Hard, so it counts less
- *   than a typed recall, matching the old box-2 ceiling.
- * - `self-learning`: a flashcard sorted into "still learning"; FSRS Again.
+ * - `self-known` / `self-learning`: the pre-FSRS flashcard piles, kept for existing callers.
+ * - `self-again` / `self-hard` / `self-good` / `self-easy`: the exact rating chosen on a flashcard.
  */
-export type ReviewOutcome = 'correct' | 'missed' | 'self-known' | 'self-learning';
+export type ReviewOutcome =
+  | 'correct'
+  | 'missed'
+  | 'self-known'
+  | 'self-learning'
+  | 'self-again'
+  | 'self-hard'
+  | 'self-good'
+  | 'self-easy';
 
 const OUTCOME_RATING: Record<ReviewOutcome, FsrsRating> = {
   correct: FSRS_RATING.good,
   missed: FSRS_RATING.again,
   'self-known': FSRS_RATING.hard,
   'self-learning': FSRS_RATING.again,
+  'self-again': FSRS_RATING.again,
+  'self-hard': FSRS_RATING.hard,
+  'self-good': FSRS_RATING.good,
+  'self-easy': FSRS_RATING.easy,
 };
 
 /**
@@ -131,20 +142,24 @@ export function hydrateReviewItem(item: ReviewItem): ReviewItem {
 
 export function scheduleReview(item: ReviewItem | undefined, outcome: ReviewOutcome, today: number): ReviewItem {
   const seen = (item?.seen ?? 0) + 1;
-  const misses = (item?.misses ?? 0) + (outcome === 'missed' || outcome === 'self-learning' ? 1 : 0);
+  const failed = outcome === 'missed' || outcome === 'self-learning' || outcome === 'self-again';
+  const hard = outcome === 'self-known' || outcome === 'self-hard';
+  const easy = outcome === 'self-easy';
+  const misses = (item?.misses ?? 0) + (failed ? 1 : 0);
   const current = item?.box ?? 0;
-  const box: Box =
-    outcome === 'missed' || outcome === 'self-learning'
-      ? 1
-      : outcome === 'correct'
-        ? (Math.min(TOP_BOX, current + 1) as Box)
-        : (Math.max(current, Math.min(2, current + 1)) as Box);
+  const box: Box = failed
+    ? 1
+    : easy
+      ? (Math.min(TOP_BOX, current + 2) as Box)
+      : hard
+        ? (Math.max(current, Math.min(2, current + 1)) as Box)
+        : (Math.min(TOP_BOX, current + 1) as Box);
 
   const prior: FsrsState = item
     ? stateOf(item)
     : { stability: 0, difficulty: 0, due: today, lastReview: null, reviews: 0, lapses: 0 };
   const next = reviewFsrs(prior, OUTCOME_RATING[outcome], today);
-  const successful = outcome === 'correct' || outcome === 'self-known';
+  const successful = !failed;
   const due = successful && item ? Math.max(next.due, today + MIN_PRIOR_SUCCESS_INTERVAL_DAYS) : next.due;
 
   return withFsrsState({ box, due, seen, misses }, { ...next, due });
