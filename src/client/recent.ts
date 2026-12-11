@@ -124,8 +124,11 @@ function isRecent(value: unknown): value is RecentQuiz {
     v.sourceMarkdown.trim() !== '' &&
     typeof v.difficulty === 'number' &&
     Number.isFinite(v.difficulty) &&
-    typeof v.blankCount === 'number' &&
-    typeof v.updatedAt === 'number' &&
+    // JSON numbers like 1e999 overflow to Infinity, which sorts and
+    // displays as nonsense; an entry without finite counts is not usable.
+    Number.isInteger(v.blankCount) &&
+    (v.blankCount as number) >= 0 &&
+    Number.isFinite(v.updatedAt) &&
     (score === null ||
       (Boolean(score) && typeof score?.correct === 'number' && typeof score?.total === 'number'))
   );
@@ -144,10 +147,21 @@ export function parseRecent(raw: string | null): RecentQuiz[] {
   return parsed
     .filter(isRecent)
     .map((r) => {
-      const { overrides, folderId, ...rest } = r;
+      const { overrides, folderId, score, ...rest } = r;
       const folder = folderIdOf(folderId);
       const ok = overridesOf(overrides, r.sourceMarkdown.length);
-      return { ...rest, difficulty: Math.min(100, Math.max(0, Math.round(r.difficulty))), ...(ok ? { overrides: ok } : {}), ...(folder ? { folderId: folder } : {}) };
+      // A damaged score (more right than questions, or none at all) would
+      // display as an impossible result; the set itself is still usable.
+      const usableScore =
+        score !== null &&
+        Number.isInteger(score.correct) &&
+        Number.isInteger(score.total) &&
+        score.total > 0 &&
+        score.correct >= 0 &&
+        score.correct <= score.total
+          ? score
+          : null;
+      return { ...rest, score: usableScore, difficulty: Math.min(100, Math.max(0, Math.round(r.difficulty))), ...(ok ? { overrides: ok } : {}), ...(folder ? { folderId: folder } : {}) };
     })
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }

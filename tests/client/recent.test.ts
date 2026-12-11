@@ -113,6 +113,23 @@ describe('parseRecent', () => {
     });
   });
 
+  it('skips entries with numbers JSON overflowed (1e999) and clears impossible scores', () => {
+    const overflowing =
+      '{"id":"bbbbbbbb","title":"Overflow","sourceMarkdown":"# Overflow","difficulty":45,"blankCount":1e999,"updatedAt":20,"score":null}';
+    const impossible = {
+      id: 'aaaaaaaa',
+      title: 'Impossible',
+      sourceMarkdown: '# Impossible',
+      difficulty: 45,
+      blankCount: 2,
+      updatedAt: 10,
+      score: { correct: 5, total: 2 }
+    };
+    const parsed = parseRecent(`[${overflowing},${JSON.stringify(impossible)}]`);
+    expect(parsed.map((r) => r.title)).toEqual(['Impossible']);
+    expect(parsed[0]?.score).toBeNull();
+  });
+
   it('skips invalid entries, clamps difficulty and sorts newest first', () => {
     const good = upsertRecent([], entry('# Good', 140), 5)[0];
     const older = upsertRecent([], entry('# Older'), 1)[0];
