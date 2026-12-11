@@ -146,7 +146,14 @@ export function usableImportCards(cards: readonly CardPair[], existing: readonly
   return { cards: kept, dropped: cards.length - kept.length };
 }
 
-const csvField = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+// A cell starting with = + - or @ runs as a formula when the CSV is opened
+// in a spreadsheet (CSV injection); the standard mitigation is a leading
+// apostrophe, which spreadsheets read as plain text. Re-importing keeps it,
+// since an import cannot tell it apart from a typed one.
+const csvField = (s: string) => {
+  const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
+  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
 
 export function toCsv(cards: readonly CardPair[]): string {
   return ['term,definition', ...cards.map((c) => `${csvField(c.term)},${csvField(c.definition)}`)].join('\n') + '\n';

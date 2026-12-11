@@ -126,7 +126,14 @@ export function createQuiz(input: { title: string; questions: readonly unknown[]
   return quiz;
 }
 
-const csvField = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+// A cell starting with = + - or @ runs as a formula when the CSV is opened
+// in a spreadsheet (CSV injection); the standard mitigation is a leading
+// apostrophe, which spreadsheets read as plain text. Kept in sync with the
+// copy in cardIO.ts.
+const csvField = (s: string) => {
+  const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
+  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
 
 /**
  * The quiz as a spreadsheet: one row per question with up to six choices,

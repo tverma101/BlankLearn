@@ -43,6 +43,12 @@ export function backOrder<T>(sheet: readonly T[], columns = 2): T[] {
  * suggested file name for "Save as PDF"), then call `onDone` once printing
  * finishes so the caller can unmount the sheets. The previous document
  * title is restored either way.
+ *
+ * `afterprint` is the normal end, but a browser that never fires it must not
+ * leave the title changed and the sheets mounted: focus returning to the page
+ * (the dialog releases it when it closes) finishes too, and a long timeout is
+ * the last resort. The printout is captured when the dialog opens, so finishing
+ * while it is still open cannot truncate it.
  */
 export function printViaBrowser(title: string, onDone?: () => void): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
@@ -52,18 +58,44 @@ export function printViaBrowser(title: string, onDone?: () => void): void {
   const previous = document.title;
   document.title = title;
   let finished = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const finish = () => {
     if (finished) return;
     finished = true;
     document.title = previous;
     window.removeEventListener('afterprint', finish);
+    window.removeEventListener('focus', finish);
+    if (timer !== undefined) clearTimeout(timer);
     onDone?.();
   };
   window.addEventListener('afterprint', finish);
+  window.addEventListener('focus', finish);
+  timer = setTimeout(finish, 60_000);
   try {
     if (typeof window.print === 'function') window.print();
     else finish();
   } catch {
     finish();
   }
+}
+
+/**
+ * Resolve once `selector` matches inside the print area, or after `capMs` —
+ * used to hold printing until a lazily rendered sheet has really mounted
+ * (the fallback alone must never be what gets captured), while still printing
+ * whatever is there if the chunk never loads.
+ */
+export function whenInPrintArea(selector: string, capMs = 4000): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof document === 'undefined') {
+      resolve();
+      return;
+    }
+    const started = Date.now();
+    const tick = () => {
+      if (document.querySelector(`.print-area ${selector}`) || Date.now() - started >= capMs) resolve();
+      else setTimeout(tick, 16);
+    };
+    tick();
+  });
 }

@@ -92,6 +92,9 @@ describe('buildApkg', () => {
       const decks = JSON.parse(String(col?.[2])) as Record<string, { id: number; name: string }>;
       const deck = decks[String(deckIdFor('Cell biology'))];
       expect(deck?.name).toBe('Cell biology');
+      // Anki always writes the built-in Default deck next to the custom one.
+      expect(decks['1']?.id).toBe(1);
+      expect(decks['1']?.name).toBe('Default');
       expect(JSON.parse(String(col?.[3]))['1']?.name).toBe('Default');
 
       const notes = rowsOf(db, 'select id, guid, mid, tags, flds, sfld, csum from notes order by id');
@@ -145,7 +148,52 @@ describe('buildApkg', () => {
     const db = new SQL.Database(unzipSync(bytes)['collection.anki2']);
     try {
       const decks = JSON.parse(String(rowsOf(db, 'select decks from col')[0]?.[0])) as Record<string, { name: string }>;
-      expect(Object.values(decks)[0]?.name).toBe('BlankLearn');
+      expect(decks[String(deckIdFor('BlankLearn'))]?.name).toBe('BlankLearn');
+      expect(decks['1']?.name).toBe('Default');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('exports only one note for a repeated card, so every guid is unique', async () => {
+    const dupes = [
+      { term: 'Mitochondria', definition: 'Makes ATP.' },
+      { term: 'Mitochondria', definition: 'Makes ATP.' },
+      { term: 'Nucleus', definition: 'Holds DNA.' }
+    ];
+    const bytes = await buildApkg(dupes, { deckName: 'Dupes', nowMs: NOW });
+    const db = new SQL.Database(unzipSync(bytes)['collection.anki2']);
+    try {
+      const notes = rowsOf(db, 'select guid from notes');
+      expect(notes).toHaveLength(2);
+      expect(new Set(notes.map((n) => n[0])).size).toBe(2);
+      expect(rowsOf(db, 'select count(*) from cards')[0]?.[0]).toBe(2);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('deduplicates cards whose different Markdown renders to the same fields', async () => {
+    const alike = [
+      { term: '**ATP**', definition: 'Energy currency.' },
+      { term: '__ATP__', definition: 'Energy currency.' }
+    ];
+    const bytes = await buildApkg(alike, { deckName: 'Alike', nowMs: NOW });
+    const db = new SQL.Database(unzipSync(bytes)['collection.anki2']);
+    try {
+      expect(rowsOf(db, 'select count(*) from notes')[0]?.[0]).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('never lets the unit separator into a field, keeping flds two-part', async () => {
+    const bytes = await buildApkg([{ term: 'one\u001ftwo', definition: 'def' }], { deckName: 'Ctrl', nowMs: NOW });
+    const db = new SQL.Database(unzipSync(bytes)['collection.anki2']);
+    try {
+      const flds = String(rowsOf(db, 'select flds from notes')[0]?.[0]);
+      expect(flds.split('\u001f')).toHaveLength(2);
+      expect(flds.split('\u001f')[0]).toBe('one two');
     } finally {
       db.close();
     }

@@ -12,7 +12,7 @@
  * ids, guids and zip timestamps all derive from those inputs.
  *
  * Dependencies are pinned in package.json: sql.js 1.14.0 (published
- * 2026-02-12) and fflate 0.8.2 (published 2024-02-07).
+ * 2026-02-12) and fflate 0.8.3 (published 2026-05-16).
  */
 import { zipSync } from 'fflate';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
@@ -133,7 +133,9 @@ const escapeHtml = (s: string) =>
 export function ankiHtml(text: string): string {
   const math: string[] = [];
   const stash = (raw: string) => `\u0000${math.push(raw) - 1}\u0000`;
-  let t = text.split(CLOZE_GAP).join('____');
+  // Anki joins the fields of one note with U+001F, so the character can
+  // never survive inside a field: a copied one becomes the space it usually means.
+  let t = text.replace(/\u001f/g, ' ').split(CLOZE_GAP).join('____');
   t = t.replace(/\$\$([\s\S]+?)\$\$/g, (_m, body: string) => stash(escapeHtml(`\\[${body}\\]`)));
   t = t.replace(/\$([^$\n]+?)\$/g, (_m, body: string) => stash(escapeHtml(`\\(${body}\\)`)));
   t = escapeHtml(t);
@@ -276,6 +278,19 @@ export async function buildApkg(
 ): Promise<Uint8Array> {
   const usable = cards.filter((c) => c.term.trim() && c.definition.trim());
   if (!usable.length) throw new Error('No cards to export.');
+  // A note's guid derives from its fields alone, so a repeated pair would
+  // export as a second note Anki then drops on import. Cards whose Markdown
+  // differs but renders alike (`**x**` next to `__x__`) share one guid too;
+  // either way only the first copy is worth a note.
+  const seen = new Set<string>();
+  const unique = usable
+    .map((card) => ({ front: ankiHtml(card.term), back: ankiHtml(card.definition) }))
+    .filter(({ front, back }) => {
+      const flds = `${front}\u001f${back}`;
+      if (seen.has(flds)) return false;
+      seen.add(flds);
+      return true;
+    });
   const nowMs = opts.nowMs ?? Date.now();
   const deckName = opts.deckName.replace(/\s+/g, ' ').trim().slice(0, 120) || 'BlankLearn';
   const deckId = deckIdFor(deckName);
@@ -286,7 +301,12 @@ export async function buildApkg(
   try {
     db.run(SCHEMA);
     const models = JSON.stringify(basicModel(nowMs));
-    const decks = JSON.stringify(deckEntry(deckId, deckName, nowMs));
+    // Every Anki-written collection carries the built-in Default deck next to
+    // the custom ones; importers expect key "1" to exist.
+    const decks = JSON.stringify({
+      1: { id: 1, name: 'Default', usn: -1, collapsed: false },
+      ...deckEntry(deckId, deckName, nowMs)
+    });
     const dconf = JSON.stringify({ 1: { ...DECK_CONF, mod: nowMs } });
     db.run('insert into col values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
       1,
@@ -303,9 +323,7 @@ export async function buildApkg(
       dconf,
       '{}'
     ]);
-    usable.forEach((card, i) => {
-      const front = ankiHtml(card.term);
-      const back = ankiHtml(card.definition);
+    unique.forEach(({ front, back }, i) => {
       const flds = `${front}\u001f${back}`;
       const sfld = sortFieldOf(front);
       const noteId = nowMs + i * 2;

@@ -121,7 +121,11 @@
     border: 1px solid #999;
     margin: 0 -1px -1px 0;
     text-align: center;
-    overflow: hidden;
+    /* Never clip: the cells are fixed-height, so a very long card cannot fit
+       — but overflow: hidden would hide that silently. Letting it overflow
+       prints all of the text (spilling past the cell borders), so an over-long
+       card looks wrong on paper instead of losing words nobody knows are missing. */
+    overflow: visible;
     break-inside: avoid;
   }
 

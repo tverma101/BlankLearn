@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { editNote, noteMarkdown, noteStore, noteTitle, type Note } from '../notes';
 import { fileStem } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
-import { printViaBrowser } from '../print';
+import { printViaBrowser, whenInPrintArea } from '../print';
 import EmptyState from './EmptyState';
 import FolderPicker from './FolderPicker';
 import Markdown from './Markdown';
@@ -169,7 +169,14 @@ export default function NotePage(props: NotePageProps) {
 
   const printNote = () => {
     setPrinting(true);
-    requestAnimationFrame(() => printViaBrowser(noteTitle(current()), () => setPrinting(false)));
+    // The sheet renders the note through the lazily loaded Markdown component,
+    // whose first paint is the plain-text Suspense fallback: one animation
+    // frame is not enough for the chunk to load and render, so wait until the
+    // real rendering is in the print area (bounded — a chunk that never loads
+    // still prints the fallback rather than nothing).
+    void whenInPrintArea('.print-notes-sheet .chat-md').then(() => {
+      printViaBrowser(noteTitle(current()), () => setPrinting(false));
+    });
   };
 
   const remove = () => {

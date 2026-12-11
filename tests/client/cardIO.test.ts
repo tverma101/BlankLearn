@@ -62,6 +62,38 @@ describe('parseImport', () => {
     expect(parseImport(toCsv(pairs), { term: 'comma', card: 'newline' }).cards).toEqual(pairs);
     expect(parseImport(toTsv(pairs), { term: 'tab', card: 'newline' }).cards).toEqual(pairs);
   });
+
+  it('shields formula-leading cells from spreadsheets with a leading apostrophe', () => {
+    const csv = toCsv([
+      { term: '+2 charge', definition: 'a cation' },
+      { term: '-40 degrees', definition: 'where Fahrenheit meets Celsius' },
+      { term: '@handle', definition: 'social' },
+      { term: '=HYPERLINK("http://evil")', definition: 'crafted' },
+      { term: 'ordinary', definition: 'mid-text = is fine' }
+    ]);
+    const lines = csv.split('\n');
+    // Both columns carry one protective apostrophe; quoting rules are unchanged.
+    expect(lines[1]).toBe("'+2 charge,a cation");
+    expect(lines[2]).toBe("'-40 degrees,where Fahrenheit meets Celsius");
+    expect(lines[3]).toBe("'@handle,social");
+    expect(lines[4]).toBe(`"'=HYPERLINK(""http://evil"")",crafted`);
+    // Only the first character decides: mid-text operators stay bare.
+    expect(lines[5]).toBe('ordinary,mid-text = is fine');
+  });
+
+  it('round-trips ordinary terms exactly and keeps the shield on formula-leading ones', () => {
+    // Documented round-trip behavior: the protective apostrophe is part of the
+    // file, so re-importing a formula-leading term keeps it (an import cannot
+    // tell it apart from a typed apostrophe). Every other term is unchanged.
+    const { cards } = parseImport(toCsv([
+      { term: '=SUM(A1)', definition: 'crafted' },
+      { term: 'ATP', definition: 'energy' }
+    ]), { term: 'comma', card: 'newline' });
+    expect(cards).toEqual([
+      { term: "'=SUM(A1)", definition: 'crafted' },
+      { term: 'ATP', definition: 'energy' }
+    ]);
+  });
 });
 
 describe('notesFromCards', () => {

@@ -191,6 +191,25 @@ describe('note page', () => {
     expect(made).toHaveBeenCalled();
   });
 
+  it('prints only once the rendered Markdown, not the plain-text fallback, is in the print area', async () => {
+    const note = createNote({ title: 'Cells', body: 'The **mitochondria** makes energy.' });
+    let chatMdAtPrint: boolean | null = null;
+    const print = vi.fn(() => {
+      chatMdAtPrint = Boolean(document.querySelector('.print-area .print-notes-sheet .chat-md'));
+    });
+    Object.defineProperty(window, 'print', { value: print, configurable: true });
+    setup(note.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }));
+    // Printing never fires inside the click: the lazily rendered sheet mounts first.
+    expect(print).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(print).toHaveBeenCalled());
+    // When the dialog opened, the real rendering — not the Suspense fallback —
+    // was what the browser captured.
+    expect(chatMdAtPrint).toBe(true);
+    expect(document.querySelector('.print-area .print-note-plain')).toBeNull();
+    expect(document.title).toBe('Cells');
+  });
+
   it('deletes through the store first, then tells the lead', () => {
     const onDeleted = vi.fn();
     const note = createNote({ title: 'Cells', body: 'x' });
