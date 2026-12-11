@@ -159,10 +159,40 @@ function writeMergedRaw(key: string, value: string, base: string | null): Promis
   });
 }
 
-/** Copy the old localStorage keys, verify them from IndexedDB, then remove the old copies. */
+
+type MigrationMeta = { version: 1; copies: Record<string, string> };
+
+function fingerprint(value: string): string {
+  // Two independent simple hashes plus length: enough to tell an untouched old
+  // copy from a write an old tab made after migration, without storing a second copy.
+  let a = 0x811c9dc5;
+  let b = 5381;
+  for (let i = 0; i < value.length; i += 1) {
+    const c = value.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = (Math.imul(b, 33) ^ c) | 0;
+  }
+  return `${value.length}:${(a >>> 0).toString(36)}:${(b >>> 0).toString(36)}`;
+}
+
+function parseMigrationMeta(value: string | undefined): MigrationMeta {
+  try {
+    const parsed: unknown = value ? JSON.parse(value) : null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { version: 1, copies: {} };
+    const copies = (parsed as MigrationMeta).copies;
+    if (!copies || typeof copies !== 'object' || Array.isArray(copies)) return { version: 1, copies: {} };
+    return { version: 1, copies: Object.fromEntries(Object.entries(copies).filter(([, v]) => typeof v === 'string')) as Record<string, string> };
+  } catch {
+    return { version: 1, copies: {} };
+  }
+}
+
+/** Copy localStorage keys, verify them from IndexedDB, then remove the old copies. */
 async function migrateLocalStorage(db: IDBDatabase): Promise<void> {
   const rows = await readEntries(db);
-  if (rows.some((row) => row.key === MIGRATION_KEY)) return;
+  const metaRow = rows.find((row) => row.key === MIGRATION_KEY);
+  const meta = parseMigrationMeta(metaRow?.value);
+  const firstMigration = !metaRow;
   const local = nativeLocalStorage();
   const legacy = new Map<string, string>();
   if (local) {
@@ -172,27 +202,39 @@ async function migrateLocalStorage(db: IDBDatabase): Promise<void> {
       if (key?.startsWith(PREFIX) && value !== null) legacy.set(key, value);
     }
   }
-  if (legacy.size) {
+
+  if (firstMigration && legacy.size) {
     await writeRaw([...legacy].map(([key, value]) => ({ key, value })));
     const copied = new Map((await readEntries(db)).map((row) => [row.key, row.value]));
     for (const [key, value] of legacy) {
       if (copied.get(key) !== value) throw new Error('IndexedDB migration could not be read back');
+      meta.copies[key] = fingerprint(value);
+    }
+  } else {
+    // A pre-upgrade tab can keep writing to localStorage after another tab has
+    // migrated. Import those late writes on the next start; untouched copies
+    // whose removal failed are recognised by their migration fingerprint instead.
+    for (const [key, value] of legacy) {
+      if (meta.copies[key] === fingerprint(value)) continue;
+      const committed = await writeMergedRaw(key, value, null);
+      if ((await readEntry(db, key)) !== committed) throw new Error('IndexedDB migration could not be read back');
+      meta.copies[key] = fingerprint(value);
     }
   }
+
   // Mark the copy complete before touching the old copy. If writing this marker
   // fails, localStorage is still intact and the next launch tries again.
-  await writeRaw([{ key: MIGRATION_KEY, value: new Date().toISOString() }]);
+  await writeRaw([{ key: MIGRATION_KEY, value: JSON.stringify(meta) }]);
   if (legacy.size) {
     try {
-      // Only now that every value was read back may the old localStorage copy go.
-      // A refusal here is harmless: the marker makes IndexedDB authoritative.
+      // Only now that every value was read back or merged may the old localStorage copy go.
+      // A refusal here is harmless: fingerprints make IndexedDB authoritative.
       legacy.forEach((_value, key) => local?.removeItem(key));
     } catch {
-      // Keep going with IndexedDB; leftover keys are ignored after migration.
+      // Keep going with IndexedDB; leftover keys are recognised after migration.
     }
   }
 }
-
 /** Load IndexedDB and migrate existing BlankLearn keys once. Falls back to localStorage when IndexedDB is unavailable. */
 export function initClientStorage(): Promise<void> {
   if (initPromise) return initPromise;

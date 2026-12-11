@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildFullBackup, parseFullBackup, restoreFullBackup } from '../../src/client/backup';
 import { mergeStoredText } from '../../src/client/clientStorage';
 
@@ -79,5 +79,24 @@ describe('clientStorage (#275)', () => {
     await storage.flushClientStorage();
     expect(storage.clientStorage.getItem(NOTES_KEY)).toBe(notesJson);
     expect(await rawValue(NOTES_KEY)).toBe(notesJson);
+
+    // An untouched old copy that failed to delete is recognised and ignored;
+    // it must not overwrite newer IndexedDB work on the next launch.
+    localStorage.setItem(NOTES_KEY, legacyJson);
+    vi.resetModules();
+    const second = await import('../../src/client/clientStorage');
+    await second.initClientStorage();
+    expect(second.clientStorage.getItem(NOTES_KEY)).toBe(notesJson);
+    expect(localStorage.getItem(NOTES_KEY)).toBeNull();
+
+    // A pre-upgrade tab can still write to localStorage after migration. That
+    // late write is imported on the next launch rather than stranded (#275).
+    const lateJson = JSON.stringify([{ id: 'note0002', title: 'Late', body: 'written by an old tab', folderId: null, createdAt: 2, updatedAt: 2 }]);
+    localStorage.setItem(NOTES_KEY, lateJson);
+    vi.resetModules();
+    const third = await import('../../src/client/clientStorage');
+    await third.initClientStorage();
+    expect(JSON.parse(third.clientStorage.getItem(NOTES_KEY)!).map((row: { id: string }) => row.id)).toEqual(['note0002', 'note0001']);
+    expect(localStorage.getItem(NOTES_KEY)).toBeNull();
   }, 20_000);
 });
