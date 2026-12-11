@@ -689,6 +689,14 @@ export default function Assistant({
                   value={renameText}
                   autoFocus
                   onChange={(event) => setRenameText(event.target.value)}
+                  onKeyDown={(event) => {
+                    // Escape cancels the rename; it must not reach the dock
+                    // handler that closes the whole panel.
+                    if (event.key === 'Escape') {
+                      event.stopPropagation();
+                      setRenameId(null);
+                    }
+                  }}
                 />
                 <button type="submit" className="btn btn-outline btn-sm">
                   Save
