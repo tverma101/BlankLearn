@@ -153,5 +153,24 @@ describe('clientStorage (#275)', () => {
     await sixth.initClientStorage();
     expect(sixth.clientStorage.getItem('blanklearn:settings:v1')).toBe('active');
     expect(localStorage.getItem(activeWrite)).not.toBeNull();
+    localStorage.removeItem(activeWrite);
+
+    // A write too large for the synchronous journal supersedes the key's older
+    // journal entry rather than leaving it to overwrite the committed large edit.
+    const journalKeys = () => {
+      const keys: string[] = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (key?.startsWith('blanklearn-journal:v1:')) keys.push(key);
+      }
+      return keys;
+    };
+    const largeSort = 'x'.repeat(1_100_000);
+    sixth.clientStorage.setItem('blanklearn:library-sort', 'small');
+    expect(journalKeys().length).toBe(1);
+    sixth.clientStorage.setItem('blanklearn:library-sort', largeSort);
+    expect(journalKeys()).toEqual([]);
+    await sixth.flushClientStorage();
+    expect(await rawValue('blanklearn:library-sort')).toBe(largeSort);
   }, 20_000);
 });

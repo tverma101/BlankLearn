@@ -89,14 +89,19 @@ function writeJournal(op: Omit<JournalOperation, 'v' | 'writer' | 'seq' | 'time'
     const entry: JournalOperation = { v: 1, writer: journalWriter, seq, time: Date.now(), ...op };
     const text = JSON.stringify(entry);
     // A journal row this large cannot fit in the small synchronous journal
-    // anyway; IndexedDB is its primary write path.
-    if (text.length > 1_000_000) return null;
+    // anyway. Remove the superseded operation first: replaying it after the
+    // larger committed write would restore stale bytes.
+    if (text.length > 1_000_000) {
+      clearJournalEntry(id);
+      return null;
+    }
     // The writer id keeps one tab's cleanup from erasing another tab's copy;
     // one slot per key keeps rapid typing from filling the small journal with
     // superseded snapshots.
     nativeLocalStorage()?.setItem(id, text);
     return id;
   } catch {
+    clearJournalEntry(journalKeyFor(op));
     return null;
   }
 }
