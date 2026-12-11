@@ -497,16 +497,16 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
   if (info.keyRequired && !req.apiKey.trim()) throw new AiError(`Add your ${info.label} key in Settings first.`);
   if (req.provider === 'custom' && !/^https?:\/\//.test(req.baseUrl ?? '')) throw new AiError('Set the server address in Settings first.');
   const { url, init } = buildRequest(req);
+  const unreachable =
+    req.provider === 'custom'
+      ? `Couldn't reach ${trimSlash(req.baseUrl ?? '')}. Check the server is running and allows requests from this site.`
+      : `Couldn't reach ${info.label}. Check your connection.`;
   let res: Response;
   try {
     res = await fetchImpl(url, { ...init, signal });
   } catch (err) {
     if (signal?.aborted || (err as { name?: string } | null)?.name === 'AbortError') throw err;
-    throw new AiError(
-      req.provider === 'custom'
-        ? `Couldn't reach ${trimSlash(req.baseUrl ?? '')}. Check the server is running and allows requests from this site.`
-        : `Couldn't reach ${info.label}. Check your connection.`
-    );
+    throw new AiError(unreachable);
   }
   if (!res.ok) throw new AiError(await describeFailure(res, req), res.status);
 
@@ -532,7 +532,16 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
   const body = res.body.getReader();
   try {
     for (;;) {
-      const { value, done } = await body.read();
+      let value: Uint8Array | undefined;
+      let done: boolean;
+      try {
+        ({ value, done } = await body.read());
+      } catch (err) {
+        // A connection that drops mid-reply fails the same way one that
+        // never answered does; a Stop still surfaces as the abort it is.
+        if (signal?.aborted || (err as { name?: string } | null)?.name === 'AbortError') throw err;
+        throw new AiError(unreachable);
+      }
       buffer += decoder.decode(value, { stream: !done });
       const { events, rest } = parseSse(done ? `${buffer}\n\n` : buffer);
       buffer = rest;
