@@ -5,6 +5,7 @@
  */
 import { ProblemError, problemFromUnknown } from './errors.js';
 import {
+  cacheControlForPath,
   isApiPath,
   isAssetLikePath,
   isExplicitHtmlPath,
@@ -96,6 +97,21 @@ function rejectHtmlFallback(request: Request, pathname: string, response: Respon
   );
 }
 
+/** Re-stamp a served asset with the shared cache policy (see http-policy). */
+function withCacheControl(pathname: string, response: Response): Response {
+  const cacheControl = cacheControlForPath(pathname);
+  if (!cacheControl || response.headers.get('cache-control') === cacheControl) {
+    return response;
+  }
+  const headers = new Headers(response.headers);
+  headers.set('cache-control', cacheControl);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+}
+
 async function serveAssets(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const pathname = rawPathname(request.url);
@@ -107,7 +123,7 @@ async function serveAssets(request: Request, env: Env): Promise<Response> {
   ) {
     return notFound(request, url);
   }
-  return response;
+  return withCacheControl(pathname, response);
 }
 
 export default {

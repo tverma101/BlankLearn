@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ProblemError, problemFromUnknown } from './errors.js';
-import { isSpaFallbackRequest, rawPathname } from './http-policy.js';
+import { cacheControlForPath, isSpaFallbackRequest, rawPathname } from './http-policy.js';
 import { API_ROUTES, BODY_LIMIT_BYTES, jsonContentTypeProblem } from './routes.js';
 
 export type BuildServerOptions = {
@@ -63,7 +63,13 @@ export async function buildServer(
   if (serveClient) {
     await app.register(fastifyStatic, {
       root: clientDist,
-      index: ['index.html']
+      index: ['index.html'],
+      setHeaders(reply, filePath) {
+        // filePath is a filesystem path; cache policy keys off the URL path.
+        const pathname = `/${path.relative(clientDist, filePath).split(path.sep).join('/')}`;
+        const cacheControl = cacheControlForPath(pathname);
+        if (cacheControl) reply.header('cache-control', cacheControl);
+      }
     });
   }
 

@@ -35,6 +35,31 @@ Rules that hold for every mode:
   appears outside its allowed fields (`tests/core/study.test.ts`,
   `tests/server/study.test.ts`).
 
+## Offline and installed (PWA)
+
+After one online visit the app shell is cached by a service worker
+(`public/sw.js`, scope `/`) and BlankLearn can be installed as an app.
+The worker caches only same-origin static files: navigations fall back to
+the cached shell, hashed `/assets/*` files are cache-first, and other
+statics revalidate behind the cache. `/api/*` is never intercepted or
+cached, so study data and grading replies never sit in Cache Storage.
+`/sw.js`, `/precache.json`, the manifest and `index.html` are served with
+`Cache-Control: no-cache`; hashed assets are immutable.
+
+Study also works with no connection. When the network call fails (or the
+browser reports offline) the client sends the same request to a dedicated
+Web Worker (`src/client/offline/`) that runs the server route table
+(`src/server/routes.ts`) over `src/core/` in the browser. HTTP error
+responses never fall back, and `/api/health` never does either (it is the
+connectivity probe). The exposure rules above hold unchanged: generate,
+test and learn replies are stripped of answer keys by the same builders
+the server uses, grading replays inside the worker, and only grading
+results carry expected answers back — as over HTTP. The worker is
+stateless and stores nothing: no answer key enters localStorage, a
+backup, a URL or an ordinary page message beyond those grading replies.
+Bring-your-own-key AI is unaffected and still needs a connection to the
+learner's own provider.
+
 ## Bring-your-own-key AI
 
 AI is optional and off until the learner registers a connection in Settings →
