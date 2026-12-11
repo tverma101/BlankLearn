@@ -300,8 +300,8 @@ const addCardsTool: RegisteredTool<{ setId: string; cards: CardPair[] }> = {
   summary: ({ setId, cards }, context) => `Add ${plural(cards.length, 'card')} to ${setName(setId, context)}`,
   handler: async ({ setId, cards }, context) => {
     const set = findSet(context, setId);
-    const { added, skipped } = await context.addCards(setId, cards);
-    return { setId, title: set.title, added, skipped };
+    const { added, skipped, overflow } = await context.addCards(setId, cards);
+    return { setId, title: set.title, added, skipped, ...(overflow ? { overflow } : {}) };
   }
 };
 
