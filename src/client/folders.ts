@@ -87,9 +87,17 @@ export function createFolder(name: string, parentId: string | null = null, color
   return folder;
 }
 
-export function renameFolder(id: string, name: string): void {
+/** Rename a folder; false (and no change) for a blank name, a missing folder, or a sibling already using that name. */
+export function renameFolder(id: string, name: string): boolean {
   const clean = cleanName(name);
-  if (clean) folderStore.change(id, (f) => ({ ...f, name: clean }));
+  if (!clean) return false;
+  const folders = folderStore.all();
+  const folder = folders.find((f) => f.id === id);
+  if (!folder) return false;
+  const parent = folder.parentId && folders.some((f) => f.id === folder.parentId) ? folder.parentId : null;
+  if (childFolders(folders, parent).some((f) => f.id !== id && f.name.toLowerCase() === clean.toLowerCase())) return false;
+  folderStore.change(id, (f) => ({ ...f, name: clean }));
+  return true;
 }
 
 export function colorFolder(id: string, color: FolderColor): void {

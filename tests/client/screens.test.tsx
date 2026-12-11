@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
+import Combobox from '../../src/client/components/Combobox';
+import CommandPalette from '../../src/client/components/CommandPalette';
 import { buildFullBackup } from '../../src/client/backup';
 import { forgetAllKeys } from '../../src/client/ai/keyStore';
 import { dayOf } from '../../src/client/activity';
@@ -289,6 +291,26 @@ describe('command palette', () => {
     await waitFor(() => expect(location.hash).toBe(`#/set/${id}/flashcards`));
   });
 
+  it('finds an accented label typed without the accents', () => {
+    const run = vi.fn();
+    render(<CommandPalette commands={[{ id: 'n', label: 'Café notes', group: 'Notes', run }]} onClose={vi.fn()} />);
+    const input = screen.getByRole('combobox', { name: 'Go to a screen, set or action' });
+    fireEvent.change(input, { target: { value: 'cafe' } });
+    expect(screen.getByRole('option', { name: /Café notes/ })).toBeTruthy();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not run a command on Enter while composing text with an IME', () => {
+    const run = vi.fn();
+    render(<CommandPalette commands={[{ id: 'n', label: 'Notes', group: 'Library', run }]} onClose={vi.fn()} />);
+    const input = screen.getByRole('combobox', { name: 'Go to a screen, set or action' });
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }));
+    expect(run).not.toHaveBeenCalled();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: false }));
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it('closes on Escape and says when nothing matches', () => {
     installFetch();
     render(<App />);
@@ -298,6 +320,44 @@ describe('command palette', () => {
     expect(screen.getByText('Nothing matches “zzzz”.')).toBeTruthy();
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('keyboard shortcuts with an IME', () => {
+  it('leaves Ctrl+K to the IME while composing text', () => {
+    installFetch();
+    render(<App />);
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, isComposing: true }));
+    });
+    expect(screen.queryByRole('dialog', { name: 'Go to' })).toBeNull();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, isComposing: false }));
+    });
+    expect(screen.getByRole('dialog', { name: 'Go to' })).toBeTruthy();
+  });
+});
+
+describe('combobox', () => {
+  it('does not pick on Enter while composing text with an IME', () => {
+    const onChange = vi.fn();
+    render(
+      <Combobox
+        label="Model"
+        options={[
+          { value: 'a', label: 'Alpha' },
+          { value: 'b', label: 'Beta' }
+        ]}
+        value="a"
+        onChange={onChange}
+      />
+    );
+    const input = screen.getByRole('combobox', { name: 'Model' });
+    fireEvent.focus(input);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }));
+    expect(onChange).not.toHaveBeenCalled();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: false }));
+    expect(onChange).toHaveBeenCalledWith('a');
   });
 });
 
