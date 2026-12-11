@@ -204,9 +204,21 @@ describe('QuizPage spaced review (#281)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'See results' }));
     const after = is(quiz.id)!;
     const day = today();
-    expect(after.review?.['0']).toEqual({ box: 1, due: day + 1, seen: 1, misses: 1 });
+    expect(after.review?.['0']).toEqual({
+      box: 1,
+      due: day + 1,
+      seen: 1,
+      misses: 1,
+      fsrs: expect.objectContaining({ due: day + 1, reviews: 1, lapses: 0 })
+    });
     expect(after.review?.['1']).toBeUndefined();
-    expect(after.review?.['2']).toEqual({ box: 1, due: day + 1, seen: 1, misses: 1 });
+    expect(after.review?.['2']).toEqual({
+      box: 1,
+      due: day + 1,
+      seen: 1,
+      misses: 1,
+      fsrs: expect.objectContaining({ due: day + 1, reviews: 1, lapses: 0 })
+    });
     expect(dueQuizQuestions([after], day)).toEqual([]);
     expect(dueQuizQuestions([after], day + 1).map((d) => d.questionIndex)).toEqual([0, 2]);
   });
@@ -223,7 +235,13 @@ describe('QuizPage spaced review (#281)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     clickChoice('Ribosome');
     fireEvent.click(screen.getByRole('button', { name: 'See results' }));
-    expect(is(quiz.id)?.review?.['0']).toEqual({ box: 2, due: day + 2, seen: 2, misses: 1 });
+    expect(is(quiz.id)?.review?.['0']).toEqual({
+      box: 2,
+      due: day + 2,
+      seen: 2,
+      misses: 1,
+      fsrs: expect.objectContaining({ due: day + 2, reviews: 2 })
+    });
     expect(dueQuizQuestions(quizStore.all(), day)).toEqual([]);
   });
 
@@ -241,7 +259,13 @@ describe('QuizPage spaced review (#281)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry missed' }));
     clickChoice('Mitochondria');
     fireEvent.click(screen.getByRole('button', { name: 'See results' }));
-    expect(is(quiz.id)?.review?.['0']).toEqual({ box: 2, due: day + 2, seen: 2, misses: 1 });
+    expect(is(quiz.id)?.review?.['0']).toEqual({
+      box: 2,
+      due: day + 2,
+      seen: 2,
+      misses: 1,
+      fsrs: expect.objectContaining({ due: day + 2, reviews: 2 })
+    });
   });
 
   it('keeps a question history when the question is edited', () => {
@@ -253,7 +277,13 @@ describe('QuizPage spaced review (#281)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save questions' }));
     const after = is(quiz.id)!;
     expect(after.questions[0]?.prompt).toBe('What makes ATP?');
-    expect(after.review?.['0']).toEqual({ box: 1, due: today(), seen: 1, misses: 1 });
+    expect(after.review?.['0']).toEqual({
+      box: 1,
+      due: today(),
+      seen: 1,
+      misses: 1,
+      fsrs: expect.objectContaining({ due: today(), reviews: 1, lapses: 0 })
+    });
     expect(dueQuizQuestions([after], today()).map((d) => d.question.prompt)).toEqual(['What makes ATP?']);
   });
 
@@ -267,7 +297,13 @@ describe('QuizPage spaced review (#281)', () => {
     expect(dueQuizQuestions(quizStore.all(), today())).toEqual([]);
     const toast = (showToast.mock.calls[0]?.[0] ?? {}) as { undo?: () => void };
     toast.undo?.();
-    expect(is(quiz.id)?.review?.['1']).toEqual({ box: 1, due: today(), seen: 1, misses: 1 });
+    expect(is(quiz.id)?.review?.['1']).toEqual({
+      box: 1,
+      due: today(),
+      seen: 1,
+      misses: 1,
+      fsrs: expect.objectContaining({ due: today(), reviews: 1, lapses: 0 })
+    });
     expect(dueQuizQuestions(quizStore.all(), today()).map((d) => d.questionIndex)).toEqual([1]);
   });
 });

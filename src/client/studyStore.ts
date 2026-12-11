@@ -103,8 +103,8 @@ function reviewOf(value: unknown): Record<string, ReviewItem> {
   const out: Record<string, ReviewItem> = {};
   for (const [id, v] of Object.entries(value)) {
     if (!CARD_ID.test(id) || !ok(v)) continue;
-    const item: ReviewItem = { box: v.box, due: v.due, seen: v.seen, misses: v.misses };
-    out[id] = hydrateReviewItem(item, (v as unknown as Record<string, unknown>).fsrs);
+    const item: ReviewItem = { box: v.box, due: v.due, seen: v.seen, misses: v.misses, fsrs: v.fsrs };
+    out[id] = hydrateReviewItem(item);
     if (Object.keys(out).length >= 1000) break;
   }
   return out;

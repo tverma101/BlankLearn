@@ -87,8 +87,8 @@ function parseReview(value: unknown, questionCount: number): Record<string, Revi
   const out: Record<string, ReviewItem> = {};
   for (const [key, item] of Object.entries(value)) {
     if (!REVIEW_KEY.test(key) || Number(key) >= questionCount || !ok(item)) continue;
-    const normalized: ReviewItem = { box: item.box, due: item.due, seen: item.seen, misses: item.misses };
-    out[key] = hydrateReviewItem(normalized, (item as unknown as Record<string, unknown>).fsrs);
+    const normalized: ReviewItem = { box: item.box, due: item.due, seen: item.seen, misses: item.misses, fsrs: item.fsrs };
+    out[key] = hydrateReviewItem(normalized);
     if (Object.keys(out).length >= MAX_QUESTIONS) break;
   }
   return out;

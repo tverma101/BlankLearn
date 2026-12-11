@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { fsrsStateOf, type ReviewItem } from '../../src/core/review';
+import type { ReviewItem } from '../../src/core/review';
 import { recordOutcomes } from '../../src/client/progress';
 import { clearProgress, loadProgress, saveProgress, type SetProgress } from '../../src/client/studyStore';
 
@@ -33,9 +33,8 @@ describe('FSRS migration through the stored review surface', () => {
 
     const loaded = loadProgress(SET_ID);
     const before = loaded.review[CARD_ID]!;
-    const migrated = fsrsStateOf(before);
-    expect(before).toEqual(legacy);
-    expect(migrated).toMatchObject({
+    expect(before).toMatchObject(legacy);
+    expect(before.fsrs).toMatchObject({
       stability: 8.2956,
       difficulty: 5,
       due: DAY,
@@ -46,7 +45,7 @@ describe('FSRS migration through the stored review surface', () => {
 
     const after = recordOutcomes(loaded, [[CARD_ID, 'correct']], DAY);
     const scheduled = after.review[CARD_ID]!;
-    const state = fsrsStateOf(scheduled)!;
+    const state = scheduled.fsrs!;
     expect(scheduled).toMatchObject({ box: 5, due: state.due, seen: 7, misses: 1 });
     // FSRS extends the old eight-day box gap instead of resetting to it.
     expect(state.stability).toBeGreaterThan(8.2956);
@@ -54,11 +53,12 @@ describe('FSRS migration through the stored review surface', () => {
     expect(state.due).toBe(scheduled.due);
 
     expect(saveProgress(SET_ID, after)).toBe(true);
-    expect(localStorage.getItem(`blanklearn:set:v1:${SET_ID}`)).toContain('"fsrs"');
+    const stored = JSON.parse(localStorage.getItem(`blanklearn:set:v1:${SET_ID}`)!) as SetProgress;
+    expect(stored.review[CARD_ID]!.fsrs).toEqual(state);
 
     const reloaded = loadProgress(SET_ID);
     const restored = reloaded.review[CARD_ID]!;
     expect(restored).toEqual(scheduled);
-    expect(fsrsStateOf(restored)).toEqual(state);
+    expect(restored.fsrs).toEqual(state);
   });
 });

@@ -3,7 +3,6 @@ import {
   BOX_DAYS,
   TOP_BOX,
   dayNumber,
-  fsrsStateOf,
   hydrateReviewItem,
   isDue,
   scheduleReview,
@@ -17,38 +16,38 @@ describe('scheduleReview (FSRS scheduler with a legacy box label)', () => {
     let item = scheduleReview(undefined, 'correct', DAY);
     expect(item).toMatchObject({ box: 1, seen: 1, misses: 0 });
     expect(item.due).toBe(DAY + 2);
-    const first = fsrsStateOf(item);
-    expect(first?.stability).toBeCloseTo(2.3065, 4);
+    const first = item.fsrs!;
+    expect(first.stability).toBeCloseTo(2.3065, 4);
 
     for (let box = 2; box <= TOP_BOX; box += 1) item = scheduleReview(item, 'correct', item.due);
     expect(item.box).toBe(TOP_BOX);
     expect(item.seen).toBe(TOP_BOX);
-    const state = fsrsStateOf(item);
-    expect(state).toBeDefined();
-    expect(state!.stability).toBeGreaterThan(first!.stability);
-    expect(item.due).toBe(state!.due);
+    expect(item.fsrs).toBeDefined();
+    expect(item.fsrs!.stability).toBeGreaterThan(first.stability);
+    expect(item.due).toBe(item.fsrs!.due);
   });
 
   it('sends a missed card back to box 1, due tomorrow, and counts the miss', () => {
     const high: ReviewItem = { box: 4, due: DAY, seen: 6, misses: 0 };
     const missed = scheduleReview(high, 'missed', DAY);
     expect(missed).toMatchObject({ box: 1, due: DAY + 1, seen: 7, misses: 1 });
-    expect(fsrsStateOf(missed)?.stability).toBeLessThan(8);
+    expect(missed.fsrs!.stability).toBeLessThan(8);
     expect(scheduleReview(high, 'self-learning', DAY)).toMatchObject({ box: 1, due: DAY + 1, seen: 7, misses: 1 });
   });
 
   it('lets a flashcard "know" lift a card only to box 2, and never pull it down', () => {
     const fresh = scheduleReview(undefined, 'self-known', DAY);
     expect(fresh.box).toBe(1);
-    expect(fresh.due).toBe(DAY + 2);
-    expect(fsrsStateOf(fresh)?.difficulty).toBeCloseTo(5.11217071, 4);
+    // FSRS Hard gives a one-day interval; there is no separate compatibility floor.
+    expect(fresh.due).toBe(DAY + 1);
+    expect(fresh.fsrs!.difficulty).toBeCloseTo(5.11217071, 4);
     expect(scheduleReview(fresh, 'self-known', DAY).box).toBe(2);
     expect(scheduleReview({ box: 2, due: DAY, seen: 2, misses: 0 }, 'self-known', DAY).box).toBe(2);
 
     const typed: ReviewItem = { box: 4, due: DAY, seen: 5, misses: 0 };
     const sorted = scheduleReview(typed, 'self-known', DAY);
     expect(sorted.box).toBe(4);
-    expect(sorted.due).toBe(fsrsStateOf(sorted)!.due);
+    expect(sorted.due).toBe(sorted.fsrs!.due);
     expect(sorted.due).toBeGreaterThan(DAY + BOX_DAYS[3]);
   });
 
@@ -58,26 +57,27 @@ describe('scheduleReview (FSRS scheduler with a legacy box label)', () => {
     const first = scheduleReview(item, 'correct', DAY);
     expect(first).toEqual(scheduleReview(item, 'correct', DAY));
     expect(item).toEqual(before);
-    expect(fsrsStateOf(item)).toBeUndefined();
-    expect(fsrsStateOf(first)).toBeDefined();
+    expect(item.fsrs).toBeUndefined();
+    expect(first.fsrs).toBeDefined();
   });
 });
 
 describe('FSRS state persistence', () => {
-  it('keeps the legacy shape while JSON stores the sidecar', () => {
+  it('stores fsrs as a normal enumerable field', () => {
     const item = scheduleReview(undefined, 'correct', DAY);
-    expect(Object.keys(item)).toEqual(['box', 'due', 'seen', 'misses']);
-    const stored = JSON.parse(JSON.stringify(item)) as { fsrs?: unknown };
+    expect(Object.keys(item)).toEqual(['box', 'due', 'seen', 'misses', 'fsrs']);
+    const spread = { ...item };
+    expect(spread.fsrs).toEqual(item.fsrs);
+    const stored = JSON.parse(JSON.stringify(item)) as ReviewItem;
     expect(stored.fsrs).toMatchObject({ stability: 2.3065, due: DAY + 2, reviews: 1, lapses: 0 });
-    expect(fsrsStateOf(item)?.stability).toBeCloseTo(2.3065, 4);
+    expect(stored).toEqual(item);
   });
 
   it('hydrates an old Leitner item once and round-trips its FSRS state', () => {
     const legacy: ReviewItem = { box: 3, due: DAY + 4, seen: 5, misses: 2 };
     const hydrated = hydrateReviewItem({ ...legacy });
-    expect(hydrated).toEqual(legacy);
-    const state = fsrsStateOf(hydrated);
-    expect(state).toMatchObject({
+    expect(hydrated).toMatchObject(legacy);
+    expect(hydrated.fsrs).toMatchObject({
       stability: 2.3065,
       difficulty: 5,
       due: DAY + 4,
@@ -86,13 +86,10 @@ describe('FSRS state persistence', () => {
       lapses: 2,
     });
 
-    const stored = JSON.parse(JSON.stringify(hydrated)) as ReviewItem & { fsrs?: unknown };
-    const reloaded = hydrateReviewItem(
-      { box: stored.box, due: stored.due, seen: stored.seen, misses: stored.misses },
-      stored.fsrs,
-    );
-    expect(fsrsStateOf(reloaded)).toEqual(state);
-    expect(reloaded).toEqual(legacy);
+    const stored = JSON.parse(JSON.stringify(hydrated)) as ReviewItem;
+    const reloaded = hydrateReviewItem(stored);
+    expect(reloaded).toEqual(hydrated);
+    expect(reloaded.fsrs).toEqual(hydrated.fsrs);
   });
 });
 

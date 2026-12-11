@@ -2,15 +2,12 @@
  * Spaced review (PRD-3): the app's single review scheduler is FSRS-6. The
  * caller passes `today` as a whole day number, so core never reads the clock.
  *
- * `ReviewItem` keeps its original public shape (box, due, seen, misses) because
- * saved progress, quizzes and the UI all read those fields. The FSRS memory
- * state travels with each item as a non-enumerable sidecar: it is invisible to
- * object equality and object spread, but serializes through `toJSON` and is
- * re-attached by `hydrateReviewItem` when progress or a quiz is loaded.
+ * `ReviewItem` keeps the original fields for saved data and display and adds a
+ * plain `fsrs` field. New and migrated items always carry it; a pre-FSRS saved
+ * item has no `fsrs` until `hydrateReviewItem` converts it from its box.
  *
- * `box` is now a compatibility/mastery label, not a scheduler: only FSRS
- * computes the next due day. A loaded Leitner item is converted from its box
- * once, keeping its saved due day; its next review already uses FSRS.
+ * `box` is a compatibility/mastery label, not a scheduler: FSRS owns the
+ * interval. `due` mirrors `fsrs.due` for the existing UI and due calculations.
  */
 
 import {
@@ -26,7 +23,14 @@ export const BOX_DAYS = [1, 2, 4, 8, 16] as const;
 export const TOP_BOX = 5;
 
 export type Box = 1 | 2 | 3 | 4 | 5;
-export type ReviewItem = { box: Box; due: number; seen: number; misses: number };
+export type ReviewItem = {
+  box: Box;
+  due: number;
+  seen: number;
+  misses: number;
+  /** FSRS-6 memory state. Absent only on pre-FSRS saved items. */
+  fsrs?: FsrsState;
+};
 
 /**
  * - `correct`: recalled (typed). FSRS Good.
@@ -37,9 +41,6 @@ export type ReviewItem = { box: Box; due: number; seen: number; misses: number }
  */
 export type ReviewOutcome = 'correct' | 'missed' | 'self-known' | 'self-learning';
 
-/** A successful review never comes back tomorrow; the old box-2 gap is the floor. */
-const MIN_SUCCESSFUL_INTERVAL_DAYS = 2;
-
 const OUTCOME_RATING: Record<ReviewOutcome, FsrsRating> = {
   correct: FSRS_RATING.good,
   missed: FSRS_RATING.again,
@@ -47,14 +48,19 @@ const OUTCOME_RATING: Record<ReviewOutcome, FsrsRating> = {
   'self-learning': FSRS_RATING.again,
 };
 
-/** FSRS state attached to a ReviewItem, keyed by the item object. */
-const fsrsStates = new WeakMap<object, FsrsState>();
+/**
+ * Product policy carried over from the box scheduler: once an item has been
+ * reviewed before, a successful review never comes back the next day. The old
+ * boxes gave such successes a two-day minimum (box 2). First-time successes
+ * are left to FSRS, where Good is two days and Hard is one.
+ */
+const MIN_PRIOR_SUCCESS_INTERVAL_DAYS = 2;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
-/** A stored sidecar is untrusted (backups and localStorage); anything odd is ignored. */
-function storedFsrsState(value: unknown): FsrsState | undefined {
+/** A stored fsrs record is untrusted (backups and localStorage); anything odd is ignored. */
+function validFsrsState(value: unknown): FsrsState | undefined {
   if (!isRecord(value)) return undefined;
   const { stability, difficulty, due, lastReview, reviews, lapses } = value;
   if (typeof stability !== 'number' || !Number.isFinite(stability) || stability <= 0) return undefined;
@@ -81,33 +87,17 @@ function migrateReviewItem(item: ReviewItem): FsrsState {
 
 /** The state a review should build on; does not mutate or attach to `item`. */
 function stateOf(item: ReviewItem): FsrsState {
-  return fsrsStates.get(item) ?? storedFsrsState((item as unknown as Record<string, unknown>).fsrs) ?? migrateReviewItem(item);
-}
-
-function withFsrsState(item: ReviewItem, state: FsrsState): ReviewItem {
-  fsrsStates.set(item, state);
-  Object.defineProperty(item, 'toJSON', {
-    value: () => ({ ...item, fsrs: state }),
-    enumerable: false,
-    configurable: true
-  });
-  return item;
-}
-
-/** The FSRS state currently attached to an item, if any. Exposed for tests and migration. */
-export function fsrsStateOf(item: ReviewItem): FsrsState | undefined {
-  return fsrsStates.get(item) ?? storedFsrsState((item as unknown as Record<string, unknown>).fsrs);
+  return validFsrsState(item.fsrs) ?? migrateReviewItem(item);
 }
 
 /**
- * Attach FSRS state to an item loaded from storage or a backup. A saved FSRS
- * sidecar wins; an old Leitner item is migrated once, preserving its due day.
- * The returned item has the old four fields and hides the FSRS state from
- * equality/spread but not from JSON persistence.
+ * Attach plain FSRS state to an item loaded from storage or a backup. A saved
+ * `fsrs` field wins; an old Leitner item is migrated once, preserving its due
+ * day. The FSRS state is enumerable and serializes like any other field.
  */
-export function hydrateReviewItem(item: ReviewItem, stored?: unknown): ReviewItem {
-  const state = storedFsrsState(stored) ?? migrateReviewItem(item);
-  return withFsrsState(item, { ...state, due: item.due });
+export function hydrateReviewItem(item: ReviewItem): ReviewItem {
+  const state = stateOf(item);
+  return { ...item, due: state.due, fsrs: state };
 }
 
 export function scheduleReview(item: ReviewItem | undefined, outcome: ReviewOutcome, today: number): ReviewItem {
@@ -126,9 +116,9 @@ export function scheduleReview(item: ReviewItem | undefined, outcome: ReviewOutc
     : { stability: 0, difficulty: 0, due: today, lastReview: null, reviews: 0, lapses: 0 };
   const next = reviewFsrs(prior, OUTCOME_RATING[outcome], today);
   const successful = outcome === 'correct' || outcome === 'self-known';
-  const due = successful ? Math.max(next.due, today + MIN_SUCCESSFUL_INTERVAL_DAYS) : next.due;
+  const due = successful && item ? Math.max(next.due, today + MIN_PRIOR_SUCCESS_INTERVAL_DAYS) : next.due;
 
-  return withFsrsState({ box, due, seen, misses }, { ...next, due });
+  return { box, due, seen, misses, fsrs: { ...next, due } };
 }
 
 export const isDue = (item: ReviewItem, today: number) => item.due <= today;

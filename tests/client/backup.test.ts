@@ -98,7 +98,15 @@ describe('full backup', () => {
     expect(backup?.entries['blanklearn:quizzes:v1']).toContain('"review"');
     localStorage.clear();
     expect(restoreFullBackup(backup!)).toBe(true);
-    expect(quizStore.get(quiz.id)?.review).toEqual({ '0': { box: 1, due: 101, seen: 1, misses: 1 } });
+    expect(quizStore.get(quiz.id)?.review).toEqual({
+      '0': {
+        box: 1,
+        due: 101,
+        seen: 1,
+        misses: 1,
+        fsrs: expect.objectContaining({ stability: 0.212, due: 101, reviews: 1, lapses: 0 })
+      }
+    });
   });
 
   it('deletes only BlankLearn data and reports usage', () => {
