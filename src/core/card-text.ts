@@ -180,8 +180,12 @@ const TYPEABLE = /[\p{L}\p{N}]/u;
  * Image occlusion cards are only a picture on the term side, so they are
  * recalled by typing the definition (the label) instead of the term.
  */
-export const recallsDefinition = (card: { kind?: string; term: string; definition: string }): boolean =>
-  card.kind !== 'cloze' && !TYPEABLE.test(stripMarkdownImages(card.term)) && TYPEABLE.test(stripMarkdownImages(card.definition));
+export const recallsDefinition = (card: { kind?: string; term: string; definition: string }): boolean => {
+  if (card.kind === 'cloze') return false;
+  const term = stripMarkdownImages(card.term);
+  // Only a term that is images and nothing else: a symbol term such as `+` is still typed.
+  return term !== card.term && term.trim() === '' && TYPEABLE.test(stripMarkdownImages(card.definition));
+};
 
 export const wordsIn = (s: string) => plain(s).split(' ').filter(Boolean);
 

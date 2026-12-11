@@ -22,6 +22,11 @@ describe('card media (#286)', () => {
     expect(typeof backup.entries[mediaKey(saved.id)]).toBe('string');
   });
 
+  it('keeps code and math delimiters in a filename out of the alt text', async () => {
+    const saved = await saveMedia(imageFile(), 'cost $5 and $10 `v2`.png');
+    expect(saved.markdown).toMatch(/^!\[cost 5 and 10 v2\]\(media:[a-z0-9]{6,24}\)$/);
+  });
+
   it('round-trips card images through a single-set backup', async () => {
     const saved = await saveMedia(imageFile(), 'cell diagram.png');
     const media = mediaAssetsForMarkdown([saved.markdown]);

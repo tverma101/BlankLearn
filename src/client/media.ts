@@ -28,7 +28,8 @@ export type MediaReference = {
 export const mediaKey = (id: string) => `${MEDIA_PREFIX}${id}`;
 
 const cleanAlt = (name: string): string => {
-  const stem = name.replace(/\.[^.]+$/, '').replace(/[\[\]\n\r]/g, ' ').replace(/\s+/g, ' ').trim();
+  // Brackets, code and math delimiters in a filename would end or split the image's alt text.
+  const stem = name.replace(/\.[^.]+$/, '').replace(/[\[\]\n\r`$\\]/g, ' ').replace(/\s+/g, ' ').trim();
   return stem || 'image';
 };
 

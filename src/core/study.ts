@@ -358,7 +358,8 @@ export function gradeTest(
       .filter((card) => !used.has(card.id))
       .map((card) => answerOf(card, q.answerSide));
     const match = typeof given === 'string'
-      ? matchTypedAnswer(q.key as string, given, q.answerSide, otherAnswers)
+      ? // A diagram label names one exact structure, so it is graded strictly like a term.
+        matchTypedAnswer(q.key as string, given, recallsDefinition(q.cards[0] as StudyCard) ? 'term' : q.answerSide, otherAnswers)
       : { correct: false, close: false };
     return { id: q.id, cardIds, cardResults: forAllCards(match.correct), correct: match.correct, close: match.close, expected: [q.key as string], context };
   });
@@ -543,7 +544,8 @@ export function checkLearnAnswer(
     ? { correct: true, close: false }
     : type === 'choice'
       ? { correct: norm(response) !== '' && norm(response) === norm(expected), close: false }
-      : matchTypedAnswer(expected, response, side, otherAnswers);
+      : // A diagram label names one exact structure, so it is graded strictly like a term.
+        matchTypedAnswer(expected, response, 'term', otherAnswers);
   const level = levelOf(state, cardId);
   let next: Mastery = level;
   if (match.correct) {

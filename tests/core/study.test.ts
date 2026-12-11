@@ -494,6 +494,30 @@ describe('learn mode', () => {
     expect(gradeTest(deck, config, 'occ', perfectAnswers(paper, deck)).correct).toBe(3);
   });
 
+  it('grades diagram labels strictly and keeps symbol terms asked as terms (#286)', () => {
+    const label = (n: number, definition: string, term = `![Hidden label](media:abcdef12#box=0.${n},0.1,0.1,0.1)`): StudyCard => ({
+      id: `card_lbl${n}`.padEnd(21, '0'),
+      kind: 'definition',
+      term,
+      definition,
+      context: '',
+      line: n
+    });
+    const deck = [label(1, 'Cervical vertebra C1'), label(2, 'Cervical vertebra C7'), label(3, 'Sacrum')];
+    const c1 = deck[0] as StudyCard;
+    expect(checkLearnAnswer(deck, { mastery: { [c1.id]: 1 } }, c1.id, 'written', 'Cervical vertebra C2')?.correct).toBe(false);
+    expect(checkLearnAnswer(deck, { mastery: { [c1.id]: 1 } }, c1.id, 'written', 'cervical vertebra c1')?.correct).toBe(true);
+    const config: TestConfig = { count: 3, types: ['written'], answerWith: 'term' };
+    const paper = buildTest(deck, config, 'lbl');
+    const q = paper.questions.find((question) => question.type === 'written' && question.prompt === c1.term)!;
+    expect(gradeTest(deck, config, 'lbl', { [q.id]: 'Cervical vertebra C2' }).results.find((r) => r.id === q.id)?.correct).toBe(false);
+
+    // A symbol has no letters but is typeable; it is not an image card.
+    const symbols = [label(4, 'Addition', '+'), label(5, 'Subtraction', '-'), label(6, 'Product', '×')];
+    const round = learnRound(symbols, { mastery: Object.fromEntries(symbols.map((c) => [c.id, 1 as const])) }, 'sym');
+    expect(round.questions.find((question) => question.cardId === symbols[0]!.id)).toMatchObject({ type: 'written', prompt: 'Addition' });
+  });
+
   it('records "I was right" as correct and finishes when every card is mastered', () => {
     const card = cards[0] as StudyCard;
     const override = checkLearnAnswer(cards, { mastery: { [card.id]: 1 } }, card.id, 'written', 'my wording', true);
