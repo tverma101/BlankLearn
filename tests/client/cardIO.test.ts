@@ -336,9 +336,15 @@ describe('card edits', () => {
     expect(added.id).toBe(addedCardId('ATP', 'energy'));
     const renamed = editCard(edits, added, { term: 'ATP', definition: 'energy currency' });
     expect(renamed.added).toEqual([{ term: 'ATP', definition: 'energy currency' }]);
+    // The old hash-derived id is retired, so its stored review history cannot
+    // count as due for a card that no longer exists.
+    expect(renamed.deleted).toEqual([added.id]);
     const removed = editCard(edits, added, null);
     expect(removed.added).toEqual([]);
-    expect(undoDelete(removed, added, edits).added).toEqual([{ term: 'ATP', definition: 'energy' }]);
+    expect(removed.deleted).toEqual([added.id]);
+    const restored = undoDelete(removed, added, edits);
+    expect(restored.added).toEqual([{ term: 'ATP', definition: 'energy' }]);
+    expect(restored.deleted).toEqual([]);
   });
 
   it('refuses edits that the set rules would drop, and allows safe ones', () => {

@@ -6,16 +6,14 @@
 
 import { TOP_BOX, type Box } from '../../core/review';
 import { summarizeActivity, type DayActivity } from '../activity';
+import { activeReviewItems } from '../progress';
 import type { SetProgress } from '../studyStore';
 
 export type StatsSource = { id: string; title: string; progress: SetProgress };
 
-/** Review items still in the set: deleted cards don't count. */
+/** Review items still in the set: removed and retired cards don't count. */
 function liveItems(progress: SetProgress) {
-  const deleted = new Set(progress.edits.deleted ?? []);
-  return Object.entries(progress.review)
-    .filter(([id]) => !deleted.has(id))
-    .map(([, item]) => item);
+  return activeReviewItems(progress).map(([, item]) => item);
 }
 
 export type Forecast = {

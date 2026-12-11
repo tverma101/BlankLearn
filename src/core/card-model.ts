@@ -32,7 +32,7 @@ export type StudyCard = {
 export type CardEdits = {
   /** New text for an extracted card, keyed by its id (progress stays with the id). */
   changed?: Record<string, { term: string; definition: string }>;
-  /** Extracted cards the learner deleted. */
+  /** Extracted cards the learner deleted, plus retired ids of edited/deleted added cards. */
   deleted?: string[];
   /** Cards the learner added or imported. */
   added?: Array<{ term: string; definition: string }>;

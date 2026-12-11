@@ -4,7 +4,7 @@
  */
 
 import { normalizeAnswer } from '../core/normalize';
-import type { StudyCard } from '../core/facts';
+import { addedCardId, type CardEdits, type StudyCard } from '../core/facts';
 import { dayNumber, isDue, scheduleReview, TOP_BOX, type ReviewOutcome } from '../core/review';
 import { dueQuizQuestions, type Quiz } from './quizzes';
 import type { Attempt, SetProgress } from './studyStore';
@@ -50,10 +50,48 @@ export function summarize(progress: SetProgress, cards: readonly StudyCard[], da
   };
 }
 
-/** Due count for a set without its cards (the rail and library). Deleted cards are skipped. */
+/**
+ * Cards whose review history is inactive because they were removed or retired.
+ * `deleted` also holds the old id of an edited/deleted added card; when that
+ * exact added card is restored, its id is active again even if an old tombstone
+ * is still present.
+ */
+export function inactiveReviewCardIds(edits: CardEdits): ReadonlySet<string> {
+  const activeAdded = new Set((edits.added ?? []).map((card) => addedCardId(card.term, card.definition)));
+  return new Set((edits.deleted ?? []).filter((id) => !activeAdded.has(id)));
+}
+
+/** Review entries whose cards have not deliberately been removed or retired. */
+export function activeReviewItems(progress: SetProgress): Array<[string, SetProgress['review'][string]]> {
+  const inactive = inactiveReviewCardIds(progress.edits);
+  return Object.entries(progress.review).filter(([id]) => !inactive.has(id));
+}
+
+/**
+ * Reconcile per-card progress after cards load. Sorting and scheduling for a
+ * card that no longer exists are dropped, while deliberately removed/retired
+ * ids keep their dormant history so undo (or re-adding the same added card)
+ * can bring it back. This also migrates pre-fix stale added-card review rows,
+ * which had no tombstone and could otherwise count as due forever.
+ */
+export function reconcileProgressCards(progress: SetProgress, cards: readonly StudyCard[]): SetProgress {
+  const ids = new Set(cards.map((card) => card.id));
+  const inactive = inactiveReviewCardIds(progress.edits);
+  const keep = (id: string) => ids.has(id) || inactive.has(id);
+  return {
+    ...progress,
+    cardCount: cards.length,
+    starred: progress.starred.filter(keep),
+    known: progress.known.filter(keep),
+    learning: progress.learning.filter(keep),
+    mastery: Object.fromEntries(Object.entries(progress.mastery).filter(([id]) => keep(id))),
+    review: Object.fromEntries(Object.entries(progress.review).filter(([id]) => keep(id)))
+  };
+}
+
+/** Due count for a set without its cards (the rail and library). Removed and retired cards are skipped. */
 export function dueCount(progress: SetProgress, day: number): number {
-  const deleted = new Set(progress.edits.deleted ?? []);
-  return Object.entries(progress.review).filter(([id, item]) => !deleted.has(id) && isDue(item, day)).length;
+  return activeReviewItems(progress).filter(([, item]) => isDue(item, day)).length;
 }
 
 /** Due missed quiz questions in one quiz (#281). Questions that no longer exist contribute nothing. */

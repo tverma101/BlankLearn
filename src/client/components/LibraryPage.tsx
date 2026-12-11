@@ -23,7 +23,7 @@ import {
 import { createNote, noteStore, notePreview, noteTitle, type Note } from '../notes';
 import type { ImportedCardGroup, ImportedNoteFile } from '../importFiles';
 import { quizStore, type Quiz } from '../quizzes';
-import { dueCount, quizDueCount, quizzesDueCount } from '../progress';
+import { activeReviewItems, dueCount, quizDueCount, quizzesDueCount } from '../progress';
 import type { RecentQuiz } from '../recent';
 import { loadProgress } from '../studyStore';
 import { TOP_BOX } from '../../core/review';
@@ -206,7 +206,7 @@ export default function LibraryPage(props: LibraryPageProps) {
     allItems.filter((i) => i.folderId === id).length + childFolders(folders, id).length;
 
   const totalDue = sets.reduce((n, s) => n + dueCount(loadProgress(s.id), day), 0) + quizzesDueCount(quizzes, day);
-  const setsMemorized = sets.reduce((n, s) => n + Object.values(loadProgress(s.id).review).filter((r) => r.box === TOP_BOX).length, 0);
+  const setsMemorized = sets.reduce((n, s) => n + activeReviewItems(loadProgress(s.id)).filter(([, r]) => r.box === TOP_BOX).length, 0);
   const libraryEmpty = sets.length === 0 && notes.length === 0 && quizzes.length === 0 && folders.length === 0;
   const totalItems = sets.length + notes.length + quizzes.length;
   const selectedSets = sets.filter((s) => selected.includes(s.id));

@@ -5,7 +5,7 @@ import { scheduleReview, type ReviewItem, type ReviewOutcome } from '../../core/
 import { ApiError, fetchCards, type StudySource } from '../api';
 import { addCards, buildBackup, editCard, fileStem, toCsv, toTsv, undoDelete } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
-import { recordOutcomes, today } from '../progress';
+import { reconcileProgressCards, recordOutcomes, today } from '../progress';
 import { recentIdFor } from '../recent';
 import { addAttempt, loadProgress, updateStoredProgress, type SetProgress } from '../studyStore';
 import { testOutcomes } from '../testOutcomes';
@@ -158,21 +158,7 @@ export function useStudySet(sourceMarkdown: string | null, onCardsNotice?: (mess
         setCards(next);
         setCardsError(null);
         setCardsRetryable(false);
-        // Forget sorting for cards that no longer exist. Deleted cards keep their
-        // history so "undo" brings them back whole.
-        const ids = new Set(next.map((c) => c.id));
-        updateProgress((p) => {
-          const gone = new Set(p.edits.deleted ?? []);
-          const keep = (id: string) => ids.has(id) || gone.has(id);
-          return {
-            ...p,
-            cardCount: next.length,
-            starred: p.starred.filter(keep),
-            known: p.known.filter(keep),
-            learning: p.learning.filter(keep),
-            mastery: Object.fromEntries(Object.entries(p.mastery).filter(([id]) => keep(id)))
-          };
-        });
+        updateProgress((p) => reconcileProgressCards(p, next));
         return next;
       })
       .catch((err: unknown) => {
