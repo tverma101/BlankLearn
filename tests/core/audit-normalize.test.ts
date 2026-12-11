@@ -47,3 +47,15 @@ describe('non-Latin digits', () => {
     expect(answersMatch('٥', '6')).toBe(false);
   });
 });
+
+describe('percent spelled out', () => {
+  it('grades the word percent against the symbol', () => {
+    expect(answersMatch('50%', '50 percent')).toBe(true);
+    expect(answersMatch('50 percent', '50%')).toBe(true);
+  });
+
+  it('keeps different percents and "percentage" distinct', () => {
+    expect(answersMatch('50%', '51 percent')).toBe(false);
+    expect(answersMatch('5 percent', '5 percentage')).toBe(false);
+  });
+});

@@ -522,6 +522,9 @@ export function normalizeAnswer(
     s = s.replace(/\u2212/g, '-');
     s = foldDecimalDigits(s);
     s = s.replace(NUMBER_TOKEN_RE, (token) => canonicalDecimal(token));
+    // The symbol and the word are the same unit ("50%" == "50 percent");
+    // unit spacing below then canonicalises the gap either way.
+    s = s.replace(/\bpercent\b/gi, '%').replace(/\s+%/g, '%');
   }
 
   if (opts.unitSpacingEquivalence) {
