@@ -21,6 +21,16 @@ describe('full backup', () => {
     expect(localStorage.getItem('other-app')).toBe('x');
   });
 
+  it('round-trips speech preferences in a full backup', () => {
+    const prefs = JSON.stringify({ termLang: 'fr-FR', definitionLang: 'en-GB', autoplay: true });
+    localStorage.setItem('blanklearn:speech:v1', prefs);
+    const backup = parseFullBackup(buildFullBackup(new Date('2026-12-07T00:00:00Z')));
+    expect(backup?.entries['blanklearn:speech:v1']).toBe(prefs);
+    localStorage.clear();
+    expect(restoreFullBackup(backup!)).toBe(true);
+    expect(localStorage.getItem('blanklearn:speech:v1')).toBe(prefs);
+  });
+
   it('refuses files that are not backups and drops unknown keys', () => {
     expect(parseFullBackup('{"format":"blanklearn-set-v1"}')).toBeNull();
     expect(parseFullBackup('not json')).toBeNull();
