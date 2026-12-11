@@ -105,7 +105,7 @@ side panel while studying). It never touches the cloze engine, grading or answer
   provider and nowhere else. Calls in one reply run one at a time, in order;
   malformed arguments and tool failures go back to the model as errors;
   results are cut to 8,000 characters with the key removed; Stop aborts the
-  whole loop; and a request stops after six rounds of tool use.
+  whole loop; and a request stops after 24 rounds of tool use.
 - **Tools and saving (AI-5 #47, AI-6 #48).** The tools
   (`src/client/ai/tools.ts`) read only what the browser already holds (saved
   sets, notes, quizzes, folders, flashcard pairs from `/api/cards`, stored
@@ -115,7 +115,10 @@ side panel while studying). It never touches the cloze engine, grading or answer
 - **AI saves straight away, and only ever adds.** Asking for notes and then
   having to approve them was the wrong trade for a study app, so by default
   tools create folders, notes, quizzes and sets, add cards, and move items
-  between folders without asking. Each shows as a card in the chat with Undo.
+  between folders without asking. A multi-part job can save several folders,
+  notes, sets and quizzes through one checked `create_study_packs` call; its
+  progress shows while it runs. Each save shows as a card in the chat with Undo,
+  and Undo on a batch reverses every item that call made, newest first.
   Settings → "When AI saves something" → **Ask me** makes every write wait on
   that card instead. No tool can delete or overwrite anything, in either
   setting. Undo removes only an item this chat made that is still exactly as

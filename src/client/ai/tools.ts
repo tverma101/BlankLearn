@@ -50,6 +50,8 @@ export type ToolContext = {
   createQuiz: (input: { title: string; questions: QuizQuestion[]; folderId?: string | null }) => Quiz | null;
   moveItem: (kind: 'note' | 'quiz', id: string, folderId: string | null) => boolean;
   undoItem: (kind: 'note' | 'quiz' | 'folder', id: string, at: number) => boolean;
+  reportProgress?: (text: string) => void;
+  signal?: AbortSignal;
 };
 
 export type RegisteredTool<I = unknown> = {
@@ -65,7 +67,7 @@ export type RegisteredTool<I = unknown> = {
 };
 
 /** Bounds that keep a result small enough to send back. */
-export const LIMITS = { sets: 50, search: 10, cards: 200, notesChars: 12_000, snippet: 160, newCards: 200, notesBytes: 100 * 1024 } as const;
+export const LIMITS = { sets: 50, search: 10, cards: 200, notesChars: 12_000, snippet: 160, newCards: 200, notesBytes: 100 * 1024, packs: 10 } as const;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const dateOf = (at: number | null) => (at === null ? null : new Date(at).toISOString().slice(0, 10));
@@ -503,14 +505,233 @@ const createQuizTool: RegisteredTool<{ title: string; questions: Array<Omit<Quiz
     `Create quiz ${quote(title)} with ${plural(questions.length, 'question')}${folderId && context ? ` in ${folderName(context, folderId)}` : ''}`,
   handler: async ({ title, questions, folderId }, context) => {
     const folder = requireFolder(context, folderId);
-    for (const q of questions) {
-      if (q.answer >= q.choices.length) throw new Error(`Question ${quote(q.prompt)}: answer ${q.answer} is not one of its ${q.choices.length} choices.`);
-      if (new Set(q.choices.map((c) => c.toLowerCase())).size !== q.choices.length)
-        throw new Error(`Question ${quote(q.prompt)}: its choices must all be different.`);
-    }
+    checkQuizQuestions(questions);
     const quiz = context.createQuiz({ title, questions: questions.map((q) => ({ ...q, why: q.why ?? '' })), folderId: folder });
     if (!quiz) throw new Error('None of those questions could be saved. Check each has a prompt, 2 to 6 different choices and a valid answer.');
     return { id: quiz.id, title: quiz.title, questions: quiz.questions.length, folderId: quiz.folderId };
+  }
+};
+
+
+type PackQuizQuestion = Omit<QuizQuestion, 'why'> & { why?: string };
+type StudyPack = {
+  folder?: { name: string; parentId?: string };
+  folderId?: string;
+  note?: { title: string; markdown: string };
+  set?: { title: string; cards: CardPair[] };
+  quiz?: { title: string; questions: PackQuizQuestion[] };
+};
+
+const markdownBounded = (maxChars: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(maxChars)
+    .refine((s) => new TextEncoder().encode(s).length <= LIMITS.notesBytes, 'notes must be under 100 KB');
+
+const studyPackSchema = z.object({
+  folder: z.object({ name: z.string().trim().min(1).max(60), parentId: folderIdSchema.optional() }).optional(),
+  folderId: folderIdSchema.optional(),
+  note: z.object({ title: z.string().trim().min(1).max(120), markdown: markdownBounded(100_000) }).optional(),
+  set: z.object({ title: z.string().trim().min(1).max(120), cards: cardsSchema }).optional(),
+  quiz: z.object({ title: z.string().trim().min(1).max(120), questions: z.array(questionSchema).min(1).max(100) }).optional()
+});
+
+const QUESTIONS_JSON = {
+  type: 'array',
+  minItems: 1,
+  maxItems: 100,
+  items: {
+    type: 'object',
+    properties: {
+      prompt: { type: 'string', maxLength: 2000 },
+      choices: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'string', maxLength: 500 } },
+      answer: { type: 'number', minimum: 0, description: '0-based index of the right choice.' },
+      why: { type: 'string', maxLength: 1000 }
+    },
+    required: ['prompt', 'choices', 'answer']
+  }
+};
+
+const checkQuizQuestions = (questions: readonly PackQuizQuestion[]) => {
+  for (const q of questions) {
+    if (q.answer >= q.choices.length) throw new Error(`Question ${quote(q.prompt)}: answer ${q.answer} is not one of its ${q.choices.length} choices.`);
+    if (new Set(q.choices.map((c) => c.toLowerCase())).size !== q.choices.length)
+      throw new Error(`Question ${quote(q.prompt)}: its choices must all be different.`);
+  }
+};
+
+const abortWrite = () => new DOMException('Stopped', 'AbortError');
+const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
+const checkAbort = (context: ToolContext) => {
+  if (context.signal?.aborted) throw abortWrite();
+};
+
+const createStudyPacks: RegisteredTool<{ packs: StudyPack[] }> = {
+  name: 'create_study_packs',
+  description:
+    'Create several complete study packs in one call. Use this for multi-part jobs such as one folder per chapter: each pack can make or reuse one folder and save a note, a flashcard set and a quiz into it. Prefer this over many separate create_folder/create_note/create_set/create_quiz calls. Nothing deletes or overwrites.',
+  schema: {
+    type: 'object',
+    properties: {
+      packs: {
+        type: 'array',
+        minItems: 1,
+        maxItems: LIMITS.packs,
+        items: {
+          type: 'object',
+          properties: {
+            folder: {
+              type: 'object',
+              properties: {
+                name: { type: 'string', maxLength: 60, description: 'Folder to create or reuse. A same-named folder in the same place is reused.' },
+                parentId: { type: 'string', description: 'Optional parent folder id from list_library.' }
+              },
+              required: ['name']
+            },
+            folderId: { type: 'string', description: 'Existing folder id from list_library. Prefer folder for a new pack.' },
+            note: {
+              type: 'object',
+              properties: {
+                title: { type: 'string', maxLength: 120 },
+                markdown: { type: 'string', maxLength: 100000, description: 'The reading note in Markdown.' }
+              },
+              required: ['title', 'markdown']
+            },
+            set: {
+              type: 'object',
+              properties: {
+                title: { type: 'string', maxLength: 120 },
+                cards: CARDS_JSON
+              },
+              required: ['title', 'cards']
+            },
+            quiz: {
+              type: 'object',
+              properties: {
+                title: { type: 'string', maxLength: 120 },
+                questions: QUESTIONS_JSON
+              },
+              required: ['title', 'questions']
+            }
+          }
+        }
+      }
+    },
+    required: ['packs']
+  },
+  validate: z.object({ packs: z.array(studyPackSchema).min(1).max(LIMITS.packs) }),
+  permission: 'write',
+  summary: ({ packs }) => {
+    const notes = packs.filter((p) => p.note).length;
+    const sets = packs.filter((p) => p.set).length;
+    const quizzes = packs.filter((p) => p.quiz).length;
+    const inside = [
+      ...(notes ? [plural(notes, 'note')] : []),
+      ...(sets ? [plural(sets, 'set')] : []),
+      ...(quizzes ? [plural(quizzes, 'quiz', 'quizzes')] : [])
+    ];
+    return `Create ${plural(packs.length, 'study pack')}${inside.length ? ` (${inside.join(', ')})` : ''}`;
+  },
+  handler: async ({ packs }, context) => {
+    const created = { folders: 0, notes: 0, sets: 0, quizzes: 0 };
+    const made: Array<Record<string, unknown>> = [];
+    const errors: Array<{ pack: number; part: string; error: string }> = [];
+    const fail = (pack: number, part: string, err: unknown) => {
+      errors.push({ pack, part, error: err instanceof Error ? err.message : 'That part could not be saved.' });
+    };
+    const progress = (text: string) => context.reportProgress?.(text.slice(0, 180));
+
+    for (const [index, pack] of packs.entries()) {
+      checkAbort(context);
+      const packNumber = index + 1;
+      const label = pack.folder?.name ?? pack.note?.title ?? pack.set?.title ?? pack.quiz?.title ?? `Pack ${packNumber}`;
+      const out: Record<string, unknown> = { pack: packNumber, title: label };
+      let folderId: string | null = null;
+      let folderReady = true;
+
+      if (pack.folderId) {
+        try {
+          folderId = requireFolder(context, pack.folderId);
+          out.folderId = folderId;
+        } catch (err) {
+          if (isAbort(err)) throw err;
+          fail(packNumber, 'folder', err);
+          folderReady = false;
+        }
+      } else if (pack.folder) {
+        try {
+          const parent = requireFolder(context, pack.folder.parentId);
+          const folder = context.createFolder(pack.folder.name, parent);
+          if (!folder) throw new Error('That folder name is empty.');
+          folderId = folder.id;
+          if ((folder as { createdNew?: boolean }).createdNew !== false) created.folders += 1;
+          out.folderId = folder.id;
+          out.folderName = folder.name;
+          progress(`Pack ${packNumber} of ${packs.length}: folder “${folder.name}” ready`);
+        } catch (err) {
+          if (isAbort(err)) throw err;
+          fail(packNumber, 'folder', err);
+          folderReady = false;
+        }
+      }
+
+      if (!folderReady) {
+        made.push(out);
+        continue;
+      }
+      if (!pack.note && !pack.set && !pack.quiz && !pack.folder && !pack.folderId) {
+        fail(packNumber, 'pack', new Error('A pack needs a folder, note, set or quiz.'));
+        made.push(out);
+        continue;
+      }
+
+      if (pack.note) {
+        checkAbort(context);
+        try {
+          const note = context.createNote({ title: pack.note.title, markdown: pack.note.markdown, folderId });
+          created.notes += 1;
+          out.noteId = note.id;
+          progress(`Pack ${packNumber} of ${packs.length}: saved note “${noteTitle(note)}”`);
+        } catch (err) {
+          if (isAbort(err)) throw err;
+          fail(packNumber, 'note', err);
+        }
+      }
+      if (pack.set) {
+        checkAbort(context);
+        try {
+          const madeSet = await context.createSet(pack.set.cards, pack.set.title, folderId);
+          if ((madeSet as { created?: boolean }).created !== false) created.sets += 1;
+          out.setId = madeSet.setId;
+          progress(`Pack ${packNumber} of ${packs.length}: saved set “${pack.set.title}”`);
+        } catch (err) {
+          if (isAbort(err)) throw err;
+          fail(packNumber, 'set', err);
+        }
+      }
+      if (pack.quiz) {
+        checkAbort(context);
+        try {
+          checkQuizQuestions(pack.quiz.questions);
+          const quiz = context.createQuiz({
+            title: pack.quiz.title,
+            questions: pack.quiz.questions.map((q) => ({ ...q, why: q.why ?? '' })),
+            folderId
+          });
+          if (!quiz) throw new Error('None of those questions could be saved.');
+          created.quizzes += 1;
+          out.quizId = quiz.id;
+          progress(`Pack ${packNumber} of ${packs.length}: saved quiz “${quiz.title}”`);
+        } catch (err) {
+          if (isAbort(err)) throw err;
+          fail(packNumber, 'quiz', err);
+        }
+      }
+      made.push(out);
+    }
+    return { total: packs.length, packs: made, created, errors };
   }
 };
 
@@ -572,6 +793,7 @@ export const TOOLS: readonly RegisteredTool<any>[] = [
   createFolderTool,
   createNoteTool,
   createQuizTool,
+  createStudyPacks,
   moveToFolder
 ];
 

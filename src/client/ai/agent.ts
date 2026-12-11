@@ -8,7 +8,7 @@
 import { redact, streamEvents, type AgentTurn, type ChatRequest, type ToolCall } from './providers';
 
 /** Model replies that may call tools before the loop stops and says so. */
-export const MAX_TOOL_STEPS = 6;
+export const MAX_TOOL_STEPS = 24;
 
 /** A tool result longer than this is cut before it is sent back. */
 export const MAX_TOOL_RESULT_CHARS = 8_000;

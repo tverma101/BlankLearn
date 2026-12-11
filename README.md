@@ -43,8 +43,9 @@ next round.
 ![Ask AI after making a note and a quiz, each with Open and Undo](docs/screenshots/ask-ai-actions.png)
 
 **Ask AI** (optional, your own key) is a full page that can make notes,
-flashcards, quizzes and folders for you. It saves as it goes, every change can
-be undone, and it can't delete anything.
+flashcards, quizzes and folders for you, including multi-chapter jobs in one
+batch. It saves as it goes, every change can be undone together, and it can't
+delete anything.
 
 On phones the destinations move to a bottom bar and the study buttons float
 above it, within thumb reach. The app starts light; switch to dark from the

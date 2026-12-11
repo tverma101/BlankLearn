@@ -67,9 +67,18 @@ export default function ActionCard({ action, pending, onDecide, sets, onUndo }: 
   const label = action.undone ? 'Undone' : STATE_LABEL[action.state];
   const state = action.undone ? 'undone' : action.state;
   const cards = pending ? cardsOf(pending.input) : [];
-  const input = (pending?.input ?? {}) as { title?: string; setId?: string; markdown?: string; folderId?: string | null; questions?: Array<{ prompt: string; choices: string[] }> };
+  const input = (pending?.input ?? {}) as {
+    title?: string;
+    setId?: string;
+    markdown?: string;
+    folderId?: string | null;
+    questions?: Array<{ prompt: string; choices: string[] }>;
+    packs?: Array<{ folder?: { name?: string }; note?: { title?: string }; set?: { title?: string }; quiz?: { title?: string } }>;
+  };
   const cancel = () => onDecide?.({ ok: false });
-  const saveLabel = pending?.tool === 'add_cards' ? 'Add' : pending?.tool === 'create_note' ? 'Save note' : pending?.tool === 'create_quiz' ? 'Save quiz' : pending?.tool === 'create_folder' ? 'Create folder' : pending?.tool === 'move_to_folder' ? 'Move' : 'Create';
+  const saveLabel = pending?.tool === 'add_cards' ? 'Add' : pending?.tool === 'create_note' ? 'Save note' : pending?.tool === 'create_quiz' ? 'Save quiz' : pending?.tool === 'create_folder' ? 'Create folder' : pending?.tool === 'move_to_folder' ? 'Move' : pending?.tool === 'create_study_packs' ? 'Save all' : 'Create';
+
+  const packs = input.packs ?? [];
 
   if (!action.write && !pending) {
     // Reads only look at the learner's own data: one quiet line.
@@ -154,7 +163,33 @@ export default function ActionCard({ action, pending, onDecide, sets, onUndo }: 
         </>
       )}
 
-      {pending && !cards.length && pending.tool !== 'create_notes_set' && pending.tool !== 'create_note' && pending.tool !== 'create_quiz' && (
+
+      {pending && pending.tool === 'create_study_packs' && packs.length > 0 && (
+        <>
+          <ul className="action-questions">
+            {packs.slice(0, 4).map((pack, i) => {
+              const name = pack.folder?.name ?? pack.note?.title ?? pack.set?.title ?? pack.quiz?.title ?? `Pack ${i + 1}`;
+              const parts = [pack.note ? 'note' : '', pack.set ? 'set' : '', pack.quiz ? 'quiz' : ''].filter(Boolean).join(', ') || 'folder only';
+              return (
+                <li key={i}>
+                  {name} — {parts}
+                </li>
+              );
+            })}
+          </ul>
+          {packs.length > 4 && <p className="meta">+{packs.length - 4} more</p>}
+          <div className="action-buttons">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => onDecide?.({ ok: true, tool: pending.tool, input: pending.input })}>
+              {saveLabel}
+            </button>
+            <button type="button" className="btn btn-link" onClick={cancel}>
+              Cancel
+            </button>
+          </div>
+        </>
+      )}
+
+      {pending && !cards.length && pending.tool !== 'create_notes_set' && pending.tool !== 'create_note' && pending.tool !== 'create_quiz' && pending.tool !== 'create_study_packs' && (
         <div className="action-buttons">
           <button type="button" className="btn btn-primary btn-sm" onClick={() => onDecide?.({ ok: true, tool: pending.tool, input: pending.input })}>
             {saveLabel}

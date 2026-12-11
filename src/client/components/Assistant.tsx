@@ -340,49 +340,66 @@ export default function Assistant({
       patchAction(call.id, { state: 'running', tool: prepared.tool.name, summary: prepared.summary });
     }
     // The writes report what Undo needs; the model only sees the tool's result.
-    const undo: { run?: () => boolean } = {};
+    const undoSteps: Array<() => boolean> = [];
+    const addUndo = (run: () => boolean) => undoSteps.push(run);
+    const undoAll = () => {
+      let ok = true;
+      for (const step of [...undoSteps].reverse()) {
+        try {
+          ok = step() && ok;
+        } catch {
+          ok = false;
+        }
+      }
+      return ok;
+    };
     const contextTools: ToolContext = {
       ...app,
+      reportProgress: (text) => {
+        if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
+        patchAction(call.id, { detail: text.slice(0, 180) });
+      },
+      signal,
       createSet: async (cards, title, folderId) => {
         const made = await app.createSet(cards, title, folderId);
-        if (made.created) undo.run = () => app.undoCreate(made.setId);
+        if (made.created) addUndo(() => app.undoCreate(made.setId));
         return made;
       },
       addCards: async (setId, cards) => {
         const added = await app.addCards(setId, cards);
-        if (added.added) undo.run = () => app.undoAdd(setId, added.before, added.after);
+        if (added.added) addUndo(() => app.undoAdd(setId, added.before, added.after));
         return added;
       },
       createNotesSet: async (markdown, folderId) => {
         const made = await app.createNotesSet(markdown, folderId);
-        if (made.created) undo.run = () => app.undoCreate(made.setId);
+        if (made.created) addUndo(() => app.undoCreate(made.setId));
         return made;
       },
       createNote: (input) => {
         const note = app.createNote(input);
-        undo.run = () => app.undoItem('note', note.id, note.updatedAt);
+        addUndo(() => app.undoItem('note', note.id, note.updatedAt));
         return note;
       },
       createQuiz: (input) => {
         const quiz = app.createQuiz(input);
-        if (quiz) undo.run = () => app.undoItem('quiz', quiz.id, quiz.updatedAt);
+        if (quiz) addUndo(() => app.undoItem('quiz', quiz.id, quiz.updatedAt));
         return quiz;
       },
       createFolder: (name, parentId) => {
         const folder = app.createFolder(name, parentId);
-        if (folder) undo.run = () => app.undoItem('folder', folder.id, folder.createdAt);
+        if (folder && (folder as { createdNew?: boolean }).createdNew !== false) addUndo(() => app.undoItem('folder', folder.id, folder.createdAt));
         return folder;
       },
       moveSet: async (id, folderId) => {
         const before = app.sets().find((s) => s.id === id)?.folderId ?? null;
         const moved = await app.moveSet(id, folderId);
-        if (moved) undo.run = () => { void app.moveSet(id, before); return true; };
+        if (moved) addUndo(() => { void app.moveSet(id, before); return true; });
         return moved;
       },
       moveItem: (kind, id, folderId) => {
         const before = (kind === 'note' ? app.notes().find((n) => n.id === id)?.folderId : app.quizzes().find((q) => q.id === id)?.folderId) ?? null;
         const moved = app.moveItem(kind, id, folderId);
-        if (moved) undo.run = () => app.moveItem(kind, id, before);
+        if (moved) addUndo(() => app.moveItem(kind, id, before));
         return moved;
       }
     };
@@ -393,9 +410,10 @@ export default function Assistant({
       const detail = resultDetail(prepared.tool.name, result);
       const href = resultHref(prepared.tool.name, result, prepared.input);
       patchAction(call.id, { state: 'done', ...(detail ? { detail } : {}), ...(href ? { href } : {}) });
-      if (undo.run) undos.set(call.id, { until: Date.now() + UNDO_MS, run: undo.run });
+      if (undoSteps.length) undos.set(call.id, { until: Date.now() + UNDO_MS, run: undoAll });
       return result;
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
       const error = err instanceof Error ? err.message : `${prepared.tool.name} failed.`;
       patchAction(call.id, { state: 'failed', detail: error });
       return { error };
