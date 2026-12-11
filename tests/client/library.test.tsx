@@ -182,7 +182,7 @@ describe('library page', () => {
 
   it('shows a search match of another type instead of saying nothing matches', () => {
     createNote({ title: 'Sunlight notes', body: 'plants' });
-    setup({ sets: [makeSet('Rivers')] });
+    setup({ sets: [makeSet('Rivers'), makeSet('Atoms'), makeSet('Poems'), makeSet('Rocks')] });
     const tabs = screen.getByRole('group', { name: 'Filter by type' });
     fireEvent.click(within(tabs).getByRole('button', { name: 'Notes' }));
     fireEvent.change(screen.getByLabelText('Search library'), { target: { value: 'Rivers' } });
