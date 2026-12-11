@@ -306,12 +306,19 @@ export type ExamPlanOptions = FsrsOptions & {
 export type ExamPlan = {
   /** Study days from today up to, but not including, the exam day. */
   days: number;
-  /** Total reviews the simulation needs before the exam. */
+  /** Reviews the simulation can schedule before the exam. */
   reviews: number;
-  /** Least average reviews per study day that covers `reviews`. */
-  dailyTarget: number;
-  /** Busiest single day; this is what the capacity must absorb. */
-  peakDailyReviews: number;
+  /** Exact average reviews per study day; 0 when there are no study days. */
+  averageReviewsPerDay: number;
+  /** Busiest single day; this is the daily capacity the plan actually needs. */
+  requiredDailyCapacity: number;
+  /** The daily capacity supplied by the caller, defaulted to 100. */
+  dailyCapacity: number;
+  /**
+   * Reviews due on or before the exam that cannot be scheduled because there
+   * are no study days. This is 0 for every plan with at least one study day.
+   */
+  unscheduledReviews: number;
   achievable: boolean;
   reason: 'no-study-days' | 'over-capacity' | null;
   /** Days with at least one review, in day order. */
@@ -321,8 +328,11 @@ export type ExamPlan = {
 /**
  * Plan the reviews due before an exam. Starting from today, every item whose
  * due day arrives is reviewed with `rating` (Good by default) and rescheduled
- * by the same FSRS model. Returns the average daily target, the busiest day,
- * and whether `dailyCapacity` can absorb that peak.
+ * by the same FSRS model. The result separates the exact average load from the
+ * busiest day's required capacity, and exposes the caller's capacity so
+ * `achievable` can be read directly as:
+ *
+ *   unscheduledReviews === 0 && requiredDailyCapacity <= dailyCapacity
  *
  * This is a deterministic floor, not a promise: it assumes every review is
  * recalled at the chosen rating and only counts reviews due before the exam.
@@ -330,19 +340,24 @@ export type ExamPlan = {
 export function planExam(states: readonly FsrsState[], options: ExamPlanOptions): ExamPlan {
   validateDay(options.today, 'today');
   validateDay(options.examDay, 'examDay');
-  const capacity = options.dailyCapacity ?? 100;
-  if (!(capacity > 0) || !Number.isFinite(capacity)) {
+  const dailyCapacity = options.dailyCapacity ?? 100;
+  if (!(dailyCapacity > 0) || !Number.isFinite(dailyCapacity)) {
     throw new RangeError('dailyCapacity must be a positive number.');
   }
   const days = Math.max(0, options.examDay - options.today);
   if (days === 0) {
+    const unscheduledReviews = states.filter((state) => state.due <= options.examDay).length;
+    const requiredDailyCapacity = 0;
+    const achievable = unscheduledReviews === 0 && requiredDailyCapacity <= dailyCapacity;
     return {
       days: 0,
       reviews: 0,
-      dailyTarget: 0,
-      peakDailyReviews: 0,
-      achievable: states.length === 0,
-      reason: 'no-study-days',
+      averageReviewsPerDay: 0,
+      requiredDailyCapacity,
+      dailyCapacity,
+      unscheduledReviews,
+      achievable,
+      reason: achievable ? null : 'no-study-days',
       loads: [],
     };
   }
@@ -351,7 +366,6 @@ export function planExam(states: readonly FsrsState[], options: ExamPlanOptions)
   const work = states.map((state) => ({ ...state }));
   const loads: Array<{ day: number; count: number }> = [];
   let reviews = 0;
-  let peakDailyReviews = 0;
 
   for (let day = options.today; day < options.examDay; day += 1) {
     let count = 0;
@@ -364,17 +378,21 @@ export function planExam(states: readonly FsrsState[], options: ExamPlanOptions)
     if (count > 0) {
       loads.push({ day, count });
       reviews += count;
-      peakDailyReviews = Math.max(peakDailyReviews, count);
     }
   }
 
+  const requiredDailyCapacity = loads.reduce((peak, load) => Math.max(peak, load.count), 0);
+  const unscheduledReviews = 0;
+  const achievable = unscheduledReviews === 0 && requiredDailyCapacity <= dailyCapacity;
   return {
     days,
     reviews,
-    dailyTarget: Math.ceil(reviews / days),
-    peakDailyReviews,
-    achievable: peakDailyReviews <= capacity,
-    reason: peakDailyReviews <= capacity ? null : 'over-capacity',
+    averageReviewsPerDay: reviews / days,
+    requiredDailyCapacity,
+    dailyCapacity,
+    unscheduledReviews,
+    achievable,
+    reason: achievable ? null : unscheduledReviews > 0 ? 'no-study-days' : 'over-capacity',
     loads,
   };
 }
