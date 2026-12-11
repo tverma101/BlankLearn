@@ -176,8 +176,8 @@ npm run build
 HOST=0.0.0.0 PORT=8080 npm start
 ```
 
-Put it behind HTTPS, since browsers limit storage protection and some providers
-to secure origins. Add rate limiting at the proxy too: the API has body-size and
+Put it behind HTTPS, since browsers limit storage protection, remembered AI keys
+and some providers to secure origins (`localhost` counts as secure). Add rate limiting at the proxy too: the API has body-size and
 complexity limits but no per-client rate limit yet (see REV-1).
 
 ### As a Worker

@@ -85,14 +85,14 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | 5. Together | Accounts, sharing, classes, live games, phone and extension | #290 to #293, #296 |
 
 Phases 2 and 3 can run side by side once #275 and #276 land. Everything in
-phase 5 waits on #290, which waits only on #276.
+phase 5 waits on #290, which waits for the real website and #276.
 
 ## Decisions made (2026-12-10)
 
 - **[#280](https://github.com/tverma101/BlankLearn/issues/280): remember the AI
   key. Yes, done.** Encrypted on the device; see
   [`SECURITY_MODEL.md`](SECURITY_MODEL.md).
-- **[#290](https://github.com/tverma101/BlankLearn/issues/290): accounts. Yes.**
+- **[#290](https://github.com/tverma101/BlankLearn/issues/290): accounts. Yes, later.**
   They stay optional: everything that works today keeps working signed out.
   - Runs on the existing Worker with a D1 database, so there is no new server.
   - First version: sign in, sync the library, sign out, download my data,
@@ -101,4 +101,5 @@ phase 5 waits on #290, which waits only on #276.
   - AI keys never leave the device, signed in or not.
   - Starts after #276 (stable set ids): sync needs ids that don't change when
     a set is edited.
-  - Still open: how people sign in.
+  - **On hold until there is a real website.** For now people self-host, which
+    needs no sign-in. Google sign-in is the plan for the website, not before.
