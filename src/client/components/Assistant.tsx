@@ -619,7 +619,8 @@ export default function Assistant({
   };
 
   const removeConversation = (id: string) => {
-    abort.current?.abort();
+    // Only deleting the conversation being answered stops its reply.
+    if (id === activeId) abort.current?.abort();
     const rest = threads.filter((c) => c.id !== id);
     const made = rest.length ? null : newConversation({ setId: attachedId || null, model: choice });
     const next = made ? [made, ...rest] : rest;
