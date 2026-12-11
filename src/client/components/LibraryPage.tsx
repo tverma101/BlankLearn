@@ -487,8 +487,8 @@ export default function LibraryPage(props: LibraryPageProps) {
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
                     event.preventDefault();
-                    renameFolder(folder.id, renameDraft);
-                    setRenamingId(null);
+                    // A refused name (blank, or already taken beside it) keeps the field open to fix.
+                    if (renameFolder(folder.id, renameDraft)) setRenamingId(null);
                   } else if (event.key === 'Escape') {
                     event.preventDefault();
                     setRenamingId(null);
@@ -500,8 +500,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                 className="btn btn-primary btn-sm"
                 disabled={!renameDraft.trim()}
                 onClick={() => {
-                  renameFolder(folder.id, renameDraft);
-                  setRenamingId(null);
+                  if (renameFolder(folder.id, renameDraft)) setRenamingId(null);
                 }}
               >
                 Save

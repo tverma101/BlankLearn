@@ -288,6 +288,20 @@ describe('folder cards', () => {
     expect(screen.getByRole('button', { name: 'Life Science' })).toBeTruthy();
   });
 
+  it('keeps the rename field open when the new name is already taken', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Chemistry' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const input = screen.getByLabelText('Rename Chemistry');
+    fireEvent.change(input, { target: { value: 'biology' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(folderStore.get(chemistry.id)?.name).toBe('Chemistry');
+    expect(screen.getByLabelText('Rename Chemistry')).toBeTruthy();
+    void biology;
+  });
+
   it('colours a folder from its menu', () => {
     const biology = createFolder('Biology')!;
     setup({ sets: [makeSet('Rivers')] });
