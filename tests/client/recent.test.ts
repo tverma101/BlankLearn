@@ -89,6 +89,7 @@ describe('upsertRecent', () => {
       [`blanklearn:set:v1:${legacy}`, '{"starred":[]}'],
       ['blanklearn:pickup-hidden:v1', JSON.stringify([legacy])],
       ['blanklearn:notes:v1', JSON.stringify([{ id: 'note01', setId: legacy }])],
+      ['blanklearn:chat:v2', JSON.stringify([{ id: 'chat01', setId: legacy }])],
       [
         'blanklearn:v1',
         JSON.stringify({ version: 1, setId: legacy, answersBySet: { [legacy]: { answers: { BL000001: 'x' }, blanks: [] } } })
@@ -109,6 +110,7 @@ describe('upsertRecent', () => {
     expect(values.has(`blanklearn:set:v1:${legacy}`)).toBe(false);
     expect(JSON.parse(values.get('blanklearn:pickup-hidden:v1')!)).toEqual([id]);
     expect(JSON.parse(values.get('blanklearn:notes:v1')!)[0].setId).toBe(id);
+    expect(JSON.parse(values.get('blanklearn:chat:v2')!)[0].setId).toBe(id);
     const session = JSON.parse(values.get('blanklearn:v1')!);
     expect(session.setId).toBe(id);
     expect(Object.keys(session.answersBySet)).toEqual([id]);
@@ -133,8 +135,8 @@ describe('upsertRecent', () => {
           { id, legacyId: legacy, title: 'Legacy', sourceMarkdown: '# Legacy', difficulty: 45, blankCount: 2, updatedAt: 1, score: null }
         ])
       ],
-      [`blanklearn:set:v1:${legacy}`, JSON.stringify({ starred: ['card_0000000000000001'] })],
-      [`blanklearn:set:v1:${id}`, JSON.stringify({ starred: ['card_0000000000000002'] })]
+      [`blanklearn:set:v1:${legacy}`, JSON.stringify({ starred: ['card_0000000000000001'], mastery: { card_0000000000000003: 0 } })],
+      [`blanklearn:set:v1:${id}`, JSON.stringify({ starred: ['card_0000000000000002'], mastery: { card_0000000000000003: 3 } })]
     ]);
     const storage = {
       getItem: (key: string) => values.get(key) ?? null,
@@ -143,8 +145,31 @@ describe('upsertRecent', () => {
     };
 
     expect(loadRecent(storage)[0]?.id).toBe(id);
-    expect(JSON.parse(values.get(`blanklearn:set:v1:${id}`)!).starred).toEqual(['card_0000000000000002', 'card_0000000000000001']);
+    const merged = JSON.parse(values.get(`blanklearn:set:v1:${id}`)!);
+    expect(merged.starred).toEqual(['card_0000000000000001', 'card_0000000000000002']);
+    // The copy under the new id is newer, so its mastery wins over the stale legacy copy.
+    expect(merged.mastery).toEqual({ card_0000000000000003: 3 });
     expect(values.has(`blanklearn:set:v1:${legacy}`)).toBe(false);
+  });
+
+  it('never deletes progress for a row whose legacy id is its own id', () => {
+    const legacy = recentIdFor('# Legacy');
+    const values = new Map<string, string>([
+      [
+        'blanklearn:recent:v1',
+        JSON.stringify([
+          { id: legacy, legacyId: legacy, title: 'Legacy', sourceMarkdown: '# Legacy', difficulty: 45, blankCount: 2, updatedAt: 1, score: null }
+        ])
+      ],
+      [`blanklearn:set:v1:${legacy}`, '{"starred":[]}']
+    ]);
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key)
+    };
+    loadRecent(storage);
+    expect(values.get(`blanklearn:set:v1:${legacy}`)).toBe('{"starred":[]}');
   });
 
   it('ignores scores for notes that are not listed', () => {

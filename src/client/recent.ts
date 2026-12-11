@@ -209,6 +209,8 @@ export function parseRecent(raw: string | null): RecentQuiz[] {
 const SESSION_KEY = 'blanklearn:v1';
 const PROGRESS_PREFIX = 'blanklearn:set:v1:';
 const NOTES_KEY = 'blanklearn:notes:v1';
+/** Ask AI conversations; mirrors CONVERSATIONS_KEY in ai/conversations.ts. */
+const CHAT_KEY = 'blanklearn:chat:v2';
 
 function writeRecentRows(rows: readonly RecentQuiz[], storage: StorageLike): boolean {
   try {
@@ -282,6 +284,7 @@ function migrateProgressKeys(storage: StorageLike, mapping: ReadonlyMap<string, 
     try {
       const oldKey = `${PROGRESS_PREFIX}${legacy}`;
       const newKey = `${PROGRESS_PREFIX}${current}`;
+      if (oldKey === newKey) continue;
       const old = storage.getItem(oldKey);
       if (old === null) continue;
       const existing = storage.getItem(newKey);
@@ -289,8 +292,10 @@ function migrateProgressKeys(storage: StorageLike, mapping: ReadonlyMap<string, 
         storage.setItem(newKey, old);
       } else if (existing !== old) {
         // A first attempt may have copied only part-way, or the learner may have
-        // opened the set before the retry wrote anything. Never discard either copy.
-        const merged = mergeProgress(progressFrom(JSON.parse(existing)), progressFrom(JSON.parse(old)));
+        // opened the set before the retry wrote anything. Never discard either copy,
+        // and let the copy under the new id win: it is the newer one.
+        const newer = progressFrom(JSON.parse(existing));
+        const merged = { ...mergeProgress(progressFrom(JSON.parse(old)), newer), edits: newer.edits };
         storage.setItem(newKey, JSON.stringify(merged));
       }
       storage.removeItem(oldKey);
@@ -314,6 +319,7 @@ function migrateLegacySetIds(rows: readonly RecentQuiz[], storage: StorageLike):
       migrateProgressKeys(storage, remapped);
       remapStoredListKey(storage, PICK_UP_HIDDEN_KEY, remapped);
       remapStoredListKey(storage, NOTES_KEY, remapped, 'setId');
+      remapStoredListKey(storage, CHAT_KEY, remapped, 'setId');
       migrateSessionIds(storage, remapped);
     }
     return [...rows];
@@ -333,6 +339,7 @@ function migrateLegacySetIds(rows: readonly RecentQuiz[], storage: StorageLike):
   migrateProgressKeys(storage, remapped);
   remapStoredListKey(storage, PICK_UP_HIDDEN_KEY, remapped);
   remapStoredListKey(storage, NOTES_KEY, remapped, 'setId');
+  remapStoredListKey(storage, CHAT_KEY, remapped, 'setId');
   migrateSessionIds(storage, remapped);
   return migrated;
 }

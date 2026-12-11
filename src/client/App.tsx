@@ -1267,7 +1267,7 @@ export default function App() {
   // --- review across sets (PRD-3) ---------------------------------------------
   const reviewSets: ReviewSet[] = [
     ...recent.map((item) => ({ id: item.id, title: item.title, sourceMarkdown: item.sourceMarkdown })),
-    ...(recent.some((item) => item.sourceMarkdown === SAMPLE_MARKDOWN)
+    ...(recent.some((item) => item.id === SAMPLE_ID || item.sourceMarkdown === SAMPLE_MARKDOWN)
       ? []
       : [{ id: SAMPLE_ID, title: titleFromMarkdown(SAMPLE_MARKDOWN), sourceMarkdown: SAMPLE_MARKDOWN }])
   ];
