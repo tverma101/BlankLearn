@@ -77,8 +77,11 @@ sidebar, or pick System in Settings to follow your device.
   read it, type over it like a typing tutor, then hide it and write what
   you remember; re-read only what you left out and rewrite until nothing is
   left; checked in the browser).
-- Edit, add and delete cards; import from a spreadsheet, Quizlet or Anki export;
-  export as .csv, tab-separated text or a set backup.
+- Edit, add and delete cards; import from a spreadsheet, Quizlet Export text
+  (separators detected), an Anki `.apkg` deck (one set per deck, in folders),
+  or an Obsidian/Notion Markdown zip (one note per file, folders kept — a
+  Google Doc comes in as a downloaded `.docx`); export as .csv,
+  tab-separated text or a set backup.
 - Spaced review: missed cards come back tomorrow, known ones 2, 4, 8 and 16 days later,
   across every set, with sets interleaved so a sitting mixes topics.
 - Optional Ask AI study actions (with your own key): make flashcards, explain

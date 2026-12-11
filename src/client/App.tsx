@@ -27,7 +27,8 @@ import { summarizeActivity } from './activity';
 import { loadSettings, saveSettings, type Appearance, type Settings as SettingsValue } from './settings';
 import type { ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, recordOutcomes, today } from './progress';
-import { childFolders, createFolder, folderPath, folderStore } from './folders';
+import { childFolders, createFolder, createFolderPath, folderPath, folderStore } from './folders';
+import type { ImportedCardGroup } from './importFiles';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { createQuiz, quizStore, type QuizQuestion } from './quizzes';
 import { libraryTools } from './ai/libraryTools';
@@ -1093,6 +1094,24 @@ export default function App() {
     [saveSet]
   );
 
+  /** Save each imported deck as its own set, in folders from the deck names. Adds only; nothing is overwritten. */
+  const importGroups = useCallback(
+    async (groups: ImportedCardGroup[], baseFolderId: string | null): Promise<void> => {
+      for (const group of groups) {
+        const folderId = group.folderPath.length ? createFolderPath(group.folderPath) : baseFolderId;
+        await saveCards(group.cards, group.title, folderId);
+      }
+      setImportOpen(false);
+      showToast({
+        text:
+          groups.length === 1
+            ? `Imported \u201C${groups[0]?.title}\u201D as a set.`
+            : `Imported ${groups.length} decks as sets.`
+      });
+    },
+    [saveCards, showToast]
+  );
+
   /** Save cards as a set and open it. */
   const importSet = useCallback(
     async (pairs: CardPair[], title: string, folderId?: string | null): Promise<void> => {
@@ -1971,6 +1990,7 @@ export default function App() {
                 onMergeSets={(ids) => void mergeSets(setsById(ids))}
                 onExportSets={(ids) => exportSets(setsById(ids))}
                 onImportSet={(cards, title, folderId) => void importSet(cards, title, folderId)}
+                onImportGroups={(groups, folderId) => void importGroups(groups, folderId)}
                 onRestoreSet={restoreBackup}
                 importOpen={importOpen}
                 onImportOpen={setImportOpen}
