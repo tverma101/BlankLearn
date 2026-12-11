@@ -2,7 +2,7 @@
  * Everything BlankLearn keeps in this browser, as one file the learner can
  * download and restore on another device. Work is saved in localStorage
  * (not cookies, which would be sent to the server with every request and
- * hold only 4 KB). AI keys are never in storage, so never in a backup.
+ * hold only 4 KB). AI keys are never in localStorage, so never in a backup.
  */
 
 import { parseSettings } from './settings';
@@ -14,6 +14,7 @@ const ALLOWED = [
   /^blanklearn:v1$/,
   /^blanklearn:recent:v1$/,
   /^blanklearn:set:v1:[0-9a-f]{8}$/,
+  /^blanklearn:(?:folders|notes|quizzes):v1$/,
   /^blanklearn:settings:v1$/,
   /^blanklearn:chat:v1$/,
   /^blanklearn:chat:v2$/,
@@ -26,9 +27,9 @@ const ALLOWED = [
   /^blanklearn:pickup-hidden:v1$/
 ];
 const MAX_VALUE_CHARS = 2_000_000;
-/** The Library index holds every set's notes and has no set cap (#191), so it may fill the browser's whole quota. */
+/** The Library's sets and notes have no cap (#191), so each may fill the browser's whole quota. */
 const MAX_LIBRARY_CHARS = 20_000_000;
-const maxCharsFor = (key: string) => (key === 'blanklearn:recent:v1' ? MAX_LIBRARY_CHARS : MAX_VALUE_CHARS);
+const maxCharsFor = (key: string) => (key === 'blanklearn:recent:v1' || key === 'blanklearn:notes:v1' || key === 'blanklearn:quizzes:v1' ? MAX_LIBRARY_CHARS : MAX_VALUE_CHARS);
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key'> & { readonly length: number };
 
@@ -62,6 +63,9 @@ export type FullBackup = {
 const DROPPED_LABELS: Record<string, string> = {
   'blanklearn:v1': 'the open set and unsent draft',
   'blanklearn:recent:v1': 'the library list (all sets’ notes)',
+  'blanklearn:folders:v1': 'folders',
+  'blanklearn:notes:v1': 'notes',
+  'blanklearn:quizzes:v1': 'quizzes',
   'blanklearn:settings:v1': 'settings',
   'blanklearn:chat:v1': 'chat history',
   'blanklearn:chat:v2': 'chat history',

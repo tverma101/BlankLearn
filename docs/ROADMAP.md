@@ -1,0 +1,104 @@
+# Full-site plan: beat Quizlet
+
+Goal: everything a learner can do in Quizlet or its main competitors, they can
+do in BlankLearn, free, without being forced into one way of working.
+Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
+
+## Principles
+
+1. **Nothing is forced.** Notes, sets, quizzes and folders stand alone. You can
+   write a note and never make a set, or have AI make everything at once.
+2. **AI can do all of it, and nothing needs it.** Whatever a screen can make,
+   Ask AI can make too. The app still works fully with no key.
+3. **No nagging.** No token counts, no spending prompts. Save, then offer Undo.
+4. **The safe parts stay safe.** The rules in [`AGENTS.md`](../AGENTS.md) and
+   [`SECURITY_MODEL.md`](SECURITY_MODEL.md) hold unless the owner changes them.
+
+## Every feature, and where it stands
+
+**Have** works today. **#n** is the issue that adds it. **Can't copy** says why.
+
+### Making and keeping material
+
+| Feature | Who has it | BlankLearn |
+|---|---|---|
+| Flashcard sets, edit, merge | Quizlet, Anki, Knowt, Brainscape | Have |
+| Notes you can write and keep | Knowt, RemNote | Have |
+| Notes become cards and blanks with no AI | nobody does this well | Have |
+| Folders inside folders | Quizlet, Anki | Have |
+| Saved multiple-choice quizzes | Quizlet, Kahoot | Have |
+| PDF, Word, Markdown files | Quizlet, Knowt | Have |
+| Math, code, tables, diagrams | RemNote | Have |
+| Import `.apkg`, Notion, Obsidian, better Quizlet paste | Knowt, RemNote | [#283](https://github.com/tverma101/BlankLearn/issues/283) |
+| Images on cards, image occlusion, diagram labelling | Anki, Quizlet, RemNote | [#286](https://github.com/tverma101/BlankLearn/issues/286) |
+| Print and export (worksheets, cards, quizzes) | Quizlet, Anki | Anki and CSV: have. Rest: [#288](https://github.com/tverma101/BlankLearn/issues/288) |
+
+### Studying
+
+| Feature | Who has it | BlankLearn |
+|---|---|---|
+| Flashcards | all | Have |
+| Learn (adaptive rounds) | Quizlet, Knowt | Have |
+| Practice test (written, choice, true/false, matching) | Quizlet, Knowt | Have |
+| Match | Quizlet | Have |
+| Fill in the blanks from your own notes | Anki (by hand) | Have, automatic |
+| Write it from memory (free recall) | none of these | Have |
+| Spaced review across every set | Anki, RemNote | Have; FSRS and exam dates: [#284](https://github.com/tverma101/BlankLearn/issues/284) |
+| Missed quiz questions come back | Quizlet | [#281](https://github.com/tverma101/BlankLearn/issues/281) |
+| Audio, read aloud, spelling | Quizlet, Anki | [#285](https://github.com/tverma101/BlankLearn/issues/285) |
+| Solo games (Blast, Blocks) | Quizlet, Blooket, Gizmo | [#287](https://github.com/tverma101/BlankLearn/issues/287) |
+| Streaks, goals, calendar | Quizlet, Gizmo | Have |
+
+### AI
+
+| Feature | Who has it | BlankLearn |
+|---|---|---|
+| Notes, cards and quiz from a topic or file | Quizlet, Knowt, Gizmo | Have |
+| Chat that makes and files things for you | Knowt | Have |
+| Pick any AI (OpenAI, Claude, Gemini, OpenRouter, local) | none of these | Have |
+| Big documents in one go | NotebookLM | [#279](https://github.com/tverma101/BlankLearn/issues/279) |
+| Replies that can't come back broken or cut off | | [#278](https://github.com/tverma101/BlankLearn/issues/278) |
+| Lecture recordings, YouTube, photos of notes | Knowt, Quizlet, Turbo | [#294](https://github.com/tverma101/BlankLearn/issues/294) |
+| Tutor and answers that cite your notes, podcasts | NotebookLM, Quizlet | [#295](https://github.com/tverma101/BlankLearn/issues/295) |
+
+### Other people
+
+| Feature | Who has it | BlankLearn |
+|---|---|---|
+| Accounts and sync across devices | all | [#290](https://github.com/tverma101/BlankLearn/issues/290) |
+| Share links, public library | Quizlet, Anki, Knowt | [#291](https://github.com/tverma101/BlankLearn/issues/291) |
+| Classes and assignments | Quizlet, Knowt | [#292](https://github.com/tverma101/BlankLearn/issues/292) |
+| Live games | Quizlet Live, Kahoot, Blooket, Gimkit | [#293](https://github.com/tverma101/BlankLearn/issues/293) |
+| Works offline, installs like an app | Quizlet, Anki | [#289](https://github.com/tverma101/BlankLearn/issues/289) |
+| Browser extension, phone apps, Canvas and Google Classroom | Knowt, Quizlet | [#296](https://github.com/tverma101/BlankLearn/issues/296) |
+| Millions of ready-made sets | Quizlet | Can't copy; other people's work. Import plus #291 is the answer |
+| Textbook solutions | Quizlet | Can't copy; licensed. #295 explains a problem you paste instead |
+
+## Order of work
+
+| Phase | What you get | Issues |
+|---|---|---|
+| 1. Solid base | Room for large libraries, safer saves, real browser tests | #275, #276, #277, #282 |
+| 2. AI that never fumbles | Reliable replies, big files, missed questions come back | #278, #279, #281 (#280 done) |
+| 3. Best solo study tool | Imports, FSRS, audio, images, games, printing, offline | #283 to #289 |
+| 4. Smarter sources | Recordings, YouTube, photos, cited tutor | #294, #295 |
+| 5. Together | Accounts, sharing, classes, live games, phone and extension | #290 to #293, #296 |
+
+Phases 2 and 3 can run side by side once #275 and #276 land. Everything in
+phase 5 waits on #290, which waits only on #276.
+
+## Decisions made (2026-12-10)
+
+- **[#280](https://github.com/tverma101/BlankLearn/issues/280): remember the AI
+  key. Yes, done.** Encrypted on the device; see
+  [`SECURITY_MODEL.md`](SECURITY_MODEL.md).
+- **[#290](https://github.com/tverma101/BlankLearn/issues/290): accounts. Yes.**
+  They stay optional: everything that works today keeps working signed out.
+  - Runs on the existing Worker with a D1 database, so there is no new server.
+  - First version: sign in, sync the library, sign out, download my data,
+    delete my account. Sharing, classes and live games build on it.
+  - Both devices keep their edits: a merge never silently drops one.
+  - AI keys never leave the device, signed in or not.
+  - Starts after #276 (stable set ids): sync needs ids that don't change when
+    a set is edited.
+  - Still open: how people sign in.

@@ -1,0 +1,142 @@
+/*
+ * Ask AI as a full page (#/ask) plus the dock extras: a persistent
+ * conversation sidebar, a centred reading column and starter buttons.
+ * Colours come from styles.css variables, so light and dark follow along.
+ */
+
+/* Page shell: sidebar + main column, full height. */
+.assistant.is-page {
+  display: flex;
+  flex-direction: row;
+  height: 100%;
+  min-height: 0;
+  background: var(--stage);
+  color: var(--fg);
+}
+.as-page-side {
+  flex: none;
+  width: 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+  background: var(--card);
+  min-height: 0;
+}
+.as-page-side .as-history {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  border-bottom: 0;
+  overflow-y: auto;
+}
+.as-page-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.as-page-main .as-log {
+  width: 100%;
+  max-width: var(--col, 768px);
+  margin: 0 auto;
+  padding: 20px 16px;
+}
+.as-page-main .as-composer {
+  width: 100%;
+  max-width: var(--col, 768px);
+  margin: 0 auto 16px;
+  box-sizing: border-box;
+}
+.as-page-main .as-composer-wrap {
+  flex: none;
+  padding: 0 16px;
+}
+.as-page-main .as-composer-wrap .as-composer {
+  margin-bottom: 0;
+}
+.assistant.is-page .as-head {
+  max-width: var(--col, 768px);
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+.as-page-history-btn { display: none; }
+
+/* Conversations: one quiet line each; their actions show on the row in use. */
+.as-history-head[hidden], .as-history-actions[hidden] { display: none; }
+.as-page-side .as-history { padding: 8px; }
+.as-page-side .as-history-row { flex-direction: column; align-items: stretch; gap: 0; border-bottom: 0; padding: 2px; }
+.as-page-side .as-history-actions { justify-content: flex-start; padding: 0 2px 4px; }
+@media (hover: hover) {
+  .as-page-side .as-history-row:not(.is-active):not(:hover):not(:focus-within) .as-history-actions { display: none; }
+}
+
+/* Empty page: heading and starters that fill the composer. */
+.as-starters { display: flex; flex-direction: column; gap: 16px; padding-top: 8vh; }
+.as-starters h2 {
+  margin: 0;
+  font: 600 26px/1.2 var(--font-display);
+  text-align: center;
+}
+.as-starter-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.as-starter {
+  padding: 8px 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.as-starter:hover, .as-starter:focus-visible { background: var(--card-strong); outline: 1px solid var(--line-strong); }
+
+/* Quiet per-reply actions under a finished answer. */
+.chat-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  align-items: center;
+  margin-top: 8px;
+}
+.action-questions { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--fg-2); }
+
+/* Connect state on the page. */
+.as-connect { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; width: 100%; box-sizing: border-box; max-width: 620px; margin: 8vh auto 0; padding: 0 16px; }
+.as-connect h2 { margin: 0; font: 600 22px/1.25 var(--font-display); }
+
+/* Narrow screens: the sidebar becomes a drawer behind the History button. */
+@media (max-width: 900px) {
+  .as-page-history-btn { display: inline-flex; }
+  .as-page-side {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(320px, 88vw);
+    z-index: 40;
+    transform: translateX(-102%);
+    transition: transform 160ms ease;
+    visibility: hidden;
+  }
+  .assistant.is-page.is-history-open .as-page-side { transform: none; visibility: visible; box-shadow: 12px 0 32px rgba(0, 0, 0, 0.35); }
+  .as-page-main .as-composer-wrap { padding: 0 8px; }
+  .as-page-main .as-log { padding: 14px 12px; }
+  .as-starters { padding-top: 4vh; }
+  .as-starters h2 { font-size: 22px; }
+}
+
+@media (max-width: 480px) {
+  .as-composer { margin: 0 8px 8px; }
+  .as-bar { flex-wrap: wrap; }
+  .as-starter { width: 100%; text-align: left; }
+}

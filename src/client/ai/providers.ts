@@ -204,7 +204,7 @@ export function buildRequest(req: ChatRequest): { url: string; init: { method: '
           },
           body: JSON.stringify({
             model,
-            max_tokens: req.maxTokens ?? 4096,
+            max_tokens: req.maxTokens ?? 8192,
             system: req.system,
             messages: anthropicMessages(req.messages),
             ...(tools.length ? { tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) } : {}),
@@ -224,7 +224,8 @@ export function buildRequest(req: ChatRequest): { url: string; init: { method: '
             ...(tools.length
               ? { tools: [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }] }
               : {}),
-            generationConfig: { maxOutputTokens: req.maxTokens ?? 4096 }
+            // No reply cap: thinking models would spend it before writing anything.
+            generationConfig: {}
           })
         }
       };
@@ -246,7 +247,8 @@ export function buildRequest(req: ChatRequest): { url: string; init: { method: '
           body: JSON.stringify({
             model,
             stream: true,
-            max_tokens: req.maxTokens ?? 4096,
+            // OpenAI's newer models refuse max_tokens; elsewhere it keeps OpenRouter from reserving a model's whole limit.
+            ...(req.provider === 'openai' ? {} : { max_tokens: req.maxTokens ?? 8192 }),
             messages: openAiMessages(req.system, req.messages),
             ...(tools.length
               ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) }
@@ -479,7 +481,7 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
   try {
     res = await fetchImpl(url, { ...init, signal });
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    if (signal?.aborted || (err as { name?: string } | null)?.name === 'AbortError') throw err;
     throw new AiError(
       req.provider === 'custom'
         ? `Couldn't reach ${trimSlash(req.baseUrl ?? '')}. Check the server is running and allows requests from this site.`

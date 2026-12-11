@@ -6,6 +6,9 @@
  */
 import type { CardEdits } from '../../core/facts';
 import type { CardPair } from '../cardIO';
+import type { Folder } from '../folders';
+import type { Note } from '../notes';
+import type { Quiz, QuizQuestion } from '../quizzes';
 import type { ToolContext } from './tools';
 
 /** proposed → running → done / failed / cancelled. Reads skip "proposed". */
@@ -22,13 +25,17 @@ export type ActionRecord = {
   state: ActionState;
   /** What happened, or why not: "Added 4 cards (1 already there)". */
   detail?: string;
+  /** Where the thing it made lives, e.g. "#/set/ab12cd34". */
+  href?: string;
   /** The learner undid it afterwards. */
   undone?: boolean;
 };
 
 /**
  * Write tools the learner may let run without a card. A tool that deletes
- * or overwrites the learner's data never belongs here.
+ * or overwrites the learner's data never belongs here. Kept while the
+ * settings parser still reads the old per-tool list; saves now run
+ * straight away unless the learner turned on "ask before saving".
  */
 export const AUTO_APPROVABLE = ['create_set', 'add_cards', 'create_notes_set'] as const;
 export type AutoApproveTool = (typeof AUTO_APPROVABLE)[number];
@@ -38,6 +45,13 @@ export const AUTO_APPROVE_LABELS: Record<AutoApproveTool, string> = {
   add_cards: 'Add cards to a set',
   create_notes_set: 'Create a set from notes'
 };
+
+/** Every save: runs at once by default, behind a card only when confirmSaves is on. */
+export const SAVE_TOOLS = ['create_set', 'add_cards', 'create_notes_set', 'create_note', 'create_quiz', 'create_folder', 'move_to_folder'] as const;
+export type SaveTool = (typeof SAVE_TOOLS)[number];
+
+/** What a note, quiz or folder save reports back, enough to link and undo it. */
+export type CreatedItem = { id: string; kind: 'note' | 'quiz' | 'folder' };
 
 /** How long Undo stays on a finished create or add. */
 export const UNDO_MS = 60_000;
@@ -74,6 +88,7 @@ export function parseActions(value: unknown): ActionRecord[] | undefined {
     if (!id || !tool || !summary || !state) continue;
     const interrupted = state === 'proposed' || state === 'running';
     const detail = interrupted ? 'Interrupted: the chat was closed before this finished.' : text(r.detail, 300);
+    const href = typeof r.href === 'string' && r.href.startsWith('#/') ? r.href.slice(0, 80) : undefined;
     out.push({
       id,
       tool,
@@ -81,6 +96,7 @@ export function parseActions(value: unknown): ActionRecord[] | undefined {
       write: r.write === true,
       state: interrupted ? 'cancelled' : state,
       ...(detail ? { detail } : {}),
+      ...(href ? { href } : {}),
       ...(r.undone === true ? { undone: true } : {})
     });
   }
@@ -103,10 +119,25 @@ export type AddResult = { added: number; skipped: number; overflow?: number; bef
  * report what Undo needs, and the two undo paths. An undo returns false
  * when it would touch anything the learner has done since.
  */
-export type AppTools = Omit<ToolContext, 'createSet' | 'addCards' | 'createNotesSet'> & {
-  createSet: (cards: CardPair[], title: string) => Promise<{ setId: string; created: boolean }>;
+export type AppTools = Omit<
+  ToolContext,
+  'createSet' | 'addCards' | 'createNotesSet' | 'moveSet' | 'folders' | 'notes' | 'quizzes' | 'createFolder' | 'createNote' | 'createQuiz' | 'moveItem' | 'undoItem'
+> & {
+  createSet: (cards: CardPair[], title: string, folderId?: string | null) => Promise<{ setId: string; created: boolean }>;
   addCards: (setId: string, cards: CardPair[]) => Promise<AddResult>;
-  createNotesSet: (markdown: string) => Promise<{ setId: string; created: boolean }>;
+  createNotesSet: (markdown: string, folderId?: string | null) => Promise<{ setId: string; created: boolean }>;
+  /** Put a set in a folder (or take it out, with null). */
+  moveSet: (id: string, folderId: string | null) => Promise<boolean> | boolean;
+  /** The folders, notes and quizzes in the library (libraryTools.ts over the stores). */
+  folders: () => readonly Folder[];
+  notes: () => readonly Note[];
+  quizzes: () => readonly Quiz[];
+  createFolder: (name: string, parentId?: string | null) => Folder | null;
+  createNote: (input: { title: string; markdown: string; folderId?: string | null }) => Note;
+  createQuiz: (input: { title: string; questions: QuizQuestion[]; folderId?: string | null }) => Quiz | null;
+  moveItem: (kind: 'note' | 'quiz', id: string, folderId: string | null) => boolean;
+  /** Remove a note, quiz or folder this chat made, only if it is still exactly as made (`at` is its updatedAt, or createdAt for a folder). */
+  undoItem: (kind: 'note' | 'quiz' | 'folder', id: string, at: number) => boolean;
   /** Remove a set this chat created, if it's still untouched. */
   undoCreate: (setId: string) => boolean;
   /** Put a set's edits back to `before`, if they are still exactly `after`. */
@@ -127,5 +158,31 @@ export function resultDetail(tool: string, result: unknown): string | undefined 
     return r.added ? `Added ${count(r.added, 'card')}${suffix}.` : `Nothing new to add${suffix}.`;
   }
   if (tool === 'create_set' || tool === 'create_notes_set') return 'Saved as a set.';
+  if (tool === 'create_note') return 'Saved as a note.';
+  if (tool === 'create_quiz') return 'Saved as a quiz.';
+  if (tool === 'create_folder') return 'Saved as a folder.';
+  if (tool === 'move_to_folder') return 'Moved.';
+  return undefined;
+}
+
+/** Where a finished save lives, from the tool's result (and, for adds and moves, its input). */
+export function resultHref(tool: string, result: unknown, input?: unknown): string | undefined {
+  const r = (result && typeof result === 'object' ? result : {}) as Record<string, unknown>;
+  const inp = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const id = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+  if (tool === 'create_set' || tool === 'create_notes_set') return id(r.setId) ? `#/set/${r.setId}` : undefined;
+  if (tool === 'add_cards') return id(r.setId) ? `#/set/${r.setId}` : id(inp.setId) ? `#/set/${inp.setId}` : undefined;
+  if (tool === 'create_note') return id(r.id) ? `#/note/${r.id}` : undefined;
+  if (tool === 'create_quiz') return id(r.id) ? `#/quiz/${r.id}` : undefined;
+  if (tool === 'create_folder') return id(r.id) ? `#/folder/${r.id}` : undefined;
+  if (tool === 'move_to_folder') {
+    const kind = r.kind ?? inp.kind;
+    const itemId = id(r.id) ?? id(inp.id);
+    const folderId = id(r.folderId) ?? id(inp.folderId);
+    if (folderId) return `#/folder/${folderId}`;
+    if (kind === 'note') return itemId ? `#/note/${itemId}` : '#/library';
+    if (kind === 'quiz') return itemId ? `#/quiz/${itemId}` : '#/library';
+    return itemId ? `#/set/${itemId}` : '#/library';
+  }
   return undefined;
 }

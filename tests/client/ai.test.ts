@@ -272,7 +272,7 @@ describe('AI chat helpers', () => {
 
   it('writes a prompt for each kind of creation', () => {
     const notes = { count: 20, topic: '', notesTitle: 'Cells' };
-    expect(createPrompt({ ...notes, kind: 'flashcards' })).toMatch(/^Make 20 flashcards from my notes "Cells"\./);
+    expect(createPrompt({ ...notes, kind: 'flashcards' })).toMatch(/^Make study material from my notes "Cells"\.[\s\S]*20 cards/);
     expect(createPrompt({ ...notes, kind: 'questions', topic: 'mitosis' })).toContain('focusing on: mitosis');
     expect(createPrompt({ ...notes, kind: 'notes', notesTitle: null, topic: 'the Krebs cycle' })).toContain('about: the Krebs cycle');
     expect(createPrompt({ ...notes, kind: 'notes' })).toContain('**bold**');
@@ -299,10 +299,8 @@ describe('AI chat helpers', () => {
     const code = '```js\nx()\n```';
     expect(notesFromReply(code)).toBe(code);
     const saved = parseCreate(JSON.stringify({ kind: 'notes', count: 40, topic: 't', setId: 'nothex!!', turns: [{ role: 'user', content: 'a' }, { role: 'system', content: 'x' }] }));
-    expect(saved).toEqual({ kind: 'notes', count: 40, topic: 't', setId: null, turns: [{ role: 'user', content: 'a' }] });
-    expect(parseCreate('{"kind":"evil","count":7}')).toMatchObject({ kind: 'flashcards', count: 20 });
-    expect(parseCreate('{"kind":"complete","modes":["test","evil","blanks","test"]}').modes).toEqual(['blanks', 'test']);
-    expect(parseCreate('{"kind":"complete","modes":"all"}')).not.toHaveProperty('modes');
+    expect(saved).toMatchObject({ kind: 'notes', count: 40, topic: 't', setId: null, turns: [{ role: 'user', content: 'a' }] });
+    expect(parseCreate('{"kind":"evil","count":7}')).toMatchObject({ kind: 'complete', count: 20 });
   });
 
   it('drops malformed saved messages', () => {

@@ -17,7 +17,7 @@ Placeholder format is `⟦BL000001⟧` inside `clozeMarkdown`; the client replac
 
 ## Difficulty
 
-Difficulty is an integer 0..100. It deterministically resolves to a blank-count target, math inclusion, hint level, and minimum candidate score. Once phrases are enabled (difficulty 25 and up), complete terms up to four words are eligible: the noun proof, not an arbitrary slider step, decides whether a span is a whole term. The blanks-per-100-words target is an upper bound; after proof, answer visibility, caps, and spacing settle, the final count is ramped against the safe distinct pool so difficulty changes the quiz size instead of collapsing a short guide to a stub. An explicit `targetBlankCount` or a manual include opts out of the ramp. This is a transparent heuristic, not a psychometric/IRT claim.
+Difficulty is an integer 0..100. It deterministically resolves to a blank-count target, math inclusion, hint level, and minimum candidate score. Once phrases are enabled (difficulty 25 and up), complete terms up to four words are eligible: the noun proof, not an arbitrary difficulty step, decides whether a span is a whole term. The blanks-per-100-words target is an upper bound; after proof, answer visibility, caps, and spacing settle, the final count is ramped against the safe distinct pool so difficulty changes the quiz size instead of collapsing a short guide to a stub. An explicit `targetBlankCount` or a manual include opts out of the ramp. This is a transparent heuristic, not a psychometric/IRT claim.
 
 ## Engine module boundaries
 
@@ -27,7 +27,7 @@ that knows every policy:
 - `request.ts` narrows untrusted request data into a canonical request and
   sanitizes parser output. It owns source coercion, option/profile shape,
   difficulty clamping, and canonical option order.
-- `difficulty.ts` owns slider-to-density/score/hint resolution.
+- `difficulty.ts` owns difficulty-to-density/score/hint resolution.
 - `markdown.ts` owns Markdown structure and protected ranges;
   `illustrative.ts` owns example detection.
 - `term-proof.ts` owns the structural boundary proof that decides whether a

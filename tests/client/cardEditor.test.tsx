@@ -91,6 +91,29 @@ describe('reviewing AI cards', () => {
     expect(onAdd).toHaveBeenCalledWith('cells', [{ term: 'Ribosome', definition: 'proteins' }]);
   });
 
+  it('reports the chosen cards without its own save row when hideSave is set', () => {
+    const onChosenChange = vi.fn();
+    render(
+      editor(
+        [
+          { term: 'Osmosis', definition: 'water' },
+          { term: 'Ribosome', definition: 'proteins' }
+        ],
+        { hideSave: true, onChosenChange }
+      )
+    );
+    expect(screen.queryByLabelText('Save to')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Save \d+ cards/ })).toBeNull();
+    expect(onChosenChange).toHaveBeenLastCalledWith([
+      { term: 'Osmosis', definition: 'water' },
+      { term: 'Ribosome', definition: 'proteins' }
+    ]);
+    fireEvent.click(screen.getByLabelText('Keep card 1'));
+    expect(onChosenChange).toHaveBeenLastCalledWith([{ term: 'Ribosome', definition: 'proteins' }]);
+    fireEvent.change(screen.getByLabelText('Definition 2'), { target: { value: 'builds\n proteins' } });
+    expect(onChosenChange).toHaveBeenLastCalledWith([{ term: 'Ribosome', definition: 'builds proteins' }]);
+  });
+
   it('clips overlong fields to the same limit as card import, and says so', () => {
     const onCreate = vi.fn();
     const long = 'x'.repeat(1_200);

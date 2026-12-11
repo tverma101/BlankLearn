@@ -1,0 +1,452 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import LibraryPage, { type LibraryPageProps } from '../../src/client/components/LibraryPage';
+import { createFolder, folderStore } from '../../src/client/folders';
+import { LIBRARY_SORT_KEY } from '../../src/client/librarySort';
+import { createNote, noteStore, noteTitle } from '../../src/client/notes';
+import { today } from '../../src/client/progress';
+import { createQuiz, quizStore } from '../../src/client/quizzes';
+import { recentIdFor, type RecentQuiz } from '../../src/client/recent';
+import { resetSaveHealth } from '../../src/client/saveHealth';
+import { updateStoredProgress } from '../../src/client/studyStore';
+import type { ToastValue } from '../../src/client/components/Toast';
+
+const day = today();
+
+function makeSet(title: string, folderId: string | null = null, updatedAt = 1000): RecentQuiz {
+  const sourceMarkdown = `# ${title}\n\nNotes about ${title.toLowerCase()} and other things.`;
+  return {
+    id: recentIdFor(sourceMarkdown),
+    title,
+    sourceMarkdown,
+    difficulty: 45,
+    blankCount: 3,
+    updatedAt,
+    score: null,
+    ...(folderId ? { folderId } : {})
+  };
+}
+
+function setup(overrides: Partial<LibraryPageProps> = {}) {
+  const props: LibraryPageProps = {
+    folderId: null,
+    sets: [],
+    openSetId: null,
+    day,
+    onOpenFolder: vi.fn(),
+    onOpenSet: vi.fn(),
+    onOpenMode: vi.fn(),
+    onOpenNote: vi.fn(),
+    onOpenQuiz: vi.fn(),
+    onNewNote: vi.fn(),
+    onNewSet: vi.fn(),
+    onMakeWithAi: vi.fn(),
+    onReview: vi.fn(),
+    onTrySample: vi.fn(),
+    onMoveSets: vi.fn(),
+    onDeleteSets: vi.fn(),
+    onMergeSets: vi.fn(),
+    onExportSets: vi.fn(),
+    onImportSet: vi.fn(),
+    onRestoreSet: vi.fn(),
+    importOpen: false,
+    onImportOpen: vi.fn(),
+    showToast: vi.fn(),
+    ...overrides
+  };
+  const view = render(<LibraryPage {...props} />);
+  return { props, view };
+}
+
+const toastOf = (props: LibraryPageProps): ToastValue => {
+  const calls = vi.mocked(props.showToast).mock.calls;
+  return calls[calls.length - 1]![0] as ToastValue;
+};
+/** Press the toast's Undo, as the toast button would. */
+const pressUndo = (props: LibraryPageProps) =>
+  act(() => {
+    toastOf(props).undo?.();
+  });
+
+beforeEach(() => {
+  localStorage.clear();
+  resetSaveHealth();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('library page', () => {
+  it('shows an empty state with ways to start when nothing is saved', () => {
+    const { props } = setup();
+    expect(screen.getByText('Nothing saved yet')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Try the sample' }));
+    expect(props.onTrySample).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Make a set' }));
+    expect(props.onNewSet).toHaveBeenCalledWith(null);
+  });
+
+  it('shows folders before loose items, with counts, and opens a folder', () => {
+    const biology = createFolder('Biology')!;
+    const note = createNote({ title: 'Sunlight notes', body: 'plants' });
+    const rivers = makeSet('Rivers');
+    const { props } = setup({ sets: [rivers] });
+    expect(screen.getByText('Empty')).toBeTruthy();
+    expect(screen.getByText(noteTitle(note))).toBeTruthy();
+    expect(screen.getByText('Rivers')).toBeTruthy();
+    const card = document.querySelector('.lib-folder')!;
+    expect(card.textContent).not.toContain('Rivers');
+    fireEvent.click(screen.getByRole('button', { name: 'Biology' }));
+    expect(props.onOpenFolder).toHaveBeenCalledWith(biology.id);
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+    // Filing the note gives the card its count.
+    act(() => noteStore.change(note.id, (n) => ({ ...n, folderId: biology.id })));
+    expect(within(card as HTMLElement).getByText('1 item')).toBeTruthy();
+  });
+
+  it('breadcrumbs into a folder and lists only what is in it', () => {
+    const biology = createFolder('Biology')!;
+    const unit = createFolder('Unit 1', biology.id)!;
+    const inside = makeSet('Inside set', biology.id);
+    const top = makeSet('Top set');
+    const { props } = setup({ folderId: biology.id, sets: [inside, top] });
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(crumbs.textContent).toContain('Library');
+    expect(within(crumbs).getByText('Biology')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Biology' })).toBeTruthy();
+    expect(screen.getByText('Inside set')).toBeTruthy();
+    expect(screen.queryByText('Top set')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Unit 1' })).toBeTruthy();
+    fireEvent.click(within(crumbs).getByRole('button', { name: 'Library' }));
+    expect(props.onOpenFolder).toHaveBeenCalledWith(null);
+    void unit;
+  });
+
+  it('searches set notes, note text, quiz titles and folder names everywhere', () => {
+    const biology = createFolder('Biology')!;
+    const note = createNote({ title: 'Sunlight notes', body: 'Plants convert sunlight', folderId: biology.id });
+    const quiz = createQuiz({
+      title: 'Cell quiz',
+      questions: [{ prompt: 'Which organelle?', choices: ['Nucleus', 'Mitochondria'], answer: 1, why: '' }]
+    })!;
+    const rivers = makeSet('Rivers');
+    const atoms = makeSet('Atoms');
+    const poems = makeSet('Poems');
+    setup({ sets: [rivers, atoms, poems] });
+    const search = screen.getByLabelText('Search library');
+
+    fireEvent.change(search, { target: { value: 'sunlight' } });
+    const row = screen.getByText('Sunlight notes').closest('li')!;
+    expect(row.textContent).toContain('Biology');
+    expect(screen.queryByText('Rivers')).toBeNull();
+
+    fireEvent.change(search, { target: { value: 'cell quiz' } });
+    expect(screen.getByText('Cell quiz')).toBeTruthy();
+
+    fireEvent.change(search, { target: { value: 'Biology' } });
+    expect(screen.getByRole('button', { name: 'Biology' })).toBeTruthy();
+    expect(screen.queryByText('Sunlight notes')).toBeNull();
+
+    fireEvent.change(search, { target: { value: 'other things' } });
+    expect(screen.getAllByText(/^(Rivers|Atoms|Poems)$/).length).toBeGreaterThan(0);
+
+    fireEvent.change(search, { target: { value: 'zzz' } });
+    expect(screen.getByText(/Nothing matches “zzz”/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByText('Rivers')).toBeTruthy();
+    void note;
+    void quiz;
+  });
+
+  it('filters by type only when more than one type is around', () => {
+    const note = createNote({ title: 'Sunlight notes', body: 'plants' });
+    const quiz = createQuiz({
+      title: 'Cell quiz',
+      questions: [{ prompt: 'Which organelle?', choices: ['Nucleus', 'Mitochondria'], answer: 1, why: '' }]
+    })!;
+    setup({ sets: [makeSet('Rivers')] });
+    const tabs = screen.getByRole('group', { name: 'Filter by type' });
+    fireEvent.click(within(tabs).getByRole('button', { name: 'Notes' }));
+    expect(screen.getByText('Sunlight notes')).toBeTruthy();
+    expect(screen.queryByText('Rivers')).toBeNull();
+    fireEvent.click(within(tabs).getByRole('button', { name: 'Quizzes' }));
+    expect(screen.getByText('Cell quiz')).toBeTruthy();
+    fireEvent.click(within(tabs).getByRole('button', { name: 'All' }));
+    expect(screen.getByText('Rivers')).toBeTruthy();
+    void note;
+    void quiz;
+  });
+
+  it('hides the type filter when only one type is around', () => {
+    setup({ sets: [makeSet('Rivers'), makeSet('Atoms')] });
+    expect(screen.queryByRole('group', { name: 'Filter by type' })).toBeNull();
+  });
+
+  it('opens a set, saying Resume for the one already open', () => {
+    const rivers = makeSet('Rivers');
+    const { props } = setup({ sets: [rivers], openSetId: rivers.id });
+    const row = screen.getByText('Rivers').closest('li')!;
+    expect(row.textContent).toContain('Resume');
+    fireEvent.click(screen.getByText('Rivers'));
+    expect(props.onOpenSet).toHaveBeenCalledWith(rivers.id);
+  });
+
+  it('sorts A–Z and remembers the choice', () => {
+    const beta = makeSet('Beta', null, 2000);
+    const alpha = makeSet('Alpha', null, 1000);
+    setup({ sets: [beta, alpha] });
+    const order = () => screen.getAllByRole('checkbox', { name: /^Select / }).map((b) => b.getAttribute('aria-label'));
+    expect(order()).toEqual(['Select Beta', 'Select Alpha']);
+    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'az' } });
+    expect(order()).toEqual(['Select Alpha', 'Select Beta']);
+    expect(localStorage.getItem(LIBRARY_SORT_KEY)).toBe('az');
+  });
+
+  it('shows Review with the due count and calls back', () => {
+    const rivers = makeSet('Rivers');
+    updateStoredProgress(rivers.id, (p) => ({
+      ...p,
+      cardCount: 2,
+      review: { card_aaaaaaaaaaaaaaaa: { box: 1, due: day, seen: 1, misses: 0 } }
+    }));
+    const { props } = setup({ sets: [rivers] });
+    fireEvent.click(screen.getByRole('button', { name: 'Review 1 due' }));
+    expect(props.onReview).toHaveBeenCalled();
+  });
+
+  it('keeps a set whose folder is gone at the top level', () => {
+    const note = createNote({ title: 'Orphan note', body: 'x', folderId: 'zzzzzzzzzz' });
+    const ghost = makeSet('Ghost set', 'zzzzzzzzzz');
+    setup({ sets: [ghost] });
+    expect(screen.getByText('Orphan note')).toBeTruthy();
+    expect(screen.getByText('Ghost set')).toBeTruthy();
+    void note;
+  });
+});
+
+describe('new menu', () => {
+  it('is a menu button: arrows move, Escape closes and refocuses', async () => {
+    setup({ sets: [makeSet('Rivers')] });
+    const button = screen.getByRole('button', { name: /New/ });
+    fireEvent.keyDown(button, { key: 'ArrowDown' });
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Note'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement?.textContent).toBe('Study set');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('menuitem', { name: 'Note' })).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('creates from the current folder', () => {
+    const biology = createFolder('Biology')!;
+    const { props } = setup({ folderId: biology.id, sets: [makeSet('Rivers', biology.id)] });
+    fireEvent.click(screen.getByRole('button', { name: /New/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Note' }));
+    expect(props.onNewNote).toHaveBeenCalledWith(biology.id);
+    fireEvent.click(screen.getByRole('button', { name: /New/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Make with AI' }));
+    expect(props.onMakeWithAi).toHaveBeenCalledWith(biology.id);
+  });
+
+  it('makes a folder from its inline field on Enter', () => {
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: /New/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Folder' }));
+    const input = screen.getByLabelText('New folder name');
+    fireEvent.change(input, { target: { value: 'Chemistry' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(folderStore.all().map((f) => f.name)).toContain('Chemistry');
+    expect(screen.getByRole('button', { name: 'Chemistry' })).toBeTruthy();
+  });
+
+  it('opens Import from the menu and from Import set', () => {
+    const { props, view } = setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Import set' }));
+    expect(props.onImportOpen).toHaveBeenCalledWith(true);
+    view.rerender(<LibraryPage {...props} importOpen />);
+    expect(screen.getByRole('heading', { name: 'Import cards' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Cards to import'), { target: { value: 'Mito\tEnergy powerhouse\n' } });
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Imported cells' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create set with 1 card' }));
+    expect(props.onImportSet).toHaveBeenCalledWith([{ term: 'Mito', definition: 'Energy powerhouse' }], 'Imported cells', null);
+  });
+});
+
+describe('folder cards', () => {
+  it('renames inline', () => {
+    const biology = createFolder('Biology')!;
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const input = screen.getByLabelText('Rename Biology');
+    fireEvent.change(input, { target: { value: 'Life Science' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(folderStore.get(biology.id)?.name).toBe('Life Science');
+    expect(screen.getByRole('button', { name: 'Life Science' })).toBeTruthy();
+  });
+
+  it('colours a folder from its menu', () => {
+    const biology = createFolder('Biology')!;
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Colour mint' }));
+    expect(folderStore.get(biology.id)?.color).toBe('mint');
+    expect(document.querySelector('.lib-folder')?.className).toContain('c-mint');
+  });
+
+  it('moves a folder under another from its menu', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    const { props } = setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to…' }));
+    fireEvent.change(screen.getByLabelText('Move Biology to folder'), { target: { value: chemistry.id } });
+    expect(folderStore.get(biology.id)?.parentId).toBe(chemistry.id);
+    pressUndo(props);
+    expect(folderStore.get(biology.id)?.parentId).toBeNull();
+  });
+
+  it('deleting a folder moves its contents up, and Undo restores everything', () => {
+    const biology = createFolder('Biology')!;
+    const unit = createFolder('Unit 1', biology.id)!;
+    const note = createNote({ title: 'Sunlight notes', body: 'plants', folderId: biology.id });
+    const quiz = createQuiz({
+      title: 'Cell quiz',
+      folderId: biology.id,
+      questions: [{ prompt: 'Which organelle?', choices: ['Nucleus', 'Mitochondria'], answer: 1, why: '' }]
+    })!;
+    const rivers = makeSet('Rivers', biology.id);
+    const { props } = setup({ sets: [rivers] });
+    // Note, quiz, set and the sub-folder.
+    expect(screen.getByText('4 items')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+
+    expect(folderStore.get(biology.id)).toBeUndefined();
+    expect(folderStore.get(unit.id)?.parentId).toBeNull();
+    expect(noteStore.get(note.id)?.folderId).toBeNull();
+    expect(quizStore.get(quiz.id)?.folderId).toBeNull();
+    expect(props.onMoveSets).toHaveBeenCalledWith([rivers.id], null);
+    expect(toastOf(props).text).toBe('Deleted folder Biology.');
+
+    pressUndo(props);
+    expect(folderStore.get(biology.id)?.name).toBe('Biology');
+    expect(folderStore.get(unit.id)?.parentId).toBe(biology.id);
+    expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
+    expect(props.onMoveSets).toHaveBeenLastCalledWith([rivers.id], biology.id);
+  });
+});
+
+describe('moving and deleting rows', () => {
+  it('moves a note with its Move control', () => {
+    const biology = createFolder('Biology')!;
+    const note = createNote({ title: 'Sunlight notes', body: 'plants' });
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Move Sunlight notes to folder' }));
+    fireEvent.change(screen.getByLabelText('Folder for Sunlight notes'), { target: { value: biology.id } });
+    expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
+    expect(screen.queryByText('Sunlight notes')).toBeNull();
+  });
+
+  it('moves a set with its Move control through the lead', () => {
+    const biology = createFolder('Biology')!;
+    const rivers = makeSet('Rivers');
+    const { props } = setup({ sets: [rivers] });
+    fireEvent.click(screen.getByRole('button', { name: 'Move Rivers to folder' }));
+    fireEvent.change(screen.getByLabelText('Folder for Rivers'), { target: { value: biology.id } });
+    expect(props.onMoveSets).toHaveBeenCalledWith([rivers.id], biology.id);
+  });
+
+  it('drags a note onto a folder card', () => {
+    const biology = createFolder('Biology')!;
+    const note = createNote({ title: 'Sunlight notes', body: 'plants' });
+    setup({ sets: [makeSet('Rivers')] });
+    const row = screen.getByText('Sunlight notes').closest('li')!;
+    fireEvent.dragStart(row, { dataTransfer: { setData: vi.fn(), getData: vi.fn(() => '') } });
+    const card = document.querySelector('.lib-folder')!;
+    fireEvent.dragOver(card);
+    fireEvent.drop(card, { dataTransfer: { getData: vi.fn(() => ''), setData: vi.fn() } });
+    expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
+  });
+
+  it('deletes a note from its row and Undo brings it back', () => {
+    const note = createNote({ title: 'Sunlight notes', body: 'plants' });
+    const { props } = setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Sunlight notes' }));
+    expect(noteStore.get(note.id)).toBeUndefined();
+    expect(toastOf(props).text).toBe('Deleted Sunlight notes.');
+    pressUndo(props);
+    expect(noteStore.get(note.id)?.title).toBe('Sunlight notes');
+  });
+
+  it('deletes a quiz from its row and Undo brings it back', () => {
+    const quiz = createQuiz({
+      title: 'Cell quiz',
+      questions: [{ prompt: 'Which organelle?', choices: ['Nucleus', 'Mitochondria'], answer: 1, why: '' }]
+    })!;
+    const { props } = setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Cell quiz' }));
+    expect(quizStore.get(quiz.id)).toBeUndefined();
+    pressUndo(props);
+    expect(quizStore.get(quiz.id)?.title).toBe('Cell quiz');
+  });
+
+  it('deletes a set through the lead, keeping its name', () => {
+    const rivers = makeSet('Rivers');
+    const { props } = setup({ sets: [rivers] });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Rivers' }));
+    expect(props.onDeleteSets).toHaveBeenCalledWith([rivers.id]);
+  });
+});
+
+describe('bulk actions', () => {
+  it('ticks sets and offers Merge, Download notes, Move to… and Delete', () => {
+    const biology = createFolder('Biology')!;
+    const rivers = makeSet('Rivers', null, 2000);
+    const atoms = makeSet('Atoms', null, 1000);
+    const { props } = setup({ sets: [rivers, atoms] });
+    expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    const bar = () => within(screen.getByRole('toolbar', { name: 'Selected sets' }));
+    expect(bar().getByText('1 selected')).toBeTruthy();
+    expect(bar().queryByRole('button', { name: 'Merge' })).toBeNull();
+
+    fireEvent.click(bar().getByRole('button', { name: 'Select all' }));
+    expect(bar().getByText('2 selected')).toBeTruthy();
+    fireEvent.click(bar().getByRole('button', { name: 'Merge' }));
+    expect(props.onMergeSets).toHaveBeenCalledWith([rivers.id, atoms.id]);
+    fireEvent.click(bar().getByRole('button', { name: 'Download notes' }));
+    expect(props.onExportSets).toHaveBeenCalledWith([rivers.id, atoms.id]);
+
+    fireEvent.click(bar().getByRole('button', { name: 'Move to…' }));
+    fireEvent.change(screen.getByLabelText('Move selected sets to folder'), { target: { value: biology.id } });
+    expect(props.onMoveSets).toHaveBeenCalledWith([rivers.id, atoms.id], biology.id);
+    expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    fireEvent.click(bar().getByRole('button', { name: 'Delete' }));
+    expect(props.onDeleteSets).toHaveBeenCalledWith([rivers.id]);
+    expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+  });
+});
+
+describe('hover peek', () => {
+  it('offers the modes from a set\'s peek', () => {
+    vi.useFakeTimers();
+    const rivers = makeSet('Rivers');
+    updateStoredProgress(rivers.id, (p) => ({ ...p, cardCount: 4 }));
+    const { props } = setup({ sets: [rivers] });
+    const anchor = document.querySelector('.hc-anchor')!;
+    fireEvent.mouseEnter(anchor);
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Flashcards' }));
+    expect(props.onOpenMode).toHaveBeenCalledWith(rivers.id, 'flashcards');
+  });
+});

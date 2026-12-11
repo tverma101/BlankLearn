@@ -6,7 +6,11 @@
  *   #/library               saved sets
  *   #/review                due cards from every set
  *   #/dashboard             streak, daily goal and every set's standing
- *   #/create                make cards, notes or questions with the learner's own AI
+ *   #/folder/<id>           one folder of the library
+ *   #/note/<id>             one note
+ *   #/quiz/<id>             one saved quiz
+ *   #/ask                   Ask AI, as a full page
+ *   #/create                make notes, cards and quizzes with the learner's own AI
  *                           (#/chat, its old address, lands here too)
  *   #/settings              general: theme and menu style
  *   #/settings/<section>    study, data, ai or about (#/settings/privacy, an
@@ -20,6 +24,7 @@
  */
 
 import type { Mode } from './components/StudySet';
+import { ID_PATTERN } from './collection';
 
 export type Route =
   | { view: 'home' }
@@ -27,6 +32,10 @@ export type Route =
   | { view: 'review' }
   | { view: 'dashboard' }
   | { view: 'create' }
+  | { view: 'ask' }
+  | { view: 'folder'; folderId: string }
+  | { view: 'note'; noteId: string }
+  | { view: 'quiz'; quizId: string }
   | { view: 'settings'; section?: SettingsSection }
   | { view: 'set'; setId: string; mode: Mode };
 
@@ -40,7 +49,7 @@ export const SETTINGS_LABELS: Readonly<Record<SettingsSection, string>> = {
   about: 'About & privacy'
 };
 
-const TOP_VIEWS = ['library', 'review', 'dashboard', 'create', 'settings'] as const;
+const TOP_VIEWS = ['library', 'review', 'dashboard', 'create', 'ask', 'settings'] as const;
 const SET_MODES: readonly Mode[] = ['blanks', 'flashcards', 'learn', 'test', 'match', 'recall'];
 
 export function parseRoute(hash: string): Route {
@@ -51,6 +60,11 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === 'settings' && parts.length === 2) {
     const section = parts[1] === 'privacy' ? 'about' : SETTINGS_SECTIONS.find((s) => s === parts[1]);
     return { view: 'settings', section: section ?? 'general' };
+  }
+  if (parts.length === 2 && parts[1] && ID_PATTERN.test(parts[1])) {
+    if (parts[0] === 'folder') return { view: 'folder', folderId: parts[1] };
+    if (parts[0] === 'note') return { view: 'note', noteId: parts[1] };
+    if (parts[0] === 'quiz') return { view: 'quiz', quizId: parts[1] };
   }
   if (parts[0] === 'set' && parts[1] && /^[0-9a-f]{8}$/.test(parts[1]) && parts.length <= 3) {
     if (!parts[2]) return { view: 'set', setId: parts[1], mode: 'overview' };
@@ -68,7 +82,14 @@ export function routeHash(route: Route): string {
     case 'review':
     case 'dashboard':
     case 'create':
+    case 'ask':
       return `#/${route.view}`;
+    case 'folder':
+      return `#/folder/${route.folderId}`;
+    case 'note':
+      return `#/note/${route.noteId}`;
+    case 'quiz':
+      return `#/quiz/${route.quizId}`;
     case 'settings':
       return route.section && route.section !== 'general' ? `#/settings/${route.section}` : '#/settings';
     case 'set':

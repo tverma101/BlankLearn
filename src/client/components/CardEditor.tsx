@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { fetchCards } from '../api';
 import { cleanCardField, MAX_CARD_FIELD, plainTerm, type CardPair } from '../cardIO';
 import { loadProgress } from '../studyStore';
@@ -21,6 +21,10 @@ type Props = {
   saveLabel?: (count: number, adding: boolean) => string;
   /** Shows a Cancel button (an assistant action card). */
   onCancel?: () => void;
+  /** Hides the save row; the caller saves, reading the chosen cards from onChosenChange. */
+  hideSave?: boolean;
+  /** Called with the checked, valid cards whenever the rows change. */
+  onChosenChange?: (cards: CardPair[]) => void;
 };
 
 /** Why a row can't be saved as it stands, or what saving will do to it. */
@@ -36,11 +40,12 @@ function rowProblem(r: CardPair): string | null {
  * see which terms the target set already has, then save as a new set or add
  * to an existing one.
  */
-export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, onCreate, onAdd, streaming = false, saveLabel, onCancel }: Props) {
+export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, onCreate, onAdd, streaming = false, saveLabel, onCancel, hideSave = false, onChosenChange }: Props) {
   const [rows, setRows] = useState<Row[]>(() => cards.map((c) => ({ ...c, keep: true })));
   // Cards arrive while the reply streams: add the new ones, and leave rows already edited alone.
+  // Before paint, like the report below, so a save can never run on cards the learner sees but the caller hasn't got.
   const [taken, setTaken] = useState(cards.length);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (cards.length <= taken) return;
     setRows((list) => [...list, ...cards.slice(taken).map((c) => ({ ...c, keep: true }))]);
     setTaken(cards.length);
@@ -82,6 +87,14 @@ export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, on
     if (target) onAdd(target, pairs);
     else onCreate(pairs, title.trim() || 'AI cards');
   };
+
+  const chosenPairs = chosen.map(({ term, definition }) => ({ term: cleanCardField(term), definition: cleanCardField(definition) }));
+  const chosenKey = JSON.stringify(chosenPairs);
+  useLayoutEffect(() => {
+    if (hideSave) onChosenChange?.(JSON.parse(chosenKey) as CardPair[]);
+    // chosenKey carries the cards; the callback itself is the caller's latest.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hideSave, chosenKey]);
 
   return (
     <div className="card-editor">
@@ -129,6 +142,7 @@ export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, on
         {rows.length} {rows.length === 1 ? 'card' : 'cards'}
         {streaming ? ' so far' : ''} · {chosen.length} selected
       </p>
+      {!hideSave && (
       <div className="ce-save">
         <label className="sr-only" htmlFor="ce-target">
           Save to
@@ -158,6 +172,7 @@ export default function CardEditor({ cards, sets, defaultSetId, defaultTitle, on
           </button>
         )}
       </div>
+      )}
     </div>
   );
 }

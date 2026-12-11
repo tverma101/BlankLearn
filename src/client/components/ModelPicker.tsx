@@ -1,4 +1,4 @@
-import { describeModel, enabledConnections, modelBadges, modelInfo, SHORT_NAMES, type AiChoice, type AiSettings } from '../ai/connections';
+import { enabledConnections, SHORT_NAMES, toolSupport, type AiChoice, type AiSettings } from '../ai/connections';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { isReady } from './AiConnections';
 import Combobox, { type ComboOption } from './Combobox';
@@ -14,11 +14,14 @@ type Props = {
   up?: boolean;
 };
 
-/** Every registered model, grouped by connection and searchable, plus a way to add more. */
+/**
+ * Every registered model, grouped by connection and searchable, plus a way
+ * to add more. Only what changes how the chat behaves is shown: whether the
+ * model can use tools. No token counts or prices.
+ */
 export default function ModelPicker({ ai, value, onChange, onManage, up }: Props) {
   useKeys();
   const current = value ? `${value.connectionId}${SEP}${value.model}` : '';
-  const conn = value ? ai.connections.find((c) => c.id === value.connectionId) : undefined;
   const options: ComboOption[] = enabledConnections(ai).flatMap((c) => {
     const kind = SHORT_NAMES[c.type];
     const name = c.name === kind ? c.name : `${c.name} · ${kind}`;
@@ -26,7 +29,13 @@ export default function ModelPicker({ ai, value, onChange, onManage, up }: Props
     const picked = c.picked.includes(value?.model ?? '') || value?.connectionId !== c.id ? c.picked : [...c.picked, value.model];
     // The connection's default first, then the rest in the order they were picked.
     const models = [...new Set([c.defaultModel, ...picked])].filter((m) => picked.includes(m));
-    return models.map((m) => ({ value: `${c.id}${SEP}${m}`, label: m, group, badges: modelBadges(modelInfo(c, m)), display: `${c.name} › ${m}` }));
+    return models.map((m) => ({
+      value: `${c.id}${SEP}${m}`,
+      label: m,
+      group,
+      badges: toolSupport(c, m) ? ['tools'] : [],
+      display: `${c.name} › ${m}`
+    }));
   });
   return (
     <Combobox
@@ -35,7 +44,6 @@ export default function ModelPicker({ ai, value, onChange, onManage, up }: Props
       options={options}
       value={current}
       placeholder="Choose a model"
-      title={conn && value ? describeModel(modelInfo(conn, value.model)) || value.model : undefined}
       onChange={(next) => {
         const [connectionId, model] = next.split(SEP);
         if (connectionId && model) onChange({ connectionId, model });

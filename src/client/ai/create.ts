@@ -1,13 +1,15 @@
 /**
- * Create with AI: what the learner can make, the prompt for each, and the
- * last creation (kept so leaving the screen doesn't lose it). Pure apart
- * from load/save; no network here.
+ * Make with AI: what the learner can make in one request (notes, flashcards,
+ * a quiz, memory tricks), the prompt for it, and the last creations (kept so
+ * leaving the screen doesn't lose them). Pure apart from load/save.
  */
 
 import type { CardPair } from '../cardIO';
+import { folderIdOf } from '../folders';
+import { cardsFromReply, cardsSoFar } from './chat';
 import type { ChatTurn } from './providers';
 import type { SaveResult } from './conversations';
-import { STUDY_MODE_LABELS, STUDY_MODES, type StudyMode } from './prepare';
+import { quizFromReply, QUIZ_FORMAT, splitAtQuiz, type ParsedQuiz } from './quizBlock';
 import type { AiReference } from './references';
 
 export const CREATE_KEY = 'blanklearn:create:v1';
@@ -16,6 +18,7 @@ export const MAX_CREATIONS = 40;
 /** About 900 K UTF-16 characters: creations are small task artifacts. */
 export const MAX_CREATIONS_CHARS = 900_000;
 
+/** The kinds saved by the old Create screen; kept so old creations still open. */
 export type CreateKind = 'complete' | 'flashcards' | 'questions' | 'notes' | 'tricks';
 
 export const KINDS: ReadonlyArray<{ id: CreateKind; label: string; hint: string; makesCards: boolean }> = [
@@ -26,6 +29,33 @@ export const KINDS: ReadonlyArray<{ id: CreateKind; label: string; hint: string;
   { id: 'tricks', label: 'Memory tricks', hint: 'Mnemonics and images for hard ideas', makesCards: false }
 ];
 
+/** One thing a Make request produces. */
+export type MakePart = 'notes' | 'cards' | 'quiz' | 'tricks';
+
+export const MAKE_PARTS: readonly MakePart[] = ['notes', 'cards', 'quiz', 'tricks'];
+
+export const PART_LABELS: Record<MakePart, string> = {
+  notes: 'Notes',
+  cards: 'Flashcards',
+  quiz: 'Quiz',
+  tricks: 'Memory tricks'
+};
+
+/** The parts an old single-kind creation asked for. */
+export function partsForKind(kind: CreateKind): MakePart[] {
+  switch (kind) {
+    case 'complete':
+      return ['notes', 'cards', 'quiz'];
+    case 'flashcards':
+    case 'questions':
+      return ['cards'];
+    case 'notes':
+      return ['notes'];
+    case 'tricks':
+      return ['tricks'];
+  }
+}
+
 export const COUNTS = [10, 20, 40] as const;
 
 export function kindInfo(kind: CreateKind) {
@@ -33,55 +63,77 @@ export function kindInfo(kind: CreateKind) {
 }
 
 export type CreateInput = {
-  kind: CreateKind;
   count: number;
-  /** What to cover: a topic, a focus within the notes, or pasted text. */
+  /** What to cover: a topic, a focus within the source, or pasted text. */
   topic: string;
-  /** The attached set's title, when notes are attached (the notes go in the system prompt). */
-  notesTitle: string | null;
-  /** Cards the learner keeps missing in the attached set. */
+  /** The attached set's title, when a set is the source (its notes go in the system prompt). */
+  notesTitle?: string | null;
+  /** The attached note's title, when a note is the source. */
+  noteTitle?: string | null;
+  /** What to make; older callers may pass a kind instead. */
+  parts?: readonly MakePart[];
+  kind?: CreateKind;
+  /** Cards the learner keeps missing in the source set (memory tricks). */
   missed?: readonly CardPair[];
-  /** Modes a complete study set should be usable in. */
-  modes?: readonly StudyMode[];
   /** Explicit materials sent with this creation; ephemeral. */
   references?: readonly AiReference[];
 };
 
-function source({ topic, notesTitle, references }: CreateInput): string {
+function source({ topic, notesTitle, noteTitle, references }: CreateInput): string {
   const focus = topic.trim();
+  const fromNotes = notesTitle ? `my notes "${notesTitle}"` : noteTitle ? `my note "${noteTitle}"` : null;
   if (references?.length) {
-    const from = notesTitle ? `from my notes "${notesTitle}" and the attached references` : 'from the attached references';
+    const from = fromNotes ? `from ${fromNotes} and the attached references` : 'from the attached references';
     return focus ? `${from}, focusing on: ${focus}` : from;
   }
-  if (notesTitle) return focus ? `from my notes "${notesTitle}", focusing on: ${focus}` : `from my notes "${notesTitle}"`;
+  if (fromNotes) return focus ? `from ${fromNotes}, focusing on: ${focus}` : `from ${fromNotes}`;
   return focus.length > 300 ? `from this text:\n\n${focus}` : `about: ${focus}`;
 }
 
-/** The first message of a creation. */
+function tricksAsk(input: CreateInput, from: string): string {
+  const missed = input.missed ?? [];
+  if (missed.length) {
+    return `I keep missing these cards. Give each one a short mnemonic, vivid image or story that makes it stick:\n${missed
+      .map((c) => `- ${c.term}: ${c.definition}`)
+      .join('\n')}`;
+  }
+  return `Pick the ideas ${from} that are hardest to remember (at most ${Math.min(input.count, 10)}) and give each a short mnemonic, vivid image or story that makes it stick.`;
+}
+
+/** The first message of a Make request: everything asked for, in one reply. */
 export function createPrompt(input: CreateInput): string {
+  const wanted = (input.parts?.length ? input.parts : partsForKind(input.kind ?? 'flashcards')).filter((p) =>
+    MAKE_PARTS.includes(p)
+  );
   const from = source(input);
-  switch (input.kind) {
-    case 'flashcards':
-      return `Make ${input.count} flashcards ${from}. Cover the most important terms, facts and formulas, each once. Keep each definition under 25 words. Reply with only the cards block.`;
-    case 'questions':
-      return `Write ${input.count} practice questions ${from}, as cards with the question as the term and a short model answer as the definition. Mix recall with applying the ideas. Reply with only the cards block.`;
-    case 'notes':
-      return `Write study notes ${from}. Use Markdown: a # title, ## sections, short paragraphs and bullet lists. Put each key term in **bold** where it is defined, and keep each fact in one plain sentence. Stay under 900 words. Reply with only the notes.`;
-    case 'complete': {
-      const modes = (input.modes?.length ? input.modes : (['blanks', 'flashcards', 'learn', 'test', 'match', 'recall', 'review'] as const))
-        .map((mode) => STUDY_MODE_LABELS[mode])
-        .join(', ');
-      return `Write complete study notes ${from} for these modes: ${modes}. Use Markdown: a # title, ## sections, short paragraphs and bullet lists. Put every key term in **bold** where it is defined, keep each fact in one plain sentence, and give every card one distinct definition. Stay under 900 words. Reply with only the notes.`;
-    }
-    case 'tricks': {
-      const missed = input.missed ?? [];
-      return missed.length
-        ? `I keep missing these cards. Give each one a short mnemonic, vivid image or story that makes it stick:\n${missed
+  const bits: string[] = [];
+  if (wanted.includes('notes')) {
+    bits.push(
+      'Write study notes in Markdown: a # title, ## sections, short paragraphs and bullet lists. Put each key term in **bold** where it is defined, and keep each fact in one plain sentence. Stay under 900 words.'
+    );
+  }
+  if (wanted.includes('tricks') && wanted.includes('notes')) {
+    const missed = input.missed ?? [];
+    bits.push(
+      missed.length
+        ? `Add a ## Memory tricks section: for each of these cards I keep missing, a short mnemonic, vivid image or story:\n${missed
             .map((c) => `- ${c.term}: ${c.definition}`)
             .join('\n')}`
-        : `Pick the ideas ${from} that are hardest to remember (at most ${Math.min(input.count, 10)}) and give each a short mnemonic, vivid image or story that makes it stick. Use a ## heading per idea.`;
-    }
+        : 'Add a ## Memory tricks section: for the hardest ideas, a short mnemonic, vivid image or story each.'
+    );
   }
+  if (wanted.includes('cards')) {
+    bits.push(
+      `Then a \`\`\`cards block, one card per line as \`term | definition\`: ${input.count} cards covering the most important terms, facts and formulas, each once. Keep each definition under 25 words.`
+    );
+  }
+  if (wanted.includes('quiz')) {
+    bits.push(`Then the quiz. ${QUIZ_FORMAT} Write ${input.count} questions.`);
+  }
+  if (wanted.includes('tricks') && !wanted.includes('notes')) {
+    bits.push(`Then ${tricksAsk(input, from)} Use Markdown with a ## heading per idea.`);
+  }
+  return `Make study material ${from}.\n\n${bits.join('\n')}\n\nReply with only that, in that order: no introduction and no explanation outside the parts.`;
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
@@ -120,18 +172,75 @@ export function notesFromReply(reply: string): string {
   return inside ? text.trim() : inner.join('\n').trim();
 }
 
+/** The reply's notes, cards, quiz and standalone memory tricks, each read on its own. */
+export type MakeParts = {
+  notes: string;
+  cards: CardPair[];
+  quiz: ParsedQuiz | null;
+  /** Memory tricks outside the notes; empty when they are a section inside the notes. */
+  tricks: string;
+};
+
+function stripCardsBlocks(text: string): string {
+  return text.replace(/\n?[ \t]{0,3}(?:```|~~~)[^\n]*\bcards\b[^\n]*\n[\s\S]*?(?:```|~~~|$)/g, '\n');
+}
+
+/**
+ * Split a Make reply into its parts. Notes are whatever prose remains once the
+ * cards and quiz blocks are lifted out; memory tricks asked for without notes
+ * are the prose after the quiz block (or the whole prose of an old tricks reply).
+ */
+export function parseMakeReply(text: string, streaming = false, parts?: readonly MakePart[]): MakeParts {
+  const cards = streaming ? cardsSoFar(text) : cardsFromReply(text);
+  const quiz = quizFromReply(text);
+  const { before, after } = splitAtQuiz(text);
+  let notes = notesFromReply(stripCardsBlocks(before));
+  const wantNotes = !parts || parts.includes('notes');
+  const wantTricks = parts?.includes('tricks') ?? false;
+  let tricks = '';
+  if (wantTricks && !wantNotes) {
+    tricks = (quiz ? after : notes).trim();
+    notes = '';
+  } else if (!wantNotes) {
+    notes = '';
+  }
+  return { notes, cards, quiz, tricks };
+}
+
 export type CreateState = {
+  /** Kept for saves written by the old screen; new creations set it from their parts. */
   kind: CreateKind;
   count: number;
   topic: string;
   setId: string | null;
+  /** The note this creation starts from, if any. */
+  noteId?: string | null;
+  /** What was asked for; absent in older saves, where the kind says it. */
+  parts?: MakePart[];
+  folderId?: string | null;
+  /** The title the learner gave the result, when they changed it. */
+  title?: string;
   /** The creation's conversation: the request, the result, then any refinements. */
   turns: ChatTurn[];
-  /** Modes a complete study set is requested and checked for; all of them when absent (older saves). */
-  modes?: StudyMode[];
 };
 
-export const EMPTY_CREATE: CreateState = { kind: 'flashcards', count: 20, topic: '', setId: null, turns: [] };
+/** The parts a state asks for, falling back to its kind for older saves. */
+export function partsOf(state: Pick<CreateState, 'parts' | 'kind'>): MakePart[] {
+  const parts = (state.parts ?? []).filter((p) => MAKE_PARTS.includes(p));
+  return parts.length ? [...new Set(parts)] : partsForKind(state.kind);
+}
+
+export const EMPTY_CREATE: CreateState = {
+  kind: 'complete',
+  count: 20,
+  topic: '',
+  setId: null,
+  noteId: null,
+  parts: ['notes', 'cards', 'quiz'],
+  folderId: null,
+  title: '',
+  turns: []
+};
 
 const MAX_TURNS = 20;
 const MAX_CHARS = 60_000;
@@ -152,14 +261,18 @@ export function parseCreate(raw: string | null): CreateState {
           .map((t) => ({ role: t.role, content: t.content.slice(0, MAX_CHARS) }))
           .slice(-MAX_TURNS)
       : [];
-    const modes = Array.isArray(r.modes) ? STUDY_MODES.filter((mode) => (r.modes as unknown[]).includes(mode)) : [];
+    // Older saves carry modes and no parts; the kind alone says what was asked for.
+    const savedParts = Array.isArray(r.parts) ? r.parts.filter((p): p is MakePart => MAKE_PARTS.includes(p as MakePart)) : [];
     return {
       kind,
       count,
       topic: typeof r.topic === 'string' ? r.topic.slice(0, 20_000) : '',
-      setId: typeof r.setId === 'string' && /^[0-9a-f]{8}$/.test(r.setId) ? r.setId : null,
-      turns,
-      ...(modes.length ? { modes } : {})
+      setId: folderIdOf(r.setId),
+      noteId: folderIdOf(r.noteId),
+      parts: savedParts.length ? savedParts : partsForKind(kind),
+      folderId: folderIdOf(r.folderId),
+      title: typeof r.title === 'string' ? r.title.slice(0, 120) : '',
+      turns
     };
   } catch {
     return { ...EMPTY_CREATE };
@@ -205,7 +318,9 @@ const isId = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-
 
 export function creationTitle(state: CreateState): string {
   const topic = state.topic.trim().split('\n')[0]?.replace(/\s+/g, ' ').slice(0, 60) ?? '';
-  return topic || `${kindInfo(state.kind).label}${state.setId ? ' from a set' : ''}`;
+  if (topic) return topic;
+  const parts = partsOf(state).map((p) => PART_LABELS[p]);
+  return parts.length ? parts.join(', ') : kindInfo(state.kind).label;
 }
 
 export function newCreation(state: CreateState, input: { id?: string; now?: number } = {}): Creation {
@@ -250,7 +365,7 @@ export function parseCreations(raw: string | null, legacyRaw: string | null = nu
   }
   if (!legacyRaw) return [];
   const state = parseCreate(legacyRaw);
-  if (!state.turns.length && !state.topic.trim() && !state.setId) return [];
+  if (!state.turns.length && !state.topic.trim() && !state.setId && !state.noteId) return [];
   const at = Date.now();
   return [{ id: 'legacy', title: creationTitle(state), createdAt: at, updatedAt: at, state }];
 }

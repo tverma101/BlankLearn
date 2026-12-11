@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { LIMITS, prepareCall, runTool, toolDefinitions, TOOLS, type ToolContext } from '../../src/client/ai/tools';
 import { recentIdFor, titleFromMarkdown, type RecentQuiz } from '../../src/client/recent';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
+import type { Folder } from '../../src/client/folders';
+import type { Note } from '../../src/client/notes';
+import type { Quiz, QuizQuestion } from '../../src/client/quizzes';
 import type { SetProgress } from '../../src/client/studyStore';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
 
@@ -42,6 +45,34 @@ function context(overrides: Partial<ToolContext> = {}) {
     createSet: vi.fn(async (_cards, _title) => ({ setId: 'n3w5e7' })),
     addCards: vi.fn(async (_setId, cards) => ({ added: cards.length - 1, skipped: 1 })),
     createNotesSet: vi.fn(async () => ({ setId: 'n07e5' })),
+    moveSet: vi.fn(async () => true),
+    folders: (): Folder[] => [{ id: 'folder001', name: 'Biology', parentId: null, createdAt: AT, color: 'cobalt' }],
+    notes: (): Note[] => [{ id: 'note00001', title: 'Cells', body: '# Cells\n\nATP is **energy** for the cell.', folderId: 'folder001', createdAt: AT, updatedAt: AT, setId: null }],
+    quizzes: (): Quiz[] => [
+      { id: 'quiz00001', title: 'Cells quiz', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0, why: '' }], folderId: null, createdAt: AT, updatedAt: AT, best: null, last: null }
+    ],
+    createFolder: vi.fn((name: string, parentId?: string | null): Folder => ({ id: 'folder002', name, parentId: parentId ?? null, createdAt: AT, color: 'cobalt' })),
+    createNote: vi.fn((input: { title: string; markdown: string; folderId?: string | null }): Note => ({
+      id: 'note00002',
+      title: input.title,
+      body: input.markdown,
+      folderId: input.folderId ?? null,
+      createdAt: AT,
+      updatedAt: AT,
+      setId: null
+    })),
+    createQuiz: vi.fn((input: { title: string; questions: QuizQuestion[]; folderId?: string | null }): Quiz => ({
+      id: 'quiz00002',
+      title: input.title,
+      questions: input.questions,
+      folderId: input.folderId ?? null,
+      createdAt: AT,
+      updatedAt: AT,
+      best: null,
+      last: null
+    })),
+    moveItem: vi.fn(() => true),
+    undoItem: vi.fn(() => true),
     ...overrides
   };
   return ctx;
@@ -68,7 +99,18 @@ const EXAMPLES: Record<string, { valid: unknown; invalid: unknown; error: RegExp
   get_dashboard: { valid: {}, invalid: 7, error: /arguments: / },
   create_set: { valid: { title: 'Cells', cards: [{ term: 'ATP', definition: 'energy' }] }, invalid: { title: 'Cells', cards: [] }, error: /cards: / },
   add_cards: { valid: { setId: SAMPLE.id, cards: [{ term: 'ATP', definition: 'energy' }] }, invalid: { setId: SAMPLE.id, cards: [{ term: ' ', definition: 'x' }] }, error: /cards\.0\.term: / },
-  create_notes_set: { valid: { markdown: '# Cells\n\n**ATP** is energy.' }, invalid: { markdown: 'x'.repeat(LIMITS.notesBytes + 1) }, error: /under 100 KB/ }
+  create_notes_set: { valid: { markdown: '# Cells\n\n**ATP** is energy.' }, invalid: { markdown: 'x'.repeat(LIMITS.notesBytes + 1) }, error: /under 100 KB/ },
+  list_library: { valid: {}, invalid: 'nope', error: /arguments: / },
+  read_note: { valid: { noteId: 'note00001' }, invalid: { noteId: '../etc' }, error: /noteId: / },
+  search: { valid: { query: 'energy' }, invalid: { query: '' }, error: /query: / },
+  create_folder: { valid: { name: 'Chemistry' }, invalid: { name: '' }, error: /name: / },
+  create_note: { valid: { title: 'Cells', markdown: '# Cells\n\nNotes.' }, invalid: { title: 'Cells' }, error: /markdown: / },
+  create_quiz: {
+    valid: { title: 'Cells quiz', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0 }] },
+    invalid: { title: 'Cells quiz', questions: [{ prompt: 'Q?', choices: ['only one'], answer: 0 }] },
+    error: /questions/
+  },
+  move_to_folder: { valid: { kind: 'note', id: 'note00001', folderId: null }, invalid: { kind: 'set', id: 'nope/../x', folderId: null }, error: /id: / }
 };
 
 describe('the tool registry (AI-5)', () => {
@@ -130,6 +172,7 @@ describe('read tools (AI-5)', () => {
     expect(result[0]).toEqual({
       id: SAMPLE.id,
       title: SAMPLE.title,
+      folderId: null,
       cards: SAMPLE_CARDS.length,
       due: 1,
       memorized: 1,
@@ -179,15 +222,26 @@ describe('read tools (AI-5)', () => {
 describe('write tools (AI-5)', () => {
   it('pass validated, trimmed input to the app paths and report what happened', async () => {
     const ctx = context();
-    expect(await runTool('create_set', { title: ' Cells ', cards: [{ term: ' ATP ', definition: 'energy' }] }, ctx)).toEqual({ setId: 'n3w5e7', title: 'Cells', cards: 1 });
-    expect(ctx.createSet).toHaveBeenCalledWith([{ term: 'ATP', definition: 'energy' }], 'Cells');
+    expect(await runTool('create_set', { title: ' Cells ', cards: [{ term: ' ATP ', definition: 'energy' }] }, ctx)).toEqual({ setId: 'n3w5e7', title: 'Cells', cards: 1, folderId: null });
+    expect(ctx.createSet).toHaveBeenCalledWith([{ term: 'ATP', definition: 'energy' }], 'Cells', null);
     const pairs = [
       { term: 'ATP', definition: 'energy' },
       { term: 'NADH', definition: 'electron carrier' }
     ];
     expect(await runTool('add_cards', { setId: SAMPLE.id, cards: pairs }, ctx)).toEqual({ setId: SAMPLE.id, title: SAMPLE.title, added: 1, skipped: 1 });
     expect(ctx.addCards).toHaveBeenCalledWith(SAMPLE.id, pairs);
-    expect(await runTool('create_notes_set', { markdown: '# Cells\n\n**ATP** is energy.' }, ctx)).toEqual({ setId: 'n07e5' });
+    expect(await runTool('create_notes_set', { markdown: '# Cells\n\n**ATP** is energy.' }, ctx)).toEqual({ setId: 'n07e5', folderId: null });
+    expect(ctx.createNotesSet).toHaveBeenCalledWith('# Cells\n\n**ATP** is energy.', null);
+  });
+
+  it('passes a folder through, and refuses an unknown folder id', async () => {
+    const ctx = context();
+    expect(await runTool('create_set', { title: 'Cells', cards: [{ term: 'ATP', definition: 'energy' }], folderId: 'folder001' }, ctx)).toMatchObject({ folderId: 'folder001' });
+    expect(ctx.createSet).toHaveBeenCalledWith([{ term: 'ATP', definition: 'energy' }], 'Cells', 'folder001');
+    expect(await runTool('create_note', { title: 'X', markdown: 'Y', folderId: 'folder999' }, ctx)).toEqual({
+      error: 'No folder has the id folder999. Call list_library for folder ids, or leave folderId out.'
+    });
+    expect(ctx.createNote).not.toHaveBeenCalled();
   });
 
   it('add_cards refuses a set that does not exist, without calling the app', async () => {
@@ -199,5 +253,61 @@ describe('write tools (AI-5)', () => {
   it('reports a failing app path as an error result', async () => {
     const ctx = context({ createNotesSet: async () => Promise.reject(new Error('Those notes are more than 100 KB.')) });
     expect(await runTool('create_notes_set', { markdown: '# A\n\nB' }, ctx)).toEqual({ error: 'Those notes are more than 100 KB.' });
+  });
+});
+
+describe('library tools', () => {
+  it('list_library: folders, notes, sets and quizzes with ids and folder ids', async () => {
+    const out = (await runTool('list_library', {}, context())) as Record<string, unknown>;
+    expect(out.folders).toEqual([{ id: 'folder001', name: 'Biology', parentId: null }]);
+    expect(out.notes).toEqual([{ id: 'note00001', title: 'Cells', folderId: 'folder001' }]);
+    expect(out.quizzes).toEqual([{ id: 'quiz00001', title: 'Cells quiz', folderId: null, questions: 1 }]);
+    const sets = out.sets as Array<Record<string, unknown>>;
+    expect(sets[0]).toMatchObject({ id: SAMPLE.id, folderId: null });
+  });
+
+  it('read_note returns the note as data, and refuses an unknown id', async () => {
+    const out = (await runTool('read_note', { noteId: 'note00001' }, context())) as Record<string, unknown>;
+    expect(out).toMatchObject({ id: 'note00001', title: 'Cells', folderId: 'folder001', markdownCut: false });
+    expect(String(out.markdown)).toContain('ATP is **energy**');
+    expect(await runTool('read_note', { noteId: 'note99999' }, context())).toEqual({ error: 'No saved note has the id note99999. Call list_library for ids.' });
+  });
+
+  it('search finds sets, notes and quizzes', async () => {
+    const out = (await runTool('search', { query: 'ATP' }, context())) as Record<string, any>;
+    expect(out.notes).toEqual([expect.objectContaining({ id: 'note00001' })]);
+    expect(out.quizzes).toEqual([expect.objectContaining({ id: 'quiz00001' })]);
+    expect(out.sets.length).toBeGreaterThan(0);
+    const none = (await runTool('search', { query: 'zzzqqq' }, context())) as Record<string, unknown[]>;
+    expect(none.notes).toEqual([]);
+    expect(none.quizzes).toEqual([]);
+  });
+
+  it('create_folder, create_note and create_quiz save through the library paths', async () => {
+    const ctx = context();
+    expect(await runTool('create_folder', { name: 'Chemistry' }, ctx)).toEqual({ id: 'folder002', name: 'Chemistry', parentId: null });
+    expect(ctx.createFolder).toHaveBeenCalledWith('Chemistry', null);
+    expect(await runTool('create_note', { title: 'Cells', markdown: '# Cells\n\nBody.', folderId: 'folder001' }, ctx)).toEqual({ id: 'note00002', title: 'Cells', folderId: 'folder001' });
+    expect(ctx.createNote).toHaveBeenCalledWith({ title: 'Cells', markdown: '# Cells\n\nBody.', folderId: 'folder001' });
+    const questions = [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0 }];
+    expect(await runTool('create_quiz', { title: 'Cells quiz', questions }, ctx)).toEqual({ id: 'quiz00002', title: 'Cells quiz', questions: 1, folderId: null });
+    expect(ctx.createQuiz).toHaveBeenCalledWith({ title: 'Cells quiz', questions: [{ ...questions[0], why: '' }], folderId: null });
+  });
+
+  it('create_quiz refuses a bad answer index and repeated choices', async () => {
+    const ctx = context();
+    expect(await runTool('create_quiz', { title: 'Q', questions: [{ prompt: 'P?', choices: ['a', 'b'], answer: 5 }] }, ctx)).toMatchObject({ error: expect.stringContaining('is not one of its 2 choices') });
+    expect(await runTool('create_quiz', { title: 'Q', questions: [{ prompt: 'P?', choices: ['a', 'A'], answer: 0 }] }, ctx)).toMatchObject({ error: expect.stringContaining('must all be different') });
+    expect(ctx.createQuiz).not.toHaveBeenCalled();
+  });
+
+  it('move_to_folder moves sets, notes and quizzes, and refuses unknown ids', async () => {
+    const ctx = context();
+    expect(await runTool('move_to_folder', { kind: 'note', id: 'note00001', folderId: 'folder001' }, ctx)).toEqual({ kind: 'note', id: 'note00001', folderId: 'folder001' });
+    expect(ctx.moveItem).toHaveBeenCalledWith('note', 'note00001', 'folder001');
+    expect(await runTool('move_to_folder', { kind: 'set', id: SAMPLE.id, folderId: null }, ctx)).toEqual({ kind: 'set', id: SAMPLE.id, folderId: null });
+    expect(ctx.moveSet).toHaveBeenCalledWith(SAMPLE.id, null);
+    expect(await runTool('move_to_folder', { kind: 'quiz', id: 'quiz99999', folderId: null }, ctx)).toMatchObject({ error: expect.stringContaining('No saved quiz') });
+    expect(await runTool('move_to_folder', { kind: 'note', id: 'note00001', folderId: 'folder999' }, ctx)).toMatchObject({ error: expect.stringContaining('No folder has the id folder999') });
   });
 });

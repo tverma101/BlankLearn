@@ -38,16 +38,28 @@ Rules that hold for every mode:
 ## Bring-your-own-key AI
 
 AI is optional and off until the learner registers a connection in Settings →
-AI connections. It powers Create with AI (`#/create`) and the Ask AI panel. It
-never touches the cloze engine, grading or answer keys.
+AI connections. It powers Make with AI (`#/create`) and Ask AI (`#/ask`, also a
+side panel while studying). It never touches the cloze engine, grading or answer keys.
 
-- **Keys live in the tab's memory only** (`src/client/ai/keyStore.ts`), one
-  per connection id, so a request only carries the key given for that
-  connection. They are never written to localStorage, sessionStorage, cookies,
-  the URL, a backup file or BlankLearn's server, and reloading the tab forgets
-  them. Saved settings hold only non-secret connection details (name, type,
-  server address, chosen models, the provider's model list); parsing drops any
-  other field, so a key pasted into a settings file is not kept.
+- **Keys stay on this device** (`src/client/ai/keyStore.ts`), one per
+  connection id, so a request only carries the key given for that connection.
+  They are used from the tab's memory. They are never written to localStorage,
+  sessionStorage, cookies, the URL, a backup file or BlankLearn's server.
+  Saved settings hold only non-secret connection details (name, type, server
+  address, chosen models, the provider's model list); parsing drops any other
+  field, so a key pasted into a settings file is not kept.
+- **Remembering a key (#280, decided by the owner 2026-12-10).** "Remember on
+  this device" is ticked by default when adding a key; unticked, a reload
+  forgets it. A remembered key is kept in IndexedDB (`src/client/ai/keyVault.ts`),
+  AES-GCM encrypted with a WebCrypto key the browser won't export. That keeps
+  it out of anything that copies localStorage. It does **not** protect against
+  script running on this origin, an extension, or someone using the same
+  browser profile: each can use the key as the app does. So the page must keep
+  refusing raw HTML and model-written code (below). **Forget key**, removing
+  the connection and **Delete everything** erase it. Restoring a backup erases
+  every key first: a crafted file could otherwise point a connection that has
+  a saved key at someone else's server. Where IndexedDB or WebCrypto is
+  missing (plain http), keys last for the tab, as before.
 - **The browser calls the provider directly** (`src/client/ai/providers.ts`).
   BlankLearn's server does not proxy, log or see the key, prompts or replies.
   Keys go in request headers, never in URLs, including model-list requests
@@ -55,13 +67,14 @@ never touches the cloze engine, grading or answer keys.
   `anthropic-dangerous-direct-browser-access` opt-in header for browser calls;
   that is set, because the key is the learner's own, in their own tab.
 - **What is sent:** the request or conversation (Ask AI sends the last 20
-  turns) and, only when the learner picks a set, that set's notes. Memory
+  turns) and the notes, sets or files the learner picks or attaches. Memory
   tricks also send the terms and definitions of the set's most-missed cards.
-  Ask AI also sends the titles and ids of the learner's sets (never their
-  notes), so answers can link to them. Nothing is sent until the learner
+  Ask AI also sends the titles and ids of up to 40 of the learner's sets, so
+  answers can link to them; a model that supports tools can look up notes,
+  quizzes and folders, and read one, while answering. Nothing is sent until the learner
   presses a button or Enter.
-- **What is kept:** Ask AI's conversation (`blanklearn:chat:v1`) and the last
-  creation (`blanklearn:create:v1`) are saved in this browser, like notes, and
+- **What is kept:** Ask AI's conversations (`blanklearn:chat:v2`) and recent
+  creations (`blanklearn:create:v2`) are saved in this browser, like notes, and
   are in backups. Provider error text is shown with any copy of the key
   replaced by `[your key]`, and errors are not saved.
 - **Recall accuracy check (AI-14, #168).** The deterministic check stays the
@@ -82,9 +95,9 @@ never touches the cloze engine, grading or answer keys.
   raw HTML. A link opens in the app only when it is an address the app would
   make itself (`internalRoute` in `src/client/ai/chat.ts`: a screen or a set's
   mode); other `#` links render as text, and outside links open in a new tab
-  with `noopener`. Following a link only changes the screen. Nothing is saved
-  or changed until the learner presses a button: cards from a reply go through
-  an editor and the same card import path as a pasted list.
+  with `noopener`. Following a link only changes the screen. A reply's text
+  saves nothing by itself: cards and quizzes in it are previewed with a Save
+  button. Only a tool call the app has checked can save, as below.
 - **Tool calling (AI-4, #46)** runs in the browser (`src/client/ai/agent.ts`).
   Tools go only to models known to support them (`toolSupport` in
   `src/client/ai/connections.ts`; OpenRouter and custom servers must report
@@ -93,28 +106,26 @@ never touches the cloze engine, grading or answer keys.
   malformed arguments and tool failures go back to the model as errors;
   results are cut to 8,000 characters with the key removed; Stop aborts the
   whole loop; and a request stops after six rounds of tool use.
-- **Tools and confirmation (AI-5 #47, AI-6 #48).** The tools
+- **Tools and saving (AI-5 #47, AI-6 #48).** The tools
   (`src/client/ai/tools.ts`) read only what the browser already holds (saved
-  sets, notes, flashcard pairs from `/api/cards`, stored progress) and never
-  return test or learn answer keys. Every call is checked against the registry
-  (`prepareCall`, zod) before anything runs; unknown tools and bad arguments go
-  back to the model as errors. Notes, cards and replies stay untrusted (prompt
-  injection), so every write is an action card in the chat
-  (`src/client/components/ActionCard.tsx`) and runs only when the learner
-  presses Create/Add, after editing or retargeting the cards if they like; the
-  confirmed input is checked against the registry again. Cancelling tells the
-  model not to retry. Per-tool auto-approve (Settings → AI → Assistant
-  actions) is stored as plain settings, is off for every tool by default, and
-  only covers creating a set or adding cards: nothing that deletes or
-  overwrites data can run without a card. Creating a set and adding cards
-  offer Undo for a minute: Undo removes only a set this chat just created that
-  has no study attempts, and restores a set's card edits only while they are
-  exactly what the add left; otherwise it says it can't. A card still waiting
-  when the panel closes or the page reloads comes back as cancelled.
+  sets, notes, quizzes, folders, flashcard pairs from `/api/cards`, stored
+  progress) and never return test or learn answer keys. Every call is checked
+  against the registry (`prepareCall`, zod) before anything runs; unknown
+  tools and bad arguments go back to the model as errors.
+- **AI saves straight away, and only ever adds.** Asking for notes and then
+  having to approve them was the wrong trade for a study app, so by default
+  tools create folders, notes, quizzes and sets, add cards, and move items
+  between folders without asking. Each shows as a card in the chat with Undo.
+  Settings → "When AI saves something" → **Ask me** makes every write wait on
+  that card instead. No tool can delete or overwrite anything, in either
+  setting. Undo removes only an item this chat made that is still exactly as
+  it was made, and restores a set's card edits only while they are exactly
+  what the add left; otherwise it says it can't. A card still waiting when Ask
+  AI closes or the page reloads comes back as cancelled.
 - **Prompt injection is not authority.** Notes, card text, provider errors and
-  AI replies are untrusted input. Tool arguments are data, not permission:
-  every write is an action card unless the learner enabled that exact tool's
-  auto-approve, and delete or overwrite operations are never auto-approved.
+  AI replies are untrusted input, and text inside a note could talk the model
+  into a tool call. The worst that can do is add or move something the learner
+  can see and undo, because no tool deletes, overwrites or leaves the app.
   No tool may fetch an arbitrary URL; the only outbound requests are the
   learner-configured provider endpoints. Navigation is limited to
   `internalRoute` hash routes, so replies cannot send the browser to an
@@ -145,7 +156,7 @@ never touches the cloze engine, grading or answer keys.
   `Referrer-Policy: strict-origin-when-cross-origin` (or `no-referrer`).
   Anthropic browser calls require its
   `anthropic-dangerous-direct-browser-access` opt-in header, which the client
-  already sets because the key is the learner's own and stays in their tab.
+  already sets because the key is the learner's own and stays on their device.
 - Tests: `tests/client/ai.test.ts` and `tests/client/screens.test.tsx` check
   that the key is never in storage, cookies, the address or any `/api/` request.
 
@@ -155,7 +166,7 @@ Everything is saved in localStorage under `blanklearn:` keys, not in cookies,
 which would travel to the server with every request and hold only 4 KB.
 Settings → "your data" downloads all of it as one JSON backup
 (`blanklearn-backup-v1`). Restoring accepts only known BlankLearn keys,
-replaces this browser's data after a confirm, and puts the old data back if
-storage refuses the write. Because AI keys are never stored, they are never in a
+replaces this browser's data after a confirm (forgetting AI keys first), and puts the old data back if
+storage refuses the write. AI keys are never in localStorage, so they are never in a
 backup.
 

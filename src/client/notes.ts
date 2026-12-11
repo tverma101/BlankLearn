@@ -1,0 +1,80 @@
+/** Notes: pages the learner writes or keeps. A note is never turned into anything until they ask. */
+
+import { createCollection, newId } from './collection';
+import { folderIdOf } from './folders';
+
+export const NOTES_KEY = 'blanklearn:notes:v1';
+export const MAX_NOTE_TITLE = 120;
+
+export type Note = {
+  id: string;
+  title: string;
+  /** Markdown. */
+  body: string;
+  folderId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  /** The study set last made from this note. */
+  setId: string | null;
+};
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const cleanTitle = (title: string) => title.replace(/\s+/g, ' ').slice(0, MAX_NOTE_TITLE);
+
+export function parseNote(value: unknown): Note | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  const id = folderIdOf(v.id);
+  if (!id || typeof v.body !== 'string') return null;
+  return {
+    id,
+    title: typeof v.title === 'string' ? cleanTitle(v.title) : '',
+    body: v.body,
+    folderId: folderIdOf(v.folderId),
+    createdAt: num(v.createdAt),
+    updatedAt: num(v.updatedAt),
+    setId: typeof v.setId === 'string' && /^[0-9a-f]{8}$/.test(v.setId) ? v.setId : null
+  };
+}
+
+export const noteStore = createCollection<Note>(NOTES_KEY, parseNote);
+
+export const noteTitle = (note: Pick<Note, 'title'>) => note.title.trim() || 'Untitled note';
+
+/** Make a note. With no title, a leading "# heading" in the body becomes it. */
+export function createNote(input: { title?: string; body?: string; folderId?: string | null } = {}): Note {
+  let body = input.body ?? '';
+  let title = input.title?.trim() ?? '';
+  const heading = /^\s*#\s+(.+?)\s*#*\s*(?:\n|$)/.exec(body);
+  if (heading && (!title || title === heading[1])) {
+    title = heading[1] ?? '';
+    body = body.slice(heading[0].length).replace(/^\n+/, '');
+  }
+  const now = Date.now();
+  const note: Note = { id: newId(now), title: cleanTitle(title), body, folderId: input.folderId ?? null, createdAt: now, updatedAt: now, setId: null };
+  noteStore.put(note);
+  return note;
+}
+
+export function editNote(id: string, patch: Partial<Pick<Note, 'title' | 'body'>>): void {
+  noteStore.change(id, (n) => ({ ...n, ...patch, title: cleanTitle(patch.title ?? n.title), updatedAt: Date.now() }));
+}
+
+/** The note as one Markdown document: its title as a heading, then its text. */
+export function noteMarkdown(note: Pick<Note, 'title' | 'body'>): string {
+  const title = note.title.trim();
+  return title ? `# ${title}\n\n${note.body.trim()}` : note.body.trim();
+}
+
+/** The first words of a note, without Markdown marks, for lists. */
+export function notePreview(note: Pick<Note, 'body'>, max = 140): string {
+  const plain = note.body
+    .slice(0, max * 4)
+    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replace(/^\s*(?:[#>]+|[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/[*_`~]/g, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return plain.length > max ? `${plain.slice(0, max - 1).trimEnd()}…` : plain;
+}

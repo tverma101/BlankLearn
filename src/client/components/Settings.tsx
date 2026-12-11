@@ -11,11 +11,10 @@ import {
   restoreFullBackup,
   usedBytes
 } from '../backup';
+import { forgetAllKeys } from '../ai/keyStore';
 import { downloadTextFile } from '../exportAnki';
 import { routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from '../route';
 import type { Appearance, NavStyle, Settings as SettingsValue } from '../settings';
-import { AUTO_APPROVABLE, AUTO_APPROVE_LABELS } from '../ai/actions';
-import { clampOutputTokens } from '../ai/context';
 import AiConnections from './AiConnections';
 import PrivacyNote from './PrivacyNote';
 
@@ -256,7 +255,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   </button>
                 )}
               </Row>
-              <Row label="Backup" hint="Every set, progress and settings in one file. AI keys are never included.">
+              <Row label="Backup" hint="Every note, set, quiz, folder and setting in one file. AI keys are never included.">
                 <button
                   type="button"
                   className="btn btn-link is-strong"
@@ -305,11 +304,13 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                       className="btn btn-primary"
                       disabled={pending.dropped.length > 0 && !restoreAck}
                       onClick={() => {
-                        const ok = restoreFullBackup(pending);
                         setConfirm(null);
                         setPending(null);
-                        if (ok) onDataReplaced();
-                        else setStatus({ ok: false, text: 'The browser refused to store the backup (storage full?). Nothing changed.' });
+                        // A backup brings its own connections, so a saved key could go to a server the file names.
+                        void forgetAllKeys().then(() => {
+                          if (restoreFullBackup(pending)) onDataReplaced();
+                          else setStatus({ ok: false, text: 'The browser refused to store the backup (storage full?). Your work is unchanged.' });
+                        });
                       }}
                     >
                       Replace my data
@@ -323,7 +324,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               {statusLine}
               <Row
                 label="Delete all sets and progress"
-                hint={setCount ? 'Every saved set and its study progress. Settings and chats stay.' : 'No saved sets.'}
+                hint={setCount ? 'Every saved set and its study progress. Notes, quizzes and settings stay.' : 'No saved sets.'}
                 danger
               >
                 <button
@@ -388,14 +389,14 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   </div>
                 </div>
               )}
-              <Row label="Delete everything" hint="Every set, all progress, chats and settings in this browser." danger>
+              <Row label="Delete everything" hint="Every note, set, quiz, folder, chat and setting in this browser." danger>
                 <button type="button" className="btn btn-link btn-danger" onClick={() => setConfirm('delete')}>
                   Delete everything
                 </button>
               </Row>
               {confirm === 'delete' && (
                 <div className="stale-note" role="alertdialog" aria-label="Delete everything">
-                  <p>Delete every set, all progress, the chat and settings from this browser? This can't be undone.</p>
+                  <p>Delete every note, set, quiz, folder, chat and setting from this browser? This can't be undone.</p>
                   <div className="btn-row">
                     <button
                       type="button"
@@ -403,7 +404,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                       onClick={() => {
                         deleteAllData();
                         setConfirm(null);
-                        onDataReplaced();
+                        void forgetAllKeys().then(onDataReplaced);
                       }}
                     >
                       Delete everything
@@ -420,64 +421,21 @@ export default function Settings({ section, onSection, settings, onChange, setCo
           {section === 'ai' && (
             <section aria-label="AI connections">
               <p className="settings-hint settings-lead">
-                <PrivacyNote kind="keys" lead="Optional: your own AI accounts for Create and Ask AI." onDetails={() => onSection('about')} />
+                <PrivacyNote kind="keys" lead="Connect an AI account to make notes, cards and quizzes, and to chat." onDetails={() => onSection('about')} />
               </p>
               <AiConnections ai={settings.ai} onChange={(ai) => onChange({ ...settings, ai })} />
-              <h4 className="settings-sub">Request size and cost</h4>
-              <p className="settings-hint">
-                Limits apply to Create and Ask AI. Token counts and prices are estimates, not a bill. A known model context window blocks an
-                oversized send instead of cutting text.
-              </p>
-              <Row label="Max output tokens" hint="256 to 8192">
-                <input
-                  className="text-input"
-                  type="number"
-                  min={256}
-                  max={8192}
-                  step={256}
-                  aria-label="Max output tokens"
-                  value={settings.maxOutputTokens}
-                  onChange={(event) => onChange({ ...settings, maxOutputTokens: clampOutputTokens(Number(event.target.value)) })}
+              <Row label="When AI saves something" hint="Notes, cards and quizzes it makes for you. You can always undo.">
+                <Choice<'save' | 'ask'>
+                  name="confirm-saves"
+                  label="When AI saves something"
+                  value={settings.confirmSaves ? 'ask' : 'save'}
+                  options={[
+                    { id: 'save', label: 'Just save' },
+                    { id: 'ask', label: 'Ask me' }
+                  ]}
+                  onChange={(v) => onChange({ ...settings, confirmSaves: v === 'ask' })}
                 />
               </Row>
-              <Row label="Ask before spending" hint="US dollars, 0 turns it off">
-                <input
-                  className="text-input"
-                  type="number"
-                  min={0}
-                  max={100}
-                  step={0.05}
-                  aria-label="Cost warning threshold in US dollars"
-                  value={settings.costWarnUsd}
-                  onChange={(event) =>
-                    onChange({ ...settings, costWarnUsd: Math.min(100, Math.max(0, Number(event.target.value) || 0)) })
-                  }
-                />
-              </Row>
-              <h4 className="settings-sub">Assistant actions</h4>
-              <p className="settings-hint">
-                When Ask AI wants to save something, it shows a card in the chat so you can check, edit or cancel it first. You can let these run
-                without asking; you can still undo them for a minute. Nothing that deletes or overwrites your data ever runs on its own.
-              </p>
-              {AUTO_APPROVABLE.map((tool) => {
-                const auto = settings.autoApprove.includes(tool);
-                return (
-                  <Row key={tool} label={AUTO_APPROVE_LABELS[tool]}>
-                    <Choice
-                      name={`auto-${tool}`}
-                      label={AUTO_APPROVE_LABELS[tool]}
-                      value={auto ? 'auto' : 'ask'}
-                      options={[
-                        { id: 'ask', label: 'Ask first' },
-                        { id: 'auto', label: 'Just do it' }
-                      ]}
-                      onChange={(v) =>
-                        onChange({ ...settings, autoApprove: v === 'auto' ? [...settings.autoApprove.filter((t) => t !== tool), tool] : settings.autoApprove.filter((t) => t !== tool) })
-                      }
-                    />
-                  </Row>
-                );
-              })}
             </section>
           )}
 
@@ -497,15 +455,16 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 </p>
                 <h4 className="settings-sub">AI keys</h4>
                 <p>
-                  Keys are kept in this tab's memory, per connection. They are never saved, never in a backup or the address, and never reach
-                  BlankLearn's server. Reloading or closing the tab forgets them. Connection names, server addresses and model choices are
+                  A key you add is remembered on this device, encrypted, until you press Forget key. Untick "Remember on this device" on a
+                  shared computer and closing or reloading the tab forgets it. Keys go only to the provider they belong to: never to
+                  BlankLearn's server, and never into a backup (restoring one forgets them, so you add them again). Anyone using this browser profile can use a remembered key. Connection names, server addresses and model choices are
                   saved (they aren't secret).
                 </p>
                 <h4 className="settings-sub">What the AI sees</h4>
                 <p>
                   Your browser talks to the provider you connected directly, and that provider bills your account. It receives what you send:
-                  your message or request, the notes you attach, and, in Ask AI, the titles and ids of your sets so answers can link to them.
-                  Links in answers only open screens inside BlankLearn; nothing is saved or changed until you press a button.
+                  your message or request, the notes you attach or it looks up for you, and, in Ask AI, the titles and ids of your folders, notes, sets and quizzes so answers can link to them.
+                  It can save new notes, sets, quizzes and folders for you, each with Undo; it can never delete or overwrite your work.
                 </p>
               </div>
             </section>

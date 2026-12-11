@@ -1,8 +1,9 @@
 # BlankLearn
 
-Paste your notes, get a study set. BlankLearn turns Markdown/LaTeX notes into
-fill-in-the-blank practice, flashcards, learn rounds, practice tests, a match
-game and spaced review, all in the browser with no account.
+Keep your notes, flashcards and quizzes in folders, and study them. BlankLearn
+turns Markdown/LaTeX notes into fill-in-the-blank practice, flashcards, learn
+rounds, practice tests, a match game and spaced review, all in the browser with
+no account.
 
 Generic cloze tools treat input as plain text. BlankLearn keeps headings,
 tables, code and math intact and picks blanks with deterministic rules, so the
@@ -29,8 +30,8 @@ the cards you miss most.
 |---|---|
 | ![Library with progress rings and a hover card](docs/screenshots/library-hover-card.png) | ![Dashboard with goal, streak, calendar and each set's progress](docs/screenshots/dashboard.png) |
 | **Library**: a ring per set shows how much is memorized. Rest the pointer on a set for its stats and a shortcut into each mode. | **Dashboard**: today against your goal, streak, a four-week calendar, what to study next and every set's standing. |
-| ![Deleting a set shows a toast with Undo](docs/screenshots/undo-toast.png) | ![Create with AI: choice cards and a searchable model picker](docs/screenshots/create-with-ai.png) |
-| **Undo, not "are you sure?"**: deletes happen at once and a toast offers Undo, progress included. Tick several sets to merge, download or delete them together. | **Create with AI** (optional): pick what to make from cards that say what each is, and search your models by name. |
+| ![Deleting a set shows a toast with Undo](docs/screenshots/undo-toast.png) | ![Make with AI: a topic, what to make, and which folder](docs/screenshots/create-with-ai.png) |
+| **Undo, not "are you sure?"**: deletes happen at once and a toast offers Undo, progress included. Tick several sets to merge, download or delete them together. | **Make with AI** (optional): notes, flashcards and a quiz from one request, saved together. |
 
 ![Recall: type over your notes like a typing tutor, then write them from memory](docs/screenshots/recall-typing.png)
 
@@ -39,11 +40,11 @@ like a typing tutor (each letter turns solid, or red when it's wrong), then
 hide it and write what you remember. Only what you left out comes back for the
 next round.
 
-![Ask AI proposing a new set: a card with the cards it will create and Create, Edit and Cancel](docs/screenshots/ask-ai-actions.png)
+![Ask AI after making a note and a quiz, each with Open and Undo](docs/screenshots/ask-ai-actions.png)
 
-**Ask AI** (optional, your own key) can act on your library. Reads show as a
-quiet line; anything that changes your sets waits on a card you can create,
-edit or cancel, and a finished change can be undone for a minute.
+**Ask AI** (optional, your own key) is a full page that can make notes,
+flashcards, quizzes and folders for you. It saves as it goes, every change can
+be undone, and it can't delete anything.
 
 On phones the destinations move to a bottom bar and the study buttons float
 above it, within thumb reach. The app starts light; switch to dark from the
@@ -63,7 +64,7 @@ sidebar, or pick System in Settings to follow your device.
 - Render headings, bullets, emphasis, tables, code, and LaTeX math.
 - Automatically blank key terms and definitions while leaving worked examples, sample problems, explanatory asides, document front matter, and code/math intact.
 - Drop a blank when the same answer is still readable elsewhere (including in examples or headings), so every gap is actually a question.
-- Difficulty slider controls how many of the safe, complete terms are blanked, plus math inclusion and hints; once phrases are enabled, complete terms up to four words are eligible.
+- Easy, Medium and Hard control how many of the safe, complete terms are blanked, plus math inclusion and hints; once phrases are enabled, complete terms up to four words are eligible.
 - Long single-paragraph notes are subdivided for proportional blank density; answers are unique by default, with repeats available as an explicit option.
 - Typed active recall with deterministic server-side grading.
 - Edit blanks: remove a blank or blank any word or phrase; answers you typed are kept.
@@ -84,7 +85,10 @@ sidebar, or pick System in Settings to follow your device.
   simply, memory tricks, quiz me, teach it back (Feynman technique), ask me why
   (elaborative questioning) and a spaced study plan, from `/` or `+` in the
   composer.
-- A library of saved sets with honest progress (due today, memorized, recent
+- Folders (and folders inside them) for notes, sets and quizzes. Write a plain
+  note without making a set, or turn it into one later.
+- Multiple-choice quizzes you can take, retake and edit.
+- A library with honest progress (due today, memorized, recent
   scores, most-missed cards), a progress ring per set, and a hover card with
   each set's stats and modes.
 - Delete with Undo instead of confirm dialogs; tick several sets to merge them
@@ -107,23 +111,19 @@ sidebar, or pick System in Settings to follow your device.
   OpenAI-compatible server (Ollama, LM Studio, Groq…). Each connection can load
   its provider's model list, so you choose models from a searchable picker
   instead of typing names.
-  - **Create with AI** (`#/create`): make flashcards, practice questions, study
-    notes or memory tricks from a set or any topic. Cards open in an editor
-    that flags terms the set already has; save them as a new set or add them
-    to one. Study notes become a fill-in-the-blank set. Ask for changes
+  - **Make with AI** (`#/create`): notes, flashcards, a quiz and memory tricks
+    in one go, from a topic, pasted text, files, or a note or set you have.
+    Keep the parts you want, choose a folder and save. Ask for changes
     ("shorter definitions") without starting over.
-  - **Ask AI** (`⌘J` / `Ctrl+J`, on every screen): a side panel for questions
-    about what you're studying. Answers can link straight to a set's
-    flashcards, a test or review, and can draw: diagrams (Mermaid), charts
-    (Vega-Lite), graphs of functions, and charts of your own progress taken
-    from your saved data. Each visual can show its data or source, open
-    large, or be saved as SVG. Flashcards have an "Explain card" button.
-    With a provider that supports tools it can look at your sets, make a new
-    set or add cards; each change shows as a card you approve, edit or
-    cancel, and can be undone for a minute. Settings → Assistant actions can
-    let chosen actions run without asking.
-  - Keys stay in the tab's memory only and the browser calls the provider
-    directly; see
+  - **Ask AI** (`#/ask`, or `⌘J` / `Ctrl+J` beside what you're studying):
+    answers can link straight to a set's flashcards, a test or review, and can
+    draw: diagrams (Mermaid), charts (Vega-Lite), graphs of functions, and
+    charts of your own progress taken from your saved data. With a provider
+    that supports tools it can search your library, make notes, sets, quizzes
+    and folders, and move things; each change can be undone. Prefer to approve
+    each one? Settings → "When AI saves something" → Ask me.
+  - Your key is remembered on this device, encrypted (untick to forget it on
+    reload), and the browser calls the provider directly; see
     [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md#bring-your-own-key-ai).
 - Local-first, no giant ML model, no account system. The cloze engine never
   uses AI; AI is an optional extra that needs your own key.
@@ -162,8 +162,7 @@ Local-first and usable end to end: notes, flashcards, learn, practice tests,
 match, spaced review, card editing and import, the library, the dashboard and
 optional AI. Remaining work is tracked as
 [GitHub issues](https://github.com/tverma101/BlankLearn/issues), with the plan
-in the roadmap issues [#29](https://github.com/tverma101/BlankLearn/issues/29)
-and [#59](https://github.com/tverma101/BlankLearn/issues/59). Known open
+in [`docs/ROADMAP.md`](docs/ROADMAP.md). Known open
 findings from the first review are in `docs/REVIEW_ROUND_1.md` and tracked as
 REV-1.
 

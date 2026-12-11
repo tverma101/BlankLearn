@@ -1,0 +1,622 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { WHY_WRONG, missContext, type AskContext } from '../ai/ask';
+import { parseQuestion, quizStore, recordQuiz, type Quiz, type QuizQuestion } from '../quizzes';
+import type { ToastValue } from './Toast';
+import EmptyState from './EmptyState';
+import FolderPicker from './FolderPicker';
+import '../styles/quiz.css';
+
+type Props = {
+  quizId: string;
+  onBack: () => void;
+  onDeleted: (quiz: Quiz) => void;
+  onAsk?: (question: string, context?: AskContext) => void;
+  showToast: (t: ToastValue) => void;
+};
+
+type Screen = 'start' | 'play' | 'results' | 'edit';
+type DraftQuestion = { prompt: string; choices: string[]; answer: number; why: string };
+
+const LETTERS = 'ABCDEF';
+
+/** A small seeded shuffle: the same seed always deals the same sitting. */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffledIndices(count: number, rand: () => number): number[] {
+  const list = [...Array(count).keys()];
+  for (let i = list.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    [list[i], list[j]] = [list[j] as number, list[i] as number];
+  }
+  return list;
+}
+
+/** Displayed position -> original choice index, for one question in one sitting. */
+function permFor(seed: number, questionIndex: number, choiceCount: number): number[] {
+  return shuffledIndices(choiceCount, rng((seed + questionIndex * 1_000_003) >>> 0));
+}
+
+function correctPos(question: QuizQuestion, questionIndex: number, seed: number): number {
+  return permFor(seed, questionIndex, question.choices.length).indexOf(question.answer);
+}
+
+const pct = (correct: number, total: number) => (total ? Math.round((correct / total) * 100) : 0);
+
+/**
+ * One saved quiz, taken sitting by sitting: instant right/wrong feedback (or
+ * checking at the end), the right answer tracked through each shuffle, the
+ * missed ones to retry, and finished sittings recorded as best and last.
+ */
+export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }: Props) {
+  const quizzes = quizStore.useAll();
+  const quiz = quizzes.find((q) => q.id === quizId) ?? null;
+
+  const [screen, setScreen] = useState<Screen>('start');
+  const [shuffle, setShuffle] = useState(true);
+  const [exam, setExam] = useState(false);
+  const [sitting, setSitting] = useState<{ seed: number; order: number[]; kind: 'full' | 'missed' } | null>(null);
+  const [pos, setPos] = useState(0);
+  const [picks, setPicks] = useState<Record<number, number>>({});
+  const [recorded, setRecorded] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(() => quizStore.get(quizId)?.title ?? '');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [draft, setDraft] = useState<DraftQuestion[]>([]);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const promptRef = useRef<HTMLHeadingElement>(null);
+  const resultsRef = useRef<HTMLHeadingElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    setScreen('start');
+    setSitting(null);
+    setPos(0);
+    setPicks({});
+    setRecorded(false);
+    setConfirmDelete(false);
+    setEditError(null);
+    setTitleDraft(quizStore.get(quizId)?.title ?? '');
+  }, [quizId]);
+
+  const missedOf = (order: readonly number[], seed: number, answers: Record<number, number>): number[] =>
+    quiz ? order.filter((qi) => answers[qi] !== correctPos(quiz.questions[qi] as QuizQuestion, qi, seed)) : [];
+
+  const startSitting = (kind: 'full' | 'missed') => {
+    if (!quiz) return;
+    const seed = Math.floor(Math.random() * 1_000_000_000);
+    let order: number[];
+    if (kind === 'missed' && sitting) {
+      const missed = missedOf(sitting.order, sitting.seed, picks);
+      order = [...missed];
+      if (shuffle) {
+        const rand = rng(seed + 77);
+        for (let i = order.length - 1; i > 0; i -= 1) {
+          const j = Math.floor(rand() * (i + 1));
+          [order[i], order[j]] = [order[j] as number, order[i] as number];
+        }
+      }
+    } else {
+      order = shuffle ? shuffledIndices(quiz.questions.length, rng(seed)) : [...quiz.questions.keys()];
+    }
+    if (!order.length) return;
+    setSitting({ seed, order, kind });
+    setPicks({});
+    setPos(0);
+    setRecorded(false);
+    setScreen('play');
+  };
+
+  const currentQi = sitting && screen === 'play' ? (sitting.order[pos] as number) : null;
+  const current = currentQi !== null && quiz ? (quiz.questions[currentQi] as QuizQuestion | undefined) : undefined;
+  const perm = useMemo(
+    () => (sitting && current && currentQi !== null ? permFor(sitting.seed, currentQi, current.choices.length) : []),
+    [sitting, current, currentQi]
+  );
+  const picked = currentQi !== null ? picks[currentQi] : undefined;
+  const revealed = !exam && picked !== undefined && screen === 'play';
+
+  useEffect(() => {
+    if (screen === 'play') promptRef.current?.focus({ preventScroll: false });
+  }, [screen, pos, sitting?.seed]);
+  useEffect(() => {
+    if (screen === 'results') resultsRef.current?.focus({ preventScroll: false });
+  }, [screen]);
+
+  const choose = (displayPos: number) => {
+    if (!sitting || currentQi === null || !current) return;
+    if (!exam && picks[currentQi] !== undefined) return;
+    setPicks((prev) => ({ ...prev, [currentQi]: displayPos }));
+    if (!exam) requestAnimationFrame(() => nextRef.current?.focus({ preventScroll: false }));
+  };
+
+  const finish = () => {
+    if (!quiz || !sitting) return;
+    const correct = sitting.order.filter(
+      (qi) => picks[qi] === correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed)
+    ).length;
+    // Only a full sitting counts; a missed-only retry never overwrites the score.
+    if (sitting.kind === 'full' && !recorded) {
+      recordQuiz(quiz.id, { correct, total: sitting.order.length });
+      setRecorded(true);
+    }
+    setScreen('results');
+  };
+
+  const advance = () => {
+    if (!sitting || screen !== 'play') return;
+    if (!exam && currentQi !== null && picks[currentQi] === undefined) return;
+    if (pos < sitting.order.length - 1) setPos(pos + 1);
+    else finish();
+  };
+
+  useEffect(() => {
+    if (screen !== 'play') return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      if (event.key === 'Enter') {
+        if (tag === 'BUTTON') return;
+        event.preventDefault();
+        advance();
+        return;
+      }
+      const key = event.key.toLowerCase();
+      let at = -1;
+      if (/^[1-6]$/.test(key)) at = Number(key) - 1;
+      else if (/^[a-f]$/.test(key)) at = key.charCodeAt(0) - 97;
+      if (at >= 0 && current && at < current.choices.length) {
+        event.preventDefault();
+        choose(at);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const askCurrent = () => {
+    if (!onAsk || !current || currentQi === null || !sitting) return;
+    const pickedPos = picks[currentQi];
+    const pickedText = pickedPos !== undefined ? (current.choices[perm[pickedPos] as number] as string) : '';
+    if (!exam && pickedPos !== undefined && pickedPos !== correctPos(current, currentQi, sitting.seed)) {
+      onAsk(WHY_WRONG, missContext({ prompt: current.prompt, response: pickedText, expected: current.choices[current.answer] as string }));
+    } else {
+      onAsk(`Help me think through this quiz question: ${current.prompt}`, {
+        label: `Quiz: ${current.prompt.slice(0, 40)}`,
+        text: `Question: ${current.prompt}`
+      });
+    }
+  };
+
+  const commitTitle = () => {
+    if (!quiz) return;
+    const title = titleDraft.trim().slice(0, 120);
+    if (title && title !== quiz.title) quizStore.change(quiz.id, (q) => ({ ...q, title, updatedAt: Date.now() }));
+    else setTitleDraft(quiz.title);
+  };
+
+  const openEdit = () => {
+    if (!quiz) return;
+    setDraft(quiz.questions.map((q) => ({ ...q, choices: [...q.choices] })));
+    setEditError(null);
+    setScreen('edit');
+  };
+
+  const saveEdit = () => {
+    if (!quiz) return;
+    const parsed = draft.map((d) => parseQuestion(d));
+    const bad = parsed.filter((q) => q === null).length;
+    if (bad) {
+      setEditError(`${bad === 1 ? 'One question needs' : `${bad} questions need`} a prompt, 2 to 6 different choices and a right answer.`);
+      return;
+    }
+    const questions = parsed.filter((q): q is QuizQuestion => q !== null);
+    quizStore.change(quiz.id, (q) => ({ ...q, questions, updatedAt: Date.now() }));
+    showToast({ text: 'Quiz saved.' });
+    setScreen('start');
+  };
+
+  const deleteQuiz = () => {
+    if (!quiz) return;
+    const gone = quiz;
+    showToast({ text: 'Quiz deleted.', undo: () => quizStore.put(gone) });
+    quizStore.remove(quiz.id);
+    onDeleted(gone);
+  };
+
+  const resultCorrect = quiz && sitting ? sitting.order.filter((qi) => picks[qi] === correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed)).length : 0;
+  const resultMissed =
+    quiz && sitting
+      ? sitting.order
+          .filter((qi) => picks[qi] !== correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed))
+          .map((qi) => {
+            const q = quiz.questions[qi] as QuizQuestion;
+            const pickedPos = picks[qi];
+            const pickedText = pickedPos !== undefined ? (q.choices[permFor(sitting.seed, qi, q.choices.length)[pickedPos] as number] as string) : null;
+            return { qi, q, pickedText };
+          })
+      : [];
+
+  if (!quiz) {
+    return (
+      <section className="quiz-page" aria-label="Quiz">
+        <button type="button" className="btn btn-link quiz-back" onClick={onBack}>
+          ← Back
+        </button>
+        <EmptyState
+          icon="test"
+          title="This quiz is gone"
+          actions={
+            <button type="button" className="btn btn-primary" onClick={onBack}>
+              Back
+            </button>
+          }
+        >
+          It may have been deleted in another tab.
+        </EmptyState>
+      </section>
+    );
+  }
+
+  return (
+    <section className="quiz-page" aria-label={quiz.title}>
+      <button type="button" className="btn btn-link quiz-back" onClick={onBack}>
+        ← Back
+      </button>
+
+      {screen === 'start' && (
+        <div className="quiz-start">
+          <p className="quiz-kicker">Quiz</p>
+          <label className="sr-only" htmlFor="quiz-title">
+            Quiz title
+          </label>
+          <input
+            id="quiz-title"
+            className="quiz-title-input"
+            value={titleDraft}
+            maxLength={120}
+            onChange={(event) => setTitleDraft(event.target.value)}
+            onBlur={commitTitle}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                commitTitle();
+                (event.target as HTMLInputElement).blur();
+              }
+            }}
+          />
+          <p className="quiz-meta">
+            <span>
+              {quiz.questions.length} {quiz.questions.length === 1 ? 'question' : 'questions'}
+            </span>
+            {quiz.best && (
+              <span>
+                Best: {quiz.best.correct}/{quiz.best.total} ({pct(quiz.best.correct, quiz.best.total)}%)
+              </span>
+            )}
+            {quiz.last && (
+              <span>
+                Last: {quiz.last.correct}/{quiz.last.total} ({pct(quiz.last.correct, quiz.last.total)}%)
+              </span>
+            )}
+          </p>
+          <FolderPicker
+            label="Folder"
+            value={quiz.folderId}
+            onChange={(id) => quizStore.change(quiz.id, (q) => ({ ...q, folderId: id, updatedAt: Date.now() }))}
+          />
+          <div className="quiz-controls">
+            <label className="quiz-check">
+              <input type="checkbox" checked={shuffle} onChange={(event) => setShuffle(event.target.checked)} /> Shuffle questions
+            </label>
+            <label className="quiz-check">
+              <input type="checkbox" checked={exam} onChange={(event) => setExam(event.target.checked)} /> Check at the end
+            </label>
+          </div>
+          <div className="quiz-start-actions">
+            <button type="button" className="btn btn-primary" onClick={() => startSitting('full')}>
+              Start quiz
+            </button>
+            <button type="button" className="btn btn-outline" onClick={openEdit}>
+              Edit questions
+            </button>
+          </div>
+          <div className="quiz-danger-zone">
+            {confirmDelete ? (
+              <>
+                <span>Delete this quiz?</span>
+                <button type="button" className="btn btn-danger" onClick={deleteQuiz}>
+                  Delete
+                </button>
+                <button type="button" className="btn btn-link" onClick={() => setConfirmDelete(false)}>
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button type="button" className="btn btn-link btn-danger" onClick={() => setConfirmDelete(true)}>
+                Delete quiz
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {screen === 'play' && sitting && current && currentQi !== null && (
+        <div className="quiz-play">
+          <div className="quiz-progress-row">
+            <span className="meta">
+              Question {pos + 1} of {sitting.order.length}
+            </span>
+            {exam && <span className="meta">Checked at the end</span>}
+          </div>
+          <div
+            className="quiz-progress"
+            role="progressbar"
+            aria-label="Progress"
+            aria-valuemin={0}
+            aria-valuemax={sitting.order.length}
+            aria-valuenow={pos + 1}
+          >
+            <div className="quiz-progress-bar" style={{ width: `${((pos + 1) / sitting.order.length) * 100}%` }} />
+          </div>
+          <h3 className="quiz-prompt" tabIndex={-1} ref={promptRef}>
+            {current.prompt}
+          </h3>
+          <ol className="quiz-choices">
+            {perm.map((orig, p) => {
+              const isRight = orig === current.answer;
+              const isPicked = picked === p;
+              return (
+                <li key={p}>
+                  <button
+                    type="button"
+                    className={`quiz-choice${revealed && isRight ? ' is-right' : ''}${revealed && isPicked && !isRight ? ' is-wrong' : ''}${
+                      exam && isPicked ? ' is-picked' : ''
+                    }`}
+                    disabled={revealed}
+                    onClick={() => choose(p)}
+                  >
+                    <span className="quiz-choice-key" aria-hidden="true">
+                      {LETTERS[p]}
+                    </span>
+                    <span className="quiz-choice-text">{current.choices[orig]}</span>
+                    {revealed && isRight && (
+                      <span className="quiz-choice-mark" aria-hidden="true">
+                        ✓
+                      </span>
+                    )}
+                    {revealed && isPicked && !isRight && (
+                      <span className="quiz-choice-mark" aria-hidden="true">
+                        ×
+                      </span>
+                    )}
+                    <span className="sr-only">
+                      {revealed && isRight ? 'Right answer. ' : ''}
+                      {revealed && isPicked && !isRight ? 'Your answer, not right. ' : ''}
+                      {exam && isPicked ? 'Selected. ' : ''}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+
+          {revealed && (
+            <div className="quiz-feedback" role="status">
+              {picked !== undefined && perm[picked] === current.answer ? (
+                <p>
+                  <span className="is-right-text">Right.</span> {current.why}
+                </p>
+              ) : (
+                <p>
+                  <span className="is-wrong-text">Not quite.</span> The right answer is {current.choices[current.answer]}. {current.why}
+                </p>
+              )}
+            </div>
+          )}
+          {exam && <p className="meta">You will see how you did at the end.</p>}
+
+          <div className="quiz-play-actions">
+            {exam && pos > 0 && (
+              <button type="button" className="btn btn-outline" onClick={() => setPos(pos - 1)}>
+                Previous
+              </button>
+            )}
+            {onAsk && (
+              <button type="button" className="btn btn-link" onClick={askCurrent}>
+                Ask AI
+              </button>
+            )}
+            <p className="meta quiz-keys">
+              <kbd>1</kbd>–<kbd>6</kbd> or <kbd>A</kbd>–<kbd>F</kbd> to answer · <kbd>Enter</kbd> next
+            </p>
+            {!exam ? (
+              <button type="button" className="btn btn-primary" ref={nextRef} disabled={picked === undefined} onClick={advance}>
+                {pos === sitting.order.length - 1 ? 'See results' : 'Next'}
+              </button>
+            ) : (
+              <button type="button" className="btn btn-primary" onClick={advance}>
+                {pos === sitting.order.length - 1 ? 'See results' : 'Next'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {screen === 'results' && sitting && (
+        <div className="quiz-results">
+          <h3 className="quiz-score" tabIndex={-1} ref={resultsRef} role="status">
+            You got {resultCorrect} of {sitting.order.length} ({pct(resultCorrect, sitting.order.length)}%)
+          </h3>
+          <p className="meta">
+            {sitting.kind === 'full'
+              ? quiz.best
+                ? `Best so far: ${quiz.best.correct}/${quiz.best.total}.`
+                : ''
+              : 'Missed questions only — this score was not saved.'}
+          </p>
+          {resultMissed.length === 0 ? (
+            <p className="meta">Everything right. Nice work.</p>
+          ) : (
+            <>
+              <h4>What you missed</h4>
+              <ul className="quiz-missed">
+                {resultMissed.map(({ qi, q, pickedText }) => (
+                  <li key={qi}>
+                    <p>
+                      <strong>{q.prompt}</strong>
+                    </p>
+                    <p>Your answer: {pickedText ?? '(no answer)'}</p>
+                    <p>Right answer: {q.choices[q.answer]}</p>
+                    {q.why && <p className="meta">{q.why}</p>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div className="quiz-result-actions">
+            {resultMissed.length > 0 && (
+              <button type="button" className="btn btn-primary" onClick={() => startSitting('missed')}>
+                Retry missed
+              </button>
+            )}
+            <button type="button" className="btn btn-outline" onClick={() => startSitting('full')}>
+              Retry all
+            </button>
+            <button type="button" className="btn btn-link" onClick={openEdit}>
+              Edit questions
+            </button>
+            <button type="button" className="btn btn-link" onClick={onBack}>
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+
+      {screen === 'edit' && (
+        <div className="quiz-edit">
+          <h3>Edit questions</h3>
+          {editError && (
+            <p className="alert alert-error" role="alert">
+              {editError}
+            </p>
+          )}
+          {draft.map((d, i) => (
+            <section key={i} className="quiz-edit-q" aria-label={`Question ${i + 1}`}>
+              <div className="quiz-edit-q-head">
+                <strong>Question {i + 1}</strong>
+                <button
+                  type="button"
+                  className="btn btn-link btn-sm"
+                  onClick={() => setDraft((list) => list.filter((_, j) => j !== i))}
+                >
+                  Remove question
+                </button>
+              </div>
+              <label className="quiz-edit-field">
+                Prompt
+                <textarea
+                  className="text-input"
+                  rows={2}
+                  value={d.prompt}
+                  aria-label={`Prompt for question ${i + 1}`}
+                  onChange={(event) =>
+                    setDraft((list) => list.map((q, j) => (j === i ? { ...q, prompt: event.target.value } : q)))
+                  }
+                />
+              </label>
+              {d.choices.map((choice, j) => (
+                <div key={j} className="quiz-edit-choice">
+                  <label className="quiz-edit-right">
+                    <input
+                      type="radio"
+                      name={`quiz-right-${i}`}
+                      checked={d.answer === j}
+                      aria-label={`Right answer: choice ${j + 1} of question ${i + 1}`}
+                      onChange={() => setDraft((list) => list.map((q, k) => (k === i ? { ...q, answer: j } : q)))}
+                    />
+                    Right
+                  </label>
+                  <input
+                    className="text-input"
+                    value={choice}
+                    aria-label={`Choice ${j + 1} for question ${i + 1}`}
+                    onChange={(event) =>
+                      setDraft((list) =>
+                        list.map((q, k) => (k === i ? { ...q, choices: q.choices.map((c, m) => (m === j ? event.target.value : c)) } : q))
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-link btn-sm"
+                    aria-label={`Remove choice ${j + 1} from question ${i + 1}`}
+                    disabled={d.choices.length <= 2}
+                    onClick={() =>
+                      setDraft((list) =>
+                        list.map((q, k) => {
+                          if (k !== i) return q;
+                          const choices = q.choices.filter((_, m) => m !== j);
+                          const answer = q.answer === j ? 0 : q.answer > j ? q.answer - 1 : q.answer;
+                          return { ...q, choices, answer };
+                        })
+                      )
+                    }
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              {d.choices.length < 6 && (
+                <button
+                  type="button"
+                  className="btn btn-link btn-sm"
+                  onClick={() => setDraft((list) => list.map((q, k) => (k === i ? { ...q, choices: [...q.choices, ''] } : q)))}
+                >
+                  Add choice
+                </button>
+              )}
+              <label className="quiz-edit-field">
+                Why (optional)
+                <input
+                  className="text-input"
+                  value={d.why}
+                  aria-label={`Why for question ${i + 1}`}
+                  onChange={(event) => setDraft((list) => list.map((q, k) => (k === i ? { ...q, why: event.target.value } : q)))}
+                />
+              </label>
+            </section>
+          ))}
+          <button
+            type="button"
+            className="btn btn-outline"
+            disabled={draft.length >= 100}
+            onClick={() =>
+              setDraft((list) => [...list, { prompt: '', choices: ['', ''], answer: 0, why: '' }])
+            }
+          >
+            Add question
+          </button>
+          <div className="quiz-result-actions">
+            <button type="button" className="btn btn-primary" onClick={saveEdit}>
+              Save questions
+            </button>
+            <button type="button" className="btn btn-link" onClick={() => setScreen('start')}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

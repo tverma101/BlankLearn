@@ -3,7 +3,7 @@ import { routeHash } from '../route';
 
 /** The one-sentence privacy lines. Everything longer lives in Settings → About & privacy. */
 export const PRIVACY_TEXT = {
-  keys: 'Keys stay in this tab and go only to your AI provider.',
+  keys: 'Keys stay on this device and go only to your AI provider.',
   data: 'Your work saves in this browser, not on a server.'
 } as const;
 

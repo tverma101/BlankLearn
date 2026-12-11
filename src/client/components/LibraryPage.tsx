@@ -1,0 +1,1035 @@
+/**
+ * The library: folders first, then notes, sets and quizzes in one list.
+ * Search looks everywhere; rows can be ticked for set actions, dragged onto
+ * a folder, or moved from the keyboard with "Move to folder".
+ */
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import type { CardPair, SetBackup } from '../cardIO';
+import { LIBRARY_SORT_KEY, LIBRARY_SORTS, readLibrarySort, sortLibrary, type LibrarySort } from '../librarySort';
+import {
+  childFolders,
+  colorFolder,
+  createFolder,
+  folderOptions,
+  folderPath,
+  folderStore,
+  FOLDER_COLORS,
+  MAX_FOLDER_DEPTH,
+  renameFolder,
+  type Folder,
+  type FolderColor
+} from '../folders';
+import { noteStore, notePreview, noteTitle, type Note } from '../notes';
+import { quizStore, type Quiz } from '../quizzes';
+import { dueCount } from '../progress';
+import type { RecentQuiz } from '../recent';
+import { loadProgress } from '../studyStore';
+import { TOP_BOX } from '../../core/review';
+import EmptyState from './EmptyState';
+import FolderArt, { itemsText } from './FolderArt';
+import FolderPicker from './FolderPicker';
+import HoverCard, { SetPeek } from './HoverCard';
+import ImportPanel from './ImportPanel';
+import NavIcon from './NavIcon';
+import ProgressRing from './ProgressRing';
+import type { Mode } from './StudySet';
+import type { ToastValue } from './Toast';
+import '../styles/library.css';
+
+export type LibraryPageProps = {
+  /** Folder on screen; null is the top of the library. */
+  folderId: string | null;
+  sets: readonly RecentQuiz[];
+  openSetId: string | null;
+  day: number;
+  onOpenFolder: (id: string | null) => void;
+  onOpenSet: (id: string) => void;
+  onOpenMode: (id: string, mode: Mode) => void;
+  onOpenNote: (id: string) => void;
+  onOpenQuiz: (id: string) => void;
+  onNewNote: (folderId: string | null) => void;
+  onNewSet: (folderId: string | null) => void;
+  onMakeWithAi: (folderId: string | null) => void;
+  onReview: () => void;
+  onTrySample: () => void;
+  onMoveSets: (ids: readonly string[], folderId: string | null) => void;
+  onDeleteSets: (ids: readonly string[]) => void;
+  onMergeSets: (ids: readonly string[]) => void;
+  onExportSets: (ids: readonly string[]) => void;
+  onImportSet: (cards: CardPair[], title: string, folderId: string | null) => void;
+  onRestoreSet: (backup: SetBackup) => void;
+  importOpen: boolean;
+  onImportOpen: (open: boolean) => void;
+  showToast: (toast: ToastValue) => void;
+};
+
+type Kind = 'set' | 'note' | 'quiz';
+type Tab = 'all' | Kind;
+type Item = {
+  kind: Kind;
+  id: string;
+  title: string;
+  folderId: string | null;
+  updatedAt: number;
+  set?: RecentQuiz;
+  note?: Note;
+  quiz?: Quiz;
+};
+type Payload = { kind: Kind; id: string; ids?: readonly string[] };
+
+const KIND_ICON: Record<Kind, 'set' | 'blanks' | 'test'> = { set: 'set', note: 'blanks', quiz: 'test' };
+
+function formatDate(updatedAt: number): string {
+  const day = 24 * 60 * 60 * 1000;
+  const startOfToday = new Date().setHours(0, 0, 0, 0);
+  if (updatedAt >= startOfToday) return 'Today';
+  if (updatedAt >= startOfToday - day) return 'Yesterday';
+  return new Date(updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+/** Arrow-key handling shared by the menus on this page. */
+function menuKeys(event: KeyboardEvent<HTMLElement>, close: () => void, focusBack?: () => void) {
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"], [data-menu-stop]')];
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+    focusBack?.();
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    const next = items[(at + step + items.length) % items.length];
+    next?.focus();
+  } else if (event.key === 'Home') {
+    event.preventDefault();
+    items[0]?.focus();
+  } else if (event.key === 'End') {
+    event.preventDefault();
+    items[items.length - 1]?.focus();
+  } else if (event.key === 'Tab') {
+    close();
+  }
+}
+
+/** Close a menu when a press lands outside it. */
+function useOutsideClose(ref: { current: HTMLElement | null }, open: boolean, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const onPress = (event: PointerEvent) => {
+      if (ref.current && event.target instanceof Node && !ref.current.contains(event.target)) close();
+    };
+    document.addEventListener('pointerdown', onPress);
+    return () => document.removeEventListener('pointerdown', onPress);
+  }, [ref, open, close]);
+}
+
+export default function LibraryPage(props: LibraryPageProps) {
+  const { folderId, sets, openSetId, day, showToast } = props;
+  const folders = folderStore.useAll();
+  const notes = noteStore.useAll();
+  const quizzes = quizStore.useAll();
+
+  const [search, setSearch] = useState('');
+  const [sort, setSortState] = useState<LibrarySort>(readLibrarySort);
+  const [tab, setTab] = useState<Tab>('all');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [newOpen, setNewOpen] = useState(false);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [folderMenuId, setFolderMenuId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [movingFolderId, setMovingFolderId] = useState<string | null>(null);
+  const [moveFor, setMoveFor] = useState<string | null>(null);
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [dropOn, setDropOn] = useState<string | null>(null);
+  const newMenuRef = useRef<HTMLDivElement>(null);
+  const folderMenuRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<Payload | null>(null);
+  const newButtonRef = useRef<HTMLButtonElement>(null);
+
+  useOutsideClose(newMenuRef, newOpen, () => setNewOpen(false));
+  useOutsideClose(folderMenuRef, folderMenuId !== null, () => setFolderMenuId(null));
+
+  const folderIds = new Set(folders.map((f) => f.id));
+  /** A folder that no longer exists counts as no folder. */
+  const inFolder = (id: string | null | undefined): string | null => (id && folderIds.has(id) ? id : null);
+  const folderName = (id: string | null): string => folderPath(folders, id).map((f) => f.name).join(' / ');
+  const currentId = inFolder(folderId);
+  const currentFolder = currentId ? folders.find((f) => f.id === currentId) : undefined;
+  const path = folderPath(folders, currentId);
+
+  const query = search.trim().toLowerCase();
+  const searching = query.length > 0;
+
+  const allItems: Item[] = [
+    ...sets.map((set) => ({ kind: 'set' as const, id: set.id, title: set.title, folderId: inFolder(set.folderId), updatedAt: set.updatedAt, set })),
+    ...notes.map((note) => ({ kind: 'note' as const, id: note.id, title: noteTitle(note), folderId: inFolder(note.folderId), updatedAt: note.updatedAt, note })),
+    ...quizzes.map((quiz) => ({ kind: 'quiz' as const, id: quiz.id, title: quiz.title, folderId: inFolder(quiz.folderId), updatedAt: quiz.updatedAt, quiz }))
+  ];
+  const matches = (item: Item): boolean => {
+    if (item.kind === 'set') return item.title.toLowerCase().includes(query) || (item.set?.sourceMarkdown.toLowerCase().includes(query) ?? false);
+    if (item.kind === 'note') return item.title.toLowerCase().includes(query) || (item.note?.body.toLowerCase().includes(query) ?? false);
+    return item.title.toLowerCase().includes(query);
+  };
+  const scoped = searching ? allItems.filter(matches) : allItems.filter((i) => i.folderId === currentId);
+  const shownFolders = searching
+    ? folders.filter((f) => f.name.toLowerCase().includes(query))
+    : childFolders(folders, currentId);
+
+  const presentKinds = (['note', 'set', 'quiz'] as Kind[]).filter((k) => scoped.some((i) => i.kind === k));
+  const visible = tab === 'all' ? scoped : scoped.filter((i) => i.kind === tab);
+  const scopedSets = scoped.filter((i) => i.kind === 'set').map((i) => i.set!);
+  const orderedSets = sortLibrary(scopedSets, sort, day);
+  const shown: Item[] = (() => {
+    if (tab !== 'all') {
+      if (tab === 'set') {
+        const byId = new Map(visible.map((i) => [i.id, i]));
+        return orderedSets.flatMap((s) => byId.get(s.id) ?? []);
+      }
+      return sort === 'az' ? [...visible].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }) || b.updatedAt - a.updatedAt) : [...visible].sort((a, b) => b.updatedAt - a.updatedAt);
+    }
+    if (sort === 'az') return [...visible].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }) || b.updatedAt - a.updatedAt);
+    if (sort === 'recent') return [...visible].sort((a, b) => b.updatedAt - a.updatedAt);
+    const byId = new Map(visible.map((i) => [i.id, i]));
+    const setRows = orderedSets.flatMap((s) => byId.get(s.id) ?? []);
+    const rest = visible.filter((i) => i.kind !== 'set').sort((a, b) => b.updatedAt - a.updatedAt);
+    return [...setRows, ...rest];
+  })();
+
+  const itemCount = (id: string): number =>
+    allItems.filter((i) => i.folderId === id).length + childFolders(folders, id).length;
+
+  const totalDue = sets.reduce((n, s) => n + dueCount(loadProgress(s.id), day), 0);
+  const setsMemorized = sets.reduce((n, s) => n + Object.values(loadProgress(s.id).review).filter((r) => r.box === TOP_BOX).length, 0);
+  const libraryEmpty = sets.length === 0 && notes.length === 0 && quizzes.length === 0 && folders.length === 0;
+  const totalItems = sets.length + notes.length + quizzes.length;
+  const selectedSets = sets.filter((s) => selected.includes(s.id));
+  const visibleSets = shown.filter((i) => i.kind === 'set').map((i) => i.set!);
+
+  const setSort = (next: LibrarySort) => {
+    setSortState(next);
+    try {
+      localStorage.setItem(LIBRARY_SORT_KEY, next);
+    } catch {
+      // Private window refusing storage: the order still applies this visit.
+    }
+  };
+
+  const applyMove = (item: Item, folderId: string | null) => {
+    if (item.kind === 'set') props.onMoveSets([item.id], folderId);
+    else if (item.kind === 'note') noteStore.change(item.id, (n) => ({ ...n, folderId }));
+    else quizStore.change(item.id, (q) => ({ ...q, folderId }));
+  };
+  const moveItem = (item: Item, folderId: string | null) => {
+    if (item.folderId === folderId) return;
+    const before = item.folderId;
+    applyMove(item, folderId);
+    showToast({
+      text: folderId ? `Moved ${item.title} to ${folderName(folderId)}.` : `Moved ${item.title} to Library.`,
+      undo: () => applyMove(item, before)
+    });
+  };
+
+  const deleteNote = (note: Note) => {
+    noteStore.remove(note.id);
+    const title = noteTitle(note);
+    showToast({
+      text: `Deleted ${title}.`,
+      undo: () => noteStore.put(note),
+      group: { key: 'delete-notes', count: 1, label: (n) => `Deleted ${n} notes.` }
+    });
+  };
+  const deleteQuiz = (quiz: Quiz) => {
+    quizStore.remove(quiz.id);
+    showToast({
+      text: `Deleted ${quiz.title}.`,
+      undo: () => quizStore.put(quiz),
+      group: { key: 'delete-quizzes', count: 1, label: (n) => `Deleted ${n} quizzes.` }
+    });
+  };
+
+  /** Deleting a folder moves everything in it to its parent; Undo puts it all back. */
+  const deleteFolder = (folder: Folder) => {
+    const parent = inFolder(folder.parentId);
+    const subs = folders.filter((f) => f.parentId === folder.id);
+    const childSets = sets.filter((s) => inFolder(s.folderId) === folder.id);
+    const childNotes = notes.filter((n) => inFolder(n.folderId) === folder.id);
+    const childQuizzes = quizzes.filter((q) => inFolder(q.folderId) === folder.id);
+    const apply = (toFolder: string | null) => {
+      subs.forEach((f) => folderStore.change(f.id, (row) => ({ ...row, parentId: toFolder })));
+      if (childSets.length) props.onMoveSets(childSets.map((s) => s.id), toFolder);
+      childNotes.forEach((n) => noteStore.change(n.id, (row) => ({ ...row, folderId: toFolder })));
+      childQuizzes.forEach((q) => quizStore.change(q.id, (row) => ({ ...row, folderId: toFolder })));
+    };
+    folderStore.remove(folder.id);
+    apply(parent);
+    if (currentId === folder.id) props.onOpenFolder(parent);
+    showToast({
+      text: `Deleted folder ${folder.name}.`,
+      undo: () => {
+        folderStore.put(folder);
+        apply(folder.id);
+      }
+    });
+  };
+
+  const moveFolder = (folder: Folder, parentId: string | null) => {
+    const before = inFolder(folder.parentId);
+    if (before === parentId) return;
+    folderStore.change(folder.id, (f) => ({ ...f, parentId }));
+    showToast({
+      text: parentId ? `Moved folder ${folder.name} to ${folderName(parentId)}.` : `Moved folder ${folder.name} to Library.`,
+      undo: () => folderStore.change(folder.id, (f) => ({ ...f, parentId: before }))
+    });
+  };
+
+  const descendants = (id: string): Set<string> => {
+    const found = new Set<string>();
+    const walk = (parent: string) => childFolders(folders, parent).forEach((f) => { found.add(f.id); walk(f.id); });
+    walk(id);
+    return found;
+  };
+
+  const payloadOf = (event: DragEvent, payload: Payload) => {
+    dragRef.current = payload;
+    try {
+      event.dataTransfer.setData('text/plain', JSON.stringify(payload));
+      event.dataTransfer.effectAllowed = 'move';
+    } catch {
+      // The in-page payload above still carries the drop.
+    }
+  };
+  const dropPayload = (event: DragEvent): Payload | null => {
+    if (dragRef.current) return dragRef.current;
+    try {
+      const text = event.dataTransfer.getData('text/plain');
+      const parsed = JSON.parse(text) as Payload;
+      return parsed && typeof parsed.id === 'string' ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+  const dropOnFolder = (event: DragEvent, folderId: string | null) => {
+    event.preventDefault();
+    setDropOn(null);
+    const payload = dropPayload(event);
+    dragRef.current = null;
+    if (!payload) return;
+    const source = allItems.find((i) => i.kind === payload.kind && i.id === payload.id);
+    if (!source) return;
+    if (payload.kind === 'set' && payload.ids && payload.ids.length > 1) {
+      const moving = sets.filter((s) => payload.ids!.includes(s.id) && inFolder(s.folderId) !== folderId);
+      if (!moving.length) return;
+      const before = moving.map((s) => ({ id: s.id, folderId: inFolder(s.folderId) }));
+      props.onMoveSets(moving.map((s) => s.id), folderId);
+      showToast({
+        text: folderId ? `Moved ${moving.length} sets to ${folderName(folderId)}.` : `Moved ${moving.length} sets to Library.`,
+        undo: () => before.forEach((b) => props.onMoveSets([b.id], b.folderId))
+      });
+      return;
+    }
+    moveItem(source, folderId);
+  };
+
+  const createNewFolder = () => {
+    const folder = createFolder(newFolderName, currentId);
+    if (!folder) return;
+    setNewFolderOpen(false);
+    setNewFolderName('');
+    showToast({ text: `Created folder ${folder.name}.` });
+  };
+
+  const newItems: Array<[string, () => void]> = [
+    ['Note', () => props.onNewNote(currentId)],
+    ['Study set', () => props.onNewSet(currentId)],
+    [
+      'Folder',
+      () => {
+        setNewFolderOpen(true);
+        setNewFolderName('');
+      }
+    ],
+    ['Make with AI', () => props.onMakeWithAi(currentId)],
+    ['Import', () => props.onImportOpen(true)]
+  ];
+
+  const focusMenuFirst = (selector: string) => {
+    const run = () => document.querySelector<HTMLElement>(selector)?.focus();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+    else setTimeout(run, 0);
+  };
+
+  const folderCard = (folder: Folder): ReactNode => {
+    const count = itemCount(folder.id);
+    const countText = itemsText(count);
+    const parentName = folderPath(folders, folder.parentId)[0] ? folderName(inFolder(folder.parentId)) : '';
+    const metaText = searching && parentName ? `${parentName} · ${countText}` : countText;
+    const menuOpen = folderMenuId === folder.id;
+    const hidden = new Set([folder.id, ...descendants(folder.id)]);
+    const moveOptions = folderOptions(folders).filter(
+      (o) => !hidden.has(o.id) && folderPath(folders, o.id).length < MAX_FOLDER_DEPTH
+    );
+    return (
+      <li key={folder.id} className="lib-folder-li">
+        <div
+          className={`lib-folder c-${folder.color}${dropOn === folder.id ? ' is-drop' : ''}`}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDropOn(folder.id);
+          }}
+          onDragLeave={() => setDropOn((at) => (at === folder.id ? null : at))}
+          onDrop={(event) => dropOnFolder(event, folder.id)}
+        >
+          <FolderArt items={count} />
+          <div className="lib-folder-row">
+            <span className="lib-folder-text">
+              <button type="button" className="lib-folder-name" onClick={() => props.onOpenFolder(folder.id)}>
+                {folder.name}
+              </button>
+              <span className="meta lib-folder-count">{metaText}</span>
+            </span>
+            <span className="lib-menu-wrap" ref={menuOpen ? folderMenuRef : undefined}>
+              <button
+                type="button"
+                className="lib-more"
+                aria-label={`More actions for ${folder.name}`}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setFolderMenuId(menuOpen ? null : folder.id)}
+                onKeyDown={(event) => {
+                  if (event.key === 'ArrowDown' && !menuOpen) {
+                    event.preventDefault();
+                    setFolderMenuId(folder.id);
+                    focusMenuFirst(`[data-folder-menu="${folder.id}"] [role="menuitem"]`);
+                  }
+                }}
+              >
+                <span aria-hidden="true">…</span>
+              </button>
+              {menuOpen && (
+                <span
+                  className="lib-menu lib-folder-menu"
+                  role="menu"
+                  aria-label={`Actions for ${folder.name}`}
+                  data-folder-menu={folder.id}
+                  onKeyDown={(event) =>
+                    menuKeys(event, () => setFolderMenuId(null), () =>
+                      [...document.querySelectorAll<HTMLElement>('[aria-label]')].find((el) => el.getAttribute('aria-label') === `More actions for ${folder.name}`)?.focus()
+                    )
+                  }
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="lib-menu-item"
+                    onClick={() => {
+                      setFolderMenuId(null);
+                      setRenamingId(folder.id);
+                      setRenameDraft(folder.name);
+                    }}
+                  >
+                    Rename
+                  </button>
+                  <span className="lib-menu-label">Colour</span>
+                  <span className="lib-swatches" role="group" aria-label="Colour">
+                    {FOLDER_COLORS.map((color: FolderColor) => (
+                      <button
+                        key={color}
+                        type="button"
+                        data-menu-stop=""
+                        className={`lib-swatch c-${color}${folder.color === color ? ' is-on' : ''}`}
+                        aria-label={`Colour ${color}`}
+                        aria-pressed={folder.color === color}
+                        onClick={() => {
+                          colorFolder(folder.id, color);
+                          setFolderMenuId(null);
+                        }}
+                      />
+                    ))}
+                  </span>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="lib-menu-item"
+                    onClick={() => {
+                      setFolderMenuId(null);
+                      setMovingFolderId(folder.id);
+                    }}
+                  >
+                    Move to…
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="lib-menu-item lib-menu-danger"
+                    onClick={() => {
+                      setFolderMenuId(null);
+                      deleteFolder(folder);
+                    }}
+                  >
+                    Delete
+                  </button>
+                </span>
+              )}
+            </span>
+          </div>
+          {renamingId === folder.id && (
+            <span className="lib-folder-rename">
+              <input
+                className="text-input lib-rename-input"
+                aria-label={`Rename ${folder.name}`}
+                value={renameDraft}
+                maxLength={60}
+                autoFocus
+                onChange={(event) => setRenameDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    renameFolder(folder.id, renameDraft);
+                    setRenamingId(null);
+                  } else if (event.key === 'Escape') {
+                    event.preventDefault();
+                    setRenamingId(null);
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!renameDraft.trim()}
+                onClick={() => {
+                  renameFolder(folder.id, renameDraft);
+                  setRenamingId(null);
+                }}
+              >
+                Save
+              </button>
+              <button type="button" className="btn btn-link" onClick={() => setRenamingId(null)}>
+                Cancel
+              </button>
+            </span>
+          )}
+          {movingFolderId === folder.id && (
+            <span className="lib-folder-move">
+              <label className="meta" htmlFor={`lib-move-${folder.id}`}>
+                Move to
+              </label>
+              <select
+                id={`lib-move-${folder.id}`}
+                className="text-input lib-folder-move-select"
+                aria-label={`Move ${folder.name} to folder`}
+                value={inFolder(folder.parentId) ?? ''}
+                onChange={(event) => {
+                  moveFolder(folder, event.target.value || null);
+                  setMovingFolderId(null);
+                }}
+              >
+                <option value="">Top level</option>
+                {moveOptions.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="btn btn-link" onClick={() => setMovingFolderId(null)}>
+                Cancel
+              </button>
+            </span>
+          )}
+        </div>
+      </li>
+    );
+  };
+
+  const folderMeta = (item: Item): string | null => (searching && item.folderId ? folderName(item.folderId) : null);
+  const setMeta = (item: Item): string => {
+    const progress = loadProgress(item.id);
+    const mastered = Object.values(progress.mastery).filter((level) => level === 3).length;
+    const due = dueCount(progress, day);
+    return [
+      formatDate(item.updatedAt),
+      progress.cardCount === null ? null : `${progress.cardCount} cards`,
+      progress.cardCount ? `${mastered} mastered` : null,
+      due ? `${due} due` : null,
+      progress.testBest === null ? null : `test ${progress.testBest}%`,
+      folderMeta(item)
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  };
+  const noteMetaOf = (item: Item): string =>
+    [formatDate(item.updatedAt), item.note ? notePreview(item.note) || null : null, folderMeta(item)].filter(Boolean).join(' · ');
+  const quizMetaOf = (item: Item): string =>
+    [
+      `${item.quiz?.questions.length ?? 0} question${item.quiz?.questions.length === 1 ? '' : 's'}`,
+      item.quiz?.best ? `best ${item.quiz.best.correct}/${item.quiz.best.total}` : null,
+      formatDate(item.updatedAt),
+      folderMeta(item)
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+  const summaryParts: string[] = [];
+  const count = (n: number, one: string, many: string) => n > 0 && summaryParts.push(`${n} ${n === 1 ? one : many}`);
+  if (currentFolder) {
+    const here = allItems.filter((item) => item.folderId === currentFolder.id);
+    count(here.filter((item) => item.kind === 'set').length, 'set', 'sets');
+    count(here.filter((item) => item.kind === 'note').length, 'note', 'notes');
+    count(here.filter((item) => item.kind === 'quiz').length, 'quiz', 'quizzes');
+  } else if (sets.length) summaryParts.push(`${sets.length} ${sets.length === 1 ? 'set' : 'sets'} in this browser`);
+  else if (totalItems) summaryParts.push(`${totalItems} ${totalItems === 1 ? 'item' : 'items'} in this browser`);
+  if (!currentFolder && sets.length && notes.length) summaryParts.push(`${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`);
+  if (!currentFolder && sets.length && quizzes.length) summaryParts.push(`${quizzes.length} ${quizzes.length === 1 ? 'quiz' : 'quizzes'}`);
+  if (!currentFolder && sets.length) summaryParts.push(`${totalDue} due today`, `${setsMemorized} memorized`);
+
+  const shownFoldersVisible = tab === 'all' || !searching ? shownFolders : [];
+
+  return (
+    <section className="library lib-page" aria-labelledby="library-heading">
+      {currentFolder && (
+        <nav
+          className={`crumb lib-crumb${dropOn === '__top__' ? ' is-drop' : ''}`}
+          aria-label="Breadcrumb"
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDropOn('__top__');
+          }}
+          onDragLeave={() => setDropOn((at) => (at === '__top__' ? null : at))}
+          onDrop={(event) => dropOnFolder(event, null)}
+        >
+          <ol>
+            <li>
+              <button type="button" className="crumb-link" onClick={() => props.onOpenFolder(null)}>
+                Library
+              </button>
+            </li>
+            {path.map((folder, i) =>
+              i === path.length - 1 ? (
+                <li key={folder.id}>
+                  <span aria-current="page">{folder.name}</span>
+                </li>
+              ) : (
+                <li key={folder.id}>
+                  <button type="button" className="crumb-link" onClick={() => props.onOpenFolder(folder.id)}>
+                    {folder.name}
+                  </button>
+                </li>
+              )
+            )}
+          </ol>
+        </nav>
+      )}
+      <div className="page-head-row">
+        <h2 id="library-heading" className="page-title">
+          {currentFolder?.name ?? 'Library'}
+        </h2>
+        <div className="page-tools lib-tools">
+          {totalDue > 0 && (
+            <button type="button" className="btn btn-link" onClick={props.onReview}>
+              Review {totalDue} due
+            </button>
+          )}
+          <span className="lib-new-wrap" ref={newMenuRef}>
+            <button
+              ref={newButtonRef}
+              type="button"
+              className="btn btn-primary lib-new-button"
+              aria-haspopup="menu"
+              aria-expanded={newOpen}
+              onClick={() => setNewOpen((open) => !open)}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowDown' && !newOpen) {
+                  event.preventDefault();
+                  setNewOpen(true);
+                  focusMenuFirst('[data-new-menu] [role="menuitem"]');
+                }
+              }}
+            >
+              New <span aria-hidden="true">▾</span>
+            </button>
+            {newOpen && (
+              <span
+                className="lib-menu lib-new-menu"
+                role="menu"
+                aria-label="New"
+                data-new-menu=""
+                onKeyDown={(event) => menuKeys(event, () => setNewOpen(false), () => newButtonRef.current?.focus())}
+              >
+                {newItems.map(([label, run]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    role="menuitem"
+                    className="lib-menu-item"
+                    onClick={() => {
+                      setNewOpen(false);
+                      run();
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </span>
+            )}
+          </span>
+          <button type="button" className="btn btn-link" aria-expanded={props.importOpen} onClick={() => props.onImportOpen(!props.importOpen)}>
+            Import set
+          </button>
+        </div>
+      </div>
+      {summaryParts.length > 0 && <p className="meta set-meta">{summaryParts.join(' · ')}</p>}
+      {props.importOpen && (
+        <ImportPanel
+          askTitle
+          actionLabel={(n) => `Create set with ${n} ${n === 1 ? 'card' : 'cards'}`}
+          onImport={(pairs, title) => props.onImportSet(pairs, title, currentId)}
+          onBackup={(backup) => props.onRestoreSet(backup)}
+          onCancel={() => props.onImportOpen(false)}
+        />
+      )}
+      {newFolderOpen && (
+        <div className="lib-new-folder">
+          <label className="sr-only" htmlFor="lib-new-folder-name">
+            New folder name
+          </label>
+          <input
+            id="lib-new-folder-name"
+            className="text-input lib-new-folder-input"
+            value={newFolderName}
+            placeholder="Folder name"
+            maxLength={60}
+            autoFocus
+            onChange={(event) => setNewFolderName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                createNewFolder();
+              } else if (event.key === 'Escape') {
+                event.preventDefault();
+                setNewFolderOpen(false);
+              }
+            }}
+          />
+          <button type="button" className="btn btn-primary btn-sm" disabled={!newFolderName.trim()} onClick={createNewFolder}>
+            Create folder
+          </button>
+          <button type="button" className="btn btn-link" onClick={() => setNewFolderOpen(false)}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {(totalItems > 1 || searching) && (
+        <div className="library-search lib-search">
+          {(totalItems > 3 || searching) && (
+            <>
+              <label className="sr-only" htmlFor="library-search">
+                Search library
+              </label>
+              <input
+                id="library-search"
+                className="text-input"
+                type="search"
+                value={search}
+                placeholder="Search titles and notes"
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              {searching && (
+                <span className="meta">
+                  {shown.length + shownFoldersVisible.length} of {allItems.length + folders.length}
+                </span>
+              )}
+            </>
+          )}
+          <label className="sort-pick">
+            <span className="meta">Sort</span>
+            <select className="model-picker" value={sort} onChange={(event) => setSort(event.target.value as LibrarySort)}>
+              {LIBRARY_SORTS.map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+      {presentKinds.length > 1 && (
+        <div className="lib-tabs" role="group" aria-label="Filter by type">
+          <button type="button" className={`lib-tab${tab === 'all' ? ' is-on' : ''}`} aria-pressed={tab === 'all'} onClick={() => setTab('all')}>
+            All
+          </button>
+          {presentKinds.map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              className={`lib-tab${tab === kind ? ' is-on' : ''}`}
+              aria-pressed={tab === kind}
+              onClick={() => setTab(kind)}
+            >
+              {kind === 'note' ? 'Notes' : kind === 'set' ? 'Sets' : 'Quizzes'}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="rule" aria-hidden="true" />
+      {searching && shown.length === 0 && shownFoldersVisible.length === 0 && (
+        <p className="meta lib-no-match">
+          {sets.length > 0 && notes.length === 0 && quizzes.length === 0 && folders.length === 0 ? (
+            <>No set matches “{search.trim()}”.</>
+          ) : (
+            <>Nothing matches “{search.trim()}”.</>
+          )}{' '}
+          <button type="button" className="btn btn-link" onClick={() => setSearch('')}>
+            Clear search
+          </button>
+        </p>
+      )}
+      {shownFoldersVisible.length > 0 && (
+        <ul className="lib-folders" aria-label="Folders">
+          {shownFoldersVisible.map(folderCard)}
+        </ul>
+      )}
+      {libraryEmpty ? (
+        <EmptyState
+          icon="library"
+          title="Nothing saved yet"
+          actions={
+            <>
+              <button type="button" className="btn btn-primary" onClick={() => props.onNewSet(null)}>
+                Make a set
+              </button>
+              <button type="button" className="btn btn-outline" onClick={() => props.onNewNote(null)}>
+                New note
+              </button>
+              <button type="button" className="btn btn-outline" onClick={props.onTrySample}>
+                Try the sample
+              </button>
+            </>
+          }
+        >
+          Sets you make are kept in this browser, with their progress. Notes and quizzes live here too. You can also import cards from a
+          spreadsheet, Quizlet or Anki.
+        </EmptyState>
+      ) : currentId && !searching && shownFoldersVisible.length === 0 && shown.length === 0 ? (
+        <EmptyState
+          icon="library"
+          title="Nothing here yet"
+          actions={
+            <>
+              <button type="button" className="btn btn-primary" onClick={() => props.onNewNote(currentId)}>
+                New note
+              </button>
+              <button type="button" className="btn btn-outline" onClick={() => props.onNewSet(currentId)}>
+                New set
+              </button>
+            </>
+          }
+        >
+          Notes, sets and quizzes you put in {currentFolder?.name} will show up here.
+        </EmptyState>
+      ) : (
+        <>
+          {shown.length > 0 && (
+            <ul className="lead-list lib-items">
+              {shown.map((item) => {
+                const isSet = item.kind === 'set';
+                const progress = isSet ? loadProgress(item.id) : null;
+                const mastered = progress ? Object.values(progress.mastery).filter((level) => level === 3).length : 0;
+                const due = progress ? dueCount(progress, day) : 0;
+                const ticked = isSet && selected.includes(item.id);
+                const isOpen = isSet && item.id === openSetId;
+                const key = `${item.kind}-${item.id}`;
+                const meta = item.kind === 'set' ? setMeta(item) : item.kind === 'note' ? noteMetaOf(item) : quizMetaOf(item);
+                const lead = (
+                  <button
+                    type="button"
+                    className="lead"
+                    onClick={() =>
+                      item.kind === 'set' ? props.onOpenSet(item.id) : item.kind === 'note' ? props.onOpenNote(item.id) : props.onOpenQuiz(item.id)
+                    }
+                  >
+                    <span className={`lib-type-icon c-${item.kind === 'set' ? 'cobalt' : item.kind === 'note' ? 'mint' : 'violet'}`} aria-hidden="true">
+                      <NavIcon name={KIND_ICON[item.kind]} />
+                    </span>
+                    {isSet &&
+                      (progress?.cardCount ? (
+                        <ProgressRing value={mastered} max={progress.cardCount} />
+                      ) : (
+                        <span className="ring-gap" aria-hidden="true" />
+                      ))}
+                    <span className="lead-title">{item.title}</span>
+                    <span className="lead-dots" aria-hidden="true" />
+                    <span className="lead-meta">{meta}</span>
+                    <span className="lead-go" aria-hidden="true">
+                      {isOpen ? 'Resume' : 'Open'}
+                    </span>
+                  </button>
+                );
+                return (
+                  <li
+                    key={key}
+                    className={`library-row lib-row${ticked ? ' is-selected' : ''}`}
+                    draggable
+                    onDragStart={(event) => payloadOf(event, { kind: item.kind, id: item.id, ids: isSet && ticked ? [...selected] : [item.id] })}
+                    onDragEnd={() => {
+                      dragRef.current = null;
+                      setDropOn(null);
+                    }}
+                  >
+                    {isSet ? (
+                      <input
+                        type="checkbox"
+                        className="row-check"
+                        aria-label={`Select ${item.title}`}
+                        checked={ticked}
+                        onChange={(event) =>
+                          setSelected((list) => (event.target.checked ? [...list, item.id] : list.filter((id) => id !== item.id)))
+                        }
+                      />
+                    ) : (
+                      <span className="lib-row-spacer" aria-hidden="true" />
+                    )}
+                    {isSet && progress ? (
+                      <HoverCard
+                        card={
+                          <SetPeek
+                            title={item.title}
+                            cards={progress.cardCount}
+                            mastered={mastered}
+                            facts={[
+                              due ? `${due} due` : 'nothing due',
+                              progress.testBest === null ? null : `test best ${progress.testBest}%`,
+                              `saved ${formatDate(item.updatedAt)}`
+                            ].filter((f): f is string => Boolean(f))}
+                            onMode={(mode) => props.onOpenMode(item.id, mode)}
+                          />
+                        }
+                      >
+                        {lead}
+                      </HoverCard>
+                    ) : (
+                      lead
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-link lib-row-move"
+                      aria-label={`Move ${item.title} to folder`}
+                      aria-expanded={moveFor === key}
+                      onClick={() => {
+                        setBulkMoveOpen(false);
+                        setMoveFor((at) => (at === key ? null : key));
+                      }}
+                    >
+                      Move
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-link library-delete"
+                      aria-label={`Delete ${item.title}`}
+                      onClick={() => {
+                        if (item.kind === 'set') {
+                          props.onDeleteSets([item.id]);
+                          setSelected((list) => list.filter((id) => id !== item.id));
+                        } else if (item.kind === 'note' && item.note) deleteNote(item.note);
+                        else if (item.kind === 'quiz' && item.quiz) deleteQuiz(item.quiz);
+                      }}
+                    >
+                      Delete
+                    </button>
+                    {moveFor === key && (
+                      <span className="lib-move-pop">
+                        <FolderPicker
+                          id={`move-${key}`}
+                          label={`Folder for ${item.title}`}
+                          value={item.folderId}
+                          onChange={(folderId) => {
+                            moveItem(item, folderId);
+                            setMoveFor(null);
+                          }}
+                        />
+                        <button type="button" className="btn btn-link" onClick={() => setMoveFor(null)}>
+                          Cancel
+                        </button>
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {tab !== 'all' && shown.length === 0 && scoped.length > 0 && (
+            <p className="meta">
+              No {tab === 'note' ? 'notes' : tab === 'set' ? 'sets' : 'quizzes'} here.
+            </p>
+          )}
+          {tab === 'all' && shown.length === 0 && shownFoldersVisible.length > 0 && !searching && (
+            <p className="meta">No notes, sets or quizzes here yet.</p>
+          )}
+        </>
+      )}
+      {selectedSets.length > 0 && (
+        <>
+          <div className="bulk-bar" role="toolbar" aria-label="Selected sets">
+            <span className="bulk-count" aria-live="polite">
+              {selectedSets.length} selected
+            </span>
+            {selectedSets.length < visibleSets.length && (
+              <button type="button" className="btn btn-link" onClick={() => setSelected(visibleSets.map((s) => s.id))}>
+                Select all
+              </button>
+            )}
+            <span className="grow" />
+            {selectedSets.length > 1 && (
+              <button type="button" className="btn btn-link" onClick={() => props.onMergeSets(selectedSets.map((s) => s.id))}>
+                Merge
+              </button>
+            )}
+            <button type="button" className="btn btn-link" onClick={() => props.onExportSets(selectedSets.map((s) => s.id))}>
+              Download notes
+            </button>
+            <button type="button" className="btn btn-link" aria-expanded={bulkMoveOpen} onClick={() => setBulkMoveOpen((open) => !open)}>
+              Move to…
+            </button>
+            <button
+              type="button"
+              className="btn btn-link btn-danger"
+              onClick={() => {
+                props.onDeleteSets(selectedSets.map((s) => s.id));
+                setSelected([]);
+              }}
+            >
+              Delete
+            </button>
+            <button type="button" className="toast-x" aria-label="Clear selection" onClick={() => setSelected([])}>
+              ×
+            </button>
+          </div>
+          {bulkMoveOpen && (
+            <div className="lib-move-pop lib-bulk-move">
+              <FolderPicker
+                id="bulk-move-folder"
+                label="Move selected sets to folder"
+                value={null}
+                onChange={(folderId) => {
+                  const ids = selectedSets.map((s) => s.id);
+                  const before = selectedSets.map((s) => ({ id: s.id, folderId: inFolder(s.folderId) }));
+                  props.onMoveSets(ids, folderId);
+                  setBulkMoveOpen(false);
+                  setSelected([]);
+                  showToast({
+                    text: folderId ? `Moved ${ids.length} sets to ${folderName(folderId)}.` : `Moved ${ids.length} sets to Library.`,
+                    undo: () => before.forEach((b) => props.onMoveSets([b.id], b.folderId))
+                  });
+                }}
+              />
+              <button type="button" className="btn btn-link" onClick={() => setBulkMoveOpen(false)}>
+                Cancel
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

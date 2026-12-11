@@ -1,235 +1,160 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import Create from '../../src/client/components/Create';
-import { forgetAllKeys } from '../../src/client/ai/keyStore';
-import { loadCreations, newCreation, saveCreations } from '../../src/client/ai/create';
-import type { AiSettings } from '../../src/client/ai/connections';
-import { applyCardEdits, extractCards } from '../../src/core/facts';
+import { loadCreations } from '../../src/client/ai/create';
+import { parseAiSettings, type AiSettings } from '../../src/client/ai/connections';
+import { setApiKey } from '../../src/client/ai/keyStore';
 import { startMockAiServer, type MockAiServer } from '../e2e/mock-ai-server';
-import { makeGenerateResponse } from './fixtures';
 
-const NOTES = '# Cells\n\n- **Mitochondria**: makes ATP\n- **Ribosome**: makes proteins\n- **Nucleus**: holds DNA\n';
-const SETS = [{ id: 'aaaa1111', title: 'Cells', sourceMarkdown: NOTES }];
-
-function provider(mock: MockAiServer, model: string): AiSettings {
+vi.mock('../../src/client/components/FolderPicker', async () => {
+  const React = await import('react');
+  type P = { value: string | null; onChange: (id: string | null) => void; label?: string; id?: string };
   return {
-    connections: [
-      {
-        id: 'mock',
-        type: 'custom',
-        name: 'Mock provider',
-        baseUrl: mock.baseUrl,
-        picked: [model],
-        defaultModel: model,
-        models: [],
-        fetchedAt: null,
-        disabled: false,
-        test: null
-      }
-    ],
-    active: { connectionId: 'mock', model }
+    default: ({ value, onChange, label, id }: P) =>
+      React.createElement(
+        'label',
+        null,
+        label ?? 'Folder',
+        React.createElement(
+          'select',
+          { 'aria-label': label ?? 'Folder', id, value: value ?? '', onChange: (e: { target: { value: string } }) => onChange(e.target.value || null) },
+          React.createElement('option', { value: '' }, 'No folder'),
+          React.createElement('option', { value: 'folder1' }, 'Biology')
+        )
+      )
   };
-}
+});
 
-/** Serve the public study routes locally; provider calls go to the real mock server. */
-function installRoutes(mock: MockAiServer) {
-  const original = globalThis.fetch;
-  const calls: Array<{ url: string; init?: RequestInit }> = [];
+let server: MockAiServer;
+
+/** Local API calls (card extraction) stay local and empty; AI calls go to the mock provider. */
+function installRoutes() {
+  const realFetch = globalThis.fetch.bind(globalThis);
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: unknown, init?: RequestInit) => {
-      const url = String(input);
-      if (url.startsWith(mock.baseUrl)) return original(url, init);
-      calls.push({ url, init });
-      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-      switch (url) {
-        case '/api/cards':
-          return { ok: true, status: 200, text: async () => JSON.stringify({ cards: applyCardEdits(extractCards(body.sourceMarkdown), body.edits) }) } as Response;
-        case '/api/generate':
-          return { ok: true, status: 200, text: async () => JSON.stringify(makeGenerateResponse()) } as Response;
-        case '/api/test':
-          return {
-            ok: true,
-            status: 200,
-            text: async () =>
-              JSON.stringify({
-                testId: 'prepare-test',
-                questions: [{ id: 'q1', type: 'written', answerSide: 'term', prompt: 'Which organelle makes ATP?' }],
-                warnings: []
-              })
-          } as Response;
-        case '/api/learn/round':
-          return {
-            ok: true,
-            status: 200,
-            text: async () =>
-              JSON.stringify({
-                questions: [{ id: 'l1', cardId: 'card1', type: 'choice', prompt: 'Which organelle makes ATP?', options: ['Nucleus', 'Mitochondria'] }],
-                counts: [0, 0, 0, 3],
-                done: false
-              })
-          } as Response;
-        default:
-          return { ok: false, status: 404, text: async () => '{"code":"NOT_FOUND"}' } as Response;
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/cards') || url.includes('/api/count')) {
+        return new Response(JSON.stringify({ sourceMarkdown: '', cards: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
       }
+      return realFetch(input, init);
     })
   );
-  return calls;
 }
 
-let mock: MockAiServer | null = null;
-afterEach(async () => {
-  cleanup();
-  vi.unstubAllGlobals();
-  await mock?.close();
-  mock = null;
+function settingsFor(model: string): AiSettings {
+  return parseAiSettings({
+    connections: [
+      { id: 'c1', name: 'Mock', type: 'custom', baseUrl: server.baseUrl, picked: [model], defaultModel: model, models: [{ id: model }], fetchedAt: 1 }
+    ],
+    active: { connectionId: 'c1', model }
+  });
+}
+
+function renderCreate(model: string) {
+  const onSave = vi.fn().mockResolvedValue(undefined);
+  render(
+    <Create
+      sets={[]}
+      startSetId={null}
+      startNoteId={null}
+      startFolderId={null}
+      ai={settingsFor(model)}
+      onAiChange={vi.fn()}
+      onManage={vi.fn()}
+      onPrivacy={vi.fn()}
+      onSave={onSave}
+      onAddCards={vi.fn()}
+    />
+  );
+  return { onSave };
+}
+
+async function make(topic = 'Cells') {
+  fireEvent.change(screen.getByLabelText('What are you studying?'), { target: { value: topic } });
+  fireEvent.click(screen.getByRole('button', { name: 'Make' }));
+}
+
+beforeAll(async () => {
+  server = await startMockAiServer({ port: 0 });
+});
+
+afterAll(async () => {
+  await server.close();
 });
 
 beforeEach(() => {
   localStorage.clear();
-  forgetAllKeys();
+  server.requests.length = 0;
+  setApiKey('c1', 'sk-test');
+  installRoutes();
 });
 
-function mountCreate(ai: AiSettings) {
-  return render(
-    <Create
-      sets={SETS}
-      startSetId="aaaa1111"
-      ai={ai}
-      maxOutputTokens={4_096}
-      onAiChange={() => {}}
-      onManage={() => {}}
-      onPrivacy={() => {}}
-      onCreateSet={() => {}}
-      onAddCards={() => {}}
-      onCreateNotes={() => {}}
-    />
-  );
-}
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
 
-function renderCreate(ai: AiSettings) {
-  mountCreate(ai);
-  fireEvent.click(screen.getByRole('radio', { name: 'Complete study set' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-}
+describe('Create against the mock provider', () => {
+  it('makes everything in one request and saves the notes it got', async () => {
+    const { onSave } = renderCreate('mock-create');
+    await make();
+    await screen.findByRole('button', { name: 'Save' });
 
-const chatRequests = (server: MockAiServer) => server.requests.filter((request) => request.url === '/v1/chat/completions');
+    const chats = server.requests.filter((r) => r.url?.includes('/chat/completions'));
+    expect(chats).toHaveLength(1);
+    const messages = (chats[0]?.body as { messages?: Array<{ content: string }> } | undefined)?.messages ?? [];
+    const prompt = messages.map((m) => m.content).join('\n');
+    expect(prompt).toContain('Make study material about: Cells');
+    expect(prompt).toContain('```cards');
+    expect(prompt).toContain('```quiz');
+    expect(screen.getByText(/Mitochondria/)).toBeTruthy();
 
-describe('Create complete set against the mock provider', () => {
-  it('generates and validates a set for every selected mode', async () => {
-    mock = await startMockAiServer();
-    const calls = installRoutes(mock);
-    renderCreate(provider(mock, 'mock-create'));
-    const readiness = await screen.findByRole('region', { name: 'Mode readiness' });
-    for (const label of ['Fill-in blanks', 'Flashcards', 'Learn', 'Practice test', 'Match', 'Free recall', 'Spaced review']) {
-      expect(within(readiness).getByText(new RegExp(label))).toBeTruthy();
-    }
-    expect(await screen.findByRole('button', { name: 'Save as set & study' })).toBeTruthy();
-    expect(mock.requests.filter((request) => request.url === '/v1/chat/completions')).toHaveLength(1);
-    expect(calls.filter((call) => call.url === '/api/test' || call.url === '/api/learn/round')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    const made = onSave.mock.calls[0]?.[0] ?? {};
+    expect(made.notes).toContain('Mitochondria');
+    expect(made).not.toHaveProperty('cards');
+    expect(made).not.toHaveProperty('quiz');
+
+    await waitFor(() => expect(loadCreations()).toHaveLength(1));
+    const saved = loadCreations()[0];
+    expect(saved?.state.topic).toBe('Cells');
+    expect(saved?.state.turns).toHaveLength(2);
   });
 
-  it('validates notes the model wrapped in a Markdown fence without a repair call (#211)', async () => {
-    mock = await startMockAiServer();
-    const calls = installRoutes(mock);
-    renderCreate(provider(mock, 'mock-create-fenced'));
-    expect(await screen.findByRole('button', { name: 'Save as set & study' }, { timeout: 5_000 })).toBeTruthy();
-    expect(mock.requests.filter((request) => request.url === '/v1/chat/completions')).toHaveLength(1);
-    const checked = calls.find((call) => call.url === '/api/cards');
-    expect(JSON.parse(String(checked?.init?.body)).sourceMarkdown).toBe(NOTES.trim());
+  it('unwraps notes the model fenced as markdown', async () => {
+    const { onSave } = renderCreate('mock-create-fenced');
+    await make();
+    await screen.findByRole('button', { name: 'Save' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    const notes = (onSave.mock.calls[0]?.[0] as { notes?: string } | undefined)?.notes ?? '';
+    expect(notes).toContain('# Cells');
+    expect(notes).not.toContain('```markdown');
   });
 
-  it('makes one bounded repair when the first mock reply cannot support the modes', async () => {
-    mock = await startMockAiServer();
-    installRoutes(mock);
-    renderCreate(provider(mock, 'mock-create-repair'));
-    expect(await screen.findByRole('button', { name: 'Save as set & study' }, { timeout: 5_000 })).toBeTruthy();
-    // A later local re-check (here, turning a mode off) is not described as a repair.
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Match' }));
-    expect(screen.queryByText(/repairing once/)).toBeNull();
-    expect(await screen.findByRole('button', { name: 'Save as set & study' })).toBeTruthy();
-    const replies = mock.requests.filter((request) => request.url === '/v1/chat/completions');
-    expect(replies).toHaveLength(2);
-    const repair = replies[1]?.body as { messages?: Array<{ content?: string }> } | undefined;
-    expect(repair?.messages?.at(-1)?.content).toMatch(/failed validation/);
+  it('stops a slow stream and closes the connection', async () => {
+    renderCreate('mock-delay');
+    await make();
+    const stop = await screen.findByRole('button', { name: 'Stop' });
+    await waitFor(() => expect(server.requests.some((r) => r.url?.includes('/chat/completions'))).toBe(true));
+    fireEvent.click(stop);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make' })).toBeTruthy());
+    expect(server.requests.filter((r) => r.url?.includes('/chat/completions'))).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('shows no Save when the mock provider keeps returning unusable material', async () => {
-    mock = await startMockAiServer();
-    installRoutes(mock);
-    renderCreate(provider(mock, 'mock-create-bad'));
-    const readiness = await screen.findByRole('region', { name: 'Mode readiness' }, { timeout: 5_000 });
-    expect(within(readiness).getByRole('alert').textContent).toContain('Nothing has been saved');
-    expect(screen.queryByRole('button', { name: 'Save as set & study' })).toBeNull();
-    expect(mock.requests.filter((request) => request.url === '/v1/chat/completions')).toHaveLength(2);
-  });
-
-  it('treats a malformed mock stream as an error without offering Save', async () => {
-    mock = await startMockAiServer();
-    installRoutes(mock);
-    renderCreate(provider(mock, 'mock-malformed'));
-    const alert = await screen.findByRole('alert', {}, { timeout: 5_000 });
-    expect(alert.textContent).toMatch(/Nothing has been saved|could not read|empty reply/i);
-    expect(screen.queryByRole('button', { name: 'Save as set & study' })).toBeNull();
-    expect(mock.requests.filter((request) => request.url === '/v1/chat/completions')).toHaveLength(2);
-  });
-
-  it('stops a slow mock reply without offering Save', async () => {
-    mock = await startMockAiServer();
-    installRoutes(mock);
-    renderCreate(provider(mock, 'mock-delay'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
-    expect(screen.queryByRole('button', { name: 'Save as set & study' })).toBeNull();
-    expect(mock.requests.filter((request) => request.url === '/v1/chat/completions').length).toBeLessThanOrEqual(1);
-  });
-
-  it('offers Save again after reopening a validated set, checking it locally for its own modes (#210)', async () => {
-    mock = await startMockAiServer();
-    const calls = installRoutes(mock);
-    const ai = provider(mock, 'mock-create');
-    mountCreate(ai);
-    fireEvent.click(screen.getByRole('radio', { name: 'Complete study set' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Match' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-    expect(await screen.findByRole('button', { name: 'Save as set & study' })).toBeTruthy();
-    await waitFor(() => expect(loadCreations()[0]?.state.turns.at(-1)?.role).toBe('assistant'));
-    expect(loadCreations()[0]?.state.modes).not.toContain('match');
-
-    cleanup();
-    calls.length = 0;
-    mountCreate(ai);
-    expect(await screen.findByRole('button', { name: 'Save as set & study' })).toBeTruthy();
-    const readiness = screen.getByRole('region', { name: 'Mode readiness' });
-    expect(within(readiness).queryByText(/Match/)).toBeNull();
-    expect(within(readiness).getByText(/Free recall/)).toBeTruthy();
-    expect((screen.getByRole('checkbox', { name: 'Match' }) as HTMLInputElement).checked).toBe(false);
-    expect(calls.filter((call) => call.url === '/api/cards')).toHaveLength(1);
-    expect(chatRequests(mock)).toHaveLength(1);
-  });
-
-  it('keeps each reopened creation\'s readiness to itself (#210)', async () => {
-    mock = await startMockAiServer();
-    const calls = installRoutes(mock);
-    const complete = (topic: string, reply: string, id: string, now: number) =>
-      newCreation({ kind: 'complete', count: 20, topic, setId: null, turns: [{ role: 'user', content: topic }, { role: 'assistant', content: reply }] }, { id, now });
-    // An older save from before modes were kept: it is checked for every mode.
-    saveCreations([complete('good notes', NOTES, 'good', 2), complete('bad notes', '# Empty\n\nNothing here.', 'bad', 1)]);
-    mountCreate(provider(mock, 'mock-create'));
-    expect(await screen.findByRole('button', { name: 'Save as set & study' })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'bad notes' }));
-    expect(screen.queryByRole('button', { name: 'Save as set & study' })).toBeNull();
-    const readiness = await screen.findByRole('region', { name: 'Mode readiness' });
-    expect((await within(readiness).findByRole('alert')).textContent).toContain('Nothing has been saved');
-    expect(screen.queryByRole('button', { name: 'Save as set & study' })).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'good notes' }));
-    expect(within(screen.getByRole('region', { name: 'Mode readiness' })).queryByRole('alert')).toBeNull();
-    expect(await screen.findByRole('button', { name: 'Save as set & study' })).toBeTruthy();
-    // One local check per opening: good, bad, good again.
-    expect(calls.filter((call) => call.url === '/api/cards')).toHaveLength(3);
-    expect(chatRequests(mock)).toHaveLength(0);
+  it('shows the provider error without leaking the key', async () => {
+    renderCreate('mock-401');
+    await make();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Incorrect API key');
+    expect(alert.textContent).not.toContain('sk-test');
   });
 });

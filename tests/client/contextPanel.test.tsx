@@ -1,77 +1,90 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import Assistant from '../../src/client/components/Assistant';
-import { newConnection, type AiConnection, type AiSettings } from '../../src/client/ai/connections';
+import { CONVERSATIONS_KEY } from '../../src/client/ai/conversations';
+import { newConnection, type AiSettings } from '../../src/client/ai/connections';
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
+import Assistant from '../../src/client/components/Assistant';
 
-const KEY = 'sk-test-context-1234567890';
+const KEY = '[REDACTED]';
+const SET = { id: 'set1', title: 'Cell biology', sourceMarkdown: '# Cells\n\n- **Mitochondria**: makes ATP\n' };
 
-function settings(models: AiConnection['models']): AiSettings {
-  const conn: AiConnection = { ...newConnection('openai', []), models };
-  return { connections: [conn], active: { connectionId: conn.id, model: conn.defaultModel } };
+function props(context = 200_000) {
+  setApiKey('openai', KEY);
+  const conn = { ...newConnection('openai', []), models: [{ id: 'gpt-4.1-mini', context }] };
+  const ai: AiSettings = { connections: [conn], active: { connectionId: conn.id, model: 'gpt-4.1-mini' } };
+  return {
+    sets: [SET],
+    contextSetId: '' as string | null,
+    ai,
+    onAiChange: () => {},
+    onManage: () => {},
+    onPrivacy: () => {},
+    onCreate: () => {},
+    onCreateSet: () => {},
+    onAddCards: () => {},
+    onClose: () => {},
+    request: null
+  };
 }
-
-const props = (ai: AiSettings) => ({
-  sets: [],
-  contextSetId: null,
-  ai,
-  onAiChange: () => {},
-  onManage: () => {},
-  onPrivacy: () => {},
-  onCreate: () => {},
-  onCreateSet: () => {},
-  onAddCards: () => {},
-  onClose: () => {},
-  request: null
-});
 
 beforeEach(() => {
   localStorage.clear();
   forgetAllKeys();
-  setApiKey('openai', KEY);
+  vi.unstubAllGlobals();
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => (fn(0), 0));
 });
 afterEach(cleanup);
 
-describe('Ask composer context meter', () => {
-  it('names the exact notes section a fitting request leaves out, without sending it', () => {
-    const conn = newConnection('openai', []);
-    const notes = `# Cells\n\n${'mitochondria make atp '.repeat(1_000)}`;
-    render(
-      <Assistant
-        {...props(settings([{ id: conn.defaultModel, context: 5_000 }]))}
-        sets={[{ id: 'aaaa1111', title: 'Cells', sourceMarkdown: notes }]}
-        contextSetId="aaaa1111"
-        maxOutputTokens={2_048}
-      />
-    );
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Explain cells' } });
-    expect(screen.getByText(/max output tokens/)).toBeTruthy();
-    const alert = screen.getByRole('alert').textContent ?? '';
-    expect(alert).toMatch(/over .*window/);
-    expect(alert).toContain('To fit, remove');
-    expect(alert).toContain('notes “Cells”');
-    expect(alert).toContain('Nothing is removed or sent automatically');
-    expect(alert).not.toContain('Nothing is being removed automatically');
-    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+describe('when a request cannot fit the model', () => {
+  it('stops the send with one short human message and no numbers', () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 500 }));
+    vi.stubGlobal('fetch', fetchMock);
+    // Many large turns: the request cannot fit a 5,000-window model.
+    const history = Array.from({ length: 30 }, (_, i) => ({
+      role: i % 2 ? ('assistant' as const) : ('user' as const),
+      content: 'word '.repeat(4_000),
+      at: i + 1
+    }));
+    localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify([{ id: 'conv0001', title: 'Earlier conversation', createdAt: 1, updatedAt: 2, messages: history }]));
+    render(<Assistant {...props(5000)} contextSetId="set1" />);
+    expect(screen.getByText(/This is too long for/)).toBeTruthy();
+    expect(screen.getByText(/Remove an attachment or start a new chat\./)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\d[\d,]*\s*(tokens|k tokens|\$)/);
+    expect(document.body.textContent).not.toContain('Send anyway');
+    expect(document.body.textContent).not.toContain('could cost');
+    const send = screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'hi' } });
+    fireEvent.click(send);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('asks for a second confirmation when the estimated maximum cost passes the threshold', () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
-    const conn = newConnection('openai', []);
-    render(
-      <Assistant
-        {...props(settings([{ id: conn.defaultModel, context: 200_000, priceIn: 100, priceOut: 100 }]))}
-        maxOutputTokens={4_096}
-        costWarnUsd={0.01}
-      />
+  it('sends at once: there is no estimate line and no cost confirmation', async () => {
+    const sent: any[] = [];
+    const sse = (chunks: string[]) =>
+      new Response(
+        new ReadableStream({
+          start: (c) => (chunks.forEach((x) => c.enqueue(new TextEncoder().encode(x))), c.close())
+        }),
+        { status: 200 }
+      );
+    const data = (v: unknown) => `data: ${JSON.stringify(v)}\n\n`;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: unknown, init?: RequestInit) => {
+        sent.push(JSON.parse(String(init?.body)));
+        return sse([data({ choices: [{ index: 0, delta: { content: 'Sure.' } }] }), data({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }), 'data: [DONE]\n\n']);
+      })
     );
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Explain cells' } });
-    expect(screen.getByRole('status').textContent).toMatch(/could cost up to/);
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Send anyway' })).toBeTruthy();
-    vi.unstubAllGlobals();
+    render(<Assistant {...props()} />);
+    expect(document.body.textContent).not.toMatch(/could cost|Send anyway|tokens|est\.? \$|per M/);
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    });
+    await screen.findByText('Sure.');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].messages.at(-1)).toMatchObject({ role: 'user', content: 'Hello' });
   });
 });

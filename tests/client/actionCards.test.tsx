@@ -65,13 +65,23 @@ function fakeTools(over: Partial<AppTools> = {}): AppTools {
     createSet: vi.fn(async () => ({ setId: 'new00001', created: true })),
     addCards: vi.fn(async () => ({ added: 2, skipped: 0, before: {}, after: { added: [] } })),
     createNotesSet: vi.fn(async () => ({ setId: 'notes001', created: true })),
+    moveSet: vi.fn(async () => true),
+    folders: () => [],
+    notes: () => [],
+    quizzes: () => [],
+    createFolder: vi.fn(() => null),
+    createNote: vi.fn((input) => ({ id: 'note00001', title: input.title, body: input.markdown, folderId: input.folderId ?? null, createdAt: 1, updatedAt: 1, setId: null })),
+    createQuiz: vi.fn(() => null),
+    moveItem: vi.fn(() => true),
+    undoItem: vi.fn(() => true),
     undoCreate: vi.fn(() => true),
     undoAdd: vi.fn(() => true),
     ...over
-  };
+  } as AppTools;
 }
 
-function props(tools: AppTools, autoApprove: readonly ('create_set' | 'add_cards' | 'create_notes_set')[] = []) {
+/** confirmSaves defaults on here, so the card flows stay exercised; the immediate path passes false. */
+function props(tools: AppTools, confirmSaves = true) {
   setApiKey('openai', KEY);
   const conn = newConnection('openai', []);
   const ai: AiSettings = { connections: [conn], active: { connectionId: conn.id, model: 'gpt-4.1-mini' } };
@@ -88,7 +98,7 @@ function props(tools: AppTools, autoApprove: readonly ('create_set' | 'add_cards
     onClose: () => {},
     request: null,
     tools,
-    autoApprove
+    confirmSaves
   };
 }
 
@@ -127,12 +137,12 @@ describe('assistant action cards (AI-6)', () => {
     await act(async () => {
       fireEvent.click(within(proposed).getByRole('button', { name: 'Create' }));
     });
-    expect(tools.createSet).toHaveBeenCalledWith(CARDS, 'Organelles');
+    expect(tools.createSet).toHaveBeenCalledWith(CARDS, 'Organelles', null);
     await screen.findByText('Saved your set.');
     const done = card(/^Done: Create set “Organelles”/);
     expect(done.className).toContain('is-done');
     expect(within(done).getByText('Saved as a set.')).toBeTruthy();
-    expect(toolResult(sent[1])).toEqual({ setId: 'new00001', title: 'Organelles', cards: 2 });
+    expect(toolResult(sent[1])).toEqual({ setId: 'new00001', title: 'Organelles', cards: 2, folderId: null });
 
     // Undo, while it's offered, uses the app's own undo and stays in the transcript.
     fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
@@ -177,20 +187,36 @@ describe('assistant action cards (AI-6)', () => {
     expect(card(/^Done: Add 1 card to “Cell biology”/)).toBeTruthy();
   });
 
-  it('runs reads at once, and auto-approve is off until the learner turns it on', async () => {
-    expect(parseSettings(null).autoApprove).toEqual([]);
-    expect(parseSettings('{}').autoApprove).toEqual([]);
-    expect(parseSettings(JSON.stringify({ autoApprove: ['create_set', 'delete_set', 'add_cards', 7] })).autoApprove).toEqual(['create_set', 'add_cards']);
-
+  it('runs reads at once, and a save runs straight away unless confirmSaves is on', async () => {
     const tools = fakeTools();
     installAi([() => call('r1', 'list_sets', {}), () => call('c1', 'add_cards', { setId: SET.id, cards: CARDS }), () => say('Added.')]);
-    render(<Assistant {...props(tools, ['add_cards'])} />);
+    render(<Assistant {...props(tools, false)} />);
     await ask('Add to my cell set');
     await screen.findByText('Added.');
     expect(screen.getByText('Look at your sets').closest('.action-read')?.className).toContain('is-done');
     expect(tools.addCards).toHaveBeenCalledTimes(1);
-    expect(card(/^Done: Add 2 cards/)).toBeTruthy();
+    const done = card(/^Done: Add 2 cards/);
+    expect(done.className).toContain('is-done');
     expect(screen.queryByText('Needs your OK')).toBeNull();
+    // The finished card links to the set it touched.
+    expect(within(done).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe(`#/set/${SET.id}`);
+  });
+
+  it('a save made straight away shows Open and Undo, and Undo refuses when the item has changed', async () => {
+    const tools = fakeTools({
+      createNote: vi.fn((input: { title: string; markdown: string; folderId?: string | null }) => ({ id: 'note00001', title: input.title, body: input.markdown, folderId: input.folderId ?? null, createdAt: 5, updatedAt: 5, setId: null })),
+      undoItem: vi.fn(() => false)
+    });
+    installAi([() => call('c1', 'create_note', { title: 'Cells', markdown: '# Cells\n\nNotes.' }), () => say('Saved.')]);
+    render(<Assistant {...props(tools, false)} />);
+    await ask('Save a note on cells');
+    await screen.findByText('Saved.');
+    expect(tools.createNote).toHaveBeenCalledWith({ title: 'Cells', markdown: '# Cells\n\nNotes.', folderId: null });
+    const done = card(/^Done: Save note “Cells”/);
+    expect(within(done).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/note/note00001');
+    fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
+    expect(tools.undoItem).toHaveBeenCalledWith('note', 'note00001', 5);
+    expect(within(done).getByText("Couldn't undo: it has changed since.")).toBeTruthy();
   });
 
   it('shows failures, and never runs unknown tools or bad input', async () => {
@@ -201,7 +227,7 @@ describe('assistant action cards (AI-6)', () => {
       () => call('c1', 'create_set', { title: 'Big', cards: CARDS }),
       () => say('That failed.')
     ]);
-    render(<Assistant {...props(tools, ['create_set'])} />);
+    render(<Assistant {...props(tools, false)} />);
     await ask('Do things');
     await screen.findByText('That failed.');
     expect(tools.addCards).not.toHaveBeenCalled();
@@ -216,11 +242,11 @@ describe('assistant action cards (AI-6)', () => {
   it('says so when Undo would touch later changes', async () => {
     const tools = fakeTools({ undoAdd: vi.fn(() => false) });
     installAi([() => call('c1', 'add_cards', { setId: SET.id, cards: CARDS }), () => say('Added.')]);
-    render(<Assistant {...props(tools, ['add_cards'])} />);
+    render(<Assistant {...props(tools, false)} />);
     await ask('Add');
     await screen.findByText('Added.');
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(within(card(/^Done: Add 2 cards/)).getByText("Couldn't undo: the set has changed since.")).toBeTruthy();
+    expect(within(card(/^Done: Add 2 cards/)).getByText("Couldn't undo: it has changed since.")).toBeTruthy();
   });
 
   it('keeps the transcript, draft and card states when the panel closes and reopens', async () => {
@@ -273,6 +299,7 @@ describe('undo in the app (AI-6)', () => {
     render(<App />);
     fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: NOTES } });
     fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Fill in blanks/ }));
     await screen.findByLabelText('Blank 1');
     fireEvent.keyDown(window, { key: 'j', metaKey: true });
     await screen.findByLabelText('Message');
@@ -286,12 +313,9 @@ describe('undo in the app (AI-6)', () => {
     await openAsk();
     const before = loadProgress(id).edits;
     await ask('Add two cards');
-    const proposed = await screen.findByRole('group', { name: /^Needs your OK: Add 2 cards/ });
-    expect(loadProgress(id).edits).toEqual(before);
-    await act(async () => {
-      fireEvent.click(within(proposed).getByRole('button', { name: 'Add' }));
-    });
+    // Saves run straight away in the app now (no confirmSaves wired yet).
     await screen.findByText('Added them.');
+    expect(card(/^Done: Add 2 cards/)).toBeTruthy();
     expect(loadProgress(id).edits.added?.map((c) => c.term)).toEqual(['Ribosome', 'Nucleus']);
     fireEvent.click(within(card(/^Done: Add 2 cards/)).getByRole('button', { name: 'Undo' }));
     expect(loadProgress(id).edits).toEqual(before);
@@ -311,13 +335,7 @@ describe('undo in the app (AI-6)', () => {
     await openAsk();
     const had = loadRecent().map((s) => s.id);
     await ask('Make a set');
-    await act(async () => {
-      fireEvent.click(within(await screen.findByRole('group', { name: /^Needs your OK: Create set/ })).getByRole('button', { name: 'Create' }));
-    });
-    // The second call sees the set the first one made.
-    await act(async () => {
-      fireEvent.click(within(await screen.findByRole('group', { name: /^Needs your OK: Add 1 card to “Organelles”/ })).getByRole('button', { name: 'Add' }));
-    });
+    // Both saves run straight away; the second call sees the set the first one made.
     await screen.findByText('Made it.');
     const made = loadRecent().find((s) => !had.includes(s.id));
     expect(made?.id).toBe(newId);
