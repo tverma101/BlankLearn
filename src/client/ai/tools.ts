@@ -552,7 +552,7 @@ const moveToFolder: RegisteredTool<{ kind: 'set' | 'note' | 'quiz'; id: string; 
     const exists =
       kind === 'note' ? context.notes().some((n) => n.id === id) : context.quizzes().some((q) => q.id === id);
     if (!exists) throw new Error(`No saved ${kind} has the id ${id}. Call list_library for ids.`);
-    context.moveItem(kind, id, folder);
+    if (!context.moveItem(kind, id, folder)) throw new Error(`The ${kind} could not be moved. Call list_library for ids.`);
     return { kind, id, folderId: folder };
   }
 };
