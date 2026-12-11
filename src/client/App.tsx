@@ -1477,7 +1477,13 @@ export default function App() {
   useEffect(() => {
     const onPop = () => openRouteRef.current(currentRoute());
     window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
+    // Hash-only navigation can happen while the asynchronous storage cache is
+    // still loading; listening for both keeps an early address from being lost.
+    window.addEventListener('hashchange', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener('hashchange', onPop);
+    };
   }, []);
 
   // Each screen gets its own history entry. A set gets its address once its notes are known.
@@ -1501,6 +1507,13 @@ export default function App() {
   useEffect(() => {
     if (!routeKey || typeof window === 'undefined') return;
     const first = firstRouteSync.current;
+    // A hash typed or navigated to while storage was loading is the user's
+    // address, not a stale first render to overwrite. Follow it once instead
+    // of replacing it back to Home.
+    if (first && location.hash && location.hash !== routeKey) {
+      openRouteRef.current(currentRoute());
+      return;
+    }
     firstRouteSync.current = false;
     if (location.hash === routeKey || (!hasHash() && routeKey === '#/')) return;
     const replace = first || replaceRoute.current;
