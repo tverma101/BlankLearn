@@ -229,6 +229,11 @@ describe('library page', () => {
     expect(screen.queryByText('Nothing here yet')).toBeNull();
   });
 
+  it('leaves for the library when the folder in the address is gone', () => {
+    const { props } = setup({ folderId: 'zzzzzzzzzz', sets: [makeSet('Rivers')] });
+    expect(props.onOpenFolder).toHaveBeenCalledWith(null);
+  });
+
   it('hides the type filter when only one type is around', () => {
     setup({ sets: [makeSet('Rivers'), makeSet('Atoms')] });
     expect(screen.queryByRole('group', { name: 'Filter by type' })).toBeNull();

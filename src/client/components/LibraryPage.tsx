@@ -167,6 +167,11 @@ export default function LibraryPage(props: LibraryPageProps) {
   const folderName = (id: string | null): string => folderPath(folders, id).map((f) => f.name).join(' / ');
   const currentId = inFolder(folderId);
   const currentFolder = currentId ? folders.find((f) => f.id === currentId) : undefined;
+  // A link (or another tab) naming a folder that is gone lands on the library,
+  // address included, instead of showing the top level under the folder's URL.
+  useEffect(() => {
+    if (folderId && !currentFolder) props.onOpenFolder(null);
+  }, [folderId, currentFolder, props]);
   const path = folderPath(folders, currentId);
 
   const query = fold(search);
