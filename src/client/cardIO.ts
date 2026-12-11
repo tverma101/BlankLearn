@@ -287,6 +287,24 @@ export function editProblem(cards: readonly StudyCard[], card: StudyCard, next: 
   return 'This change would remove a card from the set.';
 }
 
+/**
+ * Why adding `next` to `cards` would drop it on save — the same rules
+ * `editProblem` applies to edits — or null when it can be added. `room` is
+ * how many more cards the set can take, when the caller knows it.
+ */
+export function addProblem(cards: readonly StudyCard[], next: CardPair, room?: number): string | null {
+  if (room !== undefined && room <= 0) return `This set is at the ${MAX_CARDS}-card limit.`;
+  const term = plain(next.term);
+  const definition = plain(next.definition);
+  if (!term.trim() || !definition.trim()) return 'A card needs a term and a definition.';
+  if (promptStatesAnswer(definition, term)) return 'The definition gives away the term.';
+  if (promptStatesAnswer(term, definition)) return 'The term gives away the definition.';
+  const key = (s: string) => normalizeAnswer(plain(s));
+  if (cards.some((c) => key(c.term) === key(next.term))) return 'Another card already uses this term.';
+  if (cards.some((c) => key(c.definition) === key(next.definition))) return 'Another card already uses this definition.';
+  return null;
+}
+
 /** Add cards; the server skips any whose term already exists. */
 /**
  * The new cards to add: rows whose term the set doesn't already have, limited

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { MAX_CARDS, type StudyCard } from '../../core/facts';
-import { editProblem, plainTerm as plainKey, type CardPair } from '../cardIO';
+import { addProblem, editProblem, plainTerm as plainKey, type CardPair } from '../cardIO';
 import ImportPanel from './ImportPanel';
 import Md from './Md';
 
@@ -266,7 +266,13 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
           <li className="card-row-edit">
             {editor(
               () => {
-                onAdd([{ term: draft.term.trim(), definition: draft.definition.trim() }]);
+                const next = { term: draft.term.trim(), definition: draft.definition.trim() };
+                const reason = addProblem(cards, next, room);
+                if (reason) {
+                  setProblem(reason);
+                  return;
+                }
+                onAdd([next]);
                 setDraft({ term: '', definition: '' });
               },
               () => setAdding(false)

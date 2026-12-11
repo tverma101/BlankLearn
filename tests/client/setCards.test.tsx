@@ -34,6 +34,29 @@ describe('editing a card', () => {
     expect(screen.queryByLabelText('Term')).toBeNull();
   });
 
+  it('refuses to add a card whose term the set already has, keeping the draft open', () => {
+    const onAdd = vi.fn();
+    render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add card' }));
+    fireEvent.change(field('Term'), { target: { value: 'Osmosis' } });
+    fireEvent.change(field('Definition'), { target: { value: 'Water crossing a membrane.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe('Another card already uses this term.');
+    expect(field('Term').value).toBe('Osmosis');
+  });
+
+  it('refuses to add a card that gives away its own term', () => {
+    const onAdd = vi.fn();
+    render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add card' }));
+    fireEvent.change(field('Term'), { target: { value: 'Diffusion' } });
+    fireEvent.change(field('Definition'), { target: { value: 'Diffusion moves particles.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe('The definition gives away the term.');
+  });
+
   it('refuses a term another card already uses', () => {
     const onEdit = setup();
     fireEvent.change(field('Term'), { target: { value: 'Osmosis' } });
