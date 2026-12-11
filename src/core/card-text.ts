@@ -11,9 +11,20 @@ export const stripEmphasis = (s: string) =>
 
 export const plain = (s: string) => stripEmphasis(s).replace(/\s+/g, ' ').trim();
 
-/** Markdown image syntax is visual content, not typeable answer text. */
-export const stripMarkdownImages = (s: string) =>
-  s.replace(/!\[[^\]]*\]\([^)\s]+(?:\s+["'][^"']*["'])?\)/g, ' ');
+/**
+ * Markdown image syntax is visual content, not typeable answer text. Code and
+ * math spans are masked first because image-looking text there is literal;
+ * a backslash-escaped image is literal too.
+ */
+export const stripMarkdownImages = (s: string) => {
+  const held: string[] = [];
+  const hold = (text: string) => `\uE000BLIMG${held.push(text) - 1}\uE001`;
+  const masked = s
+    .replace(/(`+)([\s\S]*?)\1/g, (match) => hold(match))
+    .replace(/(\$\$[\s\S]*?\$\$|\$[^$\n]+\$)/g, (match) => hold(match));
+  const stripped = masked.replace(/(^|[^\\])!\[[^\]]*\]\([^)\s]+(?:\s+["'][^"']*["'])?\)/g, '$1');
+  return stripped.replace(/\uE000BLIMG(\d+)\uE001/g, (_match, index) => held[Number(index)] ?? '');
+};
 
 
 export const wordsIn = (s: string) => plain(s).split(' ').filter(Boolean);

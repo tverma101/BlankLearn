@@ -348,6 +348,9 @@ describe('typed answers', () => {
     expect(matchTypedAnswer('Mitochondria ![diagram](media:abcdef12)', 'mitochondria')).toEqual({ correct: true, close: false });
     expect(matchTypedAnswer('![diagram](https://example.com/x.png) respiration', 'respiration').correct).toBe(true);
     expect(matchTypedAnswer('![diagram](media:abcdef12)', 'anything').correct).toBe(false);
+    expect(matchTypedAnswer('`![literal](media:abcdef12)`', '`![literal](media:abcdef12)`').correct).toBe(true);
+    expect(matchTypedAnswer('\\![literal](media:abcdef12)', '\\![literal](media:abcdef12)').correct).toBe(true);
+    expect(matchTypedAnswer('$x+![literal](media:abcdef12)$', '$x+![literal](media:abcdef12)$').correct).toBe(true);
   });
 
   it('rejects wrong answers, blanks and typos on short or numeric words', () => {
