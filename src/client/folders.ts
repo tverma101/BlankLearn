@@ -1,6 +1,7 @@
 /** Folders (a class, a unit, anything): optional homes for notes, sets and quizzes. Nothing has to be in one. */
 
 import { createCollection, ID_PATTERN, newId } from './collection';
+import { validExamCapacity, validExamDate } from './exam';
 
 export const FOLDERS_KEY = 'blanklearn:folders:v1';
 export const MAX_FOLDER_NAME = 60;
@@ -16,6 +17,9 @@ export type Folder = {
   /** The folder this one is in; null at the top. */
   parentId: string | null;
   createdAt: number;
+  /** Optional exam date and daily review capacity inherited by sets inside. */
+  examDate?: string;
+  examCapacity?: number;
 };
 
 const cleanName = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, MAX_FOLDER_NAME);
@@ -28,12 +32,16 @@ export function parseFolder(value: unknown): Folder | null {
   const id = folderIdOf(v.id);
   const name = typeof v.name === 'string' ? cleanName(v.name) : '';
   if (!id || !name) return null;
+  const examDate = validExamDate(v.examDate);
+  const examCapacity = validExamCapacity(v.examCapacity);
   return {
     id,
     name,
     color: FOLDER_COLORS.find((c) => c === v.color) ?? 'cobalt',
     parentId: folderIdOf(v.parentId),
-    createdAt: typeof v.createdAt === 'number' && Number.isFinite(v.createdAt) ? v.createdAt : 0
+    createdAt: typeof v.createdAt === 'number' && Number.isFinite(v.createdAt) ? v.createdAt : 0,
+    ...(examDate ? { examDate } : {}),
+    ...(examCapacity ? { examCapacity } : {})
   };
 }
 

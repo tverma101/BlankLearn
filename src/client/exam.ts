@@ -1,0 +1,89 @@
+import type { Folder } from './folders';
+
+function pathOf(folders: readonly Folder[], id: string | null): Folder[] {
+  const path: Folder[] = [];
+  for (let at = id; at; ) {
+    const folder = folders.find((f) => f.id === at);
+    if (!folder || path.includes(folder)) break;
+    path.unshift(folder);
+    at = folder.parentId;
+  }
+  return path;
+}
+
+/** A browser date input's local-calendar value. */
+export const EXAM_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+export const DEFAULT_EXAM_CAPACITY = 20;
+export const MAX_EXAM_CAPACITY = 500;
+
+export type ExamSettings = {
+  examDate?: string;
+  examCapacity?: number;
+};
+
+/** Validate and normalize the whole-local-day exam date stored on a set or folder. */
+export function validExamDate(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !EXAM_DATE_PATTERN.test(value)) return undefined;
+  const [year = 0, month = 0, day = 0] = value.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? value : undefined;
+}
+
+/** A learner-set review capacity, in reviews per day. */
+export function validExamCapacity(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_EXAM_CAPACITY ? value : undefined;
+}
+
+export function cleanExamSettings<T extends Record<string, unknown>>(value: T): Omit<T, 'examDate' | 'examCapacity'> & ExamSettings {
+  const { examDate: _examDate, examCapacity: _examCapacity, ...rest } = value;
+  const examDate = validExamDate(value.examDate);
+  const examCapacity = validExamCapacity(value.examCapacity);
+  return {
+    ...rest,
+    ...(examDate ? { examDate } : {}),
+    ...(examCapacity ? { examCapacity } : {})
+  };
+}
+
+/** The local calendar day number for a date input's value, null for an invalid date. */
+export function examDay(value: string | undefined): number | null {
+  const valid = validExamDate(value);
+  if (!valid) return null;
+  const [year = 0, month = 0, day = 0] = valid.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  return Math.floor((date.getTime() - date.getTimezoneOffset() * 60_000) / 86_400_000);
+}
+
+/** Today's value for a browser date input. */
+export function todayInputValue(now = new Date()): string {
+  const month = `${now.getMonth() + 1}`.padStart(2, '0');
+  const day = `${now.getDate()}`.padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+/** The effective exam settings for a set: its own first, then the nearest folder above it. */
+export function examSettingsForSet(
+  set: { examDate?: string; examCapacity?: number; folderId?: string | null },
+  folders: readonly Folder[]
+): ExamSettings & { inheritedFrom?: string } {
+  let examDate = validExamDate(set.examDate);
+  let examCapacity = validExamCapacity(set.examCapacity);
+  let inheritedFrom: string | undefined;
+  if ((!examDate || !examCapacity) && set.folderId) {
+    for (const folder of [...pathOf(folders, set.folderId)].reverse()) {
+      const folderDate = validExamDate(folder.examDate);
+      const folderCapacity = validExamCapacity(folder.examCapacity);
+      if (!examDate && folderDate) {
+        examDate = folderDate;
+        inheritedFrom = folder.name;
+      }
+      if (!examCapacity && folderCapacity) examCapacity = folderCapacity;
+      if (examDate && examCapacity) break;
+    }
+  }
+  return {
+    ...(examDate ? { examDate } : {}),
+    ...(examCapacity ? { examCapacity } : {}),
+    ...(inheritedFrom ? { inheritedFrom } : {})
+  };
+}

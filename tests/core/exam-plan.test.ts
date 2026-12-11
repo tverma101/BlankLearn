@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { planExam, type ExamPlan } from '../../src/core/exam-plan';
-import { createFsrsState, type FsrsState } from '../../src/core/fsrs';
+import { createFsrsState, reviewFsrs, type FsrsState } from '../../src/core/fsrs';
 import { migrateBoxToFsrs } from '../../src/core/review';
 
 const emptyState = (due = 0): FsrsState => ({
@@ -136,6 +136,18 @@ describe('planExam', () => {
     expect(month).toMatchObject({ reviews: 30, averageReviewsPerDay: 1, requiredDailyCapacity: 10 });
     expect([tomorrow, week, month].every((plan) => plan.achievable)).toBe(true);
     for (const plan of [tomorrow, week, month]) expectPlanConsistent(plan);
+  });
+
+  it('uses the two-day successful-review floor after repeated Again ratings', () => {
+    let state = emptyState();
+    for (let day = 0; day < 5; day += 1) state = reviewFsrs(state, 1, day);
+    const plan = planExam([state], { today: 5, examDay: 8, dailyCapacity: 1 });
+    expect(plan.loads).toEqual([
+      { day: 5, count: 1 },
+      { day: 7, count: 1 },
+    ]);
+    expect(plan.achievable).toBe(true);
+    expectPlanConsistent(plan);
   });
 
   it('is deterministic and leaves the input states untouched', () => {

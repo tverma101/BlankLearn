@@ -25,6 +25,7 @@ import { createNote, noteStore, notePreview, noteTitle, type Note } from '../not
 import type { ImportedCardGroup, ImportedNoteFile } from '../importFiles';
 import { quizStore, type Quiz } from '../quizzes';
 import { activeReviewItems, dueCount, quizDueCount, quizzesDueCount } from '../progress';
+import { DEFAULT_EXAM_CAPACITY, MAX_EXAM_CAPACITY, todayInputValue, validExamCapacity, validExamDate } from '../exam';
 import type { RecentQuiz } from '../recent';
 import { loadProgress } from '../studyStore';
 import { TOP_BOX } from '../../core/review';
@@ -183,6 +184,23 @@ export default function LibraryPage(props: LibraryPageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [folderGone]);
   const path = folderPath(folders, currentId);
+  const changeFolderExam = (change: { examDate?: string | null; examCapacity?: number | null }) => {
+    if (!currentFolder) return;
+    folderStore.change(currentFolder.id, (folder) => {
+      const next = { ...folder };
+      if (change.examDate === null) delete next.examDate;
+      else {
+        const examDate = validExamDate(change.examDate);
+        if (examDate) next.examDate = examDate;
+      }
+      if (change.examCapacity === null) delete next.examCapacity;
+      else {
+        const examCapacity = validExamCapacity(change.examCapacity);
+        if (examCapacity) next.examCapacity = examCapacity;
+      }
+      return next;
+    });
+  };
 
   const query = fold(search);
   const searching = query.length > 0;
@@ -723,6 +741,38 @@ export default function LibraryPage(props: LibraryPageProps) {
         </div>
       </div>
       {summaryParts.length > 0 && <p className="meta set-meta">{summaryParts.join(' · ')}</p>}
+      {currentFolder && (
+        <div className="exam-plan lib-exam-plan" aria-label="Folder exam plan">
+          <div className="exam-controls">
+            <label>
+              Folder exam date
+              <input
+                className="text-input"
+                type="date"
+                min={todayInputValue()}
+                value={currentFolder.examDate ?? ''}
+                onChange={(event) => changeFolderExam({ examDate: event.target.value || null })}
+              />
+            </label>
+            <label>
+              Reviews/day
+              <input
+                className="text-input"
+                type="number"
+                min={1}
+                max={MAX_EXAM_CAPACITY}
+                value={currentFolder.examCapacity ?? DEFAULT_EXAM_CAPACITY}
+                onChange={(event) => {
+                  if (event.target.value === '') return changeFolderExam({ examCapacity: null });
+                  const capacity = Number(event.target.value);
+                  if (Number.isInteger(capacity) && capacity >= 1 && capacity <= MAX_EXAM_CAPACITY) changeFolderExam({ examCapacity: capacity });
+                }}
+              />
+            </label>
+          </div>
+          {currentFolder.examDate && <p className="meta">Sets in this folder use it unless they have their own exam date.</p>}
+        </div>
+      )}
       {props.importOpen && (
         <ImportPanel
           askTitle

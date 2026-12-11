@@ -1,4 +1,7 @@
 import type { StudyCard } from '../../core/facts';
+import { planExam } from '../../core/exam-plan';
+import type { FsrsState } from '../../core/fsrs';
+import { DEFAULT_EXAM_CAPACITY, MAX_EXAM_CAPACITY, examDay, todayInputValue, type ExamSettings } from '../exam';
 import { formatDay, summarize } from '../progress';
 import type { SetProgress } from '../studyStore';
 import Md from './Md';
@@ -8,14 +11,32 @@ type Props = {
   cards: readonly StudyCard[];
   day: number;
   onReview?: () => void;
+  /** Effective set/folder exam settings. Null in the change clears one field. */
+  exam?: ExamSettings & { inheritedFrom?: string };
+  onExamChange?: (change: { examDate?: string | null; examCapacity?: number | null }) => void;
 };
 
 const MODE_LABEL = { notes: 'Blanks', learn: 'Learn', test: 'Test', review: 'Review', recall: 'Recall', arcade: 'Arcade', blocks: 'Blocks' } as const;
 
 /** PRD-4: what is due, what is memorized (top review box), recent accuracy and the cards missed most. All derived from stored attempts. */
-export default function ProgressPanel({ progress, cards, day, onReview }: Props) {
+export default function ProgressPanel({ progress, cards, day, onReview, exam, onExamChange }: Props) {
   const s = summarize(progress, cards, day);
   const pct = cards.length ? Math.round((s.mastered / cards.length) * 100) : 0;
+  const examCapacity = exam?.examCapacity ?? DEFAULT_EXAM_CAPACITY;
+  const targetDay = examDay(exam?.examDate);
+  const states: FsrsState[] = cards.map(
+    (card) =>
+      progress.review[card.id]?.fsrs ?? {
+        stability: 0,
+        difficulty: 0,
+        due: day,
+        lastReview: null,
+        reviews: 0,
+        lapses: 0
+      }
+  );
+  const plan = targetDay === null ? null : planExam(states, { today: day, examDay: targetDay, dailyCapacity: examCapacity });
+  const average = plan ? Math.ceil(plan.averageReviewsPerDay * 10) / 10 : 0;
 
   return (
     <section className="progress-panel" aria-labelledby="progress-heading">
@@ -62,6 +83,55 @@ export default function ProgressPanel({ progress, cards, day, onReview }: Props)
       >
         <div className="meter-fill" style={{ width: `${pct}%` }} />
       </div>
+
+      {onExamChange && (
+        <div className="exam-plan">
+          <div className="exam-controls">
+            <label>
+              Exam date
+              <input
+                className="text-input"
+                type="date"
+                min={todayInputValue()}
+                value={exam?.examDate ?? ''}
+                onChange={(event) => onExamChange({ examDate: event.target.value || null })}
+              />
+            </label>
+            <label>
+              Reviews/day
+              <input
+                className="text-input"
+                type="number"
+                min={1}
+                max={MAX_EXAM_CAPACITY}
+                value={examCapacity}
+                onChange={(event) => {
+                  // Emptying the field drops this set's own capacity so the folder's applies again.
+                  if (event.target.value === '') return onExamChange({ examCapacity: null });
+                  const capacity = Number(event.target.value);
+                  if (Number.isInteger(capacity) && capacity >= 1 && capacity <= MAX_EXAM_CAPACITY) {
+                    onExamChange({ examCapacity: capacity });
+                  }
+                }}
+              />
+            </label>
+          </div>
+          {exam?.inheritedFrom && <p className="meta">Exam date inherited from {exam.inheritedFrom}; changing it here overrides it for this set.</p>}
+          {exam?.examDate && plan && (
+            <p className={plan.achievable ? 'meta exam-ok' : 'exam-warn'} role="status">
+              {plan.days === 0
+                ? plan.unscheduledReviews
+                  ? `Exam day has arrived; ${plan.unscheduledReviews} reviews are already due.`
+                  : 'Exam day has arrived; nothing is due.'
+                : plan.reviews === 0
+                  ? 'Nothing is scheduled before the exam.'
+                  : `${average}/day average · peak ${plan.requiredDailyCapacity}/day · ${
+                      plan.achievable ? `achievable at ${examCapacity}/day` : `not achievable at ${examCapacity}/day`
+                    }`}
+            </p>
+          )}
+        </div>
+      )}
 
       {s.recent.length > 0 ? (
         <figure className="history">

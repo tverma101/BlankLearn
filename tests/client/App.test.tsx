@@ -11,6 +11,7 @@ import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { resetSaveHealth } from '../../src/client/saveHealth';
 import type { GenerateResponse } from '../../src/core/types';
 import { GENERATION_INPUT, makeGenerateResponse, makeGradeResponse } from './fixtures';
+import { buildBackup } from '../../src/client/cardIO';
 
 type RecordedCall = { url: string; method: string; body: any };
 
@@ -695,6 +696,27 @@ describe('paste-first entry', () => {
     await openBlanks();
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
     expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(1);
+  });
+});
+
+describe('set backup restore', () => {
+  it('restores exam settings into a fresh library', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Import set' }));
+    const backup = buildBackup({
+      title: 'Cells',
+      sourceMarkdown: '# Cells\n\nThe mitochondria makes glucose energy.',
+      difficulty: 45,
+      edits: {},
+      cards: [],
+      examDate: '2026-03-01',
+      examCapacity: 12
+    });
+    fireEvent.change(screen.getByLabelText('Cards file'), { target: { files: [new File([backup], 'cells.blanklearn.json', { type: 'application/json' })] } });
+
+    await waitFor(() => expect(loadRecent()[0]).toMatchObject({ examDate: '2026-03-01', examCapacity: 12 }));
   });
 });
 

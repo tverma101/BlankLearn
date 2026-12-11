@@ -11,6 +11,7 @@ import { clientStorage } from './clientStorage';
 import { newId } from './collection';
 import { mergeProgress, progressFrom } from './studyStore';
 import { folderIdOf } from './folders';
+import { validExamCapacity, validExamDate } from './exam';
 
 export const RECENT_KEY = 'blanklearn:recent:v1';
 const MAX_TITLE_CHARS = 60;
@@ -31,6 +32,9 @@ export type RecentQuiz = {
   overrides?: ManualOverrides;
   /** The folder it is in; absent when it isn't in one. */
   folderId?: string | null;
+  /** Optional exam date and daily review capacity for its exam plan. */
+  examDate?: string;
+  examCapacity?: number;
 };
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -177,9 +181,11 @@ export function parseRecent(raw: string | null): RecentQuiz[] {
   return parsed
     .filter(isRecent)
     .map((r) => {
-      const { overrides, folderId, score, legacyId, ...rest } = r;
+      const { overrides, folderId, score, legacyId, examDate, examCapacity, ...rest } = r;
       const folder = folderIdOf(folderId);
       const ok = overridesOf(overrides, r.sourceMarkdown.length);
+      const validDate = validExamDate(examDate);
+      const validCapacity = validExamCapacity(examCapacity);
       // A damaged score (more right than questions, or none at all) would
       // display as an impossible result; the set itself is still usable.
       const usableScore =
@@ -197,7 +203,9 @@ export function parseRecent(raw: string | null): RecentQuiz[] {
         difficulty: Math.min(100, Math.max(0, Math.round(r.difficulty))),
         ...(typeof legacyId === 'string' && isLegacySetId(legacyId) ? { legacyId } : {}),
         ...(ok ? { overrides: ok } : {}),
-        ...(folder ? { folderId: folder } : {})
+        ...(folder ? { folderId: folder } : {}),
+        ...(validDate ? { examDate: validDate } : {}),
+        ...(validCapacity ? { examCapacity: validCapacity } : {})
       };
     })
     .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -477,7 +485,9 @@ export function upsertRecent(
         : null,
     ...(previous?.legacyId ? { legacyId: previous.legacyId } : {}),
     ...(entry.overrides && (entry.overrides.include?.length || entry.overrides.exclude?.length) ? { overrides: entry.overrides } : {}),
-    ...(folderId ? { folderId } : {})
+    ...(folderId ? { folderId } : {}),
+    ...(previous?.examDate ? { examDate: previous.examDate } : {}),
+    ...(previous?.examCapacity ? { examCapacity: previous.examCapacity } : {})
   };
   return [next, ...list.filter((r) => r.id !== id)];
 }
