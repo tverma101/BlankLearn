@@ -137,6 +137,11 @@ describe('PDF text (PRD-1 phase 2)', () => {
     );
   });
 
+  it('keeps a wrapped bullet line with its bullet at loose line spacing', () => {
+    const pages: PdfItem[][] = [[line('• Glycolysis splits glucose', 700), line('and makes ATP.', 686), line('Fermentation follows.', 630)]];
+    expect(pdfPagesToMarkdown(pages)).toBe('- Glycolysis splits glucose and makes ATP.\n\nFermentation follows.\n');
+  });
+
   it('refuses a file that is not a PDF before loading pdf.js', async () => {
     await expect(readPdfText(enc.encode('hello'))).rejects.toThrow("isn't a PDF");
     const result = await readNotesFile(new File(['hello'], 'lecture.pdf'));
