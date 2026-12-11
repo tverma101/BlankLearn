@@ -12,6 +12,7 @@ import {
   usedBytes
 } from '../backup';
 import { forgetAllKeys } from '../ai/keyStore';
+import { clientStorageKind, flushClientStorage } from '../clientStorage';
 import { unsavedEntries } from '../saveHealth';
 import { downloadTextFile } from '../exportAnki';
 import { routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from '../route';
@@ -104,7 +105,9 @@ export default function Settings({ section, onSection, settings, onChange, setCo
 
   const pickBackup = async (file: File | undefined) => {
     if (!file) return;
-    const backup = file.size > 20 * 1024 * 1024 ? null : parseFullBackup(await file.text());
+    // A full library can legitimately be tens of megabytes (#275); the entry
+    // caps in parseFullBackup remain the real per-key guard.
+    const backup = file.size > 150 * 1024 * 1024 ? null : parseFullBackup(await file.text());
     if (!backup) {
       setStatus({ ok: false, text: `${file.name} isn't a BlankLearn backup. (A single set's backup goes in Library → Import set.)` });
       return;
@@ -227,7 +230,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 }
               >
                 <span className="meta settings-usage">
-                  {setCount} {setCount === 1 ? 'set' : 'sets'} · {formatBytes(bytes)} of ~5 MB
+                  {setCount} {setCount === 1 ? 'set' : 'sets'} · {formatBytes(bytes)} in {clientStorageKind() === 'indexeddb' ? 'IndexedDB' : 'browser storage'}
                 </span>
               </Row>
               <Row
@@ -308,8 +311,8 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                         setConfirm(null);
                         setPending(null);
                         // A backup brings its own connections, so a saved key could go to a server the file names.
-                        void forgetAllKeys().then(() => {
-                          if (restoreFullBackup(pending)) onDataReplaced();
+                        void forgetAllKeys().then(async () => {
+                          if (await restoreFullBackup(pending)) onDataReplaced();
                           else setStatus({ ok: false, text: 'The browser refused to store the backup (storage full?). Your work is unchanged.' });
                         });
                       }}
@@ -405,7 +408,11 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                       onClick={() => {
                         deleteAllData();
                         setConfirm(null);
-                        void forgetAllKeys().then(onDataReplaced);
+                        void (async () => {
+                          await flushClientStorage();
+                          await forgetAllKeys();
+                          onDataReplaced();
+                        })();
                       }}
                     >
                       Delete everything

@@ -1,5 +1,5 @@
 /**
- * The library half of AppTools, over the localStorage stores: folders,
+ * The library half of AppTools, over the browser stores: folders,
  * notes and quizzes the AI can list, make, move and undo (AI-6). App
  * spreads this into its tools object; the set paths stay with App.
  * Nothing here deletes anything the learner made before this chat:

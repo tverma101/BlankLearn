@@ -1,10 +1,11 @@
 /**
  * Everything BlankLearn keeps in this browser, as one file the learner can
- * download and restore on another device. Work is saved in localStorage
+ * download and restore on another device. Work is saved in this browser's IndexedDB
  * (not cookies, which would be sent to the server with every request and
- * hold only 4 KB). AI keys are never in localStorage, so never in a backup.
+ * hold only 4 KB). AI keys are never in browser key/value storage, so never in a backup.
  */
 
+import { clientStorage, replaceClientStorageEntries } from './clientStorage';
 import { parseSettings } from './settings';
 
 export const BACKUP_ALL_FORMAT = 'blanklearn-backup-v1';
@@ -30,17 +31,13 @@ const ALLOWED = [
 ];
 const MAX_VALUE_CHARS = 2_000_000;
 /** The Library's sets and notes have no cap (#191), so each may fill the browser's whole quota. */
-const MAX_LIBRARY_CHARS = 20_000_000;
+const MAX_LIBRARY_CHARS = 60_000_000;
 const maxCharsFor = (key: string) => (key === 'blanklearn:recent:v1' || key === 'blanklearn:notes:v1' || key === 'blanklearn:quizzes:v1' ? MAX_LIBRARY_CHARS : MAX_VALUE_CHARS);
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key'> & { readonly length: number };
 
 function storage(): StorageLike | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null;
-  }
+  return clientStorage;
 }
 
 /** Every BlankLearn key in this browser. */
@@ -152,9 +149,17 @@ export function parseFullBackup(text: string): FullBackup | null {
   return { format: BACKUP_ALL_FORMAT, exportedAt: typeof v.exportedAt === 'string' ? v.exportedAt : '', entries, dropped: dropped.sort() };
 }
 
-/** Replace this browser's BlankLearn data with a backup. Returns false when storage refused it (the old data is put back). */
-export function restoreFullBackup(backup: FullBackup, store: StorageLike | null = storage()): boolean {
+/** Replace this browser's BlankLearn data with a backup. False when storage refused it; the old data is left in place. */
+export async function restoreFullBackup(backup: FullBackup, store: StorageLike | null = storage()): Promise<boolean> {
   if (!store) return false;
+  if (store === clientStorage) {
+    try {
+      await replaceClientStorageEntries(backup.entries);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   const before = Object.fromEntries(ownKeys(store).map((k) => [k, store.getItem(k) ?? '']));
   try {
     for (const key of Object.keys(before)) store.removeItem(key);
@@ -178,7 +183,7 @@ export function deleteAllData(store: StorageLike | null = storage()): void {
   for (const key of ownKeys(store)) store?.removeItem(key);
 }
 
-/** Approximate bytes used (localStorage keeps UTF-16). */
+/** Approximate bytes used (the browser cache keeps UTF-16 strings). */
 export function usedBytes(store: StorageLike | null = storage()): number {
   return ownKeys(store).reduce((n, key) => n + (key.length + (store?.getItem(key)?.length ?? 0)) * 2, 0);
 }

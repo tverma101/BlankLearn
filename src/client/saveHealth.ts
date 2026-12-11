@@ -5,6 +5,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
+import { clientStorage, onClientStorageWriteFailure } from './clientStorage';
 
 export type SaveProblem = 'quota' | 'blocked';
 
@@ -18,12 +19,16 @@ let problem: SaveProblem | null = null;
 const listeners = new Set<() => void>();
 
 function defaultStorage(): StorageLike | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null;
-  }
+  return clientStorage;
 }
+
+// IndexedDB writes finish after the synchronous store APIs return. A failure
+// re-enters the same recovery path as a synchronous refusal, retrying the
+// newest cached value rather than the bytes that happened to fail first.
+onClientStorageWriteFailure((key, error) => {
+  pending.set(key, { value: () => clientStorage.getItem(key) });
+  setProblem(problemOf(error));
+});
 
 function setProblem(next: SaveProblem | null) {
   if (next === problem) return;

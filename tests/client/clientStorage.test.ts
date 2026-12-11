@@ -1,0 +1,203 @@
+// @vitest-environment jsdom
+import 'fake-indexeddb/auto';
+import { describe, expect, it, vi } from 'vitest';
+import { buildFullBackup, parseFullBackup, restoreFullBackup } from '../../src/client/backup';
+import { mergeStoredText } from '../../src/client/clientStorage';
+
+const DB_NAME = 'blanklearn-library';
+const NOTES_KEY = 'blanklearn:notes:v1';
+
+function rawValue(key: string): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(DB_NAME);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('entries', 'readonly');
+      const request = tx.objectStore('entries').get(key);
+      request.onsuccess = () => {
+        const row = request.result as { value?: string } | undefined;
+        resolve(typeof row?.value === 'string' ? row.value : null);
+      };
+      request.onerror = () => reject(request.error);
+      tx.oncomplete = () => db.close();
+    };
+  });
+}
+
+describe('mergeStoredText', () => {
+  const row = (id: string, text = id) => ({ id, text });
+  const text = (rows: unknown[]) => JSON.stringify(rows);
+
+  it('keeps rows added independently in two tabs', () => {
+    expect(mergeStoredText(text([]), text([row('a')]), text([row('b')]))).toBe(text([row('b'), row('a')]));
+  });
+
+  it('keeps another tab’s deletion when this tab did not revive that row', () => {
+    expect(mergeStoredText(text([row('a'), row('b')]), text([row('a')]), text([row('a'), row('b'), row('c')]))).toBe(text([row('a'), row('c')]));
+  });
+
+  it('keeps this tab’s deletion when the other tab did not change that row', () => {
+    expect(mergeStoredText(text([row('a'), row('b')]), text([row('a'), row('b')]), text([row('a')]))).toBe(text([row('a')]));
+  });
+});
+
+describe('clientStorage (#275)', () => {
+  it('migrates localStorage once, stores large notes in IndexedDB, and restores them through backup', async () => {
+    // About 52 MB as a UTF-16 browser string: past the old shared 5 MB localStorage quota.
+    const body = 'notes '.repeat(4_400_000);
+    const legacyJson = JSON.stringify([{ id: 'note0000', title: 'Legacy', body: 'legacy', folderId: null, createdAt: 1, updatedAt: 1 }]);
+    const notesJson = JSON.stringify([{ id: 'note0001', title: 'Large', body, folderId: null, createdAt: 1, updatedAt: 1 }]);
+    localStorage.setItem(NOTES_KEY, legacyJson);
+    localStorage.setItem('blanklearn:settings:v1', JSON.stringify({ dailyGoal: 20 }));
+
+    const storage = await import('../../src/client/clientStorage');
+    await storage.initClientStorage();
+
+    expect(storage.clientStorageKind()).toBe('indexeddb');
+    expect(storage.clientStorage.getItem(NOTES_KEY)).toBe(legacyJson);
+    // The copy was read back from IndexedDB before this old copy was removed.
+    expect(localStorage.getItem(NOTES_KEY)).toBeNull();
+    expect(await rawValue(NOTES_KEY)).toBe(legacyJson);
+
+    storage.clientStorage.setItem(NOTES_KEY, notesJson);
+    await storage.flushClientStorage();
+    expect(await rawValue(NOTES_KEY)).toBe(notesJson);
+
+    storage.clientStorage.setItem('blanklearn:library-sort', 'due');
+    await storage.flushClientStorage();
+    expect(await rawValue('blanklearn:library-sort')).toBe('due');
+
+    // A retry of the same cached edit still uses the durable value as its merge
+    // base. Otherwise it looks unchanged to the merger and the old value wins.
+    let failTransactions = false;
+    const transaction = IDBDatabase.prototype.transaction;
+    const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, storeNames: string | Iterable<string>, mode?: IDBTransactionMode, options?: IDBTransactionOptions) {
+      if (failTransactions && mode === 'readwrite') throw new DOMException('IndexedDB is full', 'QuotaExceededError');
+      return transaction.call(this, storeNames, mode, options);
+    });
+    try {
+      failTransactions = true;
+      storage.clientStorage.setItem('blanklearn:library-sort', 'overdue');
+      await storage.flushClientStorage();
+      expect(await rawValue('blanklearn:library-sort')).toBe('due');
+      failTransactions = false;
+      storage.clientStorage.setItem('blanklearn:library-sort', 'overdue');
+      await storage.flushClientStorage();
+      expect(await rawValue('blanklearn:library-sort')).toBe('overdue');
+    } finally {
+      spy.mockRestore();
+    }
+
+    const backupText = buildFullBackup(new Date('2026-01-01T00:00:00Z'), storage.clientStorage);
+    const backup = parseFullBackup(backupText);
+    expect(backup?.entries[NOTES_KEY]).toBe(notesJson);
+    storage.clientStorage.removeItem(NOTES_KEY);
+    await storage.flushClientStorage();
+    expect(storage.clientStorage.getItem(NOTES_KEY)).toBeNull();
+
+    const supersededWrite = 'blanklearn-journal:v1:testwriter:superseded';
+    localStorage.setItem(supersededWrite, JSON.stringify({ v: 1, writer: 'testwriter', seq: 3, time: Date.now(), op: 'put', key: NOTES_KEY, value: legacyJson, base: null }));
+    expect(await restoreFullBackup(backup!, storage.clientStorage)).toBe(true);
+    expect(localStorage.getItem(supersededWrite)).toBeNull();
+    await storage.flushClientStorage();
+    expect(storage.clientStorage.getItem(NOTES_KEY)).toBe(notesJson);
+    expect(await rawValue(NOTES_KEY)).toBe(notesJson);
+
+    // An untouched old copy that failed to delete is recognised and ignored;
+    // it must not overwrite newer IndexedDB work on the next launch.
+    localStorage.setItem(NOTES_KEY, legacyJson);
+    vi.resetModules();
+    const second = await import('../../src/client/clientStorage');
+    await second.initClientStorage();
+    expect(second.clientStorage.getItem(NOTES_KEY)).toBe(notesJson);
+    expect(localStorage.getItem(NOTES_KEY)).toBeNull();
+
+    // A pre-upgrade tab can still write to localStorage after migration. That
+    // late write is imported on the next launch rather than stranded (#275).
+    const lateJson = JSON.stringify([{ id: 'note0002', title: 'Late', body: 'written by an old tab', folderId: null, createdAt: 2, updatedAt: 2 }]);
+    localStorage.setItem(NOTES_KEY, lateJson);
+    vi.resetModules();
+    const third = await import('../../src/client/clientStorage');
+    await third.initClientStorage();
+    expect(JSON.parse(third.clientStorage.getItem(NOTES_KEY)!).map((row: { id: string }) => row.id)).toEqual(['note0002', 'note0001']);
+    expect(localStorage.getItem(NOTES_KEY)).toBeNull();
+
+    // A journaled save interrupted after deleting one note keeps that deletion:
+    // its stored merge base proves note0001 was deliberately removed, not unseen.
+    const interruptedEdit = 'blanklearn-journal:v1:testwriter:1';
+    localStorage.setItem(interruptedEdit, JSON.stringify({ v: 1, writer: 'testwriter', seq: 1, time: 1, op: 'patch', key: NOTES_KEY, upserts: [], removeIds: ['note0001'], order: ['note0002'] }));
+    vi.resetModules();
+    const fourth = await import('../../src/client/clientStorage');
+    await fourth.initClientStorage();
+    expect(JSON.parse(fourth.clientStorage.getItem(NOTES_KEY)!).map((row: { id: string }) => row.id)).toEqual(['note0002']);
+    expect(localStorage.getItem(interruptedEdit)).toBeNull();
+
+    // Removing the last record removes the whole key, so the journal operation
+    // itself is the only deletion evidence. It still replays after a reload.
+    const interruptedDelete = 'blanklearn-journal:v1:testwriter:2';
+    localStorage.setItem(interruptedDelete, JSON.stringify({ v: 1, writer: 'testwriter', seq: 2, time: 2, op: 'remove', key: NOTES_KEY }));
+    vi.resetModules();
+    const fifth = await import('../../src/client/clientStorage');
+    await fifth.initClientStorage();
+    expect(fifth.clientStorage.getItem(NOTES_KEY)).toBeNull();
+    expect(await rawValue(NOTES_KEY)).toBeNull();
+    expect(localStorage.getItem(interruptedDelete)).toBeNull();
+
+    // A fresh journal from another live tab is replayed for durability and then
+    // removed: it is already durable, so keeping it would replay it forever.
+    const activeWrite = 'blanklearn-journal:v1:otherwriter:1';
+    localStorage.setItem(activeWrite, JSON.stringify({ v: 1, writer: 'otherwriter', seq: 1, time: Date.now(), op: 'put', key: 'blanklearn:settings:v1', value: 'active', base: null }));
+    vi.resetModules();
+    const sixth = await import('../../src/client/clientStorage');
+    await sixth.initClientStorage();
+    expect(sixth.clientStorage.getItem('blanklearn:settings:v1')).toBe('active');
+    expect(localStorage.getItem(activeWrite)).toBeNull();
+
+    // A write too large for the synchronous journal supersedes the key's older
+    // journal entry rather than leaving it to overwrite the committed large edit.
+    const journalKeys = () => {
+      const keys: string[] = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (key?.startsWith('blanklearn-journal:v1:')) keys.push(key);
+      }
+      return keys;
+    };
+    const largeSort = 'x'.repeat(1_100_000);
+    sixth.clientStorage.setItem('blanklearn:library-sort', 'small');
+    expect(journalKeys().length).toBe(1);
+    sixth.clientStorage.setItem('blanklearn:library-sort', largeSort);
+    expect(journalKeys()).toEqual([]);
+    await sixth.flushClientStorage();
+    expect(await rawValue('blanklearn:library-sort')).toBe(largeSort);
+
+    // If replay itself keeps failing, the entries already saved in IndexedDB
+    // still open; the pending journal stays for a later successful launch.
+    const failedWrite = 'blanklearn-journal:v1:testwriter:failed';
+    localStorage.setItem(failedWrite, JSON.stringify({ v: 1, writer: 'testwriter', seq: 4, time: 4, op: 'put', key: 'blanklearn:settings:v1', value: 'recovered', base: 'active' }));
+    let failReplayTransactions = false;
+    const realTransaction = IDBDatabase.prototype.transaction;
+    const replaySpy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, storeNames: string | Iterable<string>, mode?: IDBTransactionMode, options?: IDBTransactionOptions) {
+      if (failReplayTransactions && mode === 'readwrite') throw new DOMException('IndexedDB is full', 'QuotaExceededError');
+      return realTransaction.call(this, storeNames, mode, options);
+    });
+    try {
+      failReplayTransactions = true;
+      vi.resetModules();
+      const seventh = await import('../../src/client/clientStorage');
+      await seventh.initClientStorage();
+      expect(seventh.clientStorageKind()).toBe('indexeddb');
+      expect(seventh.clientStorage.getItem('blanklearn:settings:v1')).toBe('active');
+      expect(localStorage.getItem(failedWrite)).not.toBeNull();
+      failReplayTransactions = false;
+    } finally {
+      replaySpy.mockRestore();
+    }
+    vi.resetModules();
+    const eighth = await import('../../src/client/clientStorage');
+    await eighth.initClientStorage();
+    expect(eighth.clientStorage.getItem('blanklearn:settings:v1')).toBe('recovered');
+    expect(localStorage.getItem(failedWrite)).toBeNull();
+  }, 20_000);
+});

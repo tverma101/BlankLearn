@@ -7,6 +7,7 @@
  */
 
 import type { ManualOverrides } from '../core/types';
+import { clientStorage } from './clientStorage';
 import { newId } from './collection';
 import { mergeProgress, progressFrom } from './studyStore';
 import { folderIdOf } from './folders';
@@ -35,11 +36,7 @@ export type RecentQuiz = {
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 function defaultStorage(): StorageLike | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null;
-  }
+  return clientStorage;
 }
 
 /** FNV-1a content hash, used only to notice an identical paste. */

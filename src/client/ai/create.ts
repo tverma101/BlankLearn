@@ -4,6 +4,7 @@
  * leaving the screen doesn't lose them). Pure apart from load/save.
  */
 
+import { clientStorage } from '../clientStorage';
 import type { CardPair } from '../cardIO';
 import { folderIdOf } from '../folders';
 import { cardsFromReply, cardsSoFar } from './chat';
@@ -281,7 +282,7 @@ export function parseCreate(raw: string | null): CreateState {
 
 export function loadCreate(): CreateState {
   try {
-    return parseCreate(globalThis.localStorage?.getItem(CREATE_KEY) ?? null);
+    return parseCreate(clientStorage.getItem(CREATE_KEY) ?? null);
   } catch {
     return { ...EMPTY_CREATE };
   }
@@ -289,7 +290,7 @@ export function loadCreate(): CreateState {
 
 export function saveCreate(state: CreateState): void {
   try {
-    globalThis.localStorage?.setItem(CREATE_KEY, JSON.stringify(state));
+    clientStorage.setItem(CREATE_KEY, JSON.stringify(state));
   } catch {
     // Storage full or blocked: the creation lasts for this visit.
   }
@@ -307,11 +308,7 @@ export type Creation = {
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 function storage(): Store | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null;
-  }
+  return clientStorage;
 }
 
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/i.test(v);

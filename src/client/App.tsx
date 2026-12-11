@@ -1,3 +1,4 @@
+import { clientStorage } from './clientStorage';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   BlankMetadata,
@@ -131,7 +132,7 @@ const THEME_COLOR: Record<Theme, string> = { dark: '#0a0e0c', light: '#ffffff' }
 
 function readAppearance(): Appearance {
   try {
-    const store = globalThis.localStorage;
+    const store = clientStorage;
     const saved = store?.getItem(APPEARANCE_KEY);
     if (saved === 'dark' || saved === 'light' || saved === 'system') return saved;
     const legacy = store?.getItem(LEGACY_THEME_KEY);
@@ -161,7 +162,7 @@ function useTheme(): { appearance: Appearance; theme: Theme; setAppearance: (nex
   const setAppearance = useCallback((next: Appearance) => {
     setAppearanceState(next);
     try {
-      globalThis.localStorage?.setItem(APPEARANCE_KEY, next);
+      clientStorage.setItem(APPEARANCE_KEY, next);
     } catch {
       // Storage can be unavailable (private mode); the choice still applies for this visit.
     }
@@ -176,7 +177,7 @@ const RAIL_KEY = 'blanklearn:rail';
 function useRailOpen(): [boolean, (open: boolean) => void] {
   const [open, setOpen] = useState<boolean>(() => {
     try {
-      return globalThis.localStorage?.getItem(RAIL_KEY) !== 'closed';
+      return clientStorage.getItem(RAIL_KEY) !== 'closed';
     } catch {
       return true;
     }
@@ -184,8 +185,8 @@ function useRailOpen(): [boolean, (open: boolean) => void] {
   const update = useCallback((next: boolean) => {
     setOpen(next);
     try {
-      if (next) globalThis.localStorage?.removeItem(RAIL_KEY);
-      else globalThis.localStorage?.setItem(RAIL_KEY, 'closed');
+      if (next) clientStorage.removeItem(RAIL_KEY);
+      else clientStorage.setItem(RAIL_KEY, 'closed');
     } catch {
       // Storage can be unavailable; the choice still applies for this visit.
     }
@@ -1476,7 +1477,13 @@ export default function App() {
   useEffect(() => {
     const onPop = () => openRouteRef.current(currentRoute());
     window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
+    // Hash-only navigation can happen while the asynchronous storage cache is
+    // still loading; listening for both keeps an early address from being lost.
+    window.addEventListener('hashchange', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener('hashchange', onPop);
+    };
   }, []);
 
   // Each screen gets its own history entry. A set gets its address once its notes are known.
@@ -1500,6 +1507,19 @@ export default function App() {
   useEffect(() => {
     if (!routeKey || typeof window === 'undefined') return;
     const first = firstRouteSync.current;
+    // A hash typed or navigated to while storage was loading is the user's
+    // address, not a stale first render to overwrite. Follow it once instead
+    // of replacing it back to Home.
+    if (first && location.hash && location.hash !== routeKey) {
+      const addressed = currentRoute();
+      // Only a different route means the address changed while storage loaded.
+      // The same route with a legacy or non-canonical spelling still belongs to
+      // this render and is canonicalized below.
+      if (JSON.stringify(addressed) !== JSON.stringify(initialRoute)) {
+        openRouteRef.current(addressed);
+        return;
+      }
+    }
     firstRouteSync.current = false;
     if (location.hash === routeKey || (!hasHash() && routeKey === '#/')) return;
     const replace = first || replaceRoute.current;

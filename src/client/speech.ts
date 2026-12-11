@@ -8,6 +8,7 @@
  * themselves. The functions take the synthesis engine as an argument (the
  * real `window.speechSynthesis` by default) so tests can mock it.
  */
+import { clientStorage } from './clientStorage';
 import { useEffect, useState } from 'react';
 
 /** The parts of a voice this app reads. `SpeechSynthesisVoice` satisfies it. */
@@ -184,7 +185,7 @@ export function useSpeechVoices(synth: SynthLike | undefined = defaultSynth()): 
   return state;
 }
 
-/** Learner speech choices, kept in this browser only (one localStorage key). */
+/** Learner speech choices, kept in this browser only (one browser-storage key). */
 export type SpeechPrefs = {
   /** Language for the term side; '' is the browser default. */
   termLang: string;
@@ -217,7 +218,7 @@ export function parseSpeechPrefs(raw: string | null): SpeechPrefs {
 
 export function loadSpeechPrefs(): SpeechPrefs {
   try {
-    return parseSpeechPrefs(globalThis.localStorage?.getItem(SPEECH_PREFS_KEY) ?? null);
+    return parseSpeechPrefs(clientStorage.getItem(SPEECH_PREFS_KEY) ?? null);
   } catch {
     return { ...DEFAULT_SPEECH_PREFS };
   }
@@ -225,7 +226,7 @@ export function loadSpeechPrefs(): SpeechPrefs {
 
 export function saveSpeechPrefs(prefs: SpeechPrefs): void {
   try {
-    globalThis.localStorage?.setItem(SPEECH_PREFS_KEY, JSON.stringify(prefs));
+    clientStorage.setItem(SPEECH_PREFS_KEY, JSON.stringify(prefs));
   } catch {
     // Storage blocked: the choice applies for this visit only.
   }

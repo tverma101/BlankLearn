@@ -6,6 +6,7 @@
  */
 
 import { parseChat, MAX_MESSAGES, type ChatMessage } from './chat';
+import { clientStorage } from '../clientStorage';
 import type { AiChoice } from './connections';
 import { ID_PATTERN } from '../collection';
 
@@ -14,7 +15,7 @@ export const LEGACY_CHAT_KEY = 'blanklearn:chat:v1';
 
 /** Enough threads for a term, without letting storage grow without bound. */
 export const MAX_CONVERSATIONS = 60;
-/** About 1.5 M UTF-16 characters, comfortably below a 5 MB localStorage quota. */
+/** About 1.5 M UTF-16 characters, small beside IndexedDB capacity. */
 export const MAX_CONVERSATIONS_CHARS = 1_500_000;
 export const MAX_TITLE_CHARS = 80;
 
@@ -35,11 +36,7 @@ export type SaveResult = { ok: true; bytes: number } | { ok: false; bytes: numbe
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 function storage(): Store | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null;
-  }
+  return clientStorage;
 }
 
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/i.test(v);
