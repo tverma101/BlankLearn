@@ -69,7 +69,7 @@ function stripTrailingCommas(text: string): string {
 }
 
 /** Close a half-written JSON text: end an open string, then close open brackets. */
-function closeOpenJson(text: string): string {
+export function closeOpenJson(text: string): string {
   const stack: string[] = [];
   let inString = false;
   for (let i = 0; i < text.length; i += 1) {

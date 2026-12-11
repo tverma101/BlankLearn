@@ -108,6 +108,7 @@ function parseModels(v: unknown): ModelInfo[] {
     const info: ModelInfo = { id: m.id };
     if (typeof m.context === 'number' && m.context > 0) info.context = m.context;
     if (typeof m.tools === 'boolean') info.tools = m.tools;
+    if (typeof m.structured === 'boolean') info.structured = m.structured;
     if (typeof m.priceIn === 'number' && m.priceIn >= 0) info.priceIn = m.priceIn;
     if (typeof m.priceOut === 'number' && m.priceOut >= 0) info.priceOut = m.priceOut;
     out.push(info);

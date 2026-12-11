@@ -222,6 +222,15 @@ export function providerInfo(id: ProviderId): ProviderInfo {
   return PROVIDERS.find((p) => p.id === id) ?? (PROVIDERS[0] as ProviderInfo);
 }
 
+/** Providers/models whose hosted chat API accepts a JSON-schema reply contract. */
+export function supportsJsonSchema(provider: ProviderId, model = '', info?: ModelInfo): boolean {
+  if (provider === 'openrouter' || provider === 'custom') return info?.structured === true;
+  if (provider === 'openai') return !model || /^(gpt-4o|gpt-4\.1|gpt-5|o\d|chatgpt-)/i.test(model);
+  if (provider === 'anthropic') return !model || /^claude-(opus|sonnet|haiku)-(?:[4-9]|\d{2})/i.test(model);
+  if (provider === 'gemini') return !model || /^gemini-(?:[2-9]|\d{2})/i.test(model);
+  return false;
+}
+
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 
 /** A tool the model may call, described once and mapped to each provider's wire format. */
@@ -261,6 +270,8 @@ export type ChatRequest = {
   messages: readonly AgentTurn[];
   /** Tools offered to the model; omitted or empty for a plain chat. */
   tools?: readonly AssistantTool[];
+  /** JSON Schema the reply must follow, when the caller knows this model supports structured output. */
+  jsonSchema?: { name: string; schema: Record<string, unknown> };
   maxTokens?: number;
 };
 
@@ -392,6 +403,7 @@ export function buildRequest(req: ChatRequest): { url: string; init: { method: '
             system: req.system,
             messages: anthropicMessages(req.messages),
             ...(tools.length ? { tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) } : {}),
+            ...(req.jsonSchema ? { output_config: { format: { type: 'json_schema', schema: req.jsonSchema.schema } } } : {}),
             stream: true
           })
         }
@@ -409,7 +421,9 @@ export function buildRequest(req: ChatRequest): { url: string; init: { method: '
               ? { tools: [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }] }
               : {}),
             // No reply cap: thinking models would spend it before writing anything.
-            generationConfig: {}
+            generationConfig: req.jsonSchema
+              ? { responseMimeType: 'application/json', responseJsonSchema: req.jsonSchema.schema }
+              : {}
           })
         }
       };
@@ -428,6 +442,9 @@ export function buildRequest(req: ChatRequest): { url: string; init: { method: '
             // OpenAI's newer models refuse max_tokens; elsewhere it keeps OpenRouter from reserving a model's whole limit.
             ...(info.omitMaxTokens ? {} : { max_tokens: req.maxTokens ?? 8192 }),
             messages: openAiMessages(req.system, req.messages),
+            ...(req.jsonSchema
+              ? { response_format: { type: 'json_schema', json_schema: { name: req.jsonSchema.name, schema: req.jsonSchema.schema, strict: true } } }
+              : {}),
             ...(tools.length
               ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })) }
               : {})
@@ -496,6 +513,7 @@ export type StreamEvent =
   | { type: 'tool-call-arguments'; id: string; delta: string }
   | { type: 'tool-call-end'; call: ToolCall }
   | { type: 'error'; message: string }
+  | { type: 'finish'; reason: string }
   | { type: 'done' };
 
 type OpenCall = { id: string; name: string; args: string; signature?: string };
@@ -556,7 +574,9 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
           out.push({ type: 'tool-call-arguments', id: call.id, delta: delta.partial_json });
         }
       } else if (value.type === 'content_block_stop') out.push(...end(index));
-      else if (value.type === 'message_stop') out.push(...finish(), { type: 'done' });
+      else if (value.type === 'message_delta' && isRecord(value.delta) && typeof value.delta.stop_reason === 'string') {
+        out.push({ type: 'finish', reason: value.delta.stop_reason });
+      } else if (value.type === 'message_stop') out.push(...finish(), { type: 'done' });
       return out;
     }
 
@@ -578,6 +598,9 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
             { type: 'tool-call-end', call: { id, name: fc.name, arguments: args, ...(signature ? { signature } : {}) } }
           );
         }
+      }
+      if (isRecord(candidate) && typeof candidate.finishReason === 'string' && candidate.finishReason) {
+        out.push({ type: 'finish', reason: candidate.finishReason });
       }
       return out;
     }
@@ -625,7 +648,9 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
         out.push({ type: 'tool-call-arguments', id: call.id, delta: whole });
       }
     });
-    if (typeof choice.finish_reason === 'string' && choice.finish_reason) out.push(...endAll());
+    if (typeof choice.finish_reason === 'string' && choice.finish_reason) {
+      out.push(...endAll(), { type: 'finish', reason: choice.finish_reason });
+    }
     return out;
   };
   return { read, finish };
@@ -737,13 +762,79 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
   }
 }
 
-/** Stream one reply's text, for callers that offer no tools. */
+const lengthLimited = (reason: string): boolean => ['length', 'maxtokens', 'maxoutputtokens'].includes(reason.toLowerCase().replace(/[_-]/g, ''));
+
+/** The part of a continuation that is genuinely new, when a model repeats its tail or restarts. */
+export function continuationAddition(before: string, next: string): string {
+  if (next.startsWith(before)) return next.slice(before.length);
+  // A restart that stopped before reaching the cut-off point adds nothing new.
+  if (next.length >= 8 && before.startsWith(next)) return '';
+  const longest = Math.min(before.length, next.length);
+  for (let size = longest; size >= 8; size -= 1) {
+    if (before.endsWith(next.slice(0, size))) return next.slice(size);
+  }
+  return next;
+}
+
+/** Stream one reply's text, continuing a length-limited reply before failing clearly. */
 export async function* streamChat(req: ChatRequest, signal?: AbortSignal, fetchImpl: typeof fetch = fetch): AsyncGenerator<string> {
-  for await (const event of streamEvents(req, signal, fetchImpl)) if (event.type === 'text') yield event.text;
+  const maxContinuations = 2;
+  let continued = '';
+  let baseReq = req;
+  let schemaRetried = false;
+  for (let attempt = 0; ; attempt += 1) {
+    const continuation = continued
+      ? [
+          { role: 'assistant' as const, content: continued },
+          {
+            role: 'user' as const,
+            content: 'Continue exactly where the reply stopped. Do not repeat anything, restart, add an introduction, or wrap the remainder in Markdown.'
+          }
+        ]
+      : [];
+    // A schema constrains each whole response. A continuation must be allowed
+    // to be the naked remainder of the first JSON response, not a new object.
+    const continuedReq: ChatRequest = { ...baseReq, messages: [...baseReq.messages, ...continuation] };
+    if (continued) delete continuedReq.jsonSchema;
+    const continuing = continued.length > 0;
+    let part = '';
+    let finishReason = '';
+    try {
+      for await (const event of streamEvents(continuedReq, signal, fetchImpl)) {
+        if (event.type === 'text') {
+          part += event.text;
+          // Continuations are buffered so a repeated tail can be removed before
+          // it becomes part of the visible reply.
+          if (!continuing) yield event.text;
+        } else if (event.type === 'finish') finishReason = event.reason;
+      }
+    } catch (error) {
+      // Some compatible models reject a schema parameter they do not know.
+      // Before any bytes arrive, retry the same prompt without enforcement;
+      // its Markdown and loose-JSON readers remain the fallback.
+      if (!continuing && !schemaRetried && !part && baseReq.jsonSchema && error instanceof AiError && (error.status === 400 || error.status === 422)) {
+        schemaRetried = true;
+        baseReq = { ...baseReq };
+        delete baseReq.jsonSchema;
+        attempt -= 1;
+        continue;
+      }
+      throw error;
+    }
+    const addition = continuing ? continuationAddition(continued, part) : part;
+    if (continuing && addition) yield addition;
+    // An empty continuation means the model repeated the partial reply and
+    // stopped. Treating that as finished would save the cut-off half as whole.
+    if (!lengthLimited(finishReason) && (!continuing || addition)) return;
+    continued += addition;
+    if (attempt >= maxContinuations) {
+      throw new AiError('This reply was cut off by the provider\'s length limit after several attempts. Try fewer cards or a model with a larger output limit.');
+    }
+  }
 }
 
 /** One model a connection offers. Prices are US dollars per million tokens. */
-export type ModelInfo = { id: string; context?: number; tools?: boolean; priceIn?: number; priceOut?: number };
+export type ModelInfo = { id: string; context?: number; tools?: boolean; structured?: boolean; priceIn?: number; priceOut?: number };
 
 /** At most this many models are kept from one provider's list. */
 export const MAX_MODELS = 500;
@@ -777,9 +868,13 @@ export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[]
       // Some OpenAI-compatible servers state whether a model accepts tools;
       // OpenAI's own list does not, so this stays optional.
       if (typeof m.tools === 'boolean') info.tools = m.tools;
+      if (m.structured === true || m.structured_outputs === true) info.structured = true;
       if (desc.catalogExtras) {
         info.context = num(m.context_length);
-        if (Array.isArray(m.supported_parameters)) info.tools = m.supported_parameters.includes('tools');
+        if (Array.isArray(m.supported_parameters)) {
+          info.tools = m.supported_parameters.includes('tools');
+          if (m.supported_parameters.includes('structured_outputs')) info.structured = true;
+        }
         const pricing = isRecord(m.pricing) ? m.pricing : {};
         const pin = num(pricing.prompt);
         const pout = num(pricing.completion);

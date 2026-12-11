@@ -49,7 +49,7 @@ function installRoutes() {
 function settingsFor(model: string): AiSettings {
   return parseAiSettings({
     connections: [
-      { id: 'c1', name: 'Mock', type: 'custom', baseUrl: server.baseUrl, picked: [model], defaultModel: model, models: [{ id: model }], fetchedAt: 1 }
+      { id: 'c1', name: 'Mock', type: 'custom', baseUrl: server.baseUrl, picked: [model], defaultModel: model, models: [{ id: model, ...(model === 'mock-create-json' ? { structured: true } : {}) }], fetchedAt: 1 }
     ],
     active: { connectionId: 'c1', model }
   });
@@ -156,5 +156,31 @@ describe('Create against the mock provider', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Incorrect API key');
     expect(alert.textContent).not.toContain('sk-test');
+  });
+
+  it('uses a schema-capable mock model and saves structured cards and quiz rows', async () => {
+    const { onSave } = renderCreate('mock-create-json');
+    await make();
+    await screen.findByRole('button', { name: 'Save' });
+
+    const chats = server.requests.filter((r) => r.url?.includes('/chat/completions'));
+    expect(chats).toHaveLength(1);
+    expect((chats[0]?.body as { response_format?: unknown } | undefined)?.response_format).toMatchObject({ type: 'json_schema' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    const made = onSave.mock.calls[0]?.[0] ?? {};
+    expect(made.notes).toContain('Mitochondria');
+    expect(made.cards).toHaveLength(2);
+    expect(made.quiz).toHaveLength(1);
+  });
+
+  it('reports a repeatedly cut-off reply instead of saving the partial one', async () => {
+    renderCreate('mock-cutoff');
+    await make();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('cut off');
+    expect(server.requests.filter((r) => r.url?.includes('/chat/completions'))).toHaveLength(3);
+    await waitFor(() => expect(loadCreations()).toHaveLength(1));
+    expect(loadCreations()[0]?.state.turns.some((turn) => turn.role === 'assistant')).toBe(false);
   });
 });
