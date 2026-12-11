@@ -1832,9 +1832,9 @@ export default function App() {
 
           <div className="rail-foot">
             {apiOnline === false && (
-              <p className="api-status is-offline" role="status">
+              <p className="api-status is-offline" role="status" title="Server offline: sets can't be made or checked">
                 <span className="api-dot" aria-hidden="true" />
-                Server offline: sets can't be made or checked
+                <span className="api-text">Server offline: sets can't be made or checked</span>
               </p>
             )}
             <FocusTimer />

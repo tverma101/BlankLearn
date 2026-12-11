@@ -469,7 +469,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
               </button>
             )}
             <p className="meta quiz-keys">
-              <kbd>1</kbd>–<kbd>6</kbd> or <kbd>A</kbd>–<kbd>F</kbd> to answer · <kbd>Enter</kbd> next
+              <kbd>1</kbd>–<kbd>{perm.length}</kbd> or <kbd>A</kbd>–<kbd>{LETTERS[perm.length - 1]}</kbd> to answer · <kbd>Enter</kbd> next
             </p>
             {!exam ? (
               <button type="button" className="btn btn-primary" ref={nextRef} disabled={picked === undefined} onClick={advance}>
