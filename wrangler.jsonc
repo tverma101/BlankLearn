@@ -1,13 +1,13 @@
-// Cloudflare Workers / Freebuff Sites config. Build first (npm run build),
-// which writes the client to dist/ and the Worker bundle to dist-worker/.
-// Freebuff Sites rejects Wrangler vars and non-ASSETS asset bindings, so keep
-// this file free of both.
+// Cloudflare Workers, static assets only: fits the Workers Free plan.
+// `npm run build:cloudflare` writes dist-cloudflare/ with the study engine
+// running in the browser (VITE_STATIC_ENGINE), so no Worker script runs and
+// there are no request or CPU limits to hit. Keep `main` out of this file: the
+// API needs more than the Free plan's 10 ms of CPU per request. To host the
+// API as a Worker on a paid plan, use wrangler.worker.jsonc instead.
 {
   "name": "blanklearn",
-  "main": "dist-worker/worker.js",
   "compatibility_date": "2026-11-01",
   "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS"
+    "directory": "./dist-cloudflare"
   }
 }

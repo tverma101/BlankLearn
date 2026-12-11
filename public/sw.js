@@ -64,6 +64,18 @@ function cacheable(response) {
   return response && response.status === 200;
 }
 
+/* Some hosts redirect /index.html to / (Cloudflare static assets does).
+ * Browsers refuse a redirected response as the answer to a navigation, so a
+ * cached one would break the first offline reopen: store a plain copy. */
+function withoutRedirect(response) {
+  if (!response.redirected) return response;
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers
+  });
+}
+
 function matchOptions() {
   return { ignoreSearch: true, ignoreVary: true };
 }
@@ -95,7 +107,7 @@ function precacheOne(cache, url) {
     .then(function (hit) {
       if (hit) return undefined;
       return fetch(url, { credentials: 'same-origin' }).then(function (response) {
-        if (cacheable(response)) return cache.put(url, response);
+        if (cacheable(response)) return cache.put(url, withoutRedirect(response));
         return undefined;
       });
     })

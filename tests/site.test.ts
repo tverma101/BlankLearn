@@ -36,3 +36,17 @@ describe('landing page', () => {
     for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) expect(html).toContain(`id="${id}"`);
   });
 });
+
+describe('Cloudflare site', () => {
+  const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> };
+  // Comments in the config are whole lines.
+  const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/^\s*\/\/.*$/gm, '')) as Record<string, unknown>;
+
+  it('is static files only, with the study engine in the browser', () => {
+    // A `main` script would put card building under the free plan's 10 ms CPU limit.
+    expect(config).not.toHaveProperty('main');
+    expect(config.assets).toEqual({ directory: './dist-cloudflare' });
+    expect(pkg.scripts['build:cloudflare']).toContain('VITE_STATIC_ENGINE=true');
+    expect(pkg.scripts['build:cloudflare']).toContain('--outDir dist-cloudflare');
+  });
+});

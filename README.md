@@ -196,6 +196,29 @@ Put it behind HTTPS, since browsers limit storage protection, remembered AI keys
 and some providers to secure origins (`localhost` counts as secure). Add rate limiting at the proxy too: the API has body-size and
 complexity limits but no per-client rate limit yet (see REV-1).
 
+### On Cloudflare (free)
+
+`npm run build:cloudflare` writes a static site to `dist-cloudflare/` with the
+study engine running in the visitor's browser. Cloudflare serves static files
+free with no request limit, and notes are never sent to a BlankLearn server.
+
+```bash
+npx wrangler@4 login         # once
+npm run preview:cloudflare   # optional: try it locally in Cloudflare's runtime
+npm run deploy:cloudflare    # publishes to blanklearn.<your-subdomain>.workers.dev
+```
+
+To deploy on every push instead, connect the repository in the Cloudflare
+dashboard (Workers & Pages → Create → Import a repository) with build command
+`npm run build:cloudflare` and deploy command `npx wrangler deploy`. No
+secrets, variables or database are needed. The config is
+[`wrangler.jsonc`](wrangler.jsonc), and the response headers are in
+[`cloudflare/_headers`](cloudflare/_headers).
+
+Notes live in each visitor's browser for that exact address, so choose the
+final domain before sharing the link: moving to another one later means
+restoring from a backup file.
+
 ### As a Worker
 
 The API also runs as a Worker (`src/server/worker.ts`) that serves the same
@@ -203,13 +226,10 @@ routes as the Node server (one route table, `src/server/routes.ts`) and the
 page from static assets. It keeps no state and needs no database, secrets or
 variables. `npm run build` writes the page to `dist/` and the Worker to
 `dist-worker/worker.js`; the deploy configs are
-[`wrangler.jsonc`](wrangler.jsonc) and
+[`wrangler.worker.jsonc`](wrangler.worker.jsonc) and
 [`freebuff-sites.json`](freebuff-sites.json). Add a rate-limiting rule in
-front of it for the same reason as above.
-
-GitHub Pages can host the landing page but not the app: it serves static files
-only, and answer keys must stay on the server
-([`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md)).
+front of it for the same reason as above. On Cloudflare this needs the paid
+Workers plan: building cards takes more than the free plan's 10 ms of CPU.
 
 ## API
 

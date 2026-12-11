@@ -27,6 +27,9 @@
 - No giant ML model or hosted AI dependency.
 - AI (Make with AI, Ask AI) is optional bring-your-own-key, kept per connection: in tab memory (`src/client/ai/keyStore.ts`) and, unless the learner unticks "Remember on this device", encrypted in this browser's IndexedDB (`keyVault.ts`). The browser calls the provider directly. Never put keys in localStorage, backups or the server, proxy AI calls through the server, or make any other feature need AI. AI tools may add and move, never delete or overwrite. See `docs/SECURITY_MODEL.md`.
 
+## Deploying to Cloudflare
+Static site with the study engine in the browser, so it fits the free plan: `npm run deploy:cloudflare` (config `wrangler.jsonc`, output `dist-cloudflare/`). Check it locally with `npm run preview:cloudflare`. Never add `main` to `wrangler.jsonc`: the API exceeds the free plan's 10 ms CPU limit. `wrangler.worker.jsonc` is the paid-plan API Worker.
+
 ## Deploying to Freebuff Sites
 1. From a clean checkout of `main`: `npm install && npm run build` (writes `dist/` and `dist-worker/worker.js`).
 2. `sites_create` once (reuse the site if `sites_list` already shows `blanklearn`), then `sites_deploy` with manifest `freebuff-sites.json`.
