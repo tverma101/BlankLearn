@@ -36,7 +36,7 @@ export type ToolContext = {
   /** Save cards as a new set (the import path), in a folder when given. */
   createSet: (cards: CardPair[], title: string, folderId?: string | null) => Promise<{ setId: string }>;
   /** Add cards to a saved set, skipping ones it has (the add-cards path). */
-  addCards: (setId: string, cards: CardPair[]) => Promise<{ added: number; skipped: number }>;
+  addCards: (setId: string, cards: CardPair[]) => Promise<{ added: number; skipped: number; overflow?: number }>;
   /** Save notes as a new set (the paste path), in a folder when given. */
   createNotesSet: (markdown: string, folderId?: string | null) => Promise<{ setId: string }>;
   /** Put a set in a folder (or take it out, with null). */
@@ -300,8 +300,8 @@ const addCardsTool: RegisteredTool<{ setId: string; cards: CardPair[] }> = {
   summary: ({ setId, cards }, context) => `Add ${plural(cards.length, 'card')} to ${setName(setId, context)}`,
   handler: async ({ setId, cards }, context) => {
     const set = findSet(context, setId);
-    const { added, skipped } = await context.addCards(setId, cards);
-    return { setId, title: set.title, added, skipped };
+    const { added, skipped, overflow } = await context.addCards(setId, cards);
+    return { setId, title: set.title, added, skipped, ...(overflow ? { overflow } : {}) };
   }
 };
 
@@ -552,7 +552,7 @@ const moveToFolder: RegisteredTool<{ kind: 'set' | 'note' | 'quiz'; id: string; 
     const exists =
       kind === 'note' ? context.notes().some((n) => n.id === id) : context.quizzes().some((q) => q.id === id);
     if (!exists) throw new Error(`No saved ${kind} has the id ${id}. Call list_library for ids.`);
-    context.moveItem(kind, id, folder);
+    if (!context.moveItem(kind, id, folder)) throw new Error(`The ${kind} could not be moved. Call list_library for ids.`);
     return { kind, id, folderId: folder };
   }
 };
