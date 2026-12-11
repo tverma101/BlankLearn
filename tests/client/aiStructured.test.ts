@@ -89,11 +89,31 @@ describe('structured Make replies', () => {
     expect(parsed.cards).toEqual([{ term: 'Mitosis', definition: 'Cell division' }]);
   });
 
+  it('keeps finished parts of a reply that is streaming, stopped or missing a selected part', () => {
+    const json = JSON.stringify({ notes: '# Cells', cards: [{ term: 'Mitosis', definition: 'Cell division' }, { term: 'Osmosis', definition: 'Water movement' }] });
+    const reply = `\`\`\`json\n${json}\n\`\`\``;
+    // The learner ticks Quiz after the reply arrived.
+    const added = parseMakeReply(reply, false, ['notes', 'cards', 'quiz']);
+    expect(added.notes).toBe('# Cells');
+    expect(added.cards).toHaveLength(2);
+    // From the first finished part on, no cut-off point falls back to raw JSON.
+    for (const text of [json, reply]) {
+      const first = text.indexOf('"cards"');
+      const second = text.indexOf(',{"term":"Osmosis"');
+      for (let end = first; end <= text.length; end += 1) {
+        for (const streaming of [true, false]) {
+          const parsed = parseMakeReply(text.slice(0, end), streaming, ['notes', 'cards']);
+          expect(parsed.notes, `cut at ${end}`).toBe('# Cells');
+          if (end > second + 2) expect(parsed.cards[0], `cut at ${end}`).toEqual({ term: 'Mitosis', definition: 'Cell division' });
+        }
+      }
+    }
+    expect(parseMakeReply(reply.slice(0, reply.indexOf(',{"term":"Osmosis"')), false, ['notes', 'cards']).cards).toHaveLength(1);
+  });
+
   it('keeps a fenced JSON example that is not a whole Make reply as Markdown', () => {
     const example = '```json\n{"notes": "an example field", "id": 3}\n```';
     expect(parseMakeReply(example, false, ['notes']).notes).toContain('"id": 3');
-    const partial = '```json\n{"notes": "only notes"}\n```';
-    expect(parseMakeReply(partial, false, ['notes', 'cards']).notes).toContain('```json');
   });
 
   it('restores LaTeX commands that exact JSON reads as control characters', () => {

@@ -262,16 +262,23 @@ function restoreControlEscapes(value: unknown): unknown {
   return value;
 }
 
+/** Read a cut-off object. A cut inside a key (`,"ca`) leaves a member with no value; drop it rather than the whole reply. */
+function parsePartial(text: string): unknown {
+  const value = parseLoose(closeOpenJson(text));
+  if (isObject(value)) return value;
+  return parseLoose(closeOpenJson(text.replace(/([,{])\s*"(?:[^"\\]|\\.)*"?\s*:?\s*$/, (_all, open: string) => (open === '{' ? '{' : ''))));
+}
+
 /** A provider-schema reply, whole or still streaming, as the same parts the Markdown reader returns. */
 function structuredMake(text: string, streaming: boolean, parts?: readonly MakePart[]): MakeParts | null {
   // Models that are only asked for JSON often wrap it in one ```json fence.
-  const unfenced = text
+  const trimmed = text
     .trim()
     .replace(/^```(?:json)?[ \t]*\n/i, '')
-    .replace(/\n```\s*$/, '')
+    // The closing fence may still be arriving. JSON strings never hold a raw newline, so this cannot cut one.
+    .replace(/\n`{1,3}\s*$/, '')
     .trim();
-  const fenced = unfenced !== text.trim();
-  const trimmed = unfenced;
+  const fenced = trimmed !== text.trim();
   if (!trimmed.startsWith('{')) return null;
   let exact: unknown;
   try {
@@ -282,15 +289,13 @@ function structuredMake(text: string, streaming: boolean, parts?: readonly MakeP
   const complete = exact !== undefined;
   // Exact JSON is already unambiguous: its `\t` is a tab, not the start of
   // a LaTeX command. Only a broken/partial reply needs the loose reader.
-  const value = exact === undefined ? parseLoose(closeOpenJson(trimmed)) : restoreControlEscapes(exact);
+  const value = exact === undefined ? parsePartial(trimmed) : restoreControlEscapes(exact);
   if (!isObject(value)) return null;
   if (!['notes', 'tricks', 'cards', 'quiz'].some((key) => own(value, key))) return null;
-  // A fenced object is only a Make reply when it has exactly the schema's
-  // shape: every requested part and nothing else. Otherwise it is a JSON
-  // example inside Markdown notes, which the Markdown reader keeps whole.
-  if (fenced && (Object.keys(value).some((key) => !['notes', 'tricks', 'cards', 'quiz'].includes(key)) || (parts ?? []).some((part) => !own(value, part)))) {
-    return null;
-  }
+  // A fenced object with any other key is a JSON example inside Markdown notes,
+  // which the Markdown reader keeps whole. Missing parts are fine: the reply may
+  // still be streaming, or stopped, or the learner may have ticked another part.
+  if (fenced && Object.keys(value).some((key) => !['notes', 'tricks', 'cards', 'quiz'].includes(key))) return null;
   const wanted = (part: MakePart) => !parts || parts.includes(part);
   const rows = wanted('cards') && Array.isArray(value.cards) ? value.cards : [];
   const cards = rows.flatMap((row, index): CardPair[] => {
