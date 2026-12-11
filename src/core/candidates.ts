@@ -104,6 +104,13 @@ const BARE_MODIFIER_WORDS = new Set([
   'greater', 'lesser', 'larger', 'smaller', 'earlier', 'later', 'stronger',
   'weaker', 'closer', 'farther', 'further',
 ]);
+/** Personal titles (`Prof. Lee`, `Dr. Smith`): the title alone is never the
+ * fact being tested, even though the proof accepts it as a noun. */
+const TITLE_WORDS = new Set([
+  'mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'professor', 'doctor', 'sir',
+  'madam', 'dame', 'lord', 'lady', 'rev', 'hon', 'atty', 'sen', 'rep',
+  'gov', 'pres', 'col', 'gen', 'capt', 'lt', 'sgt', 'fr', 'br', 'supt',
+]);
 /** All-caps gene/protein symbols such as `GLUT4` are names, not arbitrary
  * alphanumeric debris. `Word2` deliberately remains mixed/ineligible. */
 const GENE_SYMBOL_RE = /^\p{Lu}{2,}\d+[A-Za-z]*$/u;
@@ -1082,6 +1089,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
       ) {
         ineligible.push('predicate-verb');
       }
+      if (TITLE_WORDS.has(tok.normalized)) ineligible.push('title');
       if (substantiveReason) ineligible.push(substantiveReason);
       // A bare function word or comparative modifier is never the concept a
       // card asks about (`every` in `for every two ions`, `faster` in
