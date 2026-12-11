@@ -206,6 +206,19 @@ describe('study set page', () => {
     expect(document.querySelector('.flash-tag')?.textContent).toBe('sentence');
   });
 
+  it('flashcards: restarting a starred-only pass keeps the piles outside the deck', () => {
+    const [starredCard, outsideKnown, outsideLearning] = CARDS as [(typeof CARDS)[0], (typeof CARDS)[0], (typeof CARDS)[0]];
+    const onRestart = vi.fn();
+    const base = { starred: [starredCard!.id], onSort: () => {}, onToggleStar: () => {}, onRestart };
+    const { rerender } = render(<Flashcards cards={CARDS} {...base} known={[outsideKnown!.id]} learning={[outsideLearning!.id]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'All cards' }));
+    fireEvent.click(screen.getByRole('button', { name: /Know/ }));
+    // The parent records the sort; the pass over the one starred card is done.
+    rerender(<Flashcards cards={CARDS} {...base} known={[outsideKnown!.id, starredCard!.id]} learning={[outsideLearning!.id]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
+    expect(onRestart).toHaveBeenCalledWith([outsideKnown!.id], [outsideLearning!.id]);
+  });
+
   it('test: builds a paper with no answer key, grades it, and records the best score', async () => {
     const calls = installStudyFetch();
     await openSet();
