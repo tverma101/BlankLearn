@@ -30,11 +30,21 @@
 .quiz-start-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .quiz-danger-zone { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 
+.quiz-play { display: flex; flex-direction: column; gap: 14px; }
+.quiz-play > .quiz-progress-row { margin-bottom: -8px; }
 .quiz-progress-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .quiz-progress { height: 6px; background: var(--line); }
 .quiz-progress-bar { height: 100%; background: var(--fg); transition: width 160ms ease; }
 .quiz-prompt { margin: 0; font-size: 20px; line-height: 1.4; font-weight: 600; overflow-wrap: anywhere; }
 .quiz-prompt:focus { outline: none; }
+.quiz-prompt.is-rich { font-size: 16px; font-weight: 400; line-height: 1.55; }
+.quiz-prompt.is-rich > .chat-md > p:first-child { font-size: 20px; line-height: 1.4; font-weight: 600; }
+:is(.quiz-feedback, .quiz-missed, .quiz-q-detail, .quiz-q-prompt) .chat-md > :first-child { margin-top: 0; }
+:is(.quiz-feedback, .quiz-missed) .chat-md { margin-top: 4px; }
+.quiz-missed-prompt { font-weight: 600; }
+.quiz-missed-prompt .chat-md > :not(p) { font-weight: 400; }
+.quiz-edit-preview { font-size: 14px; }
+.quiz-edit-preview summary { font-size: 13px; color: var(--fg-2); cursor: pointer; }
 .quiz-choices { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .quiz-choice {
   display: flex; align-items: flex-start; gap: 12px; width: 100%; min-height: 48px; padding: 12px 14px;
@@ -51,7 +61,7 @@
   font: 600 12px var(--font-mono); background: var(--card-strong); color: var(--fg-2);
 }
 .quiz-choice-mark { margin-left: auto; flex: none; font-weight: 700; }
-.quiz-choice-text { overflow-wrap: anywhere; }
+.quiz-choice-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .quiz-feedback { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: var(--card); }
 .quiz-feedback p { margin: 0; }
 .quiz-feedback .is-right-text { color: var(--ok-ink); font-weight: 600; }
@@ -71,7 +81,7 @@
 .quiz-edit-q { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--card); }
 .quiz-edit-q-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .quiz-edit-q-head strong { font-size: 13px; color: var(--fg-2); }
-.quiz-edit-choice { display: flex; align-items: center; gap: 8px; }
+.quiz-edit-choice { display: flex; align-items: flex-start; gap: 8px; }
 .quiz-edit-choice .text-input { flex: 1 1 auto; min-width: 0; }
 .quiz-edit-right { display: inline-flex; align-items: center; gap: 5px; flex: none; font-size: 13px; color: var(--fg-2); cursor: pointer; }
 .quiz-edit-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--fg-2); }

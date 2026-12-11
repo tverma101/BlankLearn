@@ -13,8 +13,18 @@ export const plain = (s: string) => stripEmphasis(s).replace(/\s+/g, ' ').trim()
 
 export const wordsIn = (s: string) => plain(s).split(' ').filter(Boolean);
 
-/** Collapse whitespace for learner-supplied card text. */
-export const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
+/** Card text on one line. */
+export const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+/** Learner-supplied card text with its whitespace collapsed, except inside a fenced code block, where line breaks matter. */
+export const clean = (s: string) =>
+  s.includes('```')
+    ? s
+        .split(/(?:^|\n)[ \t]*(```[^\n`]*\n[\s\S]*?\n[ \t]*```)[ \t]*(?=\n|$)/)
+        .map((part, i) => (i % 2 ? part : oneLine(part)))
+        .filter(Boolean)
+        .join('\n')
+    : oneLine(s);
 
 /** Markup that cannot be the prose content of an inferred card. */
 export const hasUnsafe = (s: string) => /`|\$|https?:\/\/|<[a-z/]/i.test(s);

@@ -8,6 +8,21 @@ export function byteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
+/**
+ * Text-file bytes as text. A BOM names UTF-16 (Notepad's old default);
+ * otherwise strict UTF-8, falling back to Windows-1252 for the ANSI files
+ * older Windows editors still save, instead of replacing their accents.
+ */
+export function decodeTextFile(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
 /** Read a dropped or picked notes file as text, or explain why it can't be used. */
 export async function readNotesFile(file: File): Promise<{ text: string } | { error: string }> {
   const document = /\.(pdf|docx)$/i.exec(file.name)?.[1]?.toLowerCase();
@@ -15,13 +30,18 @@ export async function readNotesFile(file: File): Promise<{ text: string } | { er
   if (!/\.(md|markdown|txt)$/i.test(file.name)) {
     return { error: `${file.name} isn't a .md, .txt, .pdf or .docx file. Paste its text instead.` };
   }
-  if (file.size > MAX_SOURCE_BYTES) {
+  // UTF-16 takes two bytes a character, so the raw size may be double the
+  // text's; the limit below applies to the decoded text.
+  if (file.size > MAX_SOURCE_BYTES * 2) {
     return { error: `${file.name} is ${Math.ceil(file.size / 1024)} KB; the limit is 100 KB.` };
   }
-  const raw = await file.text();
+  const raw = decodeTextFile(new Uint8Array(await file.arrayBuffer()));
   if (raw.includes('\u0000')) return { error: `${file.name} doesn't look like a text file.` };
   const text = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   if (!text.trim()) return { error: `${file.name} is empty.` };
+  if (byteLength(text) > MAX_SOURCE_BYTES) {
+    return { error: `${file.name} has ${Math.ceil(byteLength(text) / 1024)} KB of text; the limit is 100 KB. Split it or paste a part.` };
+  }
   return { text };
 }
 
@@ -57,7 +77,19 @@ async function readDocumentFile(file: File, kind: 'pdf' | 'docx'): Promise<{ tex
  * so the saved set is titled after the file (issue #20). Notes with a heading are unchanged.
  */
 export function withFileTitle(text: string, fileName: string): string {
-  if (text.split('\n').some((line) => /^#{1,6}\s+\S/.test(line.trim()))) return text;
+  // A heading-shaped line inside a code fence is code, not the notes' heading.
+  let fence: string | null = null;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    const f = /^(`{3,}|~{3,})/.exec(line);
+    if (f) {
+      const run = f[1] as string;
+      if (fence === null) fence = run;
+      else if (run[0] === fence[0] && run.length >= fence.length) fence = null;
+      continue;
+    }
+    if (fence === null && /^#{1,6}\s+\S/.test(line)) return text;
+  }
   // Drop Markdown and math markers so the name can't start emphasis, code or a $…$ span.
   const name = fileName
     .replace(/\.[^.]+$/, '')

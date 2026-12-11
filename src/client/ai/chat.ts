@@ -9,6 +9,7 @@ import type { ChatTurn } from './providers';
 import type { AiChoice } from './connections';
 import { actionNotes, parseActions, type ActionRecord } from './actions';
 import { QUIZ_FORMAT } from './quizBlock';
+import { ARTIFACTS_PROMPT } from '../visuals/artifacts/registry';
 
 export const CHAT_KEY = 'blanklearn:chat:v1';
 export const MAX_MESSAGES = 100;
@@ -59,7 +60,8 @@ export const VISUALS_PROMPT = [
   '- ```mermaid for diagrams: flowchart, sequenceDiagram, mindmap, timeline, stateDiagram-v2, classDiagram, pie. The chat is narrow: prefer top-down (flowchart TD) layouts, keep labels short and quote labels that contain brackets or punctuation.',
   '- ```vega-lite for charts of data you state: one Vega-Lite JSON spec with the data inline in "data": {"values": [...]}. Never use "url". Only chart figures you are confident in.',
   '- ```plot for graphs of functions of x: {"title": "...", "x": [-6.3, 6.3], "fns": ["sin(x)", "cos(x)"]}. Write ^ for powers, ln for the natural log, pi for π; "y" and "points": [[x, y, "label"]] are optional.',
-  '- ```stats to show the learner\'s own progress, drawn by the app from their saved data: {"view": "forecast"} (cards due each day), {"view": "mastery"} (cards per review box) or {"view": "activity"} (answers and accuracy per day); add "set": "<set id>" for one set. Never write their numbers yourself.'
+  '- ```stats to show the learner\'s own progress, drawn by the app from their saved data: {"view": "forecast"} (cards due each day), {"view": "mastery"} (cards per review box) or {"view": "activity"} (answers and accuracy per day); add "set": "<set id>" for one set. Never write their numbers yourself.',
+  ARTIFACTS_PROMPT
 ].join('\n');
 
 export type AttachedNotes = { title: string; sourceMarkdown: string };

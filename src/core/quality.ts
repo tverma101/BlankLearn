@@ -6,7 +6,7 @@ import {
   type StudyCard,
 } from './facts.js';
 import { generateCloze } from './generate.js';
-import { createAnswerVisibility } from './leaks.js';
+import { createAnswerVisibility, htmlCommentRanges } from './leaks.js';
 import { parseMarkdownDocument } from './markdown.js';
 import { normalizeAnswer } from './normalize.js';
 import { buildRangeIndex } from './ranges.js';
@@ -454,7 +454,10 @@ function evaluatePoint(args: {
   const response = generateCloze({ sourceMarkdown: source, difficulty });
   const surfaces = response.blanks.map((blank) => cleanSurface(source, blank.range));
   const keys = surfaces.map((surface) => normalizeAnswer(surface));
-  const visibility = createAnswerVisibility(source);
+  const visibility = createAnswerVisibility(
+    source,
+    htmlCommentRanges(source, parseMarkdownDocument(source).protectedSpans),
+  );
   const leaked = visibility.leakedKeys(
     response.blanks.map((blank, index) => ({
       key: keys[index] as string,

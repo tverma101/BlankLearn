@@ -3,7 +3,7 @@
  */
 
 import { addedCardId, applyCardEdits, MAX_CARDS, type CardEdits, type StudyCard } from '../core/facts';
-import { plain } from '../core/card-text';
+import { clean, plain } from '../core/card-text';
 import { promptStatesAnswer } from '../core/leaks';
 import { normalizeAnswer } from '../core/normalize';
 import type { ManualOverrides } from '../core/types';
@@ -83,9 +83,11 @@ const HEADER = /^(term|front|question|word)$/i;
 /** Longest term or definition a card keeps, from import or AI. */
 export const MAX_CARD_FIELD = 1_000;
 
-/** A card field as import stores it: whitespace (pasted line breaks too) collapsed, trimmed, clipped. */
+/** A card field as import stores it: whitespace (pasted line breaks too) collapsed outside code blocks, trimmed, clipped. */
 export function cleanCardField(s: string): string {
-  return s.replace(/\s+/g, ' ').trim().slice(0, MAX_CARD_FIELD);
+  // Clip by character, not by UTF-16 unit, so an emoji at the boundary is
+  // kept whole instead of leaving a lone surrogate half behind.
+  return [...clean(s)].slice(0, MAX_CARD_FIELD).join('');
 }
 
 export function parseImport(text: string, options: ImportOptions): { cards: CardPair[]; skipped: number } {
@@ -105,13 +107,17 @@ export function parseImport(text: string, options: ImportOptions): { cards: Card
   }
   const cards: CardPair[] = [];
   let skipped = 0;
-  rows.forEach((fields, index) => {
+  let firstContentRow = true;
+  rows.forEach((fields) => {
     const [rawTerm = '', ...rest] = fields;
     const term = cleanCardField(rawTerm);
     const definition = cleanCardField(rest.join(termSep));
     if (!term && !definition) return;
-    // A CSV header row ("term,definition") is not a card.
-    if (index === 0 && HEADER.test(term) && /^(definition|back|answer|meaning)$/i.test(definition)) return;
+    // A CSV header row ("term,definition") is not a card. Leading blank
+    // lines do not stop it being the first row.
+    const isFirstContentRow = firstContentRow;
+    firstContentRow = false;
+    if (isFirstContentRow && HEADER.test(term) && /^(definition|back|answer|meaning)$/i.test(definition)) return;
     if (!term || !definition) {
       skipped += 1;
       return;
@@ -146,7 +152,7 @@ export function usableImportCards(cards: readonly CardPair[], existing: readonly
   return { cards: kept, dropped: cards.length - kept.length };
 }
 
-const csvField = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+const csvField = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 
 export function toCsv(cards: readonly CardPair[]): string {
   return ['term,definition', ...cards.map((c) => `${csvField(c.term)},${csvField(c.definition)}`)].join('\n') + '\n';
@@ -281,6 +287,24 @@ export function editProblem(cards: readonly StudyCard[], card: StudyCard, next: 
   return 'This change would remove a card from the set.';
 }
 
+/**
+ * Why adding `next` to `cards` would drop it on save — the same rules
+ * `editProblem` applies to edits — or null when it can be added. `room` is
+ * how many more cards the set can take, when the caller knows it.
+ */
+export function addProblem(cards: readonly StudyCard[], next: CardPair, room?: number): string | null {
+  if (room !== undefined && room <= 0) return `This set is at the ${MAX_CARDS}-card limit.`;
+  const term = plain(next.term);
+  const definition = plain(next.definition);
+  if (!term.trim() || !definition.trim()) return 'A card needs a term and a definition.';
+  if (promptStatesAnswer(definition, term)) return 'The definition gives away the term.';
+  if (promptStatesAnswer(term, definition)) return 'The term gives away the definition.';
+  const key = (s: string) => normalizeAnswer(plain(s));
+  if (cards.some((c) => key(c.term) === key(next.term))) return 'Another card already uses this term.';
+  if (cards.some((c) => key(c.definition) === key(next.definition))) return 'Another card already uses this definition.';
+  return null;
+}
+
 /** Add cards; the server skips any whose term already exists. */
 /**
  * The new cards to add: rows whose term the set doesn't already have, limited
@@ -292,7 +316,15 @@ export function fitFreshCards(
   haveTerms: ReadonlySet<string>,
   heldCount: number
 ): { fresh: CardPair[]; skipped: number; overflow: number } {
-  const freshAll = pairs.filter((pair) => !haveTerms.has(plainTerm(pair.term)));
+  // A term repeated within the new rows themselves is already there by the
+  // time its second row is considered, so only the first spelling is fresh.
+  const seen = new Set(haveTerms);
+  const freshAll = pairs.filter((pair) => {
+    const term = plainTerm(pair.term);
+    if (seen.has(term)) return false;
+    seen.add(term);
+    return true;
+  });
   const fresh = freshAll.slice(0, Math.max(0, MAX_CARDS - heldCount));
   return { fresh, skipped: pairs.length - freshAll.length, overflow: freshAll.length - fresh.length };
 }

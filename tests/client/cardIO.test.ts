@@ -3,6 +3,7 @@ import {
   addCards,
   BACKUP_FORMAT,
   buildBackup,
+  cleanCardField,
   editCard,
   editProblem,
   fileStem,
@@ -46,12 +47,29 @@ describe('parseImport', () => {
     expect(cards).toEqual([{ term: 'ATP', definition: 'energy, mostly' }]);
   });
 
+  it('clips a long field at a character boundary instead of splitting an emoji in half', () => {
+    const cleaned = cleanCardField(`${'a'.repeat(999)}\u{1F600}${'b'.repeat(10)}`);
+    expect([...cleaned]).toHaveLength(1000);
+    expect(cleaned.endsWith('\u{1F600}')).toBe(true);
+  });
+
+  it('skips a CSV header row after leading blank lines instead of importing it as a card', () => {
+    const parsed = parseImport('\n\nterm,definition\nATP,energy\n', { term: 'comma', card: 'newline' });
+    expect(parsed.cards).toEqual([{ term: 'ATP', definition: 'energy' }]);
+    expect(parsed.skipped).toBe(0);
+  });
+
   it('supports custom separators between term and definition and between cards', () => {
     const { cards } = parseImport('ATP - energy; NADH - carrier;', { term: 'custom', customTerm: ' - ', card: 'semicolon' });
     expect(cards).toEqual([
       { term: 'ATP', definition: 'energy' },
       { term: 'NADH', definition: 'carrier' }
     ]);
+  });
+
+  it('quotes a field holding a carriage return so the CSV row survives the round trip', () => {
+    const pairs = [{ term: 'A', definition: 'x\ry' }];
+    expect(parseImport(toCsv(pairs), { term: 'comma', card: 'newline' })).toEqual({ cards: [{ term: 'A', definition: 'x y' }], skipped: 0 });
   });
 
   it('round-trips through CSV and TSV export', () => {
@@ -172,6 +190,15 @@ describe('import rows that survive saving', () => {
     expect(fitFreshCards(pairs, have, 200)).toEqual({ fresh: [], skipped: 1, overflow: 3 });
     expect(fitFreshCards(pairs, have, 0)).toEqual({ fresh: pairs.slice(1), skipped: 1, overflow: 0 });
   });
+
+  it('counts a repeated term within the new cards themselves as skipped, not fresh', () => {
+    const pairs = [
+      { term: 'Osmosis', definition: 'First spelling' },
+      { term: 'osmosis', definition: 'Second spelling' },
+      { term: 'Diffusion', definition: 'Another card' }
+    ];
+    expect(fitFreshCards(pairs, new Set(), 0)).toEqual({ fresh: [pairs[0], pairs[2]], skipped: 1, overflow: 0 });
+  });
 });
 
 describe('set backups', () => {
@@ -263,6 +290,25 @@ describe('set backups', () => {
     expect(merged.matchBest).toBe(42);
     expect(merged.cardCount).toBe(5);
     expect(merged.attempts.map((a) => a.at)).toEqual([100, 200]);
+  });
+
+  it('keeps the faster match best from either side when merging backup progress', () => {
+    const base = (over: Partial<SetProgress>): SetProgress => ({
+      starred: [],
+      known: [],
+      learning: [],
+      mastery: {},
+      testBest: null,
+      matchBest: null,
+      cardCount: null,
+      edits: {},
+      review: {},
+      attempts: [],
+      ...over
+    });
+    // A match best is a time: the smaller value is the better one.
+    expect(mergeProgress(base({ matchBest: 80 }), base({ matchBest: 40 })).matchBest).toBe(40);
+    expect(mergeProgress(base({ matchBest: 40 }), base({ matchBest: 80 })).matchBest).toBe(40);
   });
 
   it('does not count a restored sitting twice, overlapped piles stay exclusive, and cardCount keeps the larger (#223 round 1)', () => {

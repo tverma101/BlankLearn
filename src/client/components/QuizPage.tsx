@@ -3,6 +3,8 @@ import { WHY_WRONG, missContext, type AskContext } from '../ai/ask';
 import { parseQuestion, quizStore, recordQuiz, type Quiz, type QuizQuestion } from '../quizzes';
 import type { ToastValue } from './Toast';
 import EmptyState from './EmptyState';
+import RichText, { hasBlocks } from './RichText';
+import { VisualHostContext, type VisualHost } from './visuals/context';
 import FolderPicker from './FolderPicker';
 import '../styles/quiz.css';
 
@@ -40,14 +42,24 @@ function shuffledIndices(count: number, rand: () => number): number[] {
   return list;
 }
 
+/** "All of the above" belongs last, and "Both A and B" only makes sense unshuffled. */
+const LAST = /^(?:all|none|both|neither|some|any) of (?:the|these|those)(?: \w+)?(?: above| choices| options| answers)?\W*$|^(?:all|none|both|neither) (?:of )?(?:the )?above\W*$/i;
+const BY_LETTER = /^(?:(?:both|only|either|neither) )?\(?[a-f]\)?(?:, \(?[a-f]\)?)*,? (?:and|or|nor|&) \(?[a-f]\)?(?: only)?\W*$/i;
+
 /** Displayed position -> original choice index, for one question in one sitting. */
-function permFor(seed: number, questionIndex: number, choiceCount: number): number[] {
-  return shuffledIndices(choiceCount, rng((seed + questionIndex * 1_000_003) >>> 0));
+function permFor(seed: number, questionIndex: number, { choices }: QuizQuestion): number[] {
+  const order = shuffledIndices(choices.length, rng((seed + questionIndex * 1_000_003) >>> 0));
+  if (choices.some((c) => BY_LETTER.test(c.trim()))) return [...choices.keys()];
+  const last = (i: number) => LAST.test((choices[i] as string).trim());
+  return [...order.filter((i) => !last(i)), ...order.filter(last)];
 }
 
 function correctPos(question: QuizQuestion, questionIndex: number, seed: number): number {
-  return permFor(seed, questionIndex, question.choices.length).indexOf(question.answer);
+  return permFor(seed, questionIndex, question).indexOf(question.answer);
 }
+
+/** Tall enough to show what's in it. */
+const rowsFor = (text: string, least: number) => Math.min(14, Math.max(least, text.split('\n').length));
 
 const pct = (correct: number, total: number) => (total ? Math.round((correct / total) * 100) : 0);
 
@@ -118,7 +130,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
   const currentQi = sitting && screen === 'play' ? (sitting.order[pos] as number) : null;
   const current = currentQi !== null && quiz ? (quiz.questions[currentQi] as QuizQuestion | undefined) : undefined;
   const perm = useMemo(
-    () => (sitting && current && currentQi !== null ? permFor(sitting.seed, currentQi, current.choices.length) : []),
+    () => (sitting && current && currentQi !== null ? permFor(sitting.seed, currentQi, current) : []),
     [sitting, current, currentQi]
   );
   const picked = currentQi !== null ? picks[currentQi] : undefined;
@@ -165,6 +177,8 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      // Keys pressed in a picture or its big view belong to it.
+      if (target?.closest?.('.vis, .vis-modal')) return;
       if (event.key === 'Enter') {
         if (tag === 'BUTTON') return;
         event.preventDefault();
@@ -242,10 +256,12 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
           .map((qi) => {
             const q = quiz.questions[qi] as QuizQuestion;
             const pickedPos = picks[qi];
-            const pickedText = pickedPos !== undefined ? (q.choices[permFor(sitting.seed, qi, q.choices.length)[pickedPos] as number] as string) : null;
+            const pickedText = pickedPos !== undefined ? (q.choices[permFor(sitting.seed, qi, q)[pickedPos] as number] as string) : null;
             return { qi, q, pickedText };
           })
       : [];
+
+  const host = useMemo<VisualHost>(() => (onAsk ? { onAsk: (text) => onAsk(text) } : {}), [onAsk]);
 
   if (!quiz) {
     return (
@@ -269,6 +285,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
   }
 
   return (
+    <VisualHostContext.Provider value={host}>
     <section className="quiz-page" aria-label={quiz.title}>
       <button type="button" className="btn btn-link quiz-back" onClick={onBack}>
         ← Back
@@ -369,9 +386,20 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
           >
             <div className="quiz-progress-bar" style={{ width: `${((pos + 1) / sitting.order.length) * 100}%` }} />
           </div>
-          <h3 className="quiz-prompt" tabIndex={-1} ref={promptRef}>
-            {current.prompt}
-          </h3>
+          {hasBlocks(current.prompt) ? (
+            <>
+              <h3 className="sr-only" tabIndex={-1} ref={promptRef}>
+                Question {pos + 1}
+              </h3>
+              <div className="quiz-prompt is-rich">
+                <RichText>{current.prompt}</RichText>
+              </div>
+            </>
+          ) : (
+            <h3 className="quiz-prompt" tabIndex={-1} ref={promptRef}>
+              <RichText>{current.prompt}</RichText>
+            </h3>
+          )}
           <ol className="quiz-choices">
             {perm.map((orig, p) => {
               const isRight = orig === current.answer;
@@ -389,7 +417,9 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
                     <span className="quiz-choice-key" aria-hidden="true">
                       {LETTERS[p]}
                     </span>
-                    <span className="quiz-choice-text">{current.choices[orig]}</span>
+                    <span className="quiz-choice-text">
+                      <RichText inline>{current.choices[orig] as string}</RichText>
+                    </span>
                     {revealed && isRight && (
                       <span className="quiz-choice-mark" aria-hidden="true">
                         ✓
@@ -414,13 +444,14 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
           {revealed && (
             <div className="quiz-feedback" role="status">
               {picked !== undefined && perm[picked] === current.answer ? (
-                <p>
-                  <span className="is-right-text">Right.</span> {current.why}
-                </p>
+                <div>
+                  <span className="is-right-text">Right.</span> <RichText>{current.why}</RichText>
+                </div>
               ) : (
-                <p>
-                  <span className="is-wrong-text">Not quite.</span> The right answer is {current.choices[current.answer]}. {current.why}
-                </p>
+                <div>
+                  <span className="is-wrong-text">Not quite.</span> The right answer is{' '}
+                  <RichText inline>{current.choices[current.answer] as string}</RichText>. <RichText>{current.why}</RichText>
+                </div>
               )}
             </div>
           )}
@@ -438,7 +469,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
               </button>
             )}
             <p className="meta quiz-keys">
-              <kbd>1</kbd>–<kbd>6</kbd> or <kbd>A</kbd>–<kbd>F</kbd> to answer · <kbd>Enter</kbd> next
+              <kbd>1</kbd>–<kbd>{perm.length}</kbd> or <kbd>A</kbd>–<kbd>{LETTERS[perm.length - 1]}</kbd> to answer · <kbd>Enter</kbd> next
             </p>
             {!exam ? (
               <button type="button" className="btn btn-primary" ref={nextRef} disabled={picked === undefined} onClick={advance}>
@@ -473,12 +504,18 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
               <ul className="quiz-missed">
                 {resultMissed.map(({ qi, q, pickedText }) => (
                   <li key={qi}>
+                    <div className="quiz-missed-prompt">
+                      <RichText>{q.prompt}</RichText>
+                    </div>
+                    <p>Your answer: {pickedText === null ? '(no answer)' : <RichText inline>{pickedText}</RichText>}</p>
                     <p>
-                      <strong>{q.prompt}</strong>
+                      Right answer: <RichText inline>{q.choices[q.answer] as string}</RichText>
                     </p>
-                    <p>Your answer: {pickedText ?? '(no answer)'}</p>
-                    <p>Right answer: {q.choices[q.answer]}</p>
-                    {q.why && <p className="meta">{q.why}</p>}
+                    {q.why && (
+                      <div className="meta">
+                        <RichText>{q.why}</RichText>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -506,6 +543,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
       {screen === 'edit' && (
         <div className="quiz-edit">
           <h3>Edit questions</h3>
+          <p className="meta">Markdown works here: `code`, ```code blocks```, $math$ and tables.</p>
           {editError && (
             <p className="alert alert-error" role="alert">
               {editError}
@@ -527,7 +565,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
                 Prompt
                 <textarea
                   className="text-input"
-                  rows={2}
+                  rows={rowsFor(d.prompt, 2)}
                   value={d.prompt}
                   aria-label={`Prompt for question ${i + 1}`}
                   onChange={(event) =>
@@ -535,6 +573,12 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
                   }
                 />
               </label>
+              {hasBlocks(d.prompt) && (
+                <details className="quiz-edit-preview">
+                  <summary>Preview</summary>
+                  <RichText>{d.prompt}</RichText>
+                </details>
+              )}
               {d.choices.map((choice, j) => (
                 <div key={j} className="quiz-edit-choice">
                   <label className="quiz-edit-right">
@@ -547,8 +591,9 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
                     />
                     Right
                   </label>
-                  <input
+                  <textarea
                     className="text-input"
+                    rows={rowsFor(choice, 1)}
                     value={choice}
                     aria-label={`Choice ${j + 1} for question ${i + 1}`}
                     onChange={(event) =>
@@ -588,8 +633,9 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
               )}
               <label className="quiz-edit-field">
                 Why (optional)
-                <input
+                <textarea
                   className="text-input"
+                  rows={rowsFor(d.why, 1)}
                   value={d.why}
                   aria-label={`Why for question ${i + 1}`}
                   onChange={(event) => setDraft((list) => list.map((q, k) => (k === i ? { ...q, why: event.target.value } : q)))}
@@ -618,5 +664,6 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
         </div>
       )}
     </section>
+    </VisualHostContext.Provider>
   );
 }

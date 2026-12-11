@@ -31,6 +31,7 @@ export default function FolderPicker({
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const nameRef = useRef<HTMLInputElement>(null);
+  const selectRef = useRef<HTMLSelectElement>(null);
 
   // A folder that no longer exists reads as no folder.
   const current = value && folders.some((f) => f.id === value) ? value : null;
@@ -42,10 +43,13 @@ export default function FolderPicker({
     setAdding(false);
     setName('');
     if (folder) onChange(folder.id);
+    // The field the focus was in is about to unmount; return it to the list.
+    afterFrame(() => selectRef.current?.focus());
   };
   const cancel = () => {
     setAdding(false);
     setName('');
+    afterFrame(() => selectRef.current?.focus());
   };
 
   return (
@@ -56,6 +60,7 @@ export default function FolderPicker({
         </label>
       )}
       <select
+        ref={selectRef}
         id={selectId}
         className="text-input folder-picker-select"
         aria-label={label ? undefined : 'Folder'}

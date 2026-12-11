@@ -22,6 +22,11 @@ describe('titleFromMarkdown', () => {
     expect(titleFromMarkdown('The Krebs cycle runs in the mitochondrial matrix.')).toBe('The Krebs cycle runs in the…');
   });
 
+  it('ignores headings inside code fences', () => {
+    expect(titleFromMarkdown('```\n# not a title\n```\n\n## Real heading\n\nx')).toBe('Real heading');
+    expect(titleFromMarkdown('```\n# code only\n```\n\nPlain words follow here.')).toBe('Plain words follow here.');
+  });
+
   it('clips long titles and names empty notes', () => {
     expect(titleFromMarkdown(`# ${'x'.repeat(100)}`)).toHaveLength(60);
     expect(titleFromMarkdown('  \n ')).toBe('Untitled notes');
@@ -36,6 +41,13 @@ describe('upsertRecent', () => {
     list = upsertRecent(list, entry('# Notes 3'), 100);
     expect(list[0].title).toBe('Notes 3');
     expect(list.filter((r) => r.id === recentIdFor('# Notes 3'))).toHaveLength(1);
+  });
+
+  it('drops the kept score when manual blank picks change the blank count', () => {
+    let list = upsertRecent([], entry('# A'), 1);
+    list = recordRecentScore(list, '# A', { correct: 2, total: 4 }, 2);
+    const repicked = { ...entry('# A'), blankCount: 2 };
+    expect(upsertRecent(list, repicked, 3)[0].score).toBeNull();
   });
 
   it('keeps the score at the same difficulty and drops it at a new one', () => {
@@ -106,6 +118,23 @@ describe('parseRecent', () => {
       include: [{ range: { start: 0, end: 6 } }],
       exclude: [{ range: { start: 7, end: 13 } }]
     });
+  });
+
+  it('skips entries with numbers JSON overflowed (1e999) and clears impossible scores', () => {
+    const overflowing =
+      '{"id":"bbbbbbbb","title":"Overflow","sourceMarkdown":"# Overflow","difficulty":45,"blankCount":1e999,"updatedAt":20,"score":null}';
+    const impossible = {
+      id: 'aaaaaaaa',
+      title: 'Impossible',
+      sourceMarkdown: '# Impossible',
+      difficulty: 45,
+      blankCount: 2,
+      updatedAt: 10,
+      score: { correct: 5, total: 2 }
+    };
+    const parsed = parseRecent(`[${overflowing},${JSON.stringify(impossible)}]`);
+    expect(parsed.map((r) => r.title)).toEqual(['Impossible']);
+    expect(parsed[0]?.score).toBeNull();
   });
 
   it('skips invalid entries, clamps difficulty and sorts newest first', () => {

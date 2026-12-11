@@ -6,10 +6,12 @@
  */
 
 import { parseQuestion, type QuizQuestion } from '../quizzes';
+import { withExtras } from './quizExtras';
+import { parseLoose } from '../visuals/json';
 
 export const QUIZ_FORMAT =
   'Put the quiz in one ```quiz fenced block holding JSON like {"title": "...", "questions": [{"prompt": "...", "choices": ["...", "..."], "answer": 0, "why": "..."}]}. ' +
-  'Give 2 to 6 choices per question, make "answer" the index of the right choice, and keep "why" to one short sentence. No text inside the block besides the JSON.';
+  'Give 2 to 6 choices per question, make "answer" the index of the right choice, and keep "why" to one or two short sentences. Prompts, choices and whys are Markdown: write math as $...$ with every backslash doubled, and code in backticks. For a question about a piece of code, add "code" and "lang" fields to it; for one about a graph or figure, add "visual": {"kind": "plot", "fns": ["x^2"]} (or another visual block\'s name and fields). No text inside the block besides the JSON.';
 
 export type ParsedQuiz = { title: string; questions: QuizQuestion[] };
 
@@ -89,13 +91,7 @@ function closeOpenJson(text: string): string {
   return body;
 }
 
-function tryParse(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return null;
-  }
-}
+const tryParse = (text: string): unknown => parseLoose(text) ?? null;
 
 const asText = (v: unknown): string =>
   typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '';
@@ -104,29 +100,39 @@ function answerIndex(raw: unknown, choices: string[]): number | null {
   if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw < choices.length) return raw;
   if (typeof raw !== 'string') return null;
   const t = raw.trim();
-  if (/^[a-fA-F]$/.test(t)) {
-    const at = t.toUpperCase().charCodeAt(0) - 65;
+  // The choice's own text comes first: with choices 4, 8, 2 the answer "2" is the third.
+  const exact = choices.findIndex((c) => c.trim() === t);
+  if (exact >= 0) return exact;
+  const letter = /^\(?([a-fA-F])(?:[).:]|$)/.exec(t);
+  if (letter) {
+    const at = (letter[1] as string).toUpperCase().charCodeAt(0) - 65;
     return at < choices.length ? at : null;
   }
   if (/^\d+$/.test(t)) {
     const at = Number(t);
     return at < choices.length ? at : null;
   }
-  const exact = choices.findIndex((c) => c.trim() === t);
-  if (exact >= 0) return exact;
   const lower = t.toLowerCase();
   const folded = choices.findIndex((c) => c.trim().toLowerCase() === lower);
   return folded >= 0 ? folded : null;
+}
+
+/** Choices without their own "A) ", "B) "…: the app adds letters, after shuffling. */
+function unlettered(choices: string[]): string[] {
+  const own = choices.map((c, i) => new RegExp(`^\\s*\\(?${String.fromCharCode(65 + i)}[).:]\\s+(?=\\S)`, 'i').exec(c));
+  return choices.length > 1 && own.every(Boolean) ? choices.map((c, i) => c.slice(own[i]?.[0].length ?? 0)) : choices;
 }
 
 /** One raw question object (with any of the usual key aliases) as a QuizQuestion, or null. */
 function normalizeQuestion(value: unknown): QuizQuestion | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
-  const prompt = asText(v.prompt ?? v.question ?? v.q);
+  const prompt = withExtras(asText(v.prompt ?? v.question ?? v.q), v);
   const rawChoices = v.choices ?? v.options ?? v.answers;
-  const choices = Array.isArray(rawChoices) ? rawChoices.map(asText) : [];
-  const answer = answerIndex(v.answer ?? v.correct ?? v.answerIndex, choices);
+  const given = Array.isArray(rawChoices) ? rawChoices.map(asText) : [];
+  const choices = unlettered(given);
+  const raw = v.answer ?? v.correct ?? v.answerIndex;
+  const answer = answerIndex(raw, choices) ?? answerIndex(raw, given);
   if (answer === null) return null;
   return parseQuestion({ prompt, choices, answer, why: asText(v.why ?? v.explanation ?? v.reason) });
 }
@@ -208,6 +214,10 @@ export function quizFromReply(text: string): ParsedQuiz | null {
       if (quiz) return quiz;
     }
   }
+  // Nothing that even looks like a question: don't go reading every bracket of a long reply.
+  if (!/"(?:prompt|question|q)"\s*:/.test(text)) return null;
+  // Other blocks (an interactive ```check, a ```js example) hold JSON of their own.
+  for (const span of spans.reverse()) if (span.lang !== 'quiz' && span.lang !== 'json') text = `${text.slice(0, span.start)}\n${text.slice(span.end)}`;
   const whole = quizFromJsonText(text.trim());
   if (whole) return whole;
   // Bare JSON mixed into prose: try from each opening bracket.

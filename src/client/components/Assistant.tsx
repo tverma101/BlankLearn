@@ -89,7 +89,7 @@ const CONTEXT_TURNS = 20;
  * between dock and page) returns to the same draft, context and Undo buttons.
  */
 const kept: { draft: string; context: AskContext | null } = { draft: '', context: null };
-const undos = new Map<string, { until: number; run: () => boolean }>();
+const undos = new Map<string, { until: number; run: () => boolean | Promise<boolean> }>();
 /** The conversation the panel was on when it closed, so reopening resumes it. */
 let lastActiveId: string | null = null;
 
@@ -340,7 +340,7 @@ export default function Assistant({
       patchAction(call.id, { state: 'running', tool: prepared.tool.name, summary: prepared.summary });
     }
     // The writes report what Undo needs; the model only sees the tool's result.
-    const undo: { run?: () => boolean } = {};
+    const undo: { run?: () => boolean | Promise<boolean> } = {};
     const contextTools: ToolContext = {
       ...app,
       createSet: async (cards, title, folderId) => {
@@ -369,14 +369,17 @@ export default function Assistant({
         return quiz;
       },
       createFolder: (name, parentId) => {
+        // Making a folder whose name is taken returns the existing one; undo
+        // may only remove a folder this chat actually made.
+        const existed = new Set(app.folders().map((f) => f.id));
         const folder = app.createFolder(name, parentId);
-        if (folder) undo.run = () => app.undoItem('folder', folder.id, folder.createdAt);
+        if (folder && !existed.has(folder.id)) undo.run = () => app.undoItem('folder', folder.id, folder.createdAt);
         return folder;
       },
       moveSet: async (id, folderId) => {
         const before = app.sets().find((s) => s.id === id)?.folderId ?? null;
         const moved = await app.moveSet(id, folderId);
-        if (moved) undo.run = () => { void app.moveSet(id, before); return true; };
+        if (moved) undo.run = () => app.moveSet(id, before);
         return moved;
       },
       moveItem: (kind, id, folderId) => {
@@ -405,8 +408,17 @@ export default function Assistant({
   const undoAction = (id: string) => {
     const entry = undos.get(id);
     undos.delete(id);
-    const ok = Boolean(entry && Date.now() < entry.until && entry.run());
-    patchAction(id, ok ? { undone: true, detail: 'Undone.' } : { detail: "Couldn't undo: it has changed since." });
+    const settle = (ok: boolean) =>
+      patchAction(id, ok ? { undone: true, detail: 'Undone.' } : { detail: "Couldn't undo: it has changed since." });
+    if (!entry || Date.now() >= entry.until) return settle(false);
+    try {
+      const ran = entry.run();
+      // Moving a set back settles asynchronously; only claim success once it lands.
+      if (ran instanceof Promise) void ran.then(settle, () => settle(false));
+      else settle(Boolean(ran));
+    } catch {
+      settle(false);
+    }
   };
 
   const send = async (text: string, history: ChatMessage[] = messages, notes = attachedNotes) => {
@@ -589,7 +601,11 @@ export default function Assistant({
     const made = newConversation({ setId: attachedId || null, model: choice });
     setThreads((list) => [made, ...list]);
     setActiveId(made.id);
-    setDraft('');
+    // The draft stays: switching conversations keeps it, and New chat is no
+    // different to the person still typing. Attachments do not: they were
+    // gathered for the conversation just left.
+    setReferences([]);
+    setAttachedNoteId('');
     setAttachedId(made.setId ?? contextSetId ?? '');
     setEditing(null);
     setError(null);
@@ -603,6 +619,9 @@ export default function Assistant({
     abort.current?.abort();
     setActiveId(next.id);
     setChoice(next.model ?? loadChatChoice());
+    // Materials attached for the last conversation stay behind (see startNew).
+    setReferences([]);
+    setAttachedNoteId('');
     setAttachedId(next.setId ?? contextSetId ?? '');
     setEditing(null);
     setError(null);
@@ -619,7 +638,8 @@ export default function Assistant({
   };
 
   const removeConversation = (id: string) => {
-    abort.current?.abort();
+    // Only deleting the conversation being answered stops its reply.
+    if (id === activeId) abort.current?.abort();
     const rest = threads.filter((c) => c.id !== id);
     const made = rest.length ? null : newConversation({ setId: attachedId || null, model: choice });
     const next = made ? [made, ...rest] : rest;
@@ -628,6 +648,8 @@ export default function Assistant({
       const pick = next[0]!;
       setActiveId(pick.id);
       setChoice(pick.model ?? loadChatChoice());
+      setReferences([]);
+      setAttachedNoteId('');
       setAttachedId(pick.setId ?? contextSetId ?? '');
       setEditing(null);
       setError(null);
@@ -679,6 +701,14 @@ export default function Assistant({
                   value={renameText}
                   autoFocus
                   onChange={(event) => setRenameText(event.target.value)}
+                  onKeyDown={(event) => {
+                    // Escape cancels the rename; it must not reach the dock
+                    // handler that closes the whole panel.
+                    if (event.key === 'Escape') {
+                      event.stopPropagation();
+                      setRenameId(null);
+                    }
+                  }}
                 />
                 <button type="submit" className="btn btn-outline btn-sm">
                   Save
@@ -987,7 +1017,9 @@ export default function Assistant({
               setSlashActive((slashAt + (event.key === 'ArrowDown' ? 1 : -1) + n) % n);
               return;
             }
-            if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && n) {
+            // Enter that confirms IME composition belongs to the input
+            // method, not to the action list (the send check below agrees).
+            if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && n && !event.nativeEvent.isComposing) {
               event.preventDefault();
               runAction(slashItems[slashAt].id);
               return;

@@ -28,6 +28,14 @@ export function dayOf(at: number): number {
   return dayNumber(at, new Date(at).getTimezoneOffset());
 }
 
+/**
+ * Whole calendar days from `at` to `now`: yesterday is 1 even an hour
+ * after midnight, where a 24-hour span would still call it today.
+ */
+export function calendarDaysAgo(at: number, now = Date.now()): number {
+  return dayOf(now) - dayOf(at);
+}
+
 export function summarizeActivity(attempts: readonly Attempt[], todayNumber: number, span = 28): ActivitySummary {
   const byDay = new Map<number, DayActivity>();
   for (const a of attempts) {

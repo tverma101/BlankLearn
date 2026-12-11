@@ -24,7 +24,8 @@ const ALLOWED = [
   /^blanklearn:theme$/,
   /^blanklearn:rail$/,
   /^blanklearn:library-sort$/,
-  /^blanklearn:pickup-hidden:v1$/
+  /^blanklearn:pickup-hidden:v1$/,
+  /^blanklearn:chat-model:v1$/
 ];
 const MAX_VALUE_CHARS = 2_000_000;
 /** The Library's sets and notes have no cap (#191), so each may fill the browser's whole quota. */
@@ -75,7 +76,8 @@ const DROPPED_LABELS: Record<string, string> = {
   'blanklearn:theme': 'appearance',
   'blanklearn:rail': 'sidebar state',
   'blanklearn:library-sort': 'library sort order',
-  'blanklearn:pickup-hidden:v1': 'the cleared Pick up list'
+  'blanklearn:pickup-hidden:v1': 'the cleared Pick up list',
+  'blanklearn:chat-model:v1': 'the Ask AI model choice'
 };
 
 /** Plain-language names for backup entries a restore will leave out, grouped where a file could hold many. */
@@ -136,7 +138,9 @@ export function parseFullBackup(text: string): FullBackup | null {
   }
   if (!value || typeof value !== 'object') return null;
   const v = value as Partial<FullBackup>;
-  if (v.format !== BACKUP_ALL_FORMAT || !v.entries || typeof v.entries !== 'object') return null;
+  // An array would pass the object check and read as an empty backup,
+  // whose restore then deletes everything the learner has.
+  if (v.format !== BACKUP_ALL_FORMAT || !v.entries || typeof v.entries !== 'object' || Array.isArray(v.entries)) return null;
   const entries: Record<string, string> = {};
   const dropped: string[] = [];
   for (const [key, val] of Object.entries(v.entries)) {

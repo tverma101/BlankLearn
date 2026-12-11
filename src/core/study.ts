@@ -366,9 +366,11 @@ export function gradeTest(
 
 const ARTICLE = /^(the|a|an)\s+/;
 
-function variantsOf(expected: string): string[] {
+function variantsOf(expected: string, alternatives = true): string[] {
   const base = plain(expected);
-  const parts = base.split(/\s*(?:\/|;|\bor\b)\s*/).filter(Boolean);
+  // A term may list alternative names, but one side of a definition's
+  // "or" is not the definition, so definitions never split into parts.
+  const parts = alternatives ? base.split(/\s*(?:\/|;|\bor\b)\s*/).filter(Boolean) : [];
   const all = parts.length > 1 ? [base, ...parts] : [base];
   // "(aerobic) respiration" also accepts "respiration".
   return [...new Set(all.flatMap((v) => [v, v.replace(/\s*\([^)]*\)\s*/g, ' ').trim()]))].map((v) =>
@@ -457,7 +459,7 @@ export function matchTypedAnswer(
   // card correct, and a learner can answer a different card by mistake.
   const conflicts = new Set(otherAnswers.flatMap((answer) => variantsOf(answer)).filter(Boolean));
   if (conflicts.has(given)) return { correct: false, close: false };
-  const variants = variantsOf(expected);
+  const variants = variantsOf(expected, side === 'term');
   if (variants.includes(given)) return { correct: true, close: false };
   if (variants.some((v) => typoMatch(v, given))) return { correct: true, close: true };
   if (side === 'definition') {

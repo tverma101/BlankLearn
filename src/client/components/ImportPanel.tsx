@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { MAX_CARDS } from '../../core/facts';
 import { parseBackup, parseImport, usableImportCards, type CardPair, type CardSeparator, type ImportOptions, type SetBackup, type TermSeparator } from '../cardIO';
+import { decodeTextFile } from '../readNotes';
 
 type Props = {
   /** "Add 12 cards" for a set, "Create set" for the library. */
@@ -57,7 +58,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
       setError(`${picked.name} is ${Math.ceil(picked.size / 1024)} KB; the limit is 512 KB.`);
       return;
     }
-    const content = (await picked.text()).replace(/^﻿/, '');
+    const content = decodeTextFile(new Uint8Array(await picked.arrayBuffer())).replace(/^\uFEFF/, '');
     if (content.includes('\u0000')) {
       setError(`${picked.name} doesn't look like a text file.`);
       return;

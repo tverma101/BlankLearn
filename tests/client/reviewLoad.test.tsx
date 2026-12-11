@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Review, { type ReviewSet } from '../../src/client/components/Review';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
+import { today } from '../../src/client/progress';
 import { extractCards } from '../../src/core/facts';
 
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
@@ -149,6 +150,39 @@ describe('review loading (#198)', () => {
     expect(screen.queryByText("Some sets couldn't load.")).toBeNull();
     expect(document.activeElement?.tagName).toBe('BUTTON');
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('schedules answers against today when the sitting crosses midnight', async () => {
+    const entry = { box: 2 as const, due: 0, seen: 2, misses: 0 };
+    updateStoredProgress(SET_A.id, (p) => ({ ...p, review: { [CARDS[0]!.id]: entry, [CARDS[1]!.id]: entry } }));
+    installCardsFetch(new Set());
+    const beforeMidnight = new Date(2026, 0, 10, 23, 59).getTime();
+    const afterMidnight = new Date(2026, 0, 11, 0, 1).getTime();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(beforeMidnight);
+    const skip = () =>
+      vi.mocked(fetch).mockImplementationOnce(async () =>
+        fakeResponse({ correct: false, close: false, expected: 'x', context: '', state: { mastery: {} } })
+      );
+    try {
+      renderReview([SET_A]);
+      expect(await screen.findByText(/1 \/ 2 · Type the term/)).toBeTruthy();
+      skip();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: "Don't know" }));
+      });
+      fireEvent.click(await screen.findByRole('button', { name: /Continue/ }));
+      expect(await screen.findByText(/2 \/ 2 · Type the term/)).toBeTruthy();
+      now.mockReturnValue(afterMidnight);
+      skip();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: "Don't know" }));
+      });
+    } finally {
+      now.mockRestore();
+    }
+    const review = loadProgress(SET_A.id).review;
+    expect(review[CARDS[0]!.id]?.due).toBe(today(beforeMidnight) + 1);
+    expect(review[CARDS[1]!.id]?.due).toBe(today(afterMidnight) + 1);
   });
 
   it('still says nothing is due when every request succeeds', async () => {

@@ -76,7 +76,9 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
   const [confirming, setConfirming] = useState(false);
   /** Latest answers, so successive answers before a re-render persist every one. */
   const answersRef = useRef(draft?.answers ?? {});
+  const [discarding, setDiscarding] = useState(false);
   const keepWorkingRef = useRef<HTMLButtonElement>(null);
+  const resultRef = useRef<HTMLElement>(null);
   const paperRef = useRef<HTMLElement>(null);
 
   const run = async (work: () => Promise<void>) => {
@@ -150,6 +152,18 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
     else void grade();
   };
 
+  /** Abandon this paper and its saved draft, back to the test setup. */
+  const discard = () => {
+    setDiscarding(false);
+    setPaper(null);
+    setRequest(null);
+    setResult(null);
+    setConfirming(false);
+    answersRef.current = {};
+    setAnswers({});
+    onDraftChange?.(null);
+  };
+
   /** Back to the paper, at the first question still blank. */
   const keepWorking = () => {
     setConfirming(false);
@@ -163,6 +177,12 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
   useEffect(() => {
     if (confirming) keepWorkingRef.current?.focus();
   }, [confirming]);
+
+  // Grading replaces the Submit button, which would drop keyboard focus on
+  // the page body; land on the result instead.
+  useEffect(() => {
+    if (result) resultRef.current?.focus();
+  }, [result]);
 
   // Once every question is answered the question is settled; clearing one later must not re-raise it.
   const allAnswered = paper !== null && answered === paper.questions.length;
@@ -232,7 +252,7 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
   return (
     <>
       {result && (
-        <section className="test-result" role="status" aria-label="Test result">
+        <section className="test-result" role="status" aria-label="Test result" ref={resultRef} tabIndex={-1}>
           <p className="display-num">
             {Math.round((result.correct / Math.max(1, result.total)) * 100)}
             <span className="display-den">%</span>
@@ -246,14 +266,7 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
                 Retake missed
               </button>
             )}
-            <button
-              type="button"
-              className="btn btn-link"
-              onClick={() => {
-                setPaper(null);
-                onDraftChange?.(null);
-              }}
-            >
+            <button type="button" className="btn btn-link" onClick={discard}>
               New test
             </button>
           </div>
@@ -271,6 +284,19 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
           <Question key={q.id} q={q} number={index + 1} answer={answers[q.id]} result={byId.get(q.id)} onAnswer={(v) => set(q.id, v)} onAsk={onAsk} />
         ))}
       </section>
+      {!result && (
+        <div className="btn-row">
+          {/* Typed answers take a second press to throw away. */}
+          <button
+            type="button"
+            className="btn btn-link"
+            onClick={() => (answered > 0 && !discarding ? setDiscarding(true) : discard())}
+            onBlur={() => setDiscarding(false)}
+          >
+            {discarding ? `Discard ${answered} ${answered === 1 ? 'answer' : 'answers'}?` : 'Discard test'}
+          </button>
+        </div>
+      )}
       {error && <p className="field-error" role="alert">{error}</p>}
       {!result && confirming && answered < paper.questions.length && (
         <div className="footbar">

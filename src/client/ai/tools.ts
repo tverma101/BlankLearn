@@ -17,7 +17,7 @@ import type { CardPair } from '../cardIO';
 import { summarize } from '../progress';
 import type { Folder } from '../folders';
 import { noteMarkdown, noteTitle, type Note } from '../notes';
-import type { Quiz, QuizQuestion } from '../quizzes';
+import { allDifferent, MAX_CHOICE, MAX_PROMPT, MAX_WHY, type Quiz, type QuizQuestion } from '../quizzes';
 import type { RecentQuiz } from '../recent';
 import type { SetProgress } from '../studyStore';
 
@@ -36,7 +36,7 @@ export type ToolContext = {
   /** Save cards as a new set (the import path), in a folder when given. */
   createSet: (cards: CardPair[], title: string, folderId?: string | null) => Promise<{ setId: string }>;
   /** Add cards to a saved set, skipping ones it has (the add-cards path). */
-  addCards: (setId: string, cards: CardPair[]) => Promise<{ added: number; skipped: number }>;
+  addCards: (setId: string, cards: CardPair[]) => Promise<{ added: number; skipped: number; overflow?: number }>;
   /** Save notes as a new set (the paste path), in a folder when given. */
   createNotesSet: (markdown: string, folderId?: string | null) => Promise<{ setId: string }>;
   /** Put a set in a folder (or take it out, with null). */
@@ -300,8 +300,8 @@ const addCardsTool: RegisteredTool<{ setId: string; cards: CardPair[] }> = {
   summary: ({ setId, cards }, context) => `Add ${plural(cards.length, 'card')} to ${setName(setId, context)}`,
   handler: async ({ setId, cards }, context) => {
     const set = findSet(context, setId);
-    const { added, skipped } = await context.addCards(setId, cards);
-    return { setId, title: set.title, added, skipped };
+    const { added, skipped, overflow } = await context.addCards(setId, cards);
+    return { setId, title: set.title, added, skipped, ...(overflow ? { overflow } : {}) };
   }
 };
 
@@ -460,16 +460,16 @@ const createNoteTool: RegisteredTool<{ title: string; markdown: string; folderId
 };
 
 const questionSchema = z.object({
-  prompt: z.string().trim().min(1).max(2_000),
-  choices: z.array(z.string().trim().min(1).max(500)).min(2).max(6),
+  prompt: z.string().trim().min(1).max(MAX_PROMPT),
+  choices: z.array(z.string().trim().min(1).max(MAX_CHOICE)).min(2).max(6),
   answer: z.number().int().min(0),
-  why: z.string().trim().max(1_000).optional()
+  why: z.string().trim().max(MAX_WHY).optional()
 });
 
 const createQuizTool: RegisteredTool<{ title: string; questions: Array<Omit<QuizQuestion, 'why'> & { why?: string }>; folderId?: string }> = {
   name: 'create_quiz',
   description:
-    'Save a multiple-choice quiz the learner can take again later, in a folder when you give one. Each question needs 2 to 6 different choices and answer as the 0-based index of the right one. Only use answers you are confident in.',
+    'Save a multiple-choice quiz the learner can take again later, in a folder when you give one. Each question needs 2 to 6 different choices and answer as the 0-based index of the right one. Prompts, choices and whys are Markdown: code in fences, math as $...$, tables and visual blocks all show. Only use answers you are confident in.',
   schema: {
     type: 'object',
     properties: {
@@ -481,10 +481,10 @@ const createQuizTool: RegisteredTool<{ title: string; questions: Array<Omit<Quiz
         items: {
           type: 'object',
           properties: {
-            prompt: { type: 'string', maxLength: 2000 },
-            choices: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'string', maxLength: 500 } },
+            prompt: { type: 'string', maxLength: 6000, description: 'Markdown.' },
+            choices: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'string', maxLength: 1000 } },
             answer: { type: 'number', minimum: 0, description: '0-based index of the right choice.' },
-            why: { type: 'string', maxLength: 1000 }
+            why: { type: 'string', maxLength: 2000 }
           },
           required: ['prompt', 'choices', 'answer']
         }
@@ -505,7 +505,7 @@ const createQuizTool: RegisteredTool<{ title: string; questions: Array<Omit<Quiz
     const folder = requireFolder(context, folderId);
     for (const q of questions) {
       if (q.answer >= q.choices.length) throw new Error(`Question ${quote(q.prompt)}: answer ${q.answer} is not one of its ${q.choices.length} choices.`);
-      if (new Set(q.choices.map((c) => c.toLowerCase())).size !== q.choices.length)
+      if (!allDifferent(q.choices))
         throw new Error(`Question ${quote(q.prompt)}: its choices must all be different.`);
     }
     const quiz = context.createQuiz({ title, questions: questions.map((q) => ({ ...q, why: q.why ?? '' })), folderId: folder });
@@ -552,7 +552,7 @@ const moveToFolder: RegisteredTool<{ kind: 'set' | 'note' | 'quiz'; id: string; 
     const exists =
       kind === 'note' ? context.notes().some((n) => n.id === id) : context.quizzes().some((q) => q.id === id);
     if (!exists) throw new Error(`No saved ${kind} has the id ${id}. Call list_library for ids.`);
-    context.moveItem(kind, id, folder);
+    if (!context.moveItem(kind, id, folder)) throw new Error(`The ${kind} could not be moved. Call list_library for ids.`);
     return { kind, id, folderId: folder };
   }
 };

@@ -53,9 +53,27 @@ function clip(text: string): string {
   return `${text.slice(0, MAX_TITLE_CHARS - 1).trimEnd()}…`;
 }
 
+/** The notes' lines outside code fences: a "# comment" in code is not a heading. */
+function visibleLines(sourceMarkdown: string): string[] {
+  const out: string[] = [];
+  let fence: string | null = null;
+  for (const raw of sourceMarkdown.split('\n')) {
+    const line = raw.trim();
+    const f = /^(`{3,}|~{3,})/.exec(line);
+    if (f) {
+      const run = f[1] as string;
+      if (fence === null) fence = run;
+      else if (run[0] === fence[0] && run.length >= fence.length) fence = null;
+      continue;
+    }
+    if (fence === null) out.push(line);
+  }
+  return out;
+}
+
 /** Plain-text title: the first heading, else the first few words. */
 export function titleFromMarkdown(sourceMarkdown: string): string {
-  const lines = sourceMarkdown.split('\n').map((line) => line.trim());
+  const lines = visibleLines(sourceMarkdown);
   const heading = lines.find((line) => /^#{1,6}\s+\S/.test(line));
   const raw = heading ?? lines.find(Boolean) ?? '';
   const plain = raw
@@ -106,8 +124,11 @@ function isRecent(value: unknown): value is RecentQuiz {
     v.sourceMarkdown.trim() !== '' &&
     typeof v.difficulty === 'number' &&
     Number.isFinite(v.difficulty) &&
-    typeof v.blankCount === 'number' &&
-    typeof v.updatedAt === 'number' &&
+    // JSON numbers like 1e999 overflow to Infinity, which sorts and
+    // displays as nonsense; an entry without finite counts is not usable.
+    Number.isInteger(v.blankCount) &&
+    (v.blankCount as number) >= 0 &&
+    Number.isFinite(v.updatedAt) &&
     (score === null ||
       (Boolean(score) && typeof score?.correct === 'number' && typeof score?.total === 'number'))
   );
@@ -126,10 +147,21 @@ export function parseRecent(raw: string | null): RecentQuiz[] {
   return parsed
     .filter(isRecent)
     .map((r) => {
-      const { overrides, folderId, ...rest } = r;
+      const { overrides, folderId, score, ...rest } = r;
       const folder = folderIdOf(folderId);
       const ok = overridesOf(overrides, r.sourceMarkdown.length);
-      return { ...rest, difficulty: Math.min(100, Math.max(0, Math.round(r.difficulty))), ...(ok ? { overrides: ok } : {}), ...(folder ? { folderId: folder } : {}) };
+      // A damaged score (more right than questions, or none at all) would
+      // display as an impossible result; the set itself is still usable.
+      const usableScore =
+        score !== null &&
+        Number.isInteger(score.correct) &&
+        Number.isInteger(score.total) &&
+        score.total > 0 &&
+        score.correct >= 0 &&
+        score.correct <= score.total
+          ? score
+          : null;
+      return { ...rest, score: usableScore, difficulty: Math.min(100, Math.max(0, Math.round(r.difficulty))), ...(ok ? { overrides: ok } : {}), ...(folder ? { folderId: folder } : {}) };
     })
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
@@ -226,7 +258,9 @@ export function upsertRecent(
     blankCount: entry.blankCount,
     updatedAt: now,
     // A new difficulty is a different quiz, so an old score no longer applies.
-    score: previous && previous.difficulty === entry.difficulty ? previous.score : null,
+    // Manual blank picks change the count without the difficulty: a score
+    // out of the old count is not a score for the new set of blanks.
+    score: previous && previous.difficulty === entry.difficulty && previous.blankCount === entry.blankCount ? previous.score : null,
     ...(entry.overrides && (entry.overrides.include?.length || entry.overrides.exclude?.length) ? { overrides: entry.overrides } : {}),
     ...(folderId ? { folderId } : {})
   };

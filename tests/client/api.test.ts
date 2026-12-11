@@ -72,6 +72,34 @@ describe('client API', () => {
     });
   });
 
+  it('shows the per-field validation messages instead of the generic summary', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(
+          {
+            type: 'https://blanklearn.invalid/problems/validation',
+            title: 'Validation failed',
+            status: 400,
+            code: 'VALIDATION',
+            detail: 'Request body failed validation.',
+            errors: [{ path: 'sourceMarkdown', message: 'sourceMarkdown must not be empty', code: 'too_small' }]
+          },
+          400
+        )
+      )
+    );
+    await expect(generateCloze({ sourceMarkdown: '', difficulty: 10 })).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 400,
+      code: 'VALIDATION',
+      message: expect.stringContaining('must not be empty')
+    });
+    await expect(generateCloze({ sourceMarkdown: '', difficulty: 10 })).rejects.toThrowError(
+      expect.not.stringContaining('Request body failed validation.')
+    );
+  });
+
   it('falls back gracefully on non-JSON errors and network failures', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('boom', { status: 502 })));
     await expect(fetchHealth()).rejects.toBeInstanceOf(ApiError);
