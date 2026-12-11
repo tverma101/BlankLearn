@@ -152,7 +152,7 @@ export function usableImportCards(cards: readonly CardPair[], existing: readonly
   return { cards: kept, dropped: cards.length - kept.length };
 }
 
-const csvField = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+const csvField = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 
 export function toCsv(cards: readonly CardPair[]): string {
   return ['term,definition', ...cards.map((c) => `${csvField(c.term)},${csvField(c.definition)}`)].join('\n') + '\n';

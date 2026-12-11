@@ -67,6 +67,11 @@ describe('parseImport', () => {
     ]);
   });
 
+  it('quotes a field holding a carriage return so the CSV row survives the round trip', () => {
+    const pairs = [{ term: 'A', definition: 'x\ry' }];
+    expect(parseImport(toCsv(pairs), { term: 'comma', card: 'newline' })).toEqual({ cards: [{ term: 'A', definition: 'x y' }], skipped: 0 });
+  });
+
   it('round-trips through CSV and TSV export', () => {
     const pairs = [
       { term: 'Krebs, cycle', definition: 'Makes "NADH" and FADH2' },
