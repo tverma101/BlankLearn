@@ -180,7 +180,8 @@ export default function LibraryPage(props: LibraryPageProps) {
   const matches = (item: Item): boolean => {
     if (item.kind === 'set') return fold(item.title).includes(query) || fold(item.set?.sourceMarkdown ?? '').includes(query);
     if (item.kind === 'note') return fold(item.title).includes(query) || fold(item.note?.body ?? '').includes(query);
-    return fold(item.title).includes(query);
+    const quizText = item.quiz?.questions.map((q) => `${q.prompt} ${q.choices.join(' ')} ${q.why}`).join(' ') ?? '';
+    return fold(item.title).includes(query) || fold(quizText).includes(query);
   };
   const scoped = searching ? allItems.filter(matches) : allItems.filter((i) => i.folderId === currentId);
   const shownFolders = searching

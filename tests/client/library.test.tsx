@@ -174,6 +174,17 @@ describe('library page', () => {
     expect(screen.getByText('Café notes')).toBeTruthy();
   });
 
+  it('finds a quiz by its questions, not only its title', () => {
+    createQuiz({
+      title: 'Cell quiz',
+      questions: [{ prompt: 'Which organelle makes ATP?', choices: ['Nucleus', 'Mitochondria'], answer: 1, why: 'It feeds the cell.' }]
+    });
+    setup({ sets: [makeSet('Rivers'), makeSet('Atoms'), makeSet('Poems')] });
+    fireEvent.change(screen.getByLabelText('Search library'), { target: { value: 'organelle' } });
+    expect(screen.getByText('Cell quiz')).toBeTruthy();
+    expect(screen.queryByText('Rivers')).toBeNull();
+  });
+
   it('filters by type only when more than one type is around', () => {
     const note = createNote({ title: 'Sunlight notes', body: 'plants' });
     const quiz = createQuiz({
