@@ -340,10 +340,14 @@ function ensureChannel(): BroadcastChannel | null {
         // A committed-write notice is only a signal: read the shared database so
         // an older notice arriving after a newer commit cannot restore stale bytes.
         const key = message.key;
+        const versionAtNotice = writeVersions.get(key) ?? 0;
         queue = queue.then(async () => {
           if (!database) return;
           try {
             const stored = await readEntry(database, key);
+            // A local optimistic write that happened while this read was in
+            // flight is newer than the notice; its own commit will refresh us.
+            if ((writeVersions.get(key) ?? 0) !== versionAtNotice) return;
             if (stored === null) cache.delete(key);
             else cache.set(key, stored);
             emitStorageEvent(key, stored);
