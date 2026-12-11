@@ -81,7 +81,9 @@ export function listZipEntries(bytes: Uint8Array, limits: ZipLimits = {}): ZipEn
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 0xffff); i -= 1) {
-    if (view.getUint32(i, true) === 0x06054b50) {
+    // The end record's own comment length must land exactly at the end of the
+    // file; a signature inside the comment (or other trailing bytes) is not it.
+    if (view.getUint32(i, true) === 0x06054b50 && i + 22 + view.getUint16(i + 20, true) === bytes.length) {
       end = i;
       break;
     }
@@ -127,8 +129,16 @@ async function readZipEntryBytes(bytes: Uint8Array, entry: ZipEntryInfo, limit: 
     throw new ImportFileError("isn't a readable zip file");
   }
   const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+  // The compressed bytes the central directory declares must actually be in the
+  // file; a subarray would otherwise clamp the shortfall silently.
+  if (start + entry.compressedSize > bytes.length) throw new ImportFileError("isn't a readable zip file");
   const data = bytes.subarray(start, start + entry.compressedSize);
-  if (entry.method === 0) return new Uint8Array(data);
+  if (entry.method === 0) {
+    // Stored bytes unpack one for one, so the compressed length is the unpacked
+    // length — the same actual-size limit inflateRaw enforces applies here.
+    if (entry.compressedSize > limit) throw new ImportFileError('is too large once unpacked');
+    return new Uint8Array(data);
+  }
   if (entry.method === 8) return inflateRaw(data, limit);
   throw new ImportFileError("is a zip BlankLearn can't read (unsupported compression)");
 }
@@ -258,16 +268,24 @@ function scanTable(db: SqliteDb, rootPage: number): Array<{ rowid: number; value
       const at = view.getUint16(pointersAt + i * 2, false);
       const length = sqliteVarint(page, at);
       const rowid = sqliteVarint(page, length.next);
+      const spills = length.value > maxLocal;
       let local = length.value;
-      if (length.value > maxLocal) {
+      if (spills) {
         local = minLocal + ((length.value - minLocal) % (db.usable - 4));
         if (local > maxLocal) local = minLocal;
       }
-      if (rowid.next + local > page.length) throw notSqlite();
+      // A spilling cell ends with the 4-byte first-overflow-page pointer.
+      if (rowid.next + local + (spills ? 4 : 0) > page.length) throw notSqlite();
+      // Every payload byte is a byte of the database file: `local` bytes sit on
+      // this page, the rest on overflow pages that carry at most `usable - 4`
+      // bytes each. A declared length past what the file's pages can hold is
+      // corruption, never a size to allocate.
+      const overflowCapacity = Math.floor(db.bytes.length / db.pageSize) * Math.max(0, db.usable - 4);
+      if (length.value - local > overflowCapacity) throw notSqlite();
       const payload = new Uint8Array(length.value);
       payload.set(page.subarray(rowid.next, rowid.next + local));
       let filled = local;
-      if (length.value > maxLocal) {
+      if (spills) {
         let overflowAt = view.getUint32(rowid.next + local, false);
         const seenOverflow = new Set<number>();
         while (filled < length.value) {
@@ -392,6 +410,10 @@ export async function parseAnkiPackage(
   // table; schema 11 keeps both as JSON in the col table.
   const deckNames = new Map<number, string>();
   const clozeModels = new Set<number>();
+  // Model id → template ord → the field that template's whole question side is
+  // (when it is exactly one `{{Field}}` reference, as in Anki's own Basic and
+  // reversed-card types). Used to give each of a note's cards its own front.
+  const templateFronts = new Map<number, Map<number, number>>();
   const decksTable = tables.get('decks');
   if (decksTable) {
     const idAt = columnIndex(decksTable.columns, 'id', 0);
@@ -408,8 +430,25 @@ export async function parseAnkiPackage(
       } catch { /* decks fall back to the file name below */ }
     }
     try {
-      const models = JSON.parse(textOf(row[columnIndex(colTable.columns, 'models', 9)])) as Record<string, { type?: number }>;
-      for (const [id, model] of Object.entries(models)) if (model?.type === 1) clozeModels.add(Number(id));
+      const models = JSON.parse(textOf(row[columnIndex(colTable.columns, 'models', 9)])) as Record<
+        string,
+        { type?: number; flds?: Array<{ name?: string; ord?: number }>; tmpls?: Array<{ ord?: number; qfmt?: string }> }
+      >;
+      for (const [id, model] of Object.entries(models)) {
+        if (model?.type === 1) clozeModels.add(Number(id));
+        const fieldAt = new Map<string, number>();
+        (model?.flds ?? []).forEach((field, index) => {
+          if (typeof field?.name === 'string') fieldAt.set(field.name, typeof field.ord === 'number' ? field.ord : index);
+        });
+        const fronts = new Map<number, number>();
+        for (const tmpl of model?.tmpls ?? []) {
+          if (typeof tmpl?.ord !== 'number' || typeof tmpl.qfmt !== 'string') continue;
+          const bare = /^\s*\{\{([^{}]+)\}\}\s*$/.exec(tmpl.qfmt)?.[1]?.trim();
+          const at = bare ? fieldAt.get(bare) : undefined;
+          if (at !== undefined) fronts.set(tmpl.ord, at);
+        }
+        if (fronts.size) templateFronts.set(Number(id), fronts);
+      }
     } catch { /* cloze is still recognised from the notes themselves */ }
   }
 
@@ -481,13 +520,27 @@ export async function parseAnkiPackage(
     for (const did of decks) {
       const group = groupFor(did);
       if (!isCloze || clozeFieldAt < 0) {
-        const term = ankiHtmlToText(note.fields[0] ?? '');
-        const definition = ankiHtmlToText(note.fields.slice(1).join(' '));
-        if (!term || !definition) {
-          skipped.push({ name: snippet(note.fields), reason: 'has an empty front or back' });
-          continue;
+        // One imported card per Anki card of the note in this deck: a reversed
+        // card (ord 1, fronting the Back field) is a card of its own, not a
+        // duplicate of ord 0. The front field comes from the card template
+        // when that is a single `{{Field}}` reference; ord 0 without template
+        // knowledge keeps the first field, as before. Any other card is listed
+        // rather than silently dropped or guessed at.
+        const rows = noteCards.filter((card) => card.did === did).sort((a, b) => a.ord - b.ord || a.id - b.id);
+        for (const card of rows) {
+          const frontAt = templateFronts.get(note.mid)?.get(card.ord) ?? (card.ord === 0 ? 0 : -1);
+          if (frontAt < 0) {
+            skipped.push({ name: snippet(note.fields), reason: `card ${card.ord + 1} uses a template BlankLearn can't read` });
+            continue;
+          }
+          const term = ankiHtmlToText(note.fields[frontAt] ?? '');
+          const definition = ankiHtmlToText(note.fields.filter((_, i) => i !== frontAt).join(' '));
+          if (!term || !definition) {
+            skipped.push({ name: snippet(note.fields), reason: 'has an empty front or back' });
+            continue;
+          }
+          group.cards.push({ term, definition });
         }
-        group.cards.push({ term, definition });
         continue;
       }
       const clozeText = note.fields[clozeFieldAt] as string;
@@ -540,6 +593,10 @@ export async function parseMarkdownZip(
     const name = entry.name.replace(/\\/g, '/');
     const parts = name.split('/').filter((part) => part !== '' && part !== '.');
     if (!parts.length || name.endsWith('/')) continue;
+    // macOS zips carry AppleDouble metadata (`__MACOSX/…`, `._file` twins) for
+    // every real file. It is archiver noise like a directory entry, never a
+    // note the learner wrote, so it is passed over rather than listed.
+    if (parts.includes('__MACOSX') || (parts[parts.length - 1] as string).startsWith('._')) continue;
     if (parts.includes('..')) {
       skipped.push({ name: entry.name, reason: 'has an unsafe path in the zip' });
       continue;
@@ -553,10 +610,21 @@ export async function parseMarkdownZip(
       skipped.push({ name: entry.name, reason: 'is too large to import as a note' });
       continue;
     }
-    const body = new TextDecoder()
-      .decode(await readZipEntryBytes(bytes, entry, MAX_MARKDOWN_NOTE_BYTES))
-      .replace(/^\uFEFF/, '')
-      .replace(/\r\n?/g, '\n');
+    // One damaged entry (bad deflate stream, lying sizes) is listed and the
+    // rest of the zip still imports, like every other skip.
+    let body: string;
+    try {
+      body = new TextDecoder()
+        .decode(await readZipEntryBytes(bytes, entry, MAX_MARKDOWN_NOTE_BYTES))
+        .replace(/^\uFEFF/, '')
+        .replace(/\r\n?/g, '\n');
+    } catch (err) {
+      skipped.push({
+        name: entry.name,
+        reason: err instanceof ImportFileError ? err.message : "couldn't be read (its zip entry is damaged)"
+      });
+      continue;
+    }
     if (!body.trim()) {
       skipped.push({ name: entry.name, reason: 'is empty' });
       continue;
