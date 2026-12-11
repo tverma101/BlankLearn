@@ -8,12 +8,17 @@
  *
  * `box` is a compatibility/mastery label, not a scheduler: FSRS owns the
  * interval. `due` mirrors `fsrs.due` for the existing UI and due calculations.
+ *
+ * The FSRS model math lives in `fsrs.ts`; exam-date planning lives in
+ * `exam-plan.ts`. This module owns the saved review shape, its hydration and
+ * migration, and the review-specific scheduling policy.
  */
 
 import {
   FSRS_RATING,
-  migrateBoxToFsrs,
+  initialStability,
   reviewFsrs,
+  validateDay,
   type FsrsRating,
   type FsrsState,
 } from './fsrs.js';
@@ -56,6 +61,27 @@ const OUTCOME_RATING: Record<ReviewOutcome, FsrsRating> = {
  */
 const MIN_PRIOR_SUCCESS_INTERVAL_DAYS = 2;
 
+/**
+ * Convert a saved Leitner box without changing its due day. The box maps to
+ * the FSRS initial stability for the rating that most likely put it there
+ * (Again, Hard, Good, Easy, then an extended Easy gap for the top box), with a
+ * neutral difficulty. This adapter lives beside `ReviewItem` because boxes are
+ * saved review state, not FSRS model math.
+ */
+export function migrateBoxToFsrs(box: Box, due: number): FsrsState {
+  validateDay(due, 'due');
+  // Boxes 1–4 map to the four FSRS ratings; box 5 keeps the old extended gap.
+  const stability = box === 5 ? 16 : initialStability(box);
+  return {
+    stability,
+    difficulty: 5,
+    due,
+    lastReview: due - Math.max(1, Math.round(stability)),
+    reviews: box,
+    lapses: 0,
+  };
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
@@ -90,14 +116,18 @@ function stateOf(item: ReviewItem): FsrsState {
   return validFsrsState(item.fsrs) ?? migrateReviewItem(item);
 }
 
+/** `due` is the UI-facing projection of the single FSRS due value. */
+function withFsrsState(item: ReviewItem, state: FsrsState): ReviewItem {
+  return { ...item, due: state.due, fsrs: state };
+}
+
 /**
  * Attach plain FSRS state to an item loaded from storage or a backup. A saved
  * `fsrs` field wins; an old Leitner item is migrated once, preserving its due
  * day. The FSRS state is enumerable and serializes like any other field.
  */
 export function hydrateReviewItem(item: ReviewItem): ReviewItem {
-  const state = stateOf(item);
-  return { ...item, due: state.due, fsrs: state };
+  return withFsrsState(item, stateOf(item));
 }
 
 export function scheduleReview(item: ReviewItem | undefined, outcome: ReviewOutcome, today: number): ReviewItem {
@@ -118,7 +148,7 @@ export function scheduleReview(item: ReviewItem | undefined, outcome: ReviewOutc
   const successful = outcome === 'correct' || outcome === 'self-known';
   const due = successful && item ? Math.max(next.due, today + MIN_PRIOR_SUCCESS_INTERVAL_DAYS) : next.due;
 
-  return { box, due, seen, misses, fsrs: { ...next, due } };
+  return withFsrsState({ box, due, seen, misses }, { ...next, due });
 }
 
 export const isDue = (item: ReviewItem, today: number) => item.due <= today;

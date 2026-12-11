@@ -5,6 +5,7 @@ import {
   dayNumber,
   hydrateReviewItem,
   isDue,
+  migrateBoxToFsrs,
   scheduleReview,
   type ReviewItem,
 } from '../../src/core/review';
@@ -59,6 +60,23 @@ describe('scheduleReview (FSRS scheduler with a legacy box label)', () => {
     expect(item).toEqual(before);
     expect(item.fsrs).toBeUndefined();
     expect(first.fsrs).toBeDefined();
+  });
+});
+
+describe('migrateBoxToFsrs', () => {
+  it('keeps the saved due day and maps the box to an FSRS initial stability', () => {
+    expect(migrateBoxToFsrs(3, 100)).toEqual({
+      stability: 2.3065,
+      difficulty: 5,
+      due: 100,
+      lastReview: 98,
+      reviews: 3,
+      lapses: 0,
+    });
+    expect(migrateBoxToFsrs(1, 1).stability).toBe(0.212);
+    expect(migrateBoxToFsrs(2, 1).stability).toBe(1.2931);
+    expect(migrateBoxToFsrs(5, 16).due).toBe(16);
+    expect(migrateBoxToFsrs(1, 1).lastReview).toBe(0);
   });
 });
 
