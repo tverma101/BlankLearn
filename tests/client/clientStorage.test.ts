@@ -68,6 +68,27 @@ describe('clientStorage (#275)', () => {
     await storage.flushClientStorage();
     expect(await rawValue('blanklearn:library-sort')).toBe('due');
 
+    // A retry of the same cached edit still uses the durable value as its merge
+    // base. Otherwise it looks unchanged to the merger and the old value wins.
+    let failTransactions = false;
+    const transaction = IDBDatabase.prototype.transaction;
+    const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, storeNames: string | Iterable<string>, mode?: IDBTransactionMode, options?: IDBTransactionOptions) {
+      if (failTransactions && mode === 'readwrite') throw new DOMException('IndexedDB is full', 'QuotaExceededError');
+      return transaction.call(this, storeNames, mode, options);
+    });
+    try {
+      failTransactions = true;
+      storage.clientStorage.setItem('blanklearn:library-sort', 'overdue');
+      await storage.flushClientStorage();
+      expect(await rawValue('blanklearn:library-sort')).toBe('due');
+      failTransactions = false;
+      storage.clientStorage.setItem('blanklearn:library-sort', 'overdue');
+      await storage.flushClientStorage();
+      expect(await rawValue('blanklearn:library-sort')).toBe('overdue');
+    } finally {
+      spy.mockRestore();
+    }
+
     const backupText = buildFullBackup(new Date('2026-01-01T00:00:00Z'), storage.clientStorage);
     const backup = parseFullBackup(backupText);
     expect(backup?.entries[NOTES_KEY]).toBe(notesJson);
