@@ -105,7 +105,9 @@ export default function Settings({ section, onSection, settings, onChange, setCo
 
   const pickBackup = async (file: File | undefined) => {
     if (!file) return;
-    const backup = file.size > 20 * 1024 * 1024 ? null : parseFullBackup(await file.text());
+    // A full library can legitimately be tens of megabytes (#275); the entry
+    // caps in parseFullBackup remain the real per-key guard.
+    const backup = file.size > 150 * 1024 * 1024 ? null : parseFullBackup(await file.text());
     if (!backup) {
       setStatus({ ok: false, text: `${file.name} isn't a BlankLearn backup. (A single set's backup goes in Library → Import set.)` });
       return;
