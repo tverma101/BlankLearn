@@ -119,8 +119,10 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
   const [session, setSession] = useState(0);
   const [quizState, setQuizState] = useState<{ key: string; taken: number; questions: QuizQuestion[] }>({ key: '', taken: 0, questions: [] });
   const [references, setReferences] = useState<AiReference[]>([]);
+  const [creating, setCreating] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const activeRun = useRef<object | null>(null);
+  const creatingRef = useRef(false);
   const chosenKey = useRef('');
   useKeys();
 
@@ -208,7 +210,7 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
     : null;
 
   const run = async (turns: CreateState['turns']) => {
-    if (!resolved || streaming !== null) return;
+    if (!resolved || streaming !== null || activeRun.current !== null) return;
     setState((s) => ({ ...s, turns }));
     setError(null);
     setSaveError(null);
@@ -255,39 +257,55 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
   };
 
   const create = async () => {
-    let missed: CardPair[] = [];
-    if (parts.includes('tricks') && set) {
-      const progress = loadProgress(set.id);
-      try {
-        const { cards: all } = await fetchCards({ sourceMarkdown: set.sourceMarkdown, edits: progress.edits });
-        missed = summarize(progress, all, today()).mostMissed.map(({ card }) => ({ term: card.term, definition: card.definition }));
-      } catch {
-        missed = [];
+    // Guard before the first await: run() only sees a live stream once the
+    // reference-card fetch finishes, so the state alone lets a second press
+    // start a second paid stream.
+    if (creatingRef.current) return;
+    creatingRef.current = true;
+    setCreating(true);
+    const token = {};
+    activeRun.current = token;
+    try {
+      let missed: CardPair[] = [];
+      if (parts.includes('tricks') && set) {
+        const progress = loadProgress(set.id);
+        try {
+          const { cards: all } = await fetchCards({ sourceMarkdown: set.sourceMarkdown, edits: progress.edits });
+          missed = summarize(progress, all, today()).mostMissed.map(({ card }) => ({ term: card.term, definition: card.definition }));
+        } catch {
+          missed = [];
+        }
       }
-    }
-    if (!creationId) {
-      const fresh = newCreation({ ...state, kind: kindForParts(parts), turns: [] });
-      setCreationId(fresh.id);
-      setCreations((list) => [fresh, ...list].slice(0, 40));
-    }
-    setSession((n) => n + 1);
-    chosenKey.current = '';
-    setChosenCards([]);
-    setKeep(DEFAULT_KEEP);
-    void run([
-      {
-        role: 'user',
-        content: createPrompt({
-          count: state.count,
-          topic: state.topic,
-          notesTitle: set?.title ?? null,
-          noteTitle: note ? noteTitle(note) : null,
-          parts,
-          missed,
-          references
-        })
+      // Opening another creation while the fetch ran superseded this one.
+      if (activeRun.current !== token) return;
+      activeRun.current = null;
+      if (!creationId) {
+        const fresh = newCreation({ ...state, kind: kindForParts(parts), turns: [] });
+        setCreationId(fresh.id);
+        setCreations((list) => [fresh, ...list].slice(0, 40));
       }
-    ]);
+      setSession((n) => n + 1);
+      chosenKey.current = '';
+      setChosenCards([]);
+      setKeep(DEFAULT_KEEP);
+      await run([
+        {
+          role: 'user',
+          content: createPrompt({
+            count: state.count,
+            topic: state.topic,
+            notesTitle: set?.title ?? null,
+            noteTitle: note ? noteTitle(note) : null,
+            parts,
+            missed,
+            references
+          })
+        }
+      ]);
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
+    }
   };
 
   const resetLocal = () => {
@@ -331,7 +349,7 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
   };
 
   const hasSource = Boolean(set || note) || references.some((r) => r.text.trim());
-  const canMake = ready && streaming === null && parts.length > 0 && !estimate?.over && (hasSource || Boolean(state.topic.trim()));
+  const canMake = ready && streaming === null && !creating && parts.length > 0 && !estimate?.over && (hasSource || Boolean(state.topic.trim()));
   const defaultTitle =
     state.topic.trim().split('\n')[0]?.replace(/\s+/g, ' ').slice(0, 60) || set?.title || (note ? noteTitle(note) : '') || 'Untitled';
   const titleValue = state.title?.trim() || defaultTitle;
