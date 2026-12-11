@@ -409,14 +409,44 @@ export default function App() {
   }, [source, draft, difficulty, generationInput, exercise, answers, answersBySet, grade, retryIds]);
 
   // --- API health (non-blocking indicator) -------------------------------
+  // Probed once on load, again whenever connectivity returns, and slowly
+  // while the server looks down (it may just have started after the page):
+  // the banner must track the connection, not the first probe's luck. The
+  // offline worker answers generation and grading without the network, so
+  // "offline" here only means network-dependent features are unavailable.
   useEffect(() => {
-    const controller = new AbortController();
-    fetchHealth(controller.signal)
-      .then(() => setApiOnline(true))
-      .catch(() => {
-        if (!controller.signal.aborted) setApiOnline(false);
-      });
-    return () => controller.abort();
+    let cancelled = false;
+    let serverDown = false;
+    const probe = () => {
+      fetchHealth()
+        .then(() => {
+          if (cancelled) return;
+          serverDown = false;
+          setApiOnline(true);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          serverDown = true;
+          setApiOnline(false);
+        });
+    };
+    probe();
+    const onOnline = () => probe();
+    const onOffline = () => {
+      serverDown = true;
+      setApiOnline(false);
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    const retry = window.setInterval(() => {
+      if (serverDown) probe();
+    }, 20000);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.clearInterval(retry);
+    };
   }, []);
 
   useEffect(() => {
@@ -1838,7 +1868,7 @@ export default function App() {
             {apiOnline === false && (
               <p className="api-status is-offline" role="status">
                 <span className="api-dot" aria-hidden="true" />
-                Server offline: sets can't be made or checked
+                Offline: studying still works locally; AI features need a connection
               </p>
             )}
             <FocusTimer />

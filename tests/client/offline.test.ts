@@ -347,26 +347,73 @@ const swSource = readFileSync(join(process.cwd(), 'public', 'sw.js'), 'utf8');
 
 type SwFetch = (input: unknown) => Promise<Response>;
 
+// One cache entry: the stored response plus the request headers it was
+// stored under, so match() can model real Cache Storage Vary semantics —
+// a response stored under `Vary: Origin` only answers requests whose
+// Origin matches the storing request's, unless ignoreVary is passed. This
+// is the behaviour that blanks the first offline reopen when a server
+// stamps Vary: Origin on static replies: install-time fetches carry no
+// Origin, the page's module-script requests do.
+type StoreEntry = { response: Response; requestHeaders: Map<string, string> };
+
+function fakeHeaders(init?: Record<string, string>) {
+  const map = new Map<string, string>();
+  for (const [name, value] of Object.entries(init ?? {})) map.set(name.toLowerCase(), value);
+  return {
+    has: (name: string) => map.has(name.toLowerCase()),
+    get: (name: string) => map.get(name.toLowerCase()) ?? null,
+    entries: () => new Map(map)
+  };
+}
+
+function requestHeadersOf(input: unknown): Map<string, string> {
+  if (typeof input === 'string') return new Map();
+  const headers = (input as { headers?: { entries?: () => Map<string, string> } }).headers;
+  return headers?.entries?.() ?? new Map();
+}
+
 function loadServiceWorker(fetchImpl: SwFetch) {
   const listeners = new Map<string, (event: Record<string, unknown>) => void>();
-  const stores = new Map<string, Map<string, Response>>();
+  const stores = new Map<string, Map<string, StoreEntry>>();
   const keyOf = (input: unknown, ignoreSearch: boolean): string => {
     const raw = typeof input === 'string' ? input : (input as { url: string }).url;
     const url = new URL(raw, ORIGIN);
     return ignoreSearch ? url.pathname : `${url.pathname}${url.search}`;
   };
-  const cachesFor = (store: Map<string, Response>) => ({
+  const cachesFor = (store: Map<string, StoreEntry>) => ({
     put: async (input: unknown, response: Response) => {
-      store.set(keyOf(input, false), response);
+      store.set(keyOf(input, false), { response, requestHeaders: requestHeadersOf(input) });
     },
-    match: async (input: unknown, options?: { ignoreSearch?: boolean }) => {
-      if (!options?.ignoreSearch) return store.get(keyOf(input, false));
-      const wanted = keyOf(input, true);
-      for (const [key, response] of store) {
-        if (key.split('?')[0] === wanted) return response;
+    match: async (input: unknown, options?: { ignoreSearch?: boolean; ignoreVary?: boolean }) => {
+      let entry: StoreEntry | undefined;
+      if (!options?.ignoreSearch) {
+        entry = store.get(keyOf(input, false));
+      } else {
+        const wanted = keyOf(input, true);
+        for (const [key, value] of store) {
+          if (key.split('?')[0] === wanted) {
+            entry = value;
+            break;
+          }
+        }
       }
-      return undefined;
-    }
+      if (!entry) return undefined;
+      if (!options?.ignoreVary) {
+        const vary = entry.response.headers.get('vary');
+        if (vary) {
+          const incoming = requestHeadersOf(input);
+          for (const token of vary.split(',').map((part) => part.trim().toLowerCase())) {
+            if (token === '*') return undefined;
+            if ((incoming.get(token) ?? null) !== (entry.requestHeaders.get(token) ?? null)) {
+              return undefined;
+            }
+          }
+        }
+      }
+      return entry.response;
+    },
+    keys: async () => [...store.keys()].map((key) => ({ url: `${ORIGIN}${key}` })),
+    delete: async (input: unknown) => store.delete(keyOf(input, false))
   });
   const caches = {
     open: async (name: string) => {
@@ -408,11 +455,14 @@ function loadServiceWorker(fetchImpl: SwFetch) {
     await Promise.all(waits);
     return event;
   }
-  const fakeRequest = (path: string, init: { method?: string; mode?: string } = {}) => ({
+  const fakeRequest = (
+    path: string,
+    init: { method?: string; mode?: string; headers?: Record<string, string> } = {}
+  ) => ({
     method: init.method ?? 'GET',
     mode: init.mode ?? 'cors',
     url: `${ORIGIN}${path}`,
-    headers: { has: () => false }
+    headers: fakeHeaders(init.headers)
   });
   return {
     dispatch,
@@ -488,6 +538,84 @@ describe('service worker', () => {
     const second = await sw.dispatch('fetch', { request });
     expect(await ((await second.response) as Response).text()).toBe('asset-body');
     expect(assetFetches).toBe(1);
+  });
+
+  it('serves precached assets offline even when the server stamped Vary: Origin on them', async () => {
+    // The Fastify dev server's global CORS plugin stamped Vary: Origin on
+    // every static reply. Install-time fetches carry no Origin header, but a
+    // page's module-script requests do, so real Cache Storage matching would
+    // miss the precached copy and the first offline reopen rendered nothing.
+    let online = true;
+    const fetchImpl: SwFetch = async (input) => {
+      const path = new URL(typeof input === 'string' ? input : (input as { url: string }).url, ORIGIN).pathname;
+      if (path === '/precache.json') return Response.json(['/index.html', '/assets/index-abc.js']);
+      if (!online) throw new TypeError('Failed to fetch');
+      const headers = path.startsWith('/assets/') ? { vary: 'Origin' } : undefined;
+      return new Response(path === '/index.html' ? shell : `body:${path}`, { headers });
+    };
+    const sw = loadServiceWorker(fetchImpl);
+    await sw.dispatch('install');
+    online = false;
+    const event = await sw.dispatch('fetch', {
+      request: sw.fakeRequest('/assets/index-abc.js', { headers: { origin: ORIGIN } })
+    });
+    const response = (await event.response) as Response;
+    expect(await response.text()).toBe('body:/assets/index-abc.js');
+
+    // Harness sanity check: without the worker's ignoreVary, this really is a miss.
+    const cache = sw.stores.get('blanklearn-static-v1')!;
+    const entry = cache.get('/assets/index-abc.js')!;
+    expect(entry.response.headers.get('vary')).toBe('Origin');
+  });
+
+  it('prunes assets a new deploy no longer lists and reuses unchanged ones', async () => {
+    const fetches = new Map<string, number>();
+    let manifest = ['/index.html', '/assets/app-aaa.js', '/assets/old-bbb.js'];
+    const fetchImpl: SwFetch = async (input) => {
+      const path = new URL(typeof input === 'string' ? input : (input as { url: string }).url, ORIGIN).pathname;
+      if (path === '/precache.json') return Response.json(manifest);
+      fetches.set(path, (fetches.get(path) ?? 0) + 1);
+      return new Response(path === '/index.html' ? shell : `body:${path}`);
+    };
+    const sw = loadServiceWorker(fetchImpl);
+    await sw.dispatch('install');
+    await sw.dispatch('activate');
+    const cache = sw.stores.get('blanklearn-static-v1')!;
+    expect(cache.has('/assets/old-bbb.js')).toBe(true);
+
+    // The next deploy drops old-bbb.js from the build and adds new-ccc.js.
+    manifest = ['/index.html', '/assets/app-aaa.js', '/assets/new-ccc.js'];
+    await sw.dispatch('install');
+    await sw.dispatch('activate');
+    expect(cache.has('/assets/old-bbb.js')).toBe(false);
+    expect(cache.has('/assets/new-ccc.js')).toBe(true);
+    expect(cache.has('/assets/app-aaa.js')).toBe(true);
+    // Content-hashed and unchanged: reused from the cache, not downloaded again.
+    expect(fetches.get('/assets/app-aaa.js')).toBe(1);
+    // The shell is not content-hashed: refreshed on every install.
+    expect(fetches.get('/index.html')).toBe(2);
+  });
+
+  it('does not prune when the precache list is unreachable at activate', async () => {
+    let online = true;
+    const fetchImpl: SwFetch = async (input) => {
+      if (!online) throw new TypeError('Failed to fetch');
+      const path = new URL(typeof input === 'string' ? input : (input as { url: string }).url, ORIGIN).pathname;
+      if (path === '/precache.json') return Response.json(['/index.html']);
+      return new Response(path === '/index.html' ? shell : `body:${path}`);
+    };
+    const sw = loadServiceWorker(fetchImpl);
+    await sw.dispatch('install');
+    // A runtime-cached asset the manifest does not list: pruning would drop
+    // it, so it proves pruning stayed off while the list was unreachable.
+    const fetched = await sw.dispatch('fetch', { request: sw.fakeRequest('/assets/runtime-xyz.js') });
+    await fetched.response;
+    const cache = sw.stores.get('blanklearn-static-v1')!;
+    expect(cache.has('/assets/runtime-xyz.js')).toBe(true);
+    online = false;
+    await sw.dispatch('activate');
+    expect(cache.has('/assets/runtime-xyz.js')).toBe(true);
+    expect(cache.has('/index.html')).toBe(true);
   });
 });
 

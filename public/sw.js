@@ -8,7 +8,20 @@
  * - Other same-origin statics (icons, logo, manifest): stale-while-revalidate.
  * - /api/* is never intercepted or cached: study data and grading stay
  *   with the network or the offline Web Worker, never in Cache Storage.
- * Bump CACHE_NAME whenever this file's logic changes so old caches drop.
+ *
+ * cache.match is always called with ignoreVary: every cached URL is a
+ * same-origin static whose bytes never depend on the requester, but servers
+ * may stamp Vary (the Fastify dev server used to add Vary: Origin to every
+ * reply through its CORS plugin), and a varied entry must still answer the
+ * requests a page actually makes — module scripts carry an Origin header
+ * that the install-time fetches do not, so without ignoreVary the first
+ * offline reopen renders a blank page.
+ *
+ * The cache name does not need a bump for logic changes: entries are either
+ * content-hashed built files (immutable under their names) or re-fetched on
+ * every install, and activate prunes whatever the current precache list no
+ * longer names. Bump CACHE_NAME only if the meaning of a stored entry ever
+ * changes, not for logic changes.
  */
 var CACHE_NAME = 'blanklearn-static-v1';
 var SHELL_URL = '/index.html';
@@ -34,30 +47,87 @@ function cacheable(response) {
   return response && response.status === 200;
 }
 
+function matchOptions() {
+  return { ignoreSearch: true, ignoreVary: true };
+}
+
+function fetchPrecacheList() {
+  return fetch('/precache.json', { cache: 'no-store' })
+    .then(function (response) {
+      if (!response.ok) return null;
+      return response.json().then(function (list) {
+        return Array.isArray(list) && list.length > 0 ? list : null;
+      });
+    })
+    .catch(function () {
+      return null;
+    });
+}
+
+/* Fetch one precache entry into the cache. Hashed assets are immutable
+ * under their content-hashed names, so a copy left by an earlier deploy is
+ * the same bytes: reusing it keeps updates small instead of downloading the
+ * whole app again. Shell and static files can change under fixed names, so
+ * they are always fetched fresh. One failure must not fail the install. */
+function precacheOne(cache, url) {
+  return Promise.resolve()
+    .then(function () {
+      if (url.indexOf('/assets/') !== 0) return null;
+      return cache.match(url, matchOptions());
+    })
+    .then(function (hit) {
+      if (hit) return undefined;
+      return fetch(url, { credentials: 'same-origin' }).then(function (response) {
+        if (cacheable(response)) return cache.put(url, response);
+        return undefined;
+      });
+    })
+    .catch(function () {
+      return undefined;
+    });
+}
+
+/* Deploys leave the previous build's hashed assets behind in this cache
+ * (~8 MB per deploy before this ran). Drop every entry the current precache
+ * list does not name: built files are content-hashed, so an entry missing
+ * from the list is never requested again, while anything still in use —
+ * precached or runtime-cached — keeps its place. When the list cannot be
+ * fetched (activation can run offline) pruning waits for the next deploy. */
+function pruneOrphanedEntries() {
+  return fetchPrecacheList().then(function (list) {
+    if (!list) return;
+    var keep = {};
+    list.forEach(function (url) {
+      keep[url] = true;
+    });
+    return caches.open(CACHE_NAME).then(function (cache) {
+      return cache.keys().then(function (requests) {
+        return Promise.all(
+          requests.map(function (request) {
+            var pathname;
+            try {
+              pathname = new URL(request.url).pathname;
+            } catch (error) {
+              return undefined;
+            }
+            if (keep[pathname]) return undefined;
+            return cache.delete(request);
+          })
+        );
+      });
+    });
+  });
+}
+
 self.addEventListener('install', function (event) {
   event.waitUntil(
     (async function () {
-      var urls = FALLBACK_PRECACHE.slice();
-      try {
-        var listResponse = await fetch('/precache.json', { cache: 'no-store' });
-        if (listResponse.ok) {
-          var list = await listResponse.json();
-          if (Array.isArray(list) && list.length > 0) urls = list;
-        }
-      } catch (error) {
-        // Keep the fallback list: the shell entries are enough to reopen.
-      }
+      var urls = await fetchPrecacheList();
+      if (!urls) urls = FALLBACK_PRECACHE.slice();
       var cache = await caches.open(CACHE_NAME);
       await Promise.all(
         urls.map(function (url) {
-          return fetch(url, { credentials: 'same-origin' })
-            .then(function (response) {
-              if (cacheable(response)) return cache.put(url, response);
-              return undefined;
-            })
-            .catch(function () {
-              return undefined;
-            });
+          return precacheOne(cache, url);
         })
       );
       await self.skipWaiting();
@@ -76,6 +146,7 @@ self.addEventListener('activate', function (event) {
             : Promise.resolve(false);
         })
       );
+      await pruneOrphanedEntries();
       await self.clients.claim();
     })()
   );
@@ -106,9 +177,9 @@ self.addEventListener('fetch', function (event) {
           }
           return fresh;
         } catch (error) {
-          var shell = await cache.match(SHELL_URL, { ignoreSearch: true });
+          var shell = await cache.match(SHELL_URL, matchOptions());
           if (shell) return shell;
-          var root = await cache.match('/', { ignoreSearch: true });
+          var root = await cache.match('/', matchOptions());
           if (root) return root;
           throw error;
         }
@@ -121,7 +192,7 @@ self.addEventListener('fetch', function (event) {
     event.respondWith(
       (async function () {
         var cache = await caches.open(CACHE_NAME);
-        var hit = await cache.match(request, { ignoreSearch: true });
+        var hit = await cache.match(request, matchOptions());
         if (hit) return hit;
         var fresh = await fetch(request);
         if (cacheable(fresh)) await cache.put(request, fresh.clone());
@@ -135,7 +206,7 @@ self.addEventListener('fetch', function (event) {
   event.respondWith(
     (async function () {
       var cache = await caches.open(CACHE_NAME);
-      var hit = await cache.match(request, { ignoreSearch: true });
+      var hit = await cache.match(request, matchOptions());
       var network = fetch(request)
         .then(function (fresh) {
           if (cacheable(fresh)) {

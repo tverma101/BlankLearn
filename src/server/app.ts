@@ -46,12 +46,39 @@ export async function buildServer(
     bodyLimit: BODY_LIMIT_BYTES
   });
 
+  // Handlers are inherited by encapsulated contexts created after this
+  // point, so they must be set before the API scope below is registered.
+  app.setErrorHandler((error, request, reply) => {
+    const problem = problemFromUnknown(error);
+    if (problem.code === 'INTERNAL_ERROR') {
+      request.log.error(error);
+    }
+    return sendProblem(reply, problem, request);
+  });
+
   // Local development only: the Vite client on a localhost port. The API is
   // stateless and uses no credentials, so other local ports still work.
-  await app.register(cors, {
-    origin: [/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/],
-    methods: ['GET', 'POST', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Accept']
+  // Scoped to the API routes: registered globally, the plugin's dynamic
+  // origin stamping adds `Vary: Origin` to every static reply too, and a
+  // precached copy of a built asset then fails to match the page's own
+  // script requests (module scripts carry an Origin header the service
+  // worker's install-time fetches do not), blanking the first offline
+  // reopen. Same-origin statics need no CORS at all.
+  await app.register(async (api) => {
+    await api.register(cors, {
+      origin: [/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/],
+      methods: ['GET', 'POST', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Accept']
+    });
+
+    for (const route of API_ROUTES) {
+      api.route({
+        method: route.method,
+        url: route.path,
+        ...(route.method === 'POST' ? { onRequest: requireJsonBody } : {}),
+        handler: async (request) => route.handle(request.body)
+      });
+    }
   });
 
   const clientDist = options.clientDist ?? path.resolve(
@@ -73,14 +100,6 @@ export async function buildServer(
     });
   }
 
-  app.setErrorHandler((error, request, reply) => {
-    const problem = problemFromUnknown(error);
-    if (problem.code === 'INTERNAL_ERROR') {
-      request.log.error(error);
-    }
-    return sendProblem(reply, problem, request);
-  });
-
   app.setNotFoundHandler((request, reply) => {
     if (
       serveClient &&
@@ -94,15 +113,6 @@ export async function buildServer(
     );
     return sendProblem(reply, problem, request);
   });
-
-  for (const route of API_ROUTES) {
-    app.route({
-      method: route.method,
-      url: route.path,
-      ...(route.method === 'POST' ? { onRequest: requireJsonBody } : {}),
-      handler: async (request) => route.handle(request.body)
-    });
-  }
 
   return app;
 }
