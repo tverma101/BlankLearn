@@ -1419,6 +1419,25 @@ export default function App() {
   const answeredPct = blanks.length ? (answeredCount / blanks.length) * 100 : 0;
   const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current set';
   const modeLabel = labelForMode(mode);
+  // The tab names the screen (and the folder, note, quiz or set on it), so
+  // several open tabs can be told apart.
+  useEffect(() => {
+    let title = 'BlankLearn';
+    if (view === 'library') title = 'Library · BlankLearn';
+    else if (view === 'folder') title = `${folders.find((f) => f.id === itemId)?.name ?? 'Library'} · BlankLearn`;
+    else if (view === 'note') {
+      const found = notes.find((n) => n.id === itemId);
+      title = `${found ? noteTitle(found) : 'Note'} · BlankLearn`;
+    }
+    else if (view === 'quiz') title = `${quizzes.find((q) => q.id === itemId)?.title ?? 'Quiz'} · BlankLearn`;
+    else if (view === 'set' && openSetId) title = `${mode === 'overview' ? quizTitle : `${modeLabel} · ${quizTitle}`} · BlankLearn`;
+    else if (view === 'review') title = 'Review · BlankLearn';
+    else if (view === 'dashboard') title = 'Dashboard · BlankLearn';
+    else if (view === 'ask') title = 'Ask AI · BlankLearn';
+    else if (view === 'create') title = 'Make with AI · BlankLearn';
+    else if (view === 'settings') title = `${settingsSection === 'general' ? 'Settings' : SETTINGS_LABELS[settingsSection]} · BlankLearn`;
+    document.title = title;
+  }, [view, itemId, folders, notes, quizzes, openSetId, quizTitle, mode, modeLabel, settingsSection]);
   const showSet = view === 'set' && hasExercise;
   const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenerating);
   // Blank edits are shown as blanks, and a block without blanks needs no note: both are noise
