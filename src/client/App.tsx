@@ -1205,6 +1205,8 @@ export default function App() {
   // ⌘J or ⌘. (Ctrl on Windows and Linux) opens and closes Ask AI from any screen; ⌘K the palette.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // Ctrl+K and Ctrl+J convert text in some IMEs; leave them to it while composing.
+      if (event.isComposing) return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
       const key = event.key.toLowerCase();
       if (key === 'j' || key === '.') {
@@ -1462,12 +1464,16 @@ export default function App() {
               ? routeHash({ view, quizId: itemId ?? '' })
               : routeHash({ view });
   const firstRouteSync = useRef(true);
+  /** The next address replaces this one, so Back never returns to a page that is gone. */
+  const replaceRoute = useRef(false);
   useEffect(() => {
     if (!routeKey || typeof window === 'undefined') return;
     const first = firstRouteSync.current;
     firstRouteSync.current = false;
     if (location.hash === routeKey || (!hasHash() && routeKey === '#/')) return;
-    if (first) history.replaceState(null, '', routeKey);
+    const replace = first || replaceRoute.current;
+    replaceRoute.current = false;
+    if (replace) history.replaceState(null, '', routeKey);
     else history.pushState(null, '', routeKey);
   }, [routeKey]);
 
@@ -1478,6 +1484,25 @@ export default function App() {
   const answeredPct = blanks.length ? (answeredCount / blanks.length) * 100 : 0;
   const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current set';
   const modeLabel = labelForMode(mode);
+  // The tab names the screen (and the folder, note, quiz or set on it), so
+  // several open tabs can be told apart.
+  useEffect(() => {
+    let title = 'BlankLearn';
+    if (view === 'library') title = 'Library · BlankLearn';
+    else if (view === 'folder') title = `${folders.find((f) => f.id === itemId)?.name ?? 'Library'} · BlankLearn`;
+    else if (view === 'note') {
+      const found = notes.find((n) => n.id === itemId);
+      title = `${found ? noteTitle(found) : 'Note'} · BlankLearn`;
+    }
+    else if (view === 'quiz') title = `${quizzes.find((q) => q.id === itemId)?.title ?? 'Quiz'} · BlankLearn`;
+    else if (view === 'set' && openSetId) title = `${mode === 'overview' ? quizTitle : `${modeLabel} · ${quizTitle}`} · BlankLearn`;
+    else if (view === 'review') title = 'Review · BlankLearn';
+    else if (view === 'dashboard') title = 'Dashboard · BlankLearn';
+    else if (view === 'ask') title = 'Ask AI · BlankLearn';
+    else if (view === 'create') title = 'Make with AI · BlankLearn';
+    else if (view === 'settings') title = `${settingsSection === 'general' ? 'Settings' : SETTINGS_LABELS[settingsSection]} · BlankLearn`;
+    document.title = title;
+  }, [view, itemId, folders, notes, quizzes, openSetId, quizTitle, mode, modeLabel, settingsSection]);
   const showSet = view === 'set' && hasExercise;
   const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenerating);
   // Blank edits are shown as blanks, and a block without blanks needs no note: both are noise
@@ -1866,9 +1891,9 @@ export default function App() {
 
           <div className="rail-foot">
             {apiOnline === false && (
-              <p className="api-status is-offline" role="status">
+              <p className="api-status is-offline" role="status" title="Offline: studying still works locally; AI features need a connection">
                 <span className="api-dot" aria-hidden="true" />
-                Offline: studying still works locally; AI features need a connection
+                <span className="api-text">Offline: studying still works locally; AI features need a connection</span>
               </p>
             )}
             <FocusTimer />
@@ -2016,6 +2041,10 @@ export default function App() {
                 openSetId={openSetId}
                 day={day}
                 onOpenFolder={openFolder}
+                onFolderGone={() => {
+                  replaceRoute.current = true;
+                  goTo('library');
+                }}
                 onOpenSet={openSet}
                 onOpenMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
                 onOpenNote={(id) => goTo('note', id)}

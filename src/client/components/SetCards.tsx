@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { MAX_CARDS, type StudyCard } from '../../core/facts';
-import { editProblem, plainTerm as plainKey, type CardPair } from '../cardIO';
+import { addProblem, editProblem, plainTerm as plainKey, type CardPair } from '../cardIO';
 import { printViaBrowser } from '../print';
 import ImportPanel from './ImportPanel';
 import Md from './Md';
@@ -64,6 +64,9 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
   const [printing, setPrinting] = useState(false);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
   const shown = sortCards(cards, sort, starred, mastery);
+  // Starred ids of deleted cards stay in progress for undo; the heading
+  // counts only stars on cards the set still has.
+  const starredCount = starred.filter((id) => cards.some((c) => c.id === id)).length;
 
   const runExport = (format: 'csv' | 'tsv' | 'json' | 'apkg') => {
     setExportMessage(null);
@@ -91,6 +94,14 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
   };
   const valid = draft.term.trim() !== '' && draft.definition.trim() !== '';
 
+  const termField = {
+    className: 'text-input',
+    autoFocus: true,
+    value: draft.term,
+    'aria-invalid': problem ? (true as const) : undefined,
+    'aria-describedby': problem ? 'card-edit-problem' : undefined
+  };
+
   const editor = (onSave: () => void, onCancel: () => void, card?: StudyCard) => (
     <form
       className="card-edit"
@@ -104,20 +115,18 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
     >
       <label>
         <span className="field-label">Term</span>
-        <input
-          className="text-input"
-          autoFocus
-          value={draft.term}
-          aria-invalid={problem ? true : undefined}
-          aria-describedby={problem ? 'card-edit-problem' : undefined}
-          onChange={(e) => changeDraft({ term: e.target.value })}
-        />
+        {card?.term.includes('\n') ? (
+          // A term with a code block needs its line breaks; a one-line field would flatten them.
+          <textarea {...termField} rows={4} onChange={(e) => changeDraft({ term: e.target.value })} />
+        ) : (
+          <input {...termField} onChange={(e) => changeDraft({ term: e.target.value })} />
+        )}
       </label>
       <label>
         <span className="field-label">Definition</span>
         <textarea
           className="text-input"
-          rows={2}
+          rows={draft.definition.includes('\n') ? 6 : 2}
           value={draft.definition}
           aria-invalid={problem ? true : undefined}
           aria-describedby={problem ? 'card-edit-problem' : undefined}
@@ -167,7 +176,7 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
     <section className="set-cards" aria-labelledby="cards-heading">
       <div className="pickup-headrow">
         <h3 id="cards-heading" className="pickup-head">
-          Cards <span className="meta">{cards.length}{starred.length > 0 && ` · ${starred.length} starred`}</span>
+          Cards <span className="meta">{cards.length}{starredCount > 0 && ` · ${starredCount} starred`}</span>
         </h3>
         <div className="btn-row cards-tools">
           {cards.length > 1 && (
@@ -238,6 +247,7 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
           <button
             type="button"
             className="btn btn-link"
+            autoFocus
             onClick={() => {
               onUndoDelete();
               setDeleted(null);
@@ -299,7 +309,13 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
           <li className="card-row-edit">
             {editor(
               () => {
-                onAdd([{ term: draft.term.trim(), definition: draft.definition.trim() }]);
+                const next = { term: draft.term.trim(), definition: draft.definition.trim() };
+                const reason = addProblem(cards, next, room);
+                if (reason) {
+                  setProblem(reason);
+                  return;
+                }
+                onAdd([next]);
                 setDraft({ term: '', definition: '' });
               },
               () => setAdding(false)

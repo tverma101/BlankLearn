@@ -1,7 +1,8 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   describeModel,
   insecureEndpointWarning,
+  MAX_CONNECTIONS,
   modelInfo,
   newConnection,
   pickModel,
@@ -108,19 +109,27 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
 
 /** Buttons that add a connection of each type. */
 export function AddConnection({ ai, onChange, label }: { ai: AiSettings; onChange: (ai: AiSettings) => void; label?: string }) {
+  // A reload keeps at most MAX_CONNECTIONS; offering a thirteenth would
+  // quietly drop it (and strand its key) on the next visit.
+  const full = ai.connections.length >= MAX_CONNECTIONS;
   const add = (type: ProviderId) => {
+    if (full) return;
     const conn = newConnection(type, ai.connections);
     onChange({ connections: [...ai.connections, conn], active: ai.active ?? { connectionId: conn.id, model: conn.defaultModel } });
   };
   return (
     <div className="ai-add" role="group" aria-label="Add a connection">
       {label && <span className="meta">{label}</span>}
-      {PROVIDERS.map((p) => (
-        <button key={p.id} type="button" className={`provider-tile is-${p.id}`} onClick={() => add(p.id)} title={p.note ?? p.label}>
-          <ProviderLogo id={p.id} size={30} />
-          <span>{SHORT_NAMES[p.id]}</span>
-        </button>
-      ))}
+      {full ? (
+        <span className="meta">You have {MAX_CONNECTIONS} connections. Remove one to add another.</span>
+      ) : (
+        PROVIDERS.map((p) => (
+          <button key={p.id} type="button" className={`provider-tile is-${p.id}`} onClick={() => add(p.id)} title={p.note ?? p.label}>
+            <ProviderLogo id={p.id} size={30} />
+            <span>{SHORT_NAMES[p.id]}</span>
+          </button>
+        ))
+      )}
     </div>
   );
 }
@@ -243,7 +252,11 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
   const info = providerInfo(connection.type);
   const [status, setStatus] = useState<Status>({ state: 'idle' });
   const key = useApiKey(connection.id);
-  const change = (fn: (c: AiConnection) => AiConnection) => onChange(updateConnection(ai, connection.id, fn));
+  // Apply through the latest settings, so a slow load or test finishing
+  // merges into edits made meanwhile instead of overwriting them.
+  const aiRef = useRef(ai);
+  aiRef.current = ai;
+  const change = (fn: (c: AiConnection) => AiConnection) => onChange(updateConnection(aiRef.current, connection.id, fn));
   const isActive = ai.active?.connectionId === connection.id;
 
   const loadModels = async () => {

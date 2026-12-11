@@ -508,6 +508,9 @@ type OpenCall = { id: string; name: string; args: string; signature?: string };
  */
 export function createStreamReader(provider: ProviderId): { read: (event: SseEvent) => StreamEvent[]; finish: () => StreamEvent[] } {
   const open = new Map<number, OpenCall>();
+  // Index-less OpenAI-style streams: the call most recently touched, so a
+  // fragment with neither index nor id continues it instead of position 0.
+  let lastIndex: number | null = null;
   let geminiCount = 0;
   let finished = false;
   const end = (key: number): StreamEvent[] => {
@@ -587,14 +590,31 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
     const calls = Array.isArray(delta.tool_calls) ? delta.tool_calls : [];
     calls.forEach((raw: unknown, position: number) => {
       if (!isRecord(raw)) return;
-      const index = typeof raw.index === 'number' ? raw.index : position;
+      // Some compatible servers omit `index` and stream one call at a time:
+      // a fragment with a new id opens a new call, and one with neither index
+      // nor id continues the call most recently touched.
+      const rawId = typeof raw.id === 'string' && raw.id ? raw.id : undefined;
+      let index: number;
+      if (typeof raw.index === 'number') index = raw.index;
+      else if (rawId && [...open.values()].some((c) => c.id === rawId)) index = [...open.entries()].find(([, c]) => c.id === rawId)![0];
+      else if (rawId) {
+        index = position;
+        while (open.has(index)) index += 1;
+      } else if (lastIndex !== null && open.has(lastIndex)) index = lastIndex;
+      else index = position;
+      lastIndex = index;
       const fn = isRecord(raw.function) ? raw.function : {};
       let call = open.get(index);
       if (!call) {
         call = { id: typeof raw.id === 'string' && raw.id ? raw.id : `call_${index}`, name: typeof fn.name === 'string' ? fn.name : '', args: '' };
         open.set(index, call);
         out.push({ type: 'tool-call-start', id: call.id, name: call.name });
-      } else if (!call.name && typeof fn.name === 'string') call.name = fn.name;
+      } else {
+        // A later fragment may carry the real id the first one lacked; the
+        // finished call (and its tool result) must use that id, not ours.
+        if (rawId && call.id === `call_${index}`) call.id = rawId;
+        if (!call.name && typeof fn.name === 'string') call.name = fn.name;
+      }
       if (typeof fn.arguments === 'string' && fn.arguments) {
         call.args += fn.arguments;
         out.push({ type: 'tool-call-arguments', id: call.id, delta: fn.arguments });
@@ -657,16 +677,16 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
   if (info.keyRequired && !req.apiKey.trim()) throw new AiError(`Add your ${info.label} key in Settings first.`);
   if (req.provider === 'custom' && !/^https?:\/\//.test(req.baseUrl ?? '')) throw new AiError('Set the server address in Settings first.');
   const { url, init } = buildRequest(req);
+  const unreachable =
+    req.provider === 'custom'
+      ? `Couldn't reach ${trimSlash(req.baseUrl ?? '')}. Check the server is running and allows requests from this site.`
+      : `Couldn't reach ${info.label}. Check your connection, and that the provider allows direct browser requests.`;
   let res: Response;
   try {
     res = await fetchImpl(url, { ...init, signal });
   } catch (err) {
     if (signal?.aborted || (err as { name?: string } | null)?.name === 'AbortError') throw err;
-    throw new AiError(
-      req.provider === 'custom'
-        ? `Couldn't reach ${trimSlash(req.baseUrl ?? '')}. Check the server is running and allows requests from this site.`
-        : `Couldn't reach ${info.label}. Check your connection, and that the provider allows direct browser requests.`
-    );
+    throw new AiError(unreachable);
   }
   if (!res.ok) throw new AiError(await describeFailure(res, req), res.status);
 
@@ -692,7 +712,16 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
   const body = res.body.getReader();
   try {
     for (;;) {
-      const { value, done } = await body.read();
+      let value: Uint8Array | undefined;
+      let done: boolean;
+      try {
+        ({ value, done } = await body.read());
+      } catch (err) {
+        // A connection that drops mid-reply fails the same way one that
+        // never answered does; a Stop still surfaces as the abort it is.
+        if (signal?.aborted || (err as { name?: string } | null)?.name === 'AbortError') throw err;
+        throw new AiError(unreachable);
+      }
       buffer += decoder.decode(value, { stream: !done });
       const { events, rest } = parseSse(done ? `${buffer}\n\n` : buffer);
       buffer = rest;

@@ -264,7 +264,10 @@ function processLatex(text: string, chemistryEquivalence: boolean): string {
   }
 
   // Escaped punctuation such as \% or \$ denotes the literal character.
-  t = t.replace(/\\([%$#&_,;: ])/g, '$1');
+  // The full ASCII punctuation range also covers Markdown escapes that end
+  // up inside source answers ("ATP \| energy" in a table cell): the learner
+  // types the bare character, never the backslash.
+  t = t.replace(/\\([ !-/:-@\[-`{-~])/g, '$1');
 
   // LaTeX sub/superscripts: flatten under chemistry equivalence, otherwise
   // keep an explicit _ / ^ marker (group form `_{23}` == single form `_2_3`
@@ -358,6 +361,30 @@ function stripLeadingQuotesBrackets(text: string): string {
 
 const NUMBER_TOKEN_RE =
   /(?<![\p{L}\p{N}_,.])(?:[+-]?(?:\d{1,3}(?:[,_]\d{3})+|\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?![\d]|[.,]\d|_\d)/gu;
+
+/** Zero code points of the common decimal-digit blocks (each block is ten
+ * consecutive digits). Arabic-Indic digits in a source answer are the same
+ * value as the Western digits a learner types; NFKC does not fold them. */
+const DECIMAL_DIGIT_ZEROES = [
+  0x0660, 0x06f0, 0x07c0, 0x0966, 0x09e6, 0x0a66, 0x0ae6, 0x0b66, 0x0be6,
+  0x0c66, 0x0ce6, 0x0d66, 0x0de6, 0x0e50, 0x0ed0, 0x0f20, 0x1040, 0x1090,
+  0x17e0, 0x1810, 0x1946, 0x19d0, 0x1a80, 0x1a90, 0x1b50, 0x1bb0, 0x1c40,
+  0x1c50, 0xa620, 0xa8d0, 0xa900, 0xa9d0, 0xa9f0, 0xaa50, 0xabf0, 0x11066,
+  0x110f0, 0x11136, 0x111d0, 0x112f0, 0x11450, 0x114d0, 0x11650, 0x116c0,
+  0x11730, 0x118e0, 0x11950, 0x16a60, 0x16ac0, 0x16b50, 0x1e140, 0x1e2f0,
+];
+const NON_LATIN_DIGIT_RE = new RegExp(
+  DECIMAL_DIGIT_ZEROES.map((zero) => `[${String.fromCodePoint(zero)}-${String.fromCodePoint(zero + 9)}]`).join('|'),
+  'gu',
+);
+
+function foldDecimalDigits(text: string): string {
+  return text.replace(NON_LATIN_DIGIT_RE, (ch) => {
+    const cp = ch.codePointAt(0) as number;
+    const zero = DECIMAL_DIGIT_ZEROES.find((start) => cp >= start && cp <= start + 9);
+    return zero === undefined ? ch : String(cp - zero);
+  });
+}
 
 /**
  * Canonical decimal string for a matched number token, computed with string
@@ -463,6 +490,15 @@ export function normalizeAnswer(
   // Zero-width space is never meaningful in a typed answer. ZWJ is kept:
   // it is load-bearing in emoji sequences.
   s = s.replace(/\u200B/g, '');
+  // Pasted notes carry typographic apostrophes and quotes; learners type
+  // the straight characters. Fold the curly forms onto them (the character
+  // itself is kept, so "Newton's" never collapses to "Newtons").
+  s = s.replace(/[\u2018\u2019\u201A\u201B\u2032\u02BC]/g, "'");
+  s = s.replace(/[\u201C\u201D\u201E\u00AB\u00BB]/g, '"');
+  // Typographic dashes (en dash in ranges, em dash in compounds) are the
+  // same character to a learner typing a hyphen-minus; the digits and words
+  // around it still decide equality.
+  s = s.replace(/[\u2010-\u2015]/g, '-');
 
   if (opts.stripDiacritics) {
     s = stripDiacriticMarks(s);
@@ -484,7 +520,11 @@ export function normalizeAnswer(
 
   if (opts.numericEquivalence) {
     s = s.replace(/\u2212/g, '-');
+    s = foldDecimalDigits(s);
     s = s.replace(NUMBER_TOKEN_RE, (token) => canonicalDecimal(token));
+    // The symbol and the word are the same unit ("50%" == "50 percent");
+    // unit spacing below then canonicalises the gap either way.
+    s = s.replace(/\bpercent\b/gi, '%').replace(/\s+%/g, '%');
   }
 
   if (opts.unitSpacingEquivalence) {

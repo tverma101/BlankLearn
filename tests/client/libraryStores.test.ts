@@ -9,6 +9,7 @@ import {
   folderStore,
   FOLDERS_KEY,
   parseFolder,
+  renameFolder,
   type Folder
 } from '../../src/client/folders';
 import { createNote, editNote, NOTES_KEY, noteStore, parseNote, type Note } from '../../src/client/notes';
@@ -163,6 +164,19 @@ describe('folders', () => {
     expect(childFolders(folderStore.all(), null).map((f) => f.id)).toContain(orphan.id);
     expect(folderPath(folderStore.all(), orphan.id).map((f) => f.id)).toEqual([orphan.id]);
     expect(folderPath(folderStore.all(), 'zzzzzz')).toEqual([]);
+  });
+
+  it('refuses to rename a folder onto a sibling with the same name', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    expect(renameFolder(chemistry.id, 'biology')).toBe(false);
+    expect(folderStore.get(chemistry.id)?.name).toBe('Chemistry');
+    // The same folder under a new case is still its own rename.
+    expect(renameFolder(biology.id, 'BIOLOGY')).toBe(true);
+    expect(folderStore.get(biology.id)?.name).toBe('BIOLOGY');
+    // A blank name and a missing folder refuse too.
+    expect(renameFolder(biology.id, '   ')).toBe(false);
+    expect(renameFolder('zzzzzz', 'New name')).toBe(false);
   });
 
   it('rejects junk folders and defaults a bad colour', () => {

@@ -128,8 +128,13 @@ sidebar, or pick System in Settings to follow your device.
     ("shorter definitions") without starting over.
   - **Ask AI** (`#/ask`, or `⌘J` / `Ctrl+J` beside what you're studying):
     answers can link straight to a set's flashcards, a test or review, and can
-    draw: diagrams (Mermaid), charts (Vega-Lite), graphs of functions, and
-    charts of your own progress taken from your saved data. With a provider
+    draw: diagrams (Mermaid), charts (Vega-Lite), graphs of functions, charts
+    of your own progress taken from your saved data, and things to play with:
+    physics simulations, forces and circuits, molecules, balanced equations
+    and a periodic table, geometry, matrices and probability, genetics, code
+    traced line by line, logic tables, and worked steps, timelines and quick
+    checks for any subject. Quizzes and cards can hold them too, along with
+    code and math. With a provider
     that supports tools it can search your library, make notes, sets, quizzes
     and folders, and move things; each change can be undone. Prefer to approve
     each one? Settings → "When AI saves something" → Ask me.

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildFullBackup, deleteAllData, droppedEntryLabels, formatBytes, ownKeys, parseFullBackup, restoreFullBackup, usedBytes } from '../../src/client/backup';
-import { DEFAULT_GOAL, parseSettings } from '../../src/client/settings';
+import { currentSaveProblem, resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
+import { DEFAULT_GOAL, parseSettings, saveSettings, SETTINGS_KEY } from '../../src/client/settings';
 import { createQuiz, quizStore, recordQuizOutcomes } from '../../src/client/quizzes';
 
 beforeEach(() => localStorage.clear());
@@ -31,12 +32,24 @@ describe('full backup', () => {
     expect(localStorage.getItem('blanklearn:speech:v1')).toBe(prefs);
   });
 
+  it('refuses a backup whose entries are an array, which would restore as empty', () => {
+    expect(parseFullBackup(JSON.stringify({ format: 'blanklearn-backup-v1', entries: [] }))).toBeNull();
+  });
+
   it('refuses files that are not backups and drops unknown keys', () => {
     expect(parseFullBackup('{"format":"blanklearn-set-v1"}')).toBeNull();
     expect(parseFullBackup('not json')).toBeNull();
     const backup = parseFullBackup(JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:evil': 'x', 'blanklearn:chat:v1': '[]', 'blanklearn:set:v1:../x': 'y' } }));
     expect(backup?.entries).toEqual({ 'blanklearn:chat:v1': '[]' });
     expect(backup?.dropped).toEqual(['blanklearn:evil', 'blanklearn:set:v1:../x']);
+  });
+
+  it('keeps and restores the Ask AI model choice', () => {
+    const choice = '{"connectionId":"c1","model":"m"}';
+    localStorage.setItem('blanklearn:chat-model:v1', choice);
+    const backup = parseFullBackup(buildFullBackup(new Date('2026-12-07T00:00:00Z')));
+    expect(backup?.entries['blanklearn:chat-model:v1']).toBe(choice);
+    expect(droppedEntryLabels(['blanklearn:chat-model:v1'])).toEqual(['the Ask AI model choice']);
   });
 
   it('reports oversize entries as dropped, with plain-language labels (#207)', () => {
@@ -100,6 +113,20 @@ describe('full backup', () => {
 });
 
 describe('settings', () => {
+  it('keeps a refused settings save pending for the banner, backup and retry', () => {
+    resetSaveHealth();
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    saveSettings({ ...parseSettings(null), dailyGoal: 7 });
+    spy.mockRestore();
+    expect(currentSaveProblem()).toBe('quota');
+    expect(unsavedEntries()[SETTINGS_KEY]).toContain('"dailyGoal":7');
+    expect(retryUnsaved()).toBe(true);
+    expect(localStorage.getItem(SETTINGS_KEY)).toContain('"dailyGoal":7');
+    expect(currentSaveProblem()).toBeNull();
+  });
+
   it('falls back field by field and clamps the daily goal', () => {
     expect(parseSettings(null).dailyGoal).toBe(DEFAULT_GOAL);
     const s = parseSettings(JSON.stringify({ dailyGoal: 9999, ai: { provider: 'nope', models: { openai: 'gpt-x', evil: 1 }, customBaseUrl: 'javascript:alert(1)' } }));

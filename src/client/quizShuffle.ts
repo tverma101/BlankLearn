@@ -21,12 +21,20 @@ export function shuffledIndices(count: number, rand: () => number): number[] {
   return list;
 }
 
+/** "All of the above" belongs last, and "Both A and B" only makes sense unshuffled. */
+const LAST = /^(?:all|none|both|neither|some|any) of (?:the|these|those)(?: \w+)?(?: above| choices| options| answers)?\W*$|^(?:all|none|both|neither) (?:of )?(?:the )?above\W*$/i;
+const BY_LETTER = /^(?:(?:both|only|either|neither) )?\(?[a-f]\)?(?:, \(?[a-f]\)?)*,? (?:and|or|nor|&) \(?[a-f]\)?(?: only)?\W*$/i;
+
 /** Displayed position -> original choice index, for one question in one sitting. */
-export function permFor(seed: number, questionIndex: number, choiceCount: number): number[] {
-  return shuffledIndices(choiceCount, rng((seed + questionIndex * 1_000_003) >>> 0));
+export function permFor(seed: number, questionIndex: number, question: { choices: string[] }): number[] {
+  const { choices } = question;
+  const order = shuffledIndices(choices.length, rng((seed + questionIndex * 1_000_003) >>> 0));
+  if (choices.some((c) => BY_LETTER.test(c.trim()))) return [...choices.keys()];
+  const last = (i: number) => LAST.test((choices[i] as string).trim());
+  return [...order.filter((i) => !last(i)), ...order.filter(last)];
 }
 
 /** Displayed position of the right choice for one question in one sitting. */
 export function correctPos(question: { choices: string[]; answer: number }, questionIndex: number, seed: number): number {
-  return permFor(seed, questionIndex, question.choices.length).indexOf(question.answer);
+  return permFor(seed, questionIndex, question).indexOf(question.answer);
 }

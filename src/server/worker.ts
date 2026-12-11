@@ -62,7 +62,13 @@ export async function handleApi(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const instance = url.pathname + url.search;
   try {
-    const route = API_ROUTES.find((r) => r.path === url.pathname && r.method === request.method);
+    // Fastify answers HEAD wherever a GET route exists (no body, GET
+    // headers); match that here so health checks behave identically.
+    const route = API_ROUTES.find(
+      (r) =>
+        r.path === url.pathname &&
+        (r.method === request.method || (request.method === 'HEAD' && r.method === 'GET')),
+    );
     if (!route) {
       throw new ProblemError('NOT_FOUND', `Route ${request.method} ${instance} was not found.`);
     }
@@ -73,7 +79,14 @@ export async function handleApi(request: Request): Promise<Response> {
       }
     }
     const body = route.method === 'POST' ? await readJsonBody(request) : undefined;
-    return new Response(JSON.stringify(await route.handle(body)), { status: 200, headers: JSON_HEADERS });
+    const json = JSON.stringify(await route.handle(body));
+    if (request.method === 'HEAD') {
+      return new Response(null, {
+        status: 200,
+        headers: { ...JSON_HEADERS, 'content-length': String(new TextEncoder().encode(json).byteLength) },
+      });
+    }
+    return new Response(json, { status: 200, headers: JSON_HEADERS });
   } catch (error) {
     const problem = problemFromUnknown(error);
     if (problem.code === 'INTERNAL_ERROR') {

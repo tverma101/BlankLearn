@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NotePage, { type NotePageProps } from '../../src/client/components/NotePage';
 import FolderPicker from '../../src/client/components/FolderPicker';
 import { createFolder, folderStore } from '../../src/client/folders';
-import { createNote, noteStore, type Note } from '../../src/client/notes';
+import { createNote, editNote, noteStore, type Note } from '../../src/client/notes';
 import { resetSaveHealth } from '../../src/client/saveHealth';
 
 type Mocks = { [K in keyof NotePageProps]?: NotePageProps[K] };
@@ -46,6 +46,26 @@ describe('note page', () => {
     expect(screen.getByRole('status').textContent).toContain('Saved');
     fireEvent.change(screen.getByLabelText('Note title'), { target: { value: 'Organelles' } });
     expect(noteStore.get(note.id)?.title).toBe('Organelles');
+  });
+
+  it('does not let another tab overwrite the title while it is being typed', () => {
+    const note = createNote({ title: 'Cells', body: 'The nucleus.' });
+    setup(note.id);
+    const title = screen.getByLabelText('Note title') as HTMLInputElement;
+    title.focus();
+    fireEvent.change(title, { target: { value: 'Mine' } });
+    act(() => editNote(note.id, { title: 'Theirs' }));
+    expect(title.value).toBe('Mine');
+  });
+
+  it('takes another tab\'s title while the body has focus', () => {
+    const note = createNote({ title: 'Cells', body: 'The nucleus.' });
+    setup(note.id);
+    const area = screen.getByLabelText('Note body') as HTMLTextAreaElement;
+    area.focus();
+    act(() => editNote(note.id, { title: 'Theirs' }));
+    expect((screen.getByLabelText('Note title') as HTMLInputElement).value).toBe('Theirs');
+    expect(area.value).toBe('The nucleus.');
   });
 
   it('switches between Write and a rendered Read view', () => {

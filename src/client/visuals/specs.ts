@@ -5,7 +5,8 @@
  * Pure; no DOM or network.
  */
 
-import { parseExpression, type Compiled } from './plotExpr';
+import { artifactKind, looksLikeArtifact, type ArtifactKind } from './artifacts/registry';
+import { numberOf, parseExpression, type Compiled } from './plotExpr';
 
 export const VISUAL_KINDS = ['mermaid', 'vega-lite', 'plot', 'stats'] as const;
 export type VisualKind = (typeof VISUAL_KINDS)[number];
@@ -25,6 +26,21 @@ const ALIASES: Record<string, VisualKind> = {
 export function visualKind(lang: string | undefined | null): VisualKind | null {
   const key = lang?.trim().toLowerCase();
   return key && Object.hasOwn(ALIASES, key) ? (ALIASES[key] as VisualKind) : null;
+}
+
+/** Anything a fenced block can become: a drawing, or an interactive artifact. */
+export type BlockKind = VisualKind | ArtifactKind;
+
+/**
+ * What a fenced block draws, or null when it is plain code. An artifact also
+ * has to look like one, so a ```steps list in someone's notes stays text;
+ * `writing` is a reply still arriving, judged on what's here so far.
+ */
+export function blockKind(lang: string | undefined | null, source: string, writing = false): BlockKind | null {
+  const kind = visualKind(lang);
+  if (kind) return kind;
+  const artifact = lang ? artifactKind(lang.trim().toLowerCase()) : null;
+  return artifact && ((writing && !source.trim()) || looksLikeArtifact(artifact, source)) ? artifact : null;
 }
 
 /** What the block is called in the chat: "Diagram", "Chart", "Graph", "Your progress". */
@@ -83,17 +99,6 @@ export type PlotSpec = {
 export const MAX_PLOT_FUNCTIONS = 6;
 const MAX_PLOT_POINTS = 50;
 const MAX_SPAN = 1e6;
-
-/** A number, or a constant expression like "-2pi" or "pi/2". */
-function numberOf(v: unknown): number | null {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  if (typeof v !== 'string') return null;
-  const parsed = parseExpression(v);
-  if (!parsed.ok) return null;
-  const n = parsed.fn(Number.NaN);
-  // A range that mentions x isn't constant.
-  return Number.isFinite(n) ? n : null;
-}
 
 function rangeOf(v: unknown, name: string): Checked<[number, number] | undefined> {
   if (v === undefined || v === null) return { ok: true, value: undefined };

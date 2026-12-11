@@ -137,6 +137,11 @@ describe('PDF text (PRD-1 phase 2)', () => {
     );
   });
 
+  it('keeps a wrapped bullet line with its bullet at loose line spacing', () => {
+    const pages: PdfItem[][] = [[line('• Glycolysis splits glucose', 700), line('and makes ATP.', 686), line('Fermentation follows.', 630)]];
+    expect(pdfPagesToMarkdown(pages)).toBe('- Glycolysis splits glucose and makes ATP.\n\nFermentation follows.\n');
+  });
+
   it('refuses a file that is not a PDF before loading pdf.js', async () => {
     await expect(readPdfText(enc.encode('hello'))).rejects.toThrow("isn't a PDF");
     const result = await readNotesFile(new File(['hello'], 'lecture.pdf'));
@@ -149,11 +154,35 @@ describe('PDF text (PRD-1 phase 2)', () => {
   });
 });
 
+describe('notes file encoding', () => {
+  const utf16le = (s: string) => {
+    const bytes = new Uint8Array(2 + s.length * 2);
+    bytes[0] = 0xff;
+    bytes[1] = 0xfe;
+    for (let i = 0; i < s.length; i += 1) {
+      bytes[2 + i * 2] = s.charCodeAt(i) & 0xff;
+      bytes[3 + i * 2] = s.charCodeAt(i) >> 8;
+    }
+    return bytes;
+  };
+
+  it('reads a UTF-16 text file instead of calling it binary', async () => {
+    const file = new File([utf16le('Café notes.')], 'notes.txt');
+    expect(await readNotesFile(file)).toEqual({ text: 'Café notes.' });
+  });
+
+  it('reads a Windows-1252 text file without mojibake', async () => {
+    const file = new File([new Uint8Array([0x43, 0x61, 0x66, 0xe9, 0x0a])], 'notes.txt');
+    expect(await readNotesFile(file)).toEqual({ text: 'Café\n' });
+  });
+});
+
 describe('withFileTitle', () => {
   it('adds the file name as a heading only when the notes have none', () => {
     expect(withFileTitle('Plain text.', 'Unit 4 Exam Notes.txt')).toBe('# Unit 4 Exam Notes\n\nPlain text.');
     expect(withFileTitle('Intro\n\n## Part\n\nText.', 'a.md')).toBe('Intro\n\n## Part\n\nText.');
     expect(withFileTitle('Text.', 'cost_$5 *draft*.md')).toBe('# cost 5 draft\n\nText.');
     expect(withFileTitle('Text.', '.md')).toBe('Text.');
+    expect(withFileTitle('```\n# comment\n```\n\nBody.', 'My Notes.md')).toBe('# My Notes\n\n```\n# comment\n```\n\nBody.');
   });
 });

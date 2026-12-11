@@ -451,7 +451,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
         learning={progress.learning}
         onToggleStar={toggleStar}
         onSort={sorted}
-        onRestart={(keepKnown) => updateProgress((p) => ({ ...p, known: keepKnown, learning: [] }))}
+        onRestart={(keepKnown, keepLearning) => updateProgress((p) => ({ ...p, known: keepKnown, learning: keepLearning }))}
         onAsk={onAsk}
         order={progress.flashcardOrder ?? null}
         onOrderChange={(order) => updateProgress((p) => ({ ...p, flashcardOrder: order }))}

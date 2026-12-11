@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import { MAX_CARDS } from '../../core/facts';
 import { parseBackup, parseImport, usableImportCards, type CardPair, type CardSeparator, type ImportOptions, type SetBackup, type TermSeparator } from '../cardIO';
 import type { ImportedCardGroup, ImportedNoteFile, SkippedItem } from '../importFiles';
+import { decodeTextFile } from '../readNotes';
 
 // The import-file parsers (Anki, Markdown zips, Quizlet detection) load only
 // when a file is opened or detection is asked for, like pdf.js for PDFs.
@@ -137,7 +138,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
       setError(`${picked.name} is ${Math.ceil(picked.size / 1024)} KB; the limit is 512 KB.`);
       return;
     }
-    const content = (await picked.text()).replace(/^﻿/, '');
+    const content = decodeTextFile(new Uint8Array(await picked.arrayBuffer())).replace(/^\uFEFF/, '');
     if (content.includes('\u0000')) {
       setError(`${picked.name} doesn't look like a text file.`);
       return;

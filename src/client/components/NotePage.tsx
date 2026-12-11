@@ -48,6 +48,7 @@ export default function NotePage(props: NotePageProps) {
   const [view, setView] = useState<'write' | 'read'>('write');
   const [printing, setPrinting] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
   const synced = useRef({ title: '', body: '' });
 
   useEffect(() => {
@@ -60,17 +61,20 @@ export default function NotePage(props: NotePageProps) {
 
   useEffect(() => {
     if (!note) return;
-    if (document.activeElement === area.current) {
-      synced.current = { title: note.title, body: note.body };
-      return;
-    }
-    if (title === synced.current.title && note.title !== synced.current.title) {
+    // Each field keeps its own typing: a write from another tab lands only in
+    // the field nobody is typing in, so neither field is clobbered mid-edit.
+    const titleFocused = document.activeElement === titleInput.current;
+    const bodyFocused = document.activeElement === area.current;
+    if (!titleFocused && title === synced.current.title && note.title !== synced.current.title) {
       setTitle(note.title);
     }
-    if (body === synced.current.body && note.body !== synced.current.body) {
+    if (!bodyFocused && body === synced.current.body && note.body !== synced.current.body) {
       setBody(note.body);
     }
-    synced.current = { title: note.title, body: note.body };
+    synced.current = {
+      title: titleFocused ? synced.current.title : note.title,
+      body: bodyFocused ? synced.current.body : note.body
+    };
     // Only ever follow the store into our own fields; local typing writes first.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note]);
@@ -206,6 +210,7 @@ export default function NotePage(props: NotePageProps) {
       </div>
 
       <input
+        ref={titleInput}
         id="note-title-input"
         className="note-title"
         aria-label="Note title"
@@ -278,7 +283,7 @@ export default function NotePage(props: NotePageProps) {
         />
       ) : body.trim() ? (
         <div className="note-read">
-          <Markdown text={noteMarkdown({ title, body })} />
+          <Markdown text={noteMarkdown({ title, body })} images />
         </div>
       ) : (
         <p className="meta note-read-empty">Nothing written yet.</p>

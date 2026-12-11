@@ -21,9 +21,30 @@ export class ApiError extends Error {
   }
 }
 
+/** The server's per-field validation messages, when it sent any. */
+function validationIssues(details: ProblemDetails): string | undefined {
+  const parts: string[] = [];
+  for (const issue of details.errors ?? []) {
+    if (!issue || typeof issue !== 'object') continue;
+    const record = issue as Record<string, unknown>;
+    const message = typeof record.message === 'string' ? record.message : '';
+    if (!message) continue;
+    const path = typeof record.path === 'string' ? record.path : '';
+    parts.push(path && !message.startsWith(path) ? `${path}: ${message}` : message);
+    if (parts.length === 3) break;
+  }
+  return parts.length ? parts.join('; ') : undefined;
+}
+
 function friendlyMessage(details: ProblemDetails | null): string {
   if (!details) return 'The study service could not be reached. Is `npm run dev` running?';
-  if (details.code === 'VALIDATION_ERROR' || details.status === 400) {
+  if (details.code === 'VALIDATION_ERROR' || details.code === 'VALIDATION' || details.status === 400) {
+    // Schema failures carry only a generic summary in `detail`; the
+    // actionable per-field messages live in `errors`.
+    if (!details.detail || details.detail === 'Request body failed validation.') {
+      const issues = validationIssues(details);
+      if (issues) return issues;
+    }
     return details.detail ?? details.title ?? 'That feedback could not be turned into blanks. Check the text and try again.';
   }
   if (details.status === 413) return 'That feedback is too large. Try a shorter passage (under 100 KB).';
@@ -47,7 +68,8 @@ function parseProblem(body: unknown, status: number): ProblemDetails | null {
     title: title ?? 'Request failed',
     status: typeof nested.status === 'number' ? nested.status : status,
     code: code ?? 'UNKNOWN',
-    ...(detail ? { detail } : {})
+    ...(detail ? { detail } : {}),
+    ...(Array.isArray(nested.errors) && nested.errors.length ? { errors: nested.errors } : {})
   };
 }
 

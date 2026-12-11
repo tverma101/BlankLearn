@@ -1,6 +1,10 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { checkVegaLite, KIND_LABEL, MAX_SOURCE_CHARS, parsePlot, parseStats, type Checked, type DataTable, type PlotSpec, type StatsSpec, type VegaCheck, type VisualKind } from '../../visuals/specs';
+import { checkVegaLite, KIND_LABEL, MAX_SOURCE_CHARS, parsePlot, parseStats, type BlockKind, type Checked, type DataTable, type PlotSpec, type StatsSpec, type VegaCheck, type VisualKind } from '../../visuals/specs';
+import { artifactInfo, isArtifact, type ArtifactGroup } from '../../visuals/artifacts/registry';
+import { parseLoose } from '../../visuals/json';
+import { KeptProvider } from './artifacts/kept';
+import type { ArtifactProps } from './artifacts/shared';
 import { useVisualHost } from './context';
 import StatsView, { resolveStats, statsHeading } from './StatsView';
 
@@ -9,7 +13,22 @@ const loadVega = () => import('./VegaView');
 const loadPlot = () => import('./PlotView');
 /** Lazy views, replaced after a failed download so Try again fetches afresh (React.lazy keeps its first failure). */
 const views = { mermaid: lazy(loadMermaid), 'vega-lite': lazy(loadVega), plot: lazy(loadPlot) };
-function reloadView(kind: VisualKind) {
+const loadGroup: Record<ArtifactGroup, () => Promise<{ default: ComponentType<ArtifactProps> }>> = {
+  study: () => import('./artifacts/study'),
+  math: () => import('./artifacts/math'),
+  physics: () => import('./artifacts/physics'),
+  chemistry: () => import('./artifacts/chemistry'),
+  life: () => import('./artifacts/life'),
+  code: () => import('./artifacts/code')
+};
+const groupViews = Object.fromEntries(Object.entries(loadGroup).map(([group, load]) => [group, lazy(load)])) as Record<ArtifactGroup, LazyExoticComponent<ComponentType<ArtifactProps>>>;
+
+function reloadView(kind: BlockKind) {
+  if (isArtifact(kind)) {
+    const { group } = artifactInfo(kind);
+    groupViews[group] = lazy(loadGroup[group]);
+    return;
+  }
   if (kind === 'mermaid') views.mermaid = lazy(loadMermaid);
   else if (kind === 'vega-lite') views['vega-lite'] = lazy(loadVega);
   else if (kind === 'plot') views.plot = lazy(loadPlot);
@@ -19,16 +38,16 @@ function reloadView(kind: VisualKind) {
 const PRELOAD: Partial<Record<VisualKind, () => Promise<unknown>>> = { mermaid: loadMermaid, 'vega-lite': loadVega, plot: loadPlot };
 
 /** Browser wording for a script chunk that didn't download (Chrome, Firefox, Safari). */
-const LOAD_FAILED = /dynamically imported module|importing a module script failed|failed to fetch/i;
+const LOAD_FAILED = /dynamically imported module|importing a module script failed|failed to fetch|unable to preload/i;
 
 /** Keeps a failed library download inside its card instead of unmounting the app. */
-class LoadBoundary extends Component<{ children: ReactNode; onFail: () => void }, { failed: boolean }> {
+class LoadBoundary extends Component<{ children: ReactNode; onFail: (error: unknown) => void }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
   }
-  componentDidCatch() {
-    this.props.onFail();
+  componentDidCatch(error: unknown) {
+    this.props.onFail(error);
   }
   render() {
     return this.state.failed ? null : this.props.children;
@@ -39,7 +58,17 @@ type Parsed =
   | { kind: 'mermaid'; diagram: string | null }
   | { kind: 'vega-lite'; check: VegaCheck }
   | { kind: 'plot'; spec: PlotSpec }
-  | { kind: 'stats'; spec: StatsSpec };
+  | { kind: 'stats'; spec: StatsSpec }
+  /** Checked by its own view, which comes with the code that knows how. */
+  | { kind: 'artifact'; title: string | null };
+
+/** The title an artifact's JSON gives itself. */
+function artifactTitle(source: string): string | null {
+  const data = source.trimStart().startsWith('{') ? parseLoose(source) : null;
+  const { title, name } = (data ?? {}) as { title?: unknown; name?: unknown };
+  const text = [title, name].find((t): t is string => typeof t === 'string' && t.trim() !== '');
+  return text ? text.replace(/[*_`$\\]/g, '').trim().slice(0, 120) : null;
+}
 
 const MERMAID_TYPES: Array<[RegExp, string]> = [
   [/^(?:flowchart|graph)\b/, 'flowchart'],
@@ -68,8 +97,9 @@ function mermaidType(source: string): string | null {
   return first ? (MERMAID_TYPES.find(([re]) => re.test(first))?.[1] ?? null) : null;
 }
 
-function parseBlock(kind: VisualKind, source: string): Checked<Parsed> {
+function parseBlock(kind: BlockKind, source: string): Checked<Parsed> {
   if (source.length > MAX_SOURCE_CHARS) return { ok: false, error: 'This is too large to draw' };
+  if (isArtifact(kind)) return { ok: true, value: { kind: 'artifact', title: artifactTitle(source) } };
   switch (kind) {
     case 'mermaid':
       return source.trim() ? { ok: true, value: { kind, diagram: mermaidType(source) } } : { ok: false, error: 'The diagram is empty' };
@@ -89,6 +119,8 @@ function parseBlock(kind: VisualKind, source: string): Checked<Parsed> {
 }
 
 const NOUN: Record<VisualKind, string> = { mermaid: 'diagram', 'vega-lite': 'chart', plot: 'graph', stats: 'progress view' };
+const nounOf = (kind: BlockKind) => (isArtifact(kind) ? artifactInfo(kind).noun : NOUN[kind]);
+const labelOf = (kind: BlockKind) => (isArtifact(kind) ? artifactInfo(kind).label : KIND_LABEL[kind]);
 
 function Icon({ d }: { d: string }) {
   return (
@@ -111,12 +143,22 @@ function fileStem(text: string): string {
   );
 }
 
-/** Save the drawing as an SVG file. */
-function downloadSvg(root: HTMLElement | null, name: string): boolean {
+const LOOKS = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'opacity', 'font-family', 'font-size', 'font-weight', 'font-style'];
+
+/** Save the drawing as an SVG file, with the colours it has here when they come from the page's styles. */
+function downloadSvg(root: HTMLElement | null, name: string, styled = false): boolean {
   const svg = root?.querySelector('svg');
   if (!svg || typeof XMLSerializer === 'undefined') return false;
   const copy = svg.cloneNode(true) as SVGSVGElement;
   copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  if (styled) {
+    const copies = copy.querySelectorAll<SVGElement>('*');
+    svg.querySelectorAll('*').forEach((el, i) => {
+      const look = getComputedStyle(el);
+      for (const key of LOOKS) copies[i]?.style.setProperty(key, look.getPropertyValue(key));
+    });
+    copy.style.background = getComputedStyle(root as Element).getPropertyValue('--stage').trim();
+  }
   const text = new XMLSerializer().serializeToString(copy);
   const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml;charset=utf-8' }));
   const link = document.createElement('a');
@@ -129,9 +171,9 @@ function downloadSvg(root: HTMLElement | null, name: string): boolean {
   return true;
 }
 
-function Placeholder({ kind, text }: { kind: VisualKind; text: string }) {
+function Placeholder({ kind, text }: { kind: BlockKind; text: string }) {
   return (
-    <div className={`vis-placeholder is-${kind}`} role="status">
+    <div className={`vis-placeholder is-${isArtifact(kind) ? 'artifact' : kind}`} role="status">
       <span className="vis-pulse" aria-hidden="true" />
       {text}
     </div>
@@ -236,12 +278,12 @@ function Expanded({ title, onClose, onDownload, children }: { title: string; onC
 }
 
 /**
- * A visual in an AI reply: a ```mermaid diagram, ```vega-lite chart, ```plot
- * graph or ```stats progress view, in a card with its kind, title and tools
+ * A visual: a ```mermaid diagram, ```vega-lite chart, ```plot graph, ```stats
+ * progress view or interactive artifact, in a card with its kind, title and tools
  * (data table, source, expand, save as SVG). While the reply is still being
  * written the card waits instead of flashing half-finished source.
  */
-export default function VisualBlock({ kind, source, writing }: { kind: VisualKind; source: string; writing: boolean }) {
+export default function VisualBlock({ kind, source, writing }: { kind: BlockKind; source: string; writing: boolean }) {
   const host = useVisualHost();
   const parsed = useMemo(() => (writing ? null : parseBlock(kind, source)), [kind, source, writing]);
   const [failure, setFailure] = useState<{ source: string; error: string } | null>(null);
@@ -251,7 +293,7 @@ export default function VisualBlock({ kind, source, writing }: { kind: VisualKin
 
   useEffect(() => {
     // A failed preload shows up when the lazy view loads, in its error state.
-    PRELOAD[kind]?.().catch(() => undefined);
+    (isArtifact(kind) ? loadGroup[artifactInfo(kind).group] : PRELOAD[kind])?.().catch(() => undefined);
   }, [kind]);
 
   const [loadFailed, setLoadFailed] = useState(false);
@@ -262,13 +304,15 @@ export default function VisualBlock({ kind, source, writing }: { kind: VisualKin
   }, []);
   // Mermaid fetches each diagram type's code while drawing; a failed fetch is a connection problem, not the AI's.
   const onError = useCallback((error: string) => (LOAD_FAILED.test(error) ? onLoadFail() : setFailure({ source, error })), [source, onLoadFail]);
+  const onCrash = useCallback((e: unknown) => (isArtifact(kind) && !LOAD_FAILED.test(String(e)) ? onError('Something in it isn’t right') : onLoadFail()), [kind, onError, onLoadFail]);
   const retry = () => {
     reloadView(kind);
     setLoadFailed(false);
     setAttempt((n) => n + 1);
   };
   const close = useCallback(() => setExpanded(false), []);
-  const label = KIND_LABEL[kind];
+  const label = labelOf(kind);
+  const artifact = isArtifact(kind) ? artifactInfo(kind) : null;
   const error = parsed && !parsed.ok ? parsed.error : failure?.source === source ? failure.error : null;
   const value = parsed?.ok ? parsed.value : null;
 
@@ -283,7 +327,9 @@ export default function VisualBlock({ kind, source, writing }: { kind: VisualKin
           ? heading.scope
           : value?.kind === 'mermaid'
             ? (value.diagram ?? undefined)
-            : undefined;
+            : value?.kind === 'artifact'
+              ? (value.title ?? undefined)
+              : undefined;
   const fullTitle = title ? `${label} · ${title}` : label;
   const hasData = value?.kind === 'stats' ? Boolean(stats?.ok) : value?.kind === 'vega-lite' && Boolean(value.check.table);
   const drawable = Boolean(value) && !error && !loadFailed && kind !== 'stats';
@@ -300,23 +346,32 @@ export default function VisualBlock({ kind, source, writing }: { kind: VisualKin
         return <PlotView spec={value.spec} expanded={big} onError={onError} label={fullTitle} />;
       case 'stats':
         return <StatsView spec={value.spec} host={host} showData={false} />;
+      case 'artifact': {
+        if (!isArtifact(kind)) return null;
+        const ArtifactView = groupViews[artifactInfo(kind).group];
+        return (
+          <KeptProvider value={`${kind}\u0000${source}`}>
+            <ArtifactView key={source} kind={kind} source={source} expanded={big} onError={onError} label={fullTitle} />
+          </KeptProvider>
+        );
+      }
     }
   };
   const draw = (big: boolean): ReactNode => (
-    <LoadBoundary key={attempt} onFail={onLoadFail}>
-      <Suspense fallback={<Placeholder kind={kind} text={`Loading ${NOUN[kind]}…`} />}>{view(big)}</Suspense>
+    <LoadBoundary key={attempt} onFail={onCrash}>
+      <Suspense fallback={<Placeholder kind={kind} text={`Loading ${nounOf(kind)}…`} />}>{view(big)}</Suspense>
     </LoadBoundary>
   );
 
   const toggle = (next: 'source' | 'data') => setPanel((p) => (p === next ? 'visual' : next));
 
   let body: ReactNode;
-  if (writing) body = <Placeholder kind={kind} text={`Drawing ${NOUN[kind]}…`} />;
+  if (writing) body = <Placeholder kind={kind} text={`Drawing ${nounOf(kind)}…`} />;
   else if (loadFailed) {
     body = (
       <div className="vis-error">
         <p>
-          <strong>Couldn’t load the {NOUN[kind]} tools.</strong> Check your connection, then try again. If it keeps failing, reload the page.
+          <strong>Couldn’t load the {nounOf(kind)} tools.</strong> Check your connection, then try again. If it keeps failing, reload the page.
         </p>
         <div className="vis-actions">
           <button type="button" className="btn btn-sm btn-outline" onClick={retry}>
@@ -329,7 +384,7 @@ export default function VisualBlock({ kind, source, writing }: { kind: VisualKin
     body = (
       <div className="vis-error">
         <p>
-          <strong>Couldn’t draw this {NOUN[kind]}.</strong> {error}
+          <strong>Couldn’t draw this {nounOf(kind)}.</strong> {error}
         </p>
         <div className="vis-actions">
           {panel !== 'source' && (
@@ -341,7 +396,7 @@ export default function VisualBlock({ kind, source, writing }: { kind: VisualKin
             <button
               type="button"
               className="btn btn-sm btn-outline"
-              onClick={() => host.onAsk?.(`The ${NOUN[kind]} in your last reply didn’t draw (${error}). Please send a corrected \`\`\`${kind} block.`)}
+              onClick={() => host.onAsk?.(`The ${nounOf(kind)} in your last reply didn’t draw (${error}). Please send a corrected \`\`\`${kind} block.`)}
             >
               Ask AI to fix it
             </button>
@@ -356,7 +411,7 @@ export default function VisualBlock({ kind, source, writing }: { kind: VisualKin
   else body = draw(false);
 
   return (
-    <figure className={`vis is-${kind}${error ? ' has-error' : ''}`} aria-label={fullTitle}>
+    <figure className={`vis ${artifact ? `is-artifact is-g-${artifact.group}` : `is-${kind}`}${error ? ' has-error' : ''}`} aria-label={fullTitle}>
       <figcaption className="vis-head">
         <span className="vis-kind">{label}</span>
         {title && <span className="vis-title">{title}</span>}
@@ -374,10 +429,12 @@ export default function VisualBlock({ kind, source, writing }: { kind: VisualKin
             )}
             {drawable && (
               <>
-                <button type="button" className="vis-tool is-icon" onClick={() => downloadSvg(bodyRef.current, fullTitle)} aria-label={`Save ${NOUN[kind]} as SVG`} title="Save as SVG">
-                  <Icon d={DOWNLOAD} />
-                </button>
-                <button type="button" className="vis-tool is-icon" onClick={() => setExpanded(true)} aria-label={`Expand ${NOUN[kind]}`} title="Expand">
+                {(!artifact || artifact.svg) && panel === 'visual' && (
+                  <button type="button" className="vis-tool is-icon" onClick={() => downloadSvg(bodyRef.current, fullTitle, artifact !== null)} aria-label={`Save ${nounOf(kind)} as SVG`} title="Save as SVG">
+                    <Icon d={DOWNLOAD} />
+                  </button>
+                )}
+                <button type="button" className="vis-tool is-icon" onClick={() => setExpanded(true)} aria-label={`Expand ${nounOf(kind)}`} title="Expand">
                   <Icon d={EXPAND} />
                 </button>
               </>
@@ -392,7 +449,7 @@ export default function VisualBlock({ kind, source, writing }: { kind: VisualKin
       {!writing && !error && kind === 'stats' && <p className="vis-foot is-live">From your saved progress, so it stays current</p>}
       {!writing && !error && kind === 'vega-lite' && <p className="vis-foot">Values come from the AI’s reply. Check them against your notes.</p>}
       {expanded && value && (
-        <Expanded title={fullTitle} onClose={close} onDownload={(root) => downloadSvg(root, fullTitle)}>
+        <Expanded title={fullTitle} onClose={close} onDownload={artifact && !artifact.svg ? undefined : (root) => downloadSvg(root, fullTitle, artifact !== null)}>
           {draw(true)}
         </Expanded>
       )}

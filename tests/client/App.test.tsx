@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import { clearSavedSession, loadSession, saveSession } from '../../src/client/storage';
 import { loadRecent, RECENT_KEY, recentIdFor, saveRecent, upsertRecent } from '../../src/client/recent';
-import { noteStore } from '../../src/client/notes';
+import { createFolder } from '../../src/client/folders';
+import { createNote, noteStore } from '../../src/client/notes';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { resetSaveHealth } from '../../src/client/saveHealth';
@@ -591,6 +592,23 @@ describe('BlankLearn App flow', () => {
       expect(screen.queryByRole('heading', { name: '1 of 2 correct' })).toBeNull();
       expect(screen.getByRole('heading', { name: /^(Home|What are you studying\?)$/ })).toBeTruthy();
     });
+  });
+});
+
+describe('page title', () => {
+  it('names the tab after the screen, folder and note', async () => {
+    installFetch();
+    const folder = createFolder('Biology')!;
+    const note = createNote({ title: 'Cells', body: 'x', folderId: folder.id });
+    history.replaceState(null, '', '/#/library');
+    render(<App />);
+    await waitFor(() => expect(document.title).toBe('Library · BlankLearn'));
+    history.pushState(null, '', `/#/folder/${folder.id}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await waitFor(() => expect(document.title).toBe('Biology · BlankLearn'));
+    history.pushState(null, '', `/#/note/${note.id}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await waitFor(() => expect(document.title).toBe('Cells · BlankLearn'));
   });
 });
 

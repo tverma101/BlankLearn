@@ -45,6 +45,8 @@ export type LibraryPageProps = {
   openSetId: string | null;
   day: number;
   onOpenFolder: (id: string | null) => void;
+  /** The open folder no longer exists: show the library instead, without a step back to it. */
+  onFolderGone?: () => void;
   onOpenSet: (id: string) => void;
   onOpenMode: (id: string, mode: Mode) => void;
   onOpenNote: (id: string) => void;
@@ -82,6 +84,15 @@ type Item = {
 type Payload = { kind: Kind; id: string; ids?: readonly string[] };
 
 const KIND_ICON: Record<Kind, 'set' | 'blanks' | 'test'> = { set: 'set', note: 'blanks', quiz: 'test' };
+
+/** Search text with accents and spacing folded away, so "cafe" finds "Café" and a line break reads as a space. */
+const fold = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
 
 function formatDate(updatedAt: number): string {
   const day = 24 * 60 * 60 * 1000;
@@ -162,9 +173,17 @@ export default function LibraryPage(props: LibraryPageProps) {
   const folderName = (id: string | null): string => folderPath(folders, id).map((f) => f.name).join(' / ');
   const currentId = inFolder(folderId);
   const currentFolder = currentId ? folders.find((f) => f.id === currentId) : undefined;
+  // A link (or another tab) naming a folder that is gone lands on the library,
+  // address included, instead of showing the top level under the folder's URL.
+  const folderGone = Boolean(folderId && !currentFolder);
+  const leaveFolder = props.onFolderGone ?? (() => props.onOpenFolder(null));
+  useEffect(() => {
+    if (folderGone) leaveFolder();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folderGone]);
   const path = folderPath(folders, currentId);
 
-  const query = search.trim().toLowerCase();
+  const query = fold(search);
   const searching = query.length > 0;
 
   const allItems: Item[] = [
@@ -173,22 +192,26 @@ export default function LibraryPage(props: LibraryPageProps) {
     ...quizzes.map((quiz) => ({ kind: 'quiz' as const, id: quiz.id, title: quiz.title, folderId: inFolder(quiz.folderId), updatedAt: quiz.updatedAt, quiz }))
   ];
   const matches = (item: Item): boolean => {
-    if (item.kind === 'set') return item.title.toLowerCase().includes(query) || (item.set?.sourceMarkdown.toLowerCase().includes(query) ?? false);
-    if (item.kind === 'note') return item.title.toLowerCase().includes(query) || (item.note?.body.toLowerCase().includes(query) ?? false);
-    return item.title.toLowerCase().includes(query);
+    if (item.kind === 'set') return fold(item.title).includes(query) || fold(item.set?.sourceMarkdown ?? '').includes(query);
+    if (item.kind === 'note') return fold(item.title).includes(query) || fold(item.note?.body ?? '').includes(query);
+    const quizText = item.quiz?.questions.map((q) => `${q.prompt} ${q.choices.join(' ')} ${q.why}`).join(' ') ?? '';
+    return fold(item.title).includes(query) || fold(quizText).includes(query);
   };
   const scoped = searching ? allItems.filter(matches) : allItems.filter((i) => i.folderId === currentId);
   const shownFolders = searching
-    ? folders.filter((f) => f.name.toLowerCase().includes(query))
+    ? folders.filter((f) => fold(f.name).includes(query))
     : childFolders(folders, currentId);
 
   const presentKinds = (['note', 'set', 'quiz'] as Kind[]).filter((k) => scoped.some((i) => i.kind === k));
-  const visible = tab === 'all' ? scoped : scoped.filter((i) => i.kind === tab);
+  // A filter chosen elsewhere (another folder, a search) may name a type that
+  // is not here; fall back to everything instead of hiding what there is.
+  const effTab: Tab = tab === 'all' || presentKinds.includes(tab) ? tab : 'all';
+  const visible = effTab === 'all' ? scoped : scoped.filter((i) => i.kind === effTab);
   const scopedSets = scoped.filter((i) => i.kind === 'set').map((i) => i.set!);
   const orderedSets = sortLibrary(scopedSets, sort, day);
   const shown: Item[] = (() => {
-    if (tab !== 'all') {
-      if (tab === 'set') {
+    if (effTab !== 'all') {
+      if (effTab === 'set') {
         const byId = new Map(visible.map((i) => [i.id, i]));
         return orderedSets.flatMap((s) => byId.get(s.id) ?? []);
       }
@@ -279,9 +302,19 @@ export default function LibraryPage(props: LibraryPageProps) {
     });
   };
 
+  /** A refused name (already taken beside it) says why and keeps the field open to fix. */
+  const saveRename = (folder: Folder) => {
+    if (renameFolder(folder.id, renameDraft)) setRenamingId(null);
+    else if (renameDraft.trim()) showToast({ text: `There is already a folder called ${renameDraft.trim()} here.` });
+  };
+
   const moveFolder = (folder: Folder, parentId: string | null) => {
     const before = inFolder(folder.parentId);
     if (before === parentId) return;
+    if (childFolders(folders, parentId).some((f) => f.id !== folder.id && f.name.toLowerCase() === folder.name.toLowerCase())) {
+      showToast({ text: `There is already a folder called ${folder.name} there.` });
+      return;
+    }
     folderStore.change(folder.id, (f) => ({ ...f, parentId }));
     showToast({
       text: parentId ? `Moved folder ${folder.name} to ${folderName(parentId)}.` : `Moved folder ${folder.name} to Library.`,
@@ -337,10 +370,16 @@ export default function LibraryPage(props: LibraryPageProps) {
     moveItem(source, folderId);
   };
 
+  /** Close the inline new-folder field and put focus back on New, where it came from. */
+  const closeNewFolder = () => {
+    setNewFolderOpen(false);
+    newButtonRef.current?.focus();
+  };
+
   const createNewFolder = () => {
     const folder = createFolder(newFolderName, currentId);
     if (!folder) return;
-    setNewFolderOpen(false);
+    closeNewFolder();
     setNewFolderName('');
     showToast({ text: `Created folder ${folder.name}.` });
   };
@@ -491,8 +530,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
                     event.preventDefault();
-                    renameFolder(folder.id, renameDraft);
-                    setRenamingId(null);
+                    saveRename(folder);
                   } else if (event.key === 'Escape') {
                     event.preventDefault();
                     setRenamingId(null);
@@ -504,8 +542,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                 className="btn btn-primary btn-sm"
                 disabled={!renameDraft.trim()}
                 onClick={() => {
-                  renameFolder(folder.id, renameDraft);
-                  setRenamingId(null);
+                  saveRename(folder);
                 }}
               >
                 Save
@@ -589,7 +626,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   if (!currentFolder && sets.length && quizzes.length) summaryParts.push(`${quizzes.length} ${quizzes.length === 1 ? 'quiz' : 'quizzes'}`);
   if (!currentFolder && sets.length) summaryParts.push(`${totalDue} due today`, `${setsMemorized} memorized`);
 
-  const shownFoldersVisible = tab === 'all' || !searching ? shownFolders : [];
+  const shownFoldersVisible = effTab === 'all' || !searching ? shownFolders : [];
 
   return (
     <section className="library lib-page" aria-labelledby="library-heading">
@@ -721,21 +758,21 @@ export default function LibraryPage(props: LibraryPageProps) {
                 createNewFolder();
               } else if (event.key === 'Escape') {
                 event.preventDefault();
-                setNewFolderOpen(false);
+                closeNewFolder();
               }
             }}
           />
           <button type="button" className="btn btn-primary btn-sm" disabled={!newFolderName.trim()} onClick={createNewFolder}>
             Create folder
           </button>
-          <button type="button" className="btn btn-link" onClick={() => setNewFolderOpen(false)}>
+          <button type="button" className="btn btn-link" onClick={closeNewFolder}>
             Cancel
           </button>
         </div>
       )}
-      {(totalItems > 1 || searching) && (
+      {(totalItems > 1 || folders.length > 0 || searching) && (
         <div className="library-search lib-search">
-          {(totalItems > 3 || searching) && (
+          {(totalItems > 3 || folders.length > 0 || searching) && (
             <>
               <label className="sr-only" htmlFor="library-search">
                 Search library
@@ -769,15 +806,15 @@ export default function LibraryPage(props: LibraryPageProps) {
       )}
       {presentKinds.length > 1 && (
         <div className="lib-tabs" role="group" aria-label="Filter by type">
-          <button type="button" className={`lib-tab${tab === 'all' ? ' is-on' : ''}`} aria-pressed={tab === 'all'} onClick={() => setTab('all')}>
+          <button type="button" className={`lib-tab${effTab === 'all' ? ' is-on' : ''}`} aria-pressed={effTab === 'all'} onClick={() => setTab('all')}>
             All
           </button>
           {presentKinds.map((kind) => (
             <button
               key={kind}
               type="button"
-              className={`lib-tab${tab === kind ? ' is-on' : ''}`}
-              aria-pressed={tab === kind}
+              className={`lib-tab${effTab === kind ? ' is-on' : ''}`}
+              aria-pressed={effTab === kind}
               onClick={() => setTab(kind)}
             >
               {kind === 'note' ? 'Notes' : kind === 'set' ? 'Sets' : 'Quizzes'}
@@ -971,12 +1008,12 @@ export default function LibraryPage(props: LibraryPageProps) {
               })}
             </ul>
           )}
-          {tab !== 'all' && shown.length === 0 && scoped.length > 0 && (
+          {effTab !== 'all' && shown.length === 0 && scoped.length > 0 && (
             <p className="meta">
-              No {tab === 'note' ? 'notes' : tab === 'set' ? 'sets' : 'quizzes'} here.
+              No {effTab === 'note' ? 'notes' : effTab === 'set' ? 'sets' : 'quizzes'} here.
             </p>
           )}
-          {tab === 'all' && shown.length === 0 && shownFoldersVisible.length > 0 && !searching && (
+          {effTab === 'all' && shown.length === 0 && shownFoldersVisible.length > 0 && !searching && (
             <p className="meta">No notes, sets or quizzes here yet.</p>
           )}
         </>

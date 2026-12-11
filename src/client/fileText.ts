@@ -73,12 +73,13 @@ export function pdfPagesToMarkdown(pages: ReadonlyArray<readonly PdfItem[]>): st
       } else if (bullet) {
         flush();
         blocks.push(`- ${line.text.replace(BULLET, '')}`);
-      } else if (newPara || (prev && blocks[blocks.length - 1]?.startsWith('- ') && para.length === 0 && gap > prev.height * 1.2)) {
+      } else if (para.length === 0 && blocks[blocks.length - 1]?.startsWith('- ') && prev && !newPara) {
+        // A bullet that wraps onto the next line stays with its bullet, even
+        // when the wrapped lines sit a little looser than a paragraph's.
+        blocks[blocks.length - 1] += ` ${line.text}`;
+      } else if (newPara) {
         flush();
         para.push(line.text);
-      } else if (para.length === 0 && blocks[blocks.length - 1]?.startsWith('- ') && prev && !newPara) {
-        // A bullet that wraps onto the next line.
-        blocks[blocks.length - 1] += ` ${line.text}`;
       } else {
         para.push(line.text);
       }

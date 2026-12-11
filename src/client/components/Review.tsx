@@ -141,7 +141,8 @@ type Props = {
  * holds its choices and answer in this browser.
  */
 export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back', onOpenSet, onOpenQuiz, onAsk }: Props) {
-  const [day] = useState(() => today());
+  // No frozen "today" state: a sitting that crosses midnight schedules
+  // each answer against the day it was answered on.
   const [queue, setQueue] = useState<Item[] | null>(null);
   const [index, setIndex] = useState(0);
   const [typed, setTyped] = useState('');
@@ -180,7 +181,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
     setTyped('');
     setFailed([]);
     reported.current = 0;
-    loadDue(setsRef.current, quizzesRef.current, day, controller.signal)
+    loadDue(setsRef.current, quizzesRef.current, today(), controller.signal)
       .then(({ items, failed: missing }) => {
         if (controller.signal.aborted) return;
         setFailed(missing);
@@ -195,7 +196,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
       controller.abort();
       retryRef.current?.abort();
     };
-  }, [day, round]);
+  }, [round]);
 
   /** Load the sets that failed again and add their due cards to this sitting. */
   const retryFailed = async () => {
@@ -205,7 +206,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
     retryRef.current = controller;
     setRetrying(true);
     try {
-      const { items, failed: missing } = await loadDue(targets, quizzesRef.current, day, controller.signal);
+      const { items, failed: missing } = await loadDue(targets, quizzesRef.current, today(), controller.signal);
       if (controller.signal.aborted) return;
       setQueue((q) => {
         const have = new Set((q ?? []).map((it) => itemKey(it)));
@@ -247,7 +248,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
       const before = override && check ? check.before : (loadProgress(item.setId).review[item.card.id] ?? item.review);
       updateStoredProgress(item.setId, (p) => ({
         ...p,
-        review: { ...p.review, [item.card.id]: scheduleReview(before, result.correct ? 'correct' : 'missed', day) }
+        review: { ...p.review, [item.card.id]: scheduleReview(before, result.correct ? 'correct' : 'missed', today()) }
       }));
       setResults((r) => ({ ...r, [itemKey(item)]: result.correct }));
       setCheck({ correct: result.correct, close: result.close, expected: result.expected, context: result.context, response, before, overridden: override });
@@ -259,7 +260,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   };
 
   /** Displayed position -> original choice index for the current quiz question in this sitting. */
-  const quizPerm = item?.kind === 'quiz' ? permFor(quizSeed.current, item.questionIndex, item.question.choices.length) : [];
+  const quizPerm = item?.kind === 'quiz' ? permFor(quizSeed.current, item.questionIndex, item.question) : [];
 
   /** A due quiz question (#281): checked locally against the quiz's own answer, then scheduled like a card. */
   const answerQuiz = (displayPos: number) => {
@@ -267,7 +268,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
     const choice = quizPerm[displayPos];
     if (choice === undefined) return;
     const right = choice === item.question.answer;
-    recordQuizOutcomes(item.quizId, [{ question: item.questionIndex, correct: right }], day);
+    recordQuizOutcomes(item.quizId, [{ question: item.questionIndex, correct: right }], today());
     setResults((r) => ({ ...r, [itemKey(item)]: right }));
     setCheck({
       correct: right,
@@ -288,7 +289,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
       if (!quiz.questions[item.questionIndex]) return quiz;
       return {
         ...quiz,
-        review: { ...(quiz.review ?? {}), [String(item.questionIndex)]: scheduleReview(before, 'correct', day) },
+        review: { ...(quiz.review ?? {}), [String(item.questionIndex)]: scheduleReview(before, 'correct', today()) },
         updatedAt: Date.now()
       };
     });
@@ -346,8 +347,8 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   }, [finished, queue, results]);
 
   const stillDue = useCallback(
-    () => sets.reduce((n, s) => n + dueCount(loadProgress(s.id), day), 0) + quizzesDueCount(freshQuizzes(quizzesRef.current), day),
-    [sets, day]
+    () => sets.reduce((n, s) => n + dueCount(loadProgress(s.id), today()), 0) + quizzesDueCount(freshQuizzes(quizzesRef.current), today()),
+    [sets]
   );
 
   if (queue === null) {
@@ -408,7 +409,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
         >
           {next === null
             ? 'Cards you study in flashcards, learn, tests, recall or notes — and whatever you miss in Arcade, Blocks or a quiz — come back here on a schedule: tomorrow after a miss, then 2, 4, 8 and 16 days apart as you keep getting them right.'
-            : `Next review ${formatDay(next, day)}.`}
+            : `Next review ${formatDay(next, today())}.`}
         </EmptyState>
       </section>
     );

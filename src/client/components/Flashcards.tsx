@@ -22,7 +22,8 @@ type Props = {
   learning: readonly string[];
   onSort: (cardId: string, pile: 'known' | 'learning' | null) => void;
   onToggleStar: (cardId: string) => void;
-  onRestart: (cardIds: string[]) => void;
+  /** Start a new pass over the deck, keeping these known and learning ids. */
+  onRestart: (keepKnown: string[], keepLearning: string[]) => void;
   /** Ask the learner's AI about a card; absent when no AI is connected. */
   onAsk?: OnAsk;
   /** Shuffle ranks saved with the set, restored on open (#222); null for note order. */
@@ -91,6 +92,15 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   const remaining = deck.filter((c) => !sorted.has(c.id));
   const card = remaining[0];
   const done = deck.length - remaining.length;
+  // Restarting a pass (e.g. a starred-only deck) must not clear the piles
+  // of cards outside the deck, so the parent is told exactly which known
+  // and learning ids to keep: the deck's sorts go, the rest stay.
+  const deckIds = new Set(deck.map((c) => c.id));
+  const outsideDeck = (ids: readonly string[]) => ids.filter((id) => !deckIds.has(id));
+  const restartPass = () => {
+    setHistory([]);
+    onRestart(outsideDeck(known), outsideDeck(learning));
+  };
 
   useEffect(() => setFlipped(false), [card?.id]);
 
@@ -246,16 +256,20 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
         <button type="button" className="btn btn-link" onClick={toggleShuffle} aria-pressed={order !== null}>
           {order ? 'Shuffled' : 'In order'}
         </button>
-        <button type="button" className="btn btn-link" onClick={() => setStarredOnly((s) => !s)} aria-pressed={starredOnly} disabled={starred.length === 0}>
+        {/* Disabled with no starred card left to show, but never while on: it must stay clickable to switch back to all cards. */}
+        <button
+          type="button"
+          className="btn btn-link"
+          onClick={() => setStarredOnly((s) => !s)}
+          aria-pressed={starredOnly}
+          disabled={!starredOnly && !cards.some((c) => starred.includes(c.id))}
+        >
           {starredOnly ? 'Starred only' : 'All cards'}
         </button>
         <button
           type="button"
           className="btn btn-link"
-          onClick={() => {
-            setHistory([]);
-            onRestart([]);
-          }}
+          onClick={restartPass}
           disabled={done === 0}
         >
           Restart
@@ -433,7 +447,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
                 className="btn btn-primary"
                 onClick={() => {
                   setHistory([]);
-                  onRestart(deck.filter((c) => known.includes(c.id)).map((c) => c.id));
+                  onRestart([...outsideDeck(known), ...deck.filter((c) => known.includes(c.id)).map((c) => c.id)], outsideDeck(learning));
                 }}
               >
                 Study the {learningInDeck} still learning
@@ -442,10 +456,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
             <button
               type="button"
               className="btn btn-link"
-              onClick={() => {
-                setHistory([]);
-                onRestart([]);
-              }}
+              onClick={restartPass}
             >
               Restart all
             </button>

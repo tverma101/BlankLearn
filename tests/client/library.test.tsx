@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import FolderPicker from '../../src/client/components/FolderPicker';
 import LibraryPage, { type LibraryPageProps } from '../../src/client/components/LibraryPage';
 import { createFolder, folderStore } from '../../src/client/folders';
 import { LIBRARY_SORT_KEY } from '../../src/client/librarySort';
@@ -161,6 +162,30 @@ describe('library page', () => {
     void quiz;
   });
 
+  it('finds accented titles and notes without the accents, across line breaks', () => {
+    createNote({ title: 'Café notes', body: 'The Żubr\nsurvey results' });
+    createFolder('Café');
+    setup({ sets: [makeSet('Rivers'), makeSet('Atoms'), makeSet('Poems'), makeSet('Rocks')] });
+    const search = screen.getByLabelText('Search library');
+    fireEvent.change(search, { target: { value: 'cafe' } });
+    expect(screen.getByText('Café notes')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Café' })).toBeTruthy();
+    expect(screen.queryByText('Rivers')).toBeNull();
+    fireEvent.change(search, { target: { value: 'zubr survey' } });
+    expect(screen.getByText('Café notes')).toBeTruthy();
+  });
+
+  it('finds a quiz by its questions, not only its title', () => {
+    createQuiz({
+      title: 'Cell quiz',
+      questions: [{ prompt: 'Which organelle makes ATP?', choices: ['Nucleus', 'Mitochondria'], answer: 1, why: 'It feeds the cell.' }]
+    });
+    setup({ sets: [makeSet('Rivers'), makeSet('Atoms'), makeSet('Poems')] });
+    fireEvent.change(screen.getByLabelText('Search library'), { target: { value: 'organelle' } });
+    expect(screen.getByText('Cell quiz')).toBeTruthy();
+    expect(screen.queryByText('Rivers')).toBeNull();
+  });
+
   it('filters by type only when more than one type is around', () => {
     const note = createNote({ title: 'Sunlight notes', body: 'plants' });
     const quiz = createQuiz({
@@ -178,6 +203,44 @@ describe('library page', () => {
     expect(screen.getByText('Rivers')).toBeTruthy();
     void note;
     void quiz;
+  });
+
+  it('shows a search match of another type instead of saying nothing matches', () => {
+    createNote({ title: 'Sunlight notes', body: 'plants' });
+    setup({ sets: [makeSet('Rivers'), makeSet('Atoms'), makeSet('Poems'), makeSet('Rocks')] });
+    const tabs = screen.getByRole('group', { name: 'Filter by type' });
+    fireEvent.click(within(tabs).getByRole('button', { name: 'Notes' }));
+    fireEvent.change(screen.getByLabelText('Search library'), { target: { value: 'Rivers' } });
+    expect(screen.getByText('Rivers')).toBeTruthy();
+    expect(screen.queryByText(/Nothing matches/)).toBeNull();
+  });
+
+  it('falls back to every type in a folder that has none of the filtered type', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    createNote({ title: 'Sunlight notes', body: 'plants', folderId: biology.id });
+    const rivers = makeSet('Rivers', biology.id);
+    const atoms = makeSet('Atoms', chemistry.id);
+    const { props, view } = setup({ folderId: biology.id, sets: [rivers, atoms] });
+    const tabs = screen.getByRole('group', { name: 'Filter by type' });
+    fireEvent.click(within(tabs).getByRole('button', { name: 'Notes' }));
+    expect(screen.getByText('Sunlight notes')).toBeTruthy();
+    view.rerender(<LibraryPage {...props} folderId={chemistry.id} sets={[rivers, atoms]} />);
+    expect(screen.getByText('Atoms')).toBeTruthy();
+    expect(screen.queryByText('Nothing here yet')).toBeNull();
+  });
+
+  it('offers search when folders are there to search, even with one item', () => {
+    createFolder('Biology');
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.change(screen.getByLabelText('Search library'), { target: { value: 'bio' } });
+    expect(screen.getByRole('button', { name: 'Biology' })).toBeTruthy();
+    expect(screen.queryByText('Rivers')).toBeNull();
+  });
+
+  it('leaves for the library when the folder in the address is gone', () => {
+    const { props } = setup({ folderId: 'zzzzzzzzzz', sets: [makeSet('Rivers')] });
+    expect(props.onOpenFolder).toHaveBeenCalledWith(null);
   });
 
   it('hides the type filter when only one type is around', () => {
@@ -235,6 +298,20 @@ describe('library page', () => {
     expect(screen.getAllByText(/1 due/).length).toBeGreaterThan(0);
   });
 
+  it('returns focus to the folder list after creating a folder or cancelling', async () => {
+    const onChange = vi.fn();
+    render(<FolderPicker value={null} onChange={onChange} label="Folder for the new set" />);
+    const select = screen.getByLabelText('Folder for the new set') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: '__new_folder__' } });
+    fireEvent.change(screen.getByLabelText('New folder name'), { target: { value: 'Trips' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create folder' }));
+    expect(onChange).toHaveBeenCalledWith(expect.any(String));
+    await waitFor(() => expect(document.activeElement).toBe(select));
+    fireEvent.change(select, { target: { value: '__new_folder__' } });
+    fireEvent.keyDown(screen.getByLabelText('New folder name'), { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(select));
+  });
+
   it('keeps a set whose folder is gone at the top level', () => {
     const note = createNote({ title: 'Orphan note', body: 'x', folderId: 'zzzzzzzzzz' });
     const ghost = makeSet('Ghost set', 'zzzzzzzzzz');
@@ -280,6 +357,21 @@ describe('new menu', () => {
     expect(screen.getByRole('button', { name: 'Chemistry' })).toBeTruthy();
   });
 
+  it('returns focus to New after making or cancelling a folder from its inline field', async () => {
+    setup({ sets: [makeSet('Rivers')] });
+    const newButton = screen.getByRole('button', { name: /New/ });
+    fireEvent.click(newButton);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Folder' }));
+    const input = screen.getByLabelText('New folder name');
+    fireEvent.change(input, { target: { value: 'Chemistry' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(document.activeElement).toBe(newButton));
+    fireEvent.click(newButton);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Folder' }));
+    fireEvent.keyDown(screen.getByLabelText('New folder name'), { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(newButton));
+  });
+
   it('opens Import from the menu and from Import set', () => {
     const { props, view } = setup({ sets: [makeSet('Rivers')] });
     fireEvent.click(screen.getByRole('button', { name: 'Import set' }));
@@ -306,6 +398,20 @@ describe('folder cards', () => {
     expect(screen.getByRole('button', { name: 'Life Science' })).toBeTruthy();
   });
 
+  it('keeps the rename field open when the new name is already taken', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Chemistry' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const input = screen.getByLabelText('Rename Chemistry');
+    fireEvent.change(input, { target: { value: 'biology' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(folderStore.get(chemistry.id)?.name).toBe('Chemistry');
+    expect(screen.getByLabelText('Rename Chemistry')).toBeTruthy();
+    void biology;
+  });
+
   it('colours a folder from its menu', () => {
     const biology = createFolder('Biology')!;
     setup({ sets: [makeSet('Rivers')] });
@@ -325,6 +431,18 @@ describe('folder cards', () => {
     expect(folderStore.get(biology.id)?.parentId).toBe(chemistry.id);
     pressUndo(props);
     expect(folderStore.get(biology.id)?.parentId).toBeNull();
+  });
+
+  it('refuses to move a folder under a parent that already has a folder with its name', () => {
+    const biology = createFolder('Biology')!;
+    createFolder('Unit 1', biology.id);
+    const unit = createFolder('Unit 1')!;
+    const { props } = setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Unit 1' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to…' }));
+    fireEvent.change(screen.getByLabelText('Move Unit 1 to folder'), { target: { value: biology.id } });
+    expect(folderStore.get(unit.id)?.parentId).toBeNull();
+    expect(toastOf(props).text).toBe('There is already a folder called Unit 1 there.');
   });
 
   it('deleting a folder moves its contents up, and Undo restores everything', () => {

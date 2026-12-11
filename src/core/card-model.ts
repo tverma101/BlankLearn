@@ -7,7 +7,7 @@
 import { sha256Hex } from './hash.js';
 import { promptStatesAnswer } from './leaks.js';
 import { normalizeAnswer } from './normalize.js';
-import { clean, plain } from './card-text.js';
+import { clean, oneLine, plain } from './card-text.js';
 
 export const FACTS_VERSION = 'blanklearn-facts-v1';
 export const MAX_CARDS = 200;
@@ -44,7 +44,7 @@ export function cardId(kind: CardKind, term: string, definition: string): string
 
 /** Id of a learner-added card: stable for the same text. */
 export function addedCardId(term: string, definition: string): string {
-  return `card_${sha256Hex(`${FACTS_VERSION}\u0000added\u0000${clean(term)}\u0000${clean(definition)}`).slice(0, 16)}`;
+  return `card_${sha256Hex(`${FACTS_VERSION}\u0000added\u0000${oneLine(term)}\u0000${oneLine(definition)}`).slice(0, 16)}`;
 }
 
 /** A card whose own prompt already states the answer cannot make a fair
