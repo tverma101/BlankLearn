@@ -339,6 +339,21 @@ describe('new menu', () => {
     expect(screen.getByRole('button', { name: 'Chemistry' })).toBeTruthy();
   });
 
+  it('returns focus to New after making or cancelling a folder from its inline field', async () => {
+    setup({ sets: [makeSet('Rivers')] });
+    const newButton = screen.getByRole('button', { name: /New/ });
+    fireEvent.click(newButton);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Folder' }));
+    const input = screen.getByLabelText('New folder name');
+    fireEvent.change(input, { target: { value: 'Chemistry' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(document.activeElement).toBe(newButton));
+    fireEvent.click(newButton);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Folder' }));
+    fireEvent.keyDown(screen.getByLabelText('New folder name'), { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(newButton));
+  });
+
   it('opens Import from the menu and from Import set', () => {
     const { props, view } = setup({ sets: [makeSet('Rivers')] });
     fireEvent.click(screen.getByRole('button', { name: 'Import set' }));

@@ -355,10 +355,16 @@ export default function LibraryPage(props: LibraryPageProps) {
     moveItem(source, folderId);
   };
 
+  /** Close the inline new-folder field and put focus back on New, where it came from. */
+  const closeNewFolder = () => {
+    setNewFolderOpen(false);
+    newButtonRef.current?.focus();
+  };
+
   const createNewFolder = () => {
     const folder = createFolder(newFolderName, currentId);
     if (!folder) return;
-    setNewFolderOpen(false);
+    closeNewFolder();
     setNewFolderName('');
     showToast({ text: `Created folder ${folder.name}.` });
   };
@@ -729,14 +735,14 @@ export default function LibraryPage(props: LibraryPageProps) {
                 createNewFolder();
               } else if (event.key === 'Escape') {
                 event.preventDefault();
-                setNewFolderOpen(false);
+                closeNewFolder();
               }
             }}
           />
           <button type="button" className="btn btn-primary btn-sm" disabled={!newFolderName.trim()} onClick={createNewFolder}>
             Create folder
           </button>
-          <button type="button" className="btn btn-link" onClick={() => setNewFolderOpen(false)}>
+          <button type="button" className="btn btn-link" onClick={closeNewFolder}>
             Cancel
           </button>
         </div>
