@@ -417,6 +417,11 @@ export default function App() {
   generationInputRef.current = generationInput;
   const activeSetIdRef = useRef(activeSetId);
   activeSetIdRef.current = activeSetId;
+  /** The open set's notes as another tab last saved them, when they are newer than this tab's exercise. */
+  const latestOpenSource = useCallback((fallback: string): string => {
+    const id = activeSetIdRef.current;
+    return (id ? recentRef.current.find((row) => row.id === id)?.sourceMarkdown : undefined) ?? fallback;
+  }, []);
   // A clean cards load clears only the dropped-edits warning, never other notices.
   const study = useStudySet(activeSetId, generationInput?.sourceMarkdown ?? null, (message) =>
     setNotice((prev) => (message === null ? (prev === DROPPED_EDITS_NOTICE ? null : prev) : message))
@@ -1552,8 +1557,12 @@ export default function App() {
   /** Change how hard the open set's blanks are: new blanks right away, keeping answers typed so far. */
   const changeLevel = async (level: number) => {
     if (!generationInput || !exercise || isGenerating) return;
-    const { sourceMarkdown, overrides } = generationInput;
+    const { overrides } = generationInput;
+    // Difficulty is not a notes edit: when another tab saved newer notes for this
+    // stable set id, regenerate those notes rather than reverting them.
+    const sourceMarkdown = latestOpenSource(generationInput.sourceMarkdown);
     if (await handleGenerate(sourceMarkdown, level, overrides, { blanks: exercise.blanks, answers })) {
+      setSource(sourceMarkdown);
       setDifficulty(level);
     }
   };

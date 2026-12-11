@@ -924,6 +924,27 @@ describe('two tabs (#192)', () => {
     expect(pickUp.getByRole('button', { name: /Cells/ })).toBeTruthy();
   });
 
+  it('changing difficulty after another tab edited the set does not revert those notes (#276)', async () => {
+    const { calls } = installFetch();
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: GENERATION_INPUT.sourceMarkdown } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    await openBlanks();
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+
+    const id = loadRecent()[0]!.id;
+    const edited = `${GENERATION_INPUT.sourceMarkdown}\nEdited in another tab.`;
+    saveRecent(loadRecent().map((row) => (row.id === id ? { ...row, sourceMarkdown: edited } : row)));
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: RECENT_KEY }));
+    });
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Expert' }));
+    await waitFor(() => expect(calls.filter((call) => call.url === '/api/generate')).toHaveLength(2));
+    expect(calls.filter((call) => call.url === '/api/generate')[1]!.body.sourceMarkdown).toBe(edited);
+    expect(loadRecent().find((row) => row.id === id)?.sourceMarkdown).toBe(edited);
+  });
+
   it('keeps sets a failed write left unsaved, and saves them with the next write that works', async () => {
     const { calls } = installFetch();
     const realSetItem = Storage.prototype.setItem;
