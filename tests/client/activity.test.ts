@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayOf, snapshotSet, suggestNext, summarizeActivity } from '../../src/client/activity';
+import { calendarDaysAgo, dayOf, snapshotSet, suggestNext, summarizeActivity } from '../../src/client/activity';
 import type { Attempt, SetProgress } from '../../src/client/studyStore';
 
 const empty: SetProgress = { starred: [], known: [], learning: [], mastery: {}, testBest: null, matchBest: null, cardCount: null, edits: {}, review: {}, attempts: [] };
@@ -26,6 +26,13 @@ describe('study activity (dashboard)', () => {
     expect(summarizeActivity([attempt(1, 1, 1), attempt(2, 1, 1)], TODAY).streak).toBe(2);
     expect(summarizeActivity([attempt(2, 1, 1), attempt(3, 1, 1)], TODAY).streak).toBe(0);
     expect(summarizeActivity([], TODAY)).toMatchObject({ streak: 0, todayAnswers: 0, weekAccuracy: null, activeDays: 0 });
+  });
+
+  it('counts calendar days ago across midnight, not 24-hour spans', () => {
+    const now = new Date(2026, 0, 10, 0, 30).getTime();
+    expect(calendarDaysAgo(new Date(2026, 0, 9, 23, 30).getTime(), now)).toBe(1);
+    expect(calendarDaysAgo(new Date(2026, 0, 3, 23, 59).getTime(), now)).toBe(7);
+    expect(calendarDaysAgo(now, now)).toBe(0);
   });
 
   it('snapshots a set without counting deleted cards, and suggests due review, then the weakest set, then the stalest', () => {

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { snapshotSet, suggestNext, summarizeActivity, type DayActivity } from '../activity';
+import { calendarDaysAgo, snapshotSet, suggestNext, summarizeActivity, type DayActivity } from '../activity';
 import { loadProgress } from '../studyStore';
 import EmptyState from './EmptyState';
 import HoverCard, { SetPeek } from './HoverCard';
@@ -30,7 +30,7 @@ function level(day: DayActivity, goal: number): 0 | 1 | 2 | 3 | 4 {
 
 function ago(at: number | null, now = Date.now()): string {
   if (at === null) return '—';
-  const days = Math.floor((now - at) / 86_400_000);
+  const days = calendarDaysAgo(at, now);
   if (days <= 0) return 'today';
   if (days === 1) return 'yesterday';
   return `${days}d ago`;
