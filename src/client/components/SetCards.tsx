@@ -71,6 +71,14 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
   };
   const valid = draft.term.trim() !== '' && draft.definition.trim() !== '';
 
+  const termField = {
+    className: 'text-input',
+    autoFocus: true,
+    value: draft.term,
+    'aria-invalid': problem ? (true as const) : undefined,
+    'aria-describedby': problem ? 'card-edit-problem' : undefined
+  };
+
   const editor = (onSave: () => void, onCancel: () => void, card?: StudyCard) => (
     <form
       className="card-edit"
@@ -84,20 +92,18 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
     >
       <label>
         <span className="field-label">Term</span>
-        <input
-          className="text-input"
-          autoFocus
-          value={draft.term}
-          aria-invalid={problem ? true : undefined}
-          aria-describedby={problem ? 'card-edit-problem' : undefined}
-          onChange={(e) => changeDraft({ term: e.target.value })}
-        />
+        {card?.term.includes('\n') ? (
+          // A term with a code block needs its line breaks; a one-line field would flatten them.
+          <textarea {...termField} rows={4} onChange={(e) => changeDraft({ term: e.target.value })} />
+        ) : (
+          <input {...termField} onChange={(e) => changeDraft({ term: e.target.value })} />
+        )}
       </label>
       <label>
         <span className="field-label">Definition</span>
         <textarea
           className="text-input"
-          rows={2}
+          rows={draft.definition.includes('\n') ? 6 : 2}
           value={draft.definition}
           aria-invalid={problem ? true : undefined}
           aria-describedby={problem ? 'card-edit-problem' : undefined}

@@ -3,7 +3,7 @@
  */
 
 import { addedCardId, applyCardEdits, MAX_CARDS, type CardEdits, type StudyCard } from '../core/facts';
-import { plain } from '../core/card-text';
+import { clean, plain } from '../core/card-text';
 import { promptStatesAnswer } from '../core/leaks';
 import { normalizeAnswer } from '../core/normalize';
 import type { ManualOverrides } from '../core/types';
@@ -83,9 +83,9 @@ const HEADER = /^(term|front|question|word)$/i;
 /** Longest term or definition a card keeps, from import or AI. */
 export const MAX_CARD_FIELD = 1_000;
 
-/** A card field as import stores it: whitespace (pasted line breaks too) collapsed, trimmed, clipped. */
+/** A card field as import stores it: whitespace (pasted line breaks too) collapsed outside code blocks, trimmed, clipped. */
 export function cleanCardField(s: string): string {
-  return s.replace(/\s+/g, ' ').trim().slice(0, MAX_CARD_FIELD);
+  return clean(s).slice(0, MAX_CARD_FIELD);
 }
 
 export function parseImport(text: string, options: ImportOptions): { cards: CardPair[]; skipped: number } {
