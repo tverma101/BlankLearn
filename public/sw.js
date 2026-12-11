@@ -1,8 +1,9 @@
 /* BlankLearn service worker: app-shell caching for installable offline use.
  *
- * Scope is /. The worker precaches the built shell and assets listed in
- * /precache.json (emitted by the Vite build) so one online visit is enough
- * to reopen offline. Runtime rules:
+ * Scope is the app's base path (/ on a root deployment, or a subdirectory
+ * such as /BlankLearn/app/ on GitHub Pages). The worker precaches the built
+ * shell and assets listed in precache.json (emitted by the Vite build) so
+ * one online visit is enough to reopen offline. Runtime rules:
  * - Navigations: network first, cached shell when the network is gone.
  * - Hashed /assets/* files: cache first (new deploys get new file names).
  * - Other same-origin statics (icons, logo, manifest): stale-while-revalidate.
@@ -24,15 +25,31 @@
  * changes, not for logic changes.
  */
 var CACHE_NAME = 'blanklearn-static-v1';
-var SHELL_URL = '/index.html';
+var SW_PATH = self.location && typeof self.location.pathname === 'string' ? self.location.pathname : '/sw.js';
+var BASE_URL = SW_PATH.slice(0, SW_PATH.length - 'sw.js'.length) || '/';
+
+function appUrl(path) {
+  if (path === '/') return BASE_URL;
+  return BASE_URL.replace(/\/$/, '') + path;
+}
+
+function appPathname(pathname) {
+  if (BASE_URL !== '/' && pathname.indexOf(BASE_URL) === 0) {
+    var rest = pathname.slice(BASE_URL.length);
+    return rest ? '/' + rest : '/';
+  }
+  return pathname;
+}
+
+var SHELL_URL = appUrl('/index.html');
 var FALLBACK_PRECACHE = [
-  '/',
-  '/index.html',
-  '/manifest.webmanifest',
-  '/logo.svg',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/apple-touch-icon.png'
+  appUrl('/'),
+  appUrl('/index.html'),
+  appUrl('/manifest.webmanifest'),
+  appUrl('/logo.svg'),
+  appUrl('/icons/icon-192.png'),
+  appUrl('/icons/icon-512.png'),
+  appUrl('/icons/apple-touch-icon.png')
 ];
 
 function isApiPath(url) {
@@ -40,7 +57,7 @@ function isApiPath(url) {
 }
 
 function isHashedAsset(url) {
-  return url.pathname.indexOf('/assets/') === 0;
+  return appPathname(url.pathname).indexOf('/assets/') === 0;
 }
 
 function cacheable(response) {
@@ -52,7 +69,7 @@ function matchOptions() {
 }
 
 function fetchPrecacheList() {
-  return fetch('/precache.json', { cache: 'no-store' })
+  return fetch(appUrl('/precache.json'), { cache: 'no-store' })
     .then(function (response) {
       if (!response.ok) return null;
       return response.json().then(function (list) {
@@ -72,7 +89,7 @@ function fetchPrecacheList() {
 function precacheOne(cache, url) {
   return Promise.resolve()
     .then(function () {
-      if (url.indexOf('/assets/') !== 0) return null;
+      if (appPathname(url).indexOf('/assets/') !== 0) return null;
       return cache.match(url, matchOptions());
     })
     .then(function (hit) {
@@ -173,13 +190,13 @@ self.addEventListener('fetch', function (event) {
           var fresh = await fetch(request);
           if (cacheable(fresh)) {
             await cache.put(SHELL_URL, fresh.clone());
-            await cache.put('/', fresh.clone());
+            await cache.put(BASE_URL, fresh.clone());
           }
           return fresh;
         } catch (error) {
           var shell = await cache.match(SHELL_URL, matchOptions());
           if (shell) return shell;
-          var root = await cache.match('/', matchOptions());
+          var root = await cache.match(BASE_URL, matchOptions());
           if (root) return root;
           throw error;
         }

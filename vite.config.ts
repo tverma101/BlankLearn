@@ -1,7 +1,8 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
+import { createRequire } from 'node:module';
 import type { Plugin } from 'vite';
 
 // Keep the dev proxy on the same port as the API server (`src/server/index.ts`),
@@ -24,7 +25,8 @@ const apiPort = process.env.PORT || '4242';
 // missing shell piece fails the build, because the shell is the offline
 // contract and an absent icon or document there is an authoring error.
 function precacheManifest(): Plugin {
-  const dist = () => join(process.cwd(), 'dist');
+  let outDir = 'dist';
+  let base = '/';
   const shellEntries = [
     '/',
     '/index.html',
@@ -35,16 +37,28 @@ function precacheManifest(): Plugin {
     '/icons/icon-maskable-512.png',
     '/icons/apple-touch-icon.png'
   ];
+  const withBase = (path: string) => {
+    if (path === '/') return base;
+    return `${base.replace(/\/$/, '')}${path}`;
+  };
+  const withoutBase = (path: string) => {
+    if (base !== '/' && path.startsWith(base)) return `/${path.slice(base.length)}`;
+    return path;
+  };
   return {
     name: 'blanklearn-precache',
     apply: 'build',
+    configResolved(config) {
+      outDir = config.build.outDir;
+      base = config.base.endsWith('/') ? config.base : `${config.base}/`;
+    },
     generateBundle(_options, bundle) {
       const assets = Object.values(bundle)
         .map((entry) => entry.fileName)
         .filter((name) => /\.(?:js|mjs|css|wasm|woff2)$/.test(name))
-        .map((name) => `/${name}`)
+        .map((name) => withBase(`/${name}`))
         .sort();
-      const precache = [...shellEntries, ...assets];
+      const precache = [...shellEntries.map(withBase), ...assets];
       this.emitFile({
         type: 'asset',
         fileName: 'precache.json',
@@ -52,8 +66,10 @@ function precacheManifest(): Plugin {
       });
     },
     closeBundle() {
+      const dist = () => (isAbsolute(outDir) ? outDir : join(process.cwd(), outDir));
       const exists = (path: string) => {
-        const rel = path === '/' ? 'index.html' : path.replace(/^\//, '');
+        const relPath = withoutBase(path);
+        const rel = relPath === '/' ? 'index.html' : relPath.replace(/^\//, '');
         return existsSync(join(dist(), rel));
       };
       let listed: string[];
@@ -62,7 +78,7 @@ function precacheManifest(): Plugin {
       } catch {
         return; // No written precache list (custom outDir): nothing to check.
       }
-      const missingShell = shellEntries.filter((path) => listed.includes(path) && !exists(path));
+      const missingShell = shellEntries.map(withBase).filter((path) => listed.includes(path) && !exists(path));
       if (missingShell.length > 0) {
         throw new Error(`precache manifest lists shell files missing from dist: ${missingShell.join(', ')}`);
       }
@@ -72,6 +88,30 @@ function precacheManifest(): Plugin {
         console.warn(`precache manifest: dropping entries not in dist: ${dropped.join(', ')}`);
         writeFileSync(join(dist(), 'precache.json'), `${JSON.stringify(kept)}\n`);
       }
+
+      // public/manifest.webmanifest is static, so root-absolute install URLs
+      // need the same base as the built HTML when the app is hosted in a
+      // subdirectory (GitHub Pages serves it at /BlankLearn/app/).
+      try {
+        const manifestPath = join(dist(), 'manifest.webmanifest');
+        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+        const rebase = (value: unknown): unknown =>
+          typeof value === 'string' && value.startsWith('/') ? withBase(value) : value;
+        manifest.id = rebase(manifest.id);
+        manifest.start_url = rebase(manifest.start_url);
+        manifest.scope = rebase(manifest.scope);
+        if (Array.isArray(manifest.icons)) {
+          manifest.icons = manifest.icons.map((icon) => {
+            if (!icon || typeof icon !== 'object') return icon;
+            const record = icon as Record<string, unknown>;
+            return { ...record, src: rebase(record.src) };
+          });
+        }
+        writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+      } catch {
+        // A custom outDir without the public manifest still gets a usable app.
+      }
+
       let hash = 0;
       const text = kept.join('\n');
       for (let i = 0; i < text.length; i += 1) {
@@ -91,8 +131,30 @@ function precacheManifest(): Plugin {
   };
 }
 
+const require = createRequire(import.meta.url);
+
+function workerEntityDecoderAlias(): Plugin {
+  return {
+    name: 'blanklearn-worker-entity-decoder',
+    enforce: 'pre',
+    resolveId(source) {
+      // The browser conditional export decodes entities through `document`,
+      // which does not exist inside the offline Web Worker. The package's
+      // default export is the same deterministic decoder backed by its
+      // entity table, and works in a worker.
+      if (source === 'decode-named-character-reference') {
+        return require.resolve('decode-named-character-reference');
+      }
+      return null;
+    }
+  };
+}
+
 export default defineConfig({
   plugins: [react(), precacheManifest()],
+  worker: {
+    plugins: () => [workerEntityDecoderAlias()]
+  },
   server: {
     port: 5173,
     proxy: {

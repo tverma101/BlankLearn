@@ -16,13 +16,20 @@ describe('landing page', () => {
     expect(html).not.toMatch(/<script\b/i);
   });
 
-  it('labels the calls to action as self-hosting and says there is no hosted app', () => {
-    expect(html).not.toContain('Get started');
+  it('makes the hosted app the primary action while keeping self-hosting accessible', () => {
     const ctas = [...html.matchAll(/<a class="btn btn-cta" href="([^"]+)">([^<]+)</g)];
-    expect(ctas.map(([, href, label]) => [href, label!.trim()])).toEqual(Array(3).fill(['#run', 'Self-host BlankLearn']));
+    expect(ctas.map(([, href, label]) => [href, label!.trim()])).toEqual(Array(3).fill(['app/', 'Open BlankLearn']));
     // The note sits with the hero's buttons, right after them.
-    expect(html).toMatch(/Self-host BlankLearn[^]*?View source[^]*?<\/div>\s*<p class="cta-note">There's no hosted app yet\. BlankLearn runs on your own computer with a few commands\.<\/p>/);
+    expect(html).toMatch(/Open BlankLearn[^]*?Self-host[^]*?<\/div>\s*<p class="cta-note">No account, terminal or AI key needed\./);
     expect(html.indexOf('class="cta-note"')).toBeLessThan(html.indexOf('class="paper"'));
+    expect(html).toContain('id="run"');
+  });
+
+  it('deploys the app to GitHub Pages with the local static engine', () => {
+    const workflow = readFileSync(join('.github', 'workflows', 'pages.yml'), 'utf8');
+    expect(workflow).toContain('--base=/BlankLearn/app/');
+    expect(workflow).toContain('--outDir _site/app');
+    expect(workflow).toContain("VITE_STATIC_ENGINE: 'true'");
   });
 
   it('links only to sections that exist', () => {

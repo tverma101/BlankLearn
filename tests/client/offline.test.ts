@@ -218,6 +218,7 @@ class FakeWorker {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   FakeWorker.calls = [];
   resetOfflineWorkerForTests();
 });
@@ -273,6 +274,41 @@ describe('client API offline fallback', () => {
       response: cards.find((c) => c.id === round.questions[0]!.cardId)!.term
     });
     expect(check.correct).toBe(true);
+  });
+
+  it('uses the worker as the primary engine in a static hosting build', async () => {
+    vi.stubEnv('VITE_STATIC_ENGINE', 'true');
+    vi.stubGlobal('Worker', FakeWorker);
+    const fetchMock = vi.fn(async () => Response.json({ unexpected: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const exercise = await generateCloze(GENERATION_INPUT);
+    expect(exercise.blanks.length).toBeGreaterThan(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(FakeWorker.calls[0]).toMatchObject({ method: 'POST', path: '/api/generate' });
+
+    FakeWorker.calls = [];
+    await expect(fetchHealth()).resolves.toMatchObject({ status: 'ok' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(FakeWorker.calls[0]).toMatchObject({ method: 'GET', path: '/api/health' });
+  });
+
+  it('keeps worker problem details in a static hosting build', async () => {
+    vi.stubEnv('VITE_STATIC_ENGINE', 'true');
+    vi.stubGlobal('Worker', FakeWorker);
+    await expect(generateCloze({ sourceMarkdown: 'just words', difficulty: 70 })).rejects.toMatchObject({
+      status: 422,
+      code: 'NO_ELIGIBLE_CANDIDATES'
+    });
+  });
+
+  it('keeps worker problem details when the network is offline', async () => {
+    vi.stubGlobal('Worker', FakeWorker);
+    vi.stubGlobal('navigator', { onLine: false });
+    await expect(generateCloze({ sourceMarkdown: 'just words', difficulty: 70 })).rejects.toMatchObject({
+      status: 422,
+      code: 'NO_ELIGIBLE_CANDIDATES'
+    });
   });
 
   it('goes straight to the worker when the browser reports offline', async () => {
@@ -372,7 +408,7 @@ function requestHeadersOf(input: unknown): Map<string, string> {
   return headers?.entries?.() ?? new Map();
 }
 
-function loadServiceWorker(fetchImpl: SwFetch) {
+function loadServiceWorker(fetchImpl: SwFetch, swPath = '/sw.js') {
   const listeners = new Map<string, (event: Record<string, unknown>) => void>();
   const stores = new Map<string, Map<string, StoreEntry>>();
   const keyOf = (input: unknown, ignoreSearch: boolean): string => {
@@ -437,7 +473,7 @@ function loadServiceWorker(fetchImpl: SwFetch) {
         claimed = true;
       }
     },
-    location: { origin: ORIGIN }
+    location: { origin: ORIGIN, pathname: swPath }
   };
   const context = createContext({ self: selfArg, caches, fetch: fetchImpl, URL, Response, console });
   runInContext(swSource, context, { filename: 'sw.js' });
@@ -489,6 +525,29 @@ describe('service worker', () => {
     expect(cache?.has('/assets/index-abc.js')).toBe(true);
     expect(cache?.has('/assets/index-def.css')).toBe(true);
     expect(sw.flags().skippedWaiting).toBe(true);
+  });
+
+  it('scopes the shell and assets to a subdirectory deployment', async () => {
+    let online = true;
+    const base = '/BlankLearn/app/';
+    const fetchImpl: SwFetch = async (input) => {
+      if (!online) throw new TypeError('Failed to fetch');
+      const path = new URL(typeof input === 'string' ? input : (input as { url: string }).url, ORIGIN).pathname;
+      if (path === `${base}precache.json`) return Response.json([`${base}index.html`, `${base}assets/index-abc.js`]);
+      return new Response(path === `${base}index.html` ? shell : `body:${path}`);
+    };
+    const sw = loadServiceWorker(fetchImpl, `${base}sw.js`);
+    await sw.dispatch('install');
+    const cache = sw.stores.get('blanklearn-static-v1');
+    expect(cache?.has(`${base}index.html`)).toBe(true);
+    expect(cache?.has(`${base}assets/index-abc.js`)).toBe(true);
+    online = false;
+    const navigation = await sw.dispatch('fetch', {
+      request: sw.fakeRequest(`${base}library`, { mode: 'navigate' })
+    });
+    expect(await ((await navigation.response) as Response).text()).toContain('BlankLearn shell');
+    const asset = await sw.dispatch('fetch', { request: sw.fakeRequest(`${base}assets/index-abc.js`) });
+    expect(await ((await asset.response) as Response).text()).toBe(`body:${base}assets/index-abc.js`);
   });
 
   it('serves the cached shell for a navigation when the network is gone', async () => {

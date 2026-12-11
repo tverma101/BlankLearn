@@ -1,6 +1,8 @@
 name: Pages
 
-# Publishes the landing page in site/ with the README screenshots to GitHub Pages.
+# Publishes the landing page in site/, the README screenshots, and the static
+# app in app/ to GitHub Pages. The static app uses the offline Web Worker as
+# its study engine because Pages has no API server.
 on:
   push:
     branches: [main]
@@ -8,6 +10,13 @@ on:
       - 'site/**'
       - 'docs/screenshots/**'
       - '.github/workflows/pages.yml'
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
   workflow_dispatch:
 
 concurrency:
@@ -23,12 +32,21 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - name: Assemble the site
         run: |
-          mkdir -p _site/screenshots
+          mkdir -p _site/screenshots _site/app
           cp -R site/. _site/
           cp docs/screenshots/*.png _site/screenshots/
           touch _site/.nojekyll
+      - name: Build the static app
+        run: npx vite build --base=/BlankLearn/app/ --outDir _site/app --emptyOutDir
+        env:
+          VITE_STATIC_ENGINE: 'true'
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
