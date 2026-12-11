@@ -590,7 +590,10 @@ export default function Assistant({
     setThreads((list) => [made, ...list]);
     setActiveId(made.id);
     // The draft stays: switching conversations keeps it, and New chat is no
-    // different to the person still typing.
+    // different to the person still typing. Attachments do not: they were
+    // gathered for the conversation just left.
+    setReferences([]);
+    setAttachedNoteId('');
     setAttachedId(made.setId ?? contextSetId ?? '');
     setEditing(null);
     setError(null);
@@ -604,6 +607,9 @@ export default function Assistant({
     abort.current?.abort();
     setActiveId(next.id);
     setChoice(next.model ?? loadChatChoice());
+    // Materials attached for the last conversation stay behind (see startNew).
+    setReferences([]);
+    setAttachedNoteId('');
     setAttachedId(next.setId ?? contextSetId ?? '');
     setEditing(null);
     setError(null);
@@ -630,6 +636,8 @@ export default function Assistant({
       const pick = next[0]!;
       setActiveId(pick.id);
       setChoice(pick.model ?? loadChatChoice());
+      setReferences([]);
+      setAttachedNoteId('');
       setAttachedId(pick.setId ?? contextSetId ?? '');
       setEditing(null);
       setError(null);
