@@ -28,6 +28,10 @@ const words = (s: string): string[] =>
       .replace(/['’](?=[\s.,;:!?)]|$)/g, '')
       .replace(/['’]/g, '')
   )
+    // Recall is remembered from memory, often on a keyboard with no accent
+    // keys: "cafe" recalls "café".
+    .normalize('NFD')
+    .replace(/\p{Mn}/gu, '')
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 

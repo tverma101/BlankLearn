@@ -42,6 +42,11 @@ describe('free recall check', () => {
     expect(checkRecall([card('x', "O'Brien")], 'obrien').recalled).toEqual(['x']);
   });
 
+  it('finds accented terms typed without the accent a keyboard lacks', () => {
+    expect(checkRecall([card('x', 'Café culture')], 'cafe culture').recalled).toEqual(['x']);
+    expect(checkRecall([card('x', 'Résumé')], 'my resume').recalled).toEqual(['x']);
+  });
+
   it('recalls nothing from empty text and is deterministic', () => {
     expect(checkRecall(CARDS, '   ')).toEqual({ recalled: [], missed: ['a', 'b', 'c', 'd', 'e', 'f'] });
     const text = 'Enzymes and mitochondria';
