@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { WHY_WRONG, missContext, type AskContext } from '../ai/ask';
-import { parseQuestion, quizStore, recordQuiz, type Quiz, type QuizQuestion } from '../quizzes';
+import { quizDueCount, today } from '../progress';
+import { parseQuestion, quizStore, recordQuiz, recordQuizOutcomes, replaceQuizQuestions, type Quiz, type QuizQuestion } from '../quizzes';
 import type { ToastValue } from './Toast';
 import EmptyState from './EmptyState';
 import FolderPicker from './FolderPicker';
@@ -15,7 +16,8 @@ type Props = {
 };
 
 type Screen = 'start' | 'play' | 'results' | 'edit';
-type DraftQuestion = { prompt: string; choices: string[]; answer: number; why: string };
+/** `origin` is the question's index before editing (null for a newly added one), so its review history follows it. */
+type DraftQuestion = { prompt: string; choices: string[]; answer: number; why: string; origin: number | null };
 
 const LETTERS = 'ABCDEF';
 
@@ -143,9 +145,15 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
     const correct = sitting.order.filter(
       (qi) => picks[qi] === correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed)
     ).length;
-    // Only a full sitting counts; a missed-only retry never overwrites the score.
+    // Only a full sitting counts; a missed-only retry never overwrites the score
+    // and never moves a review box either (the spaced due day still stands).
     if (sitting.kind === 'full' && !recorded) {
       recordQuiz(quiz.id, { correct, total: sitting.order.length });
+      recordQuizOutcomes(
+        quiz.id,
+        sitting.order.map((qi) => ({ question: qi, correct: picks[qi] === correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed) })),
+        today()
+      );
       setRecorded(true);
     }
     setScreen('results');
@@ -207,7 +215,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
 
   const openEdit = () => {
     if (!quiz) return;
-    setDraft(quiz.questions.map((q) => ({ ...q, choices: [...q.choices] })));
+    setDraft(quiz.questions.map((q, i) => ({ ...q, choices: [...q.choices], origin: i })));
     setEditError(null);
     setScreen('edit');
   };
@@ -221,7 +229,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
       return;
     }
     const questions = parsed.filter((q): q is QuizQuestion => q !== null);
-    quizStore.change(quiz.id, (q) => ({ ...q, questions, updatedAt: Date.now() }));
+    replaceQuizQuestions(quiz.id, questions, draft.map((d) => d.origin));
     showToast({ text: 'Quiz saved.' });
     setScreen('start');
   };
@@ -309,6 +317,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
                 Last: {quiz.last.correct}/{quiz.last.total} ({pct(quiz.last.correct, quiz.last.total)}%)
               </span>
             )}
+            {quizDueCount(quiz, today()) > 0 && <span>{quizDueCount(quiz, today())} due in review</span>}
           </p>
           <FolderPicker
             label="Folder"
@@ -602,7 +611,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
             className="btn btn-outline"
             disabled={draft.length >= 100}
             onClick={() =>
-              setDraft((list) => [...list, { prompt: '', choices: ['', ''], answer: 0, why: '' }])
+              setDraft((list) => [...list, { prompt: '', choices: ['', ''], answer: 0, why: '', origin: null }])
             }
           >
             Add question

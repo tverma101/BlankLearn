@@ -2,14 +2,25 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StudyCard } from '../../core/facts';
 import { isDue, scheduleReview, type ReviewItem } from '../../core/review';
 import { ApiError, checkLearnAnswer, fetchCards, type StudySource } from '../api';
-import { dueCount, formatDay, today } from '../progress';
+import { dueCount, formatDay, quizzesDueCount, today } from '../progress';
+import { dueQuizQuestions, nextQuizDueDay, quizStore, recordQuizOutcomes, type Quiz, type QuizQuestion } from '../quizzes';
 import { addAttempt, loadProgress, updateStoredProgress } from '../studyStore';
 import Md from './Md';
 import EmptyState from './EmptyState';
-import { EXPLAIN_MISSES, missContext, missesContext, WHY_WRONG, type OnAsk } from '../ai/ask';
+import { EXPLAIN_MISSES, missContext, missesContext, WHY_WRONG, type AskContext, type OnAsk } from '../ai/ask';
+import '../styles/quiz.css';
 
 export type ReviewSet = { id: string; title: string; sourceMarkdown: string };
-type Item = { setId: string; title: string; source: StudySource; card: StudyCard; review: ReviewItem };
+type CardItem = { kind: 'card'; setId: string; title: string; source: StudySource; card: StudyCard; review: ReviewItem };
+/** A due missed quiz question (#281). `setId` is its interleave group, one per quiz. */
+type QuizItem = { kind: 'quiz'; setId: string; quizId: string; title: string; questionIndex: number; question: QuizQuestion; review: ReviewItem };
+type Item = CardItem | QuizItem;
+
+const itemKey = (item: Item): string => (item.kind === 'card' ? `card:${item.setId}:${item.card.id}` : `quiz:${item.quizId}:${item.questionIndex}`);
+
+/** Quiz prop snapshots go stale once an answer is scheduled; the store's copy wins when the quiz is stored. */
+const freshQuizzes = (quizzes: readonly Quiz[]): Quiz[] => quizzes.map((q) => quizStore.get(q.id) ?? q);
+const LETTERS = 'ABCDEF';
 type Check = { correct: boolean; close: boolean; expected: string; context: string; response: string; before: ReviewItem; overridden?: boolean };
 
 /** Most cards in one sitting; the rest stay due. */
@@ -21,9 +32,10 @@ type Loaded = { items: Item[]; failed: string[] };
 /**
  * Load every due card across the given sets, oldest due first. A set whose
  * cards request fails is reported, not dropped: its cards stay due and a retry
- * can load them (#198).
+ * can load them (#198). Due missed quiz questions (#281) need no request —
+ * the learner's own quiz already holds them — and are mixed in here.
  */
-async function loadDue(sets: readonly ReviewSet[], day: number, signal: AbortSignal): Promise<Loaded> {
+async function loadDue(sets: readonly ReviewSet[], quizzes: readonly Quiz[], day: number, signal: AbortSignal): Promise<Loaded> {
   const items: Item[] = [];
   const failed: string[] = [];
   for (const set of sets) {
@@ -35,13 +47,24 @@ async function loadDue(sets: readonly ReviewSet[], day: number, signal: AbortSig
       const { cards } = await fetchCards(source, signal);
       for (const card of cards) {
         const review = progress.review[card.id];
-        if (review && isDue(review, day)) items.push({ setId: set.id, title: set.title, source, card, review });
+        if (review && isDue(review, day)) items.push({ kind: 'card', setId: set.id, title: set.title, source, card, review });
       }
     } catch (err) {
       if (signal.aborted) throw err;
       // A set whose notes no longer make cards is skipped; any other failure can be retried.
       if (!(err instanceof ApiError && err.status === 422)) failed.push(set.id);
     }
+  }
+  for (const due of dueQuizQuestions(freshQuizzes(quizzes), day)) {
+    items.push({
+      kind: 'quiz',
+      setId: `quiz:${due.quiz.id}`,
+      quizId: due.quiz.id,
+      title: due.quiz.title,
+      questionIndex: due.questionIndex,
+      question: due.question,
+      review: due.review
+    });
   }
   return { items: interleave(items), failed };
 }
@@ -68,8 +91,8 @@ export function interleave<T extends { setId: string; review: Pick<ReviewItem, '
   return ranked.sort((a, b) => (a.key === b.key ? a.n - b.n || a.i - b.i : a.i - b.i)).map((r) => r.item);
 }
 
-/** Earliest future review across the sets, or null when nothing has been studied. */
-function nextDueDay(sets: readonly ReviewSet[]): number | null {
+/** Earliest future review across the sets and quizzes, or null when nothing has been studied. */
+function nextDueDay(sets: readonly ReviewSet[], quizzes: readonly Quiz[]): number | null {
   let next: number | null = null;
   for (const set of sets) {
     const progress = loadProgress(set.id);
@@ -78,21 +101,42 @@ function nextDueDay(sets: readonly ReviewSet[]): number | null {
       if (!gone.has(id) && (next === null || item.due < next)) next = item.due;
     }
   }
+  const quizNext = nextQuizDueDay(quizzes);
+  if (quizNext !== null && (next === null || quizNext < next)) next = quizNext;
   return next;
+}
+
+/** Ask-AI context for a sitting's misses: cards as before, quiz questions with their right answers (#281). */
+function reviewMissesContext(missed: readonly Item[]): AskContext {
+  const cards = missed.filter((it): it is CardItem => it.kind === 'card');
+  const quizMisses = missed.filter((it): it is QuizItem => it.kind === 'quiz');
+  if (!quizMisses.length) return missesContext(cards.map((it) => it.card));
+  const lines = cards.length ? missesContext(cards.map((it) => it.card)).text.split('\n') : [];
+  for (const it of quizMisses) lines.push(`- ${it.question.prompt} — right answer: ${it.question.choices[it.question.answer]}`);
+  return { label: `${missed.length} missed ${missed.length === 1 ? 'item' : 'items'}`, text: lines.join('\n') };
 }
 
 type Props = {
   sets: readonly ReviewSet[];
+  /** Saved quizzes whose missed questions are due (#281); mixed into the same queue. */
+  quizzes?: readonly Quiz[];
   onExit: () => void;
   /** Names where onExit goes, e.g. "Back to library". */
   exitLabel?: string;
   onOpenSet: (set: ReviewSet) => void;
+  /** Open the quiz a due question came from; without it the quiz title is plain text. */
+  onOpenQuiz?: (quizId: string) => void;
   /** Ask the learner's AI about a miss; absent when no AI is connected. */
   onAsk?: OnAsk;
 };
 
-/** PRD-3: written recall of every due card across all sets. Answers are checked on the server. */
-export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, onAsk }: Props) {
+/**
+ * PRD-3: written recall of every due card across all sets, with due missed
+ * quiz questions (#281) mixed in. Card answers are checked on the server;
+ * a quiz question is checked here, because the learner's own quiz already
+ * holds its choices and answer in this browser.
+ */
+export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back', onOpenSet, onOpenQuiz, onAsk }: Props) {
   const [day] = useState(() => today());
   const [queue, setQueue] = useState<Item[] | null>(null);
   const [index, setIndex] = useState(0);
@@ -107,8 +151,11 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
   const [retrying, setRetrying] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
+  const quizPromptRef = useRef<HTMLParagraphElement>(null);
   const setsRef = useRef(sets);
   setsRef.current = sets;
+  const quizzesRef = useRef(quizzes);
+  quizzesRef.current = quizzes;
   /** How many of the queue's cards have been saved as an attempt. */
   const reported = useRef(0);
   /** The retry in flight, dropped when the sitting reloads. */
@@ -126,7 +173,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
     setTyped('');
     setFailed([]);
     reported.current = 0;
-    loadDue(setsRef.current, day, controller.signal)
+    loadDue(setsRef.current, quizzesRef.current, day, controller.signal)
       .then(({ items, failed: missing }) => {
         if (controller.signal.aborted) return;
         setFailed(missing);
@@ -151,11 +198,11 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
     retryRef.current = controller;
     setRetrying(true);
     try {
-      const { items, failed: missing } = await loadDue(targets, day, controller.signal);
+      const { items, failed: missing } = await loadDue(targets, quizzesRef.current, day, controller.signal);
       if (controller.signal.aborted) return;
       setQueue((q) => {
-        const have = new Set((q ?? []).map((it) => `${it.setId}:${it.card.id}`));
-        const fresh = items.filter((it) => !have.has(`${it.setId}:${it.card.id}`));
+        const have = new Set((q ?? []).map((it) => itemKey(it)));
+        const fresh = items.filter((it) => !have.has(itemKey(it)));
         return [...(q ?? []), ...fresh].slice(0, Math.max(q?.length ?? 0, MAX_REVIEW));
       });
       setFailed(missing);
@@ -171,6 +218,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
   const item = queue?.[index];
   useEffect(() => {
     if (check) continueRef.current?.focus();
+    else if (item?.kind === 'quiz') quizPromptRef.current?.focus();
     else if (item) inputRef.current?.focus();
   }, [check, item]);
 
@@ -178,12 +226,12 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
   useEffect(() => {
     if (!refocus.current || retrying) return;
     refocus.current = false;
-    const target = check ? continueRef.current : item ? inputRef.current : doneActionsRef.current?.querySelector('button');
+    const target = check ? continueRef.current : item?.kind === 'quiz' ? quizPromptRef.current : item ? inputRef.current : doneActionsRef.current?.querySelector('button');
     target?.focus();
   });
 
   const answer = async (response: string, override = false) => {
-    if (!item || busy) return;
+    if (!item || item.kind !== 'card' || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -194,13 +242,29 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
         ...p,
         review: { ...p.review, [item.card.id]: scheduleReview(before, result.correct ? 'correct' : 'missed', day) }
       }));
-      setResults((r) => ({ ...r, [`${item.setId}:${item.card.id}`]: result.correct }));
+      setResults((r) => ({ ...r, [itemKey(item)]: result.correct }));
       setCheck({ correct: result.correct, close: result.close, expected: result.expected, context: result.context, response, before, overridden: override });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not check that answer. Please try again.');
     } finally {
       setBusy(false);
     }
+  };
+
+  /** A due quiz question (#281): checked locally against the quiz's own answer, then scheduled like a card. */
+  const answerQuiz = (choice: number) => {
+    if (!item || item.kind !== 'quiz' || check) return;
+    const right = choice === item.question.answer;
+    recordQuizOutcomes(item.quizId, [{ question: item.questionIndex, correct: right }], day);
+    setResults((r) => ({ ...r, [itemKey(item)]: right }));
+    setCheck({
+      correct: right,
+      close: false,
+      expected: item.question.choices[item.question.answer] as string,
+      context: '',
+      response: item.question.choices[choice] ?? '',
+      before: item.review
+    });
   };
 
   const advance = () => {
@@ -215,15 +279,19 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
     // Cards added by a retry after the sitting ended are reported on their own.
     const unreported = queue.slice(reported.current);
     reported.current = queue.length;
-    const bySet = new Map<string, Item[]>();
-    for (const it of unreported) bySet.set(it.setId, [...(bySet.get(it.setId) ?? []), it]);
+    // Attempts hold card ids only; quiz questions were already scheduled on their answer.
+    const bySet = new Map<string, CardItem[]>();
+    for (const it of unreported) if (it.kind === 'card') bySet.set(it.setId, [...(bySet.get(it.setId) ?? []), it]);
     for (const [setId, items] of bySet) {
-      const missed = items.filter((it) => !results[`${it.setId}:${it.card.id}`]).map((it) => it.card.id);
+      const missed = items.filter((it) => !results[itemKey(it)]).map((it) => it.card.id);
       updateStoredProgress(setId, (p) => addAttempt(p, { at: Date.now(), mode: 'review', correct: items.length - missed.length, total: items.length, missed }));
     }
   }, [finished, queue, results]);
 
-  const stillDue = useCallback(() => sets.reduce((n, s) => n + dueCount(loadProgress(s.id), day), 0), [sets, day]);
+  const stillDue = useCallback(
+    () => sets.reduce((n, s) => n + dueCount(loadProgress(s.id), day), 0) + quizzesDueCount(freshQuizzes(quizzesRef.current), day),
+    [sets, day]
+  );
 
   if (queue === null) {
     return (
@@ -269,7 +337,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
   }
 
   if (queue.length === 0) {
-    const next = nextDueDay(sets);
+    const next = nextDueDay(sets, freshQuizzes(quizzes));
     return (
       <section className="review-empty" role="status">
         <EmptyState
@@ -282,7 +350,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
           }
         >
           {next === null
-            ? 'Cards you study in flashcards, learn, tests or notes come back here on a schedule: tomorrow after a miss, then 2, 4, 8 and 16 days apart as you keep getting them right.'
+            ? 'Cards you study in flashcards, learn, tests or notes, and questions you miss in a quiz, come back here on a schedule: tomorrow after a miss, then 2, 4, 8 and 16 days apart as you keep getting them right.'
             : `Next review ${formatDay(next, day)}.`}
         </EmptyState>
       </section>
@@ -290,8 +358,8 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
   }
 
   if (finished) {
-    const right = queue.filter((it) => results[`${it.setId}:${it.card.id}`]).length;
-    const missed = queue.filter((it) => !results[`${it.setId}:${it.card.id}`]);
+    const right = queue.filter((it) => results[itemKey(it)]).length;
+    const missed = queue.filter((it) => !results[itemKey(it)]);
     const more = stillDue();
     return (
       <section className="card sheet review-done" role="status" aria-label="Review result">
@@ -302,16 +370,23 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
         <p className="meta">Right answers come back later; missed ones come back tomorrow.</p>
         {missed.length > 0 && (
           <ul className="lead-list">
-            {missed.map((it) => (
-              <li key={`${it.setId}:${it.card.id}`} className="lead card-row is-plain">
-                <span className="lead-title">
-                  <Md>{it.card.term}</Md>
-                </span>
-                <span className="card-def">
-                  <Md>{it.card.definition}</Md>
-                </span>
-              </li>
-            ))}
+            {missed.map((it) =>
+              it.kind === 'card' ? (
+                <li key={itemKey(it)} className="lead card-row is-plain">
+                  <span className="lead-title">
+                    <Md>{it.card.term}</Md>
+                  </span>
+                  <span className="card-def">
+                    <Md>{it.card.definition}</Md>
+                  </span>
+                </li>
+              ) : (
+                <li key={itemKey(it)} className="lead card-row is-plain">
+                  <span className="lead-title">{it.question.prompt}</span>
+                  <span className="card-def">Right answer: {it.question.choices[it.question.answer]}</span>
+                </li>
+              )
+            )}
           </ul>
         )}
         <div className="card-foot">
@@ -325,7 +400,7 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
               Done
             </button>
             {onAsk && missed.length > 0 && (
-              <button type="button" className="btn btn-link" onClick={() => onAsk(EXPLAIN_MISSES, missesContext(missed.map((it) => it.card)))}>
+              <button type="button" className="btn btn-link" onClick={() => onAsk(EXPLAIN_MISSES, reviewMissesContext(missed))}>
                 Ask AI about these
               </button>
             )}
@@ -349,6 +424,90 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
         </p>
       )}
       <div className="learn-q">
+        {current.kind === 'quiz' ? (
+          <>
+            <p className="meta learn-step">
+              {index + 1} / {queue.length} · Choose the right answer ·{' '}
+              {onOpenQuiz ? (
+                <button type="button" className="btn btn-link review-set" onClick={() => onOpenQuiz(current.quizId)}>
+                  {current.title}
+                </button>
+              ) : (
+                current.title
+              )}
+            </p>
+            <p className="learn-prompt" id="review-prompt" tabIndex={-1} ref={quizPromptRef}>
+              {current.question.prompt}
+            </p>
+            <ol className="quiz-choices">
+              {current.question.choices.map((choice, choiceIndex) => {
+                const isRight = choiceIndex === current.question.answer;
+                const isPicked = check !== null && check.response === choice;
+                return (
+                  <li key={choiceIndex}>
+                    <button
+                      type="button"
+                      className={`quiz-choice${check && isRight ? ' is-right' : ''}${check && isPicked && !isRight ? ' is-wrong' : ''}`}
+                      disabled={check !== null}
+                      onClick={() => answerQuiz(choiceIndex)}
+                    >
+                      <span className="quiz-choice-key" aria-hidden="true">
+                        {LETTERS[choiceIndex]}
+                      </span>
+                      <span className="quiz-choice-text">{choice}</span>
+                      {check && isRight && (
+                        <span className="quiz-choice-mark" aria-hidden="true">
+                          ✓
+                        </span>
+                      )}
+                      {check && isPicked && !isRight && (
+                        <span className="quiz-choice-mark" aria-hidden="true">
+                          ×
+                        </span>
+                      )}
+                      <span className="sr-only">
+                        {check && isRight ? 'Right answer. ' : ''}
+                        {check && isPicked && !isRight ? 'Your answer, not right. ' : ''}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+            {check && (
+              <div className={`learn-feedback ${check.correct ? 'is-ok' : 'is-bad'}`} role="status">
+                <div>
+                  {check.correct ? (
+                    <p>
+                      <strong>Right.</strong>
+                      {current.question.why ? ` ${current.question.why}` : ''}
+                    </p>
+                  ) : (
+                    <p>
+                      <strong>{check.expected}</strong> was the right answer.
+                      {current.question.why ? ` ${current.question.why}` : ''}
+                    </p>
+                  )}
+                </div>
+                <span className="learn-actions">
+                  {!check.correct && onAsk && (
+                    <button
+                      type="button"
+                      className="btn btn-link"
+                      onClick={() => onAsk(WHY_WRONG, missContext({ prompt: current.question.prompt, response: check.response, expected: check.expected }))}
+                    >
+                      Why was I wrong?
+                    </button>
+                  )}
+                  <button ref={continueRef} type="button" className="btn btn-primary" onClick={advance}>
+                    Continue ↵
+                  </button>
+                </span>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
         <p className="meta learn-step">
           {index + 1} / {queue.length} · Type the term ·{' '}
           <button type="button" className="btn btn-link review-set" onClick={() => onOpenSet(sets.find((s) => s.id === current.setId) as ReviewSet)}>
@@ -440,6 +599,8 @@ export default function Review({ sets, onExit, exitLabel = 'Back', onOpenSet, on
               </button>
             </span>
           </div>
+        )}
+          </>
         )}
       </div>
     </section>

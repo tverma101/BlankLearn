@@ -25,7 +25,10 @@ Rules that hold for every mode:
   learner's own card edits and imported cards: that is text the learner typed
   or imported, like the notes, and it is sent with each study request so the
   server can rebuild the cards. Expected answers from grading are never stored.
-- Spaced review checks typed answers with `/api/learn/answer`, like learn.
+- Spaced review checks typed card answers with `/api/learn/answer`, like learn. A due
+  quiz question (#281) is instead checked in the browser against the learner's own quiz,
+  whose choices and answer already live in this browser's quizzes storage; nothing new
+  is sent or stored beyond that question's review box and due day.
 - PDF and Word files are read in the browser (pdf.js for PDF, the browser's
   own DecompressionStream and DOMParser for .docx). Nothing is uploaded, no
   OCR, no scripts in the PDF run (pdf.js does not evaluate PDF JavaScript and

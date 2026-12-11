@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildFullBackup, deleteAllData, droppedEntryLabels, formatBytes, ownKeys, parseFullBackup, restoreFullBackup, usedBytes } from '../../src/client/backup';
 import { DEFAULT_GOAL, parseSettings } from '../../src/client/settings';
+import { createQuiz, quizStore, recordQuizOutcomes } from '../../src/client/quizzes';
 
 beforeEach(() => localStorage.clear());
 
@@ -62,6 +63,19 @@ describe('full backup', () => {
     expect(restoreFullBackup(backup!)).toBe(true);
     expect(localStorage.getItem('blanklearn:settings:v1')).not.toContain('sk-planted');
     expect(buildFullBackup()).not.toContain('sk-planted');
+  });
+
+  it('round-trips quiz review boxes inside the quizzes entry (#281)', () => {
+    const quiz = createQuiz({
+      title: 'Cells',
+      questions: [{ prompt: 'Which organelle makes ATP?', choices: ['Nucleus', 'Mitochondria'], answer: 1, why: '' }]
+    })!;
+    recordQuizOutcomes(quiz.id, [{ question: 0, correct: false }], 100, 1000);
+    const backup = parseFullBackup(buildFullBackup(new Date('2026-12-07T00:00:00Z')));
+    expect(backup?.entries['blanklearn:quizzes:v1']).toContain('"review"');
+    localStorage.clear();
+    expect(restoreFullBackup(backup!)).toBe(true);
+    expect(quizStore.get(quiz.id)?.review).toEqual({ '0': { box: 1, due: 101, seen: 1, misses: 1 } });
   });
 
   it('deletes only BlankLearn data and reports usage', () => {

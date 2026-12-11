@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Review, { type ReviewSet } from '../../src/client/components/Review';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
+import { today } from '../../src/client/progress';
+import { createQuiz, dueQuizQuestions, quizStore, recordQuizOutcomes, type Quiz } from '../../src/client/quizzes';
 import { extractCards } from '../../src/core/facts';
 
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
@@ -39,7 +41,21 @@ function makeDue(set: ReviewSet, cardIndex: number) {
   updateStoredProgress(set.id, (p) => ({ ...p, review: { [CARDS[cardIndex]!.id]: { box: 2, due: 0, seen: 2, misses: 0 } } }));
 }
 
-const renderReview = (sets: ReviewSet[]) => render(<Review sets={sets} onExit={() => {}} onOpenSet={() => {}} />);
+const renderReview = (sets: ReviewSet[], extra: { quizzes?: readonly Quiz[]; onAsk?: (q: string, c?: unknown) => void } = {}) =>
+  render(<Review sets={sets} quizzes={extra.quizzes ?? []} onExit={() => {}} onOpenSet={() => {}} onAsk={extra.onAsk as never} />);
+
+/** A quiz whose first question was missed yesterday, so it is due today. */
+function makeDueQuiz(day: number) {
+  const quiz = createQuiz({
+    title: 'Cells quiz',
+    questions: [
+      { prompt: 'Which organelle makes ATP?', choices: ['Nucleus', 'Mitochondria', 'Ribosome'], answer: 1, why: 'Mitochondria make ATP.' },
+      { prompt: 'Where is DNA held?', choices: ['Nucleus', 'Golgi'], answer: 0, why: '' }
+    ]
+  })!;
+  recordQuizOutcomes(quiz.id, [{ question: 0, correct: false }], day, 100);
+  return quiz;
+}
 
 beforeEach(() => {
   localStorage.clear();
@@ -156,5 +172,77 @@ describe('review loading (#198)', () => {
     renderReview([SET_A]);
     expect(await screen.findByText('Nothing due today.')).toBeTruthy();
     expect(screen.queryByText("Couldn't load your review cards.")).toBeNull();
+  });
+});
+
+describe('review quiz questions (#281)', () => {
+  it('mixes a due quiz question into review, and a right answer moves it out', async () => {
+    const day = today();
+    const quiz = makeDueQuiz(day - 1);
+    installCardsFetch(new Set());
+    renderReview([SET_A], { quizzes: quizStore.all() });
+    expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
+    expect(screen.getByText(/Choose the right answer/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Mitochondria/ }));
+    expect(screen.getByText(/Right\./)).toBeTruthy();
+    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({ box: 2, due: day + 2, seen: 2, misses: 1 });
+    expect(dueQuizQuestions(quizStore.all(), day)).toEqual([]);
+    // The never-missed second question was never enrolled.
+    expect(quizStore.get(quiz.id)?.review?.['1']).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+    expect(await screen.findByText('Review done: 1 of 1 right.')).toBeTruthy();
+  });
+
+  it('sends a quiz question missed in review to tomorrow again', async () => {
+    const day = today();
+    const quiz = makeDueQuiz(day - 1);
+    const onAsk = vi.fn();
+    installCardsFetch(new Set());
+    renderReview([SET_A], { quizzes: quizStore.all(), onAsk });
+    expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Nucleus/ }));
+    expect(screen.getByText(/was the right answer/)).toBeTruthy();
+    expect(quizStore.get(quiz.id)?.review?.['0']).toEqual({ box: 1, due: day + 1, seen: 2, misses: 2 });
+    fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+    expect(await screen.findByText('Review done: 0 of 1 right.')).toBeTruthy();
+    expect(screen.getByText(/Right answer: Mitochondria/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Ask AI about these' }));
+    expect(onAsk).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ text: expect.stringContaining('Which organelle makes ATP?') }));
+  });
+
+  it('interleaves due quiz questions with due cards in one sitting', async () => {
+    const day = today();
+    const quiz = makeDueQuiz(day - 1);
+    makeDue(SET_A, 0);
+    installCardsFetch(new Set());
+    renderReview([SET_A], { quizzes: quizStore.all() });
+    // The card, due long ago, comes first; skipping it is checked on the server.
+    expect(await screen.findByText(/1 \/ 2 · Type the term/)).toBeTruthy();
+    vi.mocked(fetch).mockImplementationOnce(async () =>
+      fakeResponse({ correct: false, close: false, expected: 'x', context: '', state: { mastery: {} } }),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: "Don't know" }));
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Continue/ }));
+    expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
+    expect(screen.getByText(/2 \/ 2 · Choose the right answer/)).toBeTruthy();
+  });
+
+  it('names tomorrow when only a quiz question comes due then', async () => {
+    const quiz = makeDueQuiz(today());
+    installCardsFetch(new Set());
+    renderReview([SET_A], { quizzes: quizStore.all() });
+    expect(await screen.findByText('Next review tomorrow.')).toBeTruthy();
+    expect(screen.queryByText('Which organelle makes ATP?')).toBeNull();
+  });
+
+  it('leaves a deleted quiz out of review', async () => {
+    const quiz = makeDueQuiz(today() - 1);
+    quizStore.remove(quiz.id);
+    installCardsFetch(new Set());
+    renderReview([SET_A], { quizzes: quizStore.all() });
+    expect(await screen.findByText('Nothing due today.')).toBeTruthy();
+    expect(screen.queryByText('Which organelle makes ATP?')).toBeNull();
   });
 });

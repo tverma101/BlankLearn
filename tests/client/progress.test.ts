@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cardsForAnswers, dueCount, formatDay, recordOutcomes, summarize } from '../../src/client/progress';
+import { cardsForAnswers, dueCount, formatDay, quizDueCount, quizzesDueCount, recordOutcomes, summarize } from '../../src/client/progress';
+import { nextQuizDueDay, type Quiz } from '../../src/client/quizzes';
 import { progressFrom, type SetProgress } from '../../src/client/studyStore';
 import { extractCards } from '../../src/core/facts';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
@@ -40,6 +41,32 @@ describe('progress summary (PRD-4)', () => {
     const p = recordOutcomes(empty, [[a.id, 'missed'], [b.id, 'missed']], DAY);
     expect(dueCount(p, DAY + 1)).toBe(2);
     expect(dueCount({ ...p, edits: { deleted: [a.id] } }, DAY + 1)).toBe(1);
+  });
+
+  it('counts due quiz questions beside cards, ignoring future and gone questions (#281)', () => {
+    const quiz: Quiz = {
+      id: 'quiz00001',
+      title: 'Cells',
+      folderId: null,
+      questions: [
+        { prompt: 'One?', choices: ['A', 'B'], answer: 0, why: '' },
+        { prompt: 'Two?', choices: ['C', 'D'], answer: 1, why: '' }
+      ],
+      createdAt: 0,
+      updatedAt: 0,
+      best: null,
+      last: null,
+      review: {
+        '0': { box: 1, due: DAY + 1, seen: 1, misses: 1 },
+        '1': { box: 2, due: DAY + 5, seen: 2, misses: 1 },
+        '7': { box: 1, due: DAY, seen: 1, misses: 1 }
+      }
+    };
+    expect(quizDueCount(quiz, DAY)).toBe(0);
+    expect(quizDueCount(quiz, DAY + 1)).toBe(1);
+    expect(quizzesDueCount([quiz], DAY + 5)).toBe(2);
+    expect(nextQuizDueDay([quiz])).toBe(DAY + 1);
+    expect(quizDueCount({ ...quiz, review: undefined }, DAY + 9)).toBe(0);
   });
 
   it('maps graded notes blanks to cards by term, ignoring case and Markdown', () => {

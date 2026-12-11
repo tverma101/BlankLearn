@@ -21,7 +21,7 @@ import {
 } from '../folders';
 import { noteStore, notePreview, noteTitle, type Note } from '../notes';
 import { quizStore, type Quiz } from '../quizzes';
-import { dueCount } from '../progress';
+import { dueCount, quizDueCount, quizzesDueCount } from '../progress';
 import type { RecentQuiz } from '../recent';
 import { loadProgress } from '../studyStore';
 import { TOP_BOX } from '../../core/review';
@@ -201,7 +201,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   const itemCount = (id: string): number =>
     allItems.filter((i) => i.folderId === id).length + childFolders(folders, id).length;
 
-  const totalDue = sets.reduce((n, s) => n + dueCount(loadProgress(s.id), day), 0);
+  const totalDue = sets.reduce((n, s) => n + dueCount(loadProgress(s.id), day), 0) + quizzesDueCount(quizzes, day);
   const setsMemorized = sets.reduce((n, s) => n + Object.values(loadProgress(s.id).review).filter((r) => r.box === TOP_BOX).length, 0);
   const libraryEmpty = sets.length === 0 && notes.length === 0 && quizzes.length === 0 && folders.length === 0;
   const totalItems = sets.length + notes.length + quizzes.length;
@@ -565,6 +565,7 @@ export default function LibraryPage(props: LibraryPageProps) {
     [
       `${item.quiz?.questions.length ?? 0} question${item.quiz?.questions.length === 1 ? '' : 's'}`,
       item.quiz?.best ? `best ${item.quiz.best.correct}/${item.quiz.best.total}` : null,
+      item.quiz && quizDueCount(item.quiz, day) ? `${quizDueCount(item.quiz, day)} due` : null,
       formatDate(item.updatedAt),
       folderMeta(item)
     ]

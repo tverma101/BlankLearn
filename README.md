@@ -79,8 +79,8 @@ sidebar, or pick System in Settings to follow your device.
   left; checked in the browser).
 - Edit, add and delete cards; import from a spreadsheet, Quizlet or Anki export;
   export as .csv, tab-separated text or a set backup.
-- Spaced review: missed cards come back tomorrow, known ones 2, 4, 8 and 16 days later,
-  across every set, with sets interleaved so a sitting mixes topics.
+- Spaced review: missed cards and missed quiz questions come back tomorrow, known ones
+  2, 4, 8 and 16 days later, across every set and quiz, interleaved so a sitting mixes topics.
 - Optional Ask AI study actions (with your own key): make flashcards, explain
   simply, memory tricks, quiz me, teach it back (Feynman technique), ask me why
   (elaborative questioning) and a spaced study plan, from `/` or `+` in the

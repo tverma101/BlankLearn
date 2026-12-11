@@ -26,7 +26,7 @@ import type { AskRequest } from './components/Assistant';
 import { summarizeActivity } from './activity';
 import { loadSettings, saveSettings, type Appearance, type Settings as SettingsValue } from './settings';
 import type { ReviewSet } from './components/Review';
-import { cardsForAnswers, dueCount, recordOutcomes, today } from './progress';
+import { cardsForAnswers, dueCount, quizzesDueCount, recordOutcomes, today } from './progress';
 import { childFolders, createFolder, folderPath, folderStore } from './folders';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { createQuiz, quizStore, type QuizQuestion } from './quizzes';
@@ -1186,7 +1186,8 @@ export default function App() {
       : [{ id: SAMPLE_ID, title: titleFromMarkdown(SAMPLE_MARKDOWN), sourceMarkdown: SAMPLE_MARKDOWN }])
   ];
   const day = today();
-  const totalDue = reviewSets.reduce((n, set) => n + dueCount(loadProgress(set.id), day), 0);
+  const quizDue = quizzesDueCount(quizzes, day);
+  const totalDue = reviewSets.reduce((n, set) => n + dueCount(loadProgress(set.id), day), 0) + quizDue;
 
   // --- navigation -------------------------------------------------------------
   const openSetId = generationInput ? recentIdFor(generationInput.sourceMarkdown) : null;
@@ -1983,12 +1984,14 @@ export default function App() {
                 <h2 id="review-heading" className="page-title">
                   Review
                 </h2>
-                <p className="meta set-meta">Due cards from every set, typed from memory.</p>
+                <p className="meta set-meta">Due cards from every set, typed from memory, and due quiz questions.</p>
                 <Review
                   sets={reviewSets}
+                  quizzes={quizzes}
                   onExit={closeReview}
                   exitLabel={reviewExitLabel}
                   onAsk={hasAi ? (text, context) => askAi(text, null, context) : undefined}
+                  onOpenQuiz={(quizId) => openRoute({ view: 'quiz', quizId })}
                   onOpenSet={(set) => {
                     const saved = recent.find((item) => item.id === set.id);
                     void startQuiz(set.sourceMarkdown, saved?.difficulty ?? difficulty, saved?.overrides, 'flashcards');
@@ -2002,6 +2005,7 @@ export default function App() {
                 sets={recent}
                 day={day}
                 dailyGoal={settings.dailyGoal}
+                quizDue={quizDue}
                 onOpenSet={(id) => openRoute({ view: 'set', setId: id, mode: 'overview' })}
                 onOpenMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
                 onReview={openReview}

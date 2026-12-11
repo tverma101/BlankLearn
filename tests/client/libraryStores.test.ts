@@ -12,7 +12,7 @@ import {
   type Folder
 } from '../../src/client/folders';
 import { createNote, editNote, NOTES_KEY, noteStore, parseNote, type Note } from '../../src/client/notes';
-import { createQuiz, parseQuestion, parseQuiz, quizStore, recordQuiz, QUIZZES_KEY } from '../../src/client/quizzes';
+import { createQuiz, dueQuizQuestions, nextQuizDueDay, parseQuestion, parseQuiz, quizStore, recordQuiz, recordQuizOutcomes, replaceQuizQuestions, QUIZZES_KEY } from '../../src/client/quizzes';
 import { resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
 
 beforeEach(() => {
@@ -240,6 +240,68 @@ describe('quizzes', () => {
     expect(createQuiz({ title: 'Empty', questions: [null, { prompt: 'Q?' }] })).toBeNull();
     expect(parseQuiz({ id: newId(), title: 'T', questions: [] })).toBeNull();
     expect(parseQuiz({ id: 'bad!', questions: [question] })).toBeNull();
+  });
+
+  it('sends a missed question into review due tomorrow, and a right answer moves it out (#281)', () => {
+    const DAY = 20_000;
+    const other = { prompt: 'Where is DNA held?', choices: ['Nucleus', 'Golgi'], answer: 0, why: '' };
+    const quiz = createQuiz({ title: 'Cells', questions: [question, other] })!;
+    recordQuizOutcomes(quiz.id, [{ question: 0, correct: false }, { question: 1, correct: true }], DAY, 100);
+    let after = quizStore.get(quiz.id)!;
+    // The second question was right but never missed, so it is not enrolled.
+    expect(after.review).toEqual({ '0': { box: 1, due: DAY + 1, seen: 1, misses: 1 } });
+    expect(dueQuizQuestions([after], DAY)).toEqual([]);
+    expect(dueQuizQuestions([after], DAY + 1).map((d) => d.questionIndex)).toEqual([0]);
+    expect(nextQuizDueDay([after])).toBe(DAY + 1);
+
+    recordQuizOutcomes(quiz.id, [{ question: 0, correct: true }], DAY + 1, 200);
+    after = quizStore.get(quiz.id)!;
+    expect(after.review?.['0']).toEqual({ box: 2, due: DAY + 3, seen: 2, misses: 1 });
+    expect(dueQuizQuestions([after], DAY + 1)).toEqual([]);
+
+    recordQuizOutcomes(quiz.id, [{ question: 0, correct: false }], DAY + 3, 300);
+    after = quizStore.get(quiz.id)!;
+    expect(after.review?.['0']).toEqual({ box: 1, due: DAY + 4, seen: 3, misses: 2 });
+    // Out-of-range and unknown quizzes change nothing.
+    recordQuizOutcomes(quiz.id, [{ question: 9, correct: false }], DAY + 4, 400);
+    recordQuizOutcomes('zzzzzz', [{ question: 0, correct: false }], DAY + 4, 400);
+    expect(quizStore.get(quiz.id)).toEqual(after);
+  });
+
+  it('keeps review history when questions are edited, removed or added (#281)', () => {
+    const DAY = 20_000;
+    const q1 = { prompt: 'First?', choices: ['A', 'B'], answer: 0, why: '' };
+    const q2 = { prompt: 'Second?', choices: ['C', 'D'], answer: 1, why: '' };
+    const q3 = { prompt: 'Third?', choices: ['E', 'F'], answer: 0, why: '' };
+    const quiz = createQuiz({ title: 'Cells', questions: [q1, q2, q3] })!;
+    recordQuizOutcomes(quiz.id, [{ question: 0, correct: false }, { question: 1, correct: false }, { question: 2, correct: false }], DAY, 100);
+    // Keep the third and first questions (edited), drop the second: histories follow their questions.
+    replaceQuizQuestions(quiz.id, [{ ...q3, prompt: 'Third, edited?' }, { ...q1, prompt: 'First, edited?' }], [2, 0], 200);
+    const after = quizStore.get(quiz.id)!;
+    expect(after.questions.map((q) => q.prompt)).toEqual(['Third, edited?', 'First, edited?']);
+    expect(after.review).toEqual({
+      '0': { box: 1, due: DAY + 1, seen: 1, misses: 1 },
+      '1': { box: 1, due: DAY + 1, seen: 1, misses: 1 }
+    });
+    expect(dueQuizQuestions(quizStore.all(), DAY + 1).map((d) => d.question.prompt)).toEqual(['Third, edited?', 'First, edited?']);
+    // A deleted quiz contributes nothing to review.
+    quizStore.remove(quiz.id);
+    expect(dueQuizQuestions(quizStore.all(), DAY + 1)).toEqual([]);
+    expect(nextQuizDueDay(quizStore.all())).toBeNull();
+  });
+
+  it('parses review items defensively and defaults quizzes saved before #281 to none', () => {
+    const other = { prompt: 'Where is DNA held?', choices: ['Nucleus', 'Golgi'], answer: 0, why: '' };
+    const valid = { box: 2, due: 5, seen: 3, misses: 1 };
+    const quiz = parseQuiz({
+      id: newId(),
+      title: 'Cells',
+      questions: [question, other],
+      review: { '0': valid, '1': { box: 9, due: 5, seen: 1, misses: 0 }, '2': valid, x: valid, '01': valid }
+    })!;
+    expect(quiz.review).toEqual({ '0': valid });
+    expect(parseQuiz({ id: newId(), title: 'Old', questions: [question] })?.review).toEqual({});
+    expect(parseQuiz({ id: newId(), title: 'Old', questions: [question], review: 'junk' })?.review).toEqual({});
   });
 
   it('keeps the folder link and defaults scores from junk', () => {

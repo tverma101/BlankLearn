@@ -6,7 +6,7 @@ import { createFolder, folderStore } from '../../src/client/folders';
 import { LIBRARY_SORT_KEY } from '../../src/client/librarySort';
 import { createNote, noteStore, noteTitle } from '../../src/client/notes';
 import { today } from '../../src/client/progress';
-import { createQuiz, quizStore } from '../../src/client/quizzes';
+import { createQuiz, quizStore, recordQuizOutcomes } from '../../src/client/quizzes';
 import { recentIdFor, type RecentQuiz } from '../../src/client/recent';
 import { resetSaveHealth } from '../../src/client/saveHealth';
 import { updateStoredProgress } from '../../src/client/studyStore';
@@ -215,6 +215,24 @@ describe('library page', () => {
     const { props } = setup({ sets: [rivers] });
     fireEvent.click(screen.getByRole('button', { name: 'Review 1 due' }));
     expect(props.onReview).toHaveBeenCalled();
+  });
+
+  it('counts due missed quiz questions in Review and on the quiz row (#281)', () => {
+    const rivers = makeSet('Rivers');
+    updateStoredProgress(rivers.id, (p) => ({
+      ...p,
+      cardCount: 2,
+      review: { card_aaaaaaaaaaaaaaaa: { box: 1, due: day, seen: 1, misses: 0 } }
+    }));
+    const quiz = createQuiz({
+      title: 'Cell quiz',
+      questions: [{ prompt: 'Which organelle?', choices: ['Nucleus', 'Mitochondria'], answer: 1, why: '' }]
+    })!;
+    recordQuizOutcomes(quiz.id, [{ question: 0, correct: false }], day - 1, 100);
+    setup({ sets: [rivers] });
+    // One due card plus one due quiz question.
+    expect(screen.getByRole('button', { name: 'Review 2 due' })).toBeTruthy();
+    expect(screen.getAllByText(/1 due/).length).toBeGreaterThan(0);
   });
 
   it('keeps a set whose folder is gone at the top level', () => {
