@@ -79,8 +79,11 @@ sidebar, or pick System in Settings to follow your device.
   read it, type over it like a typing tutor, then hide it and write what
   you remember; re-read only what you left out and rewrite until nothing is
   left; checked in the browser).
-- Edit, add and delete cards; import from a spreadsheet, Quizlet or Anki export;
-  export as .csv, tab-separated text, an Anki .apkg deck or a set backup.
+- Edit, add and delete cards; import from a spreadsheet, Quizlet Export text
+  (separators detected), an Anki `.apkg` deck (one set per deck, in folders),
+  or an Obsidian/Notion Markdown zip (one note per file, folders kept — a
+  Google Doc comes in as a downloaded `.docx`); export as .csv,
+  tab-separated text, an Anki `.apkg` deck or a set backup.
 - Print cut-out cards (double-sided, lined up front to back), notes, and
   paper quizzes or practice tests with a separate answer sheet; save as PDF
   from the browser's print dialog. Quizzes also download as .csv.

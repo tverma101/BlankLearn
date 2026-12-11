@@ -10,6 +10,7 @@ import {
   childFolders,
   colorFolder,
   createFolder,
+  createFolderPath,
   folderOptions,
   folderPath,
   folderStore,
@@ -19,7 +20,8 @@ import {
   type Folder,
   type FolderColor
 } from '../folders';
-import { noteStore, notePreview, noteTitle, type Note } from '../notes';
+import { createNote, noteStore, notePreview, noteTitle, type Note } from '../notes';
+import type { ImportedCardGroup, ImportedNoteFile } from '../importFiles';
 import { quizStore, type Quiz } from '../quizzes';
 import { dueCount, quizDueCount, quizzesDueCount } from '../progress';
 import type { RecentQuiz } from '../recent';
@@ -57,6 +59,8 @@ export type LibraryPageProps = {
   onMergeSets: (ids: readonly string[]) => void;
   onExportSets: (ids: readonly string[]) => void;
   onImportSet: (cards: CardPair[], title: string, folderId: string | null) => void;
+  /** Anki decks: one set per deck, folders from the deck hierarchy, under the folder on screen when a deck has none. */
+  onImportGroups?: (groups: ImportedCardGroup[], baseFolderId: string | null) => void;
   onRestoreSet: (backup: SetBackup) => void;
   importOpen: boolean;
   onImportOpen: (open: boolean) => void;
@@ -686,6 +690,14 @@ export default function LibraryPage(props: LibraryPageProps) {
           askTitle
           actionLabel={(n) => `Create set with ${n} ${n === 1 ? 'card' : 'cards'}`}
           onImport={(pairs, title) => props.onImportSet(pairs, title, currentId)}
+          onImportMany={props.onImportGroups ? (groups) => props.onImportGroups?.(groups, currentId) : undefined}
+          onImportNotes={(notes: ImportedNoteFile[]) => {
+            for (const note of notes) {
+              createNote({ title: note.title, body: note.body, folderId: createFolderPath(note.folderPath) });
+            }
+            props.onImportOpen(false);
+            props.showToast({ text: `Imported ${notes.length} ${notes.length === 1 ? 'note' : 'notes'}.` });
+          }}
           onBackup={(backup) => props.onRestoreSet(backup)}
           onCancel={() => props.onImportOpen(false)}
         />

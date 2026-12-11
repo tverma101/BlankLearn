@@ -35,6 +35,14 @@ Rules that hold for every mode:
   OCR, no scripts in the PDF run (pdf.js does not evaluate PDF JavaScript and
   XFA is off), and files over 10 MB or zip entries over 20 MB unpacked are
   refused.
+- Import files from other apps are read the same way, in the browser
+  (`src/client/importFiles.ts`): an Anki `.apkg` (a zip holding a SQLite
+  database, scanned table by table — nothing in the file is executed — with
+  media files skipped and listed, never fetched or written) and an
+  Obsidian/Notion Markdown-export zip (one note per Markdown file, other
+  files skipped and listed). The same 10 MB file and 20 MB unpacked limits
+  apply, and an import only ever adds: it previews first, and anything it
+  skips is listed before anything is saved.
 - Tests walk the generate, test and learn responses to check that no answer
   appears outside its allowed fields (`tests/core/study.test.ts`,
   `tests/server/study.test.ts`).
