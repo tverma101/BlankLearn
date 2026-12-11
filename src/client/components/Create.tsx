@@ -120,9 +120,11 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
   const [quizState, setQuizState] = useState<{ key: string; taken: number; questions: QuizQuestion[] }>({ key: '', taken: 0, questions: [] });
   const [references, setReferences] = useState<AiReference[]>([]);
   const [creating, setCreating] = useState(false);
+  const [saving, setSaving] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const activeRun = useRef<object | null>(null);
   const creatingRef = useRef(false);
+  const savingRef = useRef(false);
   const chosenKey = useRef('');
   useKeys();
 
@@ -356,6 +358,7 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
   const fromValue = note ? `note:${note.id}` : set ? `set:${set.id}` : '';
 
   const save = async () => {
+    if (savingRef.current) return;
     const notesOut = [
       keep.notes && parts.includes('notes') ? parsed?.notes ?? '' : '',
       keep.tricks && parts.includes('tricks') ? parsed?.tricks ?? '' : ''
@@ -369,6 +372,8 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
       return;
     }
     setSaveError(null);
+    savingRef.current = true;
+    setSaving(true);
     try {
       await onSave({
         title: titleValue,
@@ -380,6 +385,9 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
       setSavedMsg('Saved.');
     } catch {
       setSaveError('Saving did not work. Nothing was saved; try again.');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -636,7 +644,7 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
 
           {streaming === null && (
             <div className="make-save-row">
-              <button type="button" className="btn btn-primary" disabled={savedMsg !== null} onClick={() => void save()}>
+              <button type="button" className="btn btn-primary" disabled={savedMsg !== null || saving} onClick={() => void save()}>
                 {savedMsg ? 'Saved' : 'Save'}
               </button>
               <button

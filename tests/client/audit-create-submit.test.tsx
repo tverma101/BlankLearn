@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Create from '../../src/client/components/Create';
 import type { EditorSet } from '../../src/client/components/CardEditor';
@@ -124,4 +124,30 @@ describe('Make submit', () => {
     expect(providerCalls).toBe(1);
   });
 
+  it('saves once when Save is pressed twice while saving', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/cards')) {
+          return new Response(JSON.stringify({ sourceMarkdown: '', cards: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          });
+        }
+        return sse(REPLY);
+      })
+    );
+    const saving = deferred<void>();
+    const onSave = vi.fn().mockImplementation(() => saving.promise);
+    renderCreate(onSave);
+
+    fireEvent.change(screen.getByLabelText('What are you studying?'), { target: { value: 'Cells' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Make' }));
+    const save = await screen.findByRole('button', { name: 'Save' });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    saving.resolve();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  });
 });
