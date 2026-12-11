@@ -205,7 +205,11 @@ export async function checkRecallWithAi(input: {
       ...(connection.type === 'custom' ? { baseUrl: connection.baseUrl } : {}),
       system: prompt.system,
       messages: [{ role: 'user', content: prompt.user }],
-      maxTokens: 1_800
+      // A fixed cap truncated the reply mid-JSON on larger sections, so
+      // no check ever came back for them. Budget per verdict (evidence
+      // alone may run to 500 characters), capped at the providers' usual
+      // default ceiling.
+      maxTokens: Math.min(8_192, 600 + input.cards.length * 200)
     },
     input.signal,
     input.fetchImpl

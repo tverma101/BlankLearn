@@ -146,6 +146,26 @@ describe('AI recall check prompt and verdicts', () => {
     expect(body).not.toContain('A different section');
   });
 
+  it('asks for enough output tokens to return a verdict for every card', async () => {
+    mock = await startMockAiServer();
+    const many = Array.from({ length: 40 }, (_, i) => ({
+      ...CARD_A,
+      id: `card_${String(i).padStart(16, '0')}`,
+      term: `Term ${i}`
+    }));
+    await expect(
+      checkRecallWithAi({
+        ai: ai(mock.baseUrl, 'mock-recall-bad'),
+        cards: many,
+        notes: 'notes',
+        text: 'write-up',
+        sectionTitle: null
+      })
+    ).rejects.toThrow();
+    const sent = mock.requests.filter((r) => r.url === '/v1/chat/completions');
+    expect((sent[0]?.body as { max_tokens?: number } | undefined)?.max_tokens).toBeGreaterThan(1800);
+  });
+
   it('rejects malformed provider output, so the caller keeps the local result', async () => {
     mock = await startMockAiServer();
     await expect(
