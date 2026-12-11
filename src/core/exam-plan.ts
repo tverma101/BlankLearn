@@ -97,7 +97,13 @@ export function planExam(states: readonly FsrsState[], options: ExamPlanOptions)
     for (let index = 0; index < work.length; index += 1) {
       const state = work[index]!;
       if (state.due > day) continue;
-      work[index] = reviewFsrs(state, rating, day, options);
+      const next = reviewFsrs(state, rating, day, options);
+      // `scheduleReview` carries the product's two-day floor for a successful
+      // review of a card with prior history; the forecast has to use the same
+      // due day or it can invent an extra repetition before the exam.
+      const experienced = state.reviews > 0 || state.lastReview !== null;
+      work[index] =
+        rating !== FSRS_RATING.again && experienced ? { ...next, due: Math.max(next.due, day + 2) } : next;
       count += 1;
     }
     if (count > 0) {
