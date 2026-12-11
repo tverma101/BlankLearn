@@ -24,7 +24,8 @@ const ALLOWED = [
   /^blanklearn:theme$/,
   /^blanklearn:rail$/,
   /^blanklearn:library-sort$/,
-  /^blanklearn:pickup-hidden:v1$/
+  /^blanklearn:pickup-hidden:v1$/,
+  /^blanklearn:chat-model:v1$/
 ];
 const MAX_VALUE_CHARS = 2_000_000;
 /** The Library's sets and notes have no cap (#191), so each may fill the browser's whole quota. */
@@ -75,7 +76,8 @@ const DROPPED_LABELS: Record<string, string> = {
   'blanklearn:theme': 'appearance',
   'blanklearn:rail': 'sidebar state',
   'blanklearn:library-sort': 'library sort order',
-  'blanklearn:pickup-hidden:v1': 'the cleared Pick up list'
+  'blanklearn:pickup-hidden:v1': 'the cleared Pick up list',
+  'blanklearn:chat-model:v1': 'the Ask AI model choice'
 };
 
 /** Plain-language names for backup entries a restore will leave out, grouped where a file could hold many. */
