@@ -369,8 +369,11 @@ export default function Assistant({
         return quiz;
       },
       createFolder: (name, parentId) => {
+        // Making a folder whose name is taken returns the existing one; undo
+        // may only remove a folder this chat actually made.
+        const existed = new Set(app.folders().map((f) => f.id));
         const folder = app.createFolder(name, parentId);
-        if (folder) undo.run = () => app.undoItem('folder', folder.id, folder.createdAt);
+        if (folder && !existed.has(folder.id)) undo.run = () => app.undoItem('folder', folder.id, folder.createdAt);
         return folder;
       },
       moveSet: async (id, folderId) => {
