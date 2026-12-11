@@ -140,5 +140,15 @@ describe('clientStorage (#275)', () => {
     expect(fifth.clientStorage.getItem(NOTES_KEY)).toBeNull();
     expect(await rawValue(NOTES_KEY)).toBeNull();
     expect(localStorage.getItem(interruptedDelete)).toBeNull();
+
+    // A fresh journal from another live tab is replayed for durability, but
+    // left for that tab's own commit cleanup instead of being stolen here.
+    const activeWrite = 'blanklearn-journal:v1:otherwriter:1';
+    localStorage.setItem(activeWrite, JSON.stringify({ v: 1, writer: 'otherwriter', seq: 1, time: Date.now(), op: 'put', key: 'blanklearn:settings:v1', value: 'active', base: null }));
+    vi.resetModules();
+    const sixth = await import('../../src/client/clientStorage');
+    await sixth.initClientStorage();
+    expect(sixth.clientStorage.getItem('blanklearn:settings:v1')).toBe('active');
+    expect(localStorage.getItem(activeWrite)).not.toBeNull();
   }, 20_000);
 });

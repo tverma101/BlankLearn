@@ -13,6 +13,8 @@ const MIGRATION_KEY = '__blanklearn_storage_migrated_v1';
 const CHANNEL = 'blanklearn-storage-v1';
 const PREFIX = 'blanklearn:';
 const JOURNAL_PREFIX = 'blanklearn-journal:v1:';
+const JOURNAL_WRITER_KEY = 'blanklearn-journal-writer';
+const JOURNAL_ACTIVE_MS = 60_000;
 
 type Entry = { key: string; value: string };
 type WriteFailureListener = (key: string, error: unknown) => void;
@@ -52,11 +54,25 @@ type JournalOperation = {
   order?: string[];
 };
 
-const journalWriter = (() => {
+const randomWriter = (): string => {
   try {
     return globalThis.crypto.randomUUID();
   } catch {
     return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  }
+};
+
+// A reload in the same tab keeps its writer id, so its interrupted operations
+// can be cleaned up after replay. Other tabs keep distinct writer ids.
+const journalWriter = (() => {
+  try {
+    const existing = sessionStorage.getItem(JOURNAL_WRITER_KEY);
+    if (existing) return existing;
+    const next = randomWriter();
+    sessionStorage.setItem(JOURNAL_WRITER_KEY, next);
+    return next;
+  } catch {
+    return randomWriter();
   }
 })();
 let journalSeq = 0;
@@ -383,8 +399,14 @@ async function migrateLocalStorage(db: IDBDatabase): Promise<void> {
   // this marker fails, localStorage is still intact and the next launch tries again.
   await writeRaw([{ key: MIGRATION_KEY, value: JSON.stringify(meta) }]);
   try {
+    const now = Date.now();
     legacy.forEach((_value, key) => local?.removeItem(key));
-    journaled.forEach(({ id }) => local?.removeItem(id));
+    journaled.forEach(({ id, entry }) => {
+      // A live tab may still be committing a just-written operation. Leave that
+      // entry for its own commit cleanup; this tab's reloaded writer, and any
+      // writer old enough to have crashed, are safe to clean after replay.
+      if (entry.writer === journalWriter || now - entry.time > JOURNAL_ACTIVE_MS) local?.removeItem(id);
+    });
   } catch {
     // Keep going with IndexedDB; leftover copies replay idempotently or are
     // recognised by their migration fingerprint.
@@ -461,8 +483,12 @@ function ensureChannel(): BroadcastChannel | null {
         queue = queue.then(async () => {
           if (!database) return;
           cache.clear();
+          durableValues.clear();
           for (const row of await readEntries(database)) {
-            if (row.key.startsWith(PREFIX)) cache.set(row.key, row.value);
+            if (row.key.startsWith(PREFIX)) {
+              cache.set(row.key, row.value);
+              durableValues.set(row.key, row.value);
+            }
           }
           emitStorageEvent(null, null);
         });
