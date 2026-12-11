@@ -741,9 +741,9 @@ export default function LibraryPage(props: LibraryPageProps) {
           </button>
         </div>
       )}
-      {(totalItems > 1 || searching) && (
+      {(totalItems > 1 || folders.length > 0 || searching) && (
         <div className="library-search lib-search">
-          {(totalItems > 3 || searching) && (
+          {(totalItems > 3 || folders.length > 0 || searching) && (
             <>
               <label className="sr-only" htmlFor="library-search">
                 Search library

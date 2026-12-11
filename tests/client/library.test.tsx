@@ -229,6 +229,14 @@ describe('library page', () => {
     expect(screen.queryByText('Nothing here yet')).toBeNull();
   });
 
+  it('offers search when folders are there to search, even with one item', () => {
+    createFolder('Biology');
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.change(screen.getByLabelText('Search library'), { target: { value: 'bio' } });
+    expect(screen.getByRole('button', { name: 'Biology' })).toBeTruthy();
+    expect(screen.queryByText('Rivers')).toBeNull();
+  });
+
   it('leaves for the library when the folder in the address is gone', () => {
     const { props } = setup({ folderId: 'zzzzzzzzzz', sets: [makeSet('Rivers')] });
     expect(props.onOpenFolder).toHaveBeenCalledWith(null);
