@@ -96,7 +96,10 @@ describe('clientStorage (#275)', () => {
     await storage.flushClientStorage();
     expect(storage.clientStorage.getItem(NOTES_KEY)).toBeNull();
 
+    const supersededWrite = 'blanklearn-journal:v1:testwriter:superseded';
+    localStorage.setItem(supersededWrite, JSON.stringify({ v: 1, writer: 'testwriter', seq: 3, time: Date.now(), op: 'put', key: NOTES_KEY, value: legacyJson, base: null }));
     expect(await restoreFullBackup(backup!, storage.clientStorage)).toBe(true);
+    expect(localStorage.getItem(supersededWrite)).toBeNull();
     await storage.flushClientStorage();
     expect(storage.clientStorage.getItem(NOTES_KEY)).toBe(notesJson);
     expect(await rawValue(NOTES_KEY)).toBe(notesJson);

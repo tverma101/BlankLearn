@@ -124,6 +124,27 @@ function clearJournalEntry(id: string | null): void {
   }
 }
 
+/** Drop operations begun before a whole-library replacement superseded them. */
+function clearJournalEntriesBefore(cutoff: number): void {
+  const local = nativeLocalStorage();
+  if (!local) return;
+  const stale: string[] = [];
+  for (let i = 0; i < local.length; i += 1) {
+    const key = local.key(i);
+    const value = key ? local.getItem(key) : null;
+    if (!key?.startsWith(JOURNAL_PREFIX) || value === null) continue;
+    const parsed = parseJournal(key, value);
+    if (parsed && parsed.entry.time <= cutoff) stale.push(key);
+  }
+  stale.forEach((key) => {
+    try {
+      local.removeItem(key);
+    } catch {
+      // Best effort; a stale row may replay once more but remains merge-safe.
+    }
+  });
+}
+
 function parseJournal(key: string, text: string): { id: string; entry: JournalOperation } | null {
   try {
     const entry: unknown = JSON.parse(text);
@@ -644,8 +665,10 @@ export async function replaceClientStorageEntries(entries: Record<string, string
     replaceLocalStorage(clean);
     return;
   }
+  const started = Date.now();
   await runQueued(async () => {
     await replaceRaw([...clean].map(([key, value]) => ({ key, value })));
+    clearJournalEntriesBefore(started);
     cache.clear();
     durableValues.clear();
     clean.forEach((value, key) => {
