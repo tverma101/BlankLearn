@@ -45,6 +45,30 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('practice test submit', () => {
+  it('discards the paper and the saved draft so a test that will not grade can be abandoned', async () => {
+    installFetch();
+    const onDraftChange = vi.fn();
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} onDraftChange={onDraftChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    await screen.findByRole('button', { name: 'Submit' });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard test' }));
+    expect(screen.getByRole('button', { name: 'Start test' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull();
+    expect(onDraftChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('moves focus to the result when the paper is graded', async () => {
+    installFetch();
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    await screen.findByRole('button', { name: 'Submit' });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Submit anyway' }));
+    });
+    const result = await screen.findByLabelText('Test result');
+    expect(document.activeElement).toBe(result);
+  });
   it('asks before grading a paper with blanks, and Keep working returns to the first blank', async () => {
     const calls = installFetch();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);

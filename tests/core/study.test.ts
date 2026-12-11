@@ -363,6 +363,15 @@ describe('typed answers', () => {
     ).toBe(false);
   });
 
+  it('does not accept one listed alternative of a definition as the whole definition', () => {
+    // Terms may list alternatives ("NAD+ / NADH"), but a definition that
+    // merely names one side of an "or" has not given the definition.
+    expect(matchTypedAnswer('opens or closes the channel', 'closes the channel', 'definition').correct).toBe(false);
+    expect(matchTypedAnswer('increases/decreases blood pressure', 'decreases blood pressure', 'definition').correct).toBe(false);
+    expect(matchTypedAnswer('first does this; second does that', 'second does that', 'definition').correct).toBe(false);
+    expect(matchTypedAnswer('NAD+ / NADH', 'nadh', 'term').correct).toBe(true);
+  });
+
   it('accepts a definition that keeps most content words', () => {
     expect(matchTypedAnswer('water moving across a membrane', 'water moving across membrane', 'definition').correct).toBe(true);
     expect(matchTypedAnswer('water moving across a membrane', 'water', 'definition').correct).toBe(false);

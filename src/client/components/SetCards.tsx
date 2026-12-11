@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { MAX_CARDS, type StudyCard } from '../../core/facts';
-import { editProblem, plainTerm as plainKey, type CardPair } from '../cardIO';
+import { addProblem, editProblem, plainTerm as plainKey, type CardPair } from '../cardIO';
 import ImportPanel from './ImportPanel';
 import Md from './Md';
 
@@ -57,6 +57,9 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
   const [deleted, setDeleted] = useState<string | null>(null);
   const [sort, setSort] = useState<CardSort>('notes');
   const shown = sortCards(cards, sort, starred, mastery);
+  // Starred ids of deleted cards stay in progress for undo; the heading
+  // counts only stars on cards the set still has.
+  const starredCount = starred.filter((id) => cards.some((c) => c.id === id)).length;
 
   const startEdit = (card: StudyCard) => {
     setEditing(card.id);
@@ -153,7 +156,7 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
     <section className="set-cards" aria-labelledby="cards-heading">
       <div className="pickup-headrow">
         <h3 id="cards-heading" className="pickup-head">
-          Cards <span className="meta">{cards.length}{starred.length > 0 && ` · ${starred.length} starred`}</span>
+          Cards <span className="meta">{cards.length}{starredCount > 0 && ` · ${starredCount} starred`}</span>
         </h3>
         <div className="btn-row cards-tools">
           {cards.length > 1 && (
@@ -211,6 +214,7 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
           <button
             type="button"
             className="btn btn-link"
+            autoFocus
             onClick={() => {
               onUndoDelete();
               setDeleted(null);
@@ -272,7 +276,13 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
           <li className="card-row-edit">
             {editor(
               () => {
-                onAdd([{ term: draft.term.trim(), definition: draft.definition.trim() }]);
+                const next = { term: draft.term.trim(), definition: draft.definition.trim() };
+                const reason = addProblem(cards, next, room);
+                if (reason) {
+                  setProblem(reason);
+                  return;
+                }
+                onAdd([next]);
                 setDraft({ term: '', definition: '' });
               },
               () => setAdding(false)

@@ -291,6 +291,8 @@ export function updateStoredProgress(setId: string, change: (progress: SetProgre
  */
 export function mergeProgress(current: SetProgress, restored: SetProgress): SetProgress {
   const best = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.max(a, b));
+  // A match best is a time, so the smaller value wins there.
+  const fastest = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.min(a, b));
   const union = (a: string[], b: string[]) => [...new Set([...a, ...b])];
   // The backup's pile wins: a card sorted differently on each side ends in one pile only.
   const known = union(current.known, restored.known).filter((id) => !restored.learning.includes(id));
@@ -306,7 +308,7 @@ export function mergeProgress(current: SetProgress, restored: SetProgress): SetP
     learning,
     mastery: { ...current.mastery, ...restored.mastery },
     testBest: best(current.testBest, restored.testBest),
-    matchBest: best(current.matchBest, restored.matchBest),
+    matchBest: fastest(current.matchBest, restored.matchBest),
     cardCount: best(current.cardCount, restored.cardCount),
     review: { ...current.review, ...restored.review },
     attempts: [...current.attempts, ...fresh].sort((a, b) => a.at - b.at).slice(-MAX_ATTEMPTS),
