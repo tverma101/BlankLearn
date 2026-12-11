@@ -46,51 +46,6 @@ export async function buildServer(
     bodyLimit: BODY_LIMIT_BYTES
   });
 
-  // The Worker accepts any JSON media type, including vendor "+json" types;
-  // Fastify's built-in parser only handles application/json and would 415
-  // the rest. Parse those here with the same limit and error codes the
-  // problem mapping already understands.
-  app.addContentTypeParser(/^application\/.+\+json$/i, (_request, payload, done) => {
-    const chunks: Buffer[] = [];
-    let total = 0;
-    let settled = false;
-    const fail = (code: string, message: string) => {
-      if (settled) return;
-      settled = true;
-      done(Object.assign(new Error(message), { code }));
-    };
-    payload.on('data', (chunk: Buffer) => {
-      total += chunk.length;
-      if (total > BODY_LIMIT_BYTES) {
-        fail('FST_ERR_CTP_BODY_TOO_LARGE', 'Request body too large');
-        payload.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    payload.on('end', () => {
-      if (settled) return;
-      const text = Buffer.concat(chunks).toString('utf8');
-      if (text.trim() === '') {
-        fail('FST_ERR_CTP_EMPTY_JSON_BODY', 'Request body must be valid JSON.');
-        return;
-      }
-      try {
-        const value = JSON.parse(text) as unknown;
-        settled = true;
-        done(null, value);
-      } catch {
-        fail('FST_ERR_CTP_INVALID_JSON_BODY', 'Request body must be valid JSON.');
-      }
-    });
-    payload.on('error', (error) => {
-      if (!settled) {
-        settled = true;
-        done(error);
-      }
-    });
-  });
-
   // Local development only: the Vite client on a localhost port. The API is
   // stateless and uses no credentials, so other local ports still work.
   await app.register(cors, {
