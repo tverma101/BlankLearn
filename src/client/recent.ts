@@ -8,6 +8,7 @@
 
 import type { ManualOverrides } from '../core/types';
 import { newId } from './collection';
+import { mergeProgress, progressFrom } from './studyStore';
 import { folderIdOf } from './folders';
 
 export const RECENT_KEY = 'blanklearn:recent:v1';
@@ -283,7 +284,15 @@ function migrateProgressKeys(storage: StorageLike, mapping: ReadonlyMap<string, 
       const newKey = `${PROGRESS_PREFIX}${current}`;
       const old = storage.getItem(oldKey);
       if (old === null) continue;
-      if (storage.getItem(newKey) === null) storage.setItem(newKey, old);
+      const existing = storage.getItem(newKey);
+      if (existing === null) {
+        storage.setItem(newKey, old);
+      } else if (existing !== old) {
+        // A first attempt may have copied only part-way, or the learner may have
+        // opened the set before the retry wrote anything. Never discard either copy.
+        const merged = mergeProgress(progressFrom(JSON.parse(existing)), progressFrom(JSON.parse(old)));
+        storage.setItem(newKey, JSON.stringify(merged));
+      }
       storage.removeItem(oldKey);
     } catch {
       // A refused copy leaves the old key in place rather than losing it.

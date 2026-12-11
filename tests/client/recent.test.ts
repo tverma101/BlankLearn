@@ -123,6 +123,30 @@ describe('upsertRecent', () => {
     expect(values.has(`blanklearn:set:v1:${legacy}`)).toBe(false);
   });
 
+  it('merges old and new progress when a migration retry finds both', () => {
+    const legacy = recentIdFor('# Legacy');
+    const id = 'mxjcp000abcde';
+    const values = new Map<string, string>([
+      [
+        'blanklearn:recent:v1',
+        JSON.stringify([
+          { id, legacyId: legacy, title: 'Legacy', sourceMarkdown: '# Legacy', difficulty: 45, blankCount: 2, updatedAt: 1, score: null }
+        ])
+      ],
+      [`blanklearn:set:v1:${legacy}`, JSON.stringify({ starred: ['card_0000000000000001'] })],
+      [`blanklearn:set:v1:${id}`, JSON.stringify({ starred: ['card_0000000000000002'] })]
+    ]);
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key)
+    };
+
+    expect(loadRecent(storage)[0]?.id).toBe(id);
+    expect(JSON.parse(values.get(`blanklearn:set:v1:${id}`)!).starred).toEqual(['card_0000000000000002', 'card_0000000000000001']);
+    expect(values.has(`blanklearn:set:v1:${legacy}`)).toBe(false);
+  });
+
   it('ignores scores for notes that are not listed', () => {
     const list = upsertRecent([], entry('# A'), 1);
     expect(recordRecentScore(list, '# B', { correct: 1, total: 1 }, 2)).toEqual(list);
