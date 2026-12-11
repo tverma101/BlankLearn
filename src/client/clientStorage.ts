@@ -532,6 +532,7 @@ export const clientStorage: Storage = {
       return;
     }
     writeVersions.set(key, ++writeVersion);
+    clearPendingWrite(key);
     cache.delete(key);
     broadcast(key, null);
     enqueue(key, async () => {
