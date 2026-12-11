@@ -44,3 +44,22 @@ describe('narrative sentences carrying a quantity', () => {
     expect(narrativeTexts(source)).toHaveLength(1);
   });
 });
+
+describe('abbreviations are not sentence ends', () => {
+  it('keeps "Dr. Smith measured …" as one named-subject sentence', () => {
+    const source = 'Dr. Smith measured glucose concentration in the sample.';
+    expect(narrativeTexts(source)).toEqual([]);
+    expect(blankAnswers(source)).toContain('glucose concentration');
+  });
+
+  it('keeps an initial with its name ("J. Smith measured …")', () => {
+    const source = 'J. Smith measured glucose concentration in the sample.';
+    expect(narrativeTexts(source)).toEqual([]);
+  });
+
+  it('keeps "Prof. Lee said …" as one sentence', () => {
+    const source = 'Prof. Lee said ATP production rose yesterday.';
+    expect(narrativeTexts(source)).toEqual([]);
+    expect(blankAnswers(source)).toContain('ATP production');
+  });
+});
