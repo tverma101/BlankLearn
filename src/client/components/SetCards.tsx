@@ -57,6 +57,9 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
   const [deleted, setDeleted] = useState<string | null>(null);
   const [sort, setSort] = useState<CardSort>('notes');
   const shown = sortCards(cards, sort, starred, mastery);
+  // Starred ids of deleted cards stay in progress for undo; the heading
+  // counts only stars on cards the set still has.
+  const starredCount = starred.filter((id) => cards.some((c) => c.id === id)).length;
 
   const startEdit = (card: StudyCard) => {
     setEditing(card.id);
@@ -147,7 +150,7 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
     <section className="set-cards" aria-labelledby="cards-heading">
       <div className="pickup-headrow">
         <h3 id="cards-heading" className="pickup-head">
-          Cards <span className="meta">{cards.length}{starred.length > 0 && ` · ${starred.length} starred`}</span>
+          Cards <span className="meta">{cards.length}{starredCount > 0 && ` · ${starredCount} starred`}</span>
         </h3>
         <div className="btn-row cards-tools">
           {cards.length > 1 && (

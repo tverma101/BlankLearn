@@ -127,7 +127,14 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
         <button type="button" className="btn btn-link" onClick={toggleShuffle} aria-pressed={order !== null}>
           {order ? 'Shuffled' : 'In order'}
         </button>
-        <button type="button" className="btn btn-link" onClick={() => setStarredOnly((s) => !s)} aria-pressed={starredOnly} disabled={starred.length === 0}>
+        {/* Disabled with no starred card left to show, but never while on: it must stay clickable to switch back to all cards. */}
+        <button
+          type="button"
+          className="btn btn-link"
+          onClick={() => setStarredOnly((s) => !s)}
+          aria-pressed={starredOnly}
+          disabled={!starredOnly && !cards.some((c) => starred.includes(c.id))}
+        >
           {starredOnly ? 'Starred only' : 'All cards'}
         </button>
         <button

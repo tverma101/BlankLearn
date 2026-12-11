@@ -8,6 +8,21 @@ const cards = extractCards('# Bio\n\n- **Glycolysis**: Splits glucose.\n- **Osmo
 
 afterEach(cleanup);
 
+it('counts only starred cards that are still in the set', () => {
+  render(
+    <SetCards
+      cards={cards}
+      starred={[cards[0]!.id, 'card_deadbeefdeadbeef']}
+      onToggleStar={() => {}}
+      onEdit={() => {}}
+      onAdd={() => {}}
+      onUndoDelete={null}
+      onExport={() => {}}
+    />
+  );
+  expect(screen.getByRole('heading', { name: /Cards/ }).textContent).toContain('2 · 1 starred');
+});
+
 function setup() {
   const onEdit = vi.fn();
   render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={onEdit} onAdd={() => {}} onUndoDelete={null} onExport={() => {}} />);
