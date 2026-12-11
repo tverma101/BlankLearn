@@ -5,6 +5,7 @@ import type {
   GenerationInput,
   GradeResponse
 } from '../core/types';
+import { clientStorage } from './clientStorage';
 import { forgetWrite, persist } from './saveHealth';
 
 export const STORAGE_KEY = 'blanklearn:v1';
@@ -38,12 +39,7 @@ export type StoredSetAnswers = {
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 function defaultStorage(): StorageLike | null {
-  try {
-    if (typeof localStorage === 'undefined') return null;
-    return localStorage;
-  } catch {
-    return null;
-  }
+  return clientStorage;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

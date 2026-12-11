@@ -1,11 +1,12 @@
 /**
- * A list of records kept under one localStorage key, shared by every screen.
+ * A list of records kept under one browser-storage key, shared by every screen.
  * Storage is the source of truth, so another tab's changes show up here and a
  * write only ever changes the records it names. A refused write stays in
  * memory and is retried through saveHealth.
  */
 
 import { useSyncExternalStore } from 'react';
+import { clientStorage } from './clientStorage';
 import { persist } from './saveHealth';
 
 type Row = { id: string };
@@ -43,7 +44,7 @@ export function createCollection<T extends Row>(key: string, parse: (value: unkn
 
   const read = (): string | null => {
     try {
-      return globalThis.localStorage?.getItem(key) ?? null;
+      return clientStorage.getItem(key);
     } catch {
       return null;
     }

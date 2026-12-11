@@ -1,3 +1,4 @@
+import { clientStorage } from './clientStorage';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   BlankMetadata,
@@ -131,7 +132,7 @@ const THEME_COLOR: Record<Theme, string> = { dark: '#0a0e0c', light: '#ffffff' }
 
 function readAppearance(): Appearance {
   try {
-    const store = globalThis.localStorage;
+    const store = clientStorage;
     const saved = store?.getItem(APPEARANCE_KEY);
     if (saved === 'dark' || saved === 'light' || saved === 'system') return saved;
     const legacy = store?.getItem(LEGACY_THEME_KEY);
@@ -161,7 +162,7 @@ function useTheme(): { appearance: Appearance; theme: Theme; setAppearance: (nex
   const setAppearance = useCallback((next: Appearance) => {
     setAppearanceState(next);
     try {
-      globalThis.localStorage?.setItem(APPEARANCE_KEY, next);
+      clientStorage.setItem(APPEARANCE_KEY, next);
     } catch {
       // Storage can be unavailable (private mode); the choice still applies for this visit.
     }
@@ -176,7 +177,7 @@ const RAIL_KEY = 'blanklearn:rail';
 function useRailOpen(): [boolean, (open: boolean) => void] {
   const [open, setOpen] = useState<boolean>(() => {
     try {
-      return globalThis.localStorage?.getItem(RAIL_KEY) !== 'closed';
+      return clientStorage.getItem(RAIL_KEY) !== 'closed';
     } catch {
       return true;
     }
@@ -184,8 +185,8 @@ function useRailOpen(): [boolean, (open: boolean) => void] {
   const update = useCallback((next: boolean) => {
     setOpen(next);
     try {
-      if (next) globalThis.localStorage?.removeItem(RAIL_KEY);
-      else globalThis.localStorage?.setItem(RAIL_KEY, 'closed');
+      if (next) clientStorage.removeItem(RAIL_KEY);
+      else clientStorage.setItem(RAIL_KEY, 'closed');
     } catch {
       // Storage can be unavailable; the choice still applies for this visit.
     }

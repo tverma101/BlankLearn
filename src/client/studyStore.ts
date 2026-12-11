@@ -1,3 +1,4 @@
+import { clientStorage } from './clientStorage';
 import type { CardEdits } from '../core/facts';
 import { hydrateReviewItem, type ReviewItem } from '../core/review';
 import type { LearnState, QuestionType, TestAnswer, TestPaper } from '../core/study';
@@ -272,7 +273,7 @@ export function progressFrom(value: unknown): SetProgress {
 export function loadProgress(setId: string): SetProgress {
   try {
     // Progress the browser refused to store stays in use for this visit until a retry saves it.
-    const raw = unsavedValue(PREFIX + setId) ?? localStorage.getItem(PREFIX + setId);
+    const raw = unsavedValue(PREFIX + setId) ?? clientStorage.getItem(PREFIX + setId);
     if (!raw) return { ...EMPTY };
     return progressFrom(JSON.parse(raw));
   } catch {
@@ -289,7 +290,7 @@ export function saveProgress(setId: string, progress: SetProgress): boolean {
 export function clearProgress(setId: string): void {
   forgetWrite(PREFIX + setId);
   try {
-    localStorage.removeItem(PREFIX + setId);
+    clientStorage.removeItem(PREFIX + setId);
   } catch {
     // Nothing to clear.
   }
@@ -299,9 +300,10 @@ export function clearProgress(setId: string): void {
 export function clearAllProgress(): void {
   let ids: string[] = [];
   try {
-    ids = Object.keys(localStorage)
-      .filter((key) => key.startsWith(PREFIX))
-      .map((key) => key.slice(PREFIX.length));
+    for (let i = 0; i < clientStorage.length; i += 1) {
+      const key = clientStorage.key(i);
+      if (key?.startsWith(PREFIX)) ids.push(key.slice(PREFIX.length));
+    }
   } catch {
     // Storage blocked: nothing stored to clear.
   }

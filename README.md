@@ -111,7 +111,7 @@ sidebar, or pick System in Settings to follow your device.
   own address (`#/dashboard`, `#/create`, `#/settings/ai`, …).
 - Phones get a bottom navigation bar, with flashcard and learn controls in a
   floating bar above it.
-- Your work saves automatically in the browser (localStorage; no cookies, no
+- Your work saves automatically in the browser (IndexedDB; no cookies, no
   account). Settings can download a backup of everything, restore it on another
   device, ask the browser to protect the data, or delete it all.
 - Optional AI, bring your own key. Register connections in Settings → AI

@@ -2,6 +2,7 @@
  * The order of the library's sets. The choice is remembered in this browser
  * (blanklearn:library-sort); progress comes from storage, like the rows show.
  */
+import { clientStorage } from './clientStorage';
 import { dueCount } from './progress';
 import type { RecentQuiz } from './recent';
 import { loadProgress, type SetProgress } from './studyStore';
@@ -17,7 +18,7 @@ export const LIBRARY_SORTS: ReadonlyArray<[LibrarySort, string]> = [
 
 export function readLibrarySort(): LibrarySort {
   try {
-    const saved = globalThis.localStorage?.getItem(LIBRARY_SORT_KEY);
+    const saved = clientStorage.getItem(LIBRARY_SORT_KEY);
     return LIBRARY_SORTS.find(([id]) => id === saved)?.[0] ?? 'recent';
   } catch {
     return 'recent';

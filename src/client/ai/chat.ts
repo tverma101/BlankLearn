@@ -3,6 +3,7 @@
  * and reading cards out of a reply. Pure apart from load/save; no network here.
  */
 
+import { clientStorage } from '../clientStorage';
 import { parseRoute, routeHash } from '../route';
 import type { CardPair } from '../cardIO';
 import type { ChatTurn } from './providers';
@@ -276,7 +277,7 @@ export function parseChat(raw: string | null): ChatMessage[] {
 
 export function loadChat(): ChatMessage[] {
   try {
-    return parseChat(globalThis.localStorage?.getItem(CHAT_KEY) ?? null);
+    return parseChat(clientStorage.getItem(CHAT_KEY) ?? null);
   } catch {
     return [];
   }
@@ -300,7 +301,7 @@ export function parseChatChoice(raw: string | null): AiChoice | null {
 
 export function loadChatChoice(): AiChoice | null {
   try {
-    return parseChatChoice(globalThis.localStorage?.getItem(CHAT_MODEL_KEY) ?? null);
+    return parseChatChoice(clientStorage.getItem(CHAT_MODEL_KEY) ?? null);
   } catch {
     return null;
   }
@@ -308,8 +309,8 @@ export function loadChatChoice(): AiChoice | null {
 
 export function saveChatChoice(choice: AiChoice | null): void {
   try {
-    if (choice) globalThis.localStorage?.setItem(CHAT_MODEL_KEY, JSON.stringify(choice));
-    else globalThis.localStorage?.removeItem(CHAT_MODEL_KEY);
+    if (choice) clientStorage.setItem(CHAT_MODEL_KEY, JSON.stringify(choice));
+    else clientStorage.removeItem(CHAT_MODEL_KEY);
   } catch {
     // Blocked storage: the choice lasts for this visit.
   }
@@ -317,8 +318,8 @@ export function saveChatChoice(choice: AiChoice | null): void {
 
 export function saveChat(messages: readonly ChatMessage[]): void {
   try {
-    if (messages.length) globalThis.localStorage?.setItem(CHAT_KEY, JSON.stringify(messages.slice(-MAX_MESSAGES)));
-    else globalThis.localStorage?.removeItem(CHAT_KEY);
+    if (messages.length) clientStorage.setItem(CHAT_KEY, JSON.stringify(messages.slice(-MAX_MESSAGES)));
+    else clientStorage.removeItem(CHAT_KEY);
   } catch {
     // Storage full or blocked: the chat lasts for this visit.
   }

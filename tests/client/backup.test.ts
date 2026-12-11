@@ -8,7 +8,7 @@ import { createQuiz, quizStore, recordQuizOutcomes } from '../../src/client/quiz
 beforeEach(() => localStorage.clear());
 
 describe('full backup', () => {
-  it('round-trips every BlankLearn key and ignores other sites\' keys', () => {
+  it('round-trips every BlankLearn key and ignores other sites\' keys', async () => {
     localStorage.setItem('blanklearn:recent:v1', '[]');
     localStorage.setItem('blanklearn:set:v1:abcd1234', '{"starred":[]}');
     localStorage.setItem('other-app', 'x');
@@ -17,18 +17,18 @@ describe('full backup', () => {
     expect(backup?.entries).toEqual({ 'blanklearn:recent:v1': '[]', 'blanklearn:set:v1:abcd1234': '{"starred":[]}' });
 
     localStorage.setItem('blanklearn:set:v1:ffffffff', 'old');
-    expect(restoreFullBackup(backup!)).toBe(true);
+    expect(await restoreFullBackup(backup!)).toBe(true);
     expect(ownKeys()).toEqual(['blanklearn:recent:v1', 'blanklearn:set:v1:abcd1234']);
     expect(localStorage.getItem('other-app')).toBe('x');
   });
 
-  it('round-trips speech preferences in a full backup', () => {
+  it('round-trips speech preferences in a full backup', async () => {
     const prefs = JSON.stringify({ termLang: 'fr-FR', definitionLang: 'en-GB', autoplay: true });
     localStorage.setItem('blanklearn:speech:v1', prefs);
     const backup = parseFullBackup(buildFullBackup(new Date('2026-12-07T00:00:00Z')));
     expect(backup?.entries['blanklearn:speech:v1']).toBe(prefs);
     localStorage.clear();
-    expect(restoreFullBackup(backup!)).toBe(true);
+    expect(await restoreFullBackup(backup!)).toBe(true);
     expect(localStorage.getItem('blanklearn:speech:v1')).toBe(prefs);
   });
 
@@ -79,16 +79,16 @@ describe('full backup', () => {
     expect(Object.keys(backup?.entries ?? {})).toEqual(['blanklearn:recent:v1']);
   });
 
-  it('scrubs secrets planted in settings on restore and export', () => {
+  it('scrubs secrets planted in settings on restore and export', async () => {
     const settings = JSON.stringify({ dailyGoal: 20, ai: { connections: [{ id: 'openai', type: 'openai', apiKey: 'sk-planted', picked: ['gpt-5-mini'] }], active: null } });
     const backup = parseFullBackup(JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:settings:v1': settings } }));
     expect(JSON.stringify(backup)).not.toContain('sk-planted');
-    expect(restoreFullBackup(backup!)).toBe(true);
+    expect(await restoreFullBackup(backup!)).toBe(true);
     expect(localStorage.getItem('blanklearn:settings:v1')).not.toContain('sk-planted');
     expect(buildFullBackup()).not.toContain('sk-planted');
   });
 
-  it('round-trips quiz review boxes inside the quizzes entry (#281)', () => {
+  it('round-trips quiz review boxes inside the quizzes entry (#281)', async () => {
     const quiz = createQuiz({
       title: 'Cells',
       questions: [{ prompt: 'Which organelle makes ATP?', choices: ['Nucleus', 'Mitochondria'], answer: 1, why: '' }]
@@ -97,7 +97,7 @@ describe('full backup', () => {
     const backup = parseFullBackup(buildFullBackup(new Date('2026-12-07T00:00:00Z')));
     expect(backup?.entries['blanklearn:quizzes:v1']).toContain('"review"');
     localStorage.clear();
-    expect(restoreFullBackup(backup!)).toBe(true);
+    expect(await restoreFullBackup(backup!)).toBe(true);
     expect(quizStore.get(quiz.id)?.review).toEqual({
       '0': {
         box: 1,

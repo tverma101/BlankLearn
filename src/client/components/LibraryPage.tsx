@@ -3,6 +3,7 @@
  * Search looks everywhere; rows can be ticked for set actions, dragged onto
  * a folder, or moved from the keyboard with "Move to folder".
  */
+import { clientStorage } from '../clientStorage';
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { CardPair, SetBackup } from '../cardIO';
 import { LIBRARY_SORT_KEY, LIBRARY_SORTS, readLibrarySort, sortLibrary, type LibrarySort } from '../librarySort';
@@ -238,7 +239,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   const setSort = (next: LibrarySort) => {
     setSortState(next);
     try {
-      localStorage.setItem(LIBRARY_SORT_KEY, next);
+      clientStorage.setItem(LIBRARY_SORT_KEY, next);
     } catch {
       // Private window refusing storage: the order still applies this visit.
     }

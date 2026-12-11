@@ -12,6 +12,7 @@ import {
   usedBytes
 } from '../backup';
 import { forgetAllKeys } from '../ai/keyStore';
+import { clientStorageKind } from '../clientStorage';
 import { unsavedEntries } from '../saveHealth';
 import { downloadTextFile } from '../exportAnki';
 import { routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from '../route';
@@ -227,7 +228,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 }
               >
                 <span className="meta settings-usage">
-                  {setCount} {setCount === 1 ? 'set' : 'sets'} · {formatBytes(bytes)} of ~5 MB
+                  {setCount} {setCount === 1 ? 'set' : 'sets'} · {formatBytes(bytes)} in {clientStorageKind() === 'indexeddb' ? 'IndexedDB' : 'browser storage'}
                 </span>
               </Row>
               <Row
@@ -308,8 +309,8 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                         setConfirm(null);
                         setPending(null);
                         // A backup brings its own connections, so a saved key could go to a server the file names.
-                        void forgetAllKeys().then(() => {
-                          if (restoreFullBackup(pending)) onDataReplaced();
+                        void forgetAllKeys().then(async () => {
+                          if (await restoreFullBackup(pending)) onDataReplaced();
                           else setStatus({ ok: false, text: 'The browser refused to store the backup (storage full?). Your work is unchanged.' });
                         });
                       }}

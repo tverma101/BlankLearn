@@ -3,6 +3,7 @@
  * key is never part of settings (see ai/keyStore.ts).
  */
 
+import { clientStorage } from './clientStorage';
 import { EMPTY_AI, parseAiSettings, type AiSettings } from './ai/connections';
 import { persist } from './saveHealth';
 
@@ -60,7 +61,7 @@ export function parseSettings(raw: string | null): Settings {
 
 export function loadSettings(): Settings {
   try {
-    return parseSettings(globalThis.localStorage?.getItem(SETTINGS_KEY) ?? null);
+    return parseSettings(clientStorage.getItem(SETTINGS_KEY) ?? null);
   } catch {
     return parseSettings(null);
   }

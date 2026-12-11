@@ -76,7 +76,7 @@ connectivity probe). The exposure rules above hold unchanged: generate,
 test and learn replies are stripped of answer keys by the same builders
 the server uses, grading replays inside the worker, and only grading
 results carry expected answers back — as over HTTP. The worker is
-stateless and stores nothing: no answer key enters localStorage, a
+stateless and stores nothing: no answer key enters browser storage, a
 backup, a URL or an ordinary page message beyond those grading replies.
 Bring-your-own-key AI is unaffected and still needs a connection to the
 learner's own provider.
@@ -89,8 +89,8 @@ side panel while studying). It never touches the cloze engine, grading or answer
 
 - **Keys stay on this device** (`src/client/ai/keyStore.ts`), one per
   connection id, so a request only carries the key given for that connection.
-  They are used from the tab's memory. They are never written to localStorage,
-  sessionStorage, cookies, the URL, a backup file or BlankLearn's server.
+  They are used from the tab's memory. They are never written to the library's
+  IndexedDB store, localStorage, sessionStorage, cookies, the URL, a backup file or BlankLearn's server.
   Saved settings hold only non-secret connection details (name, type, a
   custom server address, chosen models, the provider's model list); parsing
   drops any other field, so a key pasted into a settings file is not kept.
@@ -98,7 +98,7 @@ side panel while studying). It never touches the cloze engine, grading or answer
   this device" is ticked by default when adding a key; unticked, a reload
   forgets it. A remembered key is kept in IndexedDB (`src/client/ai/keyVault.ts`),
   AES-GCM encrypted with a WebCrypto key the browser won't export. That keeps
-  it out of anything that copies localStorage. It does **not** protect against
+  it out of the library store and anything that copies it. It does **not** protect against
   script running on this origin, an extension, or someone using the same
   browser profile: each can use the key as the app does. So the page must keep
   refusing raw HTML and model-written code (below). **Forget key**, removing
@@ -237,11 +237,12 @@ side panel while studying). It never touches the cloze engine, grading or answer
 
 ## Saved data and backups
 
-Everything is saved in localStorage under `blanklearn:` keys, not in cookies,
-which would travel to the server with every request and hold only 4 KB.
+Everything is saved in IndexedDB under the existing `blanklearn:` keys, not in cookies,
+which would travel to the server with every request and hold only 4 KB. The first launch
+migrates those keys out of localStorage only after reading the IndexedDB copy back.
 Settings → "your data" downloads all of it as one JSON backup
 (`blanklearn-backup-v1`). Restoring accepts only known BlankLearn keys,
 replaces this browser's data after a confirm (forgetting AI keys first), and puts the old data back if
-storage refuses the write. AI keys are never in localStorage, so they are never in a
+storage refuses the write. AI keys are never in the library store, so they are never in a
 backup.
 
