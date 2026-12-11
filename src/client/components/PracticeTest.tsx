@@ -150,6 +150,17 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
     else void grade();
   };
 
+  /** Abandon this paper and its saved draft, back to the test setup. */
+  const discard = () => {
+    setPaper(null);
+    setRequest(null);
+    setResult(null);
+    setConfirming(false);
+    answersRef.current = {};
+    setAnswers({});
+    onDraftChange?.(null);
+  };
+
   /** Back to the paper, at the first question still blank. */
   const keepWorking = () => {
     setConfirming(false);
@@ -246,14 +257,7 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
                 Retake missed
               </button>
             )}
-            <button
-              type="button"
-              className="btn btn-link"
-              onClick={() => {
-                setPaper(null);
-                onDraftChange?.(null);
-              }}
-            >
+            <button type="button" className="btn btn-link" onClick={discard}>
               New test
             </button>
           </div>
@@ -271,6 +275,13 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
           <Question key={q.id} q={q} number={index + 1} answer={answers[q.id]} result={byId.get(q.id)} onAnswer={(v) => set(q.id, v)} onAsk={onAsk} />
         ))}
       </section>
+      {!result && (
+        <div className="btn-row">
+          <button type="button" className="btn btn-link" onClick={discard}>
+            Discard test
+          </button>
+        </div>
+      )}
       {error && <p className="field-error" role="alert">{error}</p>}
       {!result && confirming && answered < paper.questions.length && (
         <div className="footbar">
