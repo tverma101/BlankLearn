@@ -28,8 +28,11 @@ import {
   createBlockCapPolicy,
   difficultyKeepCount,
   duplicateProseBlockIndex,
+  kindAllowedAtLevel,
   readCounterOption,
 } from './selection-policy.js';
+import { difficultyLevelFor } from './difficulty.js';
+import type { DifficultyLevel } from './types.js';
 
 /**
  * Apply final safety constraints to the selector's output. The selector owns
@@ -52,6 +55,11 @@ export function buildFinalSelection(args: {
   target: number;
   /** Slider used to ramp the safe-term pool after constraints settle. */
   difficulty: number;
+  /** Named level for kind gates (ENG-7); derived from `difficulty` when absent. */
+  difficultyLevel?: DifficultyLevel;
+  /** Whether math candidates may refill; derived from the level when absent.
+   * An explicit caller option wins over the Expert-only level gate. */
+  includeMathExpressions?: boolean;
   /** Eligible complete terms the selector did not choose. */
   backfillCandidates?: Candidate[];
   /** Lowest score a refill candidate may have; keeps quality above quota. */
@@ -99,6 +107,13 @@ export function buildFinalSelection(args: {
   const illustrativeIndex = buildRangeIndex(
     (parsed.illustrativeSpans ?? []).map((span) => span.range),
   );
+  // Narrative sentences are not cloze content (see the late pass below).
+  // Automatic pools exclude them from the start (ENG-7) so the difficulty
+  // ramp ranks and caps the real safe pool, not filler that would only be
+  // removed later. Forced includes never pass through these pools.
+  const narrativeIndex = args.narrativeIndex;
+  const isNarrativeRange = (range: SourceRange): boolean =>
+    narrativeIndex?.overlaps(range.start, range.end) ?? false;
   const tableHeaderBlockIds = new Set(
     parsed.blocks
       .filter((block) => block.type === 'table-cell' && block.isTableHeader)
@@ -283,7 +298,9 @@ export function buildFinalSelection(args: {
   // authoritative for quality/density/spacing: orchestration only caps at an
   // explicit target and never resurrects candidates it rejected.
   const autoPool = dedupePrepared(
-    args.selectedCandidates.map(prepare).filter((e): e is PreparedCandidate => e !== null),
+    args.selectedCandidates
+      .map(prepare)
+      .filter((e): e is PreparedCandidate => e !== null && !isNarrativeRange(e.range)),
   ).sort(comparePreparedScore);
   for (const prepared of autoPool) consideredAuto(prepared);
 
@@ -381,12 +398,26 @@ export function buildFinalSelection(args: {
     return phraseStart !== undefined && phraseStart < prepared.range.start;
   };
 
+  const level = args.difficultyLevel ?? difficultyLevelFor(args.difficulty);
+  const mathAllowed =
+    args.includeMathExpressions ?? (level === 'expert');
   const tryRefill = (
     prepared: PreparedCandidate,
     gap: number,
     skipTruncated: boolean,
   ): boolean => {
     if (final.length >= args.target) return false;
+    // ENG-7 kind tiers apply to every refill pool, so a seed or backfill
+    // term cannot reintroduce a kind the level does not test (numbers below
+    // Demanding, multiword terms at Gentle). Math follows the caller's
+    // resolved option, which may enable it below Expert.
+    if (isNarrativeRange(prepared.range)) return false;
+    const kind = prepared.candidate.kind;
+    if (kind === 'math') {
+      if (!mathAllowed) return false;
+    } else if (!kindAllowedAtLevel(level, kind)) {
+      return false;
+    }
     if (skipTruncated && isTruncatedSubterm(prepared)) return false;
     if (finalIndex.overlaps(prepared.range.start, prepared.range.end)) return false;
     // A rejected manual include stays rejected; refill must not resurrect
@@ -448,10 +479,38 @@ export function buildFinalSelection(args: {
       };
     })());
 
+  // Object/complement seeds are definition-side answers from their owner.
+  // They refill after ordinary backfill (see below) and again into slots
+  // the ramp frees, never displacing a selected blank. A seed is a complete
+  // answer, so the subterm guard does not apply; spacing, caps, repeats,
+  // visibility and the level kind tiers do.
+  let objectPoolCache: PreparedCandidate[] | null = null;
+  const objectPool = () =>
+    (objectPoolCache ??= dedupePrepared(
+      (args.objectCandidates ?? [])
+        .filter((candidate) => isRecord(candidate) && candidate.eligible === true)
+        .map(prepare)
+        .filter((entry): entry is PreparedCandidate => entry !== null),
+    ).sort(comparePreparedScore));
+
   if (args.target > 0 && final.length < args.target) {
     for (const prepared of late().priority) {
       if (final.length >= args.target) break;
       tryRefill(prepared, objectSeedMinGap, false);
+    }
+    // Definition-side seeds whose sentence already has a blank (their card
+    // term) refill before backfill extractor terms in that sentence: a
+    // supporting phrase must not take the block-cap slot the definition
+    // answer needs. Seeds in untouched blocks keep the original order
+    // after backfill, so a generic object word cannot take the only slot
+    // from a stronger extractor term on a one-sentence note.
+    {
+      const seededBlocks = new Set(final.map((entry) => entry.blockId));
+      for (const prepared of objectPool()) {
+        if (final.length >= args.target) break;
+        if (!seededBlocks.has(prepared.blockId)) continue;
+        tryRefill(prepared, objectSeedMinGap, false);
+      }
     }
     for (const prepared of backfillPool) {
       if (final.length >= args.target) break;
@@ -461,56 +520,99 @@ export function buildFinalSelection(args: {
       if (final.length >= args.target) break;
       tryRefill(prepared, objectSeedMinGap, false);
     }
+    if (final.length < args.target && objectPool().length > 0) {
+      for (const prepared of objectPool()) {
+        if (final.length >= args.target) break;
+        tryRefill(prepared, objectSeedMinGap, false);
+      }
+    }
   }
 
   // The word-density target is aspirational on a normal note: proof, answer
   // visibility, caps and spacing leave far fewer safe distinct terms than
   // blanks-per-100-words asks for. Ramp the final count against that safe
-  // pool so difficulty actually changes the quiz size. A caller-supplied
-  // target is an instruction, not a heuristic; an override include is
-  // explicit intent. Both opt out of the automatic ramp entirely.
+  // pool so difficulty actually changes the quiz size. The ramp runs after
+  // every refill pool (ENG-7): ranked key-fact coverage is chosen first and
+  // the level share then caps density, so no late pool can silently undo
+  // the level. A caller-supplied target is an instruction, not a heuristic;
+  // an override include is explicit intent. Both opt out of the ramp.
   let result = final;
+  let rampRan = false;
+  let keptAllSafeTerms = false;
+  let safePoolTotal = 0;
+  let rampKeepTotal = 0;
   if (args.explicitTarget === null && !final.some((entry) => entry.forced)) {
+    rampRan = true;
+    safePoolTotal = final.length;
     const keepTotal = difficultyKeepCount(final.length, args.difficulty);
+    rampKeepTotal = keepTotal;
+    keptAllSafeTerms = keepTotal >= final.length;
     if (keepTotal < final.length) {
-      const keepRanges = new Set(
-        [...final]
-          .sort(comparePreparedScore)
-          .slice(0, keepTotal)
-          .map((entry) => rangeKeyOf(entry.range)),
-      );
+      // Ranked key-fact coverage first (ENG-7): keep the best blank from as
+      // many blocks as the share allows before spending a second slot in a
+      // block that already has one, then fill by score. A plain score trim
+      // drops the last fact on a short guide (its blank is merely latest in
+      // document order among tied seed scores) while a duplicate in an
+      // early block survives; coverage-first keeps one blank per fact area.
+      const sorted = [...final].sort(comparePreparedScore);
+      const keepRanges = new Set<string>();
+      const seenBlocks = new Set<string>();
+      for (const entry of sorted) {
+        if (keepRanges.size >= keepTotal) break;
+        const block = entry.blockId;
+        if (seenBlocks.has(block)) continue;
+        seenBlocks.add(block);
+        keepRanges.add(rangeKeyOf(entry.range));
+      }
+      // Fill remaining slots with definition-side seeds (fact/object)
+      // before extractor terms: a seed is the note's own card answer, so it
+      // outranks a supporting phrase that merely scored well.
+      const seedFirst = (entry: PreparedCandidate): number =>
+        entry.candidate.origin === 'fact-seed' || entry.candidate.origin === 'object-seed'
+          ? 0
+          : 1;
+      for (const entry of [...sorted].sort(
+        (a, b) => seedFirst(a) - seedFirst(b) || comparePreparedScore(a, b),
+      )) {
+        if (keepRanges.size >= keepTotal) break;
+        keepRanges.add(rangeKeyOf(entry.range));
+      }
       result = final.filter((entry) => keepRanges.has(rangeKeyOf(entry.range)));
     }
   }
 
-  // Object/complement seeds run after the difficulty ramp. They never
-  // displace a selected or backfilled blank, and they see the caps and
-  // spacing the ramp actually kept — not a slot that a lower-scored backfill
-  // is about to lose. A seed is a complete answer from its owner, so the
-  // subterm guard does not apply; spacing, caps, repeats and visibility do.
-  let objectPoolCache: PreparedCandidate[] | null = null;
-  const objectPool = () =>
-    (objectPoolCache ??= dedupePrepared(
-      (args.objectCandidates ?? [])
-        .filter((candidate) => isRecord(candidate) && candidate.eligible === true)
-        .map(prepare)
-        .filter((entry): entry is PreparedCandidate => entry !== null),
-    ).sort(comparePreparedScore));
-  if (args.target > 0 && result.length < args.target && objectPool().length > 0) {
+  // Trimming by the ramp can drop the blank that covered a duplicate
+  // occurrence of a kept answer (`proton gradient` covering `protons`), so
+  // re-run the visibility fixed point on the ramped set. Safety outranks
+  // density: a leaked blank is removed, never kept to hit the share.
+  if (rampRan && result.length > 0) {
+    while (result.length > 0) {
+      const leaked = visibility.leakedKeys(visibilityEntries(result));
+      if (leaked.size === 0) break;
+      const next = result.filter((entry) => entry.forced || !leaked.has(entry.normalizedKey));
+      if (next.length === result.length) break;
+      result = next;
+    }
+  }
+
+  // The ramp may have freed a block-cap slot that blocked a definition-side
+  // object seed earlier (a seed in a sentence whose extractor phrases filled
+  // the cap). Refill freed slots from the object pool only, never above the
+  // level share: coverage keeps its count, definitions keep their priority.
+  if (rampRan && result.length < rampKeepTotal && objectPool().length > 0) {
     resetFinal(result);
     for (const prepared of objectPool()) {
-      if (final.length >= args.target) break;
+      if (final.length >= rampKeepTotal) break;
       tryRefill(prepared, objectSeedMinGap, false);
     }
     result = final;
   }
 
-  // Narrative prose is not a question. Remove automatic narrative blanks
-  // after the ramp and object pass have settled the quiz, then refill those
-  // exact slots from non-narrative terms. A manual include stays
-  // user-controlled. Filtering after the ramp preserves the real blanks the
-  // ramp kept instead of shrinking the whole exercise with the filler.
-  const narrativeIndex = args.narrativeIndex;
+  // Narrative prose is not a question. Automatic pools already exclude
+  // narrative ranges above; this late pass is the safety net for anything
+  // that slipped through. It removes automatic narrative blanks and refills
+  // those exact slots from non-narrative terms, preserving the settled
+  // count. A manual include stays user-controlled.
   if (narrativeIndex !== undefined) {
     const settledCount = result.length;
     const narrativeFree = (entry: PreparedCandidate): boolean =>
@@ -536,6 +638,27 @@ export function buildFinalSelection(args: {
       }
       result = final;
     }
+  }
+
+  // Passage exhausted (ENG-7): every safe term the level admits was kept,
+  // yet the density target still asks for more. Say so with the existing
+  // TARGET_CLAMPED warning instead of letting a higher slider silently
+  // repeat the same set. Counts only; the message never names an answer.
+  if (
+    level === 'expert' &&
+    rampRan &&
+    keptAllSafeTerms &&
+    safePoolTotal > 0 &&
+    safePoolTotal < args.target &&
+    result.length > 0 &&
+    args.warnings
+  ) {
+    args.warnings.push({
+      code: 'TARGET_CLAMPED',
+      message:
+        `Passage exhausted at this difficulty: only ${safePoolTotal} safe blank(s) ` +
+        `could be produced, fewer than the ${args.target} the density target asks for.`,
+    });
   }
   return result;
 }

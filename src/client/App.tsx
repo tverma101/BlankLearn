@@ -2397,7 +2397,7 @@ export default function App() {
                 {blanks.length === 0 ? (
                   <div className="no-blanks">
                     <h3 className="card-title">No blanks at this difficulty</h3>
-                    <p>Try Hard, or add more detail to your notes.</p>
+                    <p>Try Expert, or add more detail to your notes.</p>
                   </div>
                 ) : (
                   <Suspense fallback={<div className="card sheet is-loading" aria-busy="true" aria-label="Loading blanks" />}>

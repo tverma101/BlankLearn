@@ -306,6 +306,8 @@ export function generateClozeInternal(
     explicitTarget,
     target: selectionTarget,
     difficulty: request.difficultyValue,
+    difficultyLevel: difficulty.level,
+    includeMathExpressions: difficulty.includeMathExpressions,
     backfillCandidates: extractionForSelect.filter((candidate) => !isFillOnlySeed(candidate)),
     lateCandidates: seeds.factCandidates,
     objectCandidates: seeds.objectCandidates,

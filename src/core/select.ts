@@ -16,6 +16,7 @@ import {
   createBlockCapPolicy,
   duplicateProseBlockIndex,
   isBareInfinitive,
+  kindAllowedAtLevel,
   readCounterOption,
 } from './selection-policy.js';
 
@@ -229,6 +230,9 @@ export function selectCandidates(
     if (isContainedByPhrase(c)) return false;
     if (!phraseLengthOk(c)) return false;
     if (c.kind === 'math' && !resolved.includeMathExpressions) return false;
+    // ENG-7 kind tiers: numbers/quantities are Demanding+ (math handled
+    // above because an explicit option may enable it below Expert).
+    if (c.kind !== 'math' && !kindAllowedAtLevel(resolved.level, c.kind)) return false;
     // Defense in depth: even if a caller supplies stale eligibility flags,
     // automatic selection never blanks illustrative content.
     if (illustrativeIndex.overlaps(c.range.start, c.range.end)) return false;

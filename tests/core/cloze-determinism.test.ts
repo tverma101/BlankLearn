@@ -58,16 +58,69 @@ const DIFFICULTIES = [25, 50, 75, 100] as const;
  * No subject-matter blank disappeared: key-fact recall rises 119 -> 123/138.
  * Every hash changed because ALGORITHM_VERSION is part of the hashed
  * response.
+ *
+ * v42 (ENG-7) gives the slider named levels — Gentle/Focused/Demanding/
+ * Expert add numbers at 45 and math/no-hints at 75 — ramps the safe pool by
+ * per-level share after every refill pool (coverage-first trim), excludes
+ * narrative terms before the ramp, and warns TARGET_CLAMPED when an Expert
+ * pool is exhausted. At d50 the Demanding share now trims
+ * spanish-preterite's `habitual past actions` (its paired cue
+ * `imperfect tense` still covers the fact, so expected-fact recall at d50
+ * stays 1.000) and french-revolution's `symbol of royal authority`
+ * (returns at d75); neural-synapse gains a key fact at d50, so aggregate
+ * key-fact recall at difficulty >= 50 stays 123/138. Every hash changed because
+ * ALGORITHM_VERSION and the new `level`/`includeNumbers` resolution fields
+ * are part of the hashed response. See docs/QUALITY_BENCHMARK.md.
  */
-const GOLDEN: Record<string, readonly string[]> = {
-  'acid-base': ['2305a6a2c0afdbdf', '937e36b65ad16987', '87e0b6d53fb27508', '8135328b6c18229e'],
-  'binary-search': ['c49d540e457c9324', 'f16382a36d8885c9', '8d8ef76566ccd180', 'd56d2c1e2ea0ec08'],
-  'cell-energy': ['feb75bd306d0b852', '55506e8ae8d8eaa9', '88bd76784000cd3c', 'dbf5c8242ad2ad93'],
-  derivatives: ['dd65fe15112f5072', '2839dbae6dbcc443', '709e81d96ccb49d6', 'eef80004da156efa'],
-  'french-revolution': ['7ead52d0d4a0ec3f', '22fd73c492577028', 'caac97a9aa102add', '5179c13b7694edea'],
-  'neural-synapse': ['d78fc8fcb82363e8', '08ef6d85e652663a', 'a00e0f7faa78c1c6', 'e91e6711710f36c9'],
-  'spanish-preterite': ['1020935601deef54', '359022138955a50c', '3e5ddac36500ced9', 'a1ea679ef4687f36'],
-  thermodynamics: ['8934312d24363116', '0fa621040fe82188', 'ec7cf382cd1245ca', 'd2e41139fe2007d3'],
+const GOLDEN: Record<string, string[]> = {
+  "acid-base": [
+    "31babc33107c5c04",
+    "5e8cce561b76a97c",
+    "0dcb989578ba5b96",
+    "4e4df533bda3ddf2"
+  ],
+  "binary-search": [
+    "d63c0ce198d7afa0",
+    "8d7678abdef6889a",
+    "9bc7f4b7819073ac",
+    "0e6ec8005af17cc4"
+  ],
+  "cell-energy": [
+    "5ea55ccd364b8449",
+    "3a79b56f5c1b1d59",
+    "7bae45ae14fe21a4",
+    "e291042bdf693cbb"
+  ],
+  "derivatives": [
+    "58c134bbe4222681",
+    "3ba85124447d467a",
+    "79391ecd99710503",
+    "c5011efeb2c5b69f"
+  ],
+  "french-revolution": [
+    "e1e55ce134b825bd",
+    "d9521c7721cb8476",
+    "75f25dc763a2ee36",
+    "b4f77c5d086b48d9"
+  ],
+  "neural-synapse": [
+    "1eb4beaf6af1181b",
+    "b19d232edf09ad53",
+    "20de5884d5fe2960",
+    "5681b2829bd2676c"
+  ],
+  "spanish-preterite": [
+    "cb63c36972b4b4e6",
+    "ef548bcb8f631585",
+    "9b807f7f0dfbf77c",
+    "898b119687fad24b"
+  ],
+  "thermodynamics": [
+    "0015354b5438a8a9",
+    "d10c87c0499b2c64",
+    "51d13645a5c862a7",
+    "9ffb751b494234da"
+  ]
 };
 
 describe('deterministic cloze output', () => {

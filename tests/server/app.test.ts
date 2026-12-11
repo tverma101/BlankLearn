@@ -52,9 +52,11 @@ function fakeGenerate(input: GenerationInput): GenerateResponse {
     algorithmVersion: 'blanklearn-cloze-v21',
     difficulty: {
       slider: input.difficulty,
+      level: 'focused',
       blanksPer100Words: 10,
       phraseMaxWords: 2,
       includeMathExpressions: false,
+      includeNumbers: false,
       hintLevel: 'length',
       minCandidateScore: 0.5
     },

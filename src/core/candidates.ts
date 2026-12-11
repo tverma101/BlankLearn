@@ -926,7 +926,13 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
               : enumerationLabel
                 ? ['structural-label']
                 : [];
-        pushTokenCandidate(tok, 'number', numberStart, tok.end, score, reasons, numberIneligible);
+        // ENG-7: numbers and quantities are Demanding+ content. Below that
+        // level they stay visible candidates' neighbours, never blanks.
+        const levelIneligible = resolved.includeNumbers ? [] : ['number-disabled-by-difficulty'];
+        pushTokenCandidate(tok, 'number', numberStart, tok.end, score, reasons, [
+          ...numberIneligible,
+          ...levelIneligible,
+        ]);
         if (quantity) {
           pushTokenCandidate(
             tok,
@@ -938,6 +944,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
             // `ATP` token during selection.
             10 + ctx.bonus,
             [...quantity.reasons, ...ctx.reasons],
+            levelIneligible,
           );
         }
         return;
