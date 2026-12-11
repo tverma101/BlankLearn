@@ -96,6 +96,13 @@ describe('mode drafts in stored progress', () => {
     expect(p.flashcardOrder).toEqual({ [a.id]: 0.5 });
   });
 
+  it('keeps a recall draft\'s round (checks and recalled cards), dropping malformed parts', () => {
+    const p = progressFrom({ recallDraft: { sectionTitle: null, text: 'half', phase: 'write', checks: 2, recalled: ['card_a', 7] } });
+    expect(p.recallDraft).toEqual({ sectionTitle: null, text: 'half', phase: 'write', checks: 2, recalled: ['card_a'] });
+    const bad = progressFrom({ recallDraft: { sectionTitle: null, text: 'half', phase: 'write', checks: 'soon', recalled: 'nope' } });
+    expect(bad.recallDraft).toEqual({ sectionTitle: null, text: 'half', phase: 'write' });
+  });
+
   it('drops a draft whose questions lack the fields their type renders', () => {
     const badChoice = { ...draft, paper: { testId: 't', questions: [{ id: 'q1', type: 'choice', answerSide: 'term', prompt: 'P' }], warnings: [] } };
     const badMatching = {

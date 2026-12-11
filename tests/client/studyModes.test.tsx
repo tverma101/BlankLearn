@@ -587,6 +587,25 @@ describe('mode work kept between visits', () => {
     expect(screen.getAllByRole('button', { name: /terms$/ }).length).toBeGreaterThan(0);
   });
 
+  it('resumes a later recall round without recording it as a first try', () => {
+    const onChecked = vi.fn();
+    const mitochondria = CARDS.find((c) => c.term.includes('Mitochondria')) ?? CARDS[0]!;
+    render(
+      <Recall
+        title="Notes"
+        notes={NOTES}
+        cards={CARDS}
+        best={null}
+        onChecked={onChecked}
+        onStudyMissed={() => {}}
+        draft={{ sectionTitle: null, text: 'the powerhouse', phase: 'write', checks: 1, recalled: [mitochondria.id] }}
+      />
+    );
+    expect(screen.getByText(new RegExp(`1 of ${CARDS.length} recalled`))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Check what I recalled' }));
+    expect(onChecked).not.toHaveBeenCalled();
+  });
+
   it('falls back to picking when the saved recall section is gone (#218)', () => {
     render(
       <Recall

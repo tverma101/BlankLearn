@@ -7,8 +7,18 @@ import { forgetWrite, persist, unsavedValue } from './saveHealth';
 /** An unfinished practice test: the exact request and paper, plus typed answers. Holds no answer key. */
 export type TestDraft = { request: TestRequest; paper: TestPaper; answers: Record<string, TestAnswer> };
 export type RecallPhase = 'pick' | 'read' | 'copy' | 'write' | 'checked' | 'review';
-/** Where a recall sitting was left: the picked part, what was written, and the step. */
-export type RecallDraft = { sectionTitle: string | null; text: string; phase: RecallPhase };
+/**
+ * Where a recall sitting was left: the picked part, what was written, and
+ * the step. `checks` and `recalled` carry the sitting's round with it, so
+ * resuming a later round is not recorded as a fresh first try.
+ */
+export type RecallDraft = {
+  sectionTitle: string | null;
+  text: string;
+  phase: RecallPhase;
+  checks?: number;
+  recalled?: string[];
+};
 
 export type AttemptMode = 'notes' | 'learn' | 'test' | 'review' | 'recall';
 /** How a recall attempt was checked: deterministically, or with the learner's own AI. */
@@ -188,10 +198,17 @@ function recallDraftOf(value: unknown): RecallDraft | null {
   if (!phases.includes(value.phase as RecallPhase)) return null;
   if (typeof value.text !== 'string' || value.text.length > 200_000) return null;
   if (value.sectionTitle !== null && value.sectionTitle !== undefined && typeof value.sectionTitle !== 'string') return null;
+  const checks =
+    typeof value.checks === 'number' && Number.isInteger(value.checks) && value.checks >= 1 && value.checks <= 100 ? value.checks : undefined;
+  const recalled = Array.isArray(value.recalled)
+    ? value.recalled.filter((id): id is string => typeof id === 'string' && id !== '').slice(0, 10_000)
+    : undefined;
   return {
     sectionTitle: typeof value.sectionTitle === 'string' && value.sectionTitle.length <= 500 ? value.sectionTitle : null,
     text: value.text,
-    phase: value.phase as RecallPhase
+    phase: value.phase as RecallPhase,
+    ...(checks !== undefined ? { checks } : {}),
+    ...(recalled ? { recalled } : {})
   };
 }
 
