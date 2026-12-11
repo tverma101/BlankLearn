@@ -185,6 +185,15 @@ describe('import rows that survive saving', () => {
     expect(fitFreshCards(pairs, have, 200)).toEqual({ fresh: [], skipped: 1, overflow: 3 });
     expect(fitFreshCards(pairs, have, 0)).toEqual({ fresh: pairs.slice(1), skipped: 1, overflow: 0 });
   });
+
+  it('counts a repeated term within the new cards themselves as skipped, not fresh', () => {
+    const pairs = [
+      { term: 'Osmosis', definition: 'First spelling' },
+      { term: 'osmosis', definition: 'Second spelling' },
+      { term: 'Diffusion', definition: 'Another card' }
+    ];
+    expect(fitFreshCards(pairs, new Set(), 0)).toEqual({ fresh: [pairs[0], pairs[2]], skipped: 1, overflow: 0 });
+  });
 });
 
 describe('set backups', () => {

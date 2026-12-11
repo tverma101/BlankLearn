@@ -298,7 +298,15 @@ export function fitFreshCards(
   haveTerms: ReadonlySet<string>,
   heldCount: number
 ): { fresh: CardPair[]; skipped: number; overflow: number } {
-  const freshAll = pairs.filter((pair) => !haveTerms.has(plainTerm(pair.term)));
+  // A term repeated within the new rows themselves is already there by the
+  // time its second row is considered, so only the first spelling is fresh.
+  const seen = new Set(haveTerms);
+  const freshAll = pairs.filter((pair) => {
+    const term = plainTerm(pair.term);
+    if (seen.has(term)) return false;
+    seen.add(term);
+    return true;
+  });
   const fresh = freshAll.slice(0, Math.max(0, MAX_CARDS - heldCount));
   return { fresh, skipped: pairs.length - freshAll.length, overflow: freshAll.length - fresh.length };
 }
