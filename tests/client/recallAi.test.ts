@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { checkRecallWithAi, parseRecallCheck, recalledFromVerdicts, recallCheckPrompt } from '../../src/client/ai/recall';
+import {
+  checkRecallWithAi,
+  parseRecallCheck,
+  recalledFromVerdicts,
+  recallCheckPrompt,
+  recallWriteUp
+} from '../../src/client/ai/recall';
 import type { AiSettings } from '../../src/client/ai/connections';
 import type { StudyCard } from '../../src/core/facts';
 import { startMockAiServer, type MockAiServer } from '../e2e/mock-ai-server';
@@ -44,6 +50,15 @@ let mock: MockAiServer | null = null;
 afterEach(async () => {
   await mock?.close();
   mock = null;
+});
+
+describe('recallWriteUp', () => {
+  it('never splits a character that takes two UTF-16 units at the limit', () => {
+    const text = `${'a'.repeat(5999)}𝄞bcdef`;
+    const writeUp = recallWriteUp(text);
+    expect(writeUp.endsWith('𝄞')).toBe(true);
+    expect([...writeUp]).toHaveLength(6000);
+  });
 });
 
 describe('AI recall check prompt and verdicts', () => {
@@ -129,6 +144,26 @@ describe('AI recall check prompt and verdicts', () => {
     const body = JSON.stringify(sent[0]?.body);
     expect(body).toContain('ONLY THIS SECTION');
     expect(body).not.toContain('A different section');
+  });
+
+  it('asks for enough output tokens to return a verdict for every card', async () => {
+    mock = await startMockAiServer();
+    const many = Array.from({ length: 40 }, (_, i) => ({
+      ...CARD_A,
+      id: `card_${String(i).padStart(16, '0')}`,
+      term: `Term ${i}`
+    }));
+    await expect(
+      checkRecallWithAi({
+        ai: ai(mock.baseUrl, 'mock-recall-bad'),
+        cards: many,
+        notes: 'notes',
+        text: 'write-up',
+        sectionTitle: null
+      })
+    ).rejects.toThrow();
+    const sent = mock.requests.filter((r) => r.url === '/v1/chat/completions');
+    expect((sent[0]?.body as { max_tokens?: number } | undefined)?.max_tokens).toBeGreaterThan(1800);
   });
 
   it('rejects malformed provider output, so the caller keeps the local result', async () => {

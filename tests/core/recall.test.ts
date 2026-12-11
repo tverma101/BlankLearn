@@ -36,6 +36,17 @@ describe('free recall check', () => {
     expect(checkRecall([card('h', 'ion')], 'mitochondrion').recalled).toEqual([]);
   });
 
+  it('treats a possessive as part of the word, not a word of its own', () => {
+    expect(checkRecall([card('x', "Baker's yeast")], 'baker yeast rises').recalled).toEqual(['x']);
+    expect(checkRecall([card('x', "Baker's yeast")], 'bakers yeast').recalled).toEqual(['x']);
+    expect(checkRecall([card('x', "O'Brien")], 'obrien').recalled).toEqual(['x']);
+  });
+
+  it('finds accented terms typed without the accent a keyboard lacks', () => {
+    expect(checkRecall([card('x', 'Café culture')], 'cafe culture').recalled).toEqual(['x']);
+    expect(checkRecall([card('x', 'Résumé')], 'my resume').recalled).toEqual(['x']);
+  });
+
   it('recalls nothing from empty text and is deterministic', () => {
     expect(checkRecall(CARDS, '   ')).toEqual({ recalled: [], missed: ['a', 'b', 'c', 'd', 'e', 'f'] });
     const text = 'Enzymes and mitochondria';
@@ -60,6 +71,11 @@ describe('recall sections', () => {
     expect(recallSections('# Only\n\ntext')).toEqual([]);
     expect(recallSections('# T\n## A\nx\n## B\ny').map((p) => p.title)).toEqual(['A', 'B']);
     expect(recallSections('---\ntitle: x\n---\n## A\nx\n## B\ny').map((p) => p.startLine)).toEqual([4, 6]);
+  });
+
+  it('keeps a four-backtick fence open past a three-backtick line inside it', () => {
+    const md = ['# T', '## A', '````', '```md', '## not a heading', '```', '````', '## B', 'x', '## C', 'y'].join('\n');
+    expect(recallSections(md).map((p) => p.title)).toEqual(['A', 'B', 'C']);
   });
 
   it('picks the cards whose line falls in a part; added cards stay in the whole notes', () => {
@@ -118,6 +134,19 @@ describe('typing it out', () => {
       'It costs $5.',
       'E = mc^2 × ( 1 )'
     ]);
+  });
+
+  it('keeps code verbatim past a shorter fence line inside a longer fence', () => {
+    const md = ['````', '```', '**not bold**', '```', '````'].join('\n');
+    expect(typingText(md)).toBe('**not bold**');
+  });
+
+  it('composes decomposed accents so an IME can type the line', () => {
+    // Notes saved decomposed (e + combining acute) type as one composed
+    // character (é), which is what a keyboard produces; otherwise the
+    // learner's keystroke never matches the decomposed target.
+    expect(typingText('Le café fermé.')).toBe('Le café fermé.');
+    expect([...typingText('café')]).toHaveLength(4);
   });
 
   it('is deterministic', () => {

@@ -74,19 +74,22 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
   });
   const [section, setSection] = useState<RecallSection | null>(savedSection);
   const [text, setText] = useState(savedGone || savedChecked ? '' : (draft?.text ?? ''));
+  // A resumed sitting keeps its round: how many checks it already had and
+  // what they recalled, so a later round is not recorded as a first try
+  // over every card. A draft reopening at picking starts the sitting over.
+  /** Checks so far this sitting; the next write is round checks + 1. */
+  const [checks, setChecks] = useState(() => (savedGone || savedChecked || draft?.phase === 'pick' ? 0 : (draft?.checks ?? 0)));
+  const [recalled, setRecalled] = useState<string[]>(() => (savedGone || savedChecked || draft?.phase === 'pick' ? [] : (draft?.recalled ?? [])));
 
   // The callback identity changes every render (an inline prop), so it is kept
   // in a ref; depending on it directly would save on every render forever.
   const draftChangeRef = useRef(onDraftChange);
   draftChangeRef.current = onDraftChange;
   useEffect(() => {
-    draftChangeRef.current?.({ sectionTitle: section?.title ?? null, text, phase });
-  }, [phase, section, text]);
+    draftChangeRef.current?.({ sectionTitle: section?.title ?? null, text, phase, checks, recalled });
+  }, [phase, section, text, checks, recalled]);
   /** What was typed over the notes: practice with them on screen, never scored or saved. */
   const [copy, setCopy] = useState('');
-  /** Checks so far this sitting; the next write is round checks + 1. */
-  const [checks, setChecks] = useState(0);
-  const [recalled, setRecalled] = useState<string[]>([]);
   const [fresh, setFresh] = useState<string[]>([]);
   /** The optional AI check, shown only when the learner asks for it. */
   const [aiPhase, setAiPhase] = useState<'idle' | 'confirm' | 'running' | 'done' | 'error'>('idle');

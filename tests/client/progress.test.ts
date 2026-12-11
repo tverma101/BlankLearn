@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { dayNumber } from '../../src/core/review';
 import { cardsForAnswers, dueCount, formatDay, recordOutcomes, summarize, today } from '../../src/client/progress';
 import { progressFrom, type SetProgress } from '../../src/client/studyStore';
 import { extractCards } from '../../src/core/facts';
@@ -47,6 +48,24 @@ describe('progress summary (PRD-4)', () => {
     expect(cardsForAnswers(cards, [term.toUpperCase(), 'not a card'])).toEqual([a.id, null]);
   });
 
+  it('labels a due date across a daylight-saving change with that day\'s own date', () => {
+    const saved = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    vi.useFakeTimers();
+    try {
+      // Viewed in July (UTC-4); the due day is in November (UTC-5). Using
+      // today's offset to place the due day lands at 23:00 the day before.
+      vi.setSystemTime(new Date(2026, 6, 15, 12));
+      const nov3 = new Date(2026, 10, 3, 12);
+      const due = dayNumber(nov3.getTime(), nov3.getTimezoneOffset());
+      const todayNum = dayNumber(Date.now(), new Date().getTimezoneOffset());
+      expect(formatDay(due, todayNum)).toBe('Nov 3');
+    } finally {
+      vi.useRealTimers();
+      process.env.TZ = saved;
+    }
+  });
+
   it('formats review days relative to today', () => {
     expect(formatDay(DAY, DAY)).toBe('today');
     expect(formatDay(DAY + 1, DAY)).toBe('tomorrow');
@@ -92,6 +111,13 @@ describe('mode drafts in stored progress', () => {
     expect(p.testDraft?.paper.testId).toBe('t1');
     expect(p.recallDraft).toEqual({ sectionTitle: 'Cells', text: 'half', phase: 'write' });
     expect(p.flashcardOrder).toEqual({ [a.id]: 0.5 });
+  });
+
+  it('keeps a recall draft\'s round (checks and recalled cards), dropping malformed parts', () => {
+    const p = progressFrom({ recallDraft: { sectionTitle: null, text: 'half', phase: 'write', checks: 2, recalled: ['card_a', 7] } });
+    expect(p.recallDraft).toEqual({ sectionTitle: null, text: 'half', phase: 'write', checks: 2, recalled: ['card_a'] });
+    const bad = progressFrom({ recallDraft: { sectionTitle: null, text: 'half', phase: 'write', checks: 'soon', recalled: 'nope' } });
+    expect(bad.recallDraft).toEqual({ sectionTitle: null, text: 'half', phase: 'write' });
   });
 
   it('drops a draft whose questions lack the fields their type renders', () => {

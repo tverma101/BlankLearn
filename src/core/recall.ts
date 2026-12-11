@@ -16,8 +16,24 @@ export type RecallResult = {
 /** Markdown emphasis, code ticks and math delimiters around a term are not part of it. */
 const plain = (s: string) => s.replace(/\*\*|__|`|\\_|\$/g, '').replace(/[*_]/g, ' ');
 
-/** Words of a normalized string, split on anything that is not a letter or digit. */
-const words = (s: string): string[] => normalizeAnswer(plain(s)).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/**
+ * Words of a normalized string, split on anything that is not a letter or
+ * digit. A possessive clings to its word ("cell's" is "cell", not "cell s"),
+ * so writing "cells" or "cell" recalls it either way.
+ */
+const words = (s: string): string[] =>
+  normalizeAnswer(
+    plain(s)
+      .replace(/['’]s(?=[\s.,;:!?)]|$)/gi, '')
+      .replace(/['’](?=[\s.,;:!?)]|$)/g, '')
+      .replace(/['’]/g, '')
+  )
+    // Recall is remembered from memory, often on a keyboard with no accent
+    // keys: "cafe" recalls "café".
+    .normalize('NFD')
+    .replace(/\p{Mn}/gu, '')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
 
 /** Singular-ish stem, so "enzymes" recalls "enzyme" and "mitochondria" stays itself. */
 function stem(w: string): string {
@@ -106,9 +122,11 @@ export function recallSections(markdown: string): RecallSection[] {
     const line = lines[i] as string;
     const f = FENCE.exec(line);
     if (f) {
-      const mark = (f[1] as string)[0] as string;
-      if (fence === null) fence = mark;
-      else if (fence === mark) fence = null;
+      // A shorter fence line inside a longer fence is code, not the close:
+      // only a run at least as long as the opener (and of its mark) closes it.
+      const run = f[1] as string;
+      if (fence === null) fence = run;
+      else if (run[0] === fence[0] && run.length >= fence.length) fence = null;
       continue;
     }
     if (fence !== null) continue;
@@ -204,7 +222,9 @@ function typingLine(line: string): string {
  */
 export function typingText(markdown: string): string {
   const out: string[] = [];
-  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  // Compose decomposed accents (e + combining acute) once, so every line is
+  // the single character a keyboard or IME produces for it.
+  const lines = markdown.normalize('NFC').replace(/\r\n?/g, '\n').split('\n');
   let i = 0;
   if (lines[0]?.trim() === '---') {
     const end = lines.findIndex((l, j) => j > 0 && /^(---|\.\.\.)\s*$/.test(l));
@@ -216,8 +236,9 @@ export function typingText(markdown: string): string {
     const line = lines[i]!;
     const open = FENCE.exec(line);
     if (open) {
-      if (!fence) fence = open[1]![0]!;
-      else if (open[1]![0] === fence) fence = null;
+      const run = open[1]!;
+      if (!fence) fence = run;
+      else if (run[0] === fence[0] && run.length >= fence.length) fence = null;
       continue;
     }
     if (/^\s*\$\$\s*$/.test(line)) {

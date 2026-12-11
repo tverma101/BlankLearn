@@ -4,6 +4,7 @@
  */
 
 import { EMPTY_AI, parseAiSettings, type AiSettings } from './ai/connections';
+import { persist } from './saveHealth';
 
 export type { AiSettings } from './ai/connections';
 
@@ -66,9 +67,8 @@ export function loadSettings(): Settings {
 }
 
 export function saveSettings(settings: Settings): void {
-  try {
-    globalThis.localStorage?.setItem(SETTINGS_KEY, JSON.stringify(settings));
-  } catch {
-    // Storage blocked: the choice applies for this visit only.
-  }
+  // Through persist, like every other collection: a refused write raises
+  // the save banner, joins the next backup, and can be retried, instead
+  // of vanishing with only this visit keeping the choice.
+  persist(SETTINGS_KEY, () => JSON.stringify(settings));
 }

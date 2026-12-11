@@ -12,6 +12,7 @@ import {
   usedBytes
 } from '../backup';
 import { forgetAllKeys } from '../ai/keyStore';
+import { unsavedEntries } from '../saveHealth';
 import { downloadTextFile } from '../exportAnki';
 import { routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from '../route';
 import type { Appearance, NavStyle, Settings as SettingsValue } from '../settings';
@@ -97,7 +98,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
 
   const exportBackup = () => {
     const day = new Date().toISOString().slice(0, 10);
-    const ok = downloadTextFile(`blanklearn-backup-${day}.json`, buildFullBackup());
+    const ok = downloadTextFile(`blanklearn-backup-${day}.json`, buildFullBackup(new Date(), undefined, unsavedEntries()));
     setStatus(ok ? { ok: true, text: 'Backup downloaded.' } : { ok: false, text: 'The browser blocked the download.' });
   };
 

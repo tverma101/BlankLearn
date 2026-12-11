@@ -155,6 +155,15 @@ describe('session persistence', () => {
     expect(parsed?.grade).toBeNull();
   });
 
+  it('drops an exercise whose blanks lack the fields the page renders, keeping the source', () => {
+    const session = validSession();
+    const exercise = { ...session.exercise!, blanks: [{ blankId: 'BL000001' }] } as unknown as NonNullable<typeof session.exercise>;
+    const parsed = parsePersistedSession(serializeSession({ ...session, exercise, grade: null }));
+    expect(parsed?.exercise).toBeNull();
+    expect(parsed?.sourceMarkdown).toBe(GENERATION_INPUT.sourceMarkdown);
+    expect(parsed?.grade).toBeNull();
+  });
+
   it('saves and loads through a Storage-like object under the versioned key', () => {
     const storage = new MemoryStorage();
     saveSession(validSession(), storage);
