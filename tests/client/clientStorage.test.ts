@@ -144,16 +144,15 @@ describe('clientStorage (#275)', () => {
     expect(await rawValue(NOTES_KEY)).toBeNull();
     expect(localStorage.getItem(interruptedDelete)).toBeNull();
 
-    // A fresh journal from another live tab is replayed for durability, but
-    // left for that tab's own commit cleanup instead of being stolen here.
+    // A fresh journal from another live tab is replayed for durability and then
+    // removed: it is already durable, so keeping it would replay it forever.
     const activeWrite = 'blanklearn-journal:v1:otherwriter:1';
     localStorage.setItem(activeWrite, JSON.stringify({ v: 1, writer: 'otherwriter', seq: 1, time: Date.now(), op: 'put', key: 'blanklearn:settings:v1', value: 'active', base: null }));
     vi.resetModules();
     const sixth = await import('../../src/client/clientStorage');
     await sixth.initClientStorage();
     expect(sixth.clientStorage.getItem('blanklearn:settings:v1')).toBe('active');
-    expect(localStorage.getItem(activeWrite)).not.toBeNull();
-    localStorage.removeItem(activeWrite);
+    expect(localStorage.getItem(activeWrite)).toBeNull();
 
     // A write too large for the synchronous journal supersedes the key's older
     // journal entry rather than leaving it to overwrite the committed large edit.
@@ -172,5 +171,33 @@ describe('clientStorage (#275)', () => {
     expect(journalKeys()).toEqual([]);
     await sixth.flushClientStorage();
     expect(await rawValue('blanklearn:library-sort')).toBe(largeSort);
+
+    // If replay itself keeps failing, the entries already saved in IndexedDB
+    // still open; the pending journal stays for a later successful launch.
+    const failedWrite = 'blanklearn-journal:v1:testwriter:failed';
+    localStorage.setItem(failedWrite, JSON.stringify({ v: 1, writer: 'testwriter', seq: 4, time: 4, op: 'put', key: 'blanklearn:settings:v1', value: 'recovered', base: 'active' }));
+    let failReplayTransactions = false;
+    const realTransaction = IDBDatabase.prototype.transaction;
+    const replaySpy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, storeNames: string | Iterable<string>, mode?: IDBTransactionMode, options?: IDBTransactionOptions) {
+      if (failReplayTransactions && mode === 'readwrite') throw new DOMException('IndexedDB is full', 'QuotaExceededError');
+      return realTransaction.call(this, storeNames, mode, options);
+    });
+    try {
+      failReplayTransactions = true;
+      vi.resetModules();
+      const seventh = await import('../../src/client/clientStorage');
+      await seventh.initClientStorage();
+      expect(seventh.clientStorageKind()).toBe('indexeddb');
+      expect(seventh.clientStorage.getItem('blanklearn:settings:v1')).toBe('active');
+      expect(localStorage.getItem(failedWrite)).not.toBeNull();
+      failReplayTransactions = false;
+    } finally {
+      replaySpy.mockRestore();
+    }
+    vi.resetModules();
+    const eighth = await import('../../src/client/clientStorage');
+    await eighth.initClientStorage();
+    expect(eighth.clientStorage.getItem('blanklearn:settings:v1')).toBe('recovered');
+    expect(localStorage.getItem(failedWrite)).toBeNull();
   }, 20_000);
 });

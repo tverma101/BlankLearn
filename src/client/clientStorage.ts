@@ -13,8 +13,6 @@ const MIGRATION_KEY = '__blanklearn_storage_migrated_v1';
 const CHANNEL = 'blanklearn-storage-v1';
 const PREFIX = 'blanklearn:';
 const JOURNAL_PREFIX = 'blanklearn-journal:v1:';
-const JOURNAL_WRITER_KEY = 'blanklearn-journal-writer';
-const JOURNAL_ACTIVE_MS = 60_000;
 
 type Entry = { key: string; value: string };
 type WriteFailureListener = (key: string, error: unknown) => void;
@@ -62,19 +60,8 @@ const randomWriter = (): string => {
   }
 };
 
-// A reload in the same tab keeps its writer id, so its interrupted operations
-// can be cleaned up after replay. Other tabs keep distinct writer ids.
-const journalWriter = (() => {
-  try {
-    const existing = sessionStorage.getItem(JOURNAL_WRITER_KEY);
-    if (existing) return existing;
-    const next = randomWriter();
-    sessionStorage.setItem(JOURNAL_WRITER_KEY, next);
-    return next;
-  } catch {
-    return randomWriter();
-  }
-})();
+// Distinct writer ids keep one tab's journal slots separate from another's.
+const journalWriter = randomWriter();
 let journalSeq = 0;
 
 function journalKeyFor(op: Pick<JournalOperation, 'op' | 'key'>): string {
@@ -405,19 +392,30 @@ async function migrateLocalStorage(db: IDBDatabase): Promise<void> {
 
   // Operations interrupted by a reload carry their own merge base. Replaying
   // them here preserves deletes as deletes instead of treating a missing row as
-  // one this tab had never seen.
+  // one this tab had never seen. A replayed operation is durable even when its
+  // originating tab is still alive, so its journal copy can always be removed;
+  // keeping it for a live writer would replay the stale operation forever.
+  let replayFailed = false;
   for (const { entry } of journaled) {
-    if (entry.op === 'put' && typeof entry.value === 'string') {
-      const committed = await writeMergedRaw(entry.key, entry.value, entry.base ?? null);
-      if ((await readEntry(db, entry.key)) !== committed) throw new Error('IndexedDB journal replay could not be read back');
-    } else if (entry.op === 'patch') {
-      const committed = await writePatchRaw(entry.key, entry.upserts ?? [], entry.removeIds ?? [], entry.order ?? []);
-      if ((await readEntry(db, entry.key)) !== committed) throw new Error('IndexedDB journal replay could not be read back');
-    } else if (entry.op === 'remove') {
-      await writeRaw([], [entry.key]);
-      if ((await readEntry(db, entry.key)) !== null) throw new Error('IndexedDB journal replay could not be read back');
-    } else if (entry.op === 'clear') {
-      await replaceRaw([]);
+    try {
+      if (entry.op === 'put' && typeof entry.value === 'string') {
+        const committed = await writeMergedRaw(entry.key, entry.value, entry.base ?? null);
+        if ((await readEntry(db, entry.key)) !== committed) throw new Error('IndexedDB journal replay could not be read back');
+      } else if (entry.op === 'patch') {
+        const committed = await writePatchRaw(entry.key, entry.upserts ?? [], entry.removeIds ?? [], entry.order ?? []);
+        if ((await readEntry(db, entry.key)) !== committed) throw new Error('IndexedDB journal replay could not be read back');
+      } else if (entry.op === 'remove') {
+        await writeRaw([], [entry.key]);
+        if ((await readEntry(db, entry.key)) !== null) throw new Error('IndexedDB journal replay could not be read back');
+      } else if (entry.op === 'clear') {
+        await replaceRaw([]);
+      }
+    } catch (error) {
+      // The saved IndexedDB library must still open. Leave every journal row in
+      // place so a transient failure can finish in order on the next launch.
+      replayFailed = true;
+      notifyWriteFailure(entry.key, error);
+      break;
     }
   }
 
@@ -425,14 +423,8 @@ async function migrateLocalStorage(db: IDBDatabase): Promise<void> {
   // this marker fails, localStorage is still intact and the next launch tries again.
   await writeRaw([{ key: MIGRATION_KEY, value: JSON.stringify(meta) }]);
   try {
-    const now = Date.now();
     legacy.forEach((_value, key) => local?.removeItem(key));
-    journaled.forEach(({ id, entry }) => {
-      // A live tab may still be committing a just-written operation. Leave that
-      // entry for its own commit cleanup; this tab's reloaded writer, and any
-      // writer old enough to have crashed, are safe to clean after replay.
-      if (entry.writer === journalWriter || now - entry.time > JOURNAL_ACTIVE_MS) local?.removeItem(id);
-    });
+    if (!replayFailed) journaled.forEach(({ id }) => local?.removeItem(id));
   } catch {
     // Keep going with IndexedDB; leftover copies replay idempotently or are
     // recognised by their migration fingerprint.
@@ -458,11 +450,43 @@ export function initClientStorage(): Promise<void> {
         }
       }
       mode = 'indexeddb';
-    } catch {
+    } catch (error) {
+      // A write-side migration failure must not hide entries already saved in
+      // IndexedDB. Only fall back to localStorage while its legacy library copy
+      // is still present; otherwise open what can be read and let later writes
+      // report their own failures through saveHealth.
+      try {
+        const local = nativeLocalStorage();
+        let hasLegacyCopy = false;
+        if (local) {
+          for (let i = 0; i < local.length; i += 1) {
+            if (local.key(i)?.startsWith(PREFIX)) {
+              hasLegacyCopy = true;
+              break;
+            }
+          }
+        }
+        if (!hasLegacyCopy && database) {
+          ensureChannel();
+          cache.clear();
+          durableValues.clear();
+          for (const row of await readEntries(database)) {
+            if (row.key.startsWith(PREFIX)) {
+              cache.set(row.key, row.value);
+              durableValues.set(row.key, row.value);
+            }
+          }
+          mode = 'indexeddb';
+          return;
+        }
+      } catch {
+        // Fall through to the pre-migration localStorage path.
+      }
+      void error;
       database?.close();
       database = null;
       cache.clear();
-      // A failed migration leaves localStorage untouched, so the old library remains usable.
+      // A failed initial migration leaves localStorage untouched, so the old library remains usable.
       mode = 'localstorage';
     }
   })();
