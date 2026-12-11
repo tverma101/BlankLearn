@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
+import CommandPalette from '../../src/client/components/CommandPalette';
 import { buildFullBackup } from '../../src/client/backup';
 import { forgetAllKeys } from '../../src/client/ai/keyStore';
 import { dayOf } from '../../src/client/activity';
@@ -286,6 +287,16 @@ describe('command palette', () => {
     fireEvent.change(again, { target: { value: `${titleFromMarkdown(NOTES).slice(0, 8)} flash` } });
     fireEvent.click(screen.getByRole('option', { name: `${titleFromMarkdown(NOTES)} · flashcards` }));
     await waitFor(() => expect(location.hash).toBe(`#/set/${id}/flashcards`));
+  });
+
+  it('finds an accented label typed without the accents', () => {
+    const run = vi.fn();
+    render(<CommandPalette commands={[{ id: 'n', label: 'Café notes', group: 'Notes', run }]} onClose={vi.fn()} />);
+    const input = screen.getByRole('combobox', { name: 'Go to a screen, set or action' });
+    fireEvent.change(input, { target: { value: 'cafe' } });
+    expect(screen.getByRole('option', { name: /Café notes/ })).toBeTruthy();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it('closes on Escape and says when nothing matches', () => {

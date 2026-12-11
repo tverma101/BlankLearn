@@ -17,13 +17,20 @@ export type Command = {
 /** Rows shown at once; typing narrows the rest. */
 const MAX_ROWS = 60;
 
+/** Accents folded away, so "cafe" finds "Café". */
+const fold = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
 /** Commands containing every typed word (in label, group or keywords), in their given order. */
 export function filterCommands(commands: readonly Command[], query: string): Command[] {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(query).trim().split(/\s+/).filter(Boolean);
   return commands
     .filter((c) => {
       if (c.typed && !words.length) return false;
-      const text = `${c.label} ${c.group} ${c.keywords ?? ''}`.toLowerCase();
+      const text = fold(`${c.label} ${c.group} ${c.keywords ?? ''}`);
       return words.every((w) => text.includes(w));
     })
     .slice(0, MAX_ROWS);
