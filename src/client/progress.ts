@@ -74,6 +74,10 @@ export function formatDay(day: number, todayNumber: number): string {
   if (diff <= 0) return 'today';
   if (diff === 1) return 'tomorrow';
   if (diff < 7) return `in ${diff} days`;
-  const date = new Date(day * 86_400_000 + new Date().getTimezoneOffset() * 60_000);
+  // A day number's calendar date is its UTC date; rebuilding it as a local
+  // date (instead of adding today's offset) keeps the date right when the
+  // due day falls after a clock change, where today's offset is stale.
+  const utc = new Date(day * 86_400_000);
+  const date = new Date(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate());
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }

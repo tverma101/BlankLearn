@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { cardsForAnswers, dueCount, formatDay, recordOutcomes, summarize } from '../../src/client/progress';
+import { describe, expect, it, vi } from 'vitest';
+import { cardsForAnswers, dueCount, formatDay, recordOutcomes, summarize, today } from '../../src/client/progress';
 import { progressFrom, type SetProgress } from '../../src/client/studyStore';
 import { extractCards } from '../../src/core/facts';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
@@ -51,6 +51,23 @@ describe('progress summary (PRD-4)', () => {
     expect(formatDay(DAY, DAY)).toBe('today');
     expect(formatDay(DAY + 1, DAY)).toBe('tomorrow');
     expect(formatDay(DAY + 3, DAY)).toBe('in 3 days');
+  });
+
+  it('names the right date for a review due after the autumn clock change', () => {
+    const previousTz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    vi.useFakeTimers();
+    try {
+      // Sun 25 Oct 2026, still daylight time; clocks go back on 1 Nov.
+      vi.setSystemTime(new Date(2026, 9, 25, 12));
+      const now = today(new Date(2026, 9, 25, 12).getTime());
+      const expected = new Date(2026, 10, 4).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      expect(formatDay(now + 10, now)).toBe(expected);
+    } finally {
+      vi.useRealTimers();
+      if (previousTz === undefined) delete process.env.TZ;
+      else process.env.TZ = previousTz;
+    }
   });
 });
 
