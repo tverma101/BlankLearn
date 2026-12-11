@@ -11,6 +11,182 @@ export const stripEmphasis = (s: string) =>
 
 export const plain = (s: string) => stripEmphasis(s).replace(/\s+/g, ' ').trim();
 
+/**
+ * Literal text spans: fenced code, inline code, and dollar math. Inline spans
+ * are found in one left-to-right pass because whichever marker opens first
+ * wins; this also keeps dollar currency out of math using the renderer's rule.
+ */
+function literalSpans(text: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  const fence = /^ {0,3}(?:(?:[-*+>]|\d+[.)]) +)*(`{3,}|~{3,})[^\n]*$/gm;
+  for (let open = fence.exec(text); open; open = fence.exec(text)) {
+    const marks = open[1] as string;
+    const close = new RegExp(`^[ >]*${marks[0] === '~' ? '~' : '`'}{${marks.length},}[ \t]*$`, 'gm');
+    close.lastIndex = fence.lastIndex;
+    const end = close.exec(text) ? close.lastIndex : text.length;
+    ranges.push([open.index, end]);
+    fence.lastIndex = end;
+  }
+
+  const scanInline = (from: number, to: number) => {
+    let i = from;
+    while (i < to) {
+      if (text[i] === '\\') {
+        i += 2;
+        continue;
+      }
+      if (text[i] === '`') {
+        let runLength = 0;
+        while (text[i + runLength] === '`') runLength += 1;
+        const run = text.slice(i, i + runLength);
+        let close = -1;
+        for (let at = i + runLength; at < to; at += 1) {
+          if (!text.startsWith(run, at) || text[at + runLength] === '`') continue;
+          close = at + runLength;
+          break;
+        }
+        // Inline code stops at a blank line.
+        if (close > 0 && close <= to && !/\n[ \t]*\n/.test(text.slice(i, close))) {
+          ranges.push([i, close]);
+          i = close;
+          continue;
+        }
+        i += runLength;
+        continue;
+      }
+      if (text[i] === '$') {
+        if (text[i + 1] === '$') {
+          let close = -1;
+          for (let at = i + 2; at < to - 1; at += 1) {
+            if (text[at] === '\\') {
+              at += 1;
+              continue;
+            }
+            if (text.startsWith('$$', at)) {
+              close = at + 2;
+              break;
+            }
+          }
+          if (close > 0 && close <= to) {
+            ranges.push([i, close]);
+            i = close;
+            continue;
+          }
+          i += 2;
+          continue;
+        }
+        let end = i + 1;
+        while (end < to && text[end] !== '$') end += text[end] === '\\' ? 2 : 1;
+        const inside = text.slice(i + 1, end);
+        if (end < to && !/\n[ \t]*\n/.test(inside)) {
+          const padded = /^\s/.test(inside) && /\s$/.test(inside);
+          const money = !padded && (/\s$/.test(inside) || /\d/.test(text[end + 1] ?? ''));
+          if (!money) {
+            ranges.push([i, end + 1]);
+            i = end + 1;
+            continue;
+          }
+        }
+      }
+      i += 1;
+    }
+  };
+
+  let at = 0;
+  for (const [from, to] of [...ranges].sort((a, b) => a[0] - b[0])) {
+    scanInline(at, from);
+    at = to;
+  }
+  scanInline(at, text.length);
+  return ranges.sort((a, b) => a[0] - b[0]);
+}
+
+/** End offset after a Markdown inline image starting at `at`, or -1. */
+function imageEnd(text: string, at: number): number {
+  if (!text.startsWith('![', at)) return -1;
+  let brackets = 0;
+  let closeBracket = -1;
+  for (let i = at + 1; i < text.length; i += 1) {
+    if (text[i] === '\\') {
+      i += 1;
+      continue;
+    }
+    if (text[i] === '[') brackets += 1;
+    else if (text[i] === ']') {
+      brackets -= 1;
+      if (brackets === 0) {
+        closeBracket = i;
+        break;
+      }
+    }
+  }
+  if (closeBracket < 0 || text[closeBracket + 1] !== '(') return -1;
+  let parens = 0;
+  for (let i = closeBracket + 1; i < text.length; i += 1) {
+    if (text[i] === '\\') {
+      i += 1;
+      continue;
+    }
+    if (text[i] === '(') parens += 1;
+    else if (text[i] === ')') {
+      parens -= 1;
+      if (parens === 0) return i + 1;
+    }
+  }
+  return -1;
+}
+
+/** Remove image syntax from a segment already known to be outside code and math. */
+function stripImagesOutsideSpans(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '\\') {
+      out += text.slice(i, i + 2);
+      i += 1;
+      continue;
+    }
+    const end = text[i] === '!' ? imageEnd(text, i) : -1;
+    if (end < 0) {
+      out += text[i];
+      continue;
+    }
+    const before = out[out.length - 1] ?? '';
+    const after = text[end] ?? '';
+    // Images occupy visual space; removing one must not join surrounding words.
+    if (before && after && !/\s/.test(before) && !/\s/.test(after) && !text.startsWith('![', end)) out += ' ';
+    i = end - 1;
+  }
+  return out;
+}
+
+/**
+ * Markdown image syntax is visual content, not typeable answer text. Code,
+ * math, and backslash-escaped image-looking text are literal and stay intact.
+ */
+export const stripMarkdownImages = (s: string) => {
+  const ranges = literalSpans(s);
+  let out = '';
+  let at = 0;
+  for (const [from, to] of ranges) {
+    out += stripImagesOutsideSpans(s.slice(at, from)) + s.slice(from, to);
+    at = to;
+  }
+  return out + stripImagesOutsideSpans(s.slice(at));
+};
+
+const TYPEABLE = /[\p{L}\p{N}]/u;
+
+/**
+ * Image occlusion cards are only a picture on the term side, so they are
+ * recalled by typing the definition (the label) instead of the term.
+ */
+export const recallsDefinition = (card: { kind?: string; term: string; definition: string }): boolean => {
+  if (card.kind === 'cloze') return false;
+  const term = stripMarkdownImages(card.term);
+  // Only a term that is images and nothing else: a symbol term such as `+` is still typed.
+  return term !== card.term && term.trim() === '' && TYPEABLE.test(stripMarkdownImages(card.definition));
+};
+
 export const wordsIn = (s: string) => plain(s).split(' ').filter(Boolean);
 
 /** Card text on one line. */

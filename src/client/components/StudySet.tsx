@@ -3,10 +3,11 @@ import { dedupeCards, MAX_CARDS, type CardEdits, type StudyCard } from '../../co
 import type { ManualOverrides } from '../../core/types';
 import { scheduleReview, type ReviewItem, type ReviewOutcome } from '../../core/review';
 import { ApiError, fetchCards, type StudySource } from '../api';
-import { addCards, buildBackup, editCard, fileStem, toCsv, toTsv, undoDelete } from '../cardIO';
+import { addCards, buildBackup, editCard, fileStem, setBackupSizeProblem, toCsv, toTsv, undoDelete } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
 import { reconcileProgressCards, recordOutcomes, today } from '../progress';
 import type { ExamSettings } from '../exam';
+import { mediaAssetsForMarkdown } from '../media';
 import { addAttempt, loadProgress, updateStoredProgress, type SetProgress } from '../studyStore';
 import { testOutcomes } from '../testOutcomes';
 import Arcade from './Arcade';
@@ -270,22 +271,21 @@ export function SetCardList({
             return 'Could not build the Anki file. Please try again.';
           }
         }
-        return downloadTextFile(
-          `${stem}.blanklearn.json`,
-          buildBackup({
-            title,
-            sourceMarkdown: source.sourceMarkdown,
-            difficulty,
-            edits: progress.edits,
-            cards,
-            overrides,
-            progress,
-            examDate: exam?.examDate,
-            examCapacity: exam?.examCapacity
-          })
-        )
-          ? null
-          : blocked;
+        const backup = buildBackup({
+          title,
+          sourceMarkdown: source.sourceMarkdown,
+          difficulty,
+          edits: progress.edits,
+          cards,
+          overrides,
+          progress,
+          examDate: exam?.examDate,
+          examCapacity: exam?.examCapacity,
+          media: mediaAssetsForMarkdown(cards.flatMap((card) => [card.term, card.definition]))
+        });
+        const tooLarge = setBackupSizeProblem(backup);
+        if (tooLarge) return tooLarge;
+        return downloadTextFile(`${stem}.blanklearn.json`, backup) ? null : blocked;
       }}
     />
   );

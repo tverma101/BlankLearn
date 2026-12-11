@@ -11,6 +11,7 @@ import { MAX_CARDS, dedupeCards, type StudyCard } from './facts.js';
 import { computePrefixedId, sha256Hex } from './hash.js';
 import { editDistance, normalizeAnswer } from './normalize.js';
 import { STOPWORDS } from './candidates.js';
+import { recallsDefinition, stripMarkdownImages } from './card-text.js';
 
 export type QuestionType = 'written' | 'choice' | 'true-false' | 'matching';
 export type AnswerWith = 'term' | 'definition' | 'both';
@@ -98,10 +99,12 @@ const plain = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 const norm = (s: string) => normalizeAnswer(plain(s));
+const typeablePlain = (s: string) => plain(stripMarkdownImages(s));
 
 /** Cloze cards can only be asked one way: the sentence prompts the hidden term. */
 function sideFor(card: StudyCard, answerWith: AnswerWith, rng: () => number): Side {
   if (card.kind === 'cloze') return 'term';
+  if (recallsDefinition(card)) return 'definition';
   if (answerWith === 'both') return rng() < 0.5 ? 'term' : 'definition';
   return answerWith;
 }
@@ -355,7 +358,8 @@ export function gradeTest(
       .filter((card) => !used.has(card.id))
       .map((card) => answerOf(card, q.answerSide));
     const match = typeof given === 'string'
-      ? matchTypedAnswer(q.key as string, given, q.answerSide, otherAnswers)
+      ? // A diagram label names one exact structure, so it is graded strictly like a term.
+        matchTypedAnswer(q.key as string, given, recallsDefinition(q.cards[0] as StudyCard) ? 'term' : q.answerSide, otherAnswers)
       : { correct: false, close: false };
     return { id: q.id, cardIds, cardResults: forAllCards(match.correct), correct: match.correct, close: match.close, expected: [q.key as string], context };
   });
@@ -367,7 +371,7 @@ export function gradeTest(
 const ARTICLE = /^(the|a|an)\s+/;
 
 function variantsOf(expected: string, alternatives = true): string[] {
-  const base = plain(expected);
+  const base = typeablePlain(expected);
   // A term may list alternative names, but one side of a definition's
   // "or" is not the definition, so definitions never split into parts.
   const parts = alternatives ? base.split(/\s*(?:\/|;|\bor\b)\s*/).filter(Boolean) : [];
@@ -451,7 +455,7 @@ export function matchTypedAnswer(
   if (!given) return { correct: false, close: false };
   // The exact expected surface always wins, even if another card lists the same
   // text as an alternative; the card being asked is the unambiguous key.
-  if (given === normalizeAnswer(plain(expected)).replace(ARTICLE, '')) {
+  if (given === normalizeAnswer(typeablePlain(expected)).replace(ARTICLE, '')) {
     return { correct: true, close: false };
   }
   // Typo tolerance and definition paraphrasing must not accept another card's
@@ -491,6 +495,9 @@ export function learnCounts(cards: readonly StudyCard[], state: LearnState): [nu
   return counts;
 }
 
+/** Learn asks for the term, except on image occlusion cards, which have only a picture there. */
+const learnSide = (card: StudyCard): Side => (recallsDefinition(card) ? 'definition' : 'term');
+
 /** Next round: cards in progress first, then up to the round size with new cards (at least two when available). */
 export function learnRound(cards: readonly StudyCard[], state: LearnState, seed: string): LearnRound {
   const uniqueCards = dedupeCards(cards);
@@ -503,10 +510,11 @@ export function learnRound(cards: readonly StudyCard[], state: LearnState, seed:
   const newSlots = Math.min(fresh.length, Math.max(2, LEARN_ROUND_SIZE - started.length));
   const chosen = [...started.slice(0, LEARN_ROUND_SIZE - newSlots), ...fresh.slice(0, newSlots)].slice(0, LEARN_ROUND_SIZE);
   const questions = shuffle(chosen, rng).map((card): LearnQuestion => {
-    const prompt = card.definition;
+    const side = learnSide(card);
+    const prompt = promptOf(card, side);
     if (levelOf(state, card.id) === 0) {
-      const wrong = distractorsFor(card, 'term', uniqueCards, rng, 3);
-      if (wrong.length >= 2) return { cardId: card.id, type: 'choice', prompt, options: shuffle([card.term, ...wrong], rng) };
+      const wrong = distractorsFor(card, side, uniqueCards, rng, 3);
+      if (wrong.length >= 2) return { cardId: card.id, type: 'choice', prompt, options: shuffle([answerOf(card, side), ...wrong], rng) };
     }
     return { cardId: card.id, type: 'written', prompt };
   });
@@ -527,14 +535,17 @@ export function checkLearnAnswer(
 ): LearnCheck | null {
   const card = cards.find((c) => c.id === cardId);
   if (!card) return null;
-  const otherTerms = dedupeCards(cards)
+  const side = learnSide(card);
+  const expected = answerOf(card, side);
+  const otherAnswers = dedupeCards(cards)
     .filter((entry) => entry.id !== cardId)
-    .map((entry) => entry.term);
+    .map((entry) => answerOf(entry, side));
   const match = override
     ? { correct: true, close: false }
     : type === 'choice'
-      ? { correct: norm(response) !== '' && norm(response) === norm(card.term), close: false }
-      : matchTypedAnswer(card.term, response, 'term', otherTerms);
+      ? { correct: norm(response) !== '' && norm(response) === norm(expected), close: false }
+      : // A diagram label names one exact structure, so it is graded strictly like a term.
+        matchTypedAnswer(expected, response, 'term', otherAnswers);
   const level = levelOf(state, cardId);
   let next: Mastery = level;
   if (match.correct) {
@@ -545,7 +556,7 @@ export function checkLearnAnswer(
   }
   return {
     ...match,
-    expected: card.term,
+    expected,
     context: card.context,
     state: { mastery: { ...state.mastery, [cardId]: next } }
   };

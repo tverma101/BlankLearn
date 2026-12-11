@@ -9,8 +9,20 @@ import { normalizeAnswer } from '../core/normalize';
 import type { ManualOverrides } from '../core/types';
 import { progressFrom, type SetProgress } from './studyStore';
 import { validExamCapacity, validExamDate } from './exam';
+import { validMediaSnapshot } from './media';
 
 export type CardPair = { term: string; definition: string };
+
+/** Largest single-set backup file the importer reads. Whole-library backups are restored from Settings instead. */
+export const MAX_SET_BACKUP_FILE_BYTES = 60 * 1024 * 1024;
+
+/** Why this set backup should not be downloaded, or null when BlankLearn can restore it again. */
+export function setBackupSizeProblem(text: string, limit = MAX_SET_BACKUP_FILE_BYTES): string | null {
+  const bytes = new TextEncoder().encode(text).byteLength;
+  if (bytes <= limit) return null;
+  const mib = Math.ceil(bytes / 1024 / 1024);
+  return `This backup is ${mib} MB with its images; the restore limit is 60 MB. Use Settings → Your data → Download backup instead.`;
+}
 
 /** A term as compared for duplicates: no bold markers, case and spacing folded. */
 export const plainTerm = (s: string) => normalizeAnswer(s.replace(/\*\*|__/g, ''));
@@ -196,6 +208,8 @@ export type SetBackup = {
   /** Exam plan saved with the set. Absent in older backups. */
   examDate?: string;
   examCapacity?: number;
+  /** Stored image payloads used by the cards, keyed by their blanklearn storage keys. */
+  media?: Record<string, string>;
 };
 
 export function buildBackup(input: {
@@ -208,6 +222,7 @@ export function buildBackup(input: {
   progress?: SetProgress;
   examDate?: string;
   examCapacity?: number;
+  media?: Record<string, string>;
 }): string {
   const backup: SetBackup = {
     format: BACKUP_FORMAT,
@@ -219,7 +234,8 @@ export function buildBackup(input: {
     ...(input.overrides ? { overrides: input.overrides } : {}),
     ...(input.progress ? { progress: input.progress } : {}),
     ...(validExamDate(input.examDate) ? { examDate: validExamDate(input.examDate) } : {}),
-    ...(validExamCapacity(input.examCapacity) ? { examCapacity: validExamCapacity(input.examCapacity) } : {})
+    ...(validExamCapacity(input.examCapacity) ? { examCapacity: validExamCapacity(input.examCapacity) } : {}),
+    ...(input.media && Object.keys(input.media).length ? { media: input.media } : {})
   };
   return `${JSON.stringify(backup, null, 2)}\n`;
 }
@@ -249,6 +265,12 @@ function overridesOf(value: unknown, sourceLength: number): ManualOverrides | un
   return { ...(include.length ? { include } : {}), ...(exclude.length ? { exclude } : {}) };
 }
 
+function mediaOf(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const entries = Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([key, row]) => validMediaSnapshot(key, row)));
+  return Object.keys(entries).length ? (entries as Record<string, string>) : undefined;
+}
+
 /** Read a set backup, or null when the text is not one. */
 export function parseBackup(text: string): SetBackup | null {
   let value: unknown;
@@ -272,7 +294,8 @@ export function parseBackup(text: string): SetBackup | null {
     ...(overridesOf(v.overrides, v.sourceMarkdown.length) ? { overrides: overridesOf(v.overrides, v.sourceMarkdown.length) } : {}),
     ...(v.progress && typeof v.progress === 'object' ? { progress: progressFrom(v.progress) } : {}),
     ...(examDate ? { examDate } : {}),
-    ...(examCapacity ? { examCapacity } : {})
+    ...(examCapacity ? { examCapacity } : {}),
+    ...(mediaOf(v.media) ? { media: mediaOf(v.media) } : {})
   };
 }
 

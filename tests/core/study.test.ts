@@ -344,6 +344,19 @@ describe('typed answers', () => {
     expect(matchTypedAnswer('photosynthesis', 'photosynthesys')).toEqual({ correct: true, close: true });
   });
 
+  it('ignores Markdown image attachments when matching the typeable text', () => {
+    expect(matchTypedAnswer('Mitochondria ![diagram](media:abcdef12)', 'mitochondria')).toEqual({ correct: true, close: false });
+    expect(matchTypedAnswer('![diagram](https://example.com/x.png) respiration', 'respiration').correct).toBe(true);
+    expect(matchTypedAnswer('![diagram](media:abcdef12)', 'anything').correct).toBe(false);
+    expect(matchTypedAnswer('`![literal](media:abcdef12)`', '`![literal](media:abcdef12)`').correct).toBe(true);
+    expect(matchTypedAnswer('\\![literal](media:abcdef12)', '\\![literal](media:abcdef12)').correct).toBe(true);
+    expect(matchTypedAnswer('$x+![literal](media:abcdef12)$', '$x+![literal](media:abcdef12)$').correct).toBe(true);
+    expect(matchTypedAnswer('$x `code` ![literal](media:abcdef12)$', '$x `code` ![literal](media:abcdef12)$').correct).toBe(true);
+    expect(matchTypedAnswer('$5 ![diagram](media:abcdef12) to $10', '$5 to $10').correct).toBe(true);
+    expect(matchTypedAnswer('cat![diagram](media:abcdef12)dog', 'cat dog').correct).toBe(true);
+    expect(matchTypedAnswer('x![a](media:abcdef12)![b](media:abcdef12)y', 'x y').correct).toBe(true);
+  });
+
   it('rejects wrong answers, blanks and typos on short or numeric words', () => {
     expect(matchTypedAnswer('glucose', 'fructose').correct).toBe(false);
     expect(matchTypedAnswer('glucose', '   ').correct).toBe(false);
@@ -452,6 +465,57 @@ describe('learn mode', () => {
     expect(miss.correct).toBe(false);
     expect(miss.expected).toBe(card.term);
     expect(miss.state.mastery[card.id]).toBe(2);
+  });
+
+  it('asks image occlusion cards for their label, so they can be mastered by typing (#286)', () => {
+    const occluded = (n: number, label: string): StudyCard => ({
+      id: `card_occ${n}`.padEnd(21, '0'),
+      kind: 'definition',
+      term: `![Hidden label](media:abcdef12#box=0.${n},0.1,0.1,0.1)`,
+      definition: label,
+      context: '',
+      line: n
+    });
+    const deck = [occluded(1, 'Mitochondria'), occluded(2, 'Nucleus'), occluded(3, 'Ribosome')];
+    const card = deck[0] as StudyCard;
+    const round = learnRound(deck, { mastery: { [card.id]: 1 } }, 'occ');
+    const written = round.questions.find((q) => q.cardId === card.id);
+    expect(written).toMatchObject({ type: 'written', prompt: card.term });
+    const check = checkLearnAnswer(deck, { mastery: { [card.id]: 1 } }, card.id, 'written', 'mitochondria')!;
+    expect(check).toMatchObject({ correct: true, expected: 'Mitochondria' });
+    expect(check.state.mastery[card.id]).toBe(2);
+    const fresh = learnRound(deck, { mastery: {} }, 'occ').questions.find((q) => q.cardId === card.id);
+    expect(fresh).toMatchObject({ type: 'choice', prompt: card.term });
+    expect(fresh?.type === 'choice' && fresh.options).toContain('Mitochondria');
+
+    const config: TestConfig = { count: 3, types: ['written'], answerWith: 'term' };
+    const paper = buildTest(deck, config, 'occ');
+    expect(paper.questions.every((q) => q.type === 'written' && q.answerSide === 'definition')).toBe(true);
+    expect(gradeTest(deck, config, 'occ', perfectAnswers(paper, deck)).correct).toBe(3);
+  });
+
+  it('grades diagram labels strictly and keeps symbol terms asked as terms (#286)', () => {
+    const label = (n: number, definition: string, term = `![Hidden label](media:abcdef12#box=0.${n},0.1,0.1,0.1)`): StudyCard => ({
+      id: `card_lbl${n}`.padEnd(21, '0'),
+      kind: 'definition',
+      term,
+      definition,
+      context: '',
+      line: n
+    });
+    const deck = [label(1, 'Cervical vertebra C1'), label(2, 'Cervical vertebra C7'), label(3, 'Sacrum')];
+    const c1 = deck[0] as StudyCard;
+    expect(checkLearnAnswer(deck, { mastery: { [c1.id]: 1 } }, c1.id, 'written', 'Cervical vertebra C2')?.correct).toBe(false);
+    expect(checkLearnAnswer(deck, { mastery: { [c1.id]: 1 } }, c1.id, 'written', 'cervical vertebra c1')?.correct).toBe(true);
+    const config: TestConfig = { count: 3, types: ['written'], answerWith: 'term' };
+    const paper = buildTest(deck, config, 'lbl');
+    const q = paper.questions.find((question) => question.type === 'written' && question.prompt === c1.term)!;
+    expect(gradeTest(deck, config, 'lbl', { [q.id]: 'Cervical vertebra C2' }).results.find((r) => r.id === q.id)?.correct).toBe(false);
+
+    // A symbol has no letters but is typeable; it is not an image card.
+    const symbols = [label(4, 'Addition', '+'), label(5, 'Subtraction', '-'), label(6, 'Product', '×')];
+    const round = learnRound(symbols, { mastery: Object.fromEntries(symbols.map((c) => [c.id, 1 as const])) }, 'sym');
+    expect(round.questions.find((question) => question.cardId === symbols[0]!.id)).toMatchObject({ type: 'written', prompt: 'Addition' });
   });
 
   it('records "I was right" as correct and finishes when every card is mastered', () => {

@@ -8,6 +8,7 @@
  * themselves. The functions take the synthesis engine as an argument (the
  * real `window.speechSynthesis` by default) so tests can mock it.
  */
+import { stripMarkdownImages } from '../core/card-text';
 import { clientStorage } from './clientStorage';
 import { useEffect, useState } from 'react';
 
@@ -46,7 +47,7 @@ export type SpeakOptions = {
 
 /** Card Markdown as it is read aloud: emphasis marks dropped, a blank spoken as "blank". */
 export const spokenText = (md: string) =>
-  md
+  stripMarkdownImages(md)
     .replace(/(?:\\_){2,}/g, 'blank')
     .replace(/\*\*|__|`|\$/g, '')
     .replace(/\\(.)/g, '$1')

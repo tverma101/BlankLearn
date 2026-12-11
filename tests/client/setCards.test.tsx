@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SetCards from '../../src/client/components/SetCards';
 import { extractCards } from '../../src/core/facts';
@@ -88,5 +88,65 @@ describe('editing a card', () => {
     expect(onEdit).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toBe('Another card already uses this term.');
     expect(field('Term').value).toBe('Osmosis');
+  });
+});
+
+
+const pngFile = () => new File([new Uint8Array([137, 80, 78, 71])], 'diagram.png', { type: 'image/png' });
+
+describe('images and occlusion (#286)', () => {
+  it('inserts a pasted or chosen image into the card draft as local media Markdown', async () => {
+    render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={() => {}} onUndoDelete={null} onExport={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add card' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add image' })[0]);
+    fireEvent.change(screen.getByLabelText('Card image file'), { target: { files: [pngFile()] } });
+    fireEvent.paste(field('Definition'), { clipboardData: { files: [pngFile()] } });
+    await waitFor(() => expect(field('Term').value).toMatch(/^!\[diagram\]\(media:[a-z0-9]{6,24}\)$/));
+    expect((field('Definition') as unknown as HTMLTextAreaElement).value).toMatch(/^!\[diagram\]\(media:[a-z0-9]{6,24}\)$/);
+  });
+
+  it('turns drawn, labelled occlusion boxes into cards', async () => {
+    const onAdd = vi.fn();
+    const { container } = render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Image occlusion' }));
+    fireEvent.change(screen.getByLabelText('Occlusion image file'), { target: { files: [pngFile()] } });
+    expect(await screen.findByAltText('Diagram being occluded')).toBeTruthy();
+    const surface = container.querySelector('.occlusion-surface') as HTMLElement;
+    Object.defineProperty(surface, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => ({}) })
+    });
+    fireEvent.pointerDown(surface, { pointerId: 1, clientX: 10, clientY: 20 });
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 40, clientY: 60 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 40, clientY: 60 });
+    fireEvent.change(screen.getByLabelText('Label 1'), { target: { value: 'Mitochondria' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 card' }));
+
+    expect(onAdd).toHaveBeenCalledWith([
+      {
+        term: expect.stringMatching(/^!\[Hidden label\]\(media:[a-z0-9]{6,24}#0\.1,0\.2,0\.3,0\.4\)$/),
+        definition: 'Mitochondria'
+      }
+    ]);
+  });
+
+  it('keeps the maker open when a label repeats an existing card answer', async () => {
+    const onAdd = vi.fn();
+    const { container } = render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Image occlusion' }));
+    fireEvent.change(screen.getByLabelText('Occlusion image file'), { target: { files: [pngFile()] } });
+    expect(await screen.findByAltText('Diagram being occluded')).toBeTruthy();
+    const surface = container.querySelector('.occlusion-surface') as HTMLElement;
+    Object.defineProperty(surface, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => ({}) })
+    });
+    fireEvent.pointerDown(surface, { pointerId: 1, clientX: 10, clientY: 20 });
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 40, clientY: 60 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 40, clientY: 60 });
+    fireEvent.change(screen.getByLabelText('Label 1'), { target: { value: 'Splits glucose.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 card' }));
+
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe('Another card already uses “Splits glucose.”.');
+    expect(screen.getByLabelText('Label 1')).toBeTruthy();
   });
 });

@@ -1,7 +1,8 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { MAX_CARDS } from '../../core/facts';
-import { parseBackup, parseImport, usableImportCards, type CardPair, type CardSeparator, type ImportOptions, type SetBackup, type TermSeparator } from '../cardIO';
+import { MAX_SET_BACKUP_FILE_BYTES, parseBackup, parseImport, usableImportCards, type CardPair, type CardSeparator, type ImportOptions, type SetBackup, type TermSeparator } from '../cardIO';
 import type { ImportedCardGroup, ImportedNoteFile, SkippedItem } from '../importFiles';
+import { restoreMediaAssets } from '../media';
 import { decodeTextFile } from '../readNotes';
 
 // The import-file parsers (Anki, Markdown zips, Quizlet detection) load only
@@ -134,8 +135,11 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
       setError(`${picked.name} is a notes file. Open it with New set instead — for Google Docs, download it as .docx first, which already works there.`);
       return;
     }
-    if (picked.size > MAX_FILE_BYTES) {
-      setError(`${picked.name} is ${Math.ceil(picked.size / 1024)} KB; the limit is 512 KB.`);
+    const isSetBackup = /\.json$/i.test(picked.name);
+    const maxBytes = isSetBackup ? MAX_SET_BACKUP_FILE_BYTES : MAX_FILE_BYTES;
+    if (picked.size > maxBytes) {
+      const limit = isSetBackup ? '60 MB' : '512 KB';
+      setError(`${picked.name} is ${Math.ceil(picked.size / 1024)} KB; the limit is ${limit}.`);
       return;
     }
     const content = decodeTextFile(new Uint8Array(await picked.arrayBuffer())).replace(/^\uFEFF/, '');
@@ -150,7 +154,11 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
         // A backup's cards skip the preview, so check they fit before adding them.
         const full = overCapacity(backup.cards.length, room, 'backup');
         if (full) setError(full);
-        else onImport(backup.cards, backup.title);
+        else {
+          // Card images live outside the card text; restore them or the cards show missing images.
+          restoreMediaAssets(backup.media);
+          onImport(backup.cards, backup.title);
+        }
       }
       return;
     }

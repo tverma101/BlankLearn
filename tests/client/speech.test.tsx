@@ -142,6 +142,7 @@ describe('speech utility', () => {
 
   it('spokenText drops Markdown marks and reads a blank as "blank"', () => {
     expect(spokenText('The **cell** has a \\_\\_\\_\\_')).toBe('The cell has a blank');
+    expect(spokenText('Mitochondria ![diagram](media:abcdef12)')).toBe('Mitochondria');
   });
 
   it('controls show until voices settle empty, then hide; identical with no engine', () => {

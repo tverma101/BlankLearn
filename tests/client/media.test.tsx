@@ -1,0 +1,83 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { buildFullBackup } from '../../src/client/backup';
+import MdBody from '../../src/client/components/MdBody';
+import { mediaAssetsForMarkdown, mediaDataUrl, mediaKey, occlusionMarkdown, parseMediaReference, restoreMediaAssets, saveMedia } from '../../src/client/media';
+import { buildBackup, parseBackup } from '../../src/client/cardIO';
+import { applyCardEdits } from '../../src/core/facts';
+
+const imageFile = () => new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'cell diagram.png', { type: 'image/png' });
+
+beforeEach(() => localStorage.clear());
+afterEach(cleanup);
+
+describe('card media (#286)', () => {
+  it('stores an image as a local media asset and includes it in a full backup', async () => {
+    const saved = await saveMedia(imageFile(), 'cell diagram.png');
+    expect(saved.markdown).toMatch(/^!\[cell diagram\]\(media:[a-z0-9]{6,24}\)$/);
+    expect(mediaDataUrl(saved.id)).toMatch(/^data:image\/png;base64,/);
+
+    const backup = JSON.parse(buildFullBackup(new Date('2026-01-01T00:00:00Z'))) as { entries: Record<string, string> };
+    expect(typeof backup.entries[mediaKey(saved.id)]).toBe('string');
+  });
+
+  it('keeps code and math delimiters in a filename out of the alt text', async () => {
+    const saved = await saveMedia(imageFile(), 'cost $5 and $10 `v2`.png');
+    expect(saved.markdown).toMatch(/^!\[cost 5 and 10 v2\]\(media:[a-z0-9]{6,24}\)$/);
+  });
+
+  it('round-trips card images through a single-set backup', async () => {
+    const saved = await saveMedia(imageFile(), 'cell diagram.png');
+    const media = mediaAssetsForMarkdown([saved.markdown]);
+    const text = buildBackup({
+      title: 'Bio',
+      sourceMarkdown: '# Bio\n\nA diagram.',
+      difficulty: 45,
+      edits: {},
+      cards: [{ id: 'card_test', kind: 'definition', term: saved.markdown, definition: 'Mitochondria', context: '', line: 1 }],
+      media
+    });
+    const parsed = parseBackup(text);
+    expect(parsed?.media?.[mediaKey(saved.id)]).toBe(media[mediaKey(saved.id)]);
+
+    localStorage.clear();
+    restoreMediaAssets(parsed?.media);
+    expect(mediaDataUrl(saved.id)).toMatch(/^data:image\/png;base64,/);
+  });
+
+  it('renders a stored image and its occlusion rectangle without a network URL', async () => {
+    const saved = await saveMedia(imageFile(), 'cell diagram.png');
+    const markdown = occlusionMarkdown(saved.id, { x: 0.1, y: 0.2, w: 0.3, h: 0.4 });
+    const { container } = render(<MdBody>{markdown}</MdBody>);
+    expect(screen.getByAltText('Hidden label').getAttribute('src')).toMatch(/^data:image\//);
+    const overlay = container.querySelector('.media-occlusion') as HTMLElement;
+    expect(overlay.style.left).toBe('10%');
+    expect(overlay.style.width).toBe('30%');
+  });
+
+  it('keeps separate labelled occlusion boxes as valid study cards', () => {
+    const id = 'abcdef12';
+    const cards = applyCardEdits([], {
+      added: [
+        { term: occlusionMarkdown(id, { x: 0.1, y: 0.1, w: 0.2, h: 0.2 }), definition: 'Mitochondria' },
+        { term: occlusionMarkdown(id, { x: 0.5, y: 0.5, w: 0.2, h: 0.2 }), definition: 'Nucleus' }
+      ]
+    });
+    expect(cards).toHaveLength(2);
+  });
+
+  it('keeps edge-aligned masks inside the image after rounding', () => {
+    const markdown = occlusionMarkdown('abcdef12', { x: 0.12345, y: 0.12345, w: 0.87655, h: 0.87655 });
+    const parsed = parseMediaReference(markdown.match(/media:[^)]+/)?.[0]);
+    expect(parsed?.box).toBeTruthy();
+    expect((parsed?.box?.x ?? 0) + (parsed?.box?.w ?? 0)).toBeLessThanOrEqual(1);
+    expect((parsed?.box?.y ?? 0) + (parsed?.box?.h ?? 0)).toBeLessThanOrEqual(1);
+  });
+
+  it('parses valid occlusion references and ignores malformed rectangles', () => {
+    expect(parseMediaReference('media:abcdef12#0.1,0.2,0.3,0.4')).toEqual({ id: 'abcdef12', box: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 } });
+    expect(parseMediaReference('media:abcdef12#0.9,0.9,0.3,0.4')).toEqual({ id: 'abcdef12' });
+    expect(parseMediaReference('https://example.com/x.png')).toBeNull();
+  });
+});
