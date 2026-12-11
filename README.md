@@ -107,10 +107,11 @@ sidebar, or pick System in Settings to follow your device.
   account). Settings can download a backup of everything, restore it on another
   device, ask the browser to protect the data, or delete it all.
 - Optional AI, bring your own key. Register connections in Settings → AI
-  connections: OpenAI, Anthropic, Google Gemini, OpenRouter or any
-  OpenAI-compatible server (Ollama, LM Studio, Groq…). Each connection can load
-  its provider's model list, so you choose models from a searchable picker
-  instead of typing names.
+  connections: OpenAI, Anthropic, Google Gemini, OpenRouter, Kilo, Cloudflare
+  Workers AI, Groq, DeepSeek, xAI, Mistral, Together, Fireworks, Cerebras or
+  any other OpenAI-compatible server (Ollama, LM Studio…). Each connection
+  can load its provider's model list, so you choose models from a searchable
+  picker instead of typing names.
   - **Make with AI** (`#/create`): notes, flashcards, a quiz and memory tricks
     in one go, from a topic, pasted text, files, or a note or set you have.
     Keep the parts you want, choose a folder and save. Ask for changes

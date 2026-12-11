@@ -200,7 +200,7 @@ export async function checkRecallWithAi(input: {
       provider: connection.type,
       model,
       apiKey,
-      ...(connection.type === 'custom' ? { baseUrl: connection.baseUrl } : {}),
+      ...(connection.type === 'custom' || connection.type === 'cloudflare' ? { baseUrl: connection.baseUrl, accountId: connection.accountId } : {}),
       system: prompt.system,
       messages: [{ role: 'user', content: prompt.user }],
       maxTokens: 1_800

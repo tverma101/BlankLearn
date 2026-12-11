@@ -35,6 +35,7 @@ const ai = (baseUrl: string, model: string): AiSettings => ({
       type: 'custom',
       name: 'Local',
       baseUrl,
+      accountId: '',
       picked: [model],
       defaultModel: model,
       models: [],
