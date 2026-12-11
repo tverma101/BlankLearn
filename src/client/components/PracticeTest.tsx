@@ -76,6 +76,7 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
   const [confirming, setConfirming] = useState(false);
   /** Latest answers, so successive answers before a re-render persist every one. */
   const answersRef = useRef(draft?.answers ?? {});
+  const [discarding, setDiscarding] = useState(false);
   const keepWorkingRef = useRef<HTMLButtonElement>(null);
   const resultRef = useRef<HTMLElement>(null);
   const paperRef = useRef<HTMLElement>(null);
@@ -153,6 +154,7 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
 
   /** Abandon this paper and its saved draft, back to the test setup. */
   const discard = () => {
+    setDiscarding(false);
     setPaper(null);
     setRequest(null);
     setResult(null);
@@ -284,8 +286,14 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
       </section>
       {!result && (
         <div className="btn-row">
-          <button type="button" className="btn btn-link" onClick={discard}>
-            Discard test
+          {/* Typed answers take a second press to throw away. */}
+          <button
+            type="button"
+            className="btn btn-link"
+            onClick={() => (answered > 0 && !discarding ? setDiscarding(true) : discard())}
+            onBlur={() => setDiscarding(false)}
+          >
+            {discarding ? `Discard ${answered} ${answered === 1 ? 'answer' : 'answers'}?` : 'Discard test'}
           </button>
         </div>
       )}

@@ -10,6 +10,8 @@ import { fenceOf } from './fenceOf';
 
 const components = {
   p: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  // Never fetched from another site just by showing a card or a choice.
+  img: ({ alt }: { alt?: string }) => <>{alt}</>,
   // Inside buttons and sentences, so code stays an inline element that looks like a block.
   pre: ({ node }: { node?: unknown }) => {
     const { lang, text } = fenceOf(node);

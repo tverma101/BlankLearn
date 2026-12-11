@@ -105,11 +105,10 @@ const BARE_MODIFIER_WORDS = new Set([
   'weaker', 'closer', 'farther', 'further',
 ]);
 /** Personal titles (`Prof. Lee`, `Dr. Smith`): the title alone is never the
- * fact being tested, even though the proof accepts it as a noun. */
+ * fact being tested, even though the proof accepts it as a noun. Titles that
+ * are also study terms (Br, Fr, gen, rep, doctor) are left out. */
 const TITLE_WORDS = new Set([
-  'mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'professor', 'doctor', 'sir',
-  'madam', 'dame', 'lord', 'lady', 'rev', 'hon', 'atty', 'sen', 'rep',
-  'gov', 'pres', 'col', 'gen', 'capt', 'lt', 'sgt', 'fr', 'br', 'supt',
+  'mr', 'mrs', 'ms', 'dr', 'prof', 'sir', 'madam', 'atty', 'capt', 'sgt', 'supt',
 ]);
 /** All-caps gene/protein symbols such as `GLUT4` are names, not arbitrary
  * alphanumeric debris. `Word2` deliberately remains mixed/ineligible. */

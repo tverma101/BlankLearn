@@ -43,6 +43,8 @@ export type LibraryPageProps = {
   openSetId: string | null;
   day: number;
   onOpenFolder: (id: string | null) => void;
+  /** The open folder no longer exists: show the library instead, without a step back to it. */
+  onFolderGone?: () => void;
   onOpenSet: (id: string) => void;
   onOpenMode: (id: string, mode: Mode) => void;
   onOpenNote: (id: string) => void;
@@ -169,9 +171,12 @@ export default function LibraryPage(props: LibraryPageProps) {
   const currentFolder = currentId ? folders.find((f) => f.id === currentId) : undefined;
   // A link (or another tab) naming a folder that is gone lands on the library,
   // address included, instead of showing the top level under the folder's URL.
+  const folderGone = Boolean(folderId && !currentFolder);
+  const leaveFolder = props.onFolderGone ?? (() => props.onOpenFolder(null));
   useEffect(() => {
-    if (folderId && !currentFolder) props.onOpenFolder(null);
-  }, [folderId, currentFolder, props]);
+    if (folderGone) leaveFolder();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folderGone]);
   const path = folderPath(folders, currentId);
 
   const query = fold(search);
@@ -291,6 +296,12 @@ export default function LibraryPage(props: LibraryPageProps) {
         apply(folder.id);
       }
     });
+  };
+
+  /** A refused name (already taken beside it) says why and keeps the field open to fix. */
+  const saveRename = (folder: Folder) => {
+    if (renameFolder(folder.id, renameDraft)) setRenamingId(null);
+    else if (renameDraft.trim()) showToast({ text: `There is already a folder called ${renameDraft.trim()} here.` });
   };
 
   const moveFolder = (folder: Folder, parentId: string | null) => {
@@ -515,8 +526,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
                     event.preventDefault();
-                    // A refused name (blank, or already taken beside it) keeps the field open to fix.
-                    if (renameFolder(folder.id, renameDraft)) setRenamingId(null);
+                    saveRename(folder);
                   } else if (event.key === 'Escape') {
                     event.preventDefault();
                     setRenamingId(null);
@@ -528,7 +538,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                 className="btn btn-primary btn-sm"
                 disabled={!renameDraft.trim()}
                 onClick={() => {
-                  if (renameFolder(folder.id, renameDraft)) setRenamingId(null);
+                  saveRename(folder);
                 }}
               >
                 Save

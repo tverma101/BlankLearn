@@ -209,7 +209,7 @@ export async function checkRecallWithAi(input: {
       // no check ever came back for them. Budget per verdict (evidence
       // alone may run to 500 characters), capped at the providers' usual
       // default ceiling.
-      maxTokens: Math.min(8_192, 600 + input.cards.length * 200)
+      maxTokens: Math.min(8_192, Math.max(1_800, 600 + input.cards.length * 200))
     },
     input.signal,
     input.fetchImpl

@@ -55,6 +55,9 @@ export default function FocusTimer({ now = systemNow }: { now?: () => number }) 
           <button type="button" className="btn btn-link" onClick={() => start('break')}>
             {BREAK_MIN}m break
           </button>
+          <button type="button" className="btn btn-link" onClick={() => setFinished(null)}>
+            Skip
+          </button>
         </>
       ) : (
         <>

@@ -233,7 +233,7 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
           Read it through
         </h3>
         <div className="recall-read" tabIndex={0} aria-label={`Notes: ${name}`}>
-          <Markdown text={section?.markdown ?? notes} />
+          <Markdown text={section?.markdown ?? notes} images />
         </div>
         <div className="card-foot">
           {picking ? (

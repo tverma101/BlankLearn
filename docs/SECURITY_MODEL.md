@@ -127,7 +127,9 @@ side panel while studying). It never touches the cloze engine, grading or answer
   into a tool call. The worst that can do is add or move something the learner
   can see and undo, because no tool deletes, overwrites or leaves the app.
   No tool may fetch an arbitrary URL; the only outbound requests are the
-  learner-configured provider endpoints. Navigation is limited to
+  learner-configured provider endpoints. A picture an AI reply, quiz or card
+  points to is shown as a link, not fetched; only a note the learner opens
+  loads its pictures. Navigation is limited to
   `internalRoute` hash routes, so replies cannot send the browser to an
   external or `javascript:` address. Tool results are bounded and redacted
   before they go back to the provider.

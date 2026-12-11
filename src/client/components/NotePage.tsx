@@ -268,7 +268,7 @@ export default function NotePage(props: NotePageProps) {
         />
       ) : body.trim() ? (
         <div className="note-read">
-          <Markdown text={noteMarkdown({ title, body })} />
+          <Markdown text={noteMarkdown({ title, body })} images />
         </div>
       ) : (
         <p className="meta note-read-empty">Nothing written yet.</p>

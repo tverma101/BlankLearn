@@ -25,13 +25,13 @@ const words = (s: string): string[] =>
   normalizeAnswer(
     plain(s)
       .replace(/['’]s(?=[\s.,;:!?)]|$)/gi, '')
-      .replace(/['’](?=[\s.,;:!?)]|$)/g, '')
-      .replace(/['’]/g, '')
+      .replace(/(?<=\p{L})['’](?=(?:t|d|m|re|ve|ll)(?!\p{L}))/giu, '')
   )
     // Recall is remembered from memory, often on a keyboard with no accent
     // keys: "cafe" recalls "café".
     .normalize('NFD')
-    .replace(/\p{Mn}/gu, '')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 

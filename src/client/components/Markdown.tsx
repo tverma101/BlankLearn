@@ -28,19 +28,29 @@ const components = {
       </a>
     );
   },
+  // A picture on another site would be fetched from there just by reading the
+  // reply, telling that site so; the learner decides by opening it.
+  img: ({ src, alt }: { src?: string; alt?: string }) => (
+    <a href={src} target="_blank" rel="noreferrer noopener">
+      {alt || 'Picture'}
+    </a>
+  ),
   pre: Fence
 };
 
+const withImages = { ...components, img: 'img' as const };
+
 /**
  * Markdown written by the learner or their AI: GitHub tables, code, math, safe
- * links and visuals. `live` marks a reply that is still streaming in.
+ * links and visuals. `live` marks a reply that is still streaming in; `images`
+ * loads pictures, for the learner's own notes.
  */
-export default function Markdown({ text, live = false }: { text: string; live?: boolean }) {
+export default function Markdown({ text, live = false, images = false }: { text: string; live?: boolean; images?: boolean }) {
   const source = useMemo(() => ({ text: aiMarkdown(text), live }), [text, live]);
   return (
     <MarkdownSourceContext.Provider value={source}>
       <div className="chat-md">
-        <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]} components={components}>
+        <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]} components={images ? withImages : components}>
           {source.text}
         </ReactMarkdown>
       </div>

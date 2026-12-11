@@ -1405,12 +1405,16 @@ export default function App() {
               ? routeHash({ view, quizId: itemId ?? '' })
               : routeHash({ view });
   const firstRouteSync = useRef(true);
+  /** The next address replaces this one, so Back never returns to a page that is gone. */
+  const replaceRoute = useRef(false);
   useEffect(() => {
     if (!routeKey || typeof window === 'undefined') return;
     const first = firstRouteSync.current;
     firstRouteSync.current = false;
     if (location.hash === routeKey || (!hasHash() && routeKey === '#/')) return;
-    if (first) history.replaceState(null, '', routeKey);
+    const replace = first || replaceRoute.current;
+    replaceRoute.current = false;
+    if (replace) history.replaceState(null, '', routeKey);
     else history.pushState(null, '', routeKey);
   }, [routeKey]);
 
@@ -1978,6 +1982,10 @@ export default function App() {
                 openSetId={openSetId}
                 day={day}
                 onOpenFolder={openFolder}
+                onFolderGone={() => {
+                  replaceRoute.current = true;
+                  goTo('library');
+                }}
                 onOpenSet={openSet}
                 onOpenMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
                 onOpenNote={(id) => goTo('note', id)}

@@ -82,6 +82,21 @@ describe('code', () => {
   });
 });
 
+describe('pictures on other sites', () => {
+  it('are links in replies and only load in the learner’s notes', async () => {
+    const text = 'See ![the cell](https://example.com/a.png?q=1) here';
+    const reply = render(<Markdown text={text} />);
+    expect(reply.container.querySelector('img')).toBeNull();
+    expect(screen.getByRole('link', { name: 'the cell' })).toBeTruthy();
+    cleanup();
+    const card = render(<Md>{text}</Md>);
+    await vi.waitFor(() => expect(card.container.textContent).toBe('See the cell here'));
+    expect(card.container.querySelector('img')).toBeNull();
+    cleanup();
+    expect(render(<Markdown text={text} images />).container.querySelector('img')).toBeTruthy();
+  });
+});
+
 describe('which blocks are drawn', () => {
   it.each([
     ['mermaid', 'anything', 'mermaid'],
