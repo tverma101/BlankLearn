@@ -30,6 +30,7 @@ type Props = {
 const TERM_LABEL: Record<TermSeparator, string> = { tab: 'Tab', comma: 'Comma', custom: 'Custom' };
 const CARD_LABEL: Record<CardSeparator, string> = { newline: 'New line', semicolon: 'Semicolon', custom: 'Custom' };
 const MAX_FILE_BYTES = 512 * 1024;
+const MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024;
 
 type FilePreview =
   | { kind: 'anki'; groups: ImportedCardGroup[]; skipped: SkippedItem[] }
@@ -134,8 +135,11 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
       setError(`${picked.name} is a notes file. Open it with New set instead — for Google Docs, download it as .docx first, which already works there.`);
       return;
     }
-    if (picked.size > MAX_FILE_BYTES) {
-      setError(`${picked.name} is ${Math.ceil(picked.size / 1024)} KB; the limit is 512 KB.`);
+    const isSetBackup = /\.json$/i.test(picked.name);
+    const maxBytes = isSetBackup ? MAX_BACKUP_FILE_BYTES : MAX_FILE_BYTES;
+    if (picked.size > maxBytes) {
+      const limit = isSetBackup ? '10 MB' : '512 KB';
+      setError(`${picked.name} is ${Math.ceil(picked.size / 1024)} KB; the limit is ${limit}.`);
       return;
     }
     const content = decodeTextFile(new Uint8Array(await picked.arrayBuffer())).replace(/^\uFEFF/, '');

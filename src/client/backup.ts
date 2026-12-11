@@ -15,6 +15,7 @@ const ALLOWED = [
   /^blanklearn:v1$/,
   /^blanklearn:recent:v1$/,
   /^blanklearn:set:v1:[a-z0-9]{6,24}$/,
+  /^blanklearn:media:v1:[a-z0-9]{6,24}$/,
   /^blanklearn:(?:folders|notes|quizzes):v1$/,
   /^blanklearn:settings:v1$/,
   /^blanklearn:speech:v1$/,

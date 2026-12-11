@@ -13,7 +13,9 @@ import {
   voiceLanguages,
   type SpeechPrefs
 } from '../speech';
+import { firstMediaReference } from '../media';
 import Md from './Md';
+import MediaImage from './MediaImage';
 
 type Props = {
   cards: readonly StudyCard[];
@@ -167,6 +169,8 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   const tag = (side: 'term' | 'definition', kind: StudyCard['kind']) =>
     side === 'term' ? (kind === 'cloze' ? 'answer' : 'term') : kind === 'cloze' ? 'sentence' : 'definition';
 
+  const occlusion = card ? firstMediaReference(card.term) : null;
+  const revealOcclusion = Boolean(showing === 'definition' && occlusion?.box);
   const showingText = card && showing ? spoken(showing === 'term' ? card.term : card.definition) : '';
   const showingLang = showing === 'term' ? prefs.termLang : prefs.definitionLang;
   const langOptions = [...new Set(['', prefs.termLang, prefs.definitionLang, ...voiceLanguages(speech.voices)])].filter(
@@ -400,6 +404,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
             </button>
             <button type="button" className="flash-card" onClick={() => setFlipped((f) => !f)} aria-label={flipped ? 'Show front' : 'Flip card'}>
               <span key={`${card.id}:${showing}`} className={`flash-face ${showing === 'term' ? 'flash-front' : 'flash-back'}`}>
+                {revealOcclusion && occlusion && <MediaImage media={{ id: occlusion.id }} alt="Revealed diagram" />}
                 <Md>{showing === 'term' ? card.term : card.definition}</Md>
                 {flipped &&
                   card.context &&

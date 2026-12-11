@@ -7,6 +7,7 @@ import { addCards, buildBackup, editCard, fileStem, toCsv, toTsv, undoDelete } f
 import { downloadTextFile } from '../exportAnki';
 import { reconcileProgressCards, recordOutcomes, today } from '../progress';
 import type { ExamSettings } from '../exam';
+import { mediaAssetsForMarkdown } from '../media';
 import { addAttempt, loadProgress, updateStoredProgress, type SetProgress } from '../studyStore';
 import { testOutcomes } from '../testOutcomes';
 import Arcade from './Arcade';
@@ -281,7 +282,8 @@ export function SetCardList({
             overrides,
             progress,
             examDate: exam?.examDate,
-            examCapacity: exam?.examCapacity
+            examCapacity: exam?.examCapacity,
+            media: mediaAssetsForMarkdown(cards.flatMap((card) => [card.term, card.definition]))
           })
         )
           ? null

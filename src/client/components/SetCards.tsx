@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { MAX_CARDS, type StudyCard } from '../../core/facts';
 import { addProblem, editProblem, plainTerm as plainKey, type CardPair } from '../cardIO';
 import { printViaBrowser } from '../print';
+import { saveMedia } from '../media';
 import ImportPanel from './ImportPanel';
+import OcclusionMaker from './OcclusionMaker';
 import Md from './Md';
 import { CardsPrintSheet, PrintArea } from './PrintSheets';
 
@@ -62,7 +64,10 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
   const [deleted, setDeleted] = useState<string | null>(null);
   const [sort, setSort] = useState<CardSort>('notes');
   const [printing, setPrinting] = useState(false);
+  const [occluding, setOccluding] = useState(false);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
+  const imageFile = useRef<HTMLInputElement>(null);
+  const imageSide = useRef<'term' | 'definition'>('term');
   const shown = sortCards(cards, sort, starred, mastery);
   // Starred ids of deleted cards stay in progress for undo; the heading
   // counts only stars on cards the set still has.
@@ -94,6 +99,56 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
   };
   const valid = draft.term.trim() !== '' && draft.definition.trim() !== '';
 
+  const addImage = async (file: File, side: 'term' | 'definition') => {
+    if (!file.type.startsWith('image/')) return;
+    try {
+      const saved = await saveMedia(file, file.name);
+      setDraft((d) => {
+        const text = d[side];
+        const joiner = text.trim() ? (text.endsWith('\n\n') ? '' : '\n\n') : '';
+        return { ...d, [side]: `${text}${joiner}${saved.markdown}` };
+      });
+      setProblem(null);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'Could not store that image.');
+    }
+  };
+
+  const pasteImage = (event: React.ClipboardEvent, side: 'term' | 'definition') => {
+    const file = [...event.clipboardData.files].find((item) => item.type.startsWith('image/'));
+    if (!file) return;
+    event.preventDefault();
+    void addImage(file, side);
+  };
+
+  const dropImage = (event: React.DragEvent, side: 'term' | 'definition') => {
+    const file = [...event.dataTransfer.files].find((item) => item.type.startsWith('image/'));
+    if (!file) return;
+    event.preventDefault();
+    void addImage(file, side);
+  };
+
+  const imageDropProps = (side: 'term' | 'definition') => ({
+    onPaste: (event: React.ClipboardEvent) => pasteImage(event, side),
+    onDrop: (event: React.DragEvent) => dropImage(event, side),
+    onDragOver: (event: React.DragEvent) => {
+      if ([...event.dataTransfer.types].includes('Files')) event.preventDefault();
+    }
+  });
+
+  const imageButton = (side: 'term' | 'definition') => (
+    <button
+      type="button"
+      className="btn btn-link image-add"
+      onClick={() => {
+        imageSide.current = side;
+        imageFile.current?.click();
+      }}
+    >
+      Add image
+    </button>
+  );
+
   const termField = {
     className: 'text-input',
     autoFocus: true,
@@ -113,15 +168,17 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
         if (event.key === 'Escape') onCancel();
       }}
     >
+      <div className="field-tools">{imageButton('term')}</div>
       <label>
         <span className="field-label">Term</span>
         {card?.term.includes('\n') ? (
           // A term with a code block needs its line breaks; a one-line field would flatten them.
-          <textarea {...termField} rows={4} onChange={(e) => changeDraft({ term: e.target.value })} />
+          <textarea {...termField} {...imageDropProps('term')} rows={4} onChange={(e) => changeDraft({ term: e.target.value })} />
         ) : (
-          <input {...termField} onChange={(e) => changeDraft({ term: e.target.value })} />
+          <input {...termField} {...imageDropProps('term')} onChange={(e) => changeDraft({ term: e.target.value })} />
         )}
       </label>
+      <div className="field-tools">{imageButton('definition')}</div>
       <label>
         <span className="field-label">Definition</span>
         <textarea
@@ -130,9 +187,23 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
           value={draft.definition}
           aria-invalid={problem ? true : undefined}
           aria-describedby={problem ? 'card-edit-problem' : undefined}
+          {...imageDropProps('definition')}
           onChange={(e) => changeDraft({ definition: e.target.value })}
         />
       </label>
+      <input
+        ref={imageFile}
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        tabIndex={-1}
+        aria-label="Card image file"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) void addImage(file, imageSide.current);
+          event.target.value = '';
+        }}
+      />
       {problem && (
         <p id="card-edit-problem" className="field-error" role="alert">
           {problem}
@@ -194,6 +265,9 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
           <button type="button" className="btn btn-link" aria-expanded={importing} onClick={() => setImporting((v) => !v)}>
             Import
           </button>
+          <button type="button" className="btn btn-link" aria-expanded={occluding} disabled={room <= 0} onClick={() => setOccluding((v) => !v)}>
+            Image occlusion
+          </button>
           <button type="button" className="btn btn-link" aria-expanded={exporting} onClick={() => setExporting((v) => !v)}>
             Export
           </button>
@@ -224,6 +298,16 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
             </span>
           )}
         </div>
+      )}
+      {occluding && (
+        <OcclusionMaker
+          room={room}
+          onAdd={(pairs) => {
+            onAdd(pairs);
+            setOccluding(false);
+          }}
+          onCancel={() => setOccluding(false)}
+        />
       )}
       {importing && (
         <ImportPanel

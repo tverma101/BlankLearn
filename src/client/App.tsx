@@ -31,6 +31,7 @@ import type { ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, quizzesDueCount, recordOutcomes, today } from './progress';
 import { childFolders, createFolder, createFolderPath, folderPath, folderStore } from './folders';
 import { examSettingsForSet, validExamCapacity, validExamDate } from './exam';
+import { restoreMediaAssets } from './media';
 import type { ImportedCardGroup } from './importFiles';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { createQuiz, quizStore, type QuizQuestion } from './quizzes';
@@ -1255,6 +1256,7 @@ export default function App() {
         setError('That backup holds more than 100 KB of notes.');
         return;
       }
+      restoreMediaAssets(backup.media);
       const setId = idForSource(recentRef.current, backup.sourceMarkdown);
       updateStoredProgress(setId, (p) => ({
         ...(backup.progress ? mergeProgress(p, backup.progress) : p),

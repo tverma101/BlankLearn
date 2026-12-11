@@ -1,17 +1,18 @@
 import type { ReactNode } from 'react';
 import 'katex/dist/katex.min.css';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { CLOZE_GAP } from '../../core/facts';
 import { keepMoney } from '../mathText';
 import { Highlight } from './CodeBlock';
 import { fenceOf } from './fenceOf';
+import { LocalMarkdownImage } from './MediaImage';
 
 const components = {
   p: ({ children }: { children?: ReactNode }) => <>{children}</>,
   // Never fetched from another site just by showing a card or a choice.
-  img: ({ alt }: { alt?: string }) => <>{alt}</>,
+  img: ({ alt, src }: { alt?: string; src?: string }) => LocalMarkdownImage({ src, alt }) ?? <>{alt}</>,
   // Inside buttons and sentences, so code stays an inline element that looks like a block.
   pre: ({ node }: { node?: unknown }) => {
     const { lang, text } = fenceOf(node);
@@ -32,7 +33,7 @@ export default function MdBody({ children }: { children: string }) {
         <span key={i}>
           {i > 0 && <span className="gap" role="img" aria-label="blank" />}
           {part.trim() ? (
-            <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]} components={components}>
+            <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]} components={components} urlTransform={(url) => (url.startsWith('media:') ? url : defaultUrlTransform(url))}>
               {part}
             </ReactMarkdown>
           ) : (
