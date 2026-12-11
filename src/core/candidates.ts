@@ -412,6 +412,24 @@ function quantityAt(
   };
 }
 
+/** Quantity spans inside one text node, as offsets into `node.text`. The
+ * narrative filter uses these to keep measured-result sentences ("yield was
+ * 25%") out of the anecdote class: a sentence carrying a quantity is a
+ * fact, whatever tense reports it. */
+export function quantityLocalRanges(node: ParsedTextNode): Array<{ start: number; end: number }> {
+  const toks = tokenizeNode(node);
+  if (!toks.some((tok) => tok.cls === 'number')) return [];
+  const base = node.range.start;
+  const localNode: ParsedTextNode = { ...node, range: { start: 0, end: node.text.length } };
+  const localToks = toks.map((tok) => ({ ...tok, start: tok.start - base, end: tok.end - base, node: localNode }));
+  const ranges: Array<{ start: number; end: number }> = [];
+  for (let i = 0; i < localToks.length; i += 1) {
+    const quantity = quantityAt(node.text, localNode, localToks, i);
+    if (quantity) ranges.push({ start: quantity.start, end: quantity.end });
+  }
+  return ranges;
+}
+
 function contextBonus(node: ParsedTextNode, blockById: Map<string, ParsedDocument['blocks'][number]>): { bonus: number; reasons: string[] } {
   let bonus = 0;
   const reasons: string[] = [];

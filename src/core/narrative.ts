@@ -13,13 +13,15 @@
  * left` and `Students compared` are narrative. `The Estates-General was` and
  * `The Third Estate declared` are not, because their subject is a proper
  * name; `A catalyst lowers` is not, because its predicate is present tense.
+ * Nor is a sentence carrying a numeric quantity (`Glucose yield was 25%`):
+ * tense alone cannot make a measured result into staging.
  *
  * The rule is evaluated per sentence over the parsed prose nodes. Candidate
  * extraction, fact seeds and object seeds all consult one range index, so no
  * selection path can reintroduce a narrative term.
  */
 
-import { STOPWORDS, tokenizeNode } from './candidates.js';
+import { quantityLocalRanges, STOPWORDS, tokenizeNode } from './candidates.js';
 import type { ParsedDocument, ParsedTextNode } from './internal.js';
 import { buildRangeIndex, type RangeIndex } from './ranges.js';
 import {
@@ -203,7 +205,15 @@ export function narrativeSentenceRanges(parsed: ParsedDocument): SourceRange[] {
     if (skippedBlocks.has(node.blockId)) continue;
     const tokens = tokenizeNode(node);
     if (tokens.length === 0) continue;
+    const base = node.range.start;
+    const quantities = quantityLocalRanges(node).map((quantity) => ({
+      start: quantity.start + base,
+      end: quantity.end + base,
+    }));
     for (const range of sentenceRanges(node)) {
+      // A sentence carrying a quantity reports a measured result, not
+      // classroom staging, whatever tense it uses.
+      if (quantities.some((quantity) => quantity.start < range.end && range.start < quantity.end)) continue;
       const from = tokens.findIndex((token) => token.start >= range.start);
       if (from < 0) continue;
       let to = from;
