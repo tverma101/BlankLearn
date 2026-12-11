@@ -10,6 +10,7 @@ import { noteStore } from '../../src/client/notes';
 import { quizStore } from '../../src/client/quizzes';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
+import { persist, resetSaveHealth } from '../../src/client/saveHealth';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
 import { makeGenerateResponse } from './fixtures';
 
@@ -438,6 +439,26 @@ describe('settings', () => {
     window.dispatchEvent(new PopStateEvent('popstate'));
     expect(await screen.findByRole('link', { name: 'Source code' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'About & privacy' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('includes unsaved work in the Settings backup download', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'Download backup' })).toBeTruthy();
+    const failing = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    persist('blanklearn:notes:v1', () => 'unsaved-note-text');
+    failing.mockRestore();
+    const made = vi.fn(() => 'blob:mock');
+    vi.stubGlobal('URL', { ...URL, createObjectURL: made, revokeObjectURL: vi.fn() });
+    fireEvent.click(screen.getByRole('button', { name: 'Download backup' }));
+    const blob = (made.mock.calls[0]?.[0] ?? null) as Blob | null;
+    expect(blob).not.toBeNull();
+    expect(JSON.parse(await blob!.text()).entries['blanklearn:notes:v1']).toBe('unsaved-note-text');
+    vi.unstubAllGlobals();
+    resetSaveHealth();
   });
 
   it('chooses how the sidebar looks', async () => {
