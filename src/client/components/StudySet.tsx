@@ -6,7 +6,6 @@ import { ApiError, fetchCards, type StudySource } from '../api';
 import { addCards, buildBackup, editCard, fileStem, toCsv, toTsv, undoDelete } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
 import { reconcileProgressCards, recordOutcomes, today } from '../progress';
-import { recentIdFor } from '../recent';
 import { addAttempt, loadProgress, updateStoredProgress, type SetProgress } from '../studyStore';
 import { testOutcomes } from '../testOutcomes';
 import Arcade from './Arcade';
@@ -83,8 +82,7 @@ export const DROPPED_EDITS_NOTICE =
   "Some of your saved card edits couldn't be applied. The cards kept their original text, or a card you added is missing.";
 
 /** Cards for the open notes (from the server) and this browser's progress on them. */
-export function useStudySet(sourceMarkdown: string | null, onCardsNotice?: (message: string | null) => void): StudySetState {
-  const setId = sourceMarkdown ? recentIdFor(sourceMarkdown) : null;
+export function useStudySet(setId: string | null, sourceMarkdown: string | null, onCardsNotice?: (message: string | null) => void): StudySetState {
   const [cards, setCards] = useState<StudyCard[] | null>(null);
   const [cardsError, setCardsError] = useState<string | null>(null);
   /** The last cards request failed in a way a retry may fix (#199). */
@@ -93,10 +91,11 @@ export function useStudySet(sourceMarkdown: string | null, onCardsNotice?: (mess
   const [cardsPending, setCardsPending] = useState(false);
   const cardsPendingRef = useRef(false);
   const [progress, setProgress] = useState<SetProgress>(() => loadProgress(setId ?? ''));
-  const [loadedFor, setLoadedFor] = useState(setId);
-  if (loadedFor !== setId) {
-    // A different set: its progress replaces the old one before anything renders.
-    setLoadedFor(setId);
+  const loadKey = `${setId ?? ''}\n${sourceMarkdown ?? ''}`;
+  const [loadedFor, setLoadedFor] = useState(loadKey);
+  if (loadedFor !== loadKey) {
+    // A different set or edited notes: its progress and cards replace the old ones before anything renders.
+    setLoadedFor(loadKey);
     setProgress(loadProgress(setId ?? ''));
     setCards(null);
     setCardsError(null);
@@ -108,17 +107,17 @@ export function useStudySet(sourceMarkdown: string | null, onCardsNotice?: (mess
   cardsRef.current = cards;
   const cardsErrorRef = useRef(cardsError);
   cardsErrorRef.current = cardsError;
-  const cardsRequest = useRef<{ setId: string; promise: Promise<StudyCard[] | null> } | null>(null);
+  const cardsRequest = useRef<{ loadKey: string; promise: Promise<StudyCard[] | null> } | null>(null);
 
   const waitForCards = useCallback((): Promise<StudyCard[] | null> => {
     const request = cardsRequest.current;
     // After a failure, a retry in flight is the answer, not the empty list.
-    if (cardsErrorRef.current !== null && cardsPendingRef.current && request?.setId === setId) return request.promise;
+    if (cardsErrorRef.current !== null && cardsPendingRef.current && request?.loadKey === loadKey) return request.promise;
     if (cardsRef.current !== null || cardsErrorRef.current !== null) {
       return Promise.resolve(cardsRef.current);
     }
-    return request?.setId === setId ? request.promise : Promise.resolve(null);
-  }, [setId]);
+    return request?.loadKey === loadKey ? request.promise : Promise.resolve(null);
+  }, [loadKey]);
 
   const editsKey = JSON.stringify(progress.edits);
   const source = useMemo<StudySource | null>(() => {
@@ -176,12 +175,12 @@ export function useStudySet(sourceMarkdown: string | null, onCardsNotice?: (mess
         );
         return null;
       });
-    cardsRequest.current = { setId, promise: request };
+    cardsRequest.current = { loadKey, promise: request };
     return () => {
       controller.abort();
       if (cardsRequest.current?.promise === request) cardsRequest.current = null;
     };
-  }, [source, setId, updateProgress, cardsAttempt]);
+  }, [source, setId, loadKey, updateProgress, cardsAttempt]);
 
   const retry = useCallback(() => setCardsAttempt((n) => n + 1), []);
   const retryCards = cardsError !== null && cardsRetryable ? retry : undefined;

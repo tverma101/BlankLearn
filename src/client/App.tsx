@@ -52,16 +52,17 @@ import { loadSession, saveSession, type StoredSetAnswers } from './storage';
 import { buildFullBackup } from './backup';
 import { persist, retryUnsaved, unsavedEntries, useSaveProblem } from './saveHealth';
 import {
+  canonicalSetId,
   diffRecent,
   loadPickUpHidden,
   loadRecent,
   mergeRecent,
   readRecent,
   RECENT_KEY,
-  recentIdFor,
   recordRecentScore,
   PICK_UP_HIDDEN_KEY,
   serializeRecent,
+  setIdForSource,
   titleFromMarkdown,
   upsertRecent,
   type RecentQuiz
@@ -85,7 +86,7 @@ const COARSE_POINTER =
 const MOD_KEY =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
 
-const SAMPLE_ID = recentIdFor(SAMPLE_MARKDOWN);
+const SAMPLE_ID = 'sample000';
 
 const NEXT_BLANK_LEVEL: Record<DifficultyLevel, string | null> = {
   gentle: 'Focused',
@@ -211,14 +212,41 @@ function Chip({ children }: { children: ReactNode }) {
   return <span className="chip">{children}</span>;
 }
 
+
+/** The id for notes being opened, keeping the built-in sample on its reserved alias. */
+function idForSource(list: readonly RecentQuiz[], sourceMarkdown: string, preferredId?: string): string {
+  if (preferredId) return setIdForSource(list, sourceMarkdown, preferredId);
+  if (sourceMarkdown === SAMPLE_MARKDOWN) {
+    const exact = list.find((row) => row.sourceMarkdown === SAMPLE_MARKDOWN)?.id;
+    if (exact) return exact;
+    // Once the sample itself was edited, its stable id belongs to those edited
+    // notes; starting the sample again makes a fresh set rather than reverting them.
+    return list.some((row) => row.id === SAMPLE_ID) ? setIdForSource(list, sourceMarkdown) : SAMPLE_ID;
+  }
+  return setIdForSource(list, sourceMarkdown);
+}
+
+/** The restored session's stable id, resolving a legacy link through the migrated library. */
+function restoredSetId(saved: NonNullable<ReturnType<typeof loadSession>>, recent: readonly RecentQuiz[]): string | null {
+  if (!saved.generationInput) return null;
+  if (saved.setId) return canonicalSetId(recent, saved.setId);
+  return idForSource(recent, saved.generationInput.sourceMarkdown);
+}
+
 export default function App() {
   const [initialRoute] = useState<Route>(currentRoute);
+  const [recent, setRecent] = useState<RecentQuiz[]>(() => loadRecent());
   // An address naming another set wins over the restored session.
-  const [initialSession] = useState(() => {
+  const [initialOpen] = useState(() => {
     const saved = loadSession();
-    const savedId = saved?.generationInput ? recentIdFor(saved.generationInput.sourceMarkdown) : null;
-    return initialRoute.view === 'set' && savedId !== initialRoute.setId ? null : saved;
+    if (!saved) return { session: null, setId: null as string | null };
+    const setId = restoredSetId(saved, recent);
+    const routeSetId = initialRoute.view === 'set' ? canonicalSetId(recent, initialRoute.setId) : null;
+    const keep = initialRoute.view !== 'set' || setId === routeSetId;
+    return { session: keep ? saved : null, setId: keep ? setId : null };
   });
+  const initialSession = initialOpen.session;
+  const [activeSetId, setActiveSetId] = useState<string | null>(initialOpen.setId);
   const [source, setSource] = useState(initialSession?.sourceMarkdown ?? '');
   const [difficulty, setDifficulty] = useState(initialSession?.difficulty ?? DEFAULT_DIFFICULTY);
   const [exercise, setExercise] = useState<GenerateResponse | null>(initialSession?.exercise ?? null);
@@ -265,7 +293,6 @@ export default function App() {
     railToggleFocus.current = false;
     (railOpen ? closeRailButton : openRailButton).current?.focus();
   }, [railOpen]);
-  const [recent, setRecent] = useState<RecentQuiz[]>(() => loadRecent());
   const [settings, setSettingsState] = useState<SettingsValue>(loadSettings);
   const updateSettings = useCallback((next: SettingsValue) => {
     setSettingsState(next);
@@ -284,9 +311,9 @@ export default function App() {
   );
   // Where the learner is. The open set stays in memory while they visit other
   // screens, so Back (or the set in the sidebar) returns to it with answers intact.
-  const initialSetId = initialSession?.generationInput ? recentIdFor(initialSession.generationInput.sourceMarkdown) : null;
+  const initialSetId = initialOpen.setId;
   const [mode, setMode] = useState<Mode>(() =>
-    initialRoute.view === 'set' && initialRoute.setId === initialSetId ? initialRoute.mode : 'blanks'
+    initialRoute.view === 'set' && canonicalSetId(recent, initialRoute.setId) === initialSetId ? initialRoute.mode : 'blanks'
   );
   const [view, setView] = useState<View>(() => {
     if (initialRoute.view === 'home' && !hasHash()) return initialSession?.exercise ? 'set' : 'home';
@@ -388,8 +415,15 @@ export default function App() {
   exerciseRef.current = exercise;
   const generationInputRef = useRef(generationInput);
   generationInputRef.current = generationInput;
+  const activeSetIdRef = useRef(activeSetId);
+  activeSetIdRef.current = activeSetId;
+  /** The open set's notes as another tab last saved them, when they are newer than this tab's exercise. */
+  const latestOpenSource = useCallback((fallback: string): string => {
+    const id = activeSetIdRef.current;
+    return (id ? recentRef.current.find((row) => row.id === id)?.sourceMarkdown : undefined) ?? fallback;
+  }, []);
   // A clean cards load clears only the dropped-edits warning, never other notices.
-  const study = useStudySet(generationInput?.sourceMarkdown ?? null, (message) =>
+  const study = useStudySet(activeSetId, generationInput?.sourceMarkdown ?? null, (message) =>
     setNotice((prev) => (message === null ? (prev === DROPPED_EDITS_NOTICE ? null : prev) : message))
   );
 
@@ -398,6 +432,7 @@ export default function App() {
     saveSession({
       sourceMarkdown: exercise ? source : draft,
       difficulty,
+      setId: activeSetId,
       generationInput,
       exercise,
       answers,
@@ -406,7 +441,7 @@ export default function App() {
       grade,
       retryBlankIds: retryIds
     });
-  }, [source, draft, difficulty, generationInput, exercise, answers, answersBySet, grade, retryIds]);
+  }, [source, draft, difficulty, activeSetId, generationInput, exercise, answers, answersBySet, grade, retryIds]);
 
   // --- API health (non-blocking indicator) -------------------------------
   // Probed once on load, again whenever connectivity returns, and slowly
@@ -540,6 +575,7 @@ export default function App() {
     setBusy(null);
     setExercise(null);
     setGenerationInput(null);
+    setActiveSetId(null);
     setAnswers({});
     setGrade(null);
     prevGradeRef.current = null;
@@ -598,11 +634,11 @@ export default function App() {
     setAnswersBySet({});
     answersBySetRef.current = {};
     // The open set was one of them: close it so it isn't restored or studied into new progress. The draft stays.
-    if (generationInput && ids.includes(recentIdFor(generationInput.sourceMarkdown))) {
+    if (activeSetId && ids.includes(activeSetId)) {
       resetExercise();
       setSource('');
     }
-  }, [updateRecent, setPickUpHidden, generationInput, resetExercise]);
+  }, [updateRecent, setPickUpHidden, activeSetId, resetExercise]);
 
   /** Delete sets right away; the toast's Undo brings them back with their progress. */
   const deleteSets = useCallback(
@@ -612,9 +648,9 @@ export default function App() {
       // The open set is one of them: close it now so it isn't restored on reload
       // or studied into new progress (as in deleteAllSets), and let Undo reopen
       // it exactly as it was. The draft stays, as when deleting all sets.
-      const openId = generationInput ? recentIdFor(generationInput.sourceMarkdown) : null;
+      const openId = activeSetId;
       const closesOpen = openId !== null && ids.includes(openId);
-      const session = { source, difficulty, generationInput, exercise, answers, answersBySet, grade, retryIds, mode, editingBlanks, blankUndo, editingSource };
+      const session = { source, difficulty, activeSetId, generationInput, exercise, answers, answersBySet, grade, retryIds, mode, editingBlanks, blankUndo, editingSource };
       const undo = () => {
         restoreSets();
         // Deleted sets get their stored answers back, whatever is open now.
@@ -633,6 +669,7 @@ export default function App() {
         // A new exercise opened since the delete wins: never replace it with the deleted set's session.
         if (!closesOpen || exerciseRef.current || generationInputRef.current) return;
         setGenerationInput(session.generationInput);
+        setActiveSetId(session.activeSetId);
         setExercise(session.exercise);
         setAnswers(session.answers);
         setAnswersBySet(session.answersBySet);
@@ -672,6 +709,7 @@ export default function App() {
       updateRecent,
       snapshotSets,
       showToast,
+      activeSetId,
       generationInput,
       resetExercise,
       source,
@@ -696,10 +734,11 @@ export default function App() {
     level: number = difficulty,
     overrides?: ManualOverrides,
     keep?: KeepAnswers,
-    replaceSetId?: string,
+    targetSetId?: string,
     restoreAnswers?: StoredSetAnswers
   ): Promise<boolean> => {
-    lastGenerate.current = [text, level, overrides, keep, lastGenerate.current[4], replaceSetId];
+    const setId = targetSetId ?? activeSetIdRef.current ?? idForSource(recentRef.current, text);
+    lastGenerate.current = [text, level, overrides, keep, lastGenerate.current[4], setId];
     const trimmed = text.trim();
     if (!trimmed) {
       setErrorOperation('generate');
@@ -733,7 +772,7 @@ export default function App() {
         // Good study notes can still have nothing safe to blank. The set is
         // saved and opened with an empty blanks mode; card modes still work.
         generated = {
-          exerciseId: `empty-${recentIdFor(text)}`,
+          exerciseId: `empty-${setId}`,
           algorithmVersion: ALGORITHM_VERSION,
           difficulty: resolveDifficulty(level),
           clozeMarkdown: text,
@@ -756,6 +795,7 @@ export default function App() {
     }
     try {
       if (epoch !== requestEpoch.current) return false;
+      setActiveSetId(setId);
       setGenerationInput(input);
       setExercise(generated);
       setAnswers(
@@ -771,26 +811,8 @@ export default function App() {
         setEditingSource(false);
       setNotice(null);
       setDraft((current) => (current === text ? '' : current));
-      const entry = { sourceMarkdown: text, difficulty: level, blankCount: generated.blanks.length, overrides: input.overrides };
-      const newId = recentIdFor(text);
-      if (replaceSetId && replaceSetId !== newId) {
-        // Edit-notes regenerate: the edited notes replace the open set
-        // instead of duplicating it, and the set's progress moves with them.
-        saveProgress(newId, loadProgress(replaceSetId));
-        clearProgress(replaceSetId);
-        // The old set is gone; its stored answers must not linger under the old id.
-        setAnswersBySet((prev) => {
-          if (!(replaceSetId in prev)) return prev;
-          const next = { ...prev };
-          delete next[replaceSetId];
-          return next;
-        });
-        const folderId = recentRef.current.find((r) => r.id === replaceSetId)?.folderId;
-        updateRecent((list) => upsertRecent(list.filter((r) => r.id !== replaceSetId), folderId ? { ...entry, folderId } : entry, Date.now()));
-        noteStore.all().filter((n) => n.setId === replaceSetId).forEach((n) => noteStore.change(n.id, (note) => ({ ...note, setId: newId })));
-      } else {
-        updateRecent((list) => upsertRecent(list, entry, Date.now()));
-      }
+      const entry = { id: setId, sourceMarkdown: text, difficulty: level, blankCount: generated.blanks.length, overrides: input.overrides };
+      updateRecent((list) => upsertRecent(list, entry, Date.now()));
       return true;
     } catch (err) {
       if (epoch !== requestEpoch.current) return false;
@@ -809,33 +831,34 @@ export default function App() {
 
   /** Open notes as a set, on its home unless a mode is named. */
   const startQuiz = useCallback(
-    (text: string, level: number = difficulty, overrides?: ManualOverrides, openMode: Mode = 'overview', replaceSetId?: string) => {
+    (text: string, level: number = difficulty, overrides?: ManualOverrides, openMode: Mode = 'overview', targetSetId?: string) => {
       // Switching sets keeps the outgoing set's unfinished answers, and
       // brings back the incoming set's, when it has any stored. Clearing every
       // answer drops the stored copy too, so cleared answers stay cleared.
       const outgoing = generationInputRef.current;
       if (outgoing && exerciseRef.current) {
-        const outgoingId = recentIdFor(outgoing.sourceMarkdown);
+        const outgoingId = activeSetIdRef.current;
         const hasAny = Object.values(answersRef.current).some((v) => v !== '');
         const entry: StoredSetAnswers = { answers: answersRef.current, blanks: exerciseRef.current.blanks };
         setAnswersBySet((prev) => {
           const next = { ...prev };
-          if (hasAny) next[outgoingId] = entry;
-          else delete next[outgoingId];
+          if (outgoingId && hasAny) next[outgoingId] = entry;
+          else if (outgoingId) delete next[outgoingId];
           return next;
         });
         const nextRef = { ...answersBySetRef.current };
-        if (hasAny) nextRef[outgoingId] = entry;
-        else delete nextRef[outgoingId];
+        if (outgoingId && hasAny) nextRef[outgoingId] = entry;
+        else if (outgoingId) delete nextRef[outgoingId];
         answersBySetRef.current = nextRef;
       }
-      const restoreAnswers = answersBySetRef.current[recentIdFor(text)];
+      const nextSetId = idForSource(recentRef.current, text, targetSetId);
+      const restoreAnswers = answersBySetRef.current[nextSetId];
       resetExercise();
       setSource(text);
       setDifficulty(level);
       setView('set');
       setMode(openMode);
-      const opened = handleGenerate(text, level, overrides, undefined, replaceSetId, restoreAnswers);
+      const opened = handleGenerate(text, level, overrides, undefined, nextSetId, restoreAnswers);
       lastGenerate.current[4] = openMode;
       return opened;
     },
@@ -850,7 +873,7 @@ export default function App() {
         difficulty,
         generationInput && source === generationInput.sourceMarkdown ? generationInput.overrides : undefined,
         undefined,
-        generationInput ? recentIdFor(generationInput.sourceMarkdown) : undefined
+        activeSetIdRef.current ?? undefined
       ),
     [generationInput, handleGenerate, source, difficulty]
   );
@@ -939,14 +962,16 @@ export default function App() {
         prevGradeRef.current = result;
         recordNotesAttempt(result, cards, notesStudy, previous);
       });
-      updateRecent((list) =>
-        recordRecentScore(
-          list,
-          generationInput.sourceMarkdown,
-          { correct: result.score.correct, total: result.score.total },
-          Date.now()
-        )
-      );
+      if (activeSetIdRef.current) {
+        updateRecent((list) =>
+          recordRecentScore(
+            list,
+            activeSetIdRef.current as string,
+            { correct: result.score.correct, total: result.score.total },
+            Date.now()
+          )
+        );
+      }
       setRetryIds([]);
       setExportStatus(null);
     } catch (err) {
@@ -1003,9 +1028,9 @@ export default function App() {
     // Resetting also drops this set's stored unfinished answers.
     const openInput = generationInputRef.current;
     if (openInput) {
-      const openId = recentIdFor(openInput.sourceMarkdown);
+      const openId = activeSetIdRef.current;
       setAnswersBySet((prev) => {
-        if (!(openId in prev)) return prev;
+        if (!openId || !(openId in prev)) return prev;
         const next = { ...prev };
         delete next[openId];
         return next;
@@ -1095,7 +1120,7 @@ export default function App() {
         setError(markdown.trim() ? 'That makes more than 100 KB of notes. Split it into smaller sets.' : 'There is nothing to save yet.');
         return null;
       }
-      const id = recentIdFor(markdown);
+      const id = idForSource(recentRef.current, markdown);
       if (recentRef.current.some((item) => item.id === id)) {
         if (folderId !== undefined) moveSets([id], folderId);
         return id;
@@ -1106,7 +1131,7 @@ export default function App() {
       } catch {
         // Saving never depends on the server: opening the set makes its blanks.
       }
-      updateRecent((list) => upsertRecent(list, { sourceMarkdown: markdown, difficulty: DEFAULT_DIFFICULTY, blankCount, folderId }, Date.now()));
+      updateRecent((list) => upsertRecent(list, { id, sourceMarkdown: markdown, difficulty: DEFAULT_DIFFICULTY, blankCount, folderId }, Date.now()));
       return id;
     },
     [updateRecent, moveSets]
@@ -1188,7 +1213,7 @@ export default function App() {
     showToast({
       text: `Added ${fresh.length} ${fresh.length === 1 ? 'card' : 'cards'} to ${saved.title}${notes.length ? ` (${notes.join('; ')})` : ''}.`
     });
-    if (setId === (generationInput ? recentIdFor(generationInput.sourceMarkdown) : null)) studyRef.current.reload();
+    if (setId === activeSetIdRef.current) studyRef.current.reload();
     return { added: fresh.length, skipped, overflow, before, after };
   }, [generationInput, showToast]);
 
@@ -1228,12 +1253,13 @@ export default function App() {
         setError('That backup holds more than 100 KB of notes.');
         return;
       }
-      updateStoredProgress(recentIdFor(backup.sourceMarkdown), (p) => ({
+      const setId = idForSource(recentRef.current, backup.sourceMarkdown);
+      updateStoredProgress(setId, (p) => ({
         ...(backup.progress ? mergeProgress(p, backup.progress) : p),
         edits: backup.edits
       }));
       setImportOpen(false);
-      void startQuiz(backup.sourceMarkdown, backup.difficulty, backup.overrides, 'flashcards');
+      void startQuiz(backup.sourceMarkdown, backup.difficulty, backup.overrides, 'flashcards', setId);
     },
     [startQuiz]
   );
@@ -1241,7 +1267,7 @@ export default function App() {
   // --- review across sets (PRD-3) ---------------------------------------------
   const reviewSets: ReviewSet[] = [
     ...recent.map((item) => ({ id: item.id, title: item.title, sourceMarkdown: item.sourceMarkdown })),
-    ...(recent.some((item) => item.id === SAMPLE_ID)
+    ...(recent.some((item) => item.id === SAMPLE_ID || item.sourceMarkdown === SAMPLE_MARKDOWN)
       ? []
       : [{ id: SAMPLE_ID, title: titleFromMarkdown(SAMPLE_MARKDOWN), sourceMarkdown: SAMPLE_MARKDOWN }])
   ];
@@ -1250,7 +1276,7 @@ export default function App() {
   const totalDue = reviewSets.reduce((n, set) => n + dueCount(loadProgress(set.id), day), 0) + quizDue;
 
   // --- navigation -------------------------------------------------------------
-  const openSetId = generationInput ? recentIdFor(generationInput.sourceMarkdown) : null;
+  const openSetId = generationInput ? activeSetId : null;
   /** Where review's exit goes: the screen it was opened from. */
   const [reviewReturn, setReviewReturn] = useState<View>('home');
   const goTo = useCallback(
@@ -1303,21 +1329,24 @@ export default function App() {
       goTo(route.view, routeItem(route));
       return;
     }
-    if (route.setId === openSetId) {
+    const routeSetId = canonicalSetId(recentRef.current, route.setId);
+    if (routeSetId === openSetId) {
       goTo('set');
       setMode(route.mode);
       setEditingBlanks(false);
       return;
     }
+    const sampleRow = route.setId === SAMPLE_ID ? recentRef.current.find((item) => item.sourceMarkdown === SAMPLE_MARKDOWN) : undefined;
+    const savedRow = recentRef.current.find((item) => item.id === routeSetId) ?? sampleRow;
     const saved =
-      recentRef.current.find((item) => item.id === route.setId) ??
+      savedRow ??
       (route.setId === SAMPLE_ID ? { sourceMarkdown: SAMPLE_MARKDOWN, difficulty: DEFAULT_DIFFICULTY, overrides: undefined } : null);
     if (!saved) {
       goTo('library');
       setNotice("That set isn't saved in this browser.");
       return;
     }
-    void startQuiz(saved.sourceMarkdown, saved.difficulty, saved.overrides, route.mode);
+    void startQuiz(saved.sourceMarkdown, saved.difficulty, saved.overrides, route.mode, savedRow?.id);
   };
   const openRouteRef = useRef(openRoute);
   openRouteRef.current = openRoute;
@@ -1344,10 +1373,11 @@ export default function App() {
   /** Make or refresh the study set that belongs to a note, and open it. */
   const makeSetFromNote = async (note: Note) => {
     const markdown = noteMarkdown(note);
-    const old = recentRef.current.find((item) => item.id === note.setId);
-    const same = old && old.id === recentIdFor(markdown);
-    if (!(await startQuiz(markdown, old?.difficulty ?? DEFAULT_DIFFICULTY, same ? old.overrides : undefined, 'overview', old?.id))) return;
-    const setId = recentIdFor(markdown);
+    const noteSetId = note.setId;
+    const old = noteSetId ? recentRef.current.find((item) => item.id === canonicalSetId(recentRef.current, noteSetId)) : undefined;
+    const same = old && old.sourceMarkdown === markdown;
+    const setId = idForSource(recentRef.current, markdown, old?.id);
+    if (!(await startQuiz(markdown, old?.difficulty ?? DEFAULT_DIFFICULTY, same ? old?.overrides : undefined, 'overview', setId))) return;
     if (!old) moveSets([setId], note.folderId);
     noteStore.change(note.id, (n) => ({ ...n, setId }));
   };
@@ -1396,8 +1426,8 @@ export default function App() {
         return true;
       },
       createSet: async (cards, title, folderId) => {
-        const id = recentIdFor(notesFromCards(title || 'Imported cards', cards));
-        const created = !exists(id);
+        const markdown = notesFromCards(title || 'Imported cards', cards);
+        const created = !recentRef.current.some((item) => item.sourceMarkdown === markdown);
         const setId = await latest.current.saveCards(cards, title, folderId);
         if (!setId) throw new Error('The set could not be made. The learner sees why on screen.');
         return { setId, created };
@@ -1408,13 +1438,14 @@ export default function App() {
         return result;
       },
       createNotesSet: async (markdown, folderId) => {
-        const created = !exists(recentIdFor(markdown));
+        const created = !recentRef.current.some((item) => item.sourceMarkdown === markdown);
         const setId = await latest.current.saveSet(markdown, folderId);
         if (!setId) throw new Error('Those notes could not be turned into a set. The learner sees why on screen.');
         return { setId, created };
       },
-      undoCreate: (setId) => {
-        if (!exists(setId) || loadProgress(setId).attempts.length) return false;
+      undoCreate: (setId, sourceMarkdown) => {
+        const saved = recentRef.current.find((set) => set.id === setId);
+        if (!saved || saved.sourceMarkdown !== sourceMarkdown || loadProgress(setId).attempts.length) return false;
         if (openSetIdRef.current === setId) latest.current.goTo('library');
         latest.current.deleteSets([setId]);
         return true;
@@ -1436,7 +1467,7 @@ export default function App() {
 
   // A set named in the address when the page loads, other than the restored one.
   useEffect(() => {
-    if (initialRoute.view === 'set' && initialRoute.setId !== initialSetId) openRouteRef.current(initialRoute);
+    if (initialRoute.view === 'set' && canonicalSetId(recentRef.current, initialRoute.setId) !== initialSetId) openRouteRef.current(initialRoute);
     // Run once: later changes arrive through popstate.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1527,8 +1558,14 @@ export default function App() {
   /** Change how hard the open set's blanks are: new blanks right away, keeping answers typed so far. */
   const changeLevel = async (level: number) => {
     if (!generationInput || !exercise || isGenerating) return;
-    const { sourceMarkdown, overrides } = generationInput;
+    const { overrides } = generationInput;
+    // Difficulty is not a notes edit: when another tab saved newer notes for this
+    // stable set id, regenerate those notes rather than reverting them. An unsaved
+    // draft in this tab wins, though: changing difficulty must never erase it.
+    const draftEdited = source !== generationInput.sourceMarkdown;
+    const sourceMarkdown = draftEdited ? generationInput.sourceMarkdown : latestOpenSource(generationInput.sourceMarkdown);
     if (await handleGenerate(sourceMarkdown, level, overrides, { blanks: exercise.blanks, answers })) {
+      if (!draftEdited) setSource(sourceMarkdown);
       setDifficulty(level);
     }
   };
@@ -1637,13 +1674,14 @@ export default function App() {
       }
     }
     const edits = mergedEdits(sources);
+    const mergedSetId = idForSource(recentRef.current, notes);
     if (edits.added?.length || edits.deleted?.length) {
-      updateStoredProgress(recentIdFor(notes), (p) => ({ ...p, edits }));
+      updateStoredProgress(mergedSetId, (p) => ({ ...p, edits }));
     }
     if (carryFailed) {
       showToast({ text: 'Merged the sets, but hand edits could not be carried over.' });
     }
-    void startQuiz(notes, difficulty, undefined, 'overview');
+    void startQuiz(notes, difficulty, undefined, 'overview', mergedSetId);
   };
   const exportSets = (items: readonly RecentQuiz[]) => {
     const notes = items.map((item) => item.sourceMarkdown.trim()).join('\n\n---\n\n');
@@ -2216,8 +2254,9 @@ export default function App() {
               onFile={(file) => void handleNotesFile(file)}
               onMakeSet={(folderId) => {
                 const text = draft;
-                void startQuiz(text, DEFAULT_DIFFICULTY).then((ok) => {
-                  if (ok && folderId) moveSets([recentIdFor(text)], folderId);
+                const setId = idForSource(recentRef.current, text);
+                void startQuiz(text, DEFAULT_DIFFICULTY, undefined, 'overview', setId).then((ok) => {
+                  if (ok && folderId) moveSets([setId], folderId);
                 });
               }}
               onSaveNote={(folderId) => {

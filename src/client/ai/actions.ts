@@ -139,7 +139,7 @@ export type AppTools = Omit<
   /** Remove a note, quiz or folder this chat made, only if it is still exactly as made (`at` is its updatedAt, or createdAt for a folder). */
   undoItem: (kind: 'note' | 'quiz' | 'folder', id: string, at: number) => boolean;
   /** Remove a set this chat created, if it's still untouched. */
-  undoCreate: (setId: string) => boolean;
+  undoCreate: (setId: string, sourceMarkdown: string) => boolean;
   /** Put a set's edits back to `before`, if they are still exactly `after`. */
   undoAdd: (setId: string, before: CardEdits, after: CardEdits) => boolean;
 };

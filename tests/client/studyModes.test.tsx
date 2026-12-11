@@ -6,7 +6,7 @@ import Flashcards from '../../src/client/components/Flashcards';
 import Recall from '../../src/client/components/Recall';
 import Match from '../../src/client/components/Match';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
-import { recentIdFor } from '../../src/client/recent';
+import { loadRecent, saveRecent, upsertRecent } from '../../src/client/recent';
 import { clearSavedSession } from '../../src/client/storage';
 import { resetSaveHealth } from '../../src/client/saveHealth';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
@@ -17,6 +17,20 @@ import { makeGenerateResponse, makeGradeResponse } from './fixtures';
 /** Saved notes (the sample itself is never saved). */
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
 const CARDS = extractCards(NOTES);
+
+/** The random id the app gave the saved notes. */
+function currentSetId(): string {
+  const id = loadRecent().find((row) => row.sourceMarkdown === NOTES)?.id;
+  if (!id) throw new Error('The test set has not been saved yet.');
+  return id;
+}
+
+/** Save the notes first, so pre-seeded progress uses the id the app will reuse. */
+function saveNotesSet(): string {
+  const list = upsertRecent(loadRecent(), { sourceMarkdown: NOTES, difficulty: 45, blankCount: 2 }, Date.now());
+  saveRecent(list);
+  return list[0]!.id;
+}
 
 function fakeResponse(body: unknown, status = 200): Response {
   return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) } as Response;
@@ -160,14 +174,14 @@ describe('study set page', () => {
     expect(screen.getByText(`2 / ${CARDS.length}`)).toBeTruthy();
     fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
 
-    const progress = loadProgress(recentIdFor(NOTES));
+    const progress = loadProgress(currentSetId());
     expect(progress.starred).toEqual([first.id]);
     expect(progress.known).toEqual([first.id]);
     expect(progress.learning).toEqual([CARDS[1]!.id]);
 
     // Undo puts the last card back.
     fireEvent.keyDown(document.body, { key: 'z' });
-    expect(loadProgress(recentIdFor(NOTES)).learning).toEqual([]);
+    expect(loadProgress(currentSetId()).learning).toEqual([]);
 
     // The card list, with stars, is on the set's home.
     goHome();
@@ -241,7 +255,7 @@ describe('study set page', () => {
     });
     expect(await screen.findByLabelText('Test result')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retake missed' })).toBeTruthy();
-    expect(loadProgress(recentIdFor(NOTES)).testBest).toBe(0);
+    expect(loadProgress(currentSetId()).testBest).toBe(0);
     goHome();
     expect(screen.getByText(/test best 0%/)).toBeTruthy();
   });
@@ -259,7 +273,7 @@ describe('study set page', () => {
       fireEvent.click(screen.getByRole('radio', { name: new RegExp(card.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }));
     });
     expect(await screen.findByText('Right.')).toBeTruthy();
-    expect(loadProgress(recentIdFor(NOTES)).mastery[card.id]).toBe(1);
+    expect(loadProgress(currentSetId()).mastery[card.id]).toBe(1);
   });
 
   it('library lists saved sets, deletes one at once, and Undo brings it back with its progress', async () => {
@@ -275,7 +289,7 @@ describe('study set page', () => {
         within(library).getByRole('button', { name: /^Cellular respiration feedback/ }).textContent,
       ).toContain(`${CARDS.length} cards`),
     );
-    const id = recentIdFor(NOTES);
+    const id = currentSetId();
     expect(loadProgress(id).cardCount).toBe(CARDS.length);
     fireEvent.click(screen.getByRole('button', { name: 'Delete Cellular respiration feedback' }));
     expect(screen.getByText(/Nothing saved yet/)).toBeTruthy();
@@ -327,7 +341,7 @@ describe('card editing and import (PRD-10)', () => {
     fireEvent.change(screen.getByLabelText('Definition'), { target: { value: 'My own definition' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('My own definition')).toBeTruthy();
-    expect(loadProgress(recentIdFor(NOTES)).edits.changed?.[first.id]).toEqual({ term: first.term, definition: 'My own definition' });
+    expect(loadProgress(currentSetId()).edits.changed?.[first.id]).toEqual({ term: first.term, definition: 'My own definition' });
     expect(calls.filter((c) => c.url === '/api/cards').at(-1)?.body.edits.changed[first.id].definition).toBe('My own definition');
 
     fireEvent.click(screen.getByRole('button', { name: 'Add card' }));
@@ -360,7 +374,7 @@ describe('card editing and import (PRD-10)', () => {
     expect(screen.getByText(/2 cards · room for \d+ more · 1 line will be skipped/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' }));
     expect(await screen.findByText('Made by yeast')).toBeTruthy();
-    expect(loadProgress(recentIdFor(NOTES)).edits.added).toHaveLength(2);
+    expect(loadProgress(currentSetId()).edits.added).toHaveLength(2);
   });
 
   it('creates a new set from imported cards in the library', async () => {
@@ -386,7 +400,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     goToMode('Flashcards');
     await screen.findByRole('button', { name: 'Flip card' });
     fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
-    const review = loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id];
+    const review = loadProgress(currentSetId()).review[CARDS[0]!.id];
     expect(review).toMatchObject({ box: 1, misses: 1, seen: 1 });
     goHome();
     expect(screen.getByRole('heading', { name: 'Progress' })).toBeTruthy();
@@ -395,14 +409,14 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
   it('undoing a flashcard sort restores the review schedule it replaced (#217)', async () => {
     installStudyFetch();
     const prior: { box: 2; due: number; seen: number; misses: number } = { box: 2, due: 12345, seen: 3, misses: 1 };
-    updateStoredProgress(recentIdFor(NOTES), (p) => ({ ...p, review: { [CARDS[0]!.id]: prior } }));
+    updateStoredProgress(saveNotesSet(), (p) => ({ ...p, review: { [CARDS[0]!.id]: prior } }));
     await openSet();
     goToMode('Flashcards');
     await screen.findByRole('button', { name: 'Flip card' });
     fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
-    expect(loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id]).toMatchObject({ box: 1, misses: 2, seen: 4 });
+    expect(loadProgress(currentSetId()).review[CARDS[0]!.id]).toMatchObject({ box: 1, misses: 2, seen: 4 });
     fireEvent.keyDown(document.body, { key: 'z' });
-    expect(loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id]).toEqual({
+    expect(loadProgress(currentSetId()).review[CARDS[0]!.id]).toEqual({
       ...prior,
       fsrs: expect.objectContaining({ due: 12345, stability: 1.2931, reviews: 3, lapses: 1 })
     });
@@ -415,9 +429,9 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     goToMode('Flashcards');
     await screen.findByRole('button', { name: 'Flip card' });
     fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
-    expect(loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id]).toMatchObject({ box: 1, misses: 1, seen: 1 });
+    expect(loadProgress(currentSetId()).review[CARDS[0]!.id]).toMatchObject({ box: 1, misses: 1, seen: 1 });
     fireEvent.keyDown(document.body, { key: 'z' });
-    expect(loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id]).toBeUndefined();
+    expect(loadProgress(currentSetId()).review[CARDS[0]!.id]).toBeUndefined();
   });
 
   it('an "I was right" override replaces the review schedule from before the answer (#217)', async () => {
@@ -425,7 +439,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     // Mastery 1 makes Learn ask typed (written) questions, the only kind with an override.
     // Every card starts from the same prior schedule, whichever one is asked first.
     const prior: { box: 2; due: number; seen: number; misses: number } = { box: 2, due: 999, seen: 3, misses: 1 };
-    updateStoredProgress(recentIdFor(NOTES), (p) => ({
+    updateStoredProgress(saveNotesSet(), (p) => ({
       ...p,
       mastery: Object.fromEntries(CARDS.map((c) => [c.id, 1])),
       review: Object.fromEntries(CARDS.map((c) => [c.id, prior]))
@@ -442,13 +456,13 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'I was right' }));
     expect(await screen.findByText('Marked right.')).toBeTruthy();
     // scheduleReview(prior, 'correct'): one step up from the prior schedule, counted once.
-    expect(loadProgress(recentIdFor(NOTES)).review[card.id]).toMatchObject({ box: 3, seen: 4, misses: 1 });
+    expect(loadProgress(currentSetId()).review[card.id]).toMatchObject({ box: 3, seen: 4, misses: 1 });
   });
 
   it('keeps progress the browser refused to store, says so, and saves it on Retry (#193)', async () => {
     installStudyFetch();
     await openSet();
-    const key = `blanklearn:set:v1:${recentIdFor(NOTES)}`;
+    const key = `blanklearn:set:v1:${currentSetId()}`;
     const realSetItem = Storage.prototype.setItem;
     const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, value: string) {
       if (k === key) throw new DOMException('full', 'QuotaExceededError');
@@ -460,7 +474,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     const banner = (await screen.findByText(/browser storage is full\./)).closest('[role="alert"]') as HTMLElement;
     expect(banner.textContent).toContain('Not saved: browser storage is full.');
     // This visit still has the progress; storage doesn't.
-    expect(loadProgress(recentIdFor(NOTES)).review[CARDS[0]!.id]).toMatchObject({ misses: 1 });
+    expect(loadProgress(currentSetId()).review[CARDS[0]!.id]).toMatchObject({ misses: 1 });
     expect(JSON.parse(localStorage.getItem(key) ?? '{}').review?.[CARDS[0]!.id]).toBeUndefined();
 
     setItem.mockRestore();
@@ -481,7 +495,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]!);
     });
     await screen.findByRole('heading', { name: '1 of 2 correct' });
-    const progress = loadProgress(recentIdFor(NOTES));
+    const progress = loadProgress(currentSetId());
     expect(progress.attempts).toEqual([expect.objectContaining({ mode: 'notes', correct: 1, total: 2, missed: [CARDS[0]!.id] })]);
     expect(progress.review[CARDS[0]!.id]).toMatchObject({ box: 1, misses: 1 });
   });
@@ -500,12 +514,12 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     // The grade arrived while /api/cards is still in flight: the result shows, but
     // an attempt recorded now would lose the card that the missed answer belongs to.
     expect(await screen.findByRole('heading', { name: '1 of 2 correct' })).toBeTruthy();
-    expect(loadProgress(recentIdFor(NOTES)).attempts).toEqual([]);
+    expect(loadProgress(currentSetId()).attempts).toEqual([]);
     await act(async () => {
       calls.releaseCards();
     });
-    await waitFor(() => expect(loadProgress(recentIdFor(NOTES)).attempts).toHaveLength(1));
-    const progress = loadProgress(recentIdFor(NOTES));
+    await waitFor(() => expect(loadProgress(currentSetId()).attempts).toHaveLength(1));
+    const progress = loadProgress(currentSetId());
     expect(progress.attempts).toEqual([expect.objectContaining({ mode: 'notes', correct: 1, total: 2, missed: [CARDS[0]!.id] })]);
     expect(progress.review[CARDS[0]!.id]).toMatchObject({ box: 1, misses: 1 });
   });
@@ -514,7 +528,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     const calls = installStudyFetch();
     await openSet();
     const card = CARDS[1]!;
-    updateStoredProgress(recentIdFor(NOTES), (p) => ({ ...p, review: { [card.id]: { box: 2, due: 0, seen: 2, misses: 0 } } }));
+    updateStoredProgress(currentSetId(), (p) => ({ ...p, review: { [card.id]: { box: 2, due: 0, seen: 2, misses: 0 } } }));
     const nav = screen.getByRole('navigation', { name: 'Main' });
     fireEvent.click(within(nav).getByRole('button', { name: /^Review/ }));
     expect(await screen.findByText(/1 \/ 1 · Type the term/)).toBeTruthy();
@@ -526,7 +540,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     expect(calls.find((c) => c.url === '/api/learn/answer')?.body).toMatchObject({ cardId: card.id, type: 'written' });
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
     expect(await screen.findByText('Review done: 1 of 1 right.')).toBeTruthy();
-    const progress = loadProgress(recentIdFor(NOTES));
+    const progress = loadProgress(currentSetId());
     expect(progress.review[card.id]).toMatchObject({ box: 3, seen: 3 });
     expect(progress.attempts.at(-1)).toMatchObject({ mode: 'review', correct: 1, total: 1 });
     // Done returns to where the learner was in the set.
@@ -571,15 +585,15 @@ describe('mode work kept between visits', () => {
     const paper = within(screen.getByRole('region', { name: 'Practice test' }));
     const radio = paper.getAllByRole('radio')[0]!;
     fireEvent.click(radio);
-    expect(loadProgress(recentIdFor(NOTES)).testDraft?.paper.testId).toBeTruthy();
-    expect(Object.values(loadProgress(recentIdFor(NOTES)).testDraft?.answers ?? {})).toContain(0);
+    expect(loadProgress(currentSetId()).testDraft?.paper.testId).toBeTruthy();
+    expect(Object.values(loadProgress(currentSetId()).testDraft?.answers ?? {})).toContain(0);
 
     goToMode('Flashcards');
     goToMode('Test');
     // The same paper comes back (no setup screen) with the answer still stored.
     expect(await screen.findByRole('button', { name: 'Submit' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Start test' })).toBeNull();
-    expect(Object.values(loadProgress(recentIdFor(NOTES)).testDraft?.answers ?? {})).toContain(0);
+    expect(Object.values(loadProgress(currentSetId()).testDraft?.answers ?? {})).toContain(0);
   });
 
   it('clears the saved test draft once the test is graded', async () => {
@@ -591,7 +605,7 @@ describe('mode work kept between visits', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Submit anyway' }));
     expect(await screen.findByText(/correct/)).toBeTruthy();
-    expect(loadProgress(recentIdFor(NOTES)).testDraft ?? null).toBeNull();
+    expect(loadProgress(currentSetId()).testDraft ?? null).toBeNull();
   });
 
   it('reopens a checked recall draft at picking, without its text (#218)', () => {
@@ -652,7 +666,7 @@ describe('mode work kept between visits', () => {
     fireEvent.click((await screen.findAllByRole('button', { name: /terms$/ }))[1]!);
     fireEvent.click(screen.getByRole('button', { name: 'Skip to writing from memory' }));
     fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'half written' } });
-    expect(loadProgress(recentIdFor(NOTES)).recallDraft).toMatchObject({ text: 'half written', phase: 'write' });
+    expect(loadProgress(currentSetId()).recallDraft).toMatchObject({ text: 'half written', phase: 'write' });
 
     goToMode('Flashcards');
     goToMode('Recall');
@@ -667,7 +681,7 @@ describe('mode work kept between visits', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'In order' }));
     const announced = () => screen.getByTestId('flash-announce').textContent;
     const first = announced();
-    expect(loadProgress(recentIdFor(NOTES)).flashcardOrder).toBeTruthy();
+    expect(loadProgress(currentSetId()).flashcardOrder).toBeTruthy();
 
     goToMode('Learn');
     goToMode('Flashcards');
@@ -675,7 +689,7 @@ describe('mode work kept between visits', () => {
     expect(announced()).toBe(first);
 
     fireEvent.click(screen.getByRole('button', { name: 'Shuffled' }));
-    expect(loadProgress(recentIdFor(NOTES)).flashcardOrder ?? null).toBeNull();
+    expect(loadProgress(currentSetId()).flashcardOrder ?? null).toBeNull();
   });
 });
 
@@ -683,7 +697,7 @@ describe('saved card edits that no longer apply', () => {
   it('tells the learner instead of dropping the edit silently', async () => {
     installStudyFetch();
     // A saved added card that duplicates an extracted card can never be applied.
-    updateStoredProgress(recentIdFor(NOTES), (p) => ({
+    updateStoredProgress(saveNotesSet(), (p) => ({
       ...p,
       edits: { added: [{ term: CARDS[0]!.term, definition: CARDS[0]!.definition }] }
     }));
@@ -775,24 +789,24 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
       history.replaceState(null, '', hash);
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
-  const setHash = `#/set/${recentIdFor(NOTES)}`;
+  const setHash = () => `#/set/${currentSetId()}`;
 
   it('gives each mode an address, and Back returns to the previous mode', async () => {
     installStudyFetch();
     await openSet();
-    await waitFor(() => expect(location.hash).toBe(`${setHash}/blanks`));
+    await waitFor(() => expect(location.hash).toBe(`${setHash()}/blanks`));
     goHome();
-    await waitFor(() => expect(location.hash).toBe(setHash));
+    await waitFor(() => expect(location.hash).toBe(setHash()));
     goToMode('Flashcards');
-    await waitFor(() => expect(location.hash).toBe(`${setHash}/flashcards`));
+    await waitFor(() => expect(location.hash).toBe(`${setHash()}/flashcards`));
     goToMode('Learn');
-    await waitFor(() => expect(location.hash).toBe(`${setHash}/learn`));
+    await waitFor(() => expect(location.hash).toBe(`${setHash()}/learn`));
 
-    goBackTo(`${setHash}/flashcards`);
+    goBackTo(`${setHash()}/flashcards`);
     expect(modeHeading('Flashcards')).toBeTruthy();
-    goBackTo(setHash);
+    goBackTo(setHash());
     expect(screen.getByRole('navigation', { name: 'Study modes' })).toBeTruthy();
-    goBackTo(`${setHash}/blanks`);
+    goBackTo(`${setHash()}/blanks`);
     expect(modeHeading('Fill in blanks')).toBeTruthy();
   });
 
@@ -830,14 +844,14 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     // A later visit straight to the set's flashcards: nothing restored, the set is found by id.
     cleanup();
     clearSavedSession();
-    history.replaceState(null, '', `${setHash}/flashcards`);
+    history.replaceState(null, '', `${setHash()}/flashcards`);
     render(<App />);
     expect(await screen.findByRole('button', { name: 'Flip card' })).toBeTruthy();
     expect(modeHeading('Flashcards')).toBeTruthy();
     const generates = calls.filter((c) => c.url === '/api/generate');
     expect(generates).toHaveLength(2);
     expect(generates[1]!.body.sourceMarkdown).toBe(NOTES);
-    expect(location.hash).toBe(`${setHash}/flashcards`);
+    expect(location.hash).toBe(`${setHash()}/flashcards`);
   });
 
   it('sends an unknown set address to the library with a note', async () => {
@@ -886,7 +900,7 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     expect(screen.getByText('Step 3 of 3 · From memory')).toBeTruthy();
     expect((screen.getByLabelText('Everything you remember') as HTMLTextAreaElement).value).toBe('');
     // The copy is practice only: nothing is saved or sent.
-    expect(loadProgress(recentIdFor(NOTES)).attempts).toHaveLength(0);
+    expect(loadProgress(currentSetId()).attempts).toHaveLength(0);
     const check = () => fireEvent.click(screen.getByRole('button', { name: 'Check what I recalled' }));
     fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'Exergonic reactions release energy; anabolic ones build.' } });
     check();
@@ -896,7 +910,7 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     expect(calls.length).toBe(sent);
     const section = CARDS.filter((c) => ['Exergonic', 'Catabolic', 'Endergonic', 'Anabolic'].includes(c.term));
     const missed = section.filter((c) => ['Catabolic', 'Endergonic'].includes(c.term)).map((c) => c.id);
-    expect(loadProgress(recentIdFor(NOTES)).attempts).toEqual([expect.objectContaining({ mode: 'recall', correct: 2, total: 4, missed })]);
+    expect(loadProgress(currentSetId()).attempts).toEqual([expect.objectContaining({ mode: 'recall', correct: 2, total: 4, missed })]);
 
     // Re-read only what was left out, then rewrite.
     fireEvent.click(screen.getByRole('button', { name: "Show what's left" }));
@@ -922,7 +936,7 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     check();
     expect(screen.getByRole('heading', { name: 'Everything recalled, in 3 rounds.' })).toBeTruthy();
     // Only the first, cold try is saved as an attempt.
-    expect(loadProgress(recentIdFor(NOTES)).attempts).toHaveLength(1);
+    expect(loadProgress(currentSetId()).attempts).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Recall another part' }));
     expect(screen.getByRole('heading', { name: 'What do you want to recall?' })).toBeTruthy();
     goHome();
@@ -941,7 +955,7 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Study them as flashcards' }));
     expect(modeHeading('Flashcards')).toBeTruthy();
     const recalled = CARDS.filter((c) => ['Exergonic', 'Anabolic', '2 ATP'].includes(c.term)).map((c) => c.id);
-    expect(loadProgress(recentIdFor(NOTES)).known).toEqual(recalled);
+    expect(loadProgress(currentSetId()).known).toEqual(recalled);
     // The pass continues with only the cards left out to sort.
     expect(screen.getByText(`4 / ${CARDS.length}`)).toBeTruthy();
   });

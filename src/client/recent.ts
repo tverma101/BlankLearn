@@ -7,6 +7,8 @@
  */
 
 import type { ManualOverrides } from '../core/types';
+import { newId } from './collection';
+import { mergeProgress, progressFrom } from './studyStore';
 import { folderIdOf } from './folders';
 
 export const RECENT_KEY = 'blanklearn:recent:v1';
@@ -14,6 +16,8 @@ const MAX_TITLE_CHARS = 60;
 
 export type RecentQuiz = {
   id: string;
+  /** The pre-#276 content-hash id, kept so old links can be resolved once. */
+  legacyId?: string;
   title: string;
   sourceMarkdown: string;
   difficulty: number;
@@ -38,14 +42,43 @@ function defaultStorage(): StorageLike | null {
   }
 }
 
-/** Stable FNV-1a hash of the source text, so the same notes map to one entry. */
-export function recentIdFor(sourceMarkdown: string): string {
+/** FNV-1a content hash, used only to notice an identical paste. */
+export function contentHashFor(sourceMarkdown: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < sourceMarkdown.length; i += 1) {
     hash ^= sourceMarkdown.charCodeAt(i);
     hash = Math.imul(hash, 0x01000193);
   }
   return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+/** Kept for callers from before ids stopped being content hashes. */
+export const recentIdFor = contentHashFor;
+
+/** A random set id, like folders, notes and quizzes use. */
+export function newSetId(now = Date.now()): string {
+  return newId(now);
+}
+
+/** Ids made before #276 were eight hex digits from the notes. */
+export const isLegacySetId = (id: string): boolean => /^[0-9a-f]{8}$/.test(id);
+
+/** The current id for a link or record that may still name a pre-#276 hash id. */
+export function canonicalSetId(list: readonly RecentQuiz[], id: string): string {
+  return list.find((row) => row.id === id || row.legacyId === id)?.id ?? id;
+}
+
+const sameSource = (row: RecentQuiz, sourceMarkdown: string) =>
+  row.sourceMarkdown === sourceMarkdown && contentHashFor(row.sourceMarkdown) === contentHashFor(sourceMarkdown);
+
+/** The id a new or opened set should use: the exact paste's existing id, otherwise a fresh random one. */
+export function setIdForSource(list: readonly RecentQuiz[], sourceMarkdown: string, preferredId?: string): string {
+  if (preferredId) return canonicalSetId(list, preferredId);
+  const existing = list.find((row) => sameSource(row, sourceMarkdown));
+  if (existing) return existing.id;
+  let id = newSetId();
+  while (list.some((row) => row.id === id || row.legacyId === id)) id = newSetId();
+  return id;
 }
 
 function clip(text: string): string {
@@ -147,7 +180,7 @@ export function parseRecent(raw: string | null): RecentQuiz[] {
   return parsed
     .filter(isRecent)
     .map((r) => {
-      const { overrides, folderId, score, ...rest } = r;
+      const { overrides, folderId, score, legacyId, ...rest } = r;
       const folder = folderIdOf(folderId);
       const ok = overridesOf(overrides, r.sourceMarkdown.length);
       // A damaged score (more right than questions, or none at all) would
@@ -161,13 +194,183 @@ export function parseRecent(raw: string | null): RecentQuiz[] {
         score.correct <= score.total
           ? score
           : null;
-      return { ...rest, score: usableScore, difficulty: Math.min(100, Math.max(0, Math.round(r.difficulty))), ...(ok ? { overrides: ok } : {}), ...(folder ? { folderId: folder } : {}) };
+      return {
+        ...rest,
+        score: usableScore,
+        difficulty: Math.min(100, Math.max(0, Math.round(r.difficulty))),
+        ...(typeof legacyId === 'string' && isLegacySetId(legacyId) ? { legacyId } : {}),
+        ...(ok ? { overrides: ok } : {}),
+        ...(folder ? { folderId: folder } : {})
+      };
     })
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+const SESSION_KEY = 'blanklearn:v1';
+const PROGRESS_PREFIX = 'blanklearn:set:v1:';
+const NOTES_KEY = 'blanklearn:notes:v1';
+/** Ask AI conversations; mirrors CONVERSATIONS_KEY in ai/conversations.ts. */
+const CHAT_KEY = 'blanklearn:chat:v2';
+
+function writeRecentRows(rows: readonly RecentQuiz[], storage: StorageLike): boolean {
+  try {
+    const text = serializeRecent(rows);
+    if (text === null) storage.removeItem(RECENT_KEY);
+    else storage.setItem(RECENT_KEY, text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function remapStoredListKey(storage: StorageLike, key: string, mapping: ReadonlyMap<string, string>, field?: string): void {
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return;
+    const value: unknown = JSON.parse(raw);
+    if (!Array.isArray(value)) return;
+    let changed = false;
+    const next = value.map((row) => {
+      if (field === undefined && typeof row === 'string' && mapping.has(row)) {
+        changed = true;
+        return mapping.get(row);
+      }
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+      const record = row as Record<string, unknown>;
+      const old = record[field ?? 'id'];
+      if (typeof old !== 'string' || !mapping.has(old)) return row;
+      changed = true;
+      return { ...record, [field ?? 'id']: mapping.get(old) };
+    });
+    if (changed) storage.setItem(key, JSON.stringify(next));
+  } catch {
+    // A malformed or refused ancillary key does not block the library migration.
+  }
+}
+
+function migrateSessionIds(storage: StorageLike, mapping: ReadonlyMap<string, string>): void {
+  try {
+    const raw = storage.getItem(SESSION_KEY);
+    if (!raw) return;
+    const value: unknown = JSON.parse(raw);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+    const session = value as Record<string, unknown>;
+    let changed = false;
+    if (typeof session.setId === 'string' && mapping.has(session.setId)) {
+      session.setId = mapping.get(session.setId);
+      changed = true;
+    }
+    if (session.answersBySet && typeof session.answersBySet === 'object' && !Array.isArray(session.answersBySet)) {
+      const answers: Record<string, unknown> = {};
+      let answersChanged = false;
+      for (const [id, entry] of Object.entries(session.answersBySet)) {
+        const nextId = mapping.get(id) ?? id;
+        if (nextId !== id) answersChanged = true;
+        answers[nextId] = entry;
+      }
+      if (answersChanged) {
+        session.answersBySet = answers;
+        changed = true;
+      }
+    }
+    if (changed) storage.setItem(SESSION_KEY, JSON.stringify(value));
+  } catch {
+    // Session migration is best-effort; the set rows themselves carry the mapping.
+  }
+}
+
+/** The review day a stored schedule recorded itself, or null for a pre-FSRS one, whose hydrated day is only an estimate. */
+function recordedReviewDay(progress: unknown, cardId: string): number | null {
+  const review = (progress as { review?: Record<string, { fsrs?: { lastReview?: unknown } } | undefined> } | null)?.review;
+  const day = review?.[cardId]?.fsrs?.lastReview;
+  return typeof day === 'number' ? day : null;
+}
+
+function migrateProgressKeys(storage: StorageLike, mapping: ReadonlyMap<string, string>): void {
+  for (const [legacy, current] of mapping) {
+    try {
+      const oldKey = `${PROGRESS_PREFIX}${legacy}`;
+      const newKey = `${PROGRESS_PREFIX}${current}`;
+      if (oldKey === newKey) continue;
+      const old = storage.getItem(oldKey);
+      if (old === null) continue;
+      const existing = storage.getItem(newKey);
+      if (existing === null) {
+        storage.setItem(newKey, old);
+      } else if (existing !== old) {
+        // A first attempt may have copied only part-way, the learner may have
+        // studied under the new id, or a tab still running the old code may have
+        // kept reviewing under the legacy id. Never discard either copy: the new
+        // id's copy wins in general, but a card keeps its legacy schedule when
+        // that one recorded a strictly later review day, or when the new copy
+        // has no recorded day: reviews under the new id always record one, so it
+        // is still the migrated original. Days are whole days, so two reviews on
+        // the same day cannot be ordered and the new copy stays.
+        const legacyRaw: unknown = JSON.parse(old);
+        const newerRaw: unknown = JSON.parse(existing);
+        const legacyCopy = progressFrom(legacyRaw);
+        const newer = progressFrom(newerRaw);
+        const merged = { ...mergeProgress(legacyCopy, newer), edits: newer.edits };
+        for (const [cardId, item] of Object.entries(legacyCopy.review)) {
+          const legacyDay = recordedReviewDay(legacyRaw, cardId);
+          const newerDay = recordedReviewDay(newerRaw, cardId);
+          if (newerDay === null || (legacyDay !== null && legacyDay > newerDay)) merged.review[cardId] = item;
+        }
+        storage.setItem(newKey, JSON.stringify(merged));
+      }
+      storage.removeItem(oldKey);
+    } catch {
+      // A refused copy leaves the old key in place rather than losing it.
+    }
+  }
+}
+
+/** Convert pre-#276 content-hash rows and their companion keys to random ids once. */
+function migrateLegacySetIds(rows: readonly RecentQuiz[], storage: StorageLike): RecentQuiz[] {
+  const legacyRows = rows.filter((row) => isLegacySetId(row.id) && !row.legacyId);
+  const remapped = new Map<string, string>();
+  rows.forEach((row) => {
+    if (row.legacyId && !remapped.has(row.legacyId)) remapped.set(row.legacyId, row.id);
+  });
+  if (!legacyRows.length) {
+    // Rows keep their legacy id, so a companion write the first migration
+    // could not complete is retried here without changing the row ids again.
+    if (remapped.size) {
+      migrateProgressKeys(storage, remapped);
+      remapStoredListKey(storage, PICK_UP_HIDDEN_KEY, remapped);
+      remapStoredListKey(storage, NOTES_KEY, remapped, 'setId');
+      remapStoredListKey(storage, CHAT_KEY, remapped, 'setId');
+      migrateSessionIds(storage, remapped);
+    }
+    return [...rows];
+  }
+  const taken = new Set(rows.flatMap((row) => (row.legacyId ? [row.id, row.legacyId] : [row.id])));
+  const migrated = rows.map((row) => {
+    if (!isLegacySetId(row.id) || row.legacyId) return row;
+    let id = newSetId();
+    while (taken.has(id)) id = newSetId();
+    taken.add(id);
+    remapped.set(row.id, id);
+    return { ...row, id, legacyId: row.id };
+  });
+  // The rows carry the legacy mapping. Only rewrite companion keys after they
+  // are safely stored; otherwise the next load can try again without loss.
+  if (!writeRecentRows(migrated, storage)) return [...rows];
+  migrateProgressKeys(storage, remapped);
+  remapStoredListKey(storage, PICK_UP_HIDDEN_KEY, remapped);
+  remapStoredListKey(storage, NOTES_KEY, remapped, 'setId');
+  remapStoredListKey(storage, CHAT_KEY, remapped, 'setId');
+  migrateSessionIds(storage, remapped);
+  return migrated;
+}
+
 export function loadRecent(storage: StorageLike | null = defaultStorage()): RecentQuiz[] {
-  return readRecent(storage) ?? [];
+  if (!storage) return [];
+  try {
+    return migrateLegacySetIds(parseRecent(storage.getItem(RECENT_KEY)), storage);
+  } catch {
+    return [];
+  }
 }
 
 /** The stored list, or null when storage can't be read (so callers keep what they have in memory). */
@@ -244,11 +447,22 @@ export function loadPickUpHidden(storage: StorageLike | null = defaultStorage())
 export function upsertRecent(
   list: readonly RecentQuiz[],
   /** `folderId` left out keeps the folder the set is already in. */
-  entry: { sourceMarkdown: string; difficulty: number; blankCount: number; overrides?: ManualOverrides; folderId?: string | null },
+  entry: {
+    sourceMarkdown: string;
+    difficulty: number;
+    blankCount: number;
+    overrides?: ManualOverrides;
+    folderId?: string | null;
+    /** The set being opened or replaced; absent for a fresh paste. */
+    id?: string;
+  },
   now: number
 ): RecentQuiz[] {
-  const id = recentIdFor(entry.sourceMarkdown);
-  const previous = list.find((r) => r.id === id);
+  const preferred = entry.id ? canonicalSetId(list, entry.id) : undefined;
+  const previous = preferred
+    ? list.find((r) => r.id === preferred)
+    : list.find((r) => sameSource(r, entry.sourceMarkdown));
+  const id = preferred ?? previous?.id ?? setIdForSource(list, entry.sourceMarkdown);
   const folderId = entry.folderId === undefined ? previous?.folderId : entry.folderId;
   const next: RecentQuiz = {
     id,
@@ -257,10 +471,14 @@ export function upsertRecent(
     difficulty: entry.difficulty,
     blankCount: entry.blankCount,
     updatedAt: now,
-    // A new difficulty is a different quiz, so an old score no longer applies.
-    // Manual blank picks change the count without the difficulty: a score
-    // out of the old count is not a score for the new set of blanks.
-    score: previous && previous.difficulty === entry.difficulty && previous.blankCount === entry.blankCount ? previous.score : null,
+    // A new difficulty or edited notes are a different quiz, so an old score no
+    // longer applies. Manual blank picks change the count without the difficulty:
+    // a score out of the old count is not a score for the new set of blanks.
+    score:
+      previous && previous.sourceMarkdown === entry.sourceMarkdown && previous.difficulty === entry.difficulty && previous.blankCount === entry.blankCount
+        ? previous.score
+        : null,
+    ...(previous?.legacyId ? { legacyId: previous.legacyId } : {}),
     ...(entry.overrides && (entry.overrides.include?.length || entry.overrides.exclude?.length) ? { overrides: entry.overrides } : {}),
     ...(folderId ? { folderId } : {})
   };
@@ -270,11 +488,10 @@ export function upsertRecent(
 /** Record the latest checked score for the quiz built from this source text. */
 export function recordRecentScore(
   list: readonly RecentQuiz[],
-  sourceMarkdown: string,
+  id: string,
   score: { correct: number; total: number },
   now: number
 ): RecentQuiz[] {
-  const id = recentIdFor(sourceMarkdown);
   const found = list.find((r) => r.id === id);
   if (!found) return [...list];
   const updated = { ...found, score, updatedAt: now };

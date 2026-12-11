@@ -293,6 +293,29 @@ describe('BlankLearn App flow', () => {
     expect(screen.getByText(/Your notes changed/)).toBeTruthy();
   });
 
+  it('changing difficulty does not erase notes edited but not saved yet (#276)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    await openBlanks();
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
+    const edited = `${editingTextarea.value}\nUnsaved draft.`;
+    fireEvent.change(editingTextarea, { target: { value: edited } });
+    fireEvent.click(screen.getByRole('button', { name: /^Fill in blanks/ }));
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Expert' }));
+    await waitFor(() => expect((screen.getByRole('radio', { name: 'Expert' }) as HTMLInputElement).checked).toBe(true));
+    expect(loadSession()?.sourceMarkdown).toBe(edited);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe(edited);
+  });
+
   it('Anki export before checking explains itself instead of writing placeholders (#197)', async () => {
     installFetch();
     render(<App />);
@@ -312,7 +335,7 @@ describe('BlankLearn App flow', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
     await openBlanks();
-    const progress = () => loadProgress(recentIdFor(SAMPLE_MARKDOWN));
+    const progress = () => loadProgress(loadRecent().find((r) => r.sourceMarkdown === SAMPLE_MARKDOWN)!.id);
 
     // One correct answer and one blank left empty: only the filled blank counts.
     fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
@@ -334,6 +357,32 @@ describe('BlankLearn App flow', () => {
     await waitFor(() => expect(progress().attempts).toHaveLength(2));
     expect(progress().attempts[1]).toMatchObject({ mode: 'notes', correct: 1, total: 1, missed: [] });
     expect(await screen.findByRole('heading', { name: '2 of 2 correct' })).toBeTruthy();
+  });
+
+  it('starting the sample again does not replace edits made to the first sample set (#276)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    await openBlanks();
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
+    const edited = `${editingTextarea.value}\nExtra line.`;
+    fireEvent.change(editingTextarea, { target: { value: edited } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save notes' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save notes' })).toBeNull());
+    expect(loadRecent().find((row) => row.sourceMarkdown === edited)?.id).toBe('sample000');
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Go to a screen, set or action' }), { target: { value: 'sample' } });
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Go to a screen, set or action' }), { key: 'Enter' });
+    await waitFor(() => expect(loadRecent().some((row) => row.sourceMarkdown === SAMPLE_MARKDOWN)).toBe(true));
+    const rows = loadRecent();
+    const fresh = rows.find((row) => row.sourceMarkdown === SAMPLE_MARKDOWN)!;
+    expect(fresh.id).not.toBe('sample000');
+    expect(rows.find((row) => row.sourceMarkdown === edited)?.id).toBe('sample000');
   });
 
   it('shows a server error alert and keeps the pasted text', async () => {
@@ -373,13 +422,14 @@ describe('BlankLearn App flow', () => {
     expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(3);
   });
 
-  it('regenerating edited notes replaces the set and moves its progress (#196)', async () => {
+  it('regenerating edited notes keeps the set id, address and progress (#276)', async () => {
     installFetch();
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
     await openBlanks();
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
-    const oldId = recentIdFor(SAMPLE_MARKDOWN);
+    const oldId = loadRecent().find((r) => r.sourceMarkdown === SAMPLE_MARKDOWN)!.id;
+    expect(oldId).not.toBe(recentIdFor(SAMPLE_MARKDOWN));
     updateStoredProgress(oldId, (p) => ({
       ...p,
       mastery: { card_0123456789abcdef: 2 },
@@ -394,16 +444,12 @@ describe('BlankLearn App flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save notes' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Save notes' })).toBeNull());
 
-    // One saved set, under the edited notes; the old row is gone.
+    // One saved set, under the same random id; editing the notes did not rekey it.
     const saved = loadRecent();
     expect(saved.map((r) => r.sourceMarkdown)).toEqual([edited]);
-    const newId = recentIdFor(edited);
-    expect(saved[0]!.id).toBe(newId);
-    // Progress moved to the new id; nothing is stranded under the old one.
-    expect(loadProgress(newId).mastery).toEqual({ card_0123456789abcdef: 2 });
-    expect(loadProgress(newId).edits.added).toEqual([{ term: 'Lactate', definition: 'Made without oxygen' }]);
-    expect(loadProgress(oldId).mastery).toEqual({});
-    expect(loadProgress(oldId).edits.added ?? []).toEqual([]);
+    expect(saved[0]!.id).toBe(oldId);
+    expect(loadProgress(oldId).mastery).toEqual({ card_0123456789abcdef: 2 });
+    expect(loadProgress(oldId).edits.added).toEqual([{ term: 'Lactate', definition: 'Made without oxygen' }]);
   });
 
   it('retries a failed grading operation as grading, without regenerating or erasing answers', async () => {
@@ -709,6 +755,24 @@ describe('first screen: files and recent quizzes', () => {
     expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(2);
   });
 
+  it('opens a pre-#276 hash link through its migrated random id', async () => {
+    installFetch();
+    const notes = '# Cells\n\nThe mitochondria makes glucose energy.';
+    const legacy = recentIdFor(notes);
+    localStorage.setItem(
+      RECENT_KEY,
+      JSON.stringify([{ id: legacy, title: 'Cells', sourceMarkdown: notes, difficulty: 45, blankCount: 2, updatedAt: 1, score: null }])
+    );
+    history.replaceState(null, '', `/#/set/${legacy}/blanks`);
+    render(<App />);
+
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    const migrated = loadRecent()[0]!;
+    expect(migrated.id).not.toBe(legacy);
+    expect(migrated.legacyId).toBe(legacy);
+    await waitFor(() => expect(window.location.hash).toBe(`#/set/${migrated.id}/blanks`));
+  });
+
   it('a retry reopens a Library set in its overview mode, not blanks (#225)', async () => {
     installFetch({ failGenerateTimes: 1 });
     saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: '# Cells\n\nThe mitochondria makes glucose energy.', difficulty: 45, blankCount: 2 }, Date.now()));
@@ -718,7 +782,7 @@ describe('first screen: files and recent quizzes', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     // Overview is the bare set address; blanks would carry the mode suffix.
-    await waitFor(() => expect(window.location.hash).toMatch(/^#\/set\/[0-9a-f]{8}$/));
+    await waitFor(() => expect(window.location.hash).toMatch(/^#\/set\/[a-z0-9]{6,24}$/));
     expect(screen.queryByLabelText('Blank 1')).toBeNull();
     expect(screen.getByRole('button', { name: /^Fill in blanks/ })).toBeTruthy();
   });
@@ -881,6 +945,27 @@ describe('two tabs (#192)', () => {
     expect(pickUp.getByRole('button', { name: /Tab A again/ })).toBeTruthy();
     expect(pickUp.getByRole('button', { name: /Tab A notes/ })).toBeTruthy();
     expect(pickUp.getByRole('button', { name: /Cells/ })).toBeTruthy();
+  });
+
+  it('changing difficulty after another tab edited the set does not revert those notes (#276)', async () => {
+    const { calls } = installFetch();
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: GENERATION_INPUT.sourceMarkdown } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    await openBlanks();
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+
+    const id = loadRecent()[0]!.id;
+    const edited = `${GENERATION_INPUT.sourceMarkdown}\nEdited in another tab.`;
+    saveRecent(loadRecent().map((row) => (row.id === id ? { ...row, sourceMarkdown: edited } : row)));
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: RECENT_KEY }));
+    });
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Expert' }));
+    await waitFor(() => expect(calls.filter((call) => call.url === '/api/generate')).toHaveLength(2));
+    expect(calls.filter((call) => call.url === '/api/generate')[1]!.body.sourceMarkdown).toBe(edited);
+    expect(loadRecent().find((row) => row.id === id)?.sourceMarkdown).toBe(edited);
   });
 
   it('keeps sets a failed write left unsaved, and saves them with the next write that works', async () => {

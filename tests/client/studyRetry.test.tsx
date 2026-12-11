@@ -12,6 +12,7 @@ import { learnRound } from '../../src/core/study';
 import { makeGenerateResponse } from './fixtures';
 
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
+const SET_ID = recentIdFor(NOTES);
 const CARDS = extractCards(NOTES);
 
 function fakeResponse(body: unknown, status = 200): Response {
@@ -145,14 +146,14 @@ describe('retry after a failed first request (#199)', () => {
       })
     );
     // A saved added card duplicating an extracted card can never be applied.
-    updateStoredProgress(recentIdFor(NOTES), (p) => ({
+    updateStoredProgress(SET_ID, (p) => ({
       ...p,
       edits: { added: [{ term: CARDS[0]!.term, definition: CARDS[0]!.definition }] }
     }));
     const notices: Array<string | null> = [];
     let study: StudySetState | null = null;
     function Probe() {
-      study = useStudySet(NOTES, (message) => notices.push(message));
+      study = useStudySet(SET_ID, NOTES, (message) => notices.push(message));
       return null;
     }
     render(<Probe />);
@@ -170,7 +171,7 @@ describe('retry after a failed first request (#199)', () => {
     installFetch(fail);
     let study: StudySetState | null = null;
     function Probe() {
-      study = useStudySet(NOTES);
+      study = useStudySet(SET_ID, NOTES);
       return null;
     }
     render(<Probe />);

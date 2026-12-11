@@ -69,8 +69,9 @@ function installFetch() {
 }
 
 function saveSet(notes: string) {
-  saveRecent(upsertRecent([], { sourceMarkdown: notes, difficulty: 45, blankCount: 3 }, Date.now()));
-  return recentIdFor(notes);
+  const list = upsertRecent([], { sourceMarkdown: notes, difficulty: 45, blankCount: 3 }, Date.now());
+  saveRecent(list);
+  return list[0]!.id;
 }
 
 /** A new set opens on its home; go on to its blanks. */
@@ -184,8 +185,12 @@ describe('home and library', () => {
 const OTHER = '# Plate tectonics\n\nA **subduction zone** is where one plate sinks beneath another.\n';
 
 function saveSets(...notes: string[]) {
-  saveRecent(notes.reduce((list, n, i) => upsertRecent(list, { sourceMarkdown: n, difficulty: 45, blankCount: 3 }, Date.now() + i), [] as ReturnType<typeof upsertRecent>));
-  return notes.map(recentIdFor);
+  let list = [] as ReturnType<typeof upsertRecent>;
+  notes.forEach((n, i) => {
+    list = upsertRecent(list, { sourceMarkdown: n, difficulty: 45, blankCount: 3 }, Date.now() + i);
+  });
+  saveRecent(list);
+  return notes.map((n) => list.find((row) => row.sourceMarkdown === n)?.id);
 }
 
 describe('library bulk actions', () => {
@@ -250,8 +255,8 @@ describe('library bulk actions', () => {
 
   it('merging carries each set\'s hand edits into the new set (#212)', async () => {
     const calls = installFetch();
-    saveSets(NOTES, OTHER);
-    updateStoredProgress(recentIdFor(NOTES), (p) => ({
+    const [sourceId] = saveSets(NOTES, OTHER);
+    updateStoredProgress(sourceId!, (p) => ({
       ...p,
       edits: { added: [{ term: 'Lactate', definition: 'Made without oxygen' }] }
     }));
@@ -261,7 +266,8 @@ describe('library bulk actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
     await waitFor(() => expect(calls.some((c) => c.url === '/api/generate')).toBe(true));
     const sent = JSON.parse(String(calls.find((c) => c.url === '/api/generate')?.init?.body)).sourceMarkdown as string;
-    expect(loadProgress(recentIdFor(sent)).edits.added).toContainEqual({
+    const mergedId = loadRecent().find((row) => row.sourceMarkdown === sent)?.id;
+    expect(loadProgress(mergedId!).edits.added).toContainEqual({
       term: 'Lactate',
       definition: 'Made without oxygen'
     });
@@ -437,7 +443,7 @@ describe('settings', () => {
     for (const n of [1, 2, 3]) {
       const notes = `# Topic ${n}\n\nNotes ${n}.`;
       list = upsertRecent(list, { sourceMarkdown: notes, difficulty: 45, blankCount: 1 }, n);
-      updateStoredProgress(recentIdFor(notes), (p) => ({ ...p, starred: ['card_0000000000000001'] }));
+      updateStoredProgress(list[0]!.id, (p) => ({ ...p, starred: ['card_0000000000000001'] }));
     }
     saveRecent(list);
     localStorage.setItem('blanklearn:settings:v1', JSON.stringify({ dailyGoal: 33 }));
@@ -667,7 +673,7 @@ describe('Make with AI (bring your own key)', () => {
     // The save button renders before the passive effect that stores the turns (#123).
     await waitFor(() => expect(JSON.parse(localStorage.getItem('blanklearn:create:v2') ?? '[]')[0].state.turns).toHaveLength(2));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(location.hash).toMatch(/^#\/set\/[0-9a-f]{8}$/));
+    await waitFor(() => expect(location.hash).toMatch(/^#\/set\/[a-z0-9]{6,24}$/));
   });
 
   it('keeps references out of the saved conversation while sending them once, with no topic needed (#219)', async () => {

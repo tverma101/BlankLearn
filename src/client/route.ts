@@ -19,8 +19,8 @@
  *   #/set/<id>/<mode>       one mode: blanks, flashcards, learn, test, match, arcade, blocks or recall
  *                           (#/set/<id>/notes, the old address of blanks, lands there)
  *
- * Hash routing needs no server rewrite rules, and the set id is the hash of
- * its notes (recentIdFor), never the notes or answers themselves.
+ * Hash routing needs no server rewrite rules, and the set id is a random
+ * identifier, never the notes or answers themselves.
  */
 
 import type { Mode } from './components/StudySet';
@@ -66,7 +66,7 @@ export function parseRoute(hash: string): Route {
     if (parts[0] === 'note') return { view: 'note', noteId: parts[1] };
     if (parts[0] === 'quiz') return { view: 'quiz', quizId: parts[1] };
   }
-  if (parts[0] === 'set' && parts[1] && /^[0-9a-f]{8}$/.test(parts[1]) && parts.length <= 3) {
+  if (parts[0] === 'set' && parts[1] && ID_PATTERN.test(parts[1]) && parts.length <= 3) {
     if (!parts[2]) return { view: 'set', setId: parts[1], mode: 'overview' };
     const mode = (parts[2] === 'notes' ? 'blanks' : parts[2]) as Mode;
     if (SET_MODES.includes(mode)) return { view: 'set', setId: parts[1], mode };

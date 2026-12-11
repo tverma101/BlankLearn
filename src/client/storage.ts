@@ -14,6 +14,8 @@ export type PersistedSession = {
   version: typeof SESSION_VERSION;
   sourceMarkdown: string;
   difficulty: number;
+  /** The open set's stable random id; absent in sessions saved before #276. */
+  setId?: string | null;
   /** Exact input sent to /api/generate — required verbatim for /api/grade. */
   generationInput: GenerationInput | null;
   exercise: GenerateResponse | null;
@@ -154,6 +156,7 @@ export function parsePersistedSession(raw: string | null): PersistedSession | nu
     version: SESSION_VERSION,
     sourceMarkdown,
     difficulty,
+    setId: typeof parsed.setId === 'string' ? parsed.setId : null,
     generationInput: exercise ? generationInput : generationInput,
     exercise,
     answers,
