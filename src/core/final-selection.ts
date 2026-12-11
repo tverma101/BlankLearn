@@ -12,7 +12,7 @@ import {
   isRecord,
   normalizeSurface,
 } from './candidate-utils.js';
-import { createAnswerVisibility } from './leaks.js';
+import { createAnswerVisibility, htmlCommentRanges } from './leaks.js';
 import {
   IntervalSet,
   buildRangeIndex,
@@ -293,7 +293,7 @@ export function buildFinalSelection(args: {
   // refill candidate must pass the same block, spacing, and repeat rules and
   // must not itself answer itself; otherwise it is skipped rather than
   // silently reintroducing a visible answer.
-  const visibility = createAnswerVisibility(source);
+  const visibility = createAnswerVisibility(source, htmlCommentRanges(source, parsed.protectedSpans));
   const visibilityEntries = (entries: readonly PreparedCandidate[]) =>
     entries.map((entry) => ({
       key: entry.normalizedKey,

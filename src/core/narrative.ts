@@ -13,13 +13,15 @@
  * left` and `Students compared` are narrative. `The Estates-General was` and
  * `The Third Estate declared` are not, because their subject is a proper
  * name; `A catalyst lowers` is not, because its predicate is present tense.
+ * Nor is a sentence carrying a numeric quantity (`Glucose yield was 25%`):
+ * tense alone cannot make a measured result into staging.
  *
  * The rule is evaluated per sentence over the parsed prose nodes. Candidate
  * extraction, fact seeds and object seeds all consult one range index, so no
  * selection path can reintroduce a narrative term.
  */
 
-import { STOPWORDS, tokenizeNode } from './candidates.js';
+import { quantityLocalRanges, STOPWORDS, tokenizeNode } from './candidates.js';
 import type { ParsedDocument, ParsedTextNode } from './internal.js';
 import { buildRangeIndex, type RangeIndex } from './ranges.js';
 import {
@@ -174,18 +176,49 @@ function isNarrativeSentence(tokens: readonly TermToken[], from: number, to: num
   return false;
 }
 
+/** Words whose trailing period is an abbreviation, not a sentence end:
+ * titles ("Prof. Lee said…"), months ("Jan. 5"), and similar closed forms
+ * that routinely precede a capitalised continuation in study notes. */
+const ABBREVIATION_WORDS = new Set(
+  (
+    'mr mrs ms dr prof sr jr st vs etc fig figs eq no nos ca approx al inc ltd corp dept univ assn bros ph md ' +
+    'jan feb mar apr jun jul aug sep sept oct nov dec sen rep gov pres col gen capt lt sgt rev hon atty'
+  ).split(/\s+/),
+);
+
+function endsWithAbbreviation(raw: string): boolean {
+  const word = /([A-Za-z][A-Za-z.]*)\.$/.exec(raw.trimEnd());
+  if (!word) return false;
+  const text = word[1] as string;
+  // A bare initial ("J. Smith") or a dotted form ("U.S. lab", "e.g. this")
+  // never ends a sentence here.
+  if (text.length === 1) return true;
+  if (text.includes('.') && text.split('.').every((part) => part.length === 1)) return true;
+  return ABBREVIATION_WORDS.has(text.toLowerCase());
+}
+
 function sentenceRanges(node: ParsedTextNode): SourceRange[] {
   const ranges: SourceRange[] = [];
   // A boundary is terminal punctuation followed by whitespace or the end, so
   // decimal points (`1.0`) stay inside their sentence.
   const sentenceRe = /[^.!?]*(?:[.!?]+(?=\s|$)|$)/gu;
-  for (const match of node.text.matchAll(sentenceRe)) {
-    const raw = match[0];
+  const matches = [...node.text.matchAll(sentenceRe)];
+  for (let i = 0; i < matches.length; i += 1) {
+    let raw = (matches[i] as RegExpMatchArray)[0];
     if (raw.trim().length === 0) continue;
+    const firstIndex = (matches[i] as RegExpMatchArray).index ?? 0;
+    // Join abbreviation fragments to the sentence they belong to: splitting
+    // at "Prof." would judge "Lee said…" with a nameless subject and mark a
+    // named person's fact as classroom staging.
+    while (i + 1 < matches.length && endsWithAbbreviation(raw)) {
+      i += 1;
+      raw += (matches[i] as RegExpMatchArray)[0];
+    }
+    const last = matches[i] as RegExpMatchArray;
     const leading = raw.length - raw.trimStart().length;
     const trailing = raw.length - raw.trimEnd().length;
-    const start = node.range.start + (match.index ?? 0) + leading;
-    const end = node.range.start + (match.index ?? 0) + raw.length - trailing;
+    const start = node.range.start + firstIndex + leading;
+    const end = node.range.start + (last.index ?? 0) + last[0].length - trailing;
     if (end > start) ranges.push({ start, end });
   }
   return ranges;
@@ -203,7 +236,15 @@ export function narrativeSentenceRanges(parsed: ParsedDocument): SourceRange[] {
     if (skippedBlocks.has(node.blockId)) continue;
     const tokens = tokenizeNode(node);
     if (tokens.length === 0) continue;
+    const base = node.range.start;
+    const quantities = quantityLocalRanges(node).map((quantity) => ({
+      start: quantity.start + base,
+      end: quantity.end + base,
+    }));
     for (const range of sentenceRanges(node)) {
+      // A sentence carrying a quantity reports a measured result, not
+      // classroom staging, whatever tense it uses.
+      if (quantities.some((quantity) => quantity.start < range.end && range.start < quantity.end)) continue;
       const from = tokens.findIndex((token) => token.start >= range.start);
       if (from < 0) continue;
       let to = from;

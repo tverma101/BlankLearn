@@ -53,7 +53,15 @@ const UNITS = new Set(
   (
     'm cm mm km nm µm μm kg g mg µg μg lb lbs oz s ms sec secs second seconds min mins minute minutes h hr hrs hour hours ' +
     'day days week weeks month months year years yr yrs l ml liter liters litre litres mol mols pa n j w hz khz mhz k cal kcal ev atm psi mph kph ' +
-    'ft foot feet in inch inches yd yard yards mi mile miles percent degree degrees mv cm² cm³ m² m³ mm² km²'
+    'ft foot feet in inch inches yd yard yards mi mile miles percent degree degrees mv cm² cm³ m² m³ mm² km² ' +
+    // Spelled-out unit names ("5 kilograms", "5 meters") and concentration
+    // adjectives ("5 to 10 millimolar") are quantities too; admitting a
+    // spelled form only affects the word right after a number.
+    'kilogram kilograms gram grams milligram milligrams microgram micrograms nanogram nanograms ' +
+    'meter meters metre metres centimeter centimeters centimetre centimetres millimeter millimeters millimetre millimetres ' +
+    'kilometer kilometers kilometre kilometres nanometer nanometers micrometer micrometers inch ' +
+    'milliliter milliliters millilitre millilitres microliter microliters newton newtons pascal pascals hertz volts watts amperes ohms ' +
+    'calorie calories kilocalorie kilocalories millimolar micromolar nanomolar molar millimoles micromoles'
   ).split(/\s+/),
 );
 
@@ -95,6 +103,13 @@ const BARE_MODIFIER_WORDS = new Set([
   'faster', 'slower', 'quicker', 'sooner', 'better', 'worse', 'higher', 'lower',
   'greater', 'lesser', 'larger', 'smaller', 'earlier', 'later', 'stronger',
   'weaker', 'closer', 'farther', 'further',
+]);
+/** Personal titles (`Prof. Lee`, `Dr. Smith`): the title alone is never the
+ * fact being tested, even though the proof accepts it as a noun. */
+const TITLE_WORDS = new Set([
+  'mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'professor', 'doctor', 'sir',
+  'madam', 'dame', 'lord', 'lady', 'rev', 'hon', 'atty', 'sen', 'rep',
+  'gov', 'pres', 'col', 'gen', 'capt', 'lt', 'sgt', 'fr', 'br', 'supt',
 ]);
 /** All-caps gene/protein symbols such as `GLUT4` are names, not arbitrary
  * alphanumeric debris. `Word2` deliberately remains mixed/ineligible. */
@@ -228,6 +243,13 @@ const FOLD_RE = /^[\p{Zs}\t]*[-‑]fold(?![\p{L}\p{N}])/u;
 const UNIT_ATTACH_RE =
   /^[\p{Zs}\t]*(°[\p{Zs}\t]*)?(%|‰|[A-Za-zµμΩ][A-Za-zµμΩ0-9²³¹⁻⁺^/·⋅*]*)/u;
 const PLAIN_BETWEEN_RE = /^[\p{Zs}\t]*$/u;
+/** Words that open a prepositional phrase ("in the morning", "in my bag"),
+ * used to tell the inch unit "5 in" from the preposition "in". */
+const PREPOSITION_OBJECT_STARTERS = new Set([
+  'the', 'a', 'an', 'this', 'that', 'these', 'those', 'my', 'your', 'his',
+  'her', 'its', 'our', 'their', 'each', 'every', 'any', 'some', 'no',
+  'it', 'them', 'us', 'him', 'me', 'you', 'he', 'she', 'we', 'they',
+]);
 const RANGE_BETWEEN_RE = new RegExp(
   '^[\\p{Zs}\\t]*(?:([–—-])[\\p{Zs}\\t]*(?:([-−])[\\p{Zs}\\t]*)?|to[\\p{Zs}\\t]*(?:([-−])[\\p{Zs}\\t]*)?)$',
   'iu',
@@ -280,6 +302,17 @@ function signedNumberStart(source: string, tok: Tok): number {
   return signed ? tok.start - 1 : tok.start;
 }
 
+const TEMPERATURE_SCALE_RE = /^\s*(?:Celsius|Fahrenheit|Kelvin|Centigrade|Réaumur)(?![\p{L}\p{N}])/iu;
+
+/** "100 degrees" leaves its scale visible ("…⟦⟧ Celsius…"); a named
+ * temperature scale right after "degrees" belongs to the quantity. */
+function extendDegreesScale(source: string, node: ParsedTextNode, unitEndAbs: number, unitWord: string): number {
+  if (unitWord !== 'degree' && unitWord !== 'degrees') return unitEndAbs;
+  const rest = source.slice(unitEndAbs, Math.min(node.range.end, unitEndAbs + 24));
+  const scale = TEMPERATURE_SCALE_RE.exec(rest);
+  return scale ? unitEndAbs + scale[0].length : unitEndAbs;
+}
+
 /** Optional unit after a number, including attached symbols, percentages,
  * degree units, `-fold`, compound SI units, and NBSP-separated units. */
 function quantityUnitEnd(
@@ -296,14 +329,46 @@ function quantityUnitEnd(
   const match = UNIT_ATTACH_RE.exec(rest);
   if (match) {
     const unitText = match[2] ?? '';
-    if (isUnitExpression(unitText)) return endAbs + match[0].length;
+    if (isUnitExpression(unitText)) {
+      const unitEndAbs = endAbs + match[0].length;
+      const unitWord = unitText.toLowerCase();
+      // A spaced function word is prose, not a unit: "7.4 in the sample"
+      // ("in" for inches is only kept before an adjective, as in "5 in
+      // long"), "10 at the door", "5 a day". Attached forms ("5in") keep
+      // their unit reading.
+      if (/^\s/.test(match[0]) && STOPWORDS.has(unitWord)) {
+        const following = toks.find((token) => token.start >= unitEndAbs);
+        const determiner =
+          following?.cls === 'word' &&
+          !following.sentenceStart &&
+          PREPOSITION_OBJECT_STARTERS.has(following.normalized);
+        if (unitWord !== 'in' || determiner) {
+          // Fall through: the generic token path below cannot accept the
+          // function word itself, so the number stays a bare number.
+        } else {
+          return extendDegreesScale(source, node, unitEndAbs, unitWord);
+        }
+      } else {
+        return extendDegreesScale(source, node, unitEndAbs, unitWord);
+      }
+    }
   }
 
   const next = toks[ti + 1];
   if (next === undefined) return null;
   const between = source.slice(endAbs, next.start);
   if (!PLAIN_BETWEEN_RE.test(between)) return null;
-  if (next.acronym) return next.end;
+  if (next.acronym) {
+    // A counted molecule ("2 ATP in the cell") ends the quantity, but an
+    // acronym naming the thing counted ("5 NASA engineers", "Chapter 3 MIT
+    // lectures") is followed by its noun and is not part of the quantity.
+    const after = toks[ti + 2];
+    const boundary =
+      after !== undefined &&
+      (after.sentenceStart || /[.!?\n]/.test(source.slice(next.end, after.start)));
+    if (after && after.cls === 'word' && !boundary && !STOPWORDS.has(after.normalized)) return null;
+    return next.end;
+  }
   return null;
 }
 
@@ -352,6 +417,24 @@ function quantityAt(
     numberIndices: [index],
     reasons: ['number-with-unit'],
   };
+}
+
+/** Quantity spans inside one text node, as offsets into `node.text`. The
+ * narrative filter uses these to keep measured-result sentences ("yield was
+ * 25%") out of the anecdote class: a sentence carrying a quantity is a
+ * fact, whatever tense reports it. */
+export function quantityLocalRanges(node: ParsedTextNode): Array<{ start: number; end: number }> {
+  const toks = tokenizeNode(node);
+  if (!toks.some((tok) => tok.cls === 'number')) return [];
+  const base = node.range.start;
+  const localNode: ParsedTextNode = { ...node, range: { start: 0, end: node.text.length } };
+  const localToks = toks.map((tok) => ({ ...tok, start: tok.start - base, end: tok.end - base, node: localNode }));
+  const ranges: Array<{ start: number; end: number }> = [];
+  for (let i = 0; i < localToks.length; i += 1) {
+    const quantity = quantityAt(node.text, localNode, localToks, i);
+    if (quantity) ranges.push({ start: quantity.start, end: quantity.end });
+  }
+  return ranges;
 }
 
 function contextBonus(node: ParsedTextNode, blockById: Map<string, ParsedDocument['blocks'][number]>): { bonus: number; reasons: string[] } {
@@ -1006,6 +1089,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
       ) {
         ineligible.push('predicate-verb');
       }
+      if (TITLE_WORDS.has(tok.normalized)) ineligible.push('title');
       if (substantiveReason) ineligible.push(substantiveReason);
       // A bare function word or comparative modifier is never the concept a
       // card asks about (`every` in `for every two ions`, `faster` in
