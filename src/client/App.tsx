@@ -216,7 +216,13 @@ function Chip({ children }: { children: ReactNode }) {
 /** The id for notes being opened, keeping the built-in sample on its reserved alias. */
 function idForSource(list: readonly RecentQuiz[], sourceMarkdown: string, preferredId?: string): string {
   if (preferredId) return setIdForSource(list, sourceMarkdown, preferredId);
-  if (sourceMarkdown === SAMPLE_MARKDOWN) return list.find((row) => row.sourceMarkdown === SAMPLE_MARKDOWN)?.id ?? SAMPLE_ID;
+  if (sourceMarkdown === SAMPLE_MARKDOWN) {
+    const exact = list.find((row) => row.sourceMarkdown === SAMPLE_MARKDOWN)?.id;
+    if (exact) return exact;
+    // Once the sample itself was edited, its stable id belongs to those edited
+    // notes; starting the sample again makes a fresh set rather than reverting them.
+    return list.some((row) => row.id === SAMPLE_ID) ? setIdForSource(list, sourceMarkdown) : SAMPLE_ID;
+  }
   return setIdForSource(list, sourceMarkdown);
 }
 

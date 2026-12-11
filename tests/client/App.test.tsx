@@ -336,6 +336,32 @@ describe('BlankLearn App flow', () => {
     expect(await screen.findByRole('heading', { name: '2 of 2 correct' })).toBeTruthy();
   });
 
+  it('starting the sample again does not replace edits made to the first sample set (#276)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    await openBlanks();
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
+    const edited = `${editingTextarea.value}\nExtra line.`;
+    fireEvent.change(editingTextarea, { target: { value: edited } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save notes' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save notes' })).toBeNull());
+    expect(loadRecent().find((row) => row.sourceMarkdown === edited)?.id).toBe('sample000');
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Go to a screen, set or action' }), { target: { value: 'sample' } });
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Go to a screen, set or action' }), { key: 'Enter' });
+    await waitFor(() => expect(loadRecent().some((row) => row.sourceMarkdown === SAMPLE_MARKDOWN)).toBe(true));
+    const rows = loadRecent();
+    const fresh = rows.find((row) => row.sourceMarkdown === SAMPLE_MARKDOWN)!;
+    expect(fresh.id).not.toBe('sample000');
+    expect(rows.find((row) => row.sourceMarkdown === edited)?.id).toBe('sample000');
+  });
+
   it('shows a server error alert and keeps the pasted text', async () => {
     installFetch({ failGenerate: true });
     render(<App />);
