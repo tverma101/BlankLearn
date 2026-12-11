@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   describeModel,
   insecureEndpointWarning,
@@ -252,7 +252,11 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
   const info = providerInfo(connection.type);
   const [status, setStatus] = useState<Status>({ state: 'idle' });
   const key = useApiKey(connection.id);
-  const change = (fn: (c: AiConnection) => AiConnection) => onChange(updateConnection(ai, connection.id, fn));
+  // Apply through the latest settings, so a slow load or test finishing
+  // merges into edits made meanwhile instead of overwriting them.
+  const aiRef = useRef(ai);
+  aiRef.current = ai;
+  const change = (fn: (c: AiConnection) => AiConnection) => onChange(updateConnection(aiRef.current, connection.id, fn));
   const isActive = ai.active?.connectionId === connection.id;
 
   const loadModels = async () => {
