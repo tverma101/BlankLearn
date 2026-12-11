@@ -201,6 +201,9 @@ export function removeConnection(ai: AiSettings, id: string): AiSettings {
 export function pickModel(c: AiConnection, model: string, makeDefault = false): AiConnection {
   const id = model.trim();
   if (!id) return c;
+  // At the cap, refuse rather than evict the oldest pick: that is often the
+  // default model, and dropping it silently leaves the picker without it.
+  if (!c.picked.includes(id) && c.picked.length >= MAX_PICKED) return c;
   const picked = c.picked.includes(id) ? c.picked : [...c.picked, id].slice(-MAX_PICKED);
   return { ...c, picked, defaultModel: makeDefault ? id : c.defaultModel };
 }
