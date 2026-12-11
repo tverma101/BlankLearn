@@ -416,7 +416,11 @@ export function buildFinalSelection(args: {
     if (kind === 'math') {
       if (!mathAllowed) return false;
     } else if (!kindAllowedAtLevel(level, kind)) {
-      return false;
+      // Gentle's ordinary pool is single-word, but the note's own card subject
+      // is evidence that a complete multiword term is a top key term. Object
+      // seeds and extractor phrases still wait for Focused.
+      const gentleFactSeed = level === 'gentle' && kind === 'phrase' && prepared.candidate.origin === 'fact-seed';
+      if (!gentleFactSeed) return false;
     }
     if (skipTruncated && isTruncatedSubterm(prepared)) return false;
     if (finalIndex.overlaps(prepared.range.start, prepared.range.end)) return false;

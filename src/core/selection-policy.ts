@@ -155,9 +155,11 @@ export function createBlockCapPolicy(args: {
 /**
  * Whether a candidate kind may be blanked automatically at a named level
  * (ENG-7). Levels add kinds in order: Gentle takes single key terms (words
- * and one-token chemistry formulas), Focused adds multiword terms,
- * Demanding adds numbers and quantities, and Expert adds math expressions.
- * Manual includes bypass this gate; they are explicit learner intent.
+ * and one-token chemistry formulas), plus complete card-subject seed phrases
+ * in final selection because those are the note's own top key terms. Focused
+ * adds ordinary multiword terms, Demanding adds numbers and quantities, and
+ * Expert adds math expressions. Manual includes bypass this gate; they are
+ * explicit learner intent.
  */
 export function kindAllowedAtLevel(level: DifficultyLevel, kind: CandidateKind): boolean {
   switch (kind) {

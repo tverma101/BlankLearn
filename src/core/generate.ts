@@ -234,7 +234,11 @@ export function generateClozeInternal(
           const termRanges = extractFactTermRanges(parsed);
           const factSeeds = buildFactSeeds(
             parsed,
-            difficulty.phraseMaxWords,
+            // Gentle keeps extractor phrases single-word, but a multiword card
+            // subject is still one of the note's top key terms. Seed those
+            // complete card terms; final selection admits only that seed kind
+            // at Gentle. An explicit no-phrases caller still means single words.
+            options?.allowPhrases === false ? 1 : 4,
             extractionCandidates,
             termRanges,
           );

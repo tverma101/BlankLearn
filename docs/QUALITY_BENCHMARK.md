@@ -108,13 +108,29 @@ measurements. At the time of writing:
   differ as blank sets on every fixture at representative sliders
   12/35/60/90, Gentle stays within 5 blanks per 100 words with 0% visible
   answers, and an exhausted Expert pool surfaces `TARGET_CLAMPED`. The
-  recorded delta is the Demanding share trims at difficulty 25/50 (counts
-  fall by 1-2 on six fixtures at 25; spanish-preterite@50 key-fact recall
+  recorded delta is the Demanding share trim at difficulty 25/50. Counts
+  fall by 1-2 on six fixtures at 25. Difficulty-25 key-fact recall falls
+  acid-base 1.000 -> 0.800, cell-energy 0.8333 -> 0.6667 and
+  spanish-preterite 0.6667 -> 0.500 because the thinner set keeps fewer of
+  the paired subject/object facts. Spanish@50 key-fact recall also falls
   0.8333 -> 0.6667 because any five-blank Demanding set omits one of the
   paired `completed actions`/`habitual past actions` key facts, while its
   cue still covers the fact so expected-fact recall at 50 stays 1.000;
   neural-synapse gains a key fact at 50 and aggregate key-fact recall at
-  >= 50 stays 123/138). Monotonicity stays 8/8 with zero violations.
+  >= 50 stays 123/138. Monotonicity stays 8/8 with zero violations.
+- Gentle key-term evidence (v43): fact-seed validation now applies the same
+  structural noun proof directly instead of depending on extractor phrase rows
+  that Gentle never emits. Ordinary extractor and object phrases still unlock
+  at Focused, but complete fact-card subjects may use that proof as fill-only
+  late candidates at Gentle, so phrase-heavy notes no longer produce an empty
+  easiest exercise. Difficulty-0 blank counts rise from 0-1 to 2 across the
+  fixtures
+  (thermodynamics was already 2), difficulty-0 answer recall reaches 0.5 on
+  every fixture, and answer precision stays 1.000 with zero false positives,
+  visible-answer, duplicate, heading, phrase-boundary, filler, example or
+  must-not-blank violations. Blank surfaces at difficulties 25/50/75/100 are
+  unchanged; aggregate key-fact recall at >= 50 stays 123/138 and
+  monotonicity stays 8/8.
 
 The key-fact number is intentionally reported as-is. Some definitions are
 paraphrased by the engine (for example, it may blank a related noun phrase

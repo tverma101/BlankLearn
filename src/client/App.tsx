@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   BlankMetadata,
+  DifficultyLevel,
   GenerateResponse,
   GenerationInput,
   GradeResponse,
@@ -85,6 +86,14 @@ const MOD_KEY =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
 
 const SAMPLE_ID = recentIdFor(SAMPLE_MARKDOWN);
+
+const NEXT_BLANK_LEVEL: Record<DifficultyLevel, string | null> = {
+  gentle: 'Focused',
+  focused: 'Demanding',
+  demanding: 'Expert',
+  expert: null
+};
+
 /** Answers to carry over when only the blanks change (UX-1). */
 type KeepAnswers = { blanks: readonly BlankMetadata[]; answers: Readonly<Record<string, string>> };
 function wordCount(text: string): number {
@@ -2421,7 +2430,11 @@ export default function App() {
                 {blanks.length === 0 ? (
                   <div className="no-blanks">
                     <h3 className="card-title">No blanks at this difficulty</h3>
-                    <p>Try Expert, or add more detail to your notes.</p>
+                    <p>
+                      {NEXT_BLANK_LEVEL[exercise.difficulty.level]
+                        ? `Try ${NEXT_BLANK_LEVEL[exercise.difficulty.level]}, or add more detail to your notes.`
+                        : 'Add more detail to your notes.'}
+                    </p>
                   </div>
                 ) : (
                   <Suspense fallback={<div className="card sheet is-loading" aria-busy="true" aria-label="Loading blanks" />}>

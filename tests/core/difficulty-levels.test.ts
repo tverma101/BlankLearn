@@ -119,20 +119,23 @@ describe('named difficulty levels (ENG-7)', () => {
     for (const id of FIXTURE_IDS) {
       const source = fixture(id);
       const words = source.match(/\S+/g)?.length ?? 0;
-      const response = generateCloze({ sourceMarkdown: source, difficulty: 12 });
-      expect(response.difficulty.level).toBe('gentle');
-      expect(response.blanks.length * 100).toBeLessThanOrEqual(5 * words);
-      for (const blank of response.blanks) {
-        expect(blank.hint.firstLetter, `${id} gentle hint`).toBeTruthy();
+      for (const slider of [12, 15, 24]) {
+        const response = generateCloze({ sourceMarkdown: source, difficulty: slider });
+        expect(response.difficulty.level).toBe('gentle');
+        expect(response.blanks.length, `${id} gentle blanks @${slider}`).toBeGreaterThan(0);
+        expect(response.blanks.length * 100).toBeLessThanOrEqual(5 * words);
+        for (const blank of response.blanks) {
+          expect(blank.hint.firstLetter, `${id} gentle hint`).toBeTruthy();
+        }
+        const visibility = createAnswerVisibility(source);
+        const leaked = visibility.leakedKeys(
+          response.blanks.map((blank) => {
+            const surface = source.slice(blank.range.start, blank.range.end);
+            return { key: surface.toLowerCase(), surface, range: blank.range };
+          }),
+        );
+        expect(leaked.size, `${id} gentle visible answers`).toBe(0);
       }
-      const visibility = createAnswerVisibility(source);
-      const leaked = visibility.leakedKeys(
-        response.blanks.map((blank) => {
-          const surface = source.slice(blank.range.start, blank.range.end);
-          return { key: surface.toLowerCase(), surface, range: blank.range };
-        }),
-      );
-      expect(leaked.size, `${id} gentle visible answers`).toBe(0);
     }
   });
 
@@ -178,9 +181,11 @@ describe('named difficulty levels (ENG-7)', () => {
     const source = fixture('spanish-preterite');
     // The issue measured zero blanks at difficulty 25 and a plateau of 4 at
     // 75/100. The pool-share ramp and definition seeds now yield blanks at
-    // 25, and each named level adds coverage up to the six-term safe pool.
+    // 25, Gentle keeps the highest-priority card subjects instead of producing
+    // an empty exercise, and each named level adds coverage up to the six-term
+    // safe pool.
     expect(blankKeys(source, 25).length).toBeGreaterThan(0);
     const counts = LEVEL_REPS.map(({ slider }) => blankKeys(source, slider).length);
-    expect(counts).toEqual([0, 4, 5, 6]);
+    expect(counts).toEqual([2, 4, 5, 6]);
   });
 });

@@ -1,8 +1,8 @@
 import type { DifficultyLevel, DifficultyResolution, GenerationOptions, HintLevel } from './types.js';
 
 /** Slider band for a named level (ENG-7). Boundaries are the level steps:
- * phrases unlock at Focused (25), numbers at Demanding (45), math and the
- * no-hint rule at Expert (75). */
+ * ordinary phrases unlock at Focused (25), numbers at Demanding (45), math
+ * and the no-hint rule at Expert (75). */
 export function difficultyLevelFor(slider: number): DifficultyLevel {
   const clamped = Math.min(100, Math.max(0, Math.round(slider)));
   if (clamped < 25) return 'gentle';
@@ -34,8 +34,10 @@ const LEVEL_DENSITY_CAP: Record<DifficultyLevel, number> = {
  * | 45-74       | demanding | 17              | 4          | on      | off  | length           | 7.3-5.6   |
  * | 75-100      | expert    | 22              | 4          | on      | on   | none             | 5.5-4.0   |
  *
- * - Gentle blanks only the top single-word key terms, with first-letter
- *   hints, and never asks for more than 5 blanks per 100 words.
+ * - Gentle blanks only the top key terms, with first-letter hints, and never
+ *   asks for more than 5 blanks per 100 words. Ordinary multiword extraction
+ *   waits for Focused, but the note's own complete card subjects are key-term
+ *   evidence and may fill otherwise empty Gentle exercises.
  * - Focused adds complete multiword key terms and the definition sides of
  *   the note's own card facts (fact/object seeds), still with length hints.
  * - Demanding adds numbers and quantities, and admits the wider multiword

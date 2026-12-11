@@ -71,55 +71,62 @@ const DIFFICULTIES = [25, 50, 75, 100] as const;
  * key-fact recall at difficulty >= 50 stays 123/138. Every hash changed because
  * ALGORITHM_VERSION and the new `level`/`includeNumbers` resolution fields
  * are part of the hashed response. See docs/QUALITY_BENCHMARK.md.
+ *
+ * v43 keeps Gentle from collapsing to an empty exercise on phrase-heavy
+ * notes: fact seeds apply the structural noun proof directly rather than
+ * depending on extractor phrase rows Gentle never emits, and fill-only
+ * fact-card subjects may use that proof as the one multiword exception at
+ * Gentle. The d25-d100 blank surfaces are unchanged; every hash changed
+ * because ALGORITHM_VERSION is part of the hashed response.
  */
 const GOLDEN: Record<string, string[]> = {
   "acid-base": [
-    "31babc33107c5c04",
-    "5e8cce561b76a97c",
-    "0dcb989578ba5b96",
-    "4e4df533bda3ddf2"
+    "d581e36fff1ed793",
+    "43713b3b4f5c36fd",
+    "e0e4ce28631c90a7",
+    "8f59f869088d7a0c"
   ],
   "binary-search": [
-    "d63c0ce198d7afa0",
-    "8d7678abdef6889a",
-    "9bc7f4b7819073ac",
-    "0e6ec8005af17cc4"
+    "2b1f692a550030ff",
+    "8d50fe286b54771d",
+    "b88e3af54a95f22b",
+    "b4ad99e46874abbb"
   ],
   "cell-energy": [
-    "5ea55ccd364b8449",
-    "3a79b56f5c1b1d59",
-    "7bae45ae14fe21a4",
-    "e291042bdf693cbb"
+    "e1682945e38db9a5",
+    "44d48318b56a80ac",
+    "ca87fa75b09aad05",
+    "e6287d953db5fcd2"
   ],
   "derivatives": [
-    "58c134bbe4222681",
-    "3ba85124447d467a",
-    "79391ecd99710503",
-    "c5011efeb2c5b69f"
+    "486b8eeb3ead0ca3",
+    "50436ae64f85c391",
+    "92110ff6167b91e2",
+    "206403ef8584f3d1"
   ],
   "french-revolution": [
-    "e1e55ce134b825bd",
-    "d9521c7721cb8476",
-    "75f25dc763a2ee36",
-    "b4f77c5d086b48d9"
+    "cff48e7aa659c687",
+    "9f61abf26c7b38fe",
+    "192faa2136682f00",
+    "3dfa88c62e44b24a"
   ],
   "neural-synapse": [
-    "1eb4beaf6af1181b",
-    "b19d232edf09ad53",
-    "20de5884d5fe2960",
-    "5681b2829bd2676c"
+    "d2ad10e65c8c815c",
+    "8e64ef0a4a6c4127",
+    "d72f959c704637bd",
+    "aa2f139a9d43cd1b"
   ],
   "spanish-preterite": [
-    "cb63c36972b4b4e6",
-    "ef548bcb8f631585",
-    "9b807f7f0dfbf77c",
-    "898b119687fad24b"
+    "cfb042e8ddc4a3e9",
+    "944e1e0ffd9b9311",
+    "eda374a452e947c4",
+    "f4a4cda74ba6ed10"
   ],
   "thermodynamics": [
-    "0015354b5438a8a9",
-    "d10c87c0499b2c64",
-    "51d13645a5c862a7",
-    "9ffb751b494234da"
+    "28def41e264a0be8",
+    "a26e85a81b5e9382",
+    "411de7ed63e6e339",
+    "5e54de7f5ab4aacd"
   ]
 };
 
