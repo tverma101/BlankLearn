@@ -52,10 +52,8 @@ async function openSetIn(mode: string) {
   render(<App />);
   fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: NOTES } });
   fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
-  await screen.findByLabelText('Blank 1');
-  // A new set opens on Fill in blanks; go to the set's home first.
-  fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
-  fireEvent.click(within(screen.getByRole('navigation', { name: 'Study modes' })).getByRole('button', { name: new RegExp(`^${mode}`) }));
+  // A new set opens on its home.
+  fireEvent.click(within(await screen.findByRole('navigation', { name: 'Study modes' })).getByRole('button', { name: new RegExp(`^${mode}`) }));
 }
 
 beforeEach(() => {

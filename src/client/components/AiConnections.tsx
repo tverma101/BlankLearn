@@ -13,7 +13,9 @@ import {
   type AiConnection,
   type AiSettings
 } from '../ai/connections';
-import { getApiKey, setApiKey, useApiKey } from '../ai/keyStore';
+import { getApiKey, isRemembered, setApiKey, useApiKey } from '../ai/keyStore';
+import { canRemember } from '../ai/keyVault';
+import ProviderLogo from './ProviderLogo';
 import { useScrollFade } from './useScrollFade';
 import { AiError, listModels, PROVIDERS, providerInfo, streamChat, type ProviderId } from '../ai/providers';
 
@@ -32,7 +34,7 @@ export function isReady(connection: AiConnection, key: string): boolean {
 }
 
 /**
- * The key field. What's typed goes to tab memory only. A group, not a form:
+ * The key field, remembered on this device unless unticked. A group, not a form:
  * it sits inside the Create and Ask AI forms, so Enter here saves just the key
  * (#114).
  */
@@ -40,12 +42,13 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
   const info = providerInfo(connection.type);
   const key = useApiKey(connection.id);
   const [draft, setDraft] = useState('');
+  const [remember, setRemember] = useState(true);
   const inputId = useId();
   useEffect(() => setDraft(''), [connection.id]);
   if (key) {
     return (
       <p className="ai-key-row">
-        <span className="ai-key-ok">Key added for this tab</span>
+        <span className="ai-key-ok">{isRemembered(connection.id) ? 'Key saved on this device' : 'Key added for this tab'}</span>
         <button type="button" className="btn btn-link" onClick={() => setApiKey(connection.id, '')}>
           Forget key
         </button>
@@ -54,7 +57,7 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
   }
   const save = () => {
     if (!draft.trim()) return;
-    setApiKey(connection.id, draft);
+    setApiKey(connection.id, draft, remember);
     setDraft('');
   };
   return (
@@ -83,6 +86,12 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
       <button type="button" className="btn btn-primary" disabled={!draft.trim()} onClick={save}>
         Use key
       </button>
+      {canRemember() && (
+        <label className="ai-key-remember">
+          <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
+          Remember on this device
+        </label>
+      )}
       {info.keyUrl && (
         <a className="btn btn-link" href={info.keyUrl} target="_blank" rel="noreferrer noopener">
           Get a key
@@ -98,17 +107,18 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
 }
 
 /** Buttons that add a connection of each type. */
-export function AddConnection({ ai, onChange, label = 'Add' }: { ai: AiSettings; onChange: (ai: AiSettings) => void; label?: string }) {
+export function AddConnection({ ai, onChange, label }: { ai: AiSettings; onChange: (ai: AiSettings) => void; label?: string }) {
   const add = (type: ProviderId) => {
     const conn = newConnection(type, ai.connections);
     onChange({ connections: [...ai.connections, conn], active: ai.active ?? { connectionId: conn.id, model: conn.defaultModel } });
   };
   return (
     <div className="ai-add" role="group" aria-label="Add a connection">
-      <span className="meta">{label}</span>
+      {label && <span className="meta">{label}</span>}
       {PROVIDERS.map((p) => (
-        <button key={p.id} type="button" className="btn btn-outline btn-sm" onClick={() => add(p.id)} title={p.note ?? p.label}>
-          {SHORT_NAMES[p.id]}
+        <button key={p.id} type="button" className={`provider-tile is-${p.id}`} onClick={() => add(p.id)} title={p.note ?? p.label}>
+          <ProviderLogo id={p.id} size={30} />
+          <span>{SHORT_NAMES[p.id]}</span>
         </button>
       ))}
     </div>
@@ -289,6 +299,7 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
           />
           <span aria-hidden="true">{connection.disabled ? 'Off' : 'On'}</span>
         </label>
+        <ProviderLogo id={connection.type} size={18} />
         <input
           className="conn-name"
           value={connection.name}
@@ -388,7 +399,7 @@ export default function AiConnections({ ai, onChange }: { ai: AiSettings; onChan
           ))}
         </ul>
       )}
-      <AddConnection ai={ai} onChange={onChange} label={ai.connections.length ? 'Add another:' : 'Connect:'} />
+      <AddConnection ai={ai} onChange={onChange} label={ai.connections.length ? 'Add another' : undefined} />
     </div>
   );
 }

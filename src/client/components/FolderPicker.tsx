@@ -1,0 +1,112 @@
+/**
+ * A compact folder choice: "No folder", every folder, or a new one made on
+ * the spot. Enter creates the new folder, Escape backs out; nothing here is
+ * a form, so it never submits the screen it sits on.
+ */
+import { useId, useRef, useState } from 'react';
+import { createFolder, folderOptions, folderStore } from '../folders';
+import '../styles/library.css';
+
+const NEW = '__new_folder__';
+/** Run after this render, so focus lands on the field that just appeared. */
+const afterFrame = (run: () => void) => {
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+  else setTimeout(run, 0);
+};
+
+export default function FolderPicker({
+  value,
+  onChange,
+  label,
+  id
+}: {
+  value: string | null;
+  onChange: (id: string | null) => void;
+  label?: string;
+  id?: string;
+}) {
+  const folders = folderStore.useAll();
+  const auto = useId();
+  const selectId = id ?? auto;
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState('');
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  // A folder that no longer exists reads as no folder.
+  const current = value && folders.some((f) => f.id === value) ? value : null;
+  const save = () => {
+    const clean = name.trim();
+    if (!clean) return;
+    // A new folder goes inside the folder currently picked, when there is one.
+    const folder = createFolder(clean, current);
+    setAdding(false);
+    setName('');
+    if (folder) onChange(folder.id);
+  };
+  const cancel = () => {
+    setAdding(false);
+    setName('');
+  };
+
+  return (
+    <span className="folder-picker">
+      {label && (
+        <label className="folder-picker-label" htmlFor={selectId}>
+          {label}
+        </label>
+      )}
+      <select
+        id={selectId}
+        className="text-input folder-picker-select"
+        aria-label={label ? undefined : 'Folder'}
+        value={adding ? NEW : (current ?? '')}
+        onChange={(event) => {
+          if (event.target.value === NEW) {
+            setAdding(true);
+            setName('');
+            afterFrame(() => nameRef.current?.focus());
+          } else {
+            onChange(event.target.value || null);
+          }
+        }}
+      >
+        <option value="">No folder</option>
+        {folderOptions(folders).map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.label}
+          </option>
+        ))}
+        <option value={NEW}>New folder…</option>
+      </select>
+      {adding && (
+        <span className="folder-picker-new">
+          <input
+            ref={nameRef}
+            className="text-input folder-picker-name"
+            aria-label="New folder name"
+            value={name}
+            placeholder="Folder name"
+            maxLength={60}
+            onChange={(event) => setName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                save();
+              } else if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                cancel();
+              }
+            }}
+          />
+          <button type="button" className="btn btn-primary btn-sm" disabled={!name.trim()} onClick={save}>
+            Create folder
+          </button>
+          <button type="button" className="btn btn-link" onClick={cancel}>
+            Cancel
+          </button>
+        </span>
+      )}
+    </span>
+  );
+}

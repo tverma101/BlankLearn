@@ -17,7 +17,7 @@
 ## Architecture
 - `src/core/` is framework-independent deterministic cloze logic. No DOM, Fastify, React, wall-clock randomness, or LLM calls.
 - `src/server/` is the thin API layer. Validate input, call core, shape errors. Routes live once in `routes.ts`; `app.ts` (Fastify, Node) and `worker.ts` (Freebuff Sites / Cloudflare Workers, no Node APIs) both serve them. `tests/server/worker.test.ts` checks they reply identically.
-- `src/client/` is the React UX. It must use the server API for generation/grading rather than embedding answer keys in generated exercises.
+- `src/client/` is the React UX. Notes, folders and quizzes are `collection.ts` stores (one localStorage key each); sets are in `recent.ts`. Feature CSS lives in `src/client/styles/`; `main.tsx` imports `styles.css` before `App` so it can be overridden. Plan: `docs/ROADMAP.md`. It must use the server API for generation/grading rather than embedding answer keys in generated exercises.
 - Relative imports in core/server files need `.js` extensions because the production server compiles with NodeNext.
 
 ## Product invariants
@@ -25,7 +25,7 @@
 - Never include correct answers in generate responses. Per-mode rules for tests, learn, flashcards and match are in `docs/SECURITY_MODEL.md`.
 - Identical input and config must produce identical output.
 - No giant ML model or hosted AI dependency.
-- AI (Create with AI, Ask AI) is optional bring-your-own-key: keys stay in tab memory per connection (`src/client/ai/keyStore.ts`) and the browser calls the provider directly. Never store keys, proxy AI calls through the server, or make any other feature need AI. See `docs/SECURITY_MODEL.md`.
+- AI (Make with AI, Ask AI) is optional bring-your-own-key, kept per connection: in tab memory (`src/client/ai/keyStore.ts`) and, unless the learner unticks "Remember on this device", encrypted in this browser's IndexedDB (`keyVault.ts`). The browser calls the provider directly. Never put keys in localStorage, backups or the server, proxy AI calls through the server, or make any other feature need AI. AI tools may add and move, never delete or overwrite. See `docs/SECURITY_MODEL.md`.
 
 ## Deploying to Freebuff Sites
 1. From a clean checkout of `main`: `npm install && npm run build` (writes `dist/` and `dist-worker/worker.js`).

@@ -1,0 +1,235 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { newConnection, type AiSettings } from '../../src/client/ai/connections';
+import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
+import type { AppTools } from '../../src/client/ai/actions';
+import Assistant from '../../src/client/components/Assistant';
+
+const KEY = '[REDACTED]';
+const SET = { id: 'set1', title: 'Cell biology', sourceMarkdown: '# Cells\n\n- **Mitochondria**: makes ATP\n' };
+
+function aiSettings(): AiSettings {
+  setApiKey('openai', KEY);
+  const conn = newConnection('openai', []);
+  return { connections: [conn], active: { connectionId: conn.id, model: 'gpt-4.1-mini' } };
+}
+
+function props(over: Record<string, unknown> = {}) {
+  return {
+    sets: [SET],
+    contextSetId: null,
+    ai: aiSettings(),
+    onAiChange: () => {},
+    onManage: () => {},
+    onPrivacy: () => {},
+    onCreate: () => {},
+    onCreateSet: () => {},
+    onAddCards: () => {},
+    onClose: () => {},
+    request: null,
+    ...over
+  };
+}
+
+const data = (v: unknown) => `data: ${JSON.stringify(v)}\n\n`;
+function sse(chunks: string[]): Response {
+  return new Response(
+    new ReadableStream({
+      start: (c) => (chunks.forEach((x) => c.enqueue(new TextEncoder().encode(x))), c.close())
+    }),
+    { status: 200 }
+  );
+}
+const say = (text: string) => sse([data({ choices: [{ index: 0, delta: { content: text } }] }), data({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }), 'data: [DONE]\n\n']);
+const call = (id: string, name: string, args: unknown) =>
+  sse([
+    data({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } }] }),
+    data({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }),
+    'data: [DONE]\n\n'
+  ]);
+const calls = (list: Array<[string, string, unknown]>) =>
+  sse([
+    ...list.map(([id, name, args], index) =>
+      data({ choices: [{ index: 0, delta: { tool_calls: [{ index, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } }] })
+    ),
+    data({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }),
+    'data: [DONE]\n\n'
+  ]);
+
+function installAi(replies: Response[]) {
+  let i = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => replies[i++] ?? say('(no more replies)'))
+  );
+}
+
+function fakeTools(over: Partial<AppTools> = {}): AppTools {
+  const folders: Array<{ id: string; name: string; parentId: string | null; createdAt: number; color: string }> = [{ id: 'folder001', name: 'Biology', parentId: null, createdAt: 1, color: 'cobalt' }];
+  return {
+    sets: () => [SET],
+    progress: () => ({ starred: [], known: [], learning: [], mastery: {}, testBest: null, matchBest: null, cardCount: null, edits: {}, review: {}, attempts: [] }),
+    cards: async () => [],
+    today: () => 20_000,
+    dailyGoal: () => 20,
+    createSet: vi.fn(async () => ({ setId: 'new00001', created: true })),
+    addCards: vi.fn(async () => ({ added: 1, skipped: 0, before: {}, after: {} })),
+    createNotesSet: vi.fn(async () => ({ setId: 'new00002', created: true })),
+    moveSet: vi.fn(async () => true),
+    folders: () => folders,
+    notes: () => [],
+    quizzes: () => [],
+    createFolder: vi.fn((name: string, parentId?: string | null) => {
+      const folder = { id: 'folder002', name, parentId: parentId ?? null, createdAt: 5, color: 'cobalt' };
+      folders.push(folder);
+      return folder;
+    }),
+    createNote: vi.fn((input) => ({ id: 'note00001', title: input.title, body: input.markdown, folderId: input.folderId ?? null, createdAt: 7, updatedAt: 7, setId: null })),
+    createQuiz: vi.fn((input) => ({ id: 'quiz00001', title: input.title, questions: input.questions, folderId: input.folderId ?? null, createdAt: 9, updatedAt: 9 })),
+    moveItem: vi.fn(() => true),
+    undoItem: vi.fn(() => true),
+    undoCreate: vi.fn(() => true),
+    undoAdd: vi.fn(() => true),
+    ...over
+  } as AppTools;
+}
+
+async function ask(text: string) {
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: text } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  });
+}
+const box = () => screen.getByLabelText('Message') as HTMLTextAreaElement;
+
+beforeEach(() => {
+  localStorage.clear();
+  forgetAllKeys();
+  vi.unstubAllGlobals();
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => (fn(0), 0));
+});
+afterEach(cleanup);
+
+describe('the Ask AI page', () => {
+  it('shows the heading and starters, and a starter fills the composer without sending', async () => {
+    render(<Assistant {...props({ layout: 'page' })} />);
+    expect(screen.getByRole('heading', { name: 'What are you studying?' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Conversations' })).toBeTruthy();
+    for (const label of ['Make a full study pack', 'Write notes', 'Make flashcards', 'Quiz me', 'Explain something', 'Plan my studying']) {
+      expect(screen.getByRole('button', { name: label })).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Write notes' }));
+    await act(async () => {});
+    expect(box().value).toBe('Write notes about ');
+    fireEvent.click(screen.getByRole('button', { name: 'Make a full study pack' }));
+    await act(async () => {});
+    expect(box().value).toBe('Make a full study pack about ');
+  });
+
+  it('keeps the conversation list beside the chat, behind a History button', () => {
+    const { container } = render(<Assistant {...props({ layout: 'page', contextSetId: 'set1' })} />);
+    const root = container.querySelector('aside')!;
+    const history = screen.getByRole('button', { name: 'History' });
+    expect(history.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(history);
+    expect(history.getAttribute('aria-expanded')).toBe('true');
+    expect(root.className).toContain('is-history-open');
+    expect(screen.getByRole('button', { name: 'New chat' })).toBeTruthy();
+    expect(screen.getByLabelText('Search conversations')).toBeTruthy();
+  });
+
+  it('does not close on Escape, and shows no token or price readout anywhere', () => {
+    const onClose = vi.fn();
+    const { container } = render(<Assistant {...props({ layout: 'page', onClose })} />);
+    fireEvent.keyDown(container.querySelector('aside')!, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toMatch(/could cost|Send anyway|\$\d|per M|\b\d+k? tokens?\b/);
+  });
+
+  it('shows a one-sentence connect state when nothing is connected yet', () => {
+    render(<Assistant {...props({ layout: 'page', ai: { connections: [], active: null } })} />);
+    expect(screen.getByText('It can explain your notes and make notes, flashcards and quizzes for you.')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Add a connection' })).toBeTruthy();
+  });
+
+  it('the dock offers the full page, and still closes on Escape', () => {
+    const onClose = vi.fn();
+    const onExpand = vi.fn();
+    const { container } = render(<Assistant {...props({ onClose, onExpand })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open full page' }));
+    expect(onExpand).toHaveBeenCalled();
+    fireEvent.keyDown(container.querySelector('aside')!, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('saving from the chat', () => {
+  it('a tool save runs at once, shows Done with Open, and Undo removes it', async () => {
+    const tools = fakeTools();
+    installAi([call('c1', 'create_note', { title: 'Cells', markdown: '# Cells\n\nNotes body.' }), say('Saved.')]);
+    render(<Assistant {...props({ layout: 'page', tools })} />);
+    await ask('Save a note on cells');
+    await screen.findByText('Saved.');
+    expect(tools.createNote).toHaveBeenCalledWith({ title: 'Cells', markdown: '# Cells\n\nNotes body.', folderId: null });
+    const done = screen.getByRole('group', { name: /^Done: Save note “Cells”/ });
+    expect(within(done).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/note/note00001');
+    fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
+    expect(tools.undoItem).toHaveBeenCalledWith('note', 'note00001', 7);
+    expect(screen.getByRole('group', { name: /^Undone: Save note/ })).toBeTruthy();
+  });
+
+  it('makes a whole pack in one go: folder, then note, set and quiz into it', async () => {
+    const tools = fakeTools();
+    const quizQ = [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0, why: 'It burns fuel.' }];
+    installAi([
+      call('c1', 'create_folder', { name: 'Cell biology' }),
+      calls([
+        ['c2', 'create_note', { title: 'Cells', markdown: '# Cells\n\nBody.', folderId: 'folder002' }],
+        ['c3', 'create_set', { title: 'Cells cards', cards: [{ term: 'ATP', definition: 'energy' }], folderId: 'folder002' }],
+        ['c4', 'create_quiz', { title: 'Cells quiz', questions: quizQ, folderId: 'folder002' }]
+      ]),
+      say('Your pack is ready.')
+    ]);
+    render(<Assistant {...props({ layout: 'page', tools })} />);
+    await ask('Make a full study pack on cells');
+    await screen.findByText('Your pack is ready.');
+    expect(tools.createFolder).toHaveBeenCalledWith('Cell biology', null);
+    expect(tools.createNote).toHaveBeenCalledWith({ title: 'Cells', markdown: '# Cells\n\nBody.', folderId: 'folder002' });
+    expect(tools.createSet).toHaveBeenCalledWith([{ term: 'ATP', definition: 'energy' }], 'Cells cards', 'folder002');
+    expect(tools.createQuiz).toHaveBeenCalledWith({ title: 'Cells quiz', questions: quizQ, folderId: 'folder002' });
+    expect(screen.getByRole('group', { name: /^Done: Create folder/ })).toBeTruthy();
+    expect(screen.getByRole('group', { name: /^Done: Create quiz/ })).toBeTruthy();
+  });
+
+  it('without tools, a finished reply offers Copy, Save as note, a set save and a quiz save', async () => {
+    const onSaveNote = vi.fn();
+    const onSaveQuiz = vi.fn();
+    const reply = [
+      'Here is your quiz and cards.',
+      '',
+      '```quiz',
+      JSON.stringify({ title: 'Cells quiz', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0, why: 'Fuel.' }] }),
+      '```',
+      '',
+      '```cards',
+      'ATP | energy',
+      'DNA | code',
+      '```'
+    ].join('\n');
+    installAi([say(reply)]);
+    render(<Assistant {...props({ onSaveNote, onSaveQuiz })} />);
+    await ask('Quiz me and make cards');
+    await screen.findByText('Here is your quiz and cards.');
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save as note' }));
+    expect(onSaveNote).toHaveBeenCalledWith('Here is your quiz and cards.');
+    expect(screen.getByRole('button', { name: 'Save to a set' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save quiz' }));
+    expect(onSaveQuiz).toHaveBeenCalledWith({
+      title: 'Cells quiz',
+      questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0, why: 'Fuel.' }]
+    });
+    expect(screen.queryByText(/```quiz/)).toBeNull();
+  });
+});

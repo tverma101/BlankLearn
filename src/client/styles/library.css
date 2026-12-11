@@ -1,0 +1,519 @@
+/*
+ * Library, folders and the note page. Uses the vars from styles.css, so
+ * light and dark follow the theme; square corners throughout.
+ */
+
+/* ── Folder picker ───────────────────────────────────────────────── */
+
+.folder-picker {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.folder-picker-label {
+  font-size: 13px;
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+.folder-picker-select {
+  width: auto;
+  max-width: min(240px, 62vw);
+  min-height: 34px;
+}
+.folder-picker-new {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.folder-picker-name {
+  width: min(180px, 50vw);
+}
+
+/* ── Library header ──────────────────────────────────────────────── */
+
+.lib-crumb {
+  margin-bottom: 6px;
+}
+.lib-crumb.is-drop {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.lib-tools {
+  align-items: center;
+}
+.lib-new-wrap {
+  position: relative;
+  display: inline-block;
+}
+.lib-new-button {
+  min-height: 36px;
+}
+.lib-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  max-width: min(300px, 84vw);
+  padding: 6px;
+  background: var(--card-strong);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--line-strong), 0 14px 32px rgba(0, 0, 0, 0.35);
+}
+.lib-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg);
+  font: 500 14px/1.3 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+.lib-menu-item:hover,
+.lib-menu-item:focus-visible {
+  background: var(--accent-soft);
+}
+.lib-menu-danger {
+  color: var(--bad-ink);
+}
+.lib-menu-label {
+  padding: 8px 10px 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--fg-2);
+}
+.lib-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 10px 8px;
+}
+.lib-swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  cursor: pointer;
+}
+.lib-swatch.is-on {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+.lib-new-folder {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.lib-new-folder-input {
+  flex: 1 1 200px;
+  width: auto;
+  max-width: 320px;
+}
+.lib-search {
+  margin-top: 14px;
+}
+.lib-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 14px;
+}
+.lib-tab {
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--fg-2);
+  font: 500 13px/1.2 var(--font-sans);
+  cursor: pointer;
+}
+.lib-tab:hover {
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.lib-tab.is-on {
+  background: var(--paper);
+  color: var(--on-paper);
+  box-shadow: none;
+}
+.lib-no-match {
+  margin-top: 12px;
+}
+
+/* ── Folder cards ────────────────────────────────────────────────── */
+
+.lib-folders {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 12px;
+  margin: 18px 0 6px;
+  padding: 0;
+  list-style: none;
+}
+.lib-folder-li {
+  min-width: 0;
+}
+.lib-folder {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: linear-gradient(var(--soft), var(--soft)), var(--stage);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: box-shadow 140ms ease;
+}
+.lib-folder:hover,
+.lib-folder.is-drop {
+  box-shadow: inset 0 0 0 2px var(--c);
+}
+.lib-folder-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+.lib-folder-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 10px 0 12px 14px;
+}
+.lib-folder-name {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: 600 15px/1.3 var(--font-sans);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+/* The whole tile opens the folder. */
+.lib-folder-name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.lib-folder-name:focus-visible {
+  outline: none;
+}
+.lib-folder:has(.lib-folder-name:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.folder-art {
+  display: block;
+  width: 88px;
+  margin: 16px 0 0 14px;
+  overflow: visible;
+}
+.folder-back {
+  fill: color-mix(in srgb, var(--c) 72%, #000);
+}
+.folder-front {
+  fill: var(--c);
+}
+.folder-edge {
+  fill: none;
+  stroke: #fff;
+  stroke-opacity: 0.45;
+  stroke-width: 1.5;
+}
+.folder-page rect {
+  fill: #fff;
+  stroke: rgba(10, 14, 12, 0.14);
+}
+.folder-page path {
+  fill: none;
+  stroke: #c5d1ca;
+  stroke-width: 2.5;
+}
+.folder-page,
+.folder-front,
+.folder-edge {
+  transform-box: view-box;
+  transform-origin: 50% 100%;
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.folder-page-a { transform: rotate(-2deg); }
+.folder-page-b { transform: rotate(3deg); }
+/* Opens a little under the pointer, or when something is dragged over it. */
+.lib-folder:hover .folder-page-a, .lib-folder.is-drop .folder-page-a { transform: translateY(-5px) rotate(-5deg); }
+.lib-folder:hover .folder-page-b, .lib-folder.is-drop .folder-page-b { transform: translateY(-6px) rotate(6deg); }
+.lib-folder:hover :is(.folder-front, .folder-edge), .lib-folder.is-drop :is(.folder-front, .folder-edge) { transform: scaleY(0.88); }
+@media (prefers-reduced-motion: reduce) {
+  .folder-page, .folder-front, .folder-edge, .lib-folder { transition: none; }
+}
+.lib-menu-wrap {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  margin: 0 6px 8px 0;
+  display: inline-block;
+}
+.lib-more {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg-2);
+  font: 600 16px/1 var(--font-sans);
+  cursor: pointer;
+}
+.lib-more:hover {
+  background: var(--card-strong);
+  color: var(--fg);
+}
+.lib-folder-menu {
+  top: calc(100% + 2px);
+}
+.lib-folder:has(.lib-menu) { z-index: 2; }
+.lib-folder-rename,
+.lib-folder-move {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+.lib-rename-input {
+  flex: 1 1 120px;
+  width: auto;
+  min-width: 0;
+}
+.lib-folder-move-select {
+  flex: 1 1 140px;
+  width: auto;
+  min-width: 0;
+}
+
+/* ── Item rows ───────────────────────────────────────────────────── */
+
+.lib-row {
+  flex-wrap: wrap;
+}
+.lib-row .hc-anchor {
+  flex: 1;
+  min-width: 0;
+}
+.lib-row > .lead {
+  flex: 1;
+  min-width: 0;
+}
+.lib-row-spacer {
+  flex: none;
+  width: 16px;
+}
+.lib-type-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--c);
+}
+.lib-type-icon .nav-icon {
+  color: var(--c);
+}
+.lib-row-move {
+  flex: none;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.lib-move-pop {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1 1 100%;
+  padding: 4px 0 12px;
+}
+.lib-bulk-move {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.lib-items {
+  margin-top: 6px;
+}
+
+/* ── Note page ───────────────────────────────────────────────────── */
+
+.note-page {
+  min-width: 0;
+}
+.note-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.note-back {
+  gap: 0;
+  padding-left: 0;
+}
+.note-saved {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--fg-3);
+}
+.note-title {
+  width: 100%;
+  margin-top: 10px;
+  padding: 2px 0 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg);
+  font: 600 32px/1.2 var(--font-display);
+  letter-spacing: -0.02em;
+}
+.note-title::placeholder {
+  color: var(--fg-3);
+}
+.note-title:focus {
+  outline: none;
+  box-shadow: inset 0 -2px 0 var(--fg);
+}
+.note-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.note-tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.note-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--fg);
+  font: 500 13px/1 var(--font-mono);
+  cursor: pointer;
+}
+.note-tool:hover {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.note-tool-bold {
+  font-weight: 700;
+}
+.note-tool-italic {
+  font-style: italic;
+  font-family: var(--font-body);
+}
+.note-words {
+  white-space: nowrap;
+}
+.note-body {
+  display: block;
+  width: 100%;
+  min-height: 46vh;
+  padding: 16px 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg);
+  font: 400 15px/1.65 var(--font-sans);
+  resize: vertical;
+}
+.note-body::placeholder {
+  color: var(--fg-3);
+}
+.note-body:focus {
+  outline: none;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.note-read {
+  min-height: 46vh;
+  padding: 10px 0;
+}
+.note-read-empty {
+  padding: 24px 0;
+}
+.note-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 640px) {
+  .lib-folders {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 10px;
+  }
+  .note-title {
+    font-size: 26px;
+  }
+  .note-body {
+    min-height: 40vh;
+  }
+  .lib-row-move {
+    padding-left: 0;
+  }
+}
+
+/* Row text stays on one line: the name keeps its space, details give way. */
+.lib-row .lead { overflow: hidden; }
+.lib-row .lead-title { flex: 0 0 auto; max-width: 60%; }
+.lib-row .lead-dots { flex: 1 1 12px; min-width: 12px; }
+.lib-row .lead-meta { flex: 0 8 auto; min-width: 60px; overflow: hidden; text-overflow: ellipsis; }
+.lib-row-move { color: var(--fg-2); }
+
+/* Write / Read: the shared segment look, on buttons. */
+button.seg-item { border: 0; background: transparent; font: 600 13px/1.3 var(--font-sans); }
+button.seg-item.is-on { background: var(--paper); color: var(--on-paper); }
+button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.note-saved { margin-left: 0; }
+
+@media (max-width: 640px) {
+  .lib-row .lead-title { flex: 1 1 100%; max-width: 100%; order: -1; }
+  .lib-row .lead-meta { flex: 1 1 100%; white-space: nowrap; }
+  .lib-row .lib-type-icon, .lib-row .lead-dots, .lib-row .lib-row-spacer, .lib-row .ring, .lib-row .ring-gap { display: none; }
+}
+@media (max-width: 640px) {
+  .lib-folder-menu { min-width: 0; width: 164px; }
+}

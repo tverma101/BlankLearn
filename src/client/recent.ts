@@ -7,6 +7,7 @@
  */
 
 import type { ManualOverrides } from '../core/types';
+import { folderIdOf } from './folders';
 
 export const RECENT_KEY = 'blanklearn:recent:v1';
 const MAX_TITLE_CHARS = 60;
@@ -23,6 +24,8 @@ export type RecentQuiz = {
   score: { correct: number; total: number } | null;
   /** The learner's blank edits (UX-1) for these notes. */
   overrides?: ManualOverrides;
+  /** The folder it is in; absent when it isn't in one. */
+  folderId?: string | null;
 };
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -123,9 +126,10 @@ export function parseRecent(raw: string | null): RecentQuiz[] {
   return parsed
     .filter(isRecent)
     .map((r) => {
-      const { overrides, ...rest } = r;
+      const { overrides, folderId, ...rest } = r;
+      const folder = folderIdOf(folderId);
       const ok = overridesOf(overrides, r.sourceMarkdown.length);
-      return { ...rest, difficulty: Math.min(100, Math.max(0, Math.round(r.difficulty))), ...(ok ? { overrides: ok } : {}) };
+      return { ...rest, difficulty: Math.min(100, Math.max(0, Math.round(r.difficulty))), ...(ok ? { overrides: ok } : {}), ...(folder ? { folderId: folder } : {}) };
     })
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
@@ -207,11 +211,13 @@ export function loadPickUpHidden(storage: StorageLike | null = defaultStorage())
 /** Insert or refresh the entry for this source text and move it to the front. */
 export function upsertRecent(
   list: readonly RecentQuiz[],
-  entry: { sourceMarkdown: string; difficulty: number; blankCount: number; overrides?: ManualOverrides },
+  /** `folderId` left out keeps the folder the set is already in. */
+  entry: { sourceMarkdown: string; difficulty: number; blankCount: number; overrides?: ManualOverrides; folderId?: string | null },
   now: number
 ): RecentQuiz[] {
   const id = recentIdFor(entry.sourceMarkdown);
   const previous = list.find((r) => r.id === id);
+  const folderId = entry.folderId === undefined ? previous?.folderId : entry.folderId;
   const next: RecentQuiz = {
     id,
     title: titleFromMarkdown(entry.sourceMarkdown),
@@ -221,7 +227,8 @@ export function upsertRecent(
     updatedAt: now,
     // A new difficulty is a different quiz, so an old score no longer applies.
     score: previous && previous.difficulty === entry.difficulty ? previous.score : null,
-    ...(entry.overrides && (entry.overrides.include?.length || entry.overrides.exclude?.length) ? { overrides: entry.overrides } : {})
+    ...(entry.overrides && (entry.overrides.include?.length || entry.overrides.exclude?.length) ? { overrides: entry.overrides } : {}),
+    ...(folderId ? { folderId } : {})
   };
   return [next, ...list.filter((r) => r.id !== id)];
 }

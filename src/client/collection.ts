@@ -1,0 +1,122 @@
+/**
+ * A list of records kept under one localStorage key, shared by every screen.
+ * Storage is the source of truth, so another tab's changes show up here and a
+ * write only ever changes the records it names. A refused write stays in
+ * memory and is retried through saveHealth.
+ */
+
+import { useSyncExternalStore } from 'react';
+import { persist } from './saveHealth';
+
+type Row = { id: string };
+
+export type Collection<T extends Row> = {
+  readonly key: string;
+  all: () => readonly T[];
+  get: (id: string) => T | undefined;
+  /** Add or replace records by id. */
+  put: (...rows: T[]) => void;
+  /** Change one record; does nothing when it's gone. */
+  change: (id: string, change: (row: T) => T) => void;
+  remove: (...ids: string[]) => void;
+  subscribe: (listener: () => void) => () => void;
+  /** The list, re-rendering when it changes. */
+  useAll: () => readonly T[];
+};
+
+/** A short id no other record is likely to have. */
+export function newId(now = Date.now()): string {
+  const random = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(random);
+  return `${now.toString(36)}${(random[0] ?? 0).toString(36).padStart(7, '0')}`;
+}
+
+export const ID_PATTERN = /^[a-z0-9]{6,24}$/;
+
+/** `parse` checks one stored record field by field and returns null to skip it. */
+export function createCollection<T extends Row>(key: string, parse: (value: unknown) => T | null): Collection<T> {
+  let raw: string | null | undefined;
+  let rows: readonly T[] = [];
+  /** Changes a refused write left out of storage. */
+  const unsaved = new Map<string, T | null>();
+  const listeners = new Set<() => void>();
+
+  const read = (): string | null => {
+    try {
+      return globalThis.localStorage?.getItem(key) ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const decode = (text: string | null): T[] => {
+    let value: unknown;
+    try {
+      value = text ? JSON.parse(text) : [];
+    } catch {
+      value = [];
+    }
+    return (Array.isArray(value) ? value : []).map(parse).filter((row): row is T => row !== null);
+  };
+  const apply = (base: readonly T[], changes: ReadonlyMap<string, T | null>): T[] => {
+    const seen = new Set<string>();
+    const kept = base.flatMap((row) => {
+      if (!changes.has(row.id)) return [row];
+      seen.add(row.id);
+      const next = changes.get(row.id);
+      return next ? [next] : [];
+    });
+    const added = [...changes].flatMap(([id, row]) => (row && !seen.has(id) ? [row] : []));
+    return [...added, ...kept];
+  };
+  const refresh = () => {
+    const text = read();
+    if (text === raw) return;
+    raw = text;
+    rows = apply(decode(text), unsaved);
+  };
+  const all = () => {
+    refresh();
+    return rows;
+  };
+  const commit = (changes: ReadonlyMap<string, T | null>) => {
+    if (!changes.size) return;
+    changes.forEach((row, id) => unsaved.set(id, row));
+    const merged = () => apply(decode(read()), unsaved);
+    persist(
+      key,
+      () => {
+        const list = merged();
+        return list.length ? JSON.stringify(list) : null;
+      },
+      () => unsaved.clear()
+    );
+    raw = read();
+    rows = apply(decode(raw), unsaved);
+    listeners.forEach((listener) => listener());
+  };
+  const subscribe = (listener: () => void) => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === key || event.key === null) listener();
+    };
+    listeners.add(listener);
+    globalThis.window?.addEventListener('storage', onStorage);
+    return () => {
+      listeners.delete(listener);
+      globalThis.window?.removeEventListener('storage', onStorage);
+    };
+  };
+
+  return {
+    key,
+    all,
+    get: (id) => all().find((row) => row.id === id),
+    put: (...next) => commit(new Map(next.map((row) => [row.id, row]))),
+    change: (id, change) => {
+      const row = all().find((r) => r.id === id);
+      if (row) commit(new Map([[id, change(row)]]));
+    },
+    remove: (...ids) => commit(new Map(ids.map((id) => [id, null]))),
+    subscribe,
+    useAll: () => useSyncExternalStore(subscribe, all, all)
+  };
+}

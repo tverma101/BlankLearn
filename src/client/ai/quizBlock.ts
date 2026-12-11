@@ -1,0 +1,241 @@
+/**
+ * Reading a quiz out of an AI reply: one ```quiz block holding JSON. The
+ * reader is tolerant (bare arrays, ```json fences, trailing commas, answers
+ * given as a letter or as the choice text, common key aliases, and a block
+ * still streaming in) but it only ever JSON.parse()s — never eval.
+ */
+
+import { parseQuestion, type QuizQuestion } from '../quizzes';
+
+export const QUIZ_FORMAT =
+  'Put the quiz in one ```quiz fenced block holding JSON like {"title": "...", "questions": [{"prompt": "...", "choices": ["...", "..."], "answer": 0, "why": "..."}]}. ' +
+  'Give 2 to 6 choices per question, make "answer" the index of the right choice, and keep "why" to one short sentence. No text inside the block besides the JSON.';
+
+export type ParsedQuiz = { title: string; questions: QuizQuestion[] };
+
+type Span = { lang: string; body: string; start: number; end: number; closed: boolean };
+
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
+/** Fenced code blocks with their offsets; an unclosed fence runs to the end of the text. */
+function fenceSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  let open: { marks: string; lang: string; start: number; bodyStart: number } | null = null;
+  let at = 0;
+  for (const line of text.split('\n')) {
+    const m = FENCE.exec(line);
+    const closes = (marks: string) =>
+      Boolean(m && m[1]?.[0] === marks[0] && (m[1]?.length ?? 0) >= marks.length && !m[2]?.trim());
+    if (!open) {
+      if (m) {
+        const lang = (m[2] ?? '').trim().split(/\s+/)[0]?.toLowerCase() ?? '';
+        open = { marks: m[1] ?? '```', lang, start: at, bodyStart: at + line.length + 1 };
+      }
+    } else if (closes(open.marks)) {
+      spans.push({ lang: open.lang, body: text.slice(open.bodyStart, at), start: open.start, end: at + line.length, closed: true });
+      open = null;
+    }
+    at += line.length + 1;
+  }
+  if (open) spans.push({ lang: open.lang, body: text.slice(open.bodyStart), start: open.start, end: text.length, closed: false });
+  return spans;
+}
+
+/** Drop commas that sit right before a closing bracket, outside strings. */
+function stripTrailingCommas(text: string): string {
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i] ?? '';
+    if (inString) {
+      out += ch;
+      if (ch === '\\') {
+        out += text[i + 1] ?? '';
+        i += 1;
+      } else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    if (ch === ',') {
+      let j = i + 1;
+      while (j < text.length && /\s/.test(text[j] ?? '')) j += 1;
+      if (text[j] === '}' || text[j] === ']') continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+/** Close a half-written JSON text: end an open string, then close open brackets. */
+function closeOpenJson(text: string): string {
+  const stack: string[] = [];
+  let inString = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i] ?? '';
+    if (inString) {
+      if (ch === '\\') i += 1;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{' || ch === '[') stack.push(ch);
+    else if (ch === '}' || ch === ']') stack.pop();
+  }
+  let body = text;
+  // A lone trailing backslash would escape the quote we are about to add.
+  if (inString && /(?<!\\)\\$/.test(body)) body = body.slice(0, -1);
+  if (inString) body += '"';
+  while (stack.length) body += stack.pop() === '{' ? '}' : ']';
+  return body;
+}
+
+function tryParse(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+const asText = (v: unknown): string =>
+  typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '';
+
+function answerIndex(raw: unknown, choices: string[]): number | null {
+  if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw < choices.length) return raw;
+  if (typeof raw !== 'string') return null;
+  const t = raw.trim();
+  if (/^[a-fA-F]$/.test(t)) {
+    const at = t.toUpperCase().charCodeAt(0) - 65;
+    return at < choices.length ? at : null;
+  }
+  if (/^\d+$/.test(t)) {
+    const at = Number(t);
+    return at < choices.length ? at : null;
+  }
+  const exact = choices.findIndex((c) => c.trim() === t);
+  if (exact >= 0) return exact;
+  const lower = t.toLowerCase();
+  const folded = choices.findIndex((c) => c.trim().toLowerCase() === lower);
+  return folded >= 0 ? folded : null;
+}
+
+/** One raw question object (with any of the usual key aliases) as a QuizQuestion, or null. */
+function normalizeQuestion(value: unknown): QuizQuestion | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const prompt = asText(v.prompt ?? v.question ?? v.q);
+  const rawChoices = v.choices ?? v.options ?? v.answers;
+  const choices = Array.isArray(rawChoices) ? rawChoices.map(asText) : [];
+  const answer = answerIndex(v.answer ?? v.correct ?? v.answerIndex, choices);
+  if (answer === null) return null;
+  return parseQuestion({ prompt, choices, answer, why: asText(v.why ?? v.explanation ?? v.reason) });
+}
+
+function quizFromValue(value: unknown): ParsedQuiz | null {
+  if (Array.isArray(value)) {
+    const questions = value.map(normalizeQuestion).filter((q): q is QuizQuestion => q !== null);
+    return questions.length ? { title: 'Quiz', questions } : null;
+  }
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  const list = Array.isArray(v.questions) ? v.questions : v.prompt !== undefined || v.question !== undefined ? [v] : null;
+  if (!list) return null;
+  const questions = list.map(normalizeQuestion).filter((q): q is QuizQuestion => q !== null);
+  if (!questions.length) return null;
+  const title = asText(v.title ?? v.name).trim();
+  return { title: title || 'Quiz', questions };
+}
+
+/** Every balanced {...} in the text, in the order they start: the finished questions of a half-streamed block. */
+function completeObjects(text: string): string[] {
+  const out: Array<{ at: number; part: string }> = [];
+  const starts: number[] = [];
+  let inString = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i] ?? '';
+    if (inString) {
+      if (ch === '\\') i += 1;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') starts.push(i);
+    else if (ch === '}' && starts.length) {
+      const at = starts.pop() ?? i;
+      out.push({ at, part: text.slice(at, i + 1) });
+    }
+  }
+  return out.sort((a, b) => a.at - b.at).map((o) => o.part);
+}
+
+function salvagedTitle(text: string): string {
+  const m = /"title"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(text);
+  if (!m) return 'Quiz';
+  const parsed = tryParse(`"${m[1] ?? ''}"`);
+  return typeof parsed === 'string' && parsed.trim() ? parsed.trim() : 'Quiz';
+}
+
+/** A quiz from one JSON text: whole, repaired at the tail, or the questions finished so far. */
+function quizFromJsonText(body: string): ParsedQuiz | null {
+  const whole = quizFromValue(tryParse(stripTrailingCommas(body.trim())));
+  if (whole) return whole;
+  const repaired = quizFromValue(tryParse(stripTrailingCommas(closeOpenJson(body))));
+  if (repaired) return repaired;
+  const questions = completeObjects(body)
+    .map((part) => normalizeQuestion(tryParse(stripTrailingCommas(part))))
+    .filter((q): q is QuizQuestion => q !== null);
+  // The outer object, when it closes, is no question itself and drops out below.
+  const seen = new Set<string>();
+  const unique = questions.filter((q) => {
+    const key = `${q.prompt}\n${q.choices.join('\n')}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return unique.length ? { title: salvagedTitle(body), questions: unique } : null;
+}
+
+/**
+ * The quiz in a reply, or null when there is none. Looks in ```quiz fences
+ * first, then ```json fences that hold a quiz, then bare JSON in the text.
+ * A block still streaming in gives back the questions finished so far.
+ */
+export function quizFromReply(text: string): ParsedQuiz | null {
+  const spans = fenceSpans(text);
+  for (const lang of ['quiz', 'json']) {
+    for (const span of spans.filter((s) => s.lang === lang)) {
+      const quiz = quizFromJsonText(span.body);
+      if (quiz) return quiz;
+    }
+  }
+  const whole = quizFromJsonText(text.trim());
+  if (whole) return whole;
+  // Bare JSON mixed into prose: try from each opening bracket.
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] !== '{' && text[i] !== '[') continue;
+    const quiz = quizFromJsonText(text.slice(i));
+    if (quiz) return quiz;
+  }
+  return null;
+}
+
+function stripQuizSpans(text: string): string {
+  const spans = fenceSpans(text).filter(
+    (s) => s.lang === 'quiz' || (s.lang === 'json' && quizFromJsonText(s.body) !== null)
+  );
+  let out = text;
+  for (const span of [...spans].sort((a, b) => b.start - a.start)) {
+    out = `${out.slice(0, span.start)}${out.slice(span.end)}`;
+  }
+  return out;
+}
+
+/** The text around the first quiz block (a ```quiz fence, or a ```json fence holding a quiz). */
+export function splitAtQuiz(text: string): { before: string; after: string } {
+  const span = fenceSpans(text).find(
+    (s) => s.lang === 'quiz' || (s.lang === 'json' && quizFromJsonText(s.body) !== null)
+  );
+  if (!span) return { before: text.trim(), after: '' };
+  const after = span.closed ? stripQuizSpans(text.slice(span.end)) : '';
+  return { before: text.slice(0, span.start).trim(), after: after.trim() };
+}

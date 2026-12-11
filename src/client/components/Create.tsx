@@ -1,135 +1,178 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchCards } from '../api';
-import { cardsFromReply, cardsSoFar, estimateTokens, formatTokens, systemPrompt } from '../ai/chat';
+import { systemPrompt } from '../ai/chat';
 import { modelInfo, resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
-import {
-  costNeedsConfirmation,
-  DEFAULT_COST_WARN_USD,
-  DEFAULT_OUTPUT_TOKENS,
-  estimateContext,
-  estimateLine,
-  formatCost,
-  overageMessage,
-  type ContextEstimate
-} from '../ai/context';
+import { estimateContext, MAX_REPLY_TOKENS, overageMessage } from '../ai/context';
 import {
   COUNTS,
   createPrompt,
   creationTitle,
   EMPTY_CREATE,
-  kindInfo,
-  KINDS,
   loadCreations,
+  MAKE_PARTS,
   newCreation,
-  notesFromReply,
+  parseMakeReply,
+  PART_LABELS,
+  partsOf,
   saveCreations,
   type CreateKind,
   type CreateState,
-  type Creation
+  type Creation,
+  type MakePart
 } from '../ai/create';
-import {
-  prepareStudyMaterial,
-  repairPrompt,
-  STUDY_MODE_LABELS,
-  STUDY_MODES,
-  type PrepareReport,
-  type StudyMode
-} from '../ai/prepare';
 import { referenceBlock, type AiReference } from '../ai/references';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, streamChat } from '../ai/providers';
 import { copyText } from '../exportAnki';
+import { noteMarkdown, noteStore, noteTitle } from '../notes';
 import type { CardPair } from '../cardIO';
+import type { QuizQuestion } from '../quizzes';
 import { summarize, today } from '../progress';
 import { loadProgress } from '../studyStore';
 import { AddConnection, isReady, KeyForm } from './AiConnections';
 import CardEditor, { type EditorSet } from './CardEditor';
+import FolderPicker from './FolderPicker';
 import Markdown from './Markdown';
 import Combobox from './Combobox';
 import ModelPicker from './ModelPicker';
 import PrivacyNote from './PrivacyNote';
+import QuizPreview from './QuizPreview';
 import ReferencePicker from './ReferencePicker';
+import '../styles/make.css';
 
-const readinessKey = (notes: string, modes: readonly StudyMode[]) => JSON.stringify([modes, notes]);
+export type MadeWithAi = {
+  title: string;
+  folderId: string | null;
+  notes?: string;
+  cards?: CardPair[];
+  quiz?: QuizQuestion[];
+};
 
 type Props = {
   sets: readonly EditorSet[];
-  /** A set to work from, when the learner came here from that set. */
+  /** Start from this saved set, or this note. */
   startSetId: string | null;
+  startNoteId: string | null;
+  /** Folder chosen when the learner came from one. */
+  startFolderId: string | null;
   ai: AiSettings;
-  maxOutputTokens?: number;
-  costWarnUsd?: number;
   onAiChange: (ai: AiSettings) => void;
   onManage: () => void;
   onPrivacy: () => void;
-  onCreateSet: (cards: CardPair[], title: string) => void;
+  /** Save everything kept, in one go. Parts the learner unticked or that came out empty are absent. */
+  onSave: (made: MadeWithAi) => Promise<void>;
   onAddCards: (setId: string, cards: CardPair[]) => void;
-  onCreateNotes: (markdown: string) => void;
 };
 
+const DEFAULT_KEEP = { notes: true, cards: true, quiz: true, tricks: true };
+
+function kindForParts(parts: readonly MakePart[]): CreateKind {
+  if (parts.length === 1 && parts[0] === 'notes') return 'notes';
+  if (parts.length === 1 && parts[0] === 'tricks') return 'tricks';
+  if (parts.length === 1 && parts[0] === 'cards') return 'flashcards';
+  return 'complete';
+}
+
+function KeepHead({ title, checked, onChange }: { title: string; checked: boolean; onChange: (keep: boolean) => void }) {
+  return (
+    <div className="make-section-head">
+      <h4 className="make-section-title">{title}</h4>
+      <label className="make-check">
+        <input type="checkbox" checked={checked} aria-label={`Keep ${title.toLowerCase()}`} onChange={(e) => onChange(e.target.checked)} /> Keep
+      </label>
+    </div>
+  );
+}
+
 /**
- * Create with AI: pick what to make and what from, then check the result and
- * save it as a set. The learner's own AI does the writing; BlankLearn turns
- * it into something to study.
+ * Make with AI: say what you're studying (or pick notes or a set), tick what
+ * to make, press Make, check what arrived, press Save. One request makes
+ * notes, flashcards and a quiz together, in that order.
  */
-export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT_OUTPUT_TOKENS, costWarnUsd = DEFAULT_COST_WARN_USD, onAiChange, onManage, onPrivacy, onCreateSet, onAddCards, onCreateNotes }: Props) {
+export default function Create({ sets, startSetId, startNoteId, startFolderId, ai, onAiChange, onManage, onPrivacy, onSave, onAddCards }: Props) {
+  const notesAll = noteStore.useAll();
   const initial = useRef<Creation[] | null>(null);
   if (initial.current === null) initial.current = loadCreations();
   const [creations, setCreations] = useState<Creation[]>(initial.current);
   const [creationId, setCreationId] = useState<string | null>(initial.current[0]?.id ?? null);
   const [state, setState] = useState<CreateState>(() => {
     const saved = initial.current?.[0]?.state ?? EMPTY_CREATE;
-    const setId = startSetId ?? saved.setId;
-    return { ...saved, setId: setId && sets.some((s) => s.id === setId) ? setId : null };
+    const base = { ...saved, parts: partsOf(saved) };
+    if (startSetId && sets.some((s) => s.id === startSetId)) return { ...base, setId: startSetId, noteId: null, folderId: startFolderId ?? saved.folderId ?? null };
+    if (startNoteId && notesAll.some((n) => n.id === startNoteId)) return { ...base, setId: null, noteId: startNoteId, folderId: startFolderId ?? saved.folderId ?? null };
+    return {
+      ...base,
+      setId: base.setId && sets.some((s) => s.id === base.setId) ? base.setId : null,
+      noteId: base.noteId && notesAll.some((n) => n.id === base.noteId) ? base.noteId : null,
+      folderId: startFolderId ?? saved.folderId ?? null
+    };
   });
   const [streaming, setStreaming] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [refine, setRefine] = useState('');
   const [copied, setCopied] = useState(false);
-  const [confirmCost, setConfirmCost] = useState(false);
-  // Readiness belongs to the exact notes and modes it checked, so it never shows for another reply or creation.
-  const [prepared, setPrepared] = useState<{ key: string; report: PrepareReport } | null>(null);
-  const [repairing, setRepairing] = useState(false);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [keep, setKeep] = useState(DEFAULT_KEEP);
+  const [chosenCards, setChosenCards] = useState<CardPair[]>([]);
+  const [session, setSession] = useState(0);
+  const [quizState, setQuizState] = useState<{ key: string; taken: number; questions: QuizQuestion[] }>({ key: '', taken: 0, questions: [] });
   const [references, setReferences] = useState<AiReference[]>([]);
   const abort = useRef<AbortController | null>(null);
   const activeRun = useRef<object | null>(null);
+  const chosenKey = useRef('');
   useKeys();
 
   const resolved = resolveChoice(ai);
   const choice: AiChoice | null = resolved ? { connectionId: resolved.connection.id, model: resolved.model } : null;
   const ready = resolved ? isReady(resolved.connection, getApiKey(resolved.connection.id)) : false;
   const set = sets.find((s) => s.id === state.setId) ?? null;
-  const kind = kindInfo(state.kind);
+  const note = notesAll.find((n) => n.id === state.noteId) ?? null;
+  const parts = partsOf(state);
+  const partsKey = parts.join(',');
+  const attached = set
+    ? { title: set.title, sourceMarkdown: set.sourceMarkdown }
+    : note
+      ? { title: noteTitle(note), sourceMarkdown: noteMarkdown(note) }
+      : null;
   const result = [...state.turns].reverse().find((t) => t.role === 'assistant')?.content ?? null;
   const shown = streaming ?? result;
-  const modes = state.modes?.length ? state.modes : STUDY_MODES;
-  const resultNotes = result === null ? null : notesFromReply(result);
-  const readyKey = resultNotes === null ? null : readinessKey(resultNotes, modes);
-  const preparing = prepared && prepared.key === readyKey ? prepared.report : null;
-  const cards = useMemo(() => (kind.makesCards && shown ? (streaming !== null ? cardsSoFar(shown) : cardsFromReply(shown)) : []), [kind.makesCards, shown, streaming]);
-  const noteTokens = set ? estimateTokens(set.sourceMarkdown) : 0;
-  const nextPrompt = createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null, modes, references });
-  const createSystem = `${systemPrompt(set ? { title: set.title, sourceMarkdown: set.sourceMarkdown } : null)}${references.length ? `\n\n${referenceBlock(references)}` : ''}`;
-  const estimate: ContextEstimate | null = resolved
-    ? estimateContext({
-        system: createSystem,
-        messages: [...state.turns, { role: 'user', content: nextPrompt }],
-        maxOutputTokens,
-        info: modelInfo(resolved.connection, resolved.model),
-        sections: [
-          ...references.map((reference) => ({ kind: 'reference' as const, label: reference.title, text: reference.text })),
-          ...(set ? [{ kind: 'notes' as const, label: set.title, text: set.sourceMarkdown }] : [])
-        ]
-      })
-    : null;
+  const assistantCount = state.turns.filter((t) => t.role === 'assistant').length;
+  const parsed = useMemo(
+    () => (shown === null ? null : parseMakeReply(shown, streaming !== null, partsKey ? (partsKey.split(',') as MakePart[]) : [])),
+    [shown, streaming, partsKey]
+  );
+
+  // Quiz rows being removed stay removed while the rest stream in: new
+  // questions are appended during render, so the preview never lags a tick.
+  const quizKey = `${session}:${assistantCount}`;
+  const parsedQuestions = parsed?.quiz?.questions ?? [];
+  if (quizState.key !== quizKey) {
+    setQuizState({ key: quizKey, taken: 0, questions: [] });
+  } else if (parsedQuestions.length > quizState.taken) {
+    setQuizState({
+      key: quizKey,
+      taken: parsedQuestions.length,
+      questions: [...quizState.questions, ...parsedQuestions.slice(quizState.taken)]
+    });
+  }
+  const quizLocal = quizState.questions;
+
+  // A new finished reply starts its sections afresh; rows already edited stay theirs.
+  const lastAssistantCount = useRef(-1);
+  useEffect(() => {
+    if (lastAssistantCount.current === assistantCount) return;
+    lastAssistantCount.current = assistantCount;
+    setKeep(DEFAULT_KEEP);
+    setSavedMsg(null);
+    setSaveError(null);
+  }, [assistantCount]);
 
   useEffect(() => {
     if (creationId) {
-      setCreations((list) =>
-        list.map((c) => (c.id === creationId ? { ...c, title: creationTitle(state), updatedAt: Date.now(), state } : c))
-      );
-    } else if (state.turns.length || state.topic.trim() || state.setId) {
+      setCreations((list) => list.map((c) => (c.id === creationId ? { ...c, title: creationTitle(state), updatedAt: Date.now(), state } : c)));
+    } else if (state.turns.length || state.topic.trim() || state.setId || state.noteId) {
       const made = newCreation(state);
       setCreationId(made.id);
       setCreations((list) => [made, ...list].slice(0, 40));
@@ -140,34 +183,37 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
     setStorageWarning(saved.ok ? null : saved.error);
   }, [creations]);
   useEffect(() => () => abort.current?.abort(), []);
-  useEffect(() => setConfirmCost(false), [state.kind, state.count, state.topic, state.setId, state.turns.length]);
   useEffect(() => {
-    if (startSetId && sets.some((s) => s.id === startSetId)) setState((s) => ({ ...s, setId: startSetId }));
+    if (startSetId && sets.some((s) => s.id === startSetId)) setState((s) => ({ ...s, setId: startSetId, noteId: null }));
   }, [startSetId, sets]);
-
-  // A saved or reopened complete set is checked again locally (no AI request), so Save comes back when it is valid.
-  const needsCheck = state.kind === 'complete' && streaming === null && resultNotes !== null && readyKey !== null && preparing === null;
   useEffect(() => {
-    if (!needsCheck || resultNotes === null || readyKey === null) return;
-    const controller = new AbortController();
-    prepareStudyMaterial(resultNotes, modes, controller.signal).then(
-      (report) => {
-        if (!controller.signal.aborted) setPrepared({ key: readyKey, report });
-      },
-      () => {}
-    );
-    return () => controller.abort();
-    // `readyKey` already covers `modes` and `resultNotes`.
-  }, [needsCheck, readyKey]);
+    if (startNoteId && notesAll.some((n) => n.id === startNoteId)) setState((s) => ({ ...s, noteId: startNoteId, setId: null }));
+  }, [startNoteId, notesAll]);
+  useEffect(() => {
+    if (startFolderId) setState((s) => (s.folderId === startFolderId ? s : { ...s, folderId: startFolderId }));
+  }, [startFolderId]);
 
   const update = (patch: Partial<CreateState>) => setState((s) => ({ ...s, ...patch }));
+  const createSystem = `${systemPrompt(attached)}${references.length ? `\n\n${referenceBlock(references)}` : ''}`;
+  const estimate = resolved
+    ? estimateContext({
+        system: createSystem,
+        messages: [
+          ...state.turns,
+          { role: 'user', content: createPrompt({ count: state.count, topic: state.topic, notesTitle: set?.title ?? null, noteTitle: note ? noteTitle(note) : null, parts, references }) }
+        ],
+        maxOutputTokens: MAX_REPLY_TOKENS,
+        info: modelInfo(resolved.connection, resolved.model)
+      })
+    : null;
 
-  const run = async (turns: CreateState['turns'], allowRepair = true) => {
+  const run = async (turns: CreateState['turns']) => {
     if (!resolved || streaming !== null) return;
     setState((s) => ({ ...s, turns }));
     setError(null);
+    setSaveError(null);
     setCopied(false);
-    setPrepared(null);
+    setSavedMsg(null);
     setStreaming('');
     const controller = new AbortController();
     abort.current = controller;
@@ -184,7 +230,7 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
           baseUrl: resolved.connection.baseUrl,
           system: createSystem,
           messages: turns,
-          maxTokens: maxOutputTokens
+          maxTokens: MAX_REPLY_TOKENS
         },
         controller.signal
       )) {
@@ -192,23 +238,9 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
         setStreaming(reply);
       }
       const content = reply || '(empty reply)';
-      const nextTurns: CreateState['turns'] = [...turns, { role: 'assistant', content }];
-      if (current()) setState((s) => ({ ...s, turns: nextTurns }));
-      if (kind.id === 'complete' && current()) {
-        // The same text the result shows, so this readiness matches the local re-check's key.
-        const notes = notesFromReply(content);
-        const report = await prepareStudyMaterial(notes, modes, controller.signal);
-        if (!current()) return;
-        setPrepared({ key: readinessKey(notes, modes), report });
-        if (!report.ok && allowRepair && report.error) {
-          setRepairing(true);
-          await run([...nextTurns, { role: 'user', content: repairPrompt(report.error) }], false);
-          // The repair run has its own token, so this run is no longer current(); always clear the flag.
-          setRepairing(false);
-        }
-      }
+      if (current()) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content }] }));
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
+      if (controller.signal.aborted || (err as { name?: string })?.name === 'AbortError') {
         if (current() && reply) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
       } else if (current()) {
         setError(err instanceof AiError ? err.message : 'The request failed. Please try again.');
@@ -223,12 +255,8 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
   };
 
   const create = async () => {
-    if (estimate && costNeedsConfirmation(estimate, costWarnUsd) && !confirmCost) {
-      setConfirmCost(true);
-      return;
-    }
     let missed: CardPair[] = [];
-    if (state.kind === 'tricks' && set) {
+    if (parts.includes('tricks') && set) {
       const progress = loadProgress(set.id);
       try {
         const { cards: all } = await fetchCards({ sourceMarkdown: set.sourceMarkdown, edits: progress.edits });
@@ -237,15 +265,38 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
         missed = [];
       }
     }
-    const fresh = newCreation({ ...state, turns: [] });
-    setCreationId(fresh.id);
-    setCreations((list) => [fresh, ...list].slice(0, 40));
+    if (!creationId) {
+      const fresh = newCreation({ ...state, kind: kindForParts(parts), turns: [] });
+      setCreationId(fresh.id);
+      setCreations((list) => [fresh, ...list].slice(0, 40));
+    }
+    setSession((n) => n + 1);
+    chosenKey.current = '';
+    setChosenCards([]);
+    setKeep(DEFAULT_KEEP);
     void run([
       {
         role: 'user',
-        content: createPrompt({ kind: state.kind, count: state.count, topic: state.topic, notesTitle: set?.title ?? null, missed, modes, references })
+        content: createPrompt({
+          count: state.count,
+          topic: state.topic,
+          notesTitle: set?.title ?? null,
+          noteTitle: note ? noteTitle(note) : null,
+          parts,
+          missed,
+          references
+        })
       }
     ]);
+  };
+
+  const resetLocal = () => {
+    setSession((n) => n + 1);
+    chosenKey.current = '';
+    setChosenCards([]);
+    setKeep(DEFAULT_KEEP);
+    setSavedMsg(null);
+    setSaveError(null);
   };
 
   const openCreation = (creation: Creation) => {
@@ -253,12 +304,11 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
     activeRun.current = null;
     setStreaming(null);
     setCreationId(creation.id);
-    setState(creation.state);
+    setState({ ...creation.state, parts: partsOf(creation.state) });
     setRefine('');
     setError(null);
     setCopied(false);
-    setPrepared(null);
-    setRepairing(false);
+    resetLocal();
   };
 
   const startFresh = () => {
@@ -266,28 +316,65 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
     activeRun.current = null;
     setStreaming(null);
     setCreationId(null);
-    setState({ ...EMPTY_CREATE, setId: set?.id ?? null, modes: [...modes] });
+    setState({ ...EMPTY_CREATE, setId: state.setId, noteId: state.noteId, folderId: state.folderId, parts: [...parts] });
     setRefine('');
     setError(null);
     setCopied(false);
-    setPrepared(null);
-    setRepairing(false);
+    resetLocal();
   };
 
-  // A saved set or an attached reference is a source on its own; the topic then only narrows it.
-  const hasSource = Boolean(set) || references.some((reference) => reference.text.trim());
-  const canCreate =
-    ready &&
-    streaming === null &&
-    (hasSource || Boolean(state.topic.trim())) &&
-    !estimate?.over &&
-    (state.kind !== 'complete' || modes.length > 0);
-  const title = set ? `${set.title} (${kind.label.toLowerCase()})` : state.topic.trim().split('\n')[0]?.slice(0, 60) || 'AI cards';
+  const onChosen = (cards: CardPair[]) => {
+    const key = JSON.stringify(cards);
+    if (key === chosenKey.current) return;
+    chosenKey.current = key;
+    setChosenCards(cards);
+  };
+
+  const hasSource = Boolean(set || note) || references.some((r) => r.text.trim());
+  const canMake = ready && streaming === null && parts.length > 0 && !estimate?.over && (hasSource || Boolean(state.topic.trim()));
+  const defaultTitle =
+    state.topic.trim().split('\n')[0]?.replace(/\s+/g, ' ').slice(0, 60) || set?.title || (note ? noteTitle(note) : '') || 'Untitled';
+  const titleValue = state.title?.trim() || defaultTitle;
+  const fromValue = note ? `note:${note.id}` : set ? `set:${set.id}` : '';
+
+  const save = async () => {
+    const notesOut = [
+      keep.notes && parts.includes('notes') ? parsed?.notes ?? '' : '',
+      keep.tricks && parts.includes('tricks') ? parsed?.tricks ?? '' : ''
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    const cardsOut = keep.cards && parts.includes('cards') && chosenCards.length ? chosenCards : undefined;
+    const quizOut = keep.quiz && parts.includes('quiz') && quizLocal.length ? quizLocal : undefined;
+    if (!notesOut && !cardsOut && !quizOut) {
+      setSaveError('Nothing to save yet. Keep at least one part above.');
+      return;
+    }
+    setSaveError(null);
+    try {
+      await onSave({
+        title: titleValue,
+        folderId: state.folderId ?? null,
+        ...(notesOut ? { notes: notesOut } : {}),
+        ...(cardsOut ? { cards: cardsOut } : {}),
+        ...(quizOut ? { quiz: quizOut } : {})
+      });
+      setSavedMsg('Saved.');
+    } catch {
+      setSaveError('Saving did not work. Nothing was saved; try again.');
+    }
+  };
+
+  const showNotes = Boolean(parsed?.notes) || (streaming !== null && parts.includes('notes'));
+  const showTricks = Boolean(parsed?.tricks);
+  const showCards = parts.includes('cards') && (Boolean(parsed?.cards.length) || streaming !== null);
+  const showQuiz = parts.includes('quiz') && (quizLocal.length > 0 || Boolean(parsed?.quiz) || streaming !== null);
+  const showAnySection = showNotes || showTricks || showCards || showQuiz;
 
   return (
-    <section className="create" aria-labelledby="create-heading">
+    <section className="create make" aria-labelledby="create-heading">
       <h2 id="create-heading" className="page-title">
-        Create with AI
+        Make with AI
       </h2>
 
       {creations.length > 0 && (
@@ -321,143 +408,114 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
 
       {!resolved ? (
         <div className="create-connect card">
-          <p>
-            Connect your own AI account to make flashcards, study notes, practice questions and memory tricks from your notes or any
-            topic. Everything else in BlankLearn works without it.
-          </p>
-          <AddConnection ai={ai} onChange={onAiChange} label="Connect:" />
+          <p>Connect your own AI account to make notes, flashcards and quizzes together. Everything else in BlankLearn works without it.</p>
+          <AddConnection ai={ai} onChange={onAiChange} />
           <p className="meta">
             <PrivacyNote kind="keys" onDetails={onPrivacy} />
           </p>
         </div>
       ) : (
         <form
-          className="create-form"
+          className="make-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (canCreate) void create();
+            if (canMake) void create();
           }}
         >
-          <div className="create-line">
-            <span className="create-word" id="make-label">
-              Make
-            </span>
-            <div className="choice-cards" role="radiogroup" aria-labelledby="make-label">
-              {KINDS.map((k) => (
-                <label key={k.id} className={`choice-card${state.kind === k.id ? ' is-on' : ''}`}>
-                  <input
-                    type="radio"
-                    name="create-kind"
-                    className="sr-only"
-                    checked={state.kind === k.id}
-                    aria-describedby={`create-kind-${k.id}`}
-                    onChange={() => update({ kind: k.id as CreateKind })}
-                  />
-                  <span className="choice-title">{k.label}</span>
-                  <span className="choice-hint" id={`create-kind-${k.id}`} aria-hidden="true">
-                    {k.hint}
-                  </span>
-                </label>
-              ))}
-            </div>
+          <div className="make-topic-wrap">
+            <label className="make-topic-label" htmlFor="make-topic">
+              What are you studying?
+            </label>
+            <textarea
+              id="make-topic"
+              className="text-input make-topic"
+              rows={3}
+              value={state.topic}
+              placeholder={hasSource ? 'Focus (optional), like “only chapter 2”…' : 'A topic, like “the Krebs cycle”, or paste text to work from'}
+              onChange={(event) => update({ topic: event.target.value })}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                  event.preventDefault();
+                  if (canMake) void create();
+                }
+              }}
+            />
           </div>
-          {state.kind === 'complete' && (
-            <div className="create-line">
-              <span className="create-word" id="modes-label">
-                Modes
-              </span>
-              <div className="create-modes" role="group" aria-labelledby="modes-label">
-                {STUDY_MODES.map((mode) => (
-                  <label key={mode} className={`create-mode${modes.includes(mode) ? ' is-on' : ''}`}>
-                    <input
-                      type="checkbox"
-                      className="sr-only"
-                      checked={modes.includes(mode)}
-                      onChange={() => {
-                        const next = STUDY_MODES.filter((m) => (m === mode ? !modes.includes(m) : modes.includes(m)));
-                        if (next.length) update({ modes: next });
-                      }}
-                    />
-                    <span>{STUDY_MODE_LABELS[mode]}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
-          <div className="create-line">
-            <label className="create-word" htmlFor="create-from">
+          <div className="make-row">
+            <label className="make-word" htmlFor="make-from">
               From
             </label>
             <Combobox
-              id="create-from"
-              className="create-from"
-              options={[{ value: '', label: 'A topic or pasted text' }, ...sets.map((s) => ({ value: s.id, label: s.title, group: 'Your sets' }))]}
-              value={state.setId ?? ''}
-              onChange={(value) => update({ setId: value || null })}
+              id="make-from"
+              label="From"
+              className="make-from"
+              options={[
+                { value: '', label: 'A topic or pasted text' },
+                ...notesAll.map((n) => ({ value: `note:${n.id}`, label: noteTitle(n), group: 'Your notes' })),
+                ...sets.map((s) => ({ value: `set:${s.id}`, label: s.title, group: 'Your sets' }))
+              ]}
+              value={fromValue}
+              onChange={(value) => {
+                if (value.startsWith('note:')) update({ noteId: value.slice(5), setId: null });
+                else if (value.startsWith('set:')) update({ setId: value.slice(4), noteId: null });
+                else update({ setId: null, noteId: null });
+              }}
             />
-            {set && <span className="meta" title="Your notes go to the AI with the request">~{formatTokens(noteTokens)} tokens of notes</span>}
           </div>
-          <ReferencePicker sets={sets} value={references} onChange={setReferences} />
-          <label className="sr-only" htmlFor="create-topic">
-            {hasSource ? 'Focus (optional)' : 'Topic or text'}
-          </label>
-          <textarea
-            id="create-topic"
-            className="feedback-input create-topic"
-            rows={set ? 1 : 3}
-            value={state.topic}
-            placeholder={
-              hasSource ? 'Focus on… (optional, e.g. “only chapter 2” or “the formulas”)' : 'A topic, like “the Krebs cycle”, or paste text to work from'
-            }
-            onChange={(event) => update({ topic: event.target.value })}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault();
-                if (canCreate) void create();
-              }
-            }}
-          />
-          {!ready && <KeyForm key={resolved.connection.id} connection={resolved.connection} onManage={onManage} />}
-          {estimate && (
-            <p className="meta as-estimate">
-              {estimateLine(estimate)} <span className="as-estimate-note">(estimate)</span>
-            </p>
-          )}
-          {estimate?.over && (
-            <p className="alert alert-error" role="alert">
-              {overageMessage(estimate)}
-            </p>
-          )}
-          {estimate && !estimate.over && costNeedsConfirmation(estimate, costWarnUsd) && (
-            <p className="meta as-cost-warn" role="status">
-              This creation could cost up to {formatCost(estimate.cost)}; your warning threshold is ${costWarnUsd.toFixed(2)}.{' '}
-              {confirmCost ? 'Click Create anyway to confirm.' : 'Click Create again to confirm.'}
-            </p>
-          )}
-          <div className="create-bar">
-            {kind.makesCards && (
+          <ReferencePicker sets={sets} value={references} onChange={setReferences} label="Attach files" />
+          <fieldset className="make-parts">
+            <legend className="make-word">Make</legend>
+            {MAKE_PARTS.map((part) => (
+              <label key={part} className="make-check">
+                <input
+                  type="checkbox"
+                  checked={parts.includes(part)}
+                  onChange={(event) =>
+                    update({ parts: event.target.checked ? [...parts, part] : parts.filter((p) => p !== part) })
+                  }
+                />
+                {PART_LABELS[part]}
+              </label>
+            ))}
+          </fieldset>
+          <div className="make-row">
+            {(parts.includes('cards') || parts.includes('quiz')) && (
               <>
-                <label className="sr-only" htmlFor="create-count">
+                <label className="make-word" htmlFor="make-count">
                   How many
                 </label>
-                <select id="create-count" className="model-picker" value={state.count} onChange={(event) => update({ count: Number(event.target.value) })}>
+                <select
+                  id="make-count"
+                  className="text-input make-count"
+                  value={state.count}
+                  onChange={(event) => update({ count: Number(event.target.value) })}
+                >
                   {COUNTS.map((n) => (
                     <option key={n} value={n}>
-                      {n} {state.kind === 'questions' ? 'questions' : 'cards'}
+                      {n} {parts.includes('cards') && parts.includes('quiz') ? 'each' : parts.includes('quiz') ? 'questions' : 'cards'}
                     </option>
                   ))}
                 </select>
               </>
             )}
+            <FolderPicker id="make-folder" label="Folder" value={state.folderId ?? null} onChange={(id) => update({ folderId: id })} />
             <ModelPicker ai={ai} value={choice} onChange={(next) => onAiChange({ ...ai, active: next })} onManage={onManage} />
+          </div>
+          {!ready && <KeyForm key={resolved.connection.id} connection={resolved.connection} onManage={onManage} />}
+          {estimate?.over && (
+            <p className="alert alert-error" role="alert">
+              {overageMessage(estimate)}
+            </p>
+          )}
+          <div className="make-bar">
             <span className="grow" />
             {streaming !== null ? (
               <button type="button" className="btn btn-outline" onClick={() => abort.current?.abort()}>
                 Stop
               </button>
             ) : (
-              <button type="submit" className="btn btn-primary" disabled={!canCreate}>
-                {confirmCost ? 'Create anyway' : 'Create'}
+              <button type="submit" className="btn btn-primary" disabled={!canMake}>
+                Make
               </button>
             )}
           </div>
@@ -481,11 +539,10 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
       )}
 
       {shown !== null && (
-        <section className="create-result" aria-label="Result" aria-busy={streaming !== null}>
-          <div className="create-result-head">
+        <section className="make-result" aria-label="Result" aria-busy={streaming !== null}>
+          <div className="make-result-head">
             <h3 className="pickup-head">
-              {kind.makesCards ? `${cards.length} ${state.kind === 'questions' ? 'questions' : 'cards'}` : kind.label.toLowerCase()}
-              {streaming !== null && <span className="meta"> · writing…</span>}
+              Result{streaming !== null && <span className="meta"> · writing…</span>}
             </h3>
             {streaming === null && (
               <button
@@ -500,62 +557,90 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
               </button>
             )}
           </div>
-          <div className="rule" aria-hidden="true" />
-          {kind.makesCards ? (
-            cards.length === 0 ? (
-              <Markdown text={shown || '…'} />
-            ) : (
-              // One editor per request, kept from the first streamed row to the end so edits survive.
-              <CardEditor
-                key={state.turns.filter((t) => t.role === 'user').length}
-                cards={cards}
-                sets={sets}
-                defaultSetId={set?.id ?? null}
-                defaultTitle={title}
-                onCreate={onCreateSet}
-                onAdd={onAddCards}
-                streaming={streaming !== null}
-              />
-            )
-          ) : (
-            <>              <Markdown text={state.kind === 'notes' || state.kind === 'complete' ? notesFromReply(shown) : shown} />
-              {state.kind === 'complete' && streaming === null && (
-                <section className="create-readiness" aria-label="Mode readiness">
-                  {preparing ? (
-                    <ul className="create-mode-report">
-                      {preparing.modes.map((mode) => (
-                        <li key={mode.mode} className={mode.ok ? 'is-ok' : 'is-bad'}>
-                          <span aria-hidden="true">{mode.ok ? '✓' : '×'}</span> {STUDY_MODE_LABELS[mode.mode]}: {mode.detail}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="meta">{repairing ? 'The first result failed validation; repairing once…' : 'Checking every selected mode…'}</p>
-                  )}
-                  {preparing && !preparing.ok && (
-                    <p className="alert alert-error" role="alert">
-                      {preparing.error} Nothing has been saved.
-                    </p>
-                  )}
-                </section>
-              )}
-              {streaming === null && (
-                <div className="btn-row create-actions">
-                  {(state.kind === 'notes' || (state.kind === 'complete' && preparing?.ok)) && (
-                    <button type="button" className="btn btn-primary" onClick={() => onCreateNotes(notesFromReply(shown))}>
-                      Save as set &amp; study
-                    </button>
-                  )}
-                  <button
-                    type="button" className="btn btn-link"
-                    onClick={() => void copyText(state.kind === 'notes' || state.kind === 'complete' ? notesFromReply(shown) : shown).then((ok) => setCopied(ok))}
-                  >
-                    {copied ? 'Copied' : 'Copy'}
-                  </button>
-                </div>
-              )}
-            </>
+          <div className="make-title-row">
+            <label className="make-word" htmlFor="make-title">
+              Title
+            </label>
+            <input
+              id="make-title"
+              className="text-input make-title"
+              value={state.title ?? ''}
+              placeholder={defaultTitle}
+              maxLength={120}
+              onChange={(event) => update({ title: event.target.value })}
+            />
+          </div>
+
+          {showNotes && (
+            <section className="make-section" aria-label="Notes">
+              <KeepHead title="Notes" checked={keep.notes} onChange={(v) => setKeep((k) => ({ ...k, notes: v }))} />
+              <Markdown text={parsed?.notes || '…'} live={streaming !== null} />
+            </section>
           )}
+          {showTricks && (
+            <section className="make-section" aria-label="Memory tricks">
+              <KeepHead title="Memory tricks" checked={keep.tricks} onChange={(v) => setKeep((k) => ({ ...k, tricks: v }))} />
+              <Markdown text={parsed?.tricks ?? ''} live={streaming !== null} />
+            </section>
+          )}
+          {showCards && (
+            <section className="make-section" aria-label="Flashcards">
+              <KeepHead title="Flashcards" checked={keep.cards} onChange={(v) => setKeep((k) => ({ ...k, cards: v }))} />
+              {parsed?.cards.length ? (
+                <CardEditor
+                  key={`${session}:${state.turns.filter((t) => t.role === 'user').length}`}
+                  cards={parsed.cards}
+                  sets={sets}
+                  defaultSetId={set?.id ?? null}
+                  defaultTitle={titleValue}
+                  onCreate={() => {}}
+                  onAdd={(id, cards) => onAddCards(id, cards)}
+                  streaming={streaming !== null}
+                  hideSave
+                  onChosenChange={onChosen}
+                />
+              ) : (
+                <p className="meta">Writing flashcards…</p>
+              )}
+            </section>
+          )}
+          {showQuiz && (
+            <section className="make-section" aria-label="Quiz">
+              <KeepHead title="Quiz" checked={keep.quiz} onChange={(v) => setKeep((k) => ({ ...k, quiz: v }))} />
+              <QuizPreview
+                quiz={parsed?.quiz || quizLocal.length ? { title: parsed?.quiz?.title ?? 'Quiz', questions: quizLocal } : null}
+                streaming={streaming !== null}
+                onRemoveQuestion={(i) => setQuizState((qs) => ({ ...qs, questions: qs.questions.filter((_, j) => j !== i) }))}
+              />
+            </section>
+          )}
+          {!showAnySection && shown && <Markdown text={shown} live={streaming !== null} />}
+
+          {streaming === null && (
+            <div className="make-save-row">
+              <button type="button" className="btn btn-primary" disabled={savedMsg !== null} onClick={() => void save()}>
+                {savedMsg ? 'Saved' : 'Save'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-link"
+                onClick={() => void copyText(shown).then((ok) => setCopied(ok))}
+              >
+                {copied ? 'Copied' : 'Copy'}
+              </button>
+              {savedMsg && (
+                <span className="meta" role="status">
+                  {savedMsg}
+                </span>
+              )}
+            </div>
+          )}
+          {saveError && (
+            <p className="alert alert-error" role="alert">
+              {saveError}
+            </p>
+          )}
+
           {streaming === null && result !== null && ready && (
             <form
               className="create-refine"
@@ -564,10 +649,7 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
                 const ask = refine.trim();
                 if (!ask) return;
                 setRefine('');
-                void run([
-                  ...state.turns,
-                  { role: 'user', content: `${ask}\n\nReply with the full updated result in the same format, nothing else.` }
-                ]);
+                void run([...state.turns, { role: 'user', content: `${ask}\n\nReply with the full updated result in the same format, nothing else.` }]);
               }}
             >
               <label className="sr-only" htmlFor="create-refine">
@@ -577,7 +659,7 @@ export default function Create({ sets, startSetId, ai, maxOutputTokens = DEFAULT
                 id="create-refine"
                 className="text-input"
                 value={refine}
-                placeholder="Change something: “shorter definitions”, “add 5 on enzymes”, “simpler words”…"
+                placeholder="Change something: “shorter”, “add 5 on enzymes”…"
                 onChange={(event) => setRefine(event.target.value)}
               />
               <button type="submit" className="btn btn-outline" disabled={!refine.trim()}>

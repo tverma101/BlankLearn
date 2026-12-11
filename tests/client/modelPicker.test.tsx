@@ -50,9 +50,11 @@ describe('model picker', () => {
     expect(screen.getByText('Router · OpenRouter (needs key)')).toBeTruthy(); // no key in this tab yet
     expect(screen.getByText('Home box · Local server')).toBeTruthy(); // a local server needs none
     const big = list.getAllByRole('option')[0] as HTMLElement;
-    expect([...big.querySelectorAll('.combo-badge')].map((b) => b.textContent)).toEqual(['200k ctx', 'tools', 'free']);
+    // No token counts or prices in the picker: only whether the model can use tools.
+    expect([...big.querySelectorAll('.combo-badge')].map((b) => b.textContent)).toEqual(['tools']);
     const cheap = list.getAllByRole('option')[1] as HTMLElement;
-    expect([...cheap.querySelectorAll('.combo-badge')].map((b) => b.textContent)).toEqual(['32k ctx', '$0.15/$0.6 per M']);
+    expect([...cheap.querySelectorAll('.combo-badge')].map((b) => b.textContent)).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/ctx|per M|\$\d/);
     // Typing a connection name filters to its models; arrows and Enter choose.
     fireEvent.change(box, { target: { value: 'home' } });
     expect(list.getAllByRole('option').map((o) => o.querySelector('.combo-label')?.textContent)).toEqual(['llama3.2', 'Add or manage models…']);

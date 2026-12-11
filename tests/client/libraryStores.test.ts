@@ -1,0 +1,260 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createCollection, ID_PATTERN, newId, type Collection } from '../../src/client/collection';
+import {
+  childFolders,
+  createFolder,
+  folderOptions,
+  folderPath,
+  folderStore,
+  FOLDERS_KEY,
+  parseFolder,
+  type Folder
+} from '../../src/client/folders';
+import { createNote, editNote, NOTES_KEY, noteStore, parseNote, type Note } from '../../src/client/notes';
+import { createQuiz, parseQuestion, parseQuiz, quizStore, recordQuiz, QUIZZES_KEY } from '../../src/client/quizzes';
+import { resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
+
+beforeEach(() => {
+  localStorage.clear();
+  resetSaveHealth();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetSaveHealth();
+});
+
+type Row = { id: string; v: number };
+const parseRow = (value: unknown): Row | null => {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  return typeof v.id === 'string' && ID_PATTERN.test(v.id) && typeof v.v === 'number' ? { id: v.id, v: v.v } : null;
+};
+const row = (v: number): Row => ({ id: newId(), v });
+const storedIds = <T extends { id: string }>(key: string): string[] =>
+  (JSON.parse(localStorage.getItem(key) ?? '[]') as T[]).map((r) => r.id);
+/** What another tab does: read the stored list, add its row, write it back. */
+const otherTabPut = <T extends { id: string }>(key: string, next: T) => {
+  const current = JSON.parse(localStorage.getItem(key) ?? '[]') as T[];
+  localStorage.setItem(key, JSON.stringify([next, ...current.filter((r) => r.id !== next.id)]));
+};
+const quota = () =>
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('full', 'QuotaExceededError');
+  });
+
+describe('collection', () => {
+  let store: Collection<Row>;
+  beforeEach(() => {
+    store = createCollection<Row>('test:rows:v1', parseRow);
+  });
+
+  it('puts, changes and removes rows by id', () => {
+    const a = row(1);
+    const b = row(2);
+    store.put(a, b);
+    expect(store.all().map((r) => r.id)).toEqual([a.id, b.id]);
+    store.change(a.id, (r) => ({ ...r, v: 9 }));
+    expect(store.get(a.id)?.v).toBe(9);
+    store.change('zzzzzz', () => row(0));
+    expect(store.all()).toHaveLength(2);
+    store.put({ ...b, v: 3 });
+    expect(store.get(b.id)?.v).toBe(3);
+    store.remove(b.id);
+    expect(store.all().map((r) => r.id)).toEqual([a.id]);
+    expect(storedIds<Row>('test:rows:v1')).toEqual([a.id]);
+  });
+
+  it("merges with another tab's write instead of overwriting it", () => {
+    const mine = row(1);
+    store.put(mine);
+    const theirs = row(2);
+    otherTabPut('test:rows:v1', theirs);
+    const later = row(3);
+    store.put(later);
+    expect(new Set(store.all().map((r) => r.id))).toEqual(new Set([mine.id, theirs.id, later.id]));
+    expect(new Set(storedIds<Row>('test:rows:v1'))).toEqual(new Set([mine.id, theirs.id, later.id]));
+  });
+
+  it('announces another tab\'s storage write to subscribers', () => {
+    store.put(row(1));
+    const listener = vi.fn();
+    const off = store.subscribe(listener);
+    otherTabPut('test:rows:v1', row(2));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'test:rows:v1' }));
+    expect(listener).toHaveBeenCalled();
+    expect(store.all()).toHaveLength(2);
+    off();
+  });
+
+  it('keeps a refused write in memory and retries it later', () => {
+    const kept = row(1);
+    quota();
+    store.put(kept);
+    vi.restoreAllMocks();
+    expect(store.get(kept.id)).toEqual(kept);
+    expect(localStorage.getItem('test:rows:v1')).toBeNull();
+    expect(unsavedEntries()['test:rows:v1']).toContain(kept.id);
+    expect(retryUnsaved()).toBe(true);
+    expect(storedIds<Row>('test:rows:v1')).toEqual([kept.id]);
+    expect(unsavedEntries()).toEqual({});
+  });
+
+  it('merges a refused write with what another tab stored meanwhile', () => {
+    const mine = row(1);
+    quota();
+    store.put(mine);
+    vi.restoreAllMocks();
+    const theirs = row(2);
+    otherTabPut('test:rows:v1', theirs);
+    store.put(row(3));
+    expect(store.all().map((r) => r.id)).toContain(mine.id);
+    expect(new Set(storedIds<Row>('test:rows:v1'))).toHaveLength(3);
+  });
+
+  it('reads junk in storage as an empty list', () => {
+    localStorage.setItem('test:rows:v1', 'not json');
+    expect(store.all()).toEqual([]);
+    localStorage.setItem('test:rows:v1', '{"id":"abc123"}');
+    expect(store.all()).toEqual([]);
+    localStorage.setItem('test:rows:v1', JSON.stringify([{ id: 'bad id!', v: 1 }, { id: newId(), v: 'x' }, row(5)]));
+    expect(store.all()).toHaveLength(1);
+  });
+
+  it('makes patterned, unlike ids', () => {
+    const ids = new Set(Array.from({ length: 50 }, () => newId()));
+    expect(ids.size).toBe(50);
+    expect([...ids].every((id) => ID_PATTERN.test(id))).toBe(true);
+  });
+});
+
+describe('folders', () => {
+  it('nests to the allowed depth, then starts again at the top', () => {
+    const biology = createFolder('Biology');
+    const unit = createFolder('Unit 1', biology!.id);
+    expect(unit?.parentId).toBe(biology!.id);
+    const week = createFolder('Week 1', unit!.id);
+    expect(week?.parentId).toBeNull();
+    const stray = createFolder('Stray', 'zzzzzz');
+    expect(stray?.parentId).toBeNull();
+  });
+
+  it('reuses a folder with the same name in the same place', () => {
+    const first = createFolder('Chemistry');
+    const again = createFolder('chemistry');
+    expect(again?.id).toBe(first!.id);
+    expect(folderStore.all()).toHaveLength(1);
+    const nested = createFolder('Chemistry', first!.id);
+    expect(nested?.id).not.toBe(first!.id);
+    expect(nested?.parentId).toBe(first!.id);
+  });
+
+  it('lists options with their full path, parents first', () => {
+    const biology = createFolder('Biology')!;
+    createFolder('Unit 2', biology.id);
+    createFolder('Unit 1', biology.id);
+    expect(folderOptions(folderStore.all()).map((o) => o.label)).toEqual(['Biology', 'Biology / Unit 1', 'Biology / Unit 2']);
+    expect(folderPath(folderStore.all(), biology.id).map((f) => f.name)).toEqual(['Biology']);
+  });
+
+  it('treats a folder whose parent is gone as top-level', () => {
+    const orphan: Folder = { id: newId(), name: 'Orphan', color: 'mint', parentId: newId(), createdAt: 1 };
+    folderStore.put(orphan);
+    expect(childFolders(folderStore.all(), null).map((f) => f.id)).toContain(orphan.id);
+    expect(folderPath(folderStore.all(), orphan.id).map((f) => f.id)).toEqual([orphan.id]);
+    expect(folderPath(folderStore.all(), 'zzzzzz')).toEqual([]);
+  });
+
+  it('rejects junk folders and defaults a bad colour', () => {
+    expect(parseFolder(null)).toBeNull();
+    expect(parseFolder('Biology')).toBeNull();
+    expect(parseFolder({ id: 'no!', name: 'Biology' })).toBeNull();
+    expect(parseFolder({ id: newId(), name: '   ' })).toBeNull();
+    const good = parseFolder({ id: newId(), name: '  My   folder ', color: 'neon', parentId: 9, createdAt: 'x' });
+    expect(good).toMatchObject({ name: 'My folder', color: 'cobalt', parentId: null, createdAt: 0 });
+  });
+});
+
+describe('notes', () => {
+  it('takes a leading heading as the title when none is given', () => {
+    const note = createNote({ body: '# Cells\n\nThe **nucleus**.' });
+    expect(note.title).toBe('Cells');
+    expect(note.body).toBe('The **nucleus**.');
+    const kept = createNote({ title: 'Given', body: '# Heading\n\nText' });
+    expect(kept.title).toBe('Given');
+    expect(kept.body).toContain('# Heading');
+  });
+
+  it('edits title and body, stamping the change time', () => {
+    const note = createNote({ title: 'A', body: 'one' });
+    editNote(note.id, { title: 'My   note', body: 'two' });
+    const after = noteStore.get(note.id)!;
+    expect(after.title).toBe('My note');
+    expect(after.body).toBe('two');
+    expect(after.updatedAt).toBeGreaterThanOrEqual(note.updatedAt);
+    editNote('zzzzzz', { body: 'gone' });
+    expect(noteStore.all()).toHaveLength(1);
+  });
+
+  it('rejects junk notes and drops a malformed set link', () => {
+    expect(parseNote(null)).toBeNull();
+    expect(parseNote({ id: newId() })).toBeNull();
+    expect(parseNote({ id: 'bad!', body: 'x' })).toBeNull();
+    const note = parseNote({ id: newId(), title: 4, body: 'x', folderId: 'no!', setId: 'xyz' });
+    expect(note).toMatchObject({ title: '', folderId: null, setId: null });
+    expect(parseNote({ id: newId(), body: 'x', setId: 'abcdef12' })?.setId).toBe('abcdef12');
+  });
+
+  it('keeps a refused note write and retries it', () => {
+    quota();
+    const note = createNote({ title: 'Kept', body: 'still here' });
+    vi.restoreAllMocks();
+    expect(noteStore.get(note.id)?.title).toBe('Kept');
+    expect(localStorage.getItem(NOTES_KEY)).toBeNull();
+    expect(retryUnsaved()).toBe(true);
+    expect(storedIds<Note>(NOTES_KEY)).toEqual([note.id]);
+  });
+});
+
+describe('quizzes', () => {
+  const question = { prompt: 'Which cell makes energy?', choices: ['Nucleus', 'Mitochondria'], answer: 1, why: 'It makes ATP.' };
+
+  it('saves a quiz and records sittings, keeping the best', () => {
+    const quiz = createQuiz({ title: 'Cells', questions: [question] })!;
+    expect(quiz.questions).toHaveLength(1);
+    recordQuiz(quiz.id, { correct: 3, total: 4 }, 100);
+    recordQuiz(quiz.id, { correct: 1, total: 4 }, 200);
+    const after = quizStore.get(quiz.id)!;
+    expect(after.last).toMatchObject({ correct: 1, total: 4, at: 200 });
+    expect(after.best).toMatchObject({ correct: 3, total: 4, at: 100 });
+    expect(storedIds<Note>(QUIZZES_KEY)).toEqual([quiz.id]);
+  });
+
+  it('rejects questions that cannot be answered', () => {
+    expect(parseQuestion(null)).toBeNull();
+    expect(parseQuestion({ prompt: 'Q?', choices: ['Only'], answer: 0 })).toBeNull();
+    expect(parseQuestion({ prompt: 'Q?', choices: ['A', 'a'], answer: 0 })).toBeNull();
+    expect(parseQuestion({ prompt: 'Q?', choices: ['A', 'B'], answer: 2 })).toBeNull();
+    expect(parseQuestion({ prompt: 'Q?', choices: ['A', ' '], answer: 0 })).toBeNull();
+    expect(parseQuestion({ ...question, choices: ['A', 'B', 'C', 'D', 'E', 'F', 'G'] })).toBeNull();
+    expect(createQuiz({ title: 'Empty', questions: [null, { prompt: 'Q?' }] })).toBeNull();
+    expect(parseQuiz({ id: newId(), title: 'T', questions: [] })).toBeNull();
+    expect(parseQuiz({ id: 'bad!', questions: [question] })).toBeNull();
+  });
+
+  it('keeps the folder link and defaults scores from junk', () => {
+    const folderId = newId();
+    const quiz = parseQuiz({ id: newId(), title: '', folderId, questions: [question], best: { correct: 9, total: 4 }, last: 'x' });
+    expect(quiz?.title).toBe('Quiz');
+    expect(quiz?.folderId).toBe(folderId);
+    expect(quiz?.best).toMatchObject({ correct: 4, total: 4 });
+    expect(quiz?.last).toBeNull();
+  });
+});
+
+describe('folder keys', () => {
+  it('stores folders under their own key', () => {
+    const folder = createFolder('Geography')!;
+    expect(storedIds<Folder>(FOLDERS_KEY)).toEqual([folder.id]);
+  });
+});

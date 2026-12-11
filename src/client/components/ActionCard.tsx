@@ -67,8 +67,9 @@ export default function ActionCard({ action, pending, onDecide, sets, onUndo }: 
   const label = action.undone ? 'Undone' : STATE_LABEL[action.state];
   const state = action.undone ? 'undone' : action.state;
   const cards = pending ? cardsOf(pending.input) : [];
-  const input = (pending?.input ?? {}) as { title?: string; setId?: string; markdown?: string };
+  const input = (pending?.input ?? {}) as { title?: string; setId?: string; markdown?: string; folderId?: string | null; questions?: Array<{ prompt: string; choices: string[] }> };
   const cancel = () => onDecide?.({ ok: false });
+  const saveLabel = pending?.tool === 'add_cards' ? 'Add' : pending?.tool === 'create_note' ? 'Save note' : pending?.tool === 'create_quiz' ? 'Save quiz' : pending?.tool === 'create_folder' ? 'Create folder' : pending?.tool === 'move_to_folder' ? 'Move' : 'Create';
 
   if (!action.write && !pending) {
     // Reads only look at the learner's own data: one quiet line.
@@ -97,7 +98,7 @@ export default function ActionCard({ action, pending, onDecide, sets, onUndo }: 
             defaultSetId={pending.tool === 'add_cards' ? (input.setId ?? null) : null}
             defaultTitle={input.title ?? 'AI cards'}
             saveLabel={(n, adding) => `${adding ? 'Add' : 'Create set with'} ${n} ${n === 1 ? 'card' : 'cards'}`}
-            onCreate={(pairs, title) => onDecide?.({ ok: true, tool: 'create_set', input: { title, cards: pairs } })}
+            onCreate={(pairs, title) => onDecide?.({ ok: true, tool: 'create_set', input: { title, cards: pairs, ...(input.folderId ? { folderId: input.folderId } : {}) } })}
             onAdd={(setId, pairs) => onDecide?.({ ok: true, tool: 'add_cards', input: { setId, cards: pairs } })}
             onCancel={cancel}
           />
@@ -106,7 +107,7 @@ export default function ActionCard({ action, pending, onDecide, sets, onUndo }: 
             <CardsPreview cards={cards} />
             <div className="action-buttons">
               <button type="button" className="btn btn-primary btn-sm" onClick={() => onDecide?.({ ok: true, tool: pending.tool, input: pending.input })}>
-                {pending.tool === 'add_cards' ? 'Add' : 'Create'}
+                {saveLabel}
               </button>
               <button type="button" className="btn btn-outline btn-sm" onClick={() => setEditing(true)}>
                 Edit
@@ -118,14 +119,14 @@ export default function ActionCard({ action, pending, onDecide, sets, onUndo }: 
           </>
         ))}
 
-      {pending && pending.tool === 'create_notes_set' && (
+      {pending && (pending.tool === 'create_notes_set' || pending.tool === 'create_note') && (
         <>
           <div className="action-notes" tabIndex={0} aria-label="The notes it would save">
             <Markdown text={input.markdown ?? ''} />
           </div>
           <div className="action-buttons">
             <button type="button" className="btn btn-primary btn-sm" onClick={() => onDecide?.({ ok: true, tool: pending.tool, input: pending.input })}>
-              Create set
+              {saveLabel}
             </button>
             <button type="button" className="btn btn-link" onClick={cancel}>
               Cancel
@@ -134,11 +135,48 @@ export default function ActionCard({ action, pending, onDecide, sets, onUndo }: 
         </>
       )}
 
-      {onUndo && (
+      {pending && pending.tool === 'create_quiz' && input.questions && (
+        <>
+          <ul className="action-questions">
+            {input.questions.slice(0, 3).map((q, i) => (
+              <li key={i}>{q.prompt}</li>
+            ))}
+          </ul>
+          {input.questions.length > 3 && <p className="meta">+{input.questions.length - 3} more</p>}
+          <div className="action-buttons">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => onDecide?.({ ok: true, tool: pending.tool, input: pending.input })}>
+              {saveLabel}
+            </button>
+            <button type="button" className="btn btn-link" onClick={cancel}>
+              Cancel
+            </button>
+          </div>
+        </>
+      )}
+
+      {pending && !cards.length && pending.tool !== 'create_notes_set' && pending.tool !== 'create_note' && pending.tool !== 'create_quiz' && (
         <div className="action-buttons">
-          <button type="button" className="btn btn-outline btn-sm" onClick={onUndo}>
-            Undo
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => onDecide?.({ ok: true, tool: pending.tool, input: pending.input })}>
+            {saveLabel}
           </button>
+          <button type="button" className="btn btn-link" onClick={cancel}>
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {(onUndo || (action.href && action.state === 'done' && !action.undone)) && (
+        <div className="action-buttons">
+          {action.href && action.state === 'done' && !action.undone && (
+            <a className="btn btn-link is-strong" href={action.href}>
+              Open
+            </a>
+          )}
+          {onUndo && (
+            <button type="button" className="btn btn-outline btn-sm" onClick={onUndo}>
+              Undo
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -3,10 +3,7 @@ import { expect, test } from '@playwright/test';
 const MOCK = 'http://127.0.0.1:4319/v1';
 
 test('the app uses a local OpenAI-compatible server for discovery, text, tools, 401 and 429', async ({ page, request }) => {
-  const openAsk = async () => {
-    const ask = page.getByRole('button', { name: 'Ask AI', exact: true });
-    if ((await ask.getAttribute('aria-expanded')) !== 'true') await ask.click();
-  };
+  const openAsk = () => page.goto('/#/ask');
 
   await page.goto('/#/settings/ai');
   await page.getByRole('button', { name: 'Local server' }).click();
@@ -18,8 +15,8 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
   await page.getByRole('checkbox', { name: 'mock-text' }).check();
   await page.getByRole('button', { name: 'Make mock-text the default' }).click();
   await page.goto('/#/create');
-  await page.getByLabel('Topic or text').fill('Cells');
-  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByLabel('What are you studying?').fill('Cells');
+  await page.getByRole('button', { name: 'Make', exact: true }).click();
   await expect(page.getByText('Mock reply.', { exact: true }).first()).toBeVisible();
 
   // A tool call: Ask AI offers list_sets, the mock returns a call, and the
@@ -70,9 +67,7 @@ test('Ask AI draws a streamed diagram, chart, graph and progress view without lo
   await page.getByRole('checkbox', { name: 'mock-visuals' }).check();
   await page.getByRole('button', { name: 'Make mock-visuals the default' }).click();
 
-  await page.goto('/#/library');
-  const ask = page.locator('button.nav-item[aria-controls="assistant"]');
-  if ((await ask.getAttribute('aria-expanded')) !== 'true') await ask.click();
+  await page.goto('/#/ask');
   await page.getByRole('textbox', { name: 'Message' }).fill('Show me');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 

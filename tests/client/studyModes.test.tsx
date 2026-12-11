@@ -86,6 +86,7 @@ async function openSet() {
   render(<App />);
   fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: NOTES } });
   fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+  await openBlanks();
   await screen.findByLabelText('Blank 1');
 }
 
@@ -99,6 +100,11 @@ function goToMode(name: string) {
   const back = screen.queryByRole('button', { name: /^Back to / });
   if (back) fireEvent.click(back);
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Study modes' })).getByRole('button', { name: new RegExp(`^${name}`) }));
+}
+
+/** A new set opens on its home; go on to its blanks. */
+async function openBlanks() {
+  fireEvent.click(await screen.findByRole('button', { name: /^Fill in blanks/ }));
 }
 
 beforeEach(() => {
@@ -240,7 +246,7 @@ describe('study set page', () => {
     installStudyFetch();
     await openSet();
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
-    expect(screen.getByRole('heading', { name: 'Library' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Library' })).toBeTruthy();
     const library = screen.getByRole('region', { name: 'Library' });
     // The card count arrives when the set's cards finish loading; wait for the
     // stored progress instead of racing the fetch.
@@ -347,8 +353,7 @@ describe('card editing and import (PRD-10)', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Create set with 2 cards' }));
     });
-    expect(await screen.findByRole('button', { name: 'Back to Fermentation' })).toBeTruthy();
-    expect(modeHeading('Flashcards')).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Fermentation' })).toBeTruthy();
     const generated = calls.find((c) => c.url === '/api/generate');
     expect(generated?.body.sourceMarkdown).toBe('# Fermentation\n\n- **Lactate**: Made without oxygen\n- **Ethanol**: Made by yeast\n');
   });
@@ -522,6 +527,7 @@ describe('notes with no safe blanks (#203)', () => {
       target: { value: '# Names\n\n- **United States**: USA' }
     });
     fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    await openBlanks();
     expect(await screen.findByText('No blanks at this difficulty')).toBeTruthy();
     const saved = JSON.parse(localStorage.getItem('blanklearn:recent:v1')!);
     expect(saved[0].blankCount).toBe(0);
@@ -753,7 +759,7 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     await openSet();
     fireEvent.change(screen.getByLabelText('Blank 1'), { target: { value: 'typed' } });
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    fireEvent.click(within(nav).getByRole('button', { name: 'New set' }));
+    fireEvent.click(within(nav).getByRole('button', { name: 'Home' }));
     expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('');
 
     fireEvent.click(within(nav).getByRole('button', { name: /^Library/ }));
