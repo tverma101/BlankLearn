@@ -77,6 +77,7 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
   /** Latest answers, so successive answers before a re-render persist every one. */
   const answersRef = useRef(draft?.answers ?? {});
   const keepWorkingRef = useRef<HTMLButtonElement>(null);
+  const resultRef = useRef<HTMLElement>(null);
   const paperRef = useRef<HTMLElement>(null);
 
   const run = async (work: () => Promise<void>) => {
@@ -175,6 +176,12 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
     if (confirming) keepWorkingRef.current?.focus();
   }, [confirming]);
 
+  // Grading replaces the Submit button, which would drop keyboard focus on
+  // the page body; land on the result instead.
+  useEffect(() => {
+    if (result) resultRef.current?.focus();
+  }, [result]);
+
   // Once every question is answered the question is settled; clearing one later must not re-raise it.
   const allAnswered = paper !== null && answered === paper.questions.length;
   useEffect(() => {
@@ -243,7 +250,7 @@ export default function PracticeTest({ source, cardCount, matchingCues = cardCou
   return (
     <>
       {result && (
-        <section className="test-result" role="status" aria-label="Test result">
+        <section className="test-result" role="status" aria-label="Test result" ref={resultRef} tabIndex={-1}>
           <p className="display-num">
             {Math.round((result.correct / Math.max(1, result.total)) * 100)}
             <span className="display-den">%</span>
