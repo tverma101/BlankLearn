@@ -6,7 +6,7 @@
 }
 .new-button .nav-icon { color: inherit; }
 .new-button .nav-label { flex: none; }
-.new-button:hover { background: var(--accent); color: #fff; }
+.new-button:hover { background: var(--accent-hover); color: #fff; }
 .new-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .is-icon-rail .new-button { width: 44px; padding: 0; }
 .new-menu {
