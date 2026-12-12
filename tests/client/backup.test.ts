@@ -77,6 +77,9 @@ describe('full backup', () => {
     expect(Object.keys(backup?.entries ?? {})).toEqual(['blanklearn:set:v1:abcd1234', 'blanklearn:set:v1:ffffffff']);
     expect(droppedEntryLabels(backup?.dropped ?? [])).toEqual(['chat history', '1 unrecognised entry']);
     expect(droppedEntryLabels(['blanklearn:set:v1:abcd1234', 'blanklearn:set:v1:ffffffff'])).toEqual(['progress for 2 sets']);
+    // Card images are recognised too, not reported as unrecognised entries.
+    expect(droppedEntryLabels(['blanklearn:media:v1:abc12345'])).toEqual(['1 card image']);
+    expect(droppedEntryLabels(['blanklearn:media:v1:abc12345', 'blanklearn:media:v1:def67890'])).toEqual(['2 card images']);
     // Crafted keys must not read inherited Object.prototype members as labels.
     expect(droppedEntryLabels(['__proto__', 'constructor', 'toString'])).toEqual(['3 unrecognised entries']);
   });

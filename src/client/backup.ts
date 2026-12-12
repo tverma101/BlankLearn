@@ -113,10 +113,15 @@ export function droppedEntryLabels(dropped: readonly string[]): string[] {
   const labels: string[] = [];
   const seen = new Set<string>();
   let setCount = 0;
+  let imageCount = 0;
   let unknownCount = 0;
   for (const key of dropped) {
     if (/^blanklearn:set:v1:[a-z0-9]{6,24}$/.test(key)) {
       setCount += 1;
+      continue;
+    }
+    if (/^blanklearn:media:v1:[a-z0-9]{6,24}$/.test(key)) {
+      imageCount += 1;
       continue;
     }
     const label = Object.hasOwn(DROPPED_LABELS, key) ? DROPPED_LABELS[key] : undefined;
@@ -130,6 +135,7 @@ export function droppedEntryLabels(dropped: readonly string[]): string[] {
     }
   }
   if (setCount) labels.push(`progress for ${setCount} ${setCount === 1 ? 'set' : 'sets'}`);
+  if (imageCount) labels.push(`${imageCount} card ${imageCount === 1 ? 'image' : 'images'}`);
   if (unknownCount) labels.push(`${unknownCount} unrecognised ${unknownCount === 1 ? 'entry' : 'entries'}`);
   return labels;
 }
