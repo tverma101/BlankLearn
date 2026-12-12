@@ -184,4 +184,14 @@ describe('Create against the mock provider', () => {
     const savedAssistant = loadCreations()[0]?.state.turns.find((turn) => turn.role === 'assistant');
     expect(savedAssistant?.content).toContain('Mitochondria');
   });
+
+  it('reports an empty reply instead of saving a placeholder note', async () => {
+    renderCreate('mock-empty');
+    await make();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('empty reply');
+    await waitFor(() => expect(loadCreations()).toHaveLength(1));
+    expect(loadCreations()[0]?.state.turns.some((turn) => turn.role === 'assistant')).toBe(false);
+    expect(screen.queryByRole('button', { name: /Save notes/ })).toBeNull();
+  });
 });

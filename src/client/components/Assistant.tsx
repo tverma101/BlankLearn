@@ -662,7 +662,8 @@ export default function Assistant({
         stopNote(result.stopped) ? `*${stopNote(result.stopped)}*` : '',
         unsummarized ? `*${UNSUMMARIZED_NOTE}*` : ''
       ]);
-      finish(body || (liveRef.current.length ? '' : '(empty reply)'), liveRef.current);
+      if (!body && !liveRef.current.length) setError('The provider sent an empty reply. Try again.');
+      finish(body, liveRef.current);
     } catch (err) {
       const actions = settle(liveRef.current, 'Stopped before this finished.');
       if (err instanceof DOMException && err.name === 'AbortError') {

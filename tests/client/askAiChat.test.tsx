@@ -87,6 +87,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('empty replies', () => {
+  it('shows an error instead of saving an "(empty reply)" placeholder message', async () => {
+    installAi([() => whole(delta({}, 'stop'))]);
+    open();
+    await ask('What is ATP?');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('empty reply');
+    await waitFor(() => expect(saved().messages.map((m) => m.role)).toEqual(['user']));
+  });
+});
+
 describe('thinking', () => {
   it('shows while it streams, folds when the answer starts, and stays with the reply', async () => {
     const reply = stream();

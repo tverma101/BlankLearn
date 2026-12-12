@@ -252,8 +252,11 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
         reply += chunk;
         setStreaming(reply);
       }
-      const content = reply || '(empty reply)';
-      if (current()) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content }] }));
+      if (!reply) {
+        if (current()) setError('The provider sent an empty reply. Nothing was made; try again.');
+      } else if (current()) {
+        setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
+      }
     } catch (err) {
       if (controller.signal.aborted || (err as { name?: string })?.name === 'AbortError') {
         if (current() && reply) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
