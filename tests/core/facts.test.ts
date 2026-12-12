@@ -43,6 +43,17 @@ describe('extractCards', () => {
     expect(cardsOf('Mitochondria: makes ATP\n\nRibosome: builds proteins')).toEqual([expected[0], ['Ribosome', 'builds proteins', 3]]);
   });
 
+  it('reads "Term - definition" and tab-separated lines, the way Quizlet exports them', () => {
+    const expected = [
+      ['Mitochondria', 'makes ATP', 1],
+      ['Ribosome', 'builds proteins', 2],
+    ];
+    const cardsOf = (notes: string) => extractCards(notes).map((c) => [c.term, c.definition, c.line]);
+    expect(cardsOf('Mitochondria - makes ATP\nRibosome - builds proteins')).toEqual(expected);
+    expect(cardsOf('Mitochondria – makes ATP\nRibosome — builds proteins')).toEqual(expected);
+    expect(cardsOf('Mitochondria\tmakes ATP\nRibosome\tbuilds proteins')).toEqual(expected);
+  });
+
   it('keeps colons in ordinary writing, scripts and labels out of cards', () => {
     for (const notes of [
       'Mitochondria: makes ATP',
