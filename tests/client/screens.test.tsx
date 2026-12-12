@@ -253,6 +253,21 @@ describe('library bulk actions', () => {
     expect(sent).toContain(NOTES.trim().split('\n')[0]);
   });
 
+  it('merges at the first selected set difficulty, not the screen one', async () => {
+    const calls = installFetch();
+    let list = upsertRecent([], { sourceMarkdown: NOTES, difficulty: 80, blankCount: 3 }, Date.now());
+    list = upsertRecent(list, { sourceMarkdown: OTHER, difficulty: 90, blankCount: 3 }, Date.now() + 1);
+    saveRecent(list);
+    history.replaceState(null, '', '/#/library');
+    render(<App />);
+    for (const box of await screen.findAllByRole('checkbox', { name: /^Select / })) fireEvent.click(box);
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/generate')).toBe(true));
+    const sent = JSON.parse(String(calls.find((c) => c.url === '/api/generate')?.init?.body));
+    // The most recently saved set leads the list, so its difficulty leads the merge.
+    expect(sent.difficulty).toBe(90);
+  });
+
   it('merging the same sets again opens the merged set with its own hand edits kept', async () => {
     const calls = installFetch();
     const merged = [`# ${titleFromMarkdown(OTHER)} + ${titleFromMarkdown(NOTES)}`, OTHER.trim(), NOTES.trim()].join('\n\n');

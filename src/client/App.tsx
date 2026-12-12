@@ -1770,7 +1770,7 @@ export default function App() {
     if (carryFailed) {
       showToast({ text: 'Merged the sets, but hand edits could not be carried over.' });
     }
-    void startQuiz(notes, difficulty, undefined, 'overview', mergedSetId);
+    void startQuiz(notes, first.difficulty, undefined, 'overview', mergedSetId);
   };
   const exportSets = (items: readonly RecentQuiz[]) => {
     const notes = items.map((item) => item.sourceMarkdown.trim()).join('\n\n---\n\n');
