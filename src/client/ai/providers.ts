@@ -283,15 +283,16 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     short: 'Kilo',
     wire: 'openai-compatible',
     access: 'keyless',
-    // Kilo's own kilo-auto/free kept choosing a model that thinks for minutes (2026-12-11).
-    defaultModel: 'openrouter/free',
+    // A named model, not a router: kilo-auto/free and openrouter/free sometimes pick
+    // one that thinks for minutes or a tiny one that gets facts wrong (2026-12-11).
+    defaultModel: 'meta/muse-ember-1.1:free',
     keyRequired: false,
     keyPlaceholder: 'not needed',
-    note: 'Uses whichever free model is available, up to 200 requests an hour. A reply can take a minute to start. Free models may keep what you send and train on it, so leave out anything private.',
+    note: 'Free models with no account, up to 200 requests an hour. A reply can take a minute to start. They may keep what you send and train on it, so leave out anything private.',
     baseUrl: 'https://ai-gateway.kilo.ai/api/v1',
     modelsPublic: true,
     catalogExtras: true,
-    toolModels: /^(openrouter|kilo-auto)\/free$/i
+    toolModels: /[:/]free$/i
   },
   {
     id: 'pollinations',
