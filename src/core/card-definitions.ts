@@ -426,7 +426,8 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
 }
 
 export function listDefinition(text: string): DefinitionCandidate | null {
-  const m = /^(.{2,60}?)\s*(?::|\s[–—-]|\t)\s*(.+)$/u.exec(text);
+  // A colon or dash needs a space after it (so `10:30` is no card); a tab is enough alone.
+  const m = /^(.{2,60}?)(?:\s*(?::|\s[–—-])\s+|[ ]*\t\s*)(.+)$/u.exec(text);
   if (!m) return null;
   const term = cleanTerm(m[1] as string);
   const definition = trimDefinition(m[2] as string);

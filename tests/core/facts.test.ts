@@ -52,6 +52,9 @@ describe('extractCards', () => {
     expect(cardsOf('Mitochondria - makes ATP\nRibosome - builds proteins')).toEqual(expected);
     expect(cardsOf('Mitochondria – makes ATP\nRibosome — builds proteins')).toEqual(expected);
     expect(cardsOf('Mitochondria\tmakes ATP\nRibosome\tbuilds proteins')).toEqual(expected);
+    // A colon still needs a space after it: clock times are not cards.
+    expect(cardsOf('- Lecture 10:30 in hall B\n- Lab 14:00 in room 2')).toEqual([]);
+    expect(cardsOf('- Ratio 3:4 of parts\n- Scale 1:50 drawing')).toEqual([]);
   });
 
   it('keeps colons in ordinary writing, scripts and labels out of cards', () => {
