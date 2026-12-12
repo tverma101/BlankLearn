@@ -103,6 +103,18 @@ export default function OcclusionMaker({ room, existing, onAdd, onCancel }: Prop
       setProblem('Hidden labels need different names.');
       return;
     }
+    // Two boxes over the same spot would make the same card term; the set
+    // keeps only one of them, so the second label would vanish silently.
+    const terms = boxes.map((box) => occlusionMarkdown(asset.id, box));
+    if (new Set(terms.map((term) => key(term))).size !== terms.length) {
+      setProblem('Two boxes cover the same spot. Move or remove the duplicate box.');
+      return;
+    }
+    const usedTerms = new Set(existing.map((card) => key(card.term)));
+    if (terms.some((term) => usedTerms.has(key(term)))) {
+      setProblem('Another card already covers that spot. Move or remove the duplicate box.');
+      return;
+    }
     const used = new Set(existing.map((card) => key(card.definition)));
     const repeated = labels.find((label) => used.has(key(label)));
     if (repeated) {
@@ -113,7 +125,7 @@ export default function OcclusionMaker({ room, existing, onAdd, onCancel }: Prop
       setProblem(`This set has room for ${room} more ${room === 1 ? 'card' : 'cards'}; remove ${boxes.length - room} ${boxes.length - room === 1 ? 'box' : 'boxes'}.`);
       return;
     }
-    onAdd(boxes.map((box, index) => ({ term: occlusionMarkdown(asset.id, box), definition: labels[index] as string })));
+    onAdd(terms.map((term, index) => ({ term, definition: labels[index] as string })));
   };
 
   return (

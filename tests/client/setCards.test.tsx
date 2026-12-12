@@ -175,4 +175,29 @@ describe('images and occlusion (#286)', () => {
     expect(screen.getByRole('alert').textContent).toBe('Another card already uses “Splits glucose.”.');
     expect(screen.getByLabelText('Label 1')).toBeTruthy();
   });
+
+  it('refuses two boxes over the same spot instead of silently losing one card', async () => {
+    const onAdd = vi.fn();
+    const { container } = render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Image occlusion' }));
+    fireEvent.change(screen.getByLabelText('Occlusion image file'), { target: { files: [pngFile()] } });
+    expect(await screen.findByAltText('Diagram being occluded')).toBeTruthy();
+    const surface = container.querySelector('.occlusion-surface') as HTMLElement;
+    Object.defineProperty(surface, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => ({}) })
+    });
+    const drawSameBox = () => {
+      fireEvent.pointerDown(surface, { pointerId: 1, clientX: 10, clientY: 20 });
+      fireEvent.pointerMove(surface, { pointerId: 1, clientX: 40, clientY: 60 });
+      fireEvent.pointerUp(surface, { pointerId: 1, clientX: 40, clientY: 60 });
+    };
+    drawSameBox();
+    drawSameBox();
+    fireEvent.change(screen.getByLabelText('Label 1'), { target: { value: 'Mitochondria' } });
+    fireEvent.change(screen.getByLabelText('Label 2'), { target: { value: 'Nucleus' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' }));
+
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe('Two boxes cover the same spot. Move or remove the duplicate box.');
+  });
 });
