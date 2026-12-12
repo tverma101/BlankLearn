@@ -8,6 +8,8 @@ import type { CardEdits } from '../../core/facts';
 import type { CardPair } from '../cardIO';
 import type { Folder } from '../folders';
 import type { Note } from '../notes';
+import type { Deck } from '../decks';
+import type { SlidesSpec } from '../visuals/artifacts/design';
 import type { Quiz, QuizQuestion } from '../quizzes';
 import type { ToolContext } from './tools';
 
@@ -15,7 +17,7 @@ import type { ToolContext } from './tools';
 export type ActionState = 'proposed' | 'running' | 'done' | 'failed' | 'cancelled';
 
 /** One thing a finished save made, kept so chat compaction can carry it exactly (see compaction.ts). */
-export type CreatedRef = { kind: 'set' | 'note' | 'quiz' | 'folder'; id: string; title: string };
+export type CreatedRef = { kind: 'set' | 'note' | 'quiz' | 'deck' | 'folder'; id: string; title: string };
 
 export type ActionRecord = {
   /** The tool call's id. */
@@ -56,11 +58,11 @@ export const AUTO_APPROVE_LABELS: Record<AutoApproveTool, string> = {
 };
 
 /** Every save: runs at once by default, behind a card only when confirmSaves is on. */
-export const SAVE_TOOLS = ['create_set', 'add_cards', 'create_notes_set', 'create_note', 'create_quiz', 'add_quiz_questions', 'create_folder', 'create_study_packs', 'move_to_folder', 'create_set_from_note', 'create_set_from_quiz', 'merge_sets', 'duplicate_item', 'star_cards', 'set_exam_plan', 'set_difficulty', 'set_daily_goal', 'open_screen', 'memory'] as const;
+export const SAVE_TOOLS = ['create_set', 'add_cards', 'create_notes_set', 'create_note', 'create_quiz', 'add_quiz_questions', 'create_presentation', 'create_folder', 'create_study_packs', 'move_to_folder', 'create_set_from_note', 'create_set_from_quiz', 'merge_sets', 'duplicate_item', 'star_cards', 'set_exam_plan', 'set_difficulty', 'set_daily_goal', 'open_screen', 'memory'] as const;
 export type SaveTool = (typeof SAVE_TOOLS)[number];
 
 /** What a note, quiz or folder save reports back, enough to link and undo it. */
-export type CreatedItem = { id: string; kind: 'note' | 'quiz' | 'folder' };
+export type CreatedItem = { id: string; kind: 'note' | 'quiz' | 'deck' | 'folder' };
 
 /** How long Undo stays on a finished create or add. */
 export const UNDO_MS = 60_000;
@@ -77,7 +79,7 @@ export const STATE_LABEL: Record<ActionState, string> = {
 export const CANCELLED_RESULT = { cancelled: true, note: 'The learner cancelled this. Do not try it again unless they ask.' } as const;
 
 const STATES: readonly ActionState[] = ['proposed', 'running', 'done', 'failed', 'cancelled'];
-const CREATED_KINDS: readonly CreatedRef['kind'][] = ['set', 'note', 'quiz', 'folder'];
+const CREATED_KINDS: readonly CreatedRef['kind'][] = ['set', 'note', 'quiz', 'deck', 'folder'];
 
 /** The `created` list of a saved record, checked field by field. */
 export function parseCreated(value: unknown): CreatedRef[] | undefined {
@@ -154,7 +156,7 @@ export type AddResult = { added: number; skipped: number; overflow?: number; bef
  */
 export type AppTools = Omit<
   ToolContext,
-  'createSet' | 'addCards' | 'createNotesSet' | 'moveSet' | 'folders' | 'notes' | 'quizzes' | 'createFolder' | 'createNote' | 'createQuiz' | 'moveItem' | 'undoItem'
+  'createSet' | 'addCards' | 'createNotesSet' | 'moveSet' | 'folders' | 'notes' | 'quizzes' | 'decks' | 'createFolder' | 'createNote' | 'createQuiz' | 'createDeck' | 'moveItem' | 'undoItem'
 > & {
   createSet: (cards: CardPair[], title: string, folderId?: string | null) => Promise<{ setId: string; created: boolean }>;
   addCards: (setId: string, cards: CardPair[]) => Promise<AddResult>;
@@ -165,12 +167,14 @@ export type AppTools = Omit<
   folders: () => readonly Folder[];
   notes: () => readonly Note[];
   quizzes: () => readonly Quiz[];
+  decks: () => readonly Deck[];
   createFolder: (name: string, parentId?: string | null) => Folder | null;
   createNote: (input: { title: string; markdown: string; folderId?: string | null }) => Note;
   createQuiz: (input: { title: string; questions: QuizQuestion[]; folderId?: string | null }) => Quiz | null;
-  moveItem: (kind: 'note' | 'quiz', id: string, folderId: string | null) => boolean;
-  /** Remove a note, quiz or folder this chat made, only if it is still exactly as made (`at` is its updatedAt, or createdAt for a folder). */
-  undoItem: (kind: 'note' | 'quiz' | 'folder', id: string, at: number) => boolean;
+  createDeck: (input: { spec: SlidesSpec; folderId: string | null }) => Deck | null;
+  moveItem: (kind: 'note' | 'quiz' | 'deck', id: string, folderId: string | null) => boolean;
+  /** Remove a note, quiz, presentation or folder this chat made, only if it is still exactly as made (`at` is its updatedAt, or createdAt for a folder). */
+  undoItem: (kind: 'note' | 'quiz' | 'deck' | 'folder', id: string, at: number) => boolean;
   /** Remove a set this chat created, if it's still untouched. */
   undoCreate: (setId: string, sourceMarkdown: string) => boolean;
   /** Put a set's edits back to `before`, if they are still exactly `after`. */
@@ -208,6 +212,7 @@ export function resultDetail(tool: string, result: unknown): string | undefined 
   if (tool === 'create_set' || tool === 'create_notes_set') return 'Saved as a set.';
   if (tool === 'create_note') return 'Saved as a note.';
   if (tool === 'create_quiz') return 'Saved as a quiz.';
+  if (tool === 'create_presentation') return typeof r.slides === 'number' ? `Saved as a presentation (${count(r.slides, 'slide')}).` : 'Saved as a presentation.';
   if (tool === 'create_folder') return 'Saved as a folder.';
   if (tool === 'move_to_folder') return 'Moved.';
   if (tool === 'add_quiz_questions') return typeof r.added === 'number' ? `Added ${count(r.added, 'question')}.` : 'Questions added.';
@@ -252,6 +257,7 @@ export function resultHref(tool: string, result: unknown, input?: unknown): stri
   if (tool === 'add_cards') return id(r.setId) ? `#/set/${r.setId}` : id(inp.setId) ? `#/set/${inp.setId}` : undefined;
   if (tool === 'create_note') return id(r.id) ? `#/note/${r.id}` : undefined;
   if (tool === 'create_quiz') return id(r.id) ? `#/quiz/${r.id}` : undefined;
+  if (tool === 'create_presentation') return id(r.id) ? `#/deck/${r.id}` : undefined;
   if (tool === 'create_folder') return id(r.id) ? `#/folder/${r.id}` : undefined;
   if (tool === 'create_set_from_note' || tool === 'merge_sets' || tool === 'set_difficulty') return id(r.setId) ? `#/set/${r.setId}` : undefined;
   if (tool === 'duplicate_item') {
@@ -274,6 +280,7 @@ export function resultHref(tool: string, result: unknown, input?: unknown): stri
     if (folderId) return `#/folder/${folderId}`;
     if (kind === 'note') return itemId ? `#/note/${itemId}` : '#/library';
     if (kind === 'quiz') return itemId ? `#/quiz/${itemId}` : '#/library';
+    if (kind === 'deck') return itemId ? `#/deck/${itemId}` : '#/library';
     return itemId ? `#/set/${itemId}` : '#/library';
   }
   return undefined;
@@ -297,6 +304,7 @@ export function createdItems(tool: string, result: unknown, input?: unknown): Cr
   if (tool === 'create_set' || tool === 'create_notes_set' || tool === 'create_set_from_quiz') return one('set', id(r.setId), r.title, inp.title);
   if (tool === 'create_note') return one('note', id(r.id), r.title, inp.title);
   if (tool === 'create_quiz') return one('quiz', id(r.id), r.title, inp.title);
+  if (tool === 'create_presentation') return one('deck', id(r.id), r.title, inp.title);
   if (tool === 'create_folder') return one('folder', id(r.id), r.name, inp.name);
   if (tool === 'create_study_packs') {
     const packs = Array.isArray(r.packs) ? (r.packs as Array<Record<string, unknown>>) : [];

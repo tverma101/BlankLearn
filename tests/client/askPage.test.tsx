@@ -116,7 +116,9 @@ describe('the Ask AI page', () => {
   it('shows the heading and starters, and a starter fills the composer without sending', async () => {
     render(<Assistant {...props({ layout: 'page' })} />);
     expect(screen.getByRole('heading', { name: 'What are you studying?' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Conversations' })).toBeTruthy();
+    // One side panel: the conversation list stays hidden until History opens it.
+    expect(screen.queryByRole('region', { name: 'Conversations' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'New chat' })).toBeTruthy();
     for (const label of ['Make a full study pack', 'Write notes', 'Make flashcards', 'Quiz me', 'Explain something', 'Plan my studying']) {
       expect(screen.getByRole('button', { name: label })).toBeTruthy();
     }
@@ -128,7 +130,7 @@ describe('the Ask AI page', () => {
     expect(box().value).toBe('Make a full study pack about ');
   });
 
-  it('keeps the conversation list beside the chat, behind a History button', () => {
+  it('keeps the conversation list in a drawer behind a History button', () => {
     const { container } = render(<Assistant {...props({ layout: 'page', contextSetId: 'set1' })} />);
     const root = container.querySelector('aside')!;
     const history = screen.getByRole('button', { name: 'History' });
@@ -136,7 +138,7 @@ describe('the Ask AI page', () => {
     fireEvent.click(history);
     expect(history.getAttribute('aria-expanded')).toBe('true');
     expect(root.className).toContain('is-history-open');
-    expect(screen.getByRole('button', { name: 'New chat' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Conversations' })).toBeTruthy();
     expect(screen.getByLabelText('Search conversations')).toBeTruthy();
     fireEvent.keyDown(screen.getByLabelText('Search conversations'), { key: 'Escape' });
     expect(history.getAttribute('aria-expanded')).toBe('false');

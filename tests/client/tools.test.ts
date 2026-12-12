@@ -165,7 +165,9 @@ const EXAMPLES: Record<string, { valid: unknown; invalid: unknown; error: RegExp
   merge_sets: { valid: { setIds: [SAMPLE.id, LONG.id] }, invalid: { setIds: [SAMPLE.id] }, error: /setIds: / },
   duplicate_item: { valid: { kind: 'quiz', id: 'quiz00001' }, invalid: { kind: 'folder', id: 'quiz00001' }, error: /kind: / },
   memory: { valid: { action: 'add', target: 'user', content: 'Exam on 12 June' }, invalid: { action: 'add', target: 'user' }, error: /content/ },
-  search_past_chats: { valid: { query: 'cells' }, invalid: { query: ' ' }, error: /query/ }
+  search_past_chats: { valid: { query: 'cells' }, invalid: { query: ' ' }, error: /query/ },
+  create_presentation: { valid: { title: 'Cells', slides: [{ title: 'Mitochondria', bullets: ['Make ATP'] }] }, invalid: { title: 'Cells', slides: [] }, error: /slides: / },
+  read_presentation: { valid: { deckId: 'deck0001' }, invalid: { deckId: '../x' }, error: /deckId: / }
 };
 
 describe('the tool registry (AI-5)', () => {

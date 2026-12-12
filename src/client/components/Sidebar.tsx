@@ -7,6 +7,7 @@ import type { Quiz } from '../quizzes';
 import type { SettingsSection } from '../route';
 import type { RecentQuiz } from '../recent';
 import type { SaveProblem } from '../saveHealth';
+import { requestChat, useChatIndex } from '../ai/chatIndex';
 import FocusTimer from './FocusTimer';
 import NavIcon, { type IconName } from './NavIcon';
 import NewMenu from './NewMenu';
@@ -51,6 +52,9 @@ interface SidebarProps {
 /** The rail: brand, navigation and the open set's place in it, as App rendered it inline. */
 export default function Sidebar(props: SidebarProps) {
   const { railOpen, setRailOpen, closeRailButtonRef, view, homeActive, iconRail, folders, itemId, recent, totalDue, reviewOpen, generationInput, quizTitle, showSet, blanksLength, answeredCount, apiOnline, theme, toggleTheme, newNote, newSet, openCreate, newFolder, notes, quizzes, openSettings, setPaletteOpen, goTo, openReview, openFolder, openMode } = props;
+
+  // Recent chats, as in most chat apps. The icon rail and phone bar have no room; Ask AI → History has them all.
+  const chatIndex = useChatIndex(!iconRail);
 
   const navButton = (
     target: View,
@@ -173,6 +177,34 @@ export default function Sidebar(props: SidebarProps) {
                     </span>
                   )}
                 </button>
+              </>
+            )}
+            {!iconRail && chatIndex.chats.length > 0 && (
+              <>
+                <p className="rail-label" id="rail-chats-label">
+                  Chats
+                </p>
+                <ul className="rail-chats" aria-labelledby="rail-chats-label">
+                  {chatIndex.chats.map((chat) => {
+                    const current = view === 'ask' && chatIndex.activeId === chat.id;
+                    return (
+                      <li key={chat.id}>
+                        <button
+                          type="button"
+                          className={`nav-item nav-chat${current ? ' is-active' : ''}`}
+                          aria-current={current ? 'page' : undefined}
+                          title={chat.title}
+                          onClick={() => {
+                            requestChat(chat.id);
+                            if (view !== 'ask') goTo('ask');
+                          }}
+                        >
+                          <span className="nav-label">{chat.title}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
               </>
             )}
           </nav>

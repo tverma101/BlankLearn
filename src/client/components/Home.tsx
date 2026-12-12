@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { childFolders, folderStore } from '../folders';
 import { noteStore, noteTitle } from '../notes';
 import { quizStore } from '../quizzes';
+import { deckStore } from '../decks';
 import type { RecentQuiz } from '../recent';
 import type { IconName } from './NavIcon';
 import NavIcon from './NavIcon';
@@ -35,6 +36,7 @@ type Props = {
   onOpenSet: (id: string) => void;
   onOpenNote: (id: string) => void;
   onOpenQuiz: (id: string) => void;
+  onOpenDeck: (id: string) => void;
   onOpenFolder: (id: string) => void;
   onLibrary: () => void;
   onClearRecent: (ids: string[]) => void;
@@ -64,12 +66,13 @@ export default function Home(props: Props) {
   const folders = folderStore.useAll();
   const notes = noteStore.useAll();
   const quizzes = quizStore.useAll();
+  const decks = deckStore.useAll();
   const [folderId, setFolderId] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const file = useRef<HTMLInputElement>(null);
-  const started = sets.length + notes.length + quizzes.length + folders.length > 0;
+  const started = sets.length + notes.length + quizzes.length + decks.length + folders.length > 0;
   const n = words(draft);
-  const itemsIn = (id: string) => [...sets, ...notes, ...quizzes].filter((item) => item.folderId === id).length + childFolders(folders, id).length;
+  const itemsIn = (id: string) => [...sets, ...notes, ...quizzes, ...decks].filter((item) => item.folderId === id).length + childFolders(folders, id).length;
 
   const all = [
     ...sets.map((s) => ({
@@ -90,6 +93,15 @@ export default function Home(props: Props) {
       meta: `Quiz, ${q.questions.length} ${q.questions.length === 1 ? 'question' : 'questions'}`,
       badge: q.last ? Math.round((q.last.correct / q.last.total) * 100) : null,
       open: () => props.onOpenQuiz(q.id)
+    })),
+    ...decks.map((d) => ({
+      id: d.id,
+      icon: 'slides' as IconName,
+      title: d.title,
+      at: d.updatedAt,
+      meta: `Presentation, ${d.slides.length} ${d.slides.length === 1 ? 'slide' : 'slides'}`,
+      badge: null,
+      open: () => props.onOpenDeck(d.id)
     }))
   ].sort((a, b) => b.at - a.at);
   const recent = all.filter((item) => !hidden.includes(item.id));

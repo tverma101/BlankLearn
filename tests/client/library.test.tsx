@@ -8,6 +8,7 @@ import { LIBRARY_SORT_KEY } from '../../src/client/librarySort';
 import { createNote, noteStore, noteTitle } from '../../src/client/notes';
 import { today } from '../../src/client/progress';
 import { createQuiz, quizStore, recordQuizOutcomes } from '../../src/client/quizzes';
+import { createDeck, deckStore } from '../../src/client/decks';
 import { loadRecent, recentIdFor, saveRecent, type RecentQuiz } from '../../src/client/recent';
 import { resetSaveHealth } from '../../src/client/saveHealth';
 import { updateStoredProgress } from '../../src/client/studyStore';
@@ -41,6 +42,7 @@ function setup(overrides: Partial<LibraryPageProps> = {}) {
     onOpenMode: vi.fn(),
     onOpenNote: vi.fn(),
     onOpenQuiz: vi.fn(),
+    onOpenDeck: vi.fn(),
     onNewNote: vi.fn(),
     onNewSet: vi.fn(),
     onMakeWithAi: vi.fn(),
@@ -712,6 +714,38 @@ describe('moving and deleting rows', () => {
     expect(quizStore.get(quiz.id)).toBeUndefined();
     pressUndo(props);
     expect(quizStore.get(quiz.id)?.title).toBe('Cell quiz');
+  });
+
+  it('lists a presentation with its slide count, filters, finds and opens it, and deletes it with Undo', () => {
+    const slide = (title: string, points: string[] = []) => ({ layout: 'points' as const, title, subtitle: '', points, body: '', quote: '', by: '', big: '', visual: '', notes: '' });
+    const deck = createDeck({ spec: { title: 'Cells talk', theme: 'auto', slides: [slide('Cells talk'), slide('Parts', ['Membrane controls entry'])] } })!;
+    const { props } = setup({ sets: [makeSet('Rivers'), makeSet('Atoms'), makeSet('Poems')] });
+    const row = screen.getByText('Cells talk').closest('li')!;
+    expect(row.textContent).toContain('2 slides');
+    const tabs = screen.getByRole('group', { name: 'Filter by type' });
+    fireEvent.click(within(tabs).getByRole('button', { name: 'Presentations' }));
+    expect(screen.queryByText('Rivers')).toBeNull();
+    fireEvent.click(within(tabs).getByRole('button', { name: 'All' }));
+    fireEvent.change(screen.getByLabelText('Search library'), { target: { value: 'membrane' } });
+    expect(screen.getByText('Cells talk')).toBeTruthy();
+    expect(screen.queryByText('Rivers')).toBeNull();
+    fireEvent.click(screen.getByText('Cells talk'));
+    expect(props.onOpenDeck).toHaveBeenCalledWith(deck.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Cells talk' }));
+    expect(deckStore.get(deck.id)).toBeUndefined();
+    pressUndo(props);
+    expect(deckStore.get(deck.id)?.title).toBe('Cells talk');
+  });
+
+  it('deleting a folder moves its presentations up too', () => {
+    const biology = createFolder('Biology')!;
+    const deck = createDeck({ spec: { title: 'Cells talk', theme: 'auto', slides: [{ layout: 'title', title: 'Cells talk', subtitle: '', points: [], body: '', quote: '', by: '', big: '', visual: '', notes: '' }] }, folderId: biology.id })!;
+    const { props } = setup({ sets: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(deckStore.get(deck.id)?.folderId).toBeNull();
+    pressUndo(props);
+    expect(deckStore.get(deck.id)?.folderId).toBe(biology.id);
   });
 
   it('lets the reviews-per-day field be cleared and retyped while focused', () => {

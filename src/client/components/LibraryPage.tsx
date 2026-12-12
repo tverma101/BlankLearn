@@ -1,5 +1,5 @@
 /**
- * The library: folders first, then notes, sets and quizzes in one list.
+ * The library: folders first, then notes, sets, quizzes and presentations in one list.
  * Search looks everywhere; rows can be ticked for set actions, dragged onto
  * a folder, or moved from the keyboard with "Move to folder".
  */
@@ -24,6 +24,7 @@ import {
 import { createNotes, noteStore, notePreview, noteTitle, type Note } from '../notes';
 import type { ImportedCardGroup, ImportedNoteFile } from '../importFiles';
 import { quizStore, type Quiz } from '../quizzes';
+import { deckStore, deckText, type Deck } from '../decks';
 import { activeReviewItems, dueCount, quizDueCount, quizzesDueCount } from '../progress';
 import { DEFAULT_EXAM_CAPACITY, MAX_EXAM_CAPACITY, todayInputValue, validExamCapacity, validExamDate } from '../exam';
 import { loadRecent, type RecentQuiz } from '../recent';
@@ -54,6 +55,7 @@ export type LibraryPageProps = {
   onOpenMode: (id: string, mode: Mode) => void;
   onOpenNote: (id: string) => void;
   onOpenQuiz: (id: string) => void;
+  onOpenDeck: (id: string) => void;
   onNewNote: (folderId: string | null) => void;
   onNewSet: (folderId: string | null) => void;
   onMakeWithAi: (folderId: string | null) => void;
@@ -72,7 +74,7 @@ export type LibraryPageProps = {
   showToast: (toast: ToastValue) => void;
 };
 
-type Kind = 'set' | 'note' | 'quiz';
+type Kind = 'set' | 'note' | 'quiz' | 'deck';
 type Tab = 'all' | Kind;
 type Item = {
   kind: Kind;
@@ -83,10 +85,13 @@ type Item = {
   set?: RecentQuiz;
   note?: Note;
   quiz?: Quiz;
+  deck?: Deck;
 };
 type Payload = { kind: Kind; id: string; ids?: readonly string[] };
 
-const KIND_ICON: Record<Kind, 'set' | 'blanks' | 'test'> = { set: 'set', note: 'blanks', quiz: 'test' };
+const KIND_ICON: Record<Kind, 'set' | 'blanks' | 'test' | 'slides'> = { set: 'set', note: 'blanks', quiz: 'test', deck: 'slides' };
+const KIND_COLOR: Record<Kind, string> = { set: 'cobalt', note: 'mint', quiz: 'violet', deck: 'amber' };
+const KIND_PLURAL: Record<Kind, string> = { set: 'sets', note: 'notes', quiz: 'quizzes', deck: 'presentations' };
 
 /** Search text with accents and spacing folded away, so "cafe" finds "Café" and a line break reads as a space. */
 const fold = (s: string) =>
@@ -163,6 +168,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   const folders = folderStore.useAll();
   const notes = noteStore.useAll();
   const quizzes = quizStore.useAll();
+  const decks = deckStore.useAll();
 
   const [search, setSearch] = useState('');
   const [sort, setSortState] = useState<LibrarySort>(readLibrarySort);
@@ -240,7 +246,8 @@ export default function LibraryPage(props: LibraryPageProps) {
   const allItems: Item[] = [
     ...sets.map((set) => ({ kind: 'set' as const, id: set.id, title: set.title, folderId: inFolder(set.folderId), updatedAt: set.updatedAt, set })),
     ...notes.map((note) => ({ kind: 'note' as const, id: note.id, title: noteTitle(note), folderId: inFolder(note.folderId), updatedAt: note.updatedAt, note })),
-    ...quizzes.map((quiz) => ({ kind: 'quiz' as const, id: quiz.id, title: quiz.title, folderId: inFolder(quiz.folderId), updatedAt: quiz.updatedAt, quiz }))
+    ...quizzes.map((quiz) => ({ kind: 'quiz' as const, id: quiz.id, title: quiz.title, folderId: inFolder(quiz.folderId), updatedAt: quiz.updatedAt, quiz })),
+    ...decks.map((deck) => ({ kind: 'deck' as const, id: deck.id, title: deck.title, folderId: inFolder(deck.folderId), updatedAt: deck.updatedAt, deck }))
   ];
   // Folded once per library contents, not per search keystroke: a restored
   // library can hold tens of megabytes of note text.
@@ -252,8 +259,9 @@ export default function LibraryPage(props: LibraryPageProps) {
       const quizText = quiz.questions.map((q) => `${q.prompt} ${q.choices.join(' ')} ${q.why}`).join(' ');
       map.set(quiz.id, { title: fold(quiz.title), body: fold(quizText) });
     }
+    for (const deck of decks) map.set(deck.id, { title: fold(deck.title), body: fold(deckText(deck)) });
     return map;
-  }, [sets, notes, quizzes]);
+  }, [sets, notes, quizzes, decks]);
   const matches = (item: Item): boolean => {
     const folded = foldedById.get(item.id);
     return Boolean(folded && (folded.title.includes(query) || folded.body.includes(query)));
@@ -263,14 +271,22 @@ export default function LibraryPage(props: LibraryPageProps) {
     ? folders.filter((f) => fold(f.name).includes(query))
     : childFolders(folders, currentId);
 
-  const presentKinds = (['note', 'set', 'quiz'] as Kind[]).filter((k) => scoped.some((i) => i.kind === k));
+  const presentKinds = (['note', 'set', 'quiz', 'deck'] as Kind[]).filter((k) => scoped.some((i) => i.kind === k));
   // A filter chosen elsewhere (another folder, a search) may name a type that
   // is not here; fall back to everything instead of hiding what there is.
   const effTab: Tab = tab === 'all' || presentKinds.includes(tab) ? tab : 'all';
   // The search count's total is everything the tab searches: every kind (and
   // folders) on All, just that kind on its tab, where folders are not shown.
   const searchTotal =
-    effTab === 'all' ? allItems.length + folders.length : effTab === 'set' ? sets.length : effTab === 'note' ? notes.length : quizzes.length;
+    effTab === 'all'
+      ? allItems.length + folders.length
+      : effTab === 'set'
+        ? sets.length
+        : effTab === 'note'
+          ? notes.length
+          : effTab === 'quiz'
+            ? quizzes.length
+            : decks.length;
   const visible = effTab === 'all' ? scoped : scoped.filter((i) => i.kind === effTab);
   const scopedSets = scoped.filter((i) => i.kind === 'set').map((i) => i.set!);
   const orderedSets = sortLibrary(scopedSets, sort, day);
@@ -295,8 +311,8 @@ export default function LibraryPage(props: LibraryPageProps) {
 
   const totalDue = sets.reduce((n, s) => n + dueCount(loadProgress(s.id), day), 0) + quizzesDueCount(quizzes, day);
   const setsMemorized = sets.reduce((n, s) => n + activeReviewItems(loadProgress(s.id)).filter(([, r]) => r.box === TOP_BOX).length, 0);
-  const libraryEmpty = sets.length === 0 && notes.length === 0 && quizzes.length === 0 && folders.length === 0;
-  const totalItems = sets.length + notes.length + quizzes.length;
+  const libraryEmpty = sets.length === 0 && notes.length === 0 && quizzes.length === 0 && decks.length === 0 && folders.length === 0;
+  const totalItems = sets.length + notes.length + quizzes.length + decks.length;
   const selectedSets = sets.filter((s) => selected.includes(s.id));
   const visibleSets = shown.filter((i) => i.kind === 'set').map((i) => i.set!);
 
@@ -316,12 +332,14 @@ export default function LibraryPage(props: LibraryPageProps) {
   const freshFolderOf = (kind: Kind, id: string): string | null => {
     if (kind === 'set') return normFolder(loadRecent().find((s) => s.id === id)?.folderId);
     if (kind === 'note') return normFolder(noteStore.get(id)?.folderId);
+    if (kind === 'deck') return normFolder(deckStore.get(id)?.folderId);
     return normFolder(quizStore.get(id)?.folderId);
   };
 
   const applyMove = (item: Item, folderId: string | null) => {
     if (item.kind === 'set') props.onMoveSets([item.id], folderId);
     else if (item.kind === 'note') noteStore.change(item.id, (n) => ({ ...n, folderId }));
+    else if (item.kind === 'deck') deckStore.change(item.id, (d) => ({ ...d, folderId }));
     else quizStore.change(item.id, (q) => ({ ...q, folderId }));
   };
   const moveItem = (item: Item, folderId: string | null) => {
@@ -377,6 +395,16 @@ export default function LibraryPage(props: LibraryPageProps) {
     focusHeadingIfStranded();
   };
 
+  const deleteDeck = (deck: Deck) => {
+    deckStore.remove(deck.id);
+    showToast({
+      text: `Deleted ${deck.title}.`,
+      undo: () => deckStore.put(deck),
+      group: { key: 'delete-decks', count: 1, label: (n) => `Deleted ${n} presentations.` }
+    });
+    focusHeadingIfStranded();
+  };
+
   /** Deleting a folder moves everything in it to its parent; Undo puts it all back. */
   const deleteFolder = (folder: Folder) => {
     const parent = inFolder(folder.parentId);
@@ -384,18 +412,21 @@ export default function LibraryPage(props: LibraryPageProps) {
     const childSets = sets.filter((s) => inFolder(s.folderId) === folder.id);
     const childNotes = notes.filter((n) => inFolder(n.folderId) === folder.id);
     const childQuizzes = quizzes.filter((q) => inFolder(q.folderId) === folder.id);
+    const childDecks = decks.filter((d) => inFolder(d.folderId) === folder.id);
     // One write per collection, read fresh so a concurrent edit to a child's
     // text is kept: a per-item loop rewrote the whole list for every child.
-    const moveRows = (toFolder: string | null, noteIds: ReadonlySet<string>, quizIds: ReadonlySet<string>) => {
+    const moveRows = (toFolder: string | null, noteIds: ReadonlySet<string>, quizIds: ReadonlySet<string>, deckIds: ReadonlySet<string>) => {
       const movedNotes = noteStore.all().filter((n) => noteIds.has(n.id)).map((n) => ({ ...n, folderId: toFolder }));
       if (movedNotes.length) noteStore.put(...movedNotes);
       const movedQuizzes = quizStore.all().filter((q) => quizIds.has(q.id)).map((q) => ({ ...q, folderId: toFolder }));
       if (movedQuizzes.length) quizStore.put(...movedQuizzes);
+      const movedDecks = deckStore.all().filter((d) => deckIds.has(d.id)).map((d) => ({ ...d, folderId: toFolder }));
+      if (movedDecks.length) deckStore.put(...movedDecks);
     };
     const apply = (toFolder: string | null) => {
       subs.forEach((f) => folderStore.change(f.id, (row) => ({ ...row, parentId: toFolder })));
       if (childSets.length) props.onMoveSets(childSets.map((s) => s.id), toFolder);
-      moveRows(toFolder, new Set(childNotes.map((n) => n.id)), new Set(childQuizzes.map((q) => q.id)));
+      moveRows(toFolder, new Set(childNotes.map((n) => n.id)), new Set(childQuizzes.map((q) => q.id)), new Set(childDecks.map((d) => d.id)));
     };
     folderStore.remove(folder.id);
     apply(parent);
@@ -417,7 +448,8 @@ export default function LibraryPage(props: LibraryPageProps) {
         moveRows(
           folder.id,
           new Set(childNotes.filter((n) => freshFolderOf('note', n.id) === parent).map((n) => n.id)),
-          new Set(childQuizzes.filter((q) => freshFolderOf('quiz', q.id) === parent).map((q) => q.id))
+          new Set(childQuizzes.filter((q) => freshFolderOf('quiz', q.id) === parent).map((q) => q.id)),
+          new Set(childDecks.filter((d) => freshFolderOf('deck', d.id) === parent).map((d) => d.id))
         );
       }
     });
@@ -760,6 +792,9 @@ export default function LibraryPage(props: LibraryPageProps) {
       .filter(Boolean)
       .join(' · ');
 
+  const deckMetaOf = (item: Item): string =>
+    [`${item.deck?.slides.length ?? 0} slide${item.deck?.slides.length === 1 ? '' : 's'}`, formatDate(item.updatedAt), folderMeta(item)].filter(Boolean).join(' · ');
+
   const summaryParts: string[] = [];
   const count = (n: number, one: string, many: string) => n > 0 && summaryParts.push(`${n} ${n === 1 ? one : many}`);
   if (currentFolder) {
@@ -767,10 +802,12 @@ export default function LibraryPage(props: LibraryPageProps) {
     count(here.filter((item) => item.kind === 'set').length, 'set', 'sets');
     count(here.filter((item) => item.kind === 'note').length, 'note', 'notes');
     count(here.filter((item) => item.kind === 'quiz').length, 'quiz', 'quizzes');
+    count(here.filter((item) => item.kind === 'deck').length, 'presentation', 'presentations');
   } else if (sets.length) summaryParts.push(`${sets.length} ${sets.length === 1 ? 'set' : 'sets'} in this browser`);
   else if (totalItems) summaryParts.push(`${totalItems} ${totalItems === 1 ? 'item' : 'items'} in this browser`);
   if (!currentFolder && sets.length && notes.length) summaryParts.push(`${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`);
   if (!currentFolder && sets.length && quizzes.length) summaryParts.push(`${quizzes.length} ${quizzes.length === 1 ? 'quiz' : 'quizzes'}`);
+  if (!currentFolder && sets.length && decks.length) summaryParts.push(`${decks.length} ${decks.length === 1 ? 'presentation' : 'presentations'}`);
   if (!currentFolder && sets.length) summaryParts.push(`${totalDue} due today`, `${setsMemorized} memorized`);
 
   const shownFoldersVisible = effTab === 'all' || !searching ? shownFolders : [];
@@ -1028,7 +1065,7 @@ export default function LibraryPage(props: LibraryPageProps) {
               aria-pressed={effTab === kind}
               onClick={() => setTab(kind)}
             >
-              {kind === 'note' ? 'Notes' : kind === 'set' ? 'Sets' : 'Quizzes'}
+              {kind === 'note' ? 'Notes' : kind === 'set' ? 'Sets' : kind === 'quiz' ? 'Quizzes' : 'Presentations'}
             </button>
           ))}
         </div>
@@ -1036,7 +1073,7 @@ export default function LibraryPage(props: LibraryPageProps) {
       <div className="rule" aria-hidden="true" />
       {searching && shown.length === 0 && shownFoldersVisible.length === 0 && (
         <p className="meta lib-no-match">
-          {sets.length > 0 && notes.length === 0 && quizzes.length === 0 && folders.length === 0 ? (
+          {sets.length > 0 && notes.length === 0 && quizzes.length === 0 && decks.length === 0 && folders.length === 0 ? (
             <>No set matches “{search.trim()}”.</>
           ) : (
             <>Nothing matches “{search.trim()}”.</>
@@ -1101,16 +1138,22 @@ export default function LibraryPage(props: LibraryPageProps) {
                 const ticked = isSet && selected.includes(item.id);
                 const isOpen = isSet && item.id === openSetId;
                 const key = `${item.kind}-${item.id}`;
-                const meta = item.kind === 'set' ? setMeta(item) : item.kind === 'note' ? noteMetaOf(item) : quizMetaOf(item);
+                const meta = item.kind === 'set' ? setMeta(item) : item.kind === 'note' ? noteMetaOf(item) : item.kind === 'deck' ? deckMetaOf(item) : quizMetaOf(item);
                 const lead = (
                   <button
                     type="button"
                     className="lead"
                     onClick={() =>
-                      item.kind === 'set' ? props.onOpenSet(item.id) : item.kind === 'note' ? props.onOpenNote(item.id) : props.onOpenQuiz(item.id)
+                      item.kind === 'set'
+                        ? props.onOpenSet(item.id)
+                        : item.kind === 'note'
+                          ? props.onOpenNote(item.id)
+                          : item.kind === 'deck'
+                            ? props.onOpenDeck(item.id)
+                            : props.onOpenQuiz(item.id)
                     }
                   >
-                    <span className={`lib-type-icon c-${item.kind === 'set' ? 'cobalt' : item.kind === 'note' ? 'mint' : 'violet'}`} aria-hidden="true">
+                    <span className={`lib-type-icon c-${KIND_COLOR[item.kind]}`} aria-hidden="true">
                       <NavIcon name={KIND_ICON[item.kind]} />
                     </span>
                     {isSet &&
@@ -1201,6 +1244,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                           focusHeadingIfStranded();
                         } else if (item.kind === 'note' && item.note) deleteNote(item.note);
                         else if (item.kind === 'quiz' && item.quiz) deleteQuiz(item.quiz);
+                        else if (item.kind === 'deck' && item.deck) deleteDeck(item.deck);
                       }}
                     >
                       Delete
@@ -1252,7 +1296,7 @@ export default function LibraryPage(props: LibraryPageProps) {
           )}
           {effTab !== 'all' && shown.length === 0 && scoped.length > 0 && (
             <p className="meta">
-              No {effTab === 'note' ? 'notes' : effTab === 'set' ? 'sets' : 'quizzes'} here.
+              No {KIND_PLURAL[effTab]} here.
             </p>
           )}
           {effTab === 'all' && shown.length === 0 && shownFoldersVisible.length > 0 && !searching && (

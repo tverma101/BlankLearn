@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { clearRequestedChat, onChatRequest, publishChats, requestedChat } from '../ai/chatIndex';
 import { capTextGrowth } from '../capText';
 import { CANCELLED_RESULT, createdItems, resultDetail, resultHref, UNDO_MS, type ActionRecord, type AppTools } from '../ai/actions';
 import { runAgent, stopNote, type ToolRunner } from '../ai/agent';
@@ -34,6 +35,7 @@ import { modelInfo, resolveChoice, toolSupport, type AiChoice, type AiSettings }
 import { compactionCut, historyBudget, isTooLong, messagesAfter, summarizeHistory, summaryBlock, usableSummary, type ChatSummary } from '../ai/compaction';
 import { estimateContext, MAX_REPLY_TOKENS, overageMessage, type ContextEstimate } from '../ai/context';
 import { noteMarkdown, noteStore, noteTitle } from '../notes';
+import { createDeck } from '../decks';
 import { splitAtQuiz, quizFromReply } from '../ai/quizBlock';
 import { choicesFromReply, splitAtChoices, type ChoiceOption } from '../ai/choices';
 import { referenceBlock, type AiReference } from '../ai/references';
@@ -422,7 +424,8 @@ export default function Assistant({
   if (initial.current === null) {
     const saved = loadConversations();
     const threads = saved.length ? saved : [newConversation()];
-    const active = threads.find((c) => c.id === lastActiveId) ?? threads[0]!;
+    const wanted = (page && requestedChat()) || lastActiveId;
+    const active = threads.find((c) => c.id === wanted) ?? threads[0]!;
     initial.current = { threads, activeId: active.id };
   }
   const [threads, setThreads] = useState<Conversation[]>(initial.current.threads);
@@ -923,6 +926,11 @@ export default function Assistant({
         if (quiz) addUndo(() => app.undoItem('quiz', quiz.id, quiz.updatedAt));
         return quiz;
       },
+      createDeck: (input) => {
+        const deck = app.createDeck(input);
+        if (deck) addUndo(() => app.undoItem('deck', deck.id, deck.updatedAt));
+        return deck;
+      },
       createFolder: (name, parentId) => {
         // Making a folder whose name is taken returns the existing one; undo
         // may only remove a folder this chat actually made.
@@ -941,7 +949,12 @@ export default function Assistant({
         return moved;
       },
       moveItem: (kind, id, folderId) => {
-        const before = (kind === 'note' ? app.notes().find((n) => n.id === id)?.folderId : app.quizzes().find((q) => q.id === id)?.folderId) ?? null;
+        const before =
+          (kind === 'note'
+            ? app.notes().find((n) => n.id === id)?.folderId
+            : kind === 'deck'
+              ? app.decks().find((d) => d.id === id)?.folderId
+              : app.quizzes().find((q) => q.id === id)?.folderId) ?? null;
         const moved = app.moveItem(kind, id, folderId);
         if (moved) addUndo(() => app.moveItem(kind, id, before));
         return moved;
@@ -1400,6 +1413,7 @@ export default function Assistant({
   const visualHost: VisualHost = useMemo(
     () => ({
       ...(tools ? { data: { sets: tools.sets, progress: tools.progress, today: tools.today } } : {}),
+      onSaveDeck: (spec) => createDeck({ spec, folderId: null })?.id ?? null,
       ...(visualAsking
         ? {
             onAsk: (text: string) => {
@@ -1541,6 +1555,16 @@ export default function Assistant({
     setRenameId(null);
     setDeleteId(null);
   };
+
+  // The app sidebar lists recent chats; keep it current and open what it picks.
+  useEffect(() => publishChats(threads, activeId), [threads, activeId]);
+  const switchToRef = useRef(switchTo);
+  switchToRef.current = switchTo;
+  useEffect(() => {
+    if (!page) return;
+    clearRequestedChat();
+    return onChatRequest((id) => switchToRef.current(id));
+  }, [page]);
 
   const commitRename = (id: string) => {
     const title = renameText.replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -2258,25 +2282,32 @@ export default function Assistant({
           historyButtonRef.current?.focus();
         }}
       >
-        <div className="as-page-side" ref={pageSideRef}>
-          <div className="as-head">
-            <button type="button" className="btn btn-primary btn-sm" onClick={startNew}>
-              New chat
-            </button>
-          </div>
-          {storageAlert}
+        {/* One side panel: the app sidebar. Conversations slide in over the chat behind History. */}
+        <div className="as-page-side" ref={pageSideRef} aria-hidden={!historyOpen || undefined}>
+          <p className="as-page-side-title">Conversations</p>
           {historyList}
         </div>
+        {historyOpen && (
+          <button
+            type="button"
+            className="as-page-scrim"
+            aria-label="Close conversations"
+            tabIndex={-1}
+            onClick={() => {
+              setHistoryOpen(false);
+              historyButtonRef.current?.focus();
+            }}
+          />
+        )}
         <div className="as-page-main">
           <header className="as-head">
             <button
               type="button"
               ref={historyButtonRef}
-              className="btn btn-link as-page-history-btn"
+              className="btn btn-outline btn-sm as-page-history-btn"
               aria-expanded={historyOpen}
               onClick={() => {
                 setHistoryOpen(!historyOpen);
-                // This button shows only on narrow screens, where the list slides in over the chat.
                 if (!historyOpen) requestAnimationFrame(() => pageSideRef.current?.querySelector<HTMLElement>('button, input')?.focus());
               }}
             >
@@ -2285,7 +2316,12 @@ export default function Assistant({
             <h2 id="ask-heading" className="as-title">
               Ask AI
             </h2>
+            <span className="grow" />
+            <button type="button" className="btn btn-primary btn-sm" onClick={startNew}>
+              New chat
+            </button>
           </header>
+          {storageAlert}
           {windowNote}
           {log}
           {resolved && <div className="as-composer-wrap">{composer}</div>}

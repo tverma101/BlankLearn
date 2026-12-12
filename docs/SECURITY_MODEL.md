@@ -235,8 +235,10 @@ side panel while studying). It never touches the cloze engine, grading or answer
   tools and bad arguments go back to the model as errors.
 - **AI saves straight away, and only ever adds.** Asking for notes and then
   having to approve them was the wrong trade for a study app, so by default
-  tools create folders, notes, quizzes and sets, add cards, and move items
-  between folders without asking. A multi-part job can save several folders,
+  tools create folders, notes, quizzes, sets and presentations, add cards,
+  and move items between folders without asking. `create_presentation` saves
+  a new deck and `read_presentation` reads one; nothing changes or removes a
+  saved deck. A multi-part job can save several folders,
   notes, sets and quizzes through one checked `create_study_packs` call; its
   progress shows while it runs. Each save shows as a card in the chat with Undo,
   and Undo on a batch reverses every item that call made, newest first.
@@ -244,7 +246,7 @@ side panel while studying). It never touches the cloze engine, grading or answer
   that card instead. No tool can delete or overwrite study material in either
   setting; the one exception is memory entries, which the `memory` tool may
   add, change or remove as settings (each with Undo, each editable in
-  Settings → AI → Memory), never notes, sets, quizzes or cards. The study tools (`src/client/ai/studyTools.ts`, registered from
+  Settings → AI → Memory), never notes, sets, quizzes, presentations or cards. The study tools (`src/client/ai/studyTools.ts`, registered from
   `tools.ts`) keep the same rule: they read a saved quiz's questions and a
   set's cards by id, list what is due, report the hardest cards and quiz
   questions, make an engine blanks set from a saved note, merge sets into a

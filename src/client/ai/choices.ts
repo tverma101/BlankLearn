@@ -21,7 +21,7 @@ const MAX_SEND = 300;
 
 /** In-app addresses a choice may open: the same shapes open_screen allows. */
 const HREF_PATTERN =
-  /^#\/(?:library|review|dashboard|ask|create|settings(?:\/(?:general|study|data|ai|about))?|folder\/[a-z0-9]{1,40}|note\/[a-z0-9]{1,40}|quiz\/[a-z0-9]{1,40}|set\/[0-9a-z]{1,40}(?:\/(?:blanks|flashcards|learn|test|match|memory|arcade|blocks|recall))?)?$/;
+  /^#\/(?:library|review|dashboard|ask|create|settings(?:\/(?:general|study|data|ai|about))?|folder\/[a-z0-9]{1,40}|note\/[a-z0-9]{1,40}|quiz\/[a-z0-9]{1,40}|deck\/[a-z0-9]{1,40}|set\/[0-9a-z]{1,40}(?:\/(?:blanks|flashcards|learn|test|match|memory|arcade|blocks|recall))?)?$/;
 
 export const isChoiceHref = (v: unknown): v is string => typeof v === 'string' && HREF_PATTERN.test(v.trim());
 

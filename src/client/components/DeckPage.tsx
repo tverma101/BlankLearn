@@ -1,0 +1,201 @@
+import { useMemo, useRef, useState } from 'react';
+import { deckSource, deckStore, deckText, DECK_THEMES, type Deck } from '../decks';
+import type { Theme } from '../visuals/artifacts/design';
+import type { AskContext } from '../ai/ask';
+import type { ToastValue } from './Toast';
+import EmptyState from './EmptyState';
+import FolderPicker from './FolderPicker';
+import VisualBlock from './visuals/VisualBlock';
+import { VisualHostContext, type VisualHost } from './visuals/context';
+import '../styles/deck.css';
+
+type Props = {
+  deckId: string;
+  onBack: () => void;
+  onDeleted: (deck: Deck) => void;
+  onAsk?: (question: string, context?: AskContext) => void;
+  showToast: (t: ToastValue) => void;
+};
+
+const THEME_LABEL: Record<Theme, string> = {
+  auto: 'Match the app',
+  paper: 'Paper',
+  night: 'Night',
+  ocean: 'Ocean',
+  sunset: 'Sunset',
+  forest: 'Forest',
+  mono: 'Mono'
+};
+
+/** What the AI is given about a deck: its words, one slide per block. Data, never instructions. */
+const deckContext = (deck: Deck): AskContext => ({
+  label: `Deck: ${deck.title}`,
+  text: `My saved presentation “${deck.title}” (#/deck/${deck.id}), ${deck.slides.length} slides:\n${deck.slides
+    .map((s, i) => `Slide ${i + 1}: ${[s.title, s.subtitle, ...s.points.map((p) => `- ${p}`), s.body, s.quote, s.big].filter(Boolean).join('\n')}${s.notes ? `\nSpeaker notes: ${s.notes}` : ''}`)
+    .join('\n\n')}`
+});
+
+/**
+ * One saved presentation: its slides (stepped, presented full screen or
+ * printed by the slides view), its title, theme and folder, and a way to
+ * ask the AI for a better version, which comes back as a new deck.
+ */
+export default function DeckPage({ deckId, onBack, onDeleted, onAsk, showToast }: Props) {
+  const decks = deckStore.useAll();
+  const deck = decks.find((d) => d.id === deckId) ?? null;
+  const [titleDraft, setTitleDraft] = useState(() => deckStore.get(deckId)?.title ?? '');
+  const titleDirty = useRef(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const host = useMemo<VisualHost>(() => (onAsk ? { onAsk: (text) => onAsk(text) } : {}), [onAsk]);
+  const source = useMemo(() => (deck ? deckSource(deck) : ''), [deck]);
+
+  if (!deck) {
+    return (
+      <section className="deck-page" aria-label="Presentation">
+        <button type="button" className="btn btn-link deck-back" onClick={onBack}>
+          ← Back
+        </button>
+        <EmptyState
+          icon="set"
+          title="This presentation is gone"
+          actions={
+            <button type="button" className="btn btn-primary" onClick={onBack}>
+              Back
+            </button>
+          }
+        >
+          It may have been deleted in another tab.
+        </EmptyState>
+      </section>
+    );
+  }
+
+  const commitTitle = () => {
+    // Compare with the stored title: a rename from another tab survives a blur of an untouched field.
+    const fresh = deckStore.get(deck.id) ?? deck;
+    if (!titleDirty.current) {
+      setTitleDraft(fresh.title);
+      return;
+    }
+    titleDirty.current = false;
+    const title = titleDraft.trim().slice(0, 140);
+    if (title && title !== fresh.title) deckStore.change(deck.id, (d) => ({ ...d, title, updatedAt: Date.now() }));
+    else setTitleDraft(fresh.title);
+  };
+
+  const remove = () => {
+    const gone = deck;
+    deckStore.remove(deck.id);
+    showToast({ text: 'Presentation deleted.', undo: () => deckStore.put(gone) });
+    onDeleted(gone);
+  };
+
+  const words = deckText(deck).split(/\s+/).filter(Boolean).length;
+
+  return (
+    <VisualHostContext.Provider value={host}>
+      <section className="deck-page" aria-label={deck.title}>
+        <button type="button" className="btn btn-link deck-back" onClick={onBack}>
+          ← Back
+        </button>
+        <p className="deck-kicker">Presentation</p>
+        <label className="sr-only" htmlFor="deck-title">
+          Presentation title
+        </label>
+        <input
+          id="deck-title"
+          className="deck-title-input"
+          value={titleDraft}
+          maxLength={140}
+          onChange={(event) => {
+            titleDirty.current = true;
+            setTitleDraft(event.target.value);
+          }}
+          onBlur={commitTitle}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              (event.target as HTMLInputElement).blur();
+            }
+          }}
+        />
+        <p className="deck-meta">
+          <span>
+            {deck.slides.length} {deck.slides.length === 1 ? 'slide' : 'slides'}
+          </span>
+          <span>{words} words</span>
+          {deck.slides.some((s) => s.notes) && <span>Speaker notes</span>}
+        </p>
+        <div className="deck-settings">
+          <FolderPicker label="Folder" value={deck.folderId} onChange={(id) => deckStore.change(deck.id, (d) => ({ ...d, folderId: id }))} />
+          <span className="folder-picker">
+            <label className="folder-picker-label" htmlFor="deck-theme">
+              Slide colours
+            </label>
+            <select
+              id="deck-theme"
+              className="text-input folder-picker-select"
+              value={deck.theme}
+              onChange={(event) => {
+                const theme = event.target.value as Theme;
+                deckStore.change(deck.id, (d) => ({ ...d, theme, updatedAt: Date.now() }));
+              }}
+            >
+              {DECK_THEMES.map((t) => (
+                <option key={t} value={t}>
+                  {THEME_LABEL[t]}
+                </option>
+              ))}
+            </select>
+          </span>
+        </div>
+
+        <div className="deck-stage">
+          <VisualBlock kind="slides" source={source} writing={false} />
+        </div>
+
+        {onAsk && (
+          <div className="deck-actions">
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() =>
+                onAsk(
+                  'Review this presentation: say in a few lines what works and what to fix (clarity, order, too much text, missing visuals). Then save an improved version as a new deck with create_presentation in the same folder. Keep my original.',
+                  deckContext(deck)
+                )
+              }
+            >
+              Ask AI to improve it
+            </button>
+            <button
+              type="button"
+              className="btn btn-link"
+              onClick={() => onAsk('Quiz me on this presentation, one question at a time.', deckContext(deck))}
+            >
+              Quiz me on it
+            </button>
+          </div>
+        )}
+
+        <div className="deck-danger-zone">
+          {confirmDelete ? (
+            <>
+              <span>Delete this presentation?</span>
+              <button type="button" className="btn btn-danger" onClick={remove}>
+                Delete
+              </button>
+              <button type="button" className="btn btn-link" onClick={() => setConfirmDelete(false)}>
+                Cancel
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn btn-link btn-danger" onClick={() => setConfirmDelete(true)}>
+              Delete presentation
+            </button>
+          )}
+        </div>
+      </section>
+    </VisualHostContext.Provider>
+  );
+}

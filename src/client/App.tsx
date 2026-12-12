@@ -11,6 +11,7 @@ import { dueCount, quizzesDueCount, today } from './progress';
 import { folderPath, folderStore } from './folders';
 import { noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { quizStore } from './quizzes';
+import { deckStore } from './decks';
 import { readNotesFile } from './readNotes';
 import { capTextGrowth } from './capText';
 import { useLibrary, type LibrarySessionApi } from './useLibrary';
@@ -45,6 +46,7 @@ const Dashboard = lazy(() => import('./components/Dashboard'));
 const LibraryPage = lazy(() => import('./components/LibraryPage'));
 const NotePage = lazy(() => import('./components/NotePage'));
 const QuizPage = lazy(() => import('./components/QuizPage'));
+const DeckPage = lazy(() => import('./components/DeckPage'));
 const Review = lazy(() => import('./components/Review'));
 const Settings = lazy(() => import('./components/Settings'));
 
@@ -271,6 +273,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 onOpenMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
                 onOpenNote={(id) => goTo('note', id)}
                 onOpenQuiz={(id) => goTo('quiz', id)}
+                onOpenDeck={(id) => goTo('deck', id)}
                 onNewNote={(folderId) => newNote(folderId)}
                 onNewSet={newSet}
                 onMakeWithAi={(folderId) => openCreate({ folderId })}
@@ -377,6 +380,17 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               />
             )}
 
+            {view === 'deck' && itemId && (
+              <DeckPage
+                key={itemId}
+                deckId={itemId}
+                onBack={() => openFolder(deckStore.get(itemId)?.folderId ?? null)}
+                onDeleted={(deck) => openFolder(deck.folderId)}
+                onAsk={hasAi ? (text, context) => askAi(text, null, context) : undefined}
+                showToast={showToast}
+              />
+            )}
+
             {view === 'quiz' && itemId && (
               <QuizPage
                 key={itemId}
@@ -475,6 +489,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               onOpenSet={openSet}
               onOpenNote={(id) => goTo('note', id)}
               onOpenQuiz={(id) => goTo('quiz', id)}
+              onOpenDeck={(id) => goTo('deck', id)}
               onOpenFolder={openFolder}
               onLibrary={() => goTo('library')}
               onClearRecent={clearPickUp}

@@ -7,6 +7,7 @@ import { useToast } from './components/Toast';
 import { createFolder, type Folder } from './folders';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { createQuiz, type Quiz, type QuizQuestion } from './quizzes';
+import { deckStore } from './decks';
 import { canonicalSetId, type RecentQuiz } from './recent';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
 import { SAMPLE_MARKDOWN } from './sample';
@@ -87,7 +88,7 @@ export function useNavigation(deps: UseNavigationDeps) {
         setBusy(null);
       }
       // A folder, note or quiz would need its id back; the library is close enough.
-      if (next === 'review' && view !== 'review') setReviewReturn(view === 'folder' || view === 'note' || view === 'quiz' ? 'library' : view);
+      if (next === 'review' && view !== 'review') setReviewReturn(view === 'folder' || view === 'note' || view === 'quiz' || view === 'deck' ? 'library' : view);
       // The page itself replaces the panel.
       if (next === 'ask') setAskOpen(false);
       setItemId(id);
@@ -253,7 +254,9 @@ export function useNavigation(deps: UseNavigationDeps) {
               ? routeHash({ view, noteId: itemId ?? '' })
               : view === 'quiz'
                 ? routeHash({ view, quizId: itemId ?? '' })
-                : routeHash({ view });
+                : view === 'deck'
+                  ? routeHash({ view, deckId: itemId ?? '' })
+                  : routeHash({ view });
   const firstRouteSync = useRef(true);
   /** The next address replaces this one, so Back never returns to a page that is gone. */
   const replaceRoute = useRef(false);
@@ -303,6 +306,7 @@ export function useNavigation(deps: UseNavigationDeps) {
       title = `${found ? noteTitle(found) : 'Note'} · BlankLearn`;
     }
     else if (view === 'quiz') title = `${quizzes.find((q) => q.id === itemId)?.title ?? 'Quiz'} · BlankLearn`;
+    else if (view === 'deck') title = `${deckStore.get(itemId ?? '')?.title ?? 'Presentation'} · BlankLearn`;
     else if (view === 'set' && openSetId) title = `${mode === 'overview' ? quizTitle : `${modeLabel} · ${quizTitle}`} · BlankLearn`;
     else if (view === 'review') title = 'Review · BlankLearn';
     else if (view === 'notfound') title = 'Page not found · BlankLearn';
@@ -324,6 +328,7 @@ export function useNavigation(deps: UseNavigationDeps) {
         ...folders.map((f) => ({ id: `folder-${f.id}`, label: f.name, group: 'Folders', run: () => openFolder(f.id) })),
         ...notes.map((n) => ({ id: `note-${n.id}`, label: noteTitle(n), group: 'Notes', run: () => goTo('note', n.id) })),
         ...quizzes.map((q) => ({ id: `quiz-${q.id}`, label: q.title, group: 'Quizzes', run: () => goTo('quiz', q.id) })),
+        ...deckStore.all().map((d) => ({ id: `deck-${d.id}`, label: d.title, group: 'Presentations', keywords: 'slides deck', run: () => goTo('deck', d.id) })),
         ...recent.flatMap((item) => [
           { id: `set-${item.id}`, label: item.title, group: 'Sets', run: () => openRoute({ view: 'set', setId: item.id, mode: 'overview' }) },
           ...MODES.map((m) => ({

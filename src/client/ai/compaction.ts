@@ -107,7 +107,7 @@ function titleFromSummary(summary: string): string {
   return quoted?.trim() ?? '';
 }
 
-const LEDGER_KINDS: ReadonlySet<string> = new Set(['set', 'note', 'quiz', 'folder']);
+const LEDGER_KINDS: ReadonlySet<string> = new Set(['set', 'note', 'quiz', 'deck', 'folder']);
 
 /** Saved items from finished, not-undone actions in these messages. Older records give the link; titles come from the record when present. */
 export function createdFromMessages(messages: readonly ChatMessage[]): LedgerCreated[] {
@@ -122,7 +122,7 @@ export function createdFromMessages(messages: readonly ChatMessage[]): LedgerCre
         ? fromRecord
         : (() => {
             const href = a.href ?? '';
-            const parsed = /^#\/(set|note|quiz|folder)\/([a-z0-9-]{1,64})$/i.exec(href);
+            const parsed = /^#\/(set|note|quiz|deck|folder)\/([a-z0-9-]{1,64})$/i.exec(href);
             return parsed ? [{ kind: parsed[1]!.toLowerCase() as CreatedRef['kind'], id: parsed[2]!, title: titleFromSummary(a.summary) }] : [];
           })();
       for (const item of items) {

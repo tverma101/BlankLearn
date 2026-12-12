@@ -16,7 +16,7 @@ const ALLOWED = [
   /^blanklearn:recent:v1$/,
   /^blanklearn:set:v1:[a-z0-9]{6,24}$/,
   /^blanklearn:media:v1:[a-z0-9]{6,24}$/,
-  /^blanklearn:(?:folders|notes|quizzes):v1$/,
+  /^blanklearn:(?:folders|notes|quizzes|decks):v1$/,
   /^blanklearn:settings:v1$/,
   /^blanklearn:speech:v1$/,
   /^blanklearn:chat:v1$/,
@@ -38,7 +38,7 @@ const MAX_LIBRARY_CHARS = 60_000_000;
 // whole source notes, so it gets the library cap too: dropping it on restore
 // would lose the learner's card edits along with the draft.
 const maxCharsFor = (key: string) =>
-  key === 'blanklearn:recent:v1' || key === 'blanklearn:notes:v1' || key === 'blanklearn:quizzes:v1' || key.startsWith('blanklearn:set:v1:')
+  key === 'blanklearn:recent:v1' || key === 'blanklearn:notes:v1' || key === 'blanklearn:quizzes:v1' || key === 'blanklearn:decks:v1' || key.startsWith('blanklearn:set:v1:')
     ? MAX_LIBRARY_CHARS
     : MAX_VALUE_CHARS;
 
@@ -75,6 +75,7 @@ const DROPPED_LABELS: Record<string, string> = {
   'blanklearn:folders:v1': 'folders',
   'blanklearn:notes:v1': 'notes',
   'blanklearn:quizzes:v1': 'quizzes',
+  'blanklearn:decks:v1': 'presentations',
   'blanklearn:settings:v1': 'settings',
   'blanklearn:speech:v1': 'speech preferences',
   'blanklearn:chat:v1': 'chat history',
@@ -104,6 +105,7 @@ export function backupContents(backup: Pick<FullBackup, 'entries'>): string {
     [count('blanklearn:recent:v1'), 'set', 'sets'],
     [count('blanklearn:notes:v1'), 'note', 'notes'],
     [count('blanklearn:quizzes:v1'), 'quiz', 'quizzes'],
+    [count('blanklearn:decks:v1'), 'presentation', 'presentations'],
     [count('blanklearn:folders:v1'), 'folder', 'folders']
   ];
   return parts

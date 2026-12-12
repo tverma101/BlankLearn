@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expectNoHorizontalScroll } from './helpers';
 
 const MOCK = 'http://127.0.0.1:4319/v1';
 
@@ -239,6 +240,22 @@ test('Ask AI design tools: a deck presents full screen, a poster tests the learn
   await map.getByRole('button', { name: /^Hidden idea under Ribosome/ }).click();
   await expect(map.getByText('7 still hidden. Say each one, then tap it to check.')).toBeVisible();
   await expect(page.getByText(/Couldn’t draw/)).toHaveCount(0);
+
+  // The deck saves to the library once; its link opens it as a presentation that survives a reload.
+  await deck.getByRole('button', { name: 'Save to Library' }).click();
+  const saved = deck.getByRole('link', { name: 'Saved · Open in Library' });
+  await expect(saved).toBeVisible();
+  await saved.click();
+  await expect(page).toHaveURL(/#\/deck\/[a-z0-9]+$/);
+  await page.reload();
+  await expect(page.getByLabel('Presentation title')).toHaveValue('Photosynthesis');
+  await expect(page.getByRole('group', { name: 'Slide 1 of 4: Photosynthesis' })).toBeVisible();
+  await page.getByLabel('Slide colours').selectOption('night');
+  await expect(page.locator('.deck-stage .dz-theme-night')).toBeVisible();
+  await page.goto('/#/library');
+  const row = page.locator('li', { hasText: /4 slides/ });
+  await expect(row.getByText('Photosynthesis', { exact: true })).toBeVisible();
+  await expectNoHorizontalScroll(page, 'Library with a presentation');
 });
 
 /** A stereo 44.1 kHz 16-bit WAV of a tone, as an uploaded file would be. */

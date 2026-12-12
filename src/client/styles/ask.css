@@ -4,8 +4,10 @@
  * Colours come from styles.css variables, so light and dark follow along.
  */
 
-/* Page shell: sidebar + main column, full height. */
+/* Page shell: one column. The app sidebar is the only side panel; the
+   conversation list is a drawer that slides over the chat behind History. */
 .assistant.is-page {
+  position: relative;
   display: flex;
   flex-direction: row;
   height: 100%;
@@ -14,14 +16,30 @@
   color: var(--fg);
 }
 .as-page-side {
-  flex: none;
-  width: 280px;
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 40;
+  width: min(300px, 88vw);
   min-width: 0;
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--line);
   background: var(--card);
   min-height: 0;
+  transform: translateX(-102%);
+  transition: transform 160ms ease, visibility 0s linear 160ms;
+  visibility: hidden;
+}
+.assistant.is-page.is-history-open .as-page-side {
+  transform: none;
+  visibility: visible;
+  transition: transform 160ms ease;
+  box-shadow: 12px 0 32px rgba(0, 0, 0, 0.18);
+}
+.as-page-side-title { margin: 0; padding: 14px 16px 4px; font-size: 12px; font-weight: 600; color: var(--fg-3); }
+.as-page-scrim { position: absolute; inset: 0; z-index: 39; padding: 0; border: 0; background: rgba(0, 0, 0, 0.12); cursor: default; }
+@media (prefers-reduced-motion: reduce) {
+  .as-page-side, .assistant.is-page.is-history-open .as-page-side { transition: none; }
 }
 .as-page-side .as-history {
   flex: 1 1 auto;
@@ -62,9 +80,12 @@
   margin: 0 auto;
   box-sizing: border-box;
   border-bottom: 0;
-  padding-bottom: 4px;
+  padding: 12px 16px 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
-.as-page-history-btn { display: none; }
+.assistant.is-page .as-title { margin: 0; }
 
 /* Conversations: one quiet line each; their actions show on the row in use. */
 .as-history-head[hidden], .as-history-actions[hidden] { display: none; }
@@ -116,19 +137,7 @@
 .as-connect { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; width: 100%; box-sizing: border-box; max-width: 620px; margin: 8vh auto 0; padding: 0 16px; }
 .as-connect h2 { margin: 0; font: 600 22px/1.25 var(--font-display); }
 
-/* Narrow screens: the sidebar becomes a drawer behind the History button. */
 @media (max-width: 900px) {
-  .as-page-history-btn { display: inline-flex; }
-  .as-page-side {
-    position: fixed;
-    inset: 0 auto 0 0;
-    width: min(320px, 88vw);
-    z-index: 40;
-    transform: translateX(-102%);
-    transition: transform 160ms ease;
-    visibility: hidden;
-  }
-  .assistant.is-page.is-history-open .as-page-side { transform: none; visibility: visible; box-shadow: 12px 0 32px rgba(0, 0, 0, 0.35); }
   .as-page-main .as-composer-wrap { padding: 0 8px; }
   .as-page-main .as-log { padding: 14px 12px; }
   .as-starters { padding-top: 4vh; }
