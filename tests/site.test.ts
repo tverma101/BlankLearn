@@ -45,7 +45,8 @@ describe('Cloudflare site', () => {
   it('is static files only, with the study engine in the browser', () => {
     // A `main` script would put card building under the free plan's 10 ms CPU limit.
     expect(config).not.toHaveProperty('main');
-    expect(config.assets).toEqual({ directory: './dist-cloudflare' });
+    expect(config.assets).toEqual({ directory: './dist-cloudflare', not_found_handling: '404-page' });
+    expect(pkg.scripts['build:cloudflare']).toContain('cloudflare/404.html');
     expect(pkg.scripts['build:cloudflare']).toContain('VITE_STATIC_ENGINE=true');
     expect(pkg.scripts['build:cloudflare']).toContain('--outDir dist-cloudflare');
   });

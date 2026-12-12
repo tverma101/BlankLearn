@@ -14,7 +14,7 @@
     "bundle:check": "node scripts/bundle-budget.mjs",
     "build:server": "tsc -p tsconfig.server.json",
     "build:worker": "vite build --config vite.worker.config.ts",
-    "build:cloudflare": "VITE_STATIC_ENGINE=true vite build --outDir dist-cloudflare --emptyOutDir && cp cloudflare/_headers dist-cloudflare/_headers",
+    "build:cloudflare": "VITE_STATIC_ENGINE=true vite build --outDir dist-cloudflare --emptyOutDir && cp cloudflare/_headers cloudflare/404.html dist-cloudflare/",
     "preview:cloudflare": "npm run build:cloudflare && npx wrangler@4 dev",
     "deploy:cloudflare": "npm run typecheck && npm run build:cloudflare && npx wrangler@4 deploy",
     "start": "node dist-server/server/index.js",
