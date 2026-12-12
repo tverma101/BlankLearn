@@ -4,7 +4,8 @@
  * they change; the sidebar reads them and asks Ask AI to open one.
  */
 import { useEffect, useSyncExternalStore } from 'react';
-import { loadConversations, type Conversation } from './conversations';
+// Types only: the conversation store pulls in the chat code, which stays out of the first load.
+import type { Conversation } from './conversations';
 
 export type ChatEntry = { id: string; title: string };
 export type ChatIndex = { chats: readonly ChatEntry[]; activeId: string | null };
@@ -66,18 +67,21 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-/** The sidebar's view of the chats. The first read of the store waits until after the first paint. */
+/** The sidebar's view of the chats. The store is read once, in its own chunk, after the first paint. */
 export function useChatIndex(enabled = true): ChatIndex {
   const value = useSyncExternalStore(subscribe, () => index, () => index);
   useEffect(() => {
     if (!enabled || loaded) return;
-    const timer = setTimeout(() => {
-      if (loaded) return;
+    let live = true;
+    void import('./conversations').then(({ loadConversations }) => {
+      if (!live || loaded) return;
       loaded = true;
       index = { chats: entriesOf(loadConversations()), activeId: null };
       emit();
-    }, 0);
-    return () => clearTimeout(timer);
+    });
+    return () => {
+      live = false;
+    };
   }, [enabled]);
   return value;
 }
