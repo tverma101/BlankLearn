@@ -190,7 +190,14 @@ export function toTsv(cards: readonly CardPair[]): string {
 /** Notes for an import-only set: a heading and one "**term**: definition" item per card. */
 export function notesFromCards(title: string, cards: readonly CardPair[]): string {
   const safe = (s: string) => s.replace(/\s+/g, ' ').trim();
-  return [`# ${safe(title) || 'Imported cards'}`, '', ...cards.map((c) => `- **${safe(c.term).replace(/\*\*/g, '')}**: ${safe(c.definition)}`), ''].join('\n');
+  const hasFence = (s: string) => s.includes('```') || s.includes('~~~');
+  const lines = cards.flatMap((c) => {
+    // clean() keeps fenced code on its own lines; flattening it would corrupt the code.
+    if (hasFence(c.term)) return [`- ${clean(c.term)}`, '', clean(c.definition)];
+    if (hasFence(c.definition)) return [`- **${safe(c.term).replace(/\*\*/g, '')}**:`, '', clean(c.definition)];
+    return [`- **${safe(c.term).replace(/\*\*/g, '')}**: ${safe(c.definition)}`];
+  });
+  return [`# ${safe(title) || 'Imported cards'}`, '', ...lines, ''].join('\n');
 }
 
 export const BACKUP_FORMAT = 'blanklearn-set-v1';

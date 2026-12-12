@@ -137,6 +137,17 @@ describe('notesFromCards', () => {
     expect(terms).toEqual(expect.arrayContaining(['Glycolysis', 'Osmosis']));
   });
 
+  it('keeps a fenced code block in a definition on its own lines', () => {
+    const code = '```js\nfor (let i = 0;\n  i < 3; i++) {}\n```';
+    const notes = notesFromCards('Code', [
+      { term: 'Loop', definition: code },
+      { term: 'Plain', definition: 'A normal card.' }
+    ]);
+    expect(notes).toContain(code);
+    expect(notes).not.toContain('```js for');
+    expect(notes).toContain('- **Plain**: A normal card.');
+  });
+
   it('round-trips long explicit cards unchanged and still studies them', () => {
     const pairs = [
       {
