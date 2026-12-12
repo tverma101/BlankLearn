@@ -7,7 +7,7 @@ import { useToast } from './components/Toast';
 import { createFolder, type Folder } from './folders';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { createQuiz, type Quiz, type QuizQuestion } from './quizzes';
-import { deckStore } from './decks';
+import { createBlankDeck, deckStore } from './decks';
 import { canonicalSetId, type RecentQuiz } from './recent';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
 import { SAMPLE_MARKDOWN } from './sample';
@@ -174,6 +174,17 @@ export function useNavigation(deps: UseNavigationDeps) {
   const openSet = (id: string) => (id === openSetId ? goTo('set') : openRoute({ view: 'set', setId: id, mode: 'overview' }));
   const openFolder = (id: string | null) => goTo(id ? 'folder' : 'library', id);
   const newNote = (folderId: string | null = null, body = '') => goTo('note', createNote({ body, folderId }).id);
+  /** A deck just started blank opens in edit mode; the flag clears when its page is left. */
+  const [startEditingDeckId, setStartEditingDeckId] = useState<string | null>(null);
+  const newDeck = (folderId: string | null = null) => {
+    const deck = createBlankDeck({ folderId });
+    if (!deck) return;
+    setStartEditingDeckId(deck.id);
+    goTo('deck', deck.id);
+  };
+  useEffect(() => {
+    if (startEditingDeckId && !(view === 'deck' && itemId === startEditingDeckId)) setStartEditingDeckId(null);
+  }, [view, itemId, startEditingDeckId]);
   const newFolder = (name: string, parentId: string | null = null) => {
     const folder = createFolder(name, parentId);
     if (folder) openFolder(folder.id);
@@ -340,6 +351,7 @@ export function useNavigation(deps: UseNavigationDeps) {
           }))
         ]),
         { id: 'new-note', label: 'New note', group: 'Actions', keywords: 'write', run: () => newNote() },
+        { id: 'new-presentation', label: 'New presentation', group: 'Actions', keywords: 'slides deck blank', run: () => newDeck() },
         { id: 'ask', label: 'Ask AI in the side panel', group: 'Actions', hint: `${MOD_KEY}J`, run: () => setAskOpen(true) },
         {
           id: 'import',
@@ -380,5 +392,5 @@ export function useNavigation(deps: UseNavigationDeps) {
       ]
     : [];
 
-  return { view, setView, itemId, settingsSection, createFrom, reviewReturn, goTo, openRoute, openSettings, openCreate, openSet, openFolder, newNote, newFolder, newSet, makeSetFromNote, saveMade, openReview, closeReview, openMode, replaceRoute, buildCommands };
+  return { view, setView, itemId, settingsSection, createFrom, reviewReturn, goTo, openRoute, openSettings, openCreate, openSet, openFolder, newNote, newDeck, startEditingDeckId, newFolder, newSet, makeSetFromNote, saveMade, openReview, closeReview, openMode, replaceRoute, buildCommands };
 }

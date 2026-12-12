@@ -33,8 +33,11 @@ export type Deck = {
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
 
-/** Field caps, the same as the slide parser's. */
-const CAPS = { title: 140, subtitle: 240, point: 240, body: 600, quote: 400, by: 120, big: 24, visual: 6_200, notes: 1_500 };
+/** Field caps, the same as the slide parser's. Editors reuse these rather than copying them. */
+export const DECK_SLIDE_CAPS = { title: 140, subtitle: 240, point: 240, body: 600, quote: 400, by: 120, big: 24, visual: 6_200, notes: 1_500 } as const;
+const CAPS = DECK_SLIDE_CAPS;
+/** The most points one slide may draw, as the parser keeps them. */
+export const DECK_MAX_POINTS = 8;
 
 /** One stored slide, or null when it shows nothing. */
 export function parseDeckSlide(value: unknown): Slide | null {
@@ -46,7 +49,7 @@ export function parseDeckSlide(value: unknown): Slide | null {
     subtitle: text(v.subtitle, CAPS.subtitle).trim(),
     points: (Array.isArray(v.points) ? v.points : [])
       .filter((p): p is string => typeof p === 'string' && p.trim() !== '')
-      .slice(0, 8)
+      .slice(0, DECK_MAX_POINTS)
       .map((p) => p.trim().slice(0, CAPS.point)),
     body: text(v.body, CAPS.body),
     quote: text(v.quote, CAPS.quote).trim(),
@@ -85,6 +88,26 @@ export const deckStore = createCollection<Deck>(DECKS_KEY, parseDeck);
 export function createDeck(input: { spec: SlidesSpec; folderId?: string | null }): Deck | null {
   const now = Date.now();
   const deck = parseDeck({ ...input.spec, id: newId(now), folderId: input.folderId ?? null, createdAt: now, updatedAt: now });
+  if (!deck) return null;
+  deckStore.put(deck);
+  return deck;
+}
+
+/** A new deck's name until its first slide has a title. */
+export const UNTITLED_DECK = 'Untitled presentation';
+
+/** A new blank presentation: one title slide, ready to edit. */
+export function createBlankDeck(input: { folderId?: string | null } = {}): Deck | null {
+  const now = Date.now();
+  const deck = parseDeck({
+    id: newId(now),
+    title: UNTITLED_DECK,
+    folderId: input.folderId ?? null,
+    theme: 'auto',
+    createdAt: now,
+    updatedAt: now,
+    slides: [{ layout: 'title', title: UNTITLED_DECK, subtitle: '', points: [], body: '', quote: '', by: '', big: '', visual: '', notes: '' }]
+  });
   if (!deck) return null;
   deckStore.put(deck);
   return deck;

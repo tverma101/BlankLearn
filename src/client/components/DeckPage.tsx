@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { deckSource, deckStore, deckText, DECK_THEMES, type Deck } from '../decks';
 import type { Theme } from '../visuals/artifacts/design';
 import type { AskContext } from '../ai/ask';
@@ -9,12 +9,17 @@ import VisualBlock from './visuals/VisualBlock';
 import { VisualHostContext, type VisualHost } from './visuals/context';
 import '../styles/deck.css';
 
+/** The slide editor is its own chunk: reading a deck never pays for it. */
+const DeckEditor = lazy(() => import('./DeckEditor'));
+
 type Props = {
   deckId: string;
   onBack: () => void;
   onDeleted: (deck: Deck) => void;
   onAsk?: (question: string, context?: AskContext) => void;
   showToast: (t: ToastValue) => void;
+  /** A deck just started blank opens already editing. */
+  startEditing?: boolean;
 };
 
 const THEME_LABEL: Record<Theme, string> = {
@@ -40,14 +45,21 @@ const deckContext = (deck: Deck): AskContext => ({
  * printed by the slides view), its title, theme and folder, and a way to
  * ask the AI for a better version, which comes back as a new deck.
  */
-export default function DeckPage({ deckId, onBack, onDeleted, onAsk, showToast }: Props) {
+export default function DeckPage({ deckId, onBack, onDeleted, onAsk, showToast, startEditing = false }: Props) {
   const decks = deckStore.useAll();
   const deck = decks.find((d) => d.id === deckId) ?? null;
   const [titleDraft, setTitleDraft] = useState(() => deckStore.get(deckId)?.title ?? '');
   const titleDirty = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editing, setEditing] = useState(startEditing);
+  const editButtonRef = useRef<HTMLButtonElement>(null);
   const host = useMemo<VisualHost>(() => (onAsk ? { onAsk: (text) => onAsk(text) } : {}), [onAsk]);
   const source = useMemo(() => (deck ? deckSource(deck) : ''), [deck]);
+  // The editor names a new deck after its first slide, and another tab may rename it.
+  const storedTitle = deck?.title;
+  useEffect(() => {
+    if (storedTitle !== undefined && !titleDirty.current) setTitleDraft(storedTitle);
+  }, [storedTitle]);
 
   if (!deck) {
     return (
@@ -150,51 +162,77 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, showToast }
           </span>
         </div>
 
-        <div className="deck-stage">
-          <VisualBlock kind="slides" source={source} writing={false} />
-        </div>
+        {editing ? (
+          <Suspense
+            fallback={
+              <p className="deck-meta" aria-busy="true">
+                Loading the editor…
+              </p>
+            }
+          >
+            <DeckEditor
+              deck={deck}
+              showToast={showToast}
+              onDone={() => {
+                setEditing(false);
+                requestAnimationFrame(() => editButtonRef.current?.focus({ preventScroll: false }));
+              }}
+            />
+          </Suspense>
+        ) : (
+          <>
+            <div className="deck-stage">
+              <VisualBlock kind="slides" source={source} writing={false} />
+            </div>
 
-        {onAsk && (
-          <div className="deck-actions">
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() =>
-                onAsk(
-                  'Review this presentation: say in a few lines what works and what to fix (clarity, order, too much text, missing visuals). Then save an improved version as a new deck with create_presentation in the same folder. Keep my original.',
-                  deckContext(deck)
-                )
-              }
-            >
-              Ask AI to improve it
-            </button>
-            <button
-              type="button"
-              className="btn btn-link"
-              onClick={() => onAsk('Quiz me on this presentation, one question at a time.', deckContext(deck))}
-            >
-              Quiz me on it
-            </button>
-          </div>
+            <div className="deck-actions">
+              <button ref={editButtonRef} type="button" className="btn btn-primary" onClick={() => setEditing(true)}>
+                Edit slides
+              </button>
+              {onAsk && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() =>
+                      onAsk(
+                        'Review this presentation: say in a few lines what works and what to fix (clarity, order, too much text, missing visuals). Then save an improved version as a new deck with create_presentation in the same folder. Keep my original.',
+                        deckContext(deck)
+                      )
+                    }
+                  >
+                    Ask AI to improve it
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-link"
+                    onClick={() => onAsk('Quiz me on this presentation, one question at a time.', deckContext(deck))}
+                  >
+                    Quiz me on it
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className="deck-danger-zone">
+              {confirmDelete ? (
+                <>
+                  <span>Delete this presentation?</span>
+                  <button type="button" className="btn btn-danger" onClick={remove}>
+                    Delete
+                  </button>
+                  <button type="button" className="btn btn-link" onClick={() => setConfirmDelete(false)}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="btn btn-link btn-danger" onClick={() => setConfirmDelete(true)}>
+                  Delete presentation
+                </button>
+              )}
+            </div>
+          </>
         )}
-
-        <div className="deck-danger-zone">
-          {confirmDelete ? (
-            <>
-              <span>Delete this presentation?</span>
-              <button type="button" className="btn btn-danger" onClick={remove}>
-                Delete
-              </button>
-              <button type="button" className="btn btn-link" onClick={() => setConfirmDelete(false)}>
-                Cancel
-              </button>
-            </>
-          ) : (
-            <button type="button" className="btn btn-link btn-danger" onClick={() => setConfirmDelete(true)}>
-              Delete presentation
-            </button>
-          )}
-        </div>
       </section>
     </VisualHostContext.Provider>
   );

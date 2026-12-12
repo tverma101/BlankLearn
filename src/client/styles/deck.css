@@ -12,3 +12,116 @@
 .deck-stage { min-width: 0; }
 .deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .deck-danger-zone { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+
+/* --- slide editor (DeckEditor.tsx, loaded only in edit mode) --------------------------- */
+/* Room to work: the page widens and drops what only a reader needs. */
+.deck-page:has(.deck-editor) { max-width: min(1320px, 100%); gap: 10px; }
+.deck-page:has(.deck-editor) :is(.deck-kicker, .deck-meta) { display: none; }
+.deck-editor { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+.deck-bar { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 0; background: var(--stage); border-block: 1px solid var(--line); }
+.deck-bar .btn { margin-left: 6px; }
+.deck-bar-rule { width: 1px; height: 20px; margin: 0 6px; background: var(--line-strong); }
+.deck-status { font-size: 13px; }
+.deck-tool { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 34px; height: 34px; padding: 0 8px; border: 0; background: transparent; color: var(--fg); font: 500 13px/1 var(--font-sans); cursor: pointer; }
+.deck-tool:hover:not(:disabled), .deck-tool[aria-expanded='true'] { background: var(--card-strong); }
+.deck-tool:disabled { opacity: 0.35; cursor: default; }
+.deck-tool:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.deck-tool.is-new { padding-right: 6px; }
+.deck-tool.is-new + .deck-menu-wrap .deck-tool { min-width: 24px; padding: 0 2px; }
+.deck-bar-sketch { width: 28px; height: 16px; color: var(--fg-2); box-shadow: 0 0 0 1px var(--line-strong); }
+.deck-menu-wrap { position: relative; }
+.deck-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; display: grid; grid-template-columns: repeat(3, 104px); gap: 4px; padding: 8px; background: var(--stage); border: 1px solid var(--line-strong); box-shadow: 0 10px 30px rgb(0 0 0 / 0.18); }
+.deck-menu button { display: flex; flex-direction: column; gap: 6px; align-items: center; padding: 8px 4px; border: 0; background: transparent; color: var(--fg); font: 500 12px/1.2 var(--font-sans); cursor: pointer; }
+.deck-menu svg { width: 80px; height: 45px; background: var(--card); color: var(--fg-2); box-shadow: 0 0 0 1px var(--line-strong); }
+.deck-menu button:hover { background: var(--card-strong); }
+.deck-menu button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.deck-menu [aria-checked='true'] svg { box-shadow: 0 0 0 2px var(--rose); }
+
+.deck-work { display: grid; grid-template-columns: 186px minmax(0, 1fr); gap: 20px; align-items: start; min-width: 0; }
+.deck-thumbs { position: sticky; top: 62px; list-style: none; margin: 0; padding: 4px; display: flex; flex-direction: column; gap: 10px; max-height: calc(100dvh - 90px); overflow-y: auto; overscroll-behavior: contain; }
+.deck-thumbs > li { position: relative; flex: none; display: flex; gap: 8px; cursor: pointer; outline: none; }
+.deck-thumb-n { width: 16px; flex: none; text-align: right; font-size: 12px; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.deck-thumb { display: block; width: 144px; height: 81px; overflow: hidden; background: var(--dz-bg); box-shadow: 0 0 0 1px var(--line-strong); }
+/* Drawn at 720px and scaled, so a thumbnail is the slide itself and not a cramped copy. */
+.deck-thumb .dz-stage { display: block; width: 720px; transform: scale(0.2); transform-origin: 0 0; }
+.deck-thumbs > [aria-selected='false']:hover .deck-thumb { box-shadow: 0 0 0 1px var(--fg-2); }
+.deck-thumbs > [aria-selected='true'] .deck-thumb { box-shadow: 0 0 0 2px var(--rose); }
+.deck-thumbs > [aria-selected='true'] .deck-thumb-n { color: var(--fg); font-weight: 600; }
+.deck-thumbs > li:focus-visible .deck-thumb { box-shadow: 0 0 0 2px var(--rose), 0 0 0 4px var(--focus); }
+.deck-thumbs > .is-drop-before::before, .deck-thumbs > .is-drop-after::after { content: ''; position: absolute; left: 24px; right: 0; height: 3px; background: var(--focus); }
+.deck-thumbs > .is-drop-before::before { top: -7px; }
+.deck-thumbs > .is-drop-after::after { bottom: -4px; }
+
+.deck-desk { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* The whole slide stays in the window, as a slide tool's "fit" view keeps it. */
+.deck-canvas, .deck-panel { width: 100%; max-width: max(440px, calc((100dvh - 400px) * 16 / 9)); margin-inline: auto; box-sizing: border-box; }
+.deck-canvas .dz-frame { box-shadow: 0 1px 3px rgb(0 0 0 / 0.08), 0 8px 24px rgb(0 0 0 / 0.06); }
+.deck-hint { margin: 0; font-size: 13px; color: var(--fg-2); text-align: center; }
+
+/* Text typed on the slide: the copy in ::after sizes the box, the textarea fills it. */
+.deck-text { display: grid; min-width: 0; text-wrap: wrap; }
+.deck-text::after { content: attr(data-text) ' '; visibility: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.deck-text > textarea, .deck-text::after, .deck-text-drawn { grid-area: 1 / 1 / 2 / 2; min-width: 0; }
+.deck-text > textarea { width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; overflow-wrap: anywhere; resize: none; overflow: hidden; outline: 1px solid transparent; outline-offset: 0.6cqi; }
+.deck-text > textarea::placeholder { color: var(--dz-muted); opacity: 1; font-weight: inherit; }
+.deck-text > textarea:hover { outline: 1px dashed var(--dz-muted); }
+.deck-text > textarea:focus { outline: 2px solid var(--dz-accent); }
+.deck-text-drawn { pointer-events: none; }
+.deck-text.is-drawn:focus-within .deck-text-drawn { display: none; }
+.deck-text.is-drawn:not(:focus-within) > textarea { color: transparent; }
+.deck-text.is-drawn:not(:focus-within)::after { content: none; }
+.deck-body { margin-top: 1.8cqi; }
+.deck-body:first-child { margin-top: 0; }
+.deck-canvas .dz-quote .deck-by { display: flex; gap: 0.4em; }
+.deck-by .deck-text { flex: 1; }
+.deck-visual { position: relative; }
+.deck-visual-edit { position: absolute; inset: -1cqi; display: flex; align-items: flex-start; justify-content: flex-end; border: 0; background: transparent; cursor: pointer; }
+.deck-visual-edit span { padding: 6px 10px; background: var(--dz-fg); color: var(--dz-bg); font: 500 13px/1 var(--font-sans); opacity: 0; }
+.deck-visual-edit:is(:hover, :focus-visible) { outline: 1px dashed var(--dz-muted); }
+.deck-visual-edit:is(:hover, :focus-visible) span { opacity: 1; }
+.deck-visual-edit:focus-visible { outline: 2px solid var(--dz-accent); }
+.deck-visual-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; min-height: 28cqi; padding: 2cqi; border: 1px dashed var(--dz-muted); color: var(--dz-muted); font-size: 14px; text-align: center; }
+.deck-visual-empty button { padding: 9px 12px; border: 1px solid var(--dz-muted); background: var(--dz-bg); color: var(--dz-fg); font: 500 13px/1 var(--font-sans); cursor: pointer; }
+.deck-visual-empty button:hover { border-color: var(--dz-fg); }
+.deck-visual-empty button:focus-visible { outline: 2px solid var(--dz-accent); }
+
+.deck-more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 8px; font-size: 13px; color: var(--fg-2); }
+.deck-more button { padding: 4px 0; border: 0; background: transparent; color: var(--fg-2); font: 500 13px/1.2 var(--font-sans); cursor: pointer; }
+.deck-more button:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 4px; }
+
+.deck-panel { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.deck-panel-head { display: flex; align-items: baseline; justify-content: space-between; }
+.deck-panel h4, .deck-notes > span { margin: 0; font-size: 13px; font-weight: 600; color: var(--fg-2); }
+.deck-panel .text-input { width: 100%; box-sizing: border-box; }
+.deck-panel > .btn { align-self: flex-start; }
+.deck-code { font-family: var(--font-mono); font-size: 13px; }
+.deck-chart-top { display: flex; flex-wrap: wrap; gap: 8px; }
+.deck-chart-top .text-input { flex: 1 1 150px; width: auto; }
+.deck-seg { display: flex; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.deck-seg button { min-height: 38px; padding: 0 14px; border: 0; background: transparent; color: var(--fg); font: 500 13px/1 var(--font-sans); cursor: pointer; }
+.deck-seg button[aria-pressed='true'] { background: var(--cta); color: var(--on-cta); }
+.deck-chart-table { width: 100%; border-collapse: collapse; }
+.deck-chart-table th { padding: 2px 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--fg-2); }
+.deck-chart-table td { padding: 2px 4px 2px 0; }
+.deck-chart-table td:last-child, .deck-chart-table th:last-child { width: 34px; padding-right: 0; }
+
+@media (max-width: 900px) {
+  .deck-work { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .deck-thumbs { position: static; flex-direction: row; max-height: none; overflow: auto hidden; gap: 12px; }
+  .deck-thumbs > li { flex-direction: column-reverse; gap: 4px; }
+  .deck-thumb-n { width: auto; text-align: left; }
+  .deck-thumbs > .is-drop-before::before, .deck-thumbs > .is-drop-after::after { top: 0; bottom: 0; left: auto; right: auto; width: 3px; height: auto; }
+  .deck-thumbs > .is-drop-before::before { left: -7px; }
+  .deck-thumbs > .is-drop-after::after { right: -4px; }
+  .deck-canvas, .deck-panel { max-width: none; }
+  .deck-tool { min-width: 40px; height: 40px; }
+  /* iOS zooms the page into any field under 16px. */
+  .deck-text { font-size: max(16px, 1em); }
+  .deck-panel .text-input { font-size: 16px; }
+}
+@media (max-width: 520px) {
+  .deck-bar { position: static; }
+  .deck-bar-rule, .deck-bar .is-wide > span { display: none; }
+  .deck-menu { grid-template-columns: repeat(3, 1fr); position: fixed; left: 12px; right: 12px; top: auto; }
+}
