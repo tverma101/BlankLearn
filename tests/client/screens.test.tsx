@@ -297,6 +297,23 @@ describe('command palette', () => {
     await waitFor(() => expect(location.hash).toBe(`#/set/${id}/flashcards`));
   });
 
+  it('puts focus on the new screen after a jump, and back on the opener after Escape', async () => {
+    installFetch();
+    render(<App />);
+    const opener = screen.getByRole('button', { name: /Go to…/ });
+    opener.focus();
+    fireEvent.click(opener);
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Go to a screen, set or action' }), { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+
+    fireEvent.click(opener);
+    const input = screen.getByRole('combobox', { name: 'Go to a screen, set or action' });
+    fireEvent.change(input, { target: { value: 'dash' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(location.hash).toBe('#/dashboard'));
+    await waitFor(() => expect(document.activeElement?.id).toBe('document-panel'));
+  });
+
   it('finds an accented label typed without the accents', () => {
     const run = vi.fn();
     render(<CommandPalette commands={[{ id: 'n', label: 'Café notes', group: 'Notes', run }]} onClose={vi.fn()} />);
