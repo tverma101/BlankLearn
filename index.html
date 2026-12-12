@@ -15,13 +15,17 @@
     <title>BlankLearn</title>
     <script>
       // Set the theme before first paint: the saved choice, else light.
-      // "system" follows the device's setting.
+      // "system" follows the device's setting the same way the app resolves
+      // it (dark unless the device reports light), and the browser chrome
+      // colour follows, so dark never flashes behind white chrome.
       var a = 'light';
       try {
         a = localStorage.getItem('blanklearn:appearance') || 'light';
-        if (a === 'system') a = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        if (a === 'system') a = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
       } catch (e) {}
       if (a !== 'dark') document.documentElement.dataset.theme = 'light';
+      var themeMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeMeta) themeMeta.setAttribute('content', a === 'dark' ? '#0a0e0c' : '#ffffff');
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
