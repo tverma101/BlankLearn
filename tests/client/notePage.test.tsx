@@ -32,6 +32,15 @@ afterEach(() => {
 });
 
 describe('note page', () => {
+  it('caps a giant paste into the note body instead of storing it all', () => {
+    const note = createNote({ title: 'Big', body: 'The nucleus.' });
+    setup(note.id);
+    const area = screen.getByLabelText('Note body') as HTMLTextAreaElement;
+    fireEvent.change(area, { target: { value: 'word '.repeat(300_000) } });
+    expect(noteStore.get(note.id)?.body.length).toBeLessThanOrEqual(1_000_000);
+    expect(area.value.length).toBeLessThanOrEqual(1_000_000);
+  });
+
   it('says Not saved while the browser refuses writes', () => {
     const note = createNote({ title: 'Cells', body: 'The nucleus.' });
     setup(note.id);

@@ -207,6 +207,14 @@ describe('BlankLearn App flow', () => {
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById('document-panel')));
   });
 
+  it('caps a giant paste into the home notes box instead of holding it all', async () => {
+    installFetch();
+    render(<App />);
+    const area = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
+    fireEvent.change(area, { target: { value: 'word '.repeat(60_000) } });
+    expect(area.value.length).toBe(150_000);
+  });
+
   it('runs paste → difficulty → generate → type → check → retry incorrect → perfect score', async () => {
     const { calls } = installFetch();
     const writeText = vi.fn(async (_text: string) => undefined);

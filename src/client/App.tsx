@@ -39,6 +39,10 @@ import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './not
 import { createQuiz, quizStore, type QuizQuestion } from './quizzes';
 import { libraryTools } from './ai/libraryTools';
 import { byteLength, MAX_SOURCE_BYTES, readNotesFile, withFileTitle } from './readNotes';
+import { capTextGrowth } from './capText';
+
+/** Paste guard for the notes boxes: past this many characters the incoming text is cut (the 100 KB byte limit still decides at save). */
+const MAX_SOURCE_CHARS = 150_000;
 
 // Kept as an App export for existing callers and tests.
 export { readNotesFile };
@@ -1706,7 +1710,7 @@ export default function App() {
         className="feedback-input"
         value={source}
         onChange={(event) => {
-          setSource(event.target.value);
+          setSource(capTextGrowth(event.target.value, source, MAX_SOURCE_CHARS));
           if (notice) setNotice(null);
         }}
         onKeyDown={(event) => {
@@ -2382,9 +2386,10 @@ export default function App() {
               hidden={pickUpHidden}
               draft={draft}
               onDraft={(text) => {
-                setDraft(text);
+                const capped = capTextGrowth(text, draft, MAX_SOURCE_CHARS);
+                setDraft(capped);
                 if (notice) setNotice(null);
-                if (!text) {
+                if (!capped) {
                   setError(null);
                   setErrorOperation(null);
                 }

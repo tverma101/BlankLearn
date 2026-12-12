@@ -4,6 +4,10 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { editNote, noteMarkdown, noteStore, noteTitle, type Note } from '../notes';
+import { capTextGrowth } from '../capText';
+
+/** Paste guard for the body box; a saved longer note can still be edited down. */
+const MAX_NOTE_BODY_CHARS = 1_000_000;
 import { fileStem } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
 import { printViaBrowser, whenInPrintArea } from '../print';
@@ -295,7 +299,7 @@ export default function NotePage(props: NotePageProps) {
           value={body}
           placeholder="Start writing…"
           spellCheck={false}
-          onChange={(event) => write({ body: event.target.value })}
+          onChange={(event) => write({ body: capTextGrowth(event.target.value, body, MAX_NOTE_BODY_CHARS) })}
           onKeyDown={(event) => {
             if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
             const key = event.key.toLowerCase();
