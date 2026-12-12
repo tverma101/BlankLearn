@@ -299,7 +299,9 @@ export function NotePrintSheet({ markdown }: { markdown: string }) {
     <section className="print-sheet print-notes-sheet" aria-label="Note">
       <div className="print-notes">
         <Suspense fallback={<pre className="print-note-plain">{markdown}</pre>}>
-          <Markdown text={markdown} />
+          {/* The learner opened this note and chose to print it, exactly as
+              when reading it on screen: its pictures print too. */}
+          <Markdown text={markdown} images />
         </Suspense>
       </div>
     </section>

@@ -186,9 +186,28 @@ export default function NotePage(props: NotePageProps) {
     // frame is not enough for the chunk to load and render, so wait until the
     // real rendering is in the print area (bounded — a chunk that never loads
     // still prints the fallback rather than nothing).
-    void whenInPrintArea('.print-notes-sheet .chat-md').then(() => {
-      printViaBrowser(noteTitle(current()), () => setPrinting(false));
-    });
+    void whenInPrintArea('.print-notes-sheet .chat-md')
+      .then(async () => {
+        // Pictures load after the Markdown renders; printing before they
+        // arrive would leave blank boxes where the learner's images belong
+        // (bounded, so a picture that never loads still prints).
+        const images = [...document.querySelectorAll('.print-notes-sheet img')];
+        await Promise.all(
+          images.map(
+            (img) =>
+              (img as HTMLImageElement).complete ||
+              new Promise<void>((resolve) => {
+                const done = () => resolve();
+                img.addEventListener('load', done, { once: true });
+                img.addEventListener('error', done, { once: true });
+                setTimeout(done, 4000);
+              })
+          )
+        );
+      })
+      .then(() => {
+        printViaBrowser(noteTitle(current()), () => setPrinting(false));
+      });
   };
 
   const remove = () => {
