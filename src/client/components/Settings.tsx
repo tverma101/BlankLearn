@@ -143,14 +143,23 @@ export default function Settings({ section, onSection, settings, onChange, setCo
   const goalForm = (
     <form
       className="settings-inline"
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
         const goal = Math.round(Number(goalText));
         if (!Number.isFinite(goal) || goal < 1 || goal > 500) {
+          // Say why nothing saved, instead of silently snapping the field back.
+          // (noValidate above: the input's min/max would otherwise block the
+          // submit and swallow this message in some browsers, never show in others.)
           setGoalText(String(settings.dailyGoal));
+          focusStatus.current = true;
+          setStatus({ ok: false, text: 'Enter a whole number from 1 to 500.' });
           return;
         }
         onChange({ ...settings, dailyGoal: goal });
+        // Saving disables the Save button (nothing left to save); if it held
+        // focus, the status line takes it instead of dropping focus to the body.
+        focusStatus.current = true;
         setStatus({ ok: true, text: `Daily goal set to ${goal} answers.` });
       }}
     >
@@ -162,7 +171,10 @@ export default function Settings({ section, onSection, settings, onChange, setCo
         min={1}
         max={500}
         value={goalText}
-        onChange={(event) => setGoalText(event.target.value)}
+        onChange={(event) => {
+          setGoalText(event.target.value);
+          setStatus(null);
+        }}
       />
       <button type="submit" className="btn btn-link" disabled={goalText === String(settings.dailyGoal)}>
         Save

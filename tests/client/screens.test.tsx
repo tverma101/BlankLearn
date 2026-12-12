@@ -464,6 +464,26 @@ describe('settings', () => {
     expect((await screen.findByText('Today', { selector: 'dt' })).nextElementSibling?.textContent).toBe('0 / 35');
   });
 
+  it('explains an out-of-range daily goal instead of silently reverting it', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/study');
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Enter a whole number from 1 to 500.')).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').dailyGoal).toBeUndefined();
+  });
+
+  it('moves focus to the status line when saving the daily goal disables Save', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/study');
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '35' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const status = await screen.findByText('Daily goal set to 35 answers.');
+    await waitFor(() => expect(document.activeElement).toBe(status));
+  });
+
   it('follows another tab’s settings change without a reload', async () => {
     installFetch();
     history.replaceState(null, '', '/#/settings/study');
