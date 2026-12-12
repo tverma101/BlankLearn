@@ -130,6 +130,24 @@ describe('recorded provider streams', () => {
     }
   });
 
+  it('explains a Gemini reply blocked before it starts, instead of an empty reply', async () => {
+    const chunks = [
+      `data: ${JSON.stringify({ promptFeedback: { blockReason: 'SAFETY', blockReasonMessage: 'Blocked for safety reasons' } })}\n\n`
+    ];
+    const err = await events('gemini', chunks).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AiError);
+    expect((err as AiError).message).toMatch(/Google Gemini: Blocked for safety reasons/);
+  });
+
+  it('explains a Gemini reply blocked mid-stream after partial text', async () => {
+    const chunks = [
+      `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: 'partial' }] }, finishReason: 'SAFETY' }] })}\n\n`
+    ];
+    const err = await events('gemini', chunks).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AiError);
+    expect((err as AiError).message).toMatch(/Google Gemini: .*blocked/i);
+  });
+
   it('reports 401 and 429 response bodies without echoing the key', async () => {
     for (const [name, pattern] of [
       ['openai-401', /OpenAI rejected the key \(401\)/],

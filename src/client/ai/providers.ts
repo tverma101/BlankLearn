@@ -611,6 +611,10 @@ export function readDelta(provider: ProviderId, event: SseEvent): { text?: strin
     return isRecord(delta) && delta.type === 'text_delta' && typeof delta.text === 'string' ? { text: delta.text } : {};
   }
   if (wire === 'gemini') {
+    const feedback = isRecord(value.promptFeedback) ? value.promptFeedback : null;
+    if (feedback && typeof feedback.blockReason === 'string' && feedback.blockReason) {
+      return { error: typeof feedback.blockReasonMessage === 'string' && feedback.blockReasonMessage ? feedback.blockReasonMessage : `Request blocked by safety settings (${feedback.blockReason})` };
+    }
     const candidate = Array.isArray(value.candidates) ? value.candidates[0] : undefined;
     const parts = isRecord(candidate) && isRecord(candidate.content) && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
     const text = parts.map((p: unknown) => (isRecord(p) && typeof p.text === 'string' && p.thought !== true ? p.text : '')).join('');
@@ -762,6 +766,11 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
     }
 
     if (wire === 'gemini') {
+      const feedback = isRecord(value.promptFeedback) ? value.promptFeedback : null;
+      if (feedback && typeof feedback.blockReason === 'string' && feedback.blockReason) {
+        const reason = typeof feedback.blockReasonMessage === 'string' && feedback.blockReasonMessage ? feedback.blockReasonMessage : `Request blocked by safety settings (${feedback.blockReason})`;
+        return [{ type: 'error', message: reason }];
+      }
       const candidate = Array.isArray(value.candidates) ? value.candidates[0] : undefined;
       const parts = isRecord(candidate) && isRecord(candidate.content) && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
       for (const part of parts) {
@@ -781,7 +790,12 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
         }
       }
       if (isRecord(candidate) && typeof candidate.finishReason === 'string' && candidate.finishReason) {
-        out.push({ type: 'finish', reason: candidate.finishReason });
+        const blocked = ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'].includes(candidate.finishReason);
+        out.push(
+          blocked
+            ? { type: 'error', message: candidate.finishReason === 'SAFETY' ? 'Request blocked by safety settings (SAFETY)' : `The reply was blocked (${candidate.finishReason})` }
+            : { type: 'finish', reason: candidate.finishReason }
+        );
       }
       return out;
     }
