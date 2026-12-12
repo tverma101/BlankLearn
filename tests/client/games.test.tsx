@@ -115,6 +115,17 @@ describe('game questions (pure logic)', () => {
     expect(gameEligible(dupes)).toBe(false);
   });
 
+  it('never asks the same term twice with different answers', () => {
+    const cards = makeCards(5);
+    cards[1] = { ...cards[1]!, term: cards[0]!.term };
+    const questions = buildQuestions(cards, mulberry32(7), 10);
+    expect(new Set(questions.map((q) => q.prompt)).size).toBe(questions.length);
+    // Four definitions but only three different prompts cannot field a round either.
+    const thin = makeCards(4);
+    thin[1] = { ...thin[1]!, term: thin[0]!.term };
+    expect(gameEligible(thin)).toBe(false);
+  });
+
   it('scores arcade answers by correctness and speed left', () => {
     expect(arcadePoints(true, 10_000, 10_000)).toBe(200);
     expect(arcadePoints(true, 5_000, 10_000)).toBe(150);
