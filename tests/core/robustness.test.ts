@@ -231,6 +231,26 @@ describe('generation robustness', () => {
     );
   }, 15_000);
 
+  it('does not hang on one giant word or one giant line', () => {
+    // A pasted blob (base64, minified code, one unpunctuated paragraph) at the
+    // 100 KiB limit must generate promptly: the sentence splitter used to
+    // rescan the whole fragment for every position when it did not end in a
+    // period, which froze the tab for many seconds.
+    const giantWord = 'a'.repeat(MAX_SOURCE_BYTES);
+    const startedWord = Date.now();
+    const wordResult = generate({ sourceMarkdown: giantWord, difficulty: 45 });
+    expect(Date.now() - startedWord).toBeLessThan(2000);
+    expect(wordResult.clozeMarkdown).toBe(giantWord);
+    expect(wordResult.blanks).toEqual([]);
+
+    const giantLine = 'word '.repeat(MAX_SOURCE_BYTES / 5);
+    const startedLine = Date.now();
+    const lineResult = generate({ sourceMarkdown: giantLine, difficulty: 45 });
+    expect(Date.now() - startedLine).toBeLessThan(6000);
+    expect(lineResult.clozeMarkdown).toBe(giantLine);
+    expect(lineResult.blanks).toEqual([]);
+  }, 15_000);
+
   it('keeps generation deterministic and answer-free on adversarial input', () => {
     const source =
       '# Title ⟦BL000001⟧\n\nFor example, `code` and $x=2$ stay intact. **Entropy**  \n\n- item one\n- item two';
