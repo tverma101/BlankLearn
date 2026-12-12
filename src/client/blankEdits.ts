@@ -4,6 +4,7 @@
  * apply while the notes text is unchanged. Pure functions.
  */
 
+import { literalSpans } from '../core/card-text';
 import type { BlankMetadata, ManualOverrides, SourceRange } from '../core/types';
 
 type Selector = NonNullable<ManualOverrides['exclude']>[number];
@@ -39,18 +40,35 @@ export function addBlank(o: ManualOverrides | undefined, range: SourceRange): Ma
   return clean({ include: [...(o?.include ?? []), { range: { start: range.start, end: range.end } }], exclude });
 }
 
+/** Link destinations and autolinks: blanking inside one would break the link. */
+function linkSpans(source: string): SourceRange[] {
+  const spans: SourceRange[] = [];
+  for (const match of source.matchAll(/\]\(([^)\n]*)\)|<[a-z][a-z0-9+.-]*:[^>\s]*>/gi)) {
+    spans.push({ start: match.index, end: match.index + match[0].length });
+  }
+  return spans;
+}
+
 /**
  * Where a word or phrase sits in the notes. Skips occurrences that are already
- * blanked so "blank it" twice reaches the next one. Matches whole words only.
+ * blanked so "blank it" twice reaches the next one, and places the engine
+ * never blanks (code, math, link destinations) so "blank it" cannot silently
+ * do nothing. Matches whole words only.
  */
 export function findInSource(source: string, text: string, taken: readonly SourceRange[] = []): SourceRange | null {
   const needle = text.replace(/\s+/g, ' ').trim();
   if (!needle) return null;
+  const protectedSpans: SourceRange[] = [
+    ...literalSpans(source).map(([start, end]) => ({ start, end })),
+    ...linkSpans(source)
+  ];
   const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
   const re = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'gu');
   for (const match of source.matchAll(re)) {
     const range = { start: match.index, end: match.index + match[0].length };
-    if (!taken.some((t) => overlaps(t, range))) return range;
+    if (taken.some((t) => overlaps(t, range))) continue;
+    if (protectedSpans.some((t) => overlaps(t, range))) continue;
+    return range;
   }
   return null;
 }
