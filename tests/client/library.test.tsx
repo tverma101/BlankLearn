@@ -373,6 +373,22 @@ describe('new menu', () => {
     for (const item of within(newMenu).getAllByRole('menuitem')) expect(item.tabIndex).toBe(-1);
   });
 
+  it('returns Escape focus to the folder whose menu was open, even with a same-named twin', async () => {
+    const alpha = createFolder('Alpha')!;
+    const beta = createFolder('Beta')!;
+    createFolder('Notes', alpha.id);
+    createFolder('Notes', beta.id);
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.change(screen.getByLabelText('Search library'), { target: { value: 'Notes' } });
+    const triggers = screen.getAllByRole('button', { name: 'More actions for Notes' });
+    expect(triggers).toHaveLength(2);
+    const second = triggers[1]!;
+    fireEvent.click(second);
+    await waitFor(() => expect(document.activeElement?.getAttribute('role')).toBe('menuitem'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(document.activeElement).toBe(second);
+  });
+
   it('opens onto its first item from Enter or a click', async () => {
     setup({ sets: [makeSet('Rivers')] });
     fireEvent.click(screen.getByRole('button', { name: /New/ }));

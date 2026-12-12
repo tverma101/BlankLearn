@@ -170,6 +170,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   const folderMenuRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Payload | null>(null);
   const newButtonRef = useRef<HTMLButtonElement>(null);
+  const folderTriggerRefs = useRef(new Map<string, HTMLButtonElement>());
 
   useOutsideClose(newMenuRef, newOpen, () => setNewOpen(false));
   useOutsideClose(folderMenuRef, folderMenuId !== null, () => setFolderMenuId(null));
@@ -508,6 +509,10 @@ export default function LibraryPage(props: LibraryPageProps) {
             <span className="lib-menu-wrap" ref={menuOpen ? folderMenuRef : undefined}>
               <button
                 type="button"
+                ref={(el) => {
+                  if (el) folderTriggerRefs.current.set(folder.id, el);
+                  else folderTriggerRefs.current.delete(folder.id);
+                }}
                 className="lib-more"
                 aria-label={`More actions for ${folder.name}`}
                 aria-haspopup="menu"
@@ -533,9 +538,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                   aria-label={`Actions for ${folder.name}`}
                   data-folder-menu={folder.id}
                   onKeyDown={(event) =>
-                    menuKeys(event, () => setFolderMenuId(null), () =>
-                      [...document.querySelectorAll<HTMLElement>('[aria-label]')].find((el) => el.getAttribute('aria-label') === `More actions for ${folder.name}`)?.focus()
-                    )
+                    menuKeys(event, () => setFolderMenuId(null), () => folderTriggerRefs.current.get(folder.id)?.focus())
                   }
                 >
                   <button
