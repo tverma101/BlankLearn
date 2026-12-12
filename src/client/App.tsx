@@ -7,7 +7,9 @@ import ChunkBoundary from './components/ChunkBoundary';
 import type { AskRequest } from './components/Assistant';
 import { summarizeActivity } from './activity';
 import { loadSettings, saveSettings, SETTINGS_KEY, type Settings as SettingsValue } from './settings';
-import { dueCount, quizzesDueCount, today } from './progress';
+import { dueCount, quizzesDueCount, summarize, today } from './progress';
+import { fetchCards } from './api';
+import { missedCardsContext, tutorStarter } from './ai/tutor';
 import { folderPath, folderStore } from './folders';
 import { noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { quizStore } from './quizzes';
@@ -372,6 +374,29 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 onOpenSet={openSet}
                 onAsk={(note) => {
                   askAi('Explain this note simply and point out what matters most.', null, { label: `Note: ${noteTitle(note)}`, text: noteMarkdown(note).slice(0, 20_000) });
+                }}
+                onQuiz={(note) => {
+                  askAi('Quiz me on this note with 5 quick questions, one at a time. Wait for my answer each time, then tell me what I got right.', null, undefined, {
+                    auto: true,
+                    noteId: note.id
+                  });
+                }}
+                onTutor={async (note) => {
+                  // Tutor from the set this note made, when it has missed cards (#295).
+                  let context: ReturnType<typeof missedCardsContext> | null = null;
+                  const set = note.setId ? recent.find((item) => item.id === note.setId) : undefined;
+                  if (set) {
+                    try {
+                      const progress = loadProgress(set.id);
+                      const { cards } = await fetchCards({ sourceMarkdown: set.sourceMarkdown, edits: progress.edits });
+                      context = missedCardsContext(
+                        summarize(progress, cards, today()).mostMissed.map((m) => ({ term: m.card.term, definition: m.card.definition, misses: m.count }))
+                      );
+                    } catch {
+                      context = null;
+                    }
+                  }
+                  askAi(tutorStarter(true), null, context ?? undefined, { auto: true, tutor: true, noteId: note.id });
                 }}
                 onMakeWithAi={(note) => openCreate({ noteId: note.id, folderId: note.folderId })}
                 onDeleted={(note) => {

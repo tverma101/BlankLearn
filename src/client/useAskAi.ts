@@ -55,11 +55,14 @@ export function useAskAi(deps: UseAskAiDeps) {
   // --- AI (bring your own key; optional) ---------------------------------------
   const askRequestId = useRef(0);
   /** Open Ask AI with a question ready to edit and send, a set's notes and any context shown as chips. */
-  const askAi = useCallback((text: string, setId: string | null, context?: AskContext) => {
-    askRequestId.current += 1;
-    setAskRequest({ id: askRequestId.current, text, setId, context });
-    setAskOpen(true);
-  }, []);
+  const askAi = useCallback(
+    (text: string, setId: string | null, context?: AskContext, opts?: { auto?: boolean; tutor?: boolean; noteId?: string }) => {
+      askRequestId.current += 1;
+      setAskRequest({ id: askRequestId.current, text, setId, context, ...opts });
+      setAskOpen(true);
+    },
+    []
+  );
   const hasAi = enabledConnections(settings.ai).length > 0;
 
   // ⌘J or ⌘. (Ctrl on Windows and Linux) opens and closes Ask AI from any screen; ⌘K the palette.

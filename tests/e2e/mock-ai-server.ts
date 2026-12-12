@@ -20,6 +20,8 @@
  *   mock-401      401 with the request's key in the message
  *   mock-429      429 rate limit
  *   mock-memory a memory add tool call, then text
+ *   mock-citations a cited answer: one quote in the seeded note, one invented
+ *   mock-rubric strict rubric marks JSON for criteria c1 and c2
  *
  * Run directly to use it from a browser e2e:
  *   npx tsx tests/e2e/mock-ai-server.ts --port 4319
@@ -60,7 +62,9 @@ const MODELS = [
   { id: 'mock-recall-bad', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-401', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-429', object: 'model', owned_by: 'blanklearn-tests' },
-  { id: 'mock-memory', object: 'model', owned_by: 'blanklearn-tests', tools: true }
+  { id: 'mock-memory', object: 'model', owned_by: 'blanklearn-tests', tools: true },
+  { id: 'mock-citations', object: 'model', owned_by: 'blanklearn-tests', tools: false },
+  { id: 'mock-rubric', object: 'model', owned_by: 'blanklearn-tests' }
 ];
 
 function cors(res: ServerResponse) {
@@ -508,6 +512,34 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
             `data: ${JSON.stringify({ choices: [{ index: 0, delta: { reasoning_content: 'The learner wants cells help. I will check their sets first.' } }] })}\n\n`,
             ...toolCallChunks([{ id: 'call_chatux_sets', name: 'list_sets', args: {} }])
           ],
+          2
+        );
+        return;
+      }
+      if (model === 'mock-citations') {
+        // One quote from the seeded Photosynthesis note (helpers.ts) and one invented.
+        sseHead(res);
+        sendChunks(
+          res,
+          textChunksFor(
+            'Chlorophyll absorbs sunlight to drive photosynthesis. [[cite:Chlorophyll: absorbs sunlight]] Glucose stores the energy captured this way. [[cite:Penguins photosynthesise by moonlight in winter]]'
+          ),
+          2
+        );
+        return;
+      }
+      if (model === 'mock-rubric') {
+        sseHead(res);
+        sendChunks(
+          res,
+          textChunksFor(
+            JSON.stringify({
+              marks: [
+                { criterion: 'c1', verdict: 'strong', evidence: 'a clear opening claim', suggestion: 'Keep the claim, then support it.' },
+                { criterion: 'c2', verdict: 'developing', evidence: 'only one example given', suggestion: 'Add a second example.' }
+              ]
+            })
+          ),
           2
         );
         return;

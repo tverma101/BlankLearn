@@ -1,0 +1,95 @@
+import { expect, test } from '@playwright/test';
+import { connectMock, libraryRegion, seedLibrary, SEED } from './helpers';
+
+// Silent by construction: no audio output, and speech plus media playback are
+// stubbed in-page so the spec hears nothing and asserts on the calls instead.
+test.use({ launchOptions: { args: ['--mute-audio'] } });
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    const voices = [
+      { lang: 'en-US', name: 'Stub Host', default: true },
+      { lang: 'en-US', name: 'Stub Guest' }
+    ];
+    const spoken: string[] = [];
+    (window as unknown as { __spoken: string[] }).__spoken = spoken;
+    class StubUtterance {
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      lang = '';
+      voice: unknown = null;
+      rate = 1;
+      constructor(public text: string) {}
+    }
+    (window as unknown as { SpeechSynthesisUtterance: typeof StubUtterance }).SpeechSynthesisUtterance = StubUtterance;
+    const synth = {
+      onvoiceschanged: null as (() => void) | null,
+      getVoices: () => voices,
+      speak: (u: InstanceType<typeof StubUtterance>) => {
+        spoken.push(u.text);
+        setTimeout(() => u.onend?.(), 0);
+      },
+      cancel: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined
+    };
+    Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+    HTMLMediaElement.prototype.play = () => Promise.resolve();
+  });
+});
+
+test('a cited answer links to the passage, and a fabricated citation is marked unverified', async ({ page }) => {
+  await seedLibrary(page);
+  await connectMock(page, 'mock-citations');
+
+  // Ask AI with the seeded note attached, so its text is the cited material.
+  await page.goto('/#/ask');
+  await page.getByRole('button', { name: 'Study actions' }).click();
+  await page.getByRole('menuitem', { name: /Attach notes/ }).click();
+  await page.getByRole('menuitem', { name: /Photosynthesis note/ }).click();
+  await expect(page.getByText('Note: Photosynthesis note')).toBeVisible();
+
+  await page.getByRole('textbox', { name: 'Message' }).fill('What does chlorophyll absorb?');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+
+  await expect(page.getByText('Chlorophyll absorbs sunlight to drive photosynthesis.')).toBeVisible();
+  const source = page.getByRole('button', { name: 'Source: Photosynthesis note' });
+  await expect(source).toBeVisible();
+
+  // The invented quote is shown as unverified text, never as a source link.
+  const unverified = page.locator('.chat-cite-unverified');
+  await expect(unverified).toContainText('Unverified citation');
+  await expect(unverified).toContainText('Penguins photosynthesise by moonlight in winter');
+  await expect(page.getByRole('button', { name: /Penguins/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Penguins/ })).toHaveCount(0);
+
+  // Following the verified citation lands on the note with the passage marked.
+  await source.click();
+  await expect(page).toHaveURL(new RegExp(`#/note/${SEED.noteId}`));
+  const mark = page.locator('mark.cite-highlight');
+  await expect(mark).toBeVisible();
+  await expect(mark).toContainText('absorbs sunlight');
+  await expect(page.getByText(/Highlighted from Ask AI/)).toBeVisible();
+  await expect(libraryRegion(page)).toHaveCount(0);
+});
+
+test('note page buttons start a quiz in one click and play an audio overview aloud', async ({ page }) => {
+  await seedLibrary(page);
+  await connectMock(page, 'mock-citations');
+
+  await page.goto(`/#/note/${SEED.noteId}`);
+
+  // Audio overview: present with stub voices, and playing talks to the stub.
+  await page.getByRole('button', { name: 'Audio overview' }).click();
+  const player = page.getByRole('region', { name: /Audio overview: Photosynthesis note/ });
+  await expect(player).toBeVisible();
+  await player.getByRole('button', { name: 'Play audio overview' }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken.join(' ')))
+    .toContain('go through Photosynthesis note together');
+
+  // Quiz me: one click opens Ask AI and sends, with the note attached.
+  await page.getByRole('button', { name: 'Quiz me' }).click();
+  await expect(page.getByText('Chlorophyll absorbs sunlight to drive photosynthesis.')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('button', { name: 'Source: Photosynthesis note' })).toBeVisible();
+});

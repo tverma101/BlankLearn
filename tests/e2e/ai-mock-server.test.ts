@@ -31,6 +31,7 @@ describe('the local mock AI server', () => {
       'mock-429',
       'mock-chatux',
       'mock-chatux-slow',
+      'mock-citations',
       'mock-delay',
       'mock-design',
       'mock-malformed',
@@ -39,6 +40,7 @@ describe('the local mock AI server', () => {
       'mock-pack',
       'mock-recall',
       'mock-recall-bad',
+      'mock-rubric',
       'mock-text',
       'mock-tool',
       'mock-visuals'

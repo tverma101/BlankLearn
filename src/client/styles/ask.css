@@ -305,3 +305,49 @@
 .msg-jump-ask { -webkit-line-clamp: 2; font-weight: 600; }
 .msg-jump-reply { -webkit-line-clamp: 3; margin-top: 4px; color: var(--fg-2); }
 @media (prefers-reduced-motion: reduce) { .msg-jump-tick span { transition: none; } }
+
+/* Citations checked in code (#295) and the rubric marking panel. */
+.chat-cite {
+  font: inherit;
+  color: var(--blue);
+  background: none;
+  border: 0;
+  padding: 0 2px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.chat-cite-unverified {
+  color: var(--fg-2);
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+.rubric-panel {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--card);
+  padding: 12px;
+  margin: 8px 0;
+  display: grid;
+  gap: 6px;
+}
+.rubric-head { display: flex; align-items: center; justify-content: space-between; }
+.rubric-title { margin: 0; font-size: 15px; }
+.rubric-label { font-weight: 600; font-size: 13px; }
+.rubric-area {
+  width: 100%;
+  font: inherit;
+  color: var(--fg);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: 8px;
+}
+.rubric-send-note { margin: 2px 0; }
+.rubric-actions { display: flex; gap: 8px; align-items: center; }
+.rubric-error { color: var(--red, #b3261e); margin: 4px 0; }
+.rubric-marks { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 10px; }
+.rubric-mark p { margin: 2px 0; }
+.rubric-mark-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.rubric-verdict { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
+.rubric-evidence { color: var(--fg-2); font-style: italic; }
