@@ -137,6 +137,9 @@ describe('the Ask AI page', () => {
     expect(root.className).toContain('is-history-open');
     expect(screen.getByRole('button', { name: 'New chat' })).toBeTruthy();
     expect(screen.getByLabelText('Search conversations')).toBeTruthy();
+    fireEvent.keyDown(screen.getByLabelText('Search conversations'), { key: 'Escape' });
+    expect(history.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(history);
   });
 
   it('does not close on Escape, and shows no token or price readout anywhere', () => {

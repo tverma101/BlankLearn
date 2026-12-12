@@ -7,6 +7,7 @@ import { editNote, noteMarkdown, noteStore, noteTitle, type Note } from '../note
 import { fileStem } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
 import { printViaBrowser, whenInPrintArea } from '../print';
+import { useSaveProblem } from '../saveHealth';
 import EmptyState from './EmptyState';
 import FolderPicker from './FolderPicker';
 import Markdown from './Markdown';
@@ -50,6 +51,9 @@ export default function NotePage(props: NotePageProps) {
   const area = useRef<HTMLTextAreaElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const synced = useRef({ title: '', body: '' });
+  // The app-wide banner explains a refused write and offers Retry; the
+  // header must not claim the note is saved meanwhile.
+  const saveProblem = useSaveProblem();
 
   useEffect(() => {
     const stored = noteStore.get(noteId);
@@ -205,7 +209,7 @@ export default function NotePage(props: NotePageProps) {
           <span aria-hidden="true">← </span>Back
         </button>
         <span className="meta note-saved" role="status">
-          Saved
+          {saveProblem ? 'Not saved' : 'Saved'}
         </span>
       </div>
 

@@ -238,6 +238,7 @@ function TableView({ table }: { table: DataTable }) {
 function Expanded({ title, onClose, onDownload, children }: { title: string; onClose: () => void; onDownload?: (root: HTMLElement | null) => void; children: ReactNode }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
@@ -246,6 +247,17 @@ function Expanded({ title, onClose, onDownload, children }: { title: string; onC
       if (e.key === 'Escape') {
         e.stopPropagation();
         onClose();
+      } else if (e.key === 'Tab' && modalRef.current) {
+        // aria-modal: Tab goes round the dialog, never to the page behind it.
+        const stops = [...modalRef.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input, select, textarea, iframe, [tabindex]:not([tabindex="-1"])')];
+        const first = stops[0];
+        const last = stops[stops.length - 1];
+        const at = document.activeElement;
+        if (!first || !last) return;
+        if (!modalRef.current.contains(at) || (e.shiftKey && at === first) || (!e.shiftKey && at === last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
       }
     };
     document.addEventListener('keydown', onKey, true);
@@ -256,7 +268,7 @@ function Expanded({ title, onClose, onDownload, children }: { title: string; onC
   }, [onClose]);
   return createPortal(
     <div className="vis-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="vis-modal" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div ref={modalRef} className="vis-modal" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="vis-modal-head">
           <h2 id={titleId}>{title}</h2>
           {onDownload && (

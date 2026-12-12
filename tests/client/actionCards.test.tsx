@@ -221,6 +221,17 @@ describe('assistant action cards (AI-6)', () => {
   });
 
 
+  it('a failed reply that already saved something offers no Try again, so nothing is saved twice', async () => {
+    const tools = fakeTools();
+    installAi([() => call('c1', 'create_note', { title: 'Cells', markdown: '# Cells' }), () => new Response('{"error":{"message":"Slow down"}}', { status: 429 })]);
+    render(<Assistant {...props(tools, false)} />);
+    await ask('Save a note on cells');
+    await screen.findByRole('alert');
+    expect(tools.createNote).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Check connection' })).toBeTruthy();
+  });
+
   it('one Undo reverses every item made by a batch study-pack call, newest first', async () => {
     const tools = fakeTools({
       createFolder: vi.fn((name: string, parentId?: string | null) => ({ id: 'folder002', name, parentId: parentId ?? null, createdAt: 5, color: 'cobalt' as const, createdNew: true })),

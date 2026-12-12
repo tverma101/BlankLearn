@@ -13,14 +13,33 @@ import { QUIZ_FORMAT } from './quizBlock';
 import { ARTIFACTS_PROMPT } from '../visuals/artifacts/registry';
 
 export const CHAT_KEY = 'blanklearn:chat:v1';
-export const MAX_MESSAGES = 100;
+export const MAX_MESSAGES = 400;
 const MAX_MESSAGE_CHARS = 40_000;
 
 export type ChatMessage = ChatTurn & {
   at: number;
   /** What the AI did or proposed while writing this reply (assistant messages only). */
   actions?: ActionRecord[];
+  /** What the model thought before answering, and for how long. Shown to the learner, never sent back. */
+  thinking?: { text: string; ms: number };
+  /** The model that answered. */
+  model?: string;
+  /** The reply ran out of room before it was finished. */
+  cut?: boolean;
 };
+
+export const MAX_THINKING_CHARS = 6_000;
+
+/** The extra fields of a saved reply, checked one by one. */
+export function parseReplyExtras(m: Record<string, unknown>): Pick<ChatMessage, 'thinking' | 'model' | 'cut'> {
+  const t = m.thinking as { text?: unknown; ms?: unknown } | null | undefined;
+  const thinking = t && typeof t === 'object' && typeof t.ms === 'number' && Number.isFinite(t.ms) ? { text: typeof t.text === 'string' ? t.text.slice(0, MAX_THINKING_CHARS) : '', ms: t.ms } : null;
+  return {
+    ...(thinking ? { thinking } : {}),
+    ...(typeof m.model === 'string' && m.model ? { model: m.model.slice(0, 200) } : {}),
+    ...(m.cut === true ? { cut: true } : {})
+  };
+}
 
 /**
  * Said when the AI can use tools. Saves run straight away (behind a card
@@ -150,8 +169,8 @@ export function cardsFromReply(text: string): CardPair[] {
   for (let m = fence.exec(text); m; m = fence.exec(text)) lines.push(...(m[1] ?? '').split('\n'));
   if (!lines.length) {
     const table = text.split('\n').filter((l) => /^\s*\|.*\|\s*$/.test(l));
-    // Skip the header and the |---| rule.
-    if (table.length >= 3 && /^\s*\|[\s:|-]+\|\s*$/.test(table[1] ?? '')) {
+    // Skip the header and the |---|---| rule. A wider table is data, not terms and definitions.
+    if (table.length >= 3 && /^\s*\|[\s:-]+\|[\s:-]+\|\s*$/.test(table[1] ?? '')) {
       lines.push(...table.slice(2).map((row) => row.split('|').slice(1, 3).join(' | ')));
     }
   }

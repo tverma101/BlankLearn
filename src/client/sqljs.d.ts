@@ -28,3 +28,9 @@ declare module 'sql.js' {
 
   export default function initSqlJs(config?: InitSqlJsConfig): Promise<SqlJsStatic>;
 }
+
+/** The default (Node and browser) build, imported by path; see exportApkg.ts. */
+declare module 'sql.js/dist/sql-wasm.js' {
+  export * from 'sql.js';
+  export { default } from 'sql.js';
+}

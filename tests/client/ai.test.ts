@@ -250,6 +250,7 @@ describe('AI chat helpers', () => {
     const reply = '| Term | Meaning |\n|---|---|\n| Osmosis | water moving across a membrane |\n| Diffusion | spreading from high to low concentration |';
     expect(cardsFromReply(reply)).toHaveLength(2);
     expect(cardsFromReply('no cards here | really')).toEqual([]);
+    expect(cardsFromReply('| Stage | Place | ATP |\n|---|---|---|\n| Glycolysis | Cytoplasm | 2 |\n| Krebs | Matrix | 2 |')).toEqual([]);
   });
 
   it('attaches notes to the system prompt only when chosen, and names sets (titles only) so answers can link to them', () => {

@@ -45,7 +45,7 @@
   --inset: rgba(0, 0, 0, 0.35);
   --fg: #eff3f0;
   --fg-2: #9aa89f;
-  --fg-3: #5f6c64;
+  --fg-3: #7f8c84;
   --line: #222b25;
   --line-strong: #34403a;
   --dot: #2b332e;
@@ -107,7 +107,7 @@
   --inset: #ffffff;
   --fg: #0a0e0c;
   --fg-2: #5f6c64;
-  --fg-3: #8a978f;
+  --fg-3: #66736b;
   --line: #e1e8e3;
   --line-strong: #c5d1ca;
   --dot: #c5d1ca;
@@ -1448,6 +1448,23 @@ kbd + kbd { margin-left: 2px; }
   .kbd-hint, .flash-keys { display: none; }
 }
 
+/* Touch screens: controls get a 44px tap height. Inline text actions and
+   small icon buttons grow their padding and give it back as negative margin,
+   so the tap area grows but nothing around them moves. `:root` lifts these
+   over the feature CSS, which loads after this file. */
+@media (pointer: coarse) {
+  :root :is(.btn, .btn-sm, .lib-tab, .model-picker, .settings-nav-item, select) { min-height: 44px; }
+  :root .btn-link { min-height: 44px; padding-block: 0; margin-block: -10px; }
+  :root .crumb-link { padding-block: 12px; margin-block: -12px; }
+  :root .star { min-width: 44px; min-height: 44px; margin: -8px; }
+  :root .lib-more { width: 44px; height: 44px; margin: -6px; }
+  :root .card-edit-btn { min-width: 44px; justify-content: flex-end; }
+  :root .quiz-check { min-height: 44px; }
+  :root :is(.quiz-check input, .row-check) { width: 24px; height: 24px; }
+  /* There is no hover to reveal these on a phone. */
+  :root .row-check { opacity: 1; }
+}
+
 @media (max-width: 900px) {
   .stage { display: flex; flex-direction: column; }
   .rail {
@@ -2037,6 +2054,8 @@ select.text-input { appearance: auto; cursor: pointer; }
   box-shadow: -1px 0 0 var(--line), -12px 0 32px rgba(0, 0, 0, 0.35);
 }
 .assistant { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+/* The dock takes focus only so Esc works before a box exists; no ring on the whole panel. */
+.assistant:focus { outline: none; }
 .as-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); }
 .as-title { margin: 0 auto 0 0; font: 600 15px/1 var(--font-display); }
 .as-head .rail-toggle { margin-left: 0; }

@@ -15,8 +15,10 @@
  * 2026-02-12) and fflate 0.8.3 (published 2026-05-16).
  */
 import { zipSync } from 'fflate';
-import initSqlJs, { type SqlJsStatic } from 'sql.js';
-import wasmUrl from 'sql.js/dist/sql-wasm-browser.wasm?url';
+// The default build, not the package's "browser" one: in sql.js 1.14.0 the
+// browser build binds every parameter as NULL, so each insert failed.
+import initSqlJs, { type SqlJsStatic } from 'sql.js/dist/sql-wasm.js';
+import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import { CLOZE_GAP } from '../core/facts';
 import { fileStem } from './cardIO';
 import { downloadBytesFile } from './exportAnki';

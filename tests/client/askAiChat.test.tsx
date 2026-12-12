@@ -1,0 +1,274 @@
+// @vitest-environment jsdom
+/** The chat around the reply: thinking, long chats, cut-off replies, editing and asking again. */
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import Assistant from '../../src/client/components/Assistant';
+import type { AppTools } from '../../src/client/ai/actions';
+import type { ChatMessage } from '../../src/client/ai/chat';
+import { CONVERSATIONS_KEY, loadConversations } from '../../src/client/ai/conversations';
+import { newConnection, type AiSettings } from '../../src/client/ai/connections';
+import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
+
+const KEY = 'sk-test-abcdef1234567890';
+const data = (v: unknown) => `data: ${JSON.stringify(v)}\n\n`;
+const delta = (d: unknown, finish?: string) => data({ choices: [{ index: 0, delta: d, ...(finish ? { finish_reason: finish } : {}) }] });
+
+/** A reply whose chunks the test sends one at a time. */
+function stream() {
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const response = new Response(new ReadableStream<Uint8Array>({ start: (c) => void (controller = c) }), { status: 200 });
+  return {
+    response,
+    send: (chunk: string) => act(async () => controller.enqueue(new TextEncoder().encode(chunk))),
+    end: () => act(async () => controller.close()),
+    /** What a browser does to the body when the request is aborted. */
+    abort: () => act(async () => controller.error(new DOMException('Aborted', 'AbortError')))
+  };
+}
+const whole = (...chunks: string[]) => new Response(chunks.join('') + 'data: [DONE]\n\n', { status: 200 });
+const say = (text: string) => whole(delta({ content: text }), delta({}, 'stop'));
+
+function installAi(replies: Array<() => Response>) {
+  const sent: any[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_: unknown, init: { body: string }) => {
+      sent.push(JSON.parse(init.body));
+      return (replies.shift() ?? (() => say('(no more replies)')))();
+    })
+  );
+  return sent;
+}
+
+function open(tools?: AppTools) {
+  setApiKey('openai', KEY);
+  const conn = newConnection('openai', []);
+  const ai: AiSettings = { connections: [conn], active: { connectionId: conn.id, model: 'gpt-4.1-mini' } };
+  const none = () => {};
+  render(
+    <Assistant sets={[]} contextSetId={null} ai={ai} onAiChange={none} onManage={none} onPrivacy={none} onCreate={none} onCreateSet={none} onAddCards={none} onClose={none} request={null} confirmSaves={false} {...(tools ? { tools } : {})} />
+  );
+}
+async function ask(text: string) {
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: text } });
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+}
+const press = (name: string) => act(async () => void fireEvent.click(screen.getByRole('button', { name })));
+const saved = () => loadConversations()[0]!;
+/** A saved chat of `count` messages of about `tokens` tokens each. */
+function seed(count: number, tokens: number, extra: object = {}) {
+  const messages: ChatMessage[] = Array.from({ length: count }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `m${i + 1} `.padEnd(tokens * 4, 'x'), at: 1_000 + i }));
+  localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify([{ id: 'long', title: 'Long', createdAt: 1, updatedAt: 2, messages, ...extra }]));
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  forgetAllKeys();
+  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => (fn(0), 0));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('thinking', () => {
+  it('shows while it streams, folds when the answer starts, and stays with the reply', async () => {
+    const reply = stream();
+    const sent = installAi([() => reply.response, () => say('More.')]);
+    open();
+    await ask('What is ATP?');
+    await reply.send(delta({ reasoning: 'The learner asks about energy.' }));
+    expect(screen.getByRole('button', { name: /^Thinking…/ }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('The learner asks about energy.')).toBeTruthy();
+    await reply.send(delta({ content: 'Energy currency.' }));
+    expect(screen.queryByText('The learner asks about energy.')).toBeNull();
+    await reply.end();
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Thought for/ }));
+    expect(screen.getByText('The learner asks about energy.')).toBeTruthy();
+    expect(screen.getByText('gpt-4.1-mini', { selector: '.chat-model' })).toBeTruthy();
+    expect(saved().messages[1]!.thinking!.text).toBe('The learner asks about energy.');
+
+    // It is never part of the next question.
+    await ask('And ADP?');
+    await screen.findByText('More.');
+    expect(JSON.stringify(sent[1])).not.toContain('asks about energy');
+  });
+
+  it('closing before any answer leaves the question as Stop does', async () => {
+    const reply = stream();
+    installAi([() => reply.response]);
+    open();
+    await ask('What is ATP?');
+    cleanup();
+    expect(saved().messages.map((m) => m.role)).toEqual(['user']);
+  });
+
+  it('is kept when the learner stops before an answer', async () => {
+    const reply = stream();
+    installAi([() => reply.response]);
+    open();
+    await ask('What is ATP?');
+    await reply.send(delta({ reasoning: 'Let me see.' }));
+    await press('Stop');
+    await reply.abort();
+    expect(await screen.findByRole('button', { name: /^Thought for/ })).toBeTruthy();
+    expect(saved().messages[1]!.content).toBe('*(stopped)*');
+  });
+});
+
+describe('long chats', () => {
+  it('sends everything while it fits', async () => {
+    seed(60, 50);
+    const sent = installAi([() => say('Fine.')]);
+    open();
+    await ask('Next?');
+    await screen.findByText('Fine.');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].messages).toHaveLength(62);
+  });
+
+  it('summarizes the older part once, then sends the summary and the newer messages', async () => {
+    seed(60, 1_000);
+    const sent = installAi([() => say('- Studying cells'), () => say('Fine.'), () => say('Good.')]);
+    open();
+    await ask('Next?');
+    await screen.findByText('Fine.');
+    expect(sent).toHaveLength(2);
+    expect(sent[0].tools).toBeUndefined();
+    expect(sent[0].messages.at(-1).content).toContain('Learner: m1 ');
+    expect(sent[1].messages[0].content).toContain('<summary>\n- Studying cells\n</summary>');
+    expect(sent[1].messages[1]).toMatchObject({ role: 'user' });
+    expect(sent[1].messages.length).toBeLessThan(25);
+    expect(sent[1].messages.at(-1).content).toBe('Next?');
+    // The learner still has every message, and can see what the AI was given.
+    expect(saved().messages).toHaveLength(62);
+    expect(screen.getByText('Messages above were summarized for the AI')).toBeTruthy();
+
+    await ask('And then?');
+    await screen.findByText('Good.');
+    expect(sent).toHaveLength(3);
+    expect(sent[2].messages[0].content).toContain('- Studying cells');
+  });
+
+  it('still answers from the newest messages when the summary fails', async () => {
+    seed(60, 1_000);
+    const sent = installAi([() => whole(), () => say('Fine.')]);
+    open();
+    await ask('Next?');
+    await screen.findByText('Fine.');
+    expect(sent[1].messages.length).toBeLessThan(25);
+    expect(saved().summary).toBeUndefined();
+    expect(screen.getByText("Couldn't summarize the earlier messages, so this reply only saw the latest ones.")).toBeTruthy();
+  });
+
+  it('shortens and tries again when the provider says the chat is too long', async () => {
+    seed(20, 100);
+    const refuse = () => new Response(JSON.stringify({ error: { message: "This model's maximum context length is 2000 tokens." } }), { status: 400 });
+    const sent = installAi([refuse, () => say('- Short'), () => say('Fine.')]);
+    open();
+    await ask('Next?');
+    await screen.findByText('Fine.');
+    expect(sent).toHaveLength(3);
+    expect(sent[2].messages.length).toBeLessThan(sent[0].messages.length);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('drops the summary when an edit goes back before its end', async () => {
+    seed(2, 10, { summary: { text: 'Old news', through: 1_001 } });
+    const sent = installAi([() => say('Fresh.')]);
+    open();
+    await press('Edit');
+    await ask('Something else');
+    await screen.findByText('Fresh.');
+    expect(JSON.stringify(sent[0])).not.toContain('Old news');
+    expect(saved().summary).toBeUndefined();
+  });
+});
+
+describe('changing a question or reply', () => {
+  it('offers Continue when a reply ran out of room', async () => {
+    const sent = installAi([() => whole(delta({ content: 'A cell is' }), delta({}, 'length')), () => say('a unit of life.')]);
+    open();
+    await ask('What is a cell?');
+    expect(await screen.findByText(/ran out of room/)).toBeTruthy();
+    expect(saved().messages[1]!.cut).toBe(true);
+    await press('Continue');
+    await screen.findByText('a unit of life.');
+    expect(sent[1].messages.at(-1).content).toBe('Continue exactly where you stopped.');
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+  });
+
+  it('asks again in place of the last reply', async () => {
+    const sent = installAi([() => say('First.'), () => say('Second.')]);
+    open();
+    await ask('Hi');
+    await screen.findByText('First.');
+    await press('Try again');
+    await screen.findByText('Second.');
+    expect(screen.queryByText('First.')).toBeNull();
+    expect(sent[1].messages).toEqual(sent[0].messages);
+  });
+
+  it('rewords the last question, and changes nothing until it is sent', async () => {
+    const sent = installAi([() => say('About cells.'), () => say('About atoms.')]);
+    open();
+    await ask('What is a cell?');
+    await screen.findByText('About cells.');
+    await press('Edit');
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('What is a cell?');
+    await press('Stop editing your last question');
+    expect(screen.getByText('About cells.')).toBeTruthy();
+    await press('Edit');
+    await ask('What is an atom?');
+    await screen.findByText('About atoms.');
+    expect(screen.queryByText('About cells.')).toBeNull();
+    expect(sent[1].messages.map((m: { content: string }) => m.content).slice(1)).toEqual(['What is an atom?']);
+    expect(saved().messages).toHaveLength(2);
+  });
+
+  it('offers neither after a reply that saved something, until it is undone', async () => {
+    const at = 1_000;
+    const action = { id: 'a1', tool: 'create_set', write: true, state: 'done', summary: 'Saved', detail: '' };
+    const chat = (undone: boolean) =>
+      localStorage.setItem(
+        CONVERSATIONS_KEY,
+        JSON.stringify([{ id: 'one', title: 'One', createdAt: 1, updatedAt: 2, messages: [{ role: 'user', content: 'Make a set', at }, { role: 'assistant', content: 'Saved.', at: at + 1, actions: [{ ...action, undone }] }] }])
+      );
+    chat(false);
+    open();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    cleanup();
+    chat(true);
+    open();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+});
+
+it('follows the reply until the learner scrolls up', async () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const reply = stream();
+  installAi([() => reply.response]);
+  open();
+  expect(scroll).not.toHaveBeenCalled();
+  await ask('Hi');
+  scroll.mockClear();
+  await reply.send(delta({ content: 'One' }));
+  expect(scroll).toHaveBeenCalled();
+  const log = document.querySelector('.as-log')!;
+  Object.defineProperty(log, 'scrollHeight', { value: 1_000, configurable: true });
+  Object.defineProperty(log, 'clientHeight', { value: 300, configurable: true });
+  log.scrollTop = 640;
+  fireEvent.scroll(log);
+  log.scrollTop = 100;
+  fireEvent.scroll(log);
+  scroll.mockClear();
+  await reply.send(delta({ content: ' two' }));
+  await waitFor(() => expect(screen.getByText('One two')).toBeTruthy());
+  expect(scroll).not.toHaveBeenCalled();
+  await reply.end();
+  delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+});

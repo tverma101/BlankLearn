@@ -49,6 +49,8 @@ export type ProviderInfo = {
   /** The learner supplies the address: their own server or relay. */
   ownEndpoint?: boolean;
   defaultModel: string;
+  /** More models offered in the picker from the start. */
+  alsoOffer?: readonly string[];
   keyRequired: boolean;
   /** Where to create a key. */
   keyUrl?: string;
@@ -286,9 +288,11 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     // A named model, not a router: kilo-auto/free and openrouter/free sometimes pick
     // one that thinks for minutes or a tiny one that gets facts wrong (2026-12-11).
     defaultModel: 'meta/muse-ember-1.1:free',
+    // Usually answer within seconds when the default is busy (2026-12-11).
+    alsoOffer: ['nvidia/nemotron-3-ultra-550b-a55b:free', 'nvidia/nemotron-3.5-lightning:free'],
     keyRequired: false,
     keyPlaceholder: 'not needed',
-    note: 'Free models with no account, up to 200 requests an hour. A reply can take a minute to start. They may keep what you send and train on it, so leave out anything private.',
+    note: 'Free models with no account, up to 200 requests an hour. A reply can take a minute to start; if so, try another model. They may keep what you send and train on it, so leave out anything private.',
     baseUrl: 'https://ai-gateway.kilo.ai/api/v1',
     modelsPublic: true,
     catalogExtras: true,
@@ -357,7 +361,13 @@ export type ToolCall = {
 /** A turn in a tool-using conversation: plain turns, a reply that called tools, or one tool's result. */
 export type AgentTurn =
   | ChatTurn
-  | { role: 'assistant'; content: string; toolCalls: readonly ToolCall[] }
+  | {
+      role: 'assistant';
+      content: string;
+      toolCalls: readonly ToolCall[];
+      /** Thinking sent as `reasoning_content`; DeepSeek refuses the tool results unless it comes back. */
+      reasoningContent?: string;
+    }
   | { role: 'tool'; callId: string; name: string; content: string };
 
 export type ChatRequest = {
@@ -414,6 +424,7 @@ function openAiMessages(system: string, turns: readonly AgentTurn[]): unknown[] 
       out.push({
         role: 'assistant',
         content: t.content || null,
+        ...('reasoningContent' in t && t.reasoningContent ? { reasoning_content: t.reasoningContent } : {}),
         tool_calls: callsOf(t).map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments || '{}' } }))
       });
     else out.push({ role: t.role, content: t.content });
@@ -613,12 +624,76 @@ export function readDelta(provider: ProviderId, event: SseEvent): { text?: strin
 /** What a streamed reply carries, the same for every provider. */
 export type StreamEvent =
   | { type: 'text'; text: string }
+  /** The model thinking before it answers. `returned` when the provider wants it back with tool results. */
+  | { type: 'reasoning'; text: string; returned?: boolean }
   | { type: 'tool-call-start'; id: string; name: string }
   | { type: 'tool-call-arguments'; id: string; delta: string }
   | { type: 'tool-call-end'; call: ToolCall }
   | { type: 'error'; message: string }
   | { type: 'finish'; reason: string }
   | { type: 'done' };
+
+const THINK_OPEN = '<think>';
+const THINK_CLOSE = '</think>';
+
+/**
+ * Some models (often on local servers) write their thinking into the reply as
+ * a leading `<think>…</think>`. This takes it out; a tag later in the reply is text.
+ */
+function createThinkSplitter(): { push: (text: string) => StreamEvent[]; flush: () => StreamEvent[] } {
+  let state: 'start' | 'inside' | 'after' | 'text' = 'start';
+  let held = '';
+  const emit = (type: 'text' | 'reasoning', text: string): StreamEvent[] => (text ? [{ type, text }] : []);
+  const push = (text: string): StreamEvent[] => {
+    if (state === 'text') return emit('text', text);
+    held += text;
+    if (state === 'start') {
+      const lead = held.trimStart();
+      if (lead.length < THINK_OPEN.length && THINK_OPEN.startsWith(lead)) return [];
+      if (!lead.startsWith(THINK_OPEN)) {
+        state = 'text';
+        return flush();
+      }
+      state = 'inside';
+      held = lead.slice(THINK_OPEN.length);
+    }
+    if (state === 'inside') {
+      const end = held.indexOf(THINK_CLOSE);
+      if (end < 0) {
+        // Keep back a tail that could be the start of the closing tag.
+        let keep = Math.min(THINK_CLOSE.length - 1, held.length);
+        while (keep > 0 && !THINK_CLOSE.startsWith(held.slice(-keep))) keep -= 1;
+        const ready = held.slice(0, held.length - keep);
+        held = held.slice(held.length - keep);
+        return emit('reasoning', ready);
+      }
+      const thought = held.slice(0, end);
+      held = held.slice(end + THINK_CLOSE.length);
+      state = 'after';
+      return [...emit('reasoning', thought), ...push('')];
+    }
+    // The blank lines between the closing tag and the reply aren't part of it.
+    held = held.trimStart();
+    if (!held) return [];
+    state = 'text';
+    return flush();
+  };
+  const flush = (): StreamEvent[] => {
+    const rest = held;
+    held = '';
+    return emit(state === 'inside' ? 'reasoning' : 'text', rest);
+  };
+  return { push, flush };
+}
+
+/** Thinking in one OpenAI-style delta: `reasoning_content` (DeepSeek, Moonshot…), or `reasoning` / `reasoning_details` (OpenRouter, Kilo, Groq…). */
+function reasoningOf(delta: Record<string, unknown>): StreamEvent[] {
+  if (typeof delta.reasoning_content === 'string' && delta.reasoning_content) return [{ type: 'reasoning', text: delta.reasoning_content, returned: true }];
+  if (typeof delta.reasoning === 'string' && delta.reasoning) return [{ type: 'reasoning', text: delta.reasoning }];
+  const details = Array.isArray(delta.reasoning_details) ? delta.reasoning_details : [];
+  const text = details.map((d: unknown) => (isRecord(d) ? (typeof d.text === 'string' ? d.text : typeof d.summary === 'string' ? d.summary : '') : '')).join('');
+  return text ? [{ type: 'reasoning', text }] : [];
+}
 
 type OpenCall = { id: string; name: string; args: string; signature?: string };
 
@@ -635,6 +710,7 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
   let lastIndex: number | null = null;
   let geminiCount = 0;
   let finished = false;
+  const think = createThinkSplitter();
   const end = (key: number): StreamEvent[] => {
     const call = open.get(key);
     if (!call) return [];
@@ -645,7 +721,7 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
   const finish = (): StreamEvent[] => {
     if (finished) return [];
     finished = true;
-    return endAll();
+    return [...think.flush(), ...endAll()];
   };
 
   const read = (event: SseEvent): StreamEvent[] => {
@@ -672,6 +748,7 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
       } else if (value.type === 'content_block_delta' && isRecord(value.delta)) {
         const delta = value.delta;
         if (delta.type === 'text_delta' && typeof delta.text === 'string' && delta.text) out.push({ type: 'text', text: delta.text });
+        if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string' && delta.thinking) out.push({ type: 'reasoning', text: delta.thinking });
         const call = open.get(index);
         if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string' && call && delta.partial_json) {
           call.args += delta.partial_json;
@@ -689,7 +766,7 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
       const parts = isRecord(candidate) && isRecord(candidate.content) && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
       for (const part of parts) {
         if (!isRecord(part)) continue;
-        if (typeof part.text === 'string' && part.text && part.thought !== true) out.push({ type: 'text', text: part.text });
+        if (typeof part.text === 'string' && part.text) out.push({ type: part.thought === true ? 'reasoning' : 'text', text: part.text });
         const fc = part.functionCall;
         if (isRecord(fc) && typeof fc.name === 'string') {
           const id = typeof fc.id === 'string' && fc.id ? fc.id : `${GEMINI_LOCAL_ID}${geminiCount}`;
@@ -713,7 +790,8 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
     const choice = choices[0];
     if (!isRecord(choice)) return out;
     const delta = isRecord(choice.delta) ? choice.delta : isRecord(choice.message) ? choice.message : {};
-    if (typeof delta.content === 'string' && delta.content) out.push({ type: 'text', text: delta.content });
+    out.push(...reasoningOf(delta));
+    if (typeof delta.content === 'string' && delta.content) out.push(...think.push(delta.content));
     const calls = Array.isArray(delta.tool_calls) ? delta.tool_calls : [];
     calls.forEach((raw: unknown, position: number) => {
       if (!isRecord(raw)) return;
@@ -753,7 +831,7 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
       }
     });
     if (typeof choice.finish_reason === 'string' && choice.finish_reason) {
-      out.push(...endAll(), { type: 'finish', reason: choice.finish_reason });
+      out.push(...think.flush(), ...endAll(), { type: 'finish', reason: choice.finish_reason });
     }
     return out;
   };
@@ -874,7 +952,8 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
   }
 }
 
-const lengthLimited = (reason: string): boolean => ['length', 'maxtokens', 'maxoutputtokens'].includes(reason.toLowerCase().replace(/[_-]/g, ''));
+/** Whether a reply stopped because it ran out of room, not because it was finished. */
+export const lengthLimited = (reason: string): boolean => ['length', 'maxtokens', 'maxoutputtokens'].includes(reason.toLowerCase().replace(/[_-]/g, ''));
 
 /** The part of a continuation that is genuinely new, when a model repeats its tail or restarts. */
 export function continuationAddition(before: string, next: string): string {

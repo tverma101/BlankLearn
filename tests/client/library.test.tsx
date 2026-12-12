@@ -335,6 +335,14 @@ describe('new menu', () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it('opens onto its first item from Enter or a click', async () => {
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: /New/ }));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Note'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('menuitem', { name: 'Note' })).toBeNull();
+  });
+
   it('creates from the current folder', () => {
     const biology = createFolder('Biology')!;
     const { props } = setup({ folderId: biology.id, sets: [makeSet('Rivers', biology.id)] });
@@ -355,6 +363,19 @@ describe('new menu', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(folderStore.all().map((f) => f.name)).toContain('Chemistry');
     expect(screen.getByRole('button', { name: 'Chemistry' })).toBeTruthy();
+  });
+
+  it('says a folder name is taken instead of claiming it made one', () => {
+    createFolder('Chemistry');
+    const { props } = setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: /New/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Folder' }));
+    const input = screen.getByLabelText('New folder name');
+    fireEvent.change(input, { target: { value: 'chemistry' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(folderStore.all()).toHaveLength(1);
+    expect(toastOf(props).text).toBe('There is already a folder called Chemistry here.');
+    expect(screen.getByLabelText('New folder name')).toBeTruthy();
   });
 
   it('returns focus to New after making or cancelling a folder from its inline field', async () => {
@@ -431,6 +452,17 @@ describe('folder cards', () => {
     expect(folderStore.get(biology.id)?.parentId).toBe(chemistry.id);
     pressUndo(props);
     expect(folderStore.get(biology.id)?.parentId).toBeNull();
+  });
+
+  it('offers only the top level to a folder that holds folders', () => {
+    const biology = createFolder('Biology')!;
+    createFolder('Unit 1', biology.id);
+    createFolder('Chemistry');
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to…' }));
+    const options = Array.from((screen.getByLabelText('Move Biology to folder') as HTMLSelectElement).options).map((o) => o.text);
+    expect(options).toEqual(['Top level']);
   });
 
   it('refuses to move a folder under a parent that already has a folder with its name', () => {

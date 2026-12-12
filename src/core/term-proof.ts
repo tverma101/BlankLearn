@@ -2108,9 +2108,14 @@ function computeNounLikeAt(toks: readonly TermToken[], index: number): boolean {
   return hasNounSupport(toks, index);
 }
 
+/**
+ * Two tokens sit side by side on one line. A line break inside a paragraph
+ * renders as a space, but a phrase across it joins separate lines, such as
+ * the end of one `Term: definition` line and the next line's term.
+ */
 export function gapIsWhitespace(node: ParsedTextNode, a: TermToken, b: TermToken): boolean {
   const between = node.text.slice(a.end - node.range.start, b.start - node.range.start);
-  return /^\s+$/.test(between);
+  return /^[^\S\n]+$/.test(between);
 }
 
 function canStartAt(

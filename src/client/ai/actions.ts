@@ -107,7 +107,7 @@ export function parseActions(value: unknown): ActionRecord[] | undefined {
 export function actionNotes(actions: readonly ActionRecord[] | undefined): string {
   if (!actions?.length) return '';
   return actions
-    .map((a) => `(Action: ${a.summary}: ${a.undone ? 'done, then undone by the learner' : STATE_LABEL[a.state].toLowerCase()}${a.detail && !a.undone ? `. ${a.detail}` : ''})`)
+    .map((a) => `(Action: ${a.summary}: ${a.undone ? 'done, then undone by the learner' : STATE_LABEL[a.state].toLowerCase()}${a.detail && !a.undone ? `. ${a.detail}` : ''}${a.href && !a.undone ? ` ${a.href}` : ''})`)
     .join('\n');
 }
 

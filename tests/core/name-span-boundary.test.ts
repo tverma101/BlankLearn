@@ -27,3 +27,24 @@ describe('name-span head boundaries', () => {
     expect(blankTexts(50)).toContain('National Assembly');
   });
 });
+
+describe('line boundaries', () => {
+  // Consecutive `Term: definition` lines form one Markdown paragraph, but a
+  // blank joining the end of one line to the term opening the next
+  // (`oxygen⏎Chlorophyll`) is not an answer anyone could give.
+  const glossary = [
+    'Photosynthesis: the process by which green plants convert sunlight water and carbon dioxide into glucose and oxygen',
+    'Chlorophyll: the green pigment in leaves that absorbs sunlight and gives plants their colour',
+    'Stomata: tiny pores on the underside of leaves that let carbon dioxide in and oxygen out',
+    'Glucose: a simple sugar made in photosynthesis that plants use for energy',
+  ].join('\n');
+
+  it('never puts one blank across a line break', () => {
+    for (const difficulty of [0, 25, 50, 75, 100]) {
+      const texts = generateCloze({ sourceMarkdown: glossary, difficulty }).blanks.map((blank) =>
+        glossary.slice(blank.range.start, blank.range.end),
+      );
+      for (const text of texts) expect(text, `difficulty ${difficulty}`).not.toContain('\n');
+    }
+  });
+});
