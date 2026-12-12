@@ -360,6 +360,19 @@ describe('new menu', () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it('keeps Tab out of its menus, so tabbing away lands outside instead of on the page', () => {
+    createFolder('Biology');
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+    const folderMenu = screen.getByRole('menu', { name: 'Actions for Biology' });
+    for (const item of within(folderMenu).getAllByRole('menuitem')) expect(item.tabIndex).toBe(-1);
+    for (const swatch of within(folderMenu).getAllByRole('button', { name: /^Colour / })) expect(swatch.tabIndex).toBe(-1);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: /New/ }));
+    const newMenu = screen.getByRole('menu', { name: 'New' });
+    for (const item of within(newMenu).getAllByRole('menuitem')) expect(item.tabIndex).toBe(-1);
+  });
+
   it('opens onto its first item from Enter or a click', async () => {
     setup({ sets: [makeSet('Rivers')] });
     fireEvent.click(screen.getByRole('button', { name: /New/ }));

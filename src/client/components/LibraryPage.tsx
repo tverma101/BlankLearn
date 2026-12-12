@@ -541,6 +541,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     className="lib-menu-item"
                     onClick={() => {
                       setFolderMenuId(null);
@@ -556,6 +557,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                       <button
                         key={color}
                         type="button"
+                        tabIndex={-1}
                         data-menu-stop=""
                         className={`lib-swatch c-${color}${folder.color === color ? ' is-on' : ''}`}
                         aria-label={`Colour ${color}`}
@@ -570,6 +572,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     className="lib-menu-item"
                     onClick={() => {
                       setFolderMenuId(null);
@@ -581,6 +584,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     className="lib-menu-item lib-menu-danger"
                     onClick={() => {
                       setFolderMenuId(null);
@@ -783,6 +787,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                     key={label}
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     className="lib-menu-item"
                     onClick={() => {
                       setNewOpen(false);
