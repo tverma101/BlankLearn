@@ -129,6 +129,22 @@ function menuKeys(event: KeyboardEvent<HTMLElement>, close: () => void, focusBac
   }
 }
 
+/**
+ * Put focus back on a row's Move button when its popover closes. The row
+ * may be gone by then (moved out of the folder being browsed); only then
+ * fall back to the main panel instead of stranding focus on <body>.
+ */
+function focusMoveTrigger(trigger: HTMLElement | null) {
+  trigger?.focus();
+  requestAnimationFrame(() => {
+    if (trigger?.isConnected) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) {
+      document.getElementById('document-panel')?.focus({ preventScroll: false });
+    }
+  });
+}
+
 /** Close a menu when a press lands outside it. */
 function useOutsideClose(ref: { current: HTMLElement | null }, open: boolean, close: () => void) {
   useEffect(() => {
@@ -1111,7 +1127,13 @@ export default function LibraryPage(props: LibraryPageProps) {
                       aria-expanded={moveFor === key}
                       onClick={() => {
                         setBulkMoveOpen(false);
+                        const opening = moveFor !== key;
                         setMoveFor((at) => (at === key ? null : key));
+                        // Land in the picker, not back on the page behind it:
+                        // the next tabbable after this button is Delete.
+                        if (opening) {
+                          requestAnimationFrame(() => document.getElementById(`move-${key}`)?.focus());
+                        }
                       }}
                     >
                       Move
@@ -1152,11 +1174,20 @@ export default function LibraryPage(props: LibraryPageProps) {
                           label={`Folder for ${item.title}`}
                           value={item.folderId}
                           onChange={(folderId) => {
+                            const trigger = document.querySelector<HTMLElement>('.lib-row-move[aria-expanded="true"]');
                             moveItem(item, folderId);
                             setMoveFor(null);
+                            focusMoveTrigger(trigger);
                           }}
                         />
-                        <button type="button" className="btn btn-link" onClick={() => setMoveFor(null)}>
+                        <button
+                          type="button"
+                          className="btn btn-link"
+                          onClick={(event) => {
+                            focusMoveTrigger(event.currentTarget.closest('li')?.querySelector<HTMLElement>('.lib-row-move') ?? null);
+                            setMoveFor(null);
+                          }}
+                        >
                           Cancel
                         </button>
                       </span>
@@ -1201,7 +1232,11 @@ export default function LibraryPage(props: LibraryPageProps) {
               ref={bulkMoveButtonRef}
               className="btn btn-link"
               aria-expanded={bulkMoveOpen}
-              onClick={() => setBulkMoveOpen((open) => !open)}
+              onClick={() => {
+                const opening = !bulkMoveOpen;
+                setBulkMoveOpen((open) => !open);
+                if (opening) requestAnimationFrame(() => document.getElementById('bulk-move-folder')?.focus());
+              }}
             >
               Move to…
             </button>

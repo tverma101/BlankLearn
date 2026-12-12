@@ -687,6 +687,30 @@ describe('moving and deleting rows', () => {
     expect(folderStore.get(biology.id)?.examCapacity).toBe(5);
   });
 
+  it('focuses the folder picker when a row move popover opens', async () => {
+    createNote({ title: 'Sunlight notes', body: 'plants' });
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Move Sunlight notes to folder' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Folder for Sunlight notes')));
+  });
+
+  it('returns focus to Move when a row move popover is cancelled or a folder is chosen', async () => {
+    const biology = createFolder('Biology')!;
+    // Filed in Biology and browsed there, so choosing Biology again keeps the row on screen.
+    createNote({ title: 'Sunlight notes', body: 'plants', folderId: biology.id });
+    setup({ folderId: biology.id, sets: [makeSet('Rivers')] });
+    const moveButton = screen.getByRole('button', { name: 'Move Sunlight notes to folder' });
+    fireEvent.click(moveButton);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Folder for Sunlight notes')).toBeNull();
+    expect(document.activeElement).toBe(moveButton);
+
+    fireEvent.click(moveButton);
+    fireEvent.change(await screen.findByLabelText('Folder for Sunlight notes'), { target: { value: biology.id } });
+    expect(screen.queryByLabelText('Folder for Sunlight notes')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(moveButton));
+  });
+
   it('dismisses a row move popover with Escape, returning focus to its Move button', () => {
     createNote({ title: 'Sunlight notes', body: 'plants' });
     setup({ sets: [makeSet('Rivers')] });
