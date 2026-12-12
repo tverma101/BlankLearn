@@ -19,6 +19,57 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('card media (#286)', () => {
+  it('refuses a tiny file whose header claims enormous dimensions, before any decode', async () => {
+    // A flat-colour 50,000 x 50,000 PNG compresses to almost nothing, but
+    // decoding it would allocate gigabytes. The header alone must refuse it.
+    const decode = vi.fn(async () => {
+      throw new Error('must not be called');
+    });
+    const original = globalThis.createImageBitmap;
+    globalThis.createImageBitmap = decode as typeof createImageBitmap;
+    try {
+      const pngHeader = (width: number, height: number) => {
+        const bytes = new Uint8Array(33);
+        bytes.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
+        bytes.set([0, 0, 0, 13], 8);
+        bytes.set([73, 72, 68, 82], 12); // IHDR
+        const view = new DataView(bytes.buffer);
+        view.setUint32(16, width);
+        view.setUint32(20, height);
+        return bytes;
+      };
+      const bomb = new File([pngHeader(50_000, 50_000)], 'huge.png', { type: 'image/png' });
+      await expect(saveMedia(bomb, 'huge.png')).rejects.toThrow(/dimensions|too large/i);
+      expect(decode).not.toHaveBeenCalled();
+
+      const jpeg = (width: number, height: number) => {
+        const bytes = new Uint8Array(24);
+        bytes.set([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08], 0); // SOI, SOF0
+        const view = new DataView(bytes.buffer);
+        view.setUint16(7, height);
+        view.setUint16(9, width);
+        return bytes;
+      };
+      const jpegBomb = new File([jpeg(40_000, 40_000)], 'huge.jpg', { type: 'image/jpeg' });
+      await expect(saveMedia(jpegBomb, 'huge.jpg')).rejects.toThrow(/dimensions|too large/i);
+      expect(decode).not.toHaveBeenCalled();
+    } finally {
+      globalThis.createImageBitmap = original;
+    }
+  });
+
+  it('still stores an image with ordinary dimensions when decoding is unavailable', async () => {
+    const bytes = new Uint8Array(33);
+    bytes.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
+    bytes.set([0, 0, 0, 13], 8);
+    bytes.set([73, 72, 68, 82], 12);
+    const view = new DataView(bytes.buffer);
+    view.setUint32(16, 800);
+    view.setUint32(20, 600);
+    const saved = await saveMedia(new File([bytes], 'photo.png', { type: 'image/png' }), 'photo.png');
+    expect(saved.markdown).toMatch(/^!\[photo\]\(media:/);
+  });
+
   it('stores an image as a local media asset and includes it in a full backup', async () => {
     const saved = await saveMedia(imageFile(), 'cell diagram.png');
     expect(saved.markdown).toMatch(/^!\[cell diagram\]\(media:[a-z0-9]{6,24}\)$/);
