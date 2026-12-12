@@ -646,6 +646,10 @@ export async function parseMarkdownZip(
   const entries = listZipEntries(bytes, limits);
   const notes: ImportedNoteFile[] = [];
   const skipped: SkippedItem[] = [];
+  // Declared unpacked sizes can lie, so the total cap also counts actual
+  // inflated bytes; past it, remaining notes are listed as skipped.
+  let actualTotal = 0;
+  let overTotal = false;
   for (const entry of entries) {
     const name = entry.name.replace(/\\/g, '/');
     const parts = name.split('/').filter((part) => part !== '' && part !== '.');
@@ -667,12 +671,23 @@ export async function parseMarkdownZip(
       skipped.push({ name: entry.name, reason: 'is too large to import as a note' });
       continue;
     }
+    if (overTotal) {
+      skipped.push({ name: entry.name, reason: 'was not imported because the unpacked notes exceed 20 MB in total' });
+      continue;
+    }
     // One damaged entry (bad deflate stream, lying sizes) is listed and the
     // rest of the zip still imports, like every other skip.
     let body: string;
     try {
+      const raw = await readZipEntryBytes(bytes, entry, MAX_MARKDOWN_NOTE_BYTES);
+      actualTotal += raw.byteLength;
+      if (actualTotal > MAX_IMPORT_UNPACKED_BYTES) {
+        overTotal = true;
+        skipped.push({ name: entry.name, reason: 'was not imported because the unpacked notes exceed 20 MB in total' });
+        continue;
+      }
       body = new TextDecoder()
-        .decode(await readZipEntryBytes(bytes, entry, MAX_MARKDOWN_NOTE_BYTES))
+        .decode(raw)
         .replace(/^\uFEFF/, '')
         .replace(/\r\n?/g, '\n');
     } catch (err) {
