@@ -268,7 +268,7 @@ function ModelList({
           className="text-input"
           type="search"
           value={query}
-          placeholder={connection.models.length ? `Search ${connection.models.length} models…` : 'Type a model name…'}
+          placeholder={connection.models.length ? `Search ${connection.models.length} ${connection.models.length === 1 ? 'model' : 'models'}…` : 'Type a model name…'}
           spellCheck={false}
           autoComplete="off"
           onChange={(event) => setQuery(event.target.value)}

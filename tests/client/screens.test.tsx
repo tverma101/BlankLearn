@@ -41,6 +41,7 @@ function installFetch() {
       calls.push({ url, init });
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
       if (url === 'https://api.openai.com/v1/models') return fakeResponse({ data: [{ id: 'gpt-5-mini' }, { id: 'gpt-5' }, { id: 'whisper-1' }] });
+      if (url === 'https://text.pollinations.ai/openai/models') return fakeResponse({ data: [{ id: 'openai-fast' }] });
       if (url.startsWith('https://api.openai.com/')) return sse(aiQueue.length ? aiQueue.shift()! : aiReply);
       switch (url) {
         case '/api/health':
@@ -536,6 +537,16 @@ describe('settings', () => {
     // Sections have their own addresses.
     fireEvent.click(screen.getByRole('link', { name: 'About & privacy' }));
     expect(location.hash).toBe('#/settings/about');
+  });
+
+  it('says "Search 1 model…" when a provider lists exactly one model', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/ai');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Pollinations/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load list' }));
+    expect(await screen.findByText(/1 model found/)).toBeTruthy();
+    expect(screen.getByLabelText('Search Pollinations models').getAttribute('placeholder')).toBe('Search 1 model…');
   });
 
   it('switches a connection off without removing it, and keeps its last test (not its key) across a reload', async () => {
