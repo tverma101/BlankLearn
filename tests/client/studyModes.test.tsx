@@ -1006,4 +1006,33 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     // The pass continues with only the cards left out to sort.
     expect(screen.getByText(`4 / ${CARDS.length}`)).toBeTruthy();
   });
+
+  it('types out an occlusion card label, not its hidden-image markdown', async () => {
+    const occ = {
+      id: 'card_occ',
+      kind: 'definition',
+      term: '![Hidden label](media:abc123xy#0.1,0.2,0.3,0.4)',
+      definition: 'mitochondria',
+      context: '',
+      line: 3
+    } as const;
+    const other = { id: 'card_other', kind: 'definition', term: 'Nucleus', definition: 'holds DNA', context: '', line: 4 } as const;
+    render(
+      <Recall
+        title="T"
+        notes="## A\nx\n## B\ny"
+        cards={[occ, other]}
+        best={null}
+        onChecked={() => {}}
+        onStudyMissed={() => {}}
+        onDraftChange={() => {}}
+      />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip to writing from memory' }));
+    fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'Nucleus' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check what I recalled' }));
+    fireEvent.click(screen.getByRole('button', { name: "Show what's left" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Type them out first' }));
+    expect(document.querySelector('.to-text')?.textContent).toBe('mitochondria');
+  });
 });

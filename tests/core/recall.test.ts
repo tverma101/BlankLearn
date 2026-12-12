@@ -47,6 +47,19 @@ describe('free recall check', () => {
     expect(checkRecall([card('x', 'Résumé')], 'my resume').recalled).toEqual(['x']);
   });
 
+  it('matches an image-occlusion card by its label, not the hidden-image markdown', () => {
+    const occ: StudyCard = {
+      id: 'occ',
+      kind: 'definition',
+      term: '![Hidden label](media:abc123xy#0.1,0.2,0.3,0.4)',
+      definition: 'mitochondria',
+      context: '',
+      line: 1
+    };
+    expect(checkRecall([occ], 'The mitochondria makes most ATP.').recalled).toEqual(['occ']);
+    expect(checkRecall([occ], 'hidden label').recalled).toEqual([]);
+  });
+
   it('recalls nothing from empty text and is deterministic', () => {
     expect(checkRecall(CARDS, '   ')).toEqual({ recalled: [], missed: ['a', 'b', 'c', 'd', 'e', 'f'] });
     const text = 'Enzymes and mitochondria';
