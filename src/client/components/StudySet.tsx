@@ -16,7 +16,6 @@ import Flashcards from './Flashcards';
 import Learn from './Learn';
 import Match, { formatTenths } from './Match';
 import NavIcon from './NavIcon';
-import PracticeTest from './PracticeTest';
 import ProgressPanel from './ProgressPanel';
 import SetCards from './SetCards';
 import type { OnAsk } from '../ai/ask';
@@ -24,6 +23,9 @@ import type { AiSettings } from '../ai/connections';
 
 // Recall's Markdown/math renderer is large and this mode is opened rarely.
 const Recall = lazy(() => import('./Recall'));
+// Practice test is a whole screen of its own; loading it lazily like Recall
+// keeps it out of the initial bundle (the budget has ~600 B of headroom).
+const PracticeTest = lazy(() => import('./PracticeTest'));
 
 /** A set's home (overview) or one of its study modes, each on its own page. */
 export type Mode = 'overview' | 'blanks' | 'flashcards' | 'learn' | 'test' | 'match' | 'arcade' | 'blocks' | 'recall';
@@ -509,6 +511,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
   }
   if (mode === 'test') {
     return (
+      <Suspense fallback={<CardsLoading />}>
       <PracticeTest
         title={title}
         source={source}
@@ -527,6 +530,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
           });
         }}
       />
+      </Suspense>
     );
   }
   if (mode === 'recall') {
