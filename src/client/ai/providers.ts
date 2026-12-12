@@ -339,7 +339,10 @@ export function supportsJsonSchema(provider: ProviderId, model = '', info?: Mode
   return false;
 }
 
-export type ChatTurn = { role: 'user' | 'assistant'; content: string };
+/** One image carried by a user turn, as base64 for the provider's wire format (built at send time, never stored). */
+export type ChatImagePart = { mime: string; data: string };
+
+export type ChatTurn = { role: 'user' | 'assistant'; content: string; images?: readonly ChatImagePart[] };
 
 /** A tool the model may call, described once and mapped to each provider's wire format. */
 export type AssistantTool = {

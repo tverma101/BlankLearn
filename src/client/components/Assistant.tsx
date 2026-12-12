@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { capTextGrowth } from '../capText';
-import { CANCELLED_RESULT, resultDetail, resultHref, UNDO_MS, type ActionRecord, type AppTools } from '../ai/actions';
+import { CANCELLED_RESULT, createdItems, resultDetail, resultHref, UNDO_MS, type ActionRecord, type AppTools } from '../ai/actions';
 import { runAgent, stopNote, type ToolRunner } from '../ai/agent';
 import { withContext, type AskContext } from '../ai/ask';
 import {
@@ -580,7 +580,8 @@ export default function Assistant({
       if (write) await new Promise<void>((resolve) => setTimeout(resolve, 0));
       const detail = resultDetail(prepared.tool.name, result);
       const href = resultHref(prepared.tool.name, result, prepared.input);
-      patchAction(call.id, { state: 'done', ...(detail ? { detail } : {}), ...(href ? { href } : {}) });
+      const created = createdItems(prepared.tool.name, result, prepared.input);
+      patchAction(call.id, { state: 'done', ...(detail ? { detail } : {}), ...(href ? { href } : {}), ...(created.length ? { created } : {}) });
       if (undoSteps.length) undos.set(call.id, { until: Date.now() + UNDO_MS, run: undoAll });
       return result;
     } catch (err) {

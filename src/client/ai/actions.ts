@@ -14,6 +14,9 @@ import type { ToolContext } from './tools';
 /** proposed → running → done / failed / cancelled. Reads skip "proposed". */
 export type ActionState = 'proposed' | 'running' | 'done' | 'failed' | 'cancelled';
 
+/** One thing a finished save made, kept so chat compaction can carry it exactly (see compaction.ts). */
+export type CreatedRef = { kind: 'set' | 'note' | 'quiz' | 'folder'; id: string; title: string };
+
 export type ActionRecord = {
   /** The tool call's id. */
   id: string;
@@ -29,6 +32,8 @@ export type ActionRecord = {
   href?: string;
   /** The learner undid it afterwards. */
   undone?: boolean;
+  /** What this call created (finished saves only), for the compaction ledger. */
+  created?: CreatedRef[];
 };
 
 /**
@@ -68,6 +73,22 @@ export const STATE_LABEL: Record<ActionState, string> = {
 export const CANCELLED_RESULT = { cancelled: true, note: 'The learner cancelled this. Do not try it again unless they ask.' } as const;
 
 const STATES: readonly ActionState[] = ['proposed', 'running', 'done', 'failed', 'cancelled'];
+const CREATED_KINDS: readonly CreatedRef['kind'][] = ['set', 'note', 'quiz', 'folder'];
+
+/** The `created` list of a saved record, checked field by field. */
+export function parseCreated(value: unknown): CreatedRef[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: CreatedRef[] = [];
+  for (const raw of value.slice(0, MAX_ACTIONS)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const r = raw as Record<string, unknown>;
+    const id = typeof r.id === 'string' && r.id.trim() ? r.id.slice(0, 64) : null;
+    const kind = CREATED_KINDS.find((k) => k === r.kind);
+    if (!id || !kind) continue;
+    out.push({ kind, id, title: typeof r.title === 'string' ? r.title.replace(/\s+/g, ' ').trim().slice(0, 200) : '' });
+  }
+  return out.length ? out : undefined;
+}
 /** Room for every call one long reply can make (24 rounds of calls); the cap only guards corrupt storage. */
 const MAX_ACTIONS = 64;
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined);
@@ -90,6 +111,7 @@ export function parseActions(value: unknown): ActionRecord[] | undefined {
     const interrupted = state === 'proposed' || state === 'running';
     const detail = interrupted ? 'Interrupted: the chat was closed before this finished.' : text(r.detail, 300);
     const href = typeof r.href === 'string' && r.href.startsWith('#/') ? r.href.slice(0, 80) : undefined;
+    const created = interrupted ? undefined : parseCreated(r.created);
     out.push({
       id,
       tool,
@@ -98,7 +120,8 @@ export function parseActions(value: unknown): ActionRecord[] | undefined {
       state: interrupted ? 'cancelled' : state,
       ...(detail ? { detail } : {}),
       ...(href ? { href } : {}),
-      ...(r.undone === true ? { undone: true } : {})
+      ...(r.undone === true ? { undone: true } : {}),
+      ...(created ? { created } : {})
     });
   }
   return out.length ? out : undefined;
@@ -233,4 +256,45 @@ export function resultHref(tool: string, result: unknown, input?: unknown): stri
     return itemId ? `#/set/${itemId}` : '#/library';
   }
   return undefined;
+}
+
+/**
+ * What a finished save created, with exact titles, for the compaction ledger.
+ * Titles come from the tool result first, then the checked input; a pack's
+ * result rows line up with its input packs by index.
+ */
+export function createdItems(tool: string, result: unknown, input?: unknown): CreatedRef[] {
+  const r = (result && typeof result === 'object' ? result : {}) as Record<string, unknown>;
+  const inp = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const id = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+  const title = (...candidates: unknown[]): string => {
+    for (const c of candidates) if (typeof c === 'string' && c.trim()) return c.replace(/\s+/g, ' ').trim().slice(0, 200);
+    return '';
+  };
+  const one = (kind: CreatedRef['kind'], itemId: string | undefined, ...titles: unknown[]): CreatedRef[] =>
+    itemId ? [{ kind, id: itemId, title: title(...titles) }] : [];
+  if (tool === 'create_set' || tool === 'create_notes_set') return one('set', id(r.setId), r.title, inp.title);
+  if (tool === 'create_note') return one('note', id(r.id), r.title, inp.title);
+  if (tool === 'create_quiz') return one('quiz', id(r.id), r.title, inp.title);
+  if (tool === 'create_folder') return one('folder', id(r.id), r.name, inp.name);
+  if (tool === 'create_study_packs') {
+    const packs = Array.isArray(r.packs) ? (r.packs as Array<Record<string, unknown>>) : [];
+    const inputs = Array.isArray(inp.packs) ? (inp.packs as Array<Record<string, unknown>>) : [];
+    const out: CreatedRef[] = [];
+    packs.forEach((pack, i) => {
+      const given = inputs[i] ?? {};
+      const noteIn = (given.note && typeof given.note === 'object' ? given.note : {}) as Record<string, unknown>;
+      const setIn = (given.set && typeof given.set === 'object' ? given.set : {}) as Record<string, unknown>;
+      const quizIn = (given.quiz && typeof given.quiz === 'object' ? given.quiz : {}) as Record<string, unknown>;
+      const folderIn = (given.folder && typeof given.folder === 'object' ? given.folder : {}) as Record<string, unknown>;
+      // A folder named by id already existed before this chat; only a folder
+      // the pack named (or the result names) is recorded as saved here.
+      if (id(pack.folderId) && (id(pack.folderName) || Object.keys(folderIn).length)) out.push(...one('folder', id(pack.folderId), pack.folderName, folderIn.name, pack.title));
+      out.push(...one('note', id(pack.noteId), noteIn.title, pack.title));
+      out.push(...one('set', id(pack.setId), setIn.title, pack.title));
+      out.push(...one('quiz', id(pack.quizId), quizIn.title, pack.title));
+    });
+    return out;
+  }
+  return [];
 }
