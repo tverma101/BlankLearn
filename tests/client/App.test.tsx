@@ -213,6 +213,7 @@ describe('BlankLearn App flow', () => {
     const area = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
     fireEvent.change(area, { target: { value: 'word '.repeat(60_000) } });
     expect(area.value.length).toBe(150_000);
+    expect(screen.getByText(/That paste was cut at 150,000 characters/)).toBeTruthy();
   });
 
   it('runs paste → difficulty → generate → type → check → retry incorrect → perfect score', async () => {

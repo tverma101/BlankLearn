@@ -1,8 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { capTextGrowth } from '../capText';
-
-/** Paste guard for the topic box; the full notes path is the reference picker. */
-const MAX_TOPIC_CHARS = 100_000;
 import { fetchCards } from '../api';
 import { systemPrompt } from '../ai/chat';
 import { modelInfo, resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
@@ -44,6 +41,9 @@ import PrivacyNote from './PrivacyNote';
 import QuizPreview from './QuizPreview';
 import ReferencePicker from './ReferencePicker';
 import '../styles/make.css';
+
+/** Paste guard for the topic box; the full notes path is the reference picker. */
+const MAX_TOPIC_CHARS = 100_000;
 
 export type MadeWithAi = {
   title: string;

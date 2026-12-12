@@ -43,6 +43,7 @@ import { capTextGrowth } from './capText';
 
 /** Paste guard for the notes boxes: past this many characters the incoming text is cut (the 100 KB byte limit still decides at save). */
 const MAX_SOURCE_CHARS = 150_000;
+const PASTE_CUT_NOTICE = 'That paste was cut at 150,000 characters. Notes can be up to 100 KB; split longer text into more than one set.';
 
 // Kept as an App export for existing callers and tests.
 export { readNotesFile };
@@ -1710,8 +1711,10 @@ export default function App() {
         className="feedback-input"
         value={source}
         onChange={(event) => {
-          setSource(capTextGrowth(event.target.value, source, MAX_SOURCE_CHARS));
-          if (notice) setNotice(null);
+          const capped = capTextGrowth(event.target.value, source, MAX_SOURCE_CHARS);
+          setSource(capped);
+          if (capped !== event.target.value) setNotice(PASTE_CUT_NOTICE);
+          else if (notice) setNotice(null);
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
@@ -2388,7 +2391,8 @@ export default function App() {
               onDraft={(text) => {
                 const capped = capTextGrowth(text, draft, MAX_SOURCE_CHARS);
                 setDraft(capped);
-                if (notice) setNotice(null);
+                if (capped !== text) setNotice(PASTE_CUT_NOTICE);
+                else if (notice) setNotice(null);
                 if (!capped) {
                   setError(null);
                   setErrorOperation(null);

@@ -5,9 +5,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { editNote, noteMarkdown, noteStore, noteTitle, type Note } from '../notes';
 import { capTextGrowth } from '../capText';
-
-/** Paste guard for the body box; a saved longer note can still be edited down. */
-const MAX_NOTE_BODY_CHARS = 1_000_000;
 import { fileStem } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
 import { printViaBrowser, whenInPrintArea } from '../print';
@@ -17,6 +14,9 @@ import FolderPicker from './FolderPicker';
 import Markdown from './Markdown';
 import { NotePrintSheet, PrintArea } from './PrintSheets';
 import '../styles/library.css';
+
+/** Paste guard for the body box; a saved longer note can still be edited down. */
+const MAX_NOTE_BODY_CHARS = 1_000_000;
 
 export type NotePageProps = {
   noteId: string;

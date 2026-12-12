@@ -287,7 +287,6 @@ function mediaOf(value: unknown): Record<string, string> | undefined {
   return Object.keys(entries).length ? (entries as Record<string, string>) : undefined;
 }
 
-/** Read a set backup, or null when the text is not one. */
 /** A savable set's notes are at most 100 KB of bytes (at most that many characters); anything far past it is not a real backup. */
 const MAX_BACKUP_SOURCE_CHARS = 200_000;
 /** Edit lists in a real backup stay near the 200-card cap; count-capped here so applying them stays prompt. */
@@ -305,6 +304,7 @@ function editsOf(value: unknown): CardEdits {
   return out;
 }
 
+/** Read a set backup, or null when the text is not one. */
 export function parseBackup(text: string): SetBackup | null {
   let value: unknown;
   try {

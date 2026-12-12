@@ -1,8 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { capTextGrowth } from '../capText';
-
-/** Matches the stored-message cap in ai/chat; pasting more is cut instead of held and saved whole. */
-const MAX_DRAFT_CHARS = 40_000;
 import { CANCELLED_RESULT, resultDetail, resultHref, UNDO_MS, type ActionRecord, type AppTools } from '../ai/actions';
 import { runAgent, stopNote, type ToolRunner } from '../ai/agent';
 import { withContext, type AskContext } from '../ai/ask';
@@ -57,6 +54,9 @@ import { Thinking, Waiting } from './Thinking';
 import ReferencePicker from './ReferencePicker';
 import { VisualHostContext, type VisualHost } from './visuals/context';
 import type { QuizQuestion } from '../quizzes';
+
+/** Matches the stored-message cap in ai/chat; pasting more is cut instead of held and saved whole. */
+const MAX_DRAFT_CHARS = 40_000;
 
 /** Under a reply sent without the older messages because summarizing them failed. */
 const UNSUMMARIZED_NOTE = "Couldn't summarize the earlier messages, so this reply only saw the latest ones.";
