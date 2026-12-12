@@ -135,7 +135,7 @@ describe('images and occlusion (#286)', () => {
     const onAdd = vi.fn();
     const { container } = render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'Image occlusion' }));
-    fireEvent.change(screen.getByLabelText('Occlusion image file'), { target: { files: [pngFile()] } });
+    fireEvent.change(await screen.findByLabelText('Occlusion image file'), { target: { files: [pngFile()] } });
     expect(await screen.findByAltText('Diagram being occluded')).toBeTruthy();
     const surface = container.querySelector('.occlusion-surface') as HTMLElement;
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -159,7 +159,7 @@ describe('images and occlusion (#286)', () => {
     const onAdd = vi.fn();
     const { container } = render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'Image occlusion' }));
-    fireEvent.change(screen.getByLabelText('Occlusion image file'), { target: { files: [pngFile()] } });
+    fireEvent.change(await screen.findByLabelText('Occlusion image file'), { target: { files: [pngFile()] } });
     expect(await screen.findByAltText('Diagram being occluded')).toBeTruthy();
     const surface = container.querySelector('.occlusion-surface') as HTMLElement;
     Object.defineProperty(surface, 'getBoundingClientRect', {
