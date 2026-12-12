@@ -1,0 +1,8 @@
+// Deploy with `npm run deploy` in this folder, or the Deploy to
+// Cloudflare button in README.md. No bindings or secrets are needed:
+// the learner's own API token travels in each request's headers.
+{
+  "name": "blanklearn-ai",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-11"
+}

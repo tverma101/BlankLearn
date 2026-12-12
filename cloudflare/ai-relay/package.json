@@ -1,0 +1,11 @@
+{
+  "name": "blanklearn-ai-relay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BlankLearn AI relay: a tiny CORS bridge to Cloudflare Workers AI, deployed to the learner's own Cloudflare account",
+  "type": "module",
+  "scripts": {
+    "dev": "npx wrangler@4 dev",
+    "deploy": "npx wrangler@4 deploy"
+  }
+}
