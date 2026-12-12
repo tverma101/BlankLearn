@@ -72,9 +72,13 @@ const memoryTool: RegisteredTool<MemoryInput> = {
       content: z.string().trim().max(600).optional(),
       oldText: z.string().trim().max(600).optional()
     })
-    .refine((v) => v.action !== 'add' || Boolean(v.content), { message: 'content is required when adding' })
-    .refine((v) => v.action !== 'replace' || (Boolean(v.content) && Boolean(v.oldText)), { message: 'content and oldText are required when replacing' })
-    .refine((v) => v.action !== 'remove' || Boolean(v.oldText), { message: 'oldText is required when removing' }) as unknown as z.ZodType<MemoryInput>,
+    .refine(
+      (v) =>
+        (v.action !== 'add' || Boolean(v.content)) &&
+        (v.action !== 'replace' || (Boolean(v.content) && Boolean(v.oldText))) &&
+        (v.action !== 'remove' || Boolean(v.oldText)),
+      { message: 'content is required when adding; content and oldText when replacing; oldText when removing' }
+    ),
   permission: 'write',
   summary: ({ action, content, oldText }) =>
     action === 'add' ? `Remembered: ${quote(content ?? '')}` : action === 'replace' ? 'Updated memory' : `Forgot: ${quote(oldText ?? '')}`,
