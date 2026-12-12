@@ -233,21 +233,24 @@ export function tableOf(values: unknown, maxRows = 200): DataTable | null {
   return { columns: columns.length ? columns : ['value'], rows, truncated: values.length > maxRows };
 }
 
-function scan(node: unknown, depth: number, counts: { values: number }): string | null {
+function scan(node: unknown, depth: number, counts: { values: number }, inValues = false): string | null {
   if (depth > 40) return 'The chart is nested too deeply';
   if (Array.isArray(node)) {
     for (const item of node) {
-      const problem = scan(item, depth + 1, counts);
+      const problem = scan(item, depth + 1, counts, inValues);
       if (problem) return problem;
     }
     return null;
   }
   if (!isRecord(node)) return null;
   for (const [key, value] of Object.entries(node)) {
-    if (BLOCKED_KEYS.has(key)) return key === 'url' ? 'Charts here use data written into the reply, not a URL' : `Charts here can’t use “${key}”`;
-    if ((key === 'mark' || key === 'type') && (value === 'image' || (isRecord(value) && value.type === 'image'))) return 'Charts here can’t show images';
-    if (key === 'values' && Array.isArray(value)) counts.values += value.length;
-    const problem = scan(value, depth + 1, counts);
+    // A field inside a data row is just a datum, however it is named; only
+    // the chart's structure can fetch, link or show an image.
+    if (!inValues && BLOCKED_KEYS.has(key)) return key === 'url' ? 'Charts here use data written into the reply, not a URL' : `Charts here can’t use “${key}”`;
+    if (!inValues && (key === 'mark' || key === 'type') && (value === 'image' || (isRecord(value) && value.type === 'image'))) return 'Charts here can’t show images';
+    const isValues = key === 'values' && Array.isArray(value);
+    if (isValues) counts.values += (value as unknown[]).length;
+    const problem = scan(value, depth + 1, counts, inValues || isValues);
     if (problem) return problem;
   }
   return null;

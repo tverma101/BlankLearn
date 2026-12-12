@@ -93,6 +93,21 @@ describe('vega-lite blocks', () => {
     expect(checkVegaLite('{"mark":')).toMatchObject({ ok: false, error: 'This isn’t valid JSON' });
   });
 
+  it('allows data rows whose fields are named url or type', () => {
+    const byUrl = JSON.stringify({
+      data: { values: [{ url: 'https://a.example', visits: 5 }, { url: 'https://b.example', visits: 3 }] },
+      mark: 'bar',
+      encoding: { x: { field: 'url', type: 'nominal' }, y: { field: 'visits', type: 'quantitative' } }
+    });
+    expect(checkVegaLite(byUrl).ok).toBe(true);
+    const byType = JSON.stringify({
+      data: { values: [{ type: 'image', count: 2 }] },
+      mark: 'bar',
+      encoding: { x: { field: 'type', type: 'nominal' }, y: { field: 'count', type: 'quantitative' } }
+    });
+    expect(checkVegaLite(byType).ok).toBe(true);
+  });
+
   it('turns data into a bounded table', () => {
     expect(tableOf([1, 2])).toEqual({ columns: ['value'], rows: [['1'], ['2']], truncated: false });
     expect(tableOf(new Array(300).fill({ a: 1 }))?.truncated).toBe(true);
