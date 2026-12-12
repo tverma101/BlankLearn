@@ -288,6 +288,23 @@ function mediaOf(value: unknown): Record<string, string> | undefined {
 }
 
 /** Read a set backup, or null when the text is not one. */
+/** A savable set's notes are at most 100 KB of bytes (at most that many characters); anything far past it is not a real backup. */
+const MAX_BACKUP_SOURCE_CHARS = 200_000;
+/** Edit lists in a real backup stay near the 200-card cap; count-capped here so applying them stays prompt. */
+const MAX_BACKUP_EDITS = 1_000;
+
+function editsOf(value: unknown): CardEdits {
+  if (!value || typeof value !== 'object') return {};
+  const edits = value as CardEdits;
+  const out: CardEdits = {};
+  if (Array.isArray(edits.added)) out.added = edits.added.slice(0, MAX_BACKUP_EDITS);
+  if (edits.changed && typeof edits.changed === 'object') {
+    out.changed = Object.fromEntries(Object.entries(edits.changed).slice(0, MAX_BACKUP_EDITS));
+  }
+  if (Array.isArray(edits.deleted)) out.deleted = edits.deleted.slice(0, MAX_BACKUP_EDITS);
+  return out;
+}
+
 export function parseBackup(text: string): SetBackup | null {
   let value: unknown;
   try {
@@ -297,7 +314,14 @@ export function parseBackup(text: string): SetBackup | null {
   }
   if (!value || typeof value !== 'object') return null;
   const v = value as Partial<SetBackup>;
-  if (v.format !== BACKUP_FORMAT || typeof v.sourceMarkdown !== 'string' || !v.sourceMarkdown.trim()) return null;
+  if (
+    v.format !== BACKUP_FORMAT ||
+    typeof v.sourceMarkdown !== 'string' ||
+    !v.sourceMarkdown.trim() ||
+    v.sourceMarkdown.length > MAX_BACKUP_SOURCE_CHARS
+  ) {
+    return null;
+  }
   const examDate = validExamDate(v.examDate);
   const examCapacity = validExamCapacity(v.examCapacity);
   return {
@@ -305,8 +329,8 @@ export function parseBackup(text: string): SetBackup | null {
     title: typeof v.title === 'string' ? v.title : '',
     sourceMarkdown: v.sourceMarkdown,
     difficulty: typeof v.difficulty === 'number' && Number.isFinite(v.difficulty) ? Math.min(100, Math.max(0, Math.round(v.difficulty))) : 45,
-    edits: v.edits && typeof v.edits === 'object' ? v.edits : {},
-    cards: Array.isArray(v.cards) ? v.cards.filter((c): c is CardPair => typeof c?.term === 'string' && typeof c?.definition === 'string') : [],
+    edits: editsOf(v.edits),
+    cards: Array.isArray(v.cards) ? v.cards.filter((c): c is CardPair => typeof c?.term === 'string' && typeof c?.definition === 'string').slice(0, MAX_CARDS) : [],
     ...(overridesOf(v.overrides, v.sourceMarkdown.length) ? { overrides: overridesOf(v.overrides, v.sourceMarkdown.length) } : {}),
     ...(v.progress && typeof v.progress === 'object' ? { progress: progressFrom(v.progress) } : {}),
     ...(examDate ? { examDate } : {}),

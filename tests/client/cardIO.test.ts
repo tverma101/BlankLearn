@@ -281,6 +281,25 @@ describe('set backups', () => {
     expect(parseBackup('not json')).toBeNull();
   });
 
+  it('caps hostile card and edit lists instead of taking them all', () => {
+    const cards = Array.from({ length: 5000 }, (_, i) => ({ term: `Term ${i}`, definition: `Meaning ${i}` }));
+    const edits = {
+      added: cards,
+      deleted: cards.map((c) => c.term),
+      changed: Object.fromEntries(cards.map((c) => [c.term, c]))
+    };
+    const parsed = parseBackup(JSON.stringify({ format: BACKUP_FORMAT, title: 'T', sourceMarkdown: '# T\n', difficulty: 60, edits, cards }));
+    expect(parsed?.cards.length).toBeLessThanOrEqual(200);
+    expect(parsed?.edits.added?.length).toBeLessThanOrEqual(1000);
+    expect(parsed?.edits.deleted?.length).toBeLessThanOrEqual(1000);
+    expect(Object.keys(parsed?.edits.changed ?? {}).length).toBeLessThanOrEqual(1000);
+  });
+
+  it('rejects a backup whose notes are far past any savable set size', () => {
+    const text = JSON.stringify({ format: BACKUP_FORMAT, title: 'T', sourceMarkdown: 'x'.repeat(300_000), difficulty: 60, edits: {}, cards: [] });
+    expect(parseBackup(text)).toBeNull();
+  });
+
   it('round-trips exam settings and drops malformed ones', () => {
     const input = { title: 'T', sourceMarkdown: '# T\n', difficulty: 60, edits: {}, cards: [], examDate: '2026-03-01', examCapacity: 12 };
     expect(parseBackup(buildBackup(input))).toMatchObject({ examDate: '2026-03-01', examCapacity: 12 });
