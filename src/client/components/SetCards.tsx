@@ -171,11 +171,24 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
       <div className="field-tools">{imageButton('term')}</div>
       <label>
         <span className="field-label">Term</span>
-        {card?.term.includes('\n') ? (
+        {card?.term.includes('\n') || draft.term.includes('\n') ? (
           // A term with a code block needs its line breaks; a one-line field would flatten them.
           <textarea {...termField} {...imageDropProps('term')} rows={4} onChange={(e) => changeDraft({ term: e.target.value })} />
         ) : (
-          <input {...termField} {...imageDropProps('term')} onChange={(e) => changeDraft({ term: e.target.value })} />
+          <input
+            {...termField}
+            {...imageDropProps('term')}
+            onChange={(e) => changeDraft({ term: e.target.value })}
+            onPaste={(e) => {
+              // A one-line field drops pasted line breaks, so take a multi-line
+              // paste ourselves; the field then becomes a text box. Enter still saves.
+              const pasted = e.clipboardData.getData('text');
+              if (!pasted.includes('\n')) return;
+              e.preventDefault();
+              const { value, selectionStart, selectionEnd } = e.currentTarget;
+              changeDraft({ term: value.slice(0, selectionStart ?? value.length) + pasted.replace(/\r\n?/g, '\n') + value.slice(selectionEnd ?? value.length) });
+            }}
+          />
         )}
       </label>
       <div className="field-tools">{imageButton('definition')}</div>
