@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newConnection, type AiSettings } from '../../src/client/ai/connections';
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
 import type { AppTools } from '../../src/client/ai/actions';
-import { loadConversations } from '../../src/client/ai/conversations';
+import { loadConversations, newConversation, saveConversations } from '../../src/client/ai/conversations';
 import Assistant from '../../src/client/components/Assistant';
 
 const KEY = '[REDACTED]';
@@ -157,6 +157,31 @@ describe('the Ask AI page', () => {
     render(<Assistant {...props({ layout: 'page', ai: { connections: [], active: null } })} />);
     expect(screen.getByText('It can explain your notes and make notes, flashcards and quizzes for you.')).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Add a connection' })).toBeTruthy();
+  });
+
+  it('lists your messages in a strip beside the page chat, not in the dock', () => {
+    const chat = newConversation({ id: 'chatjump1', now: 1_000 });
+    saveConversations([
+      {
+        ...chat,
+        title: 'Cells',
+        messages: [
+          { role: 'user', content: 'What makes ATP?', at: 1_001 },
+          { role: 'assistant', content: 'Mitochondria.', at: 1_002 },
+          { role: 'user', content: 'Quiz me on it', at: 1_003 },
+          { role: 'assistant', content: 'Sure.', at: 1_004 }
+        ]
+      }
+    ]);
+    render(<Assistant {...props({ layout: 'page' })} />);
+    const strip = screen.getByRole('navigation', { name: 'Jump back in this chat' });
+    const ticks = within(strip).getAllByRole('button');
+    expect(ticks.map((t) => t.getAttribute('aria-label'))).toEqual(['Jump to 1 of 2: What makes ATP?', 'Jump to 2 of 2: Quiz me on it']);
+    fireEvent.click(ticks[0]!);
+    expect(ticks[0]!.getAttribute('aria-current')).toBe('location');
+    cleanup();
+    render(<Assistant {...props()} />);
+    expect(screen.queryByRole('navigation', { name: 'Jump back in this chat' })).toBeNull();
   });
 
   it('the dock offers the full page, and still closes on Escape', () => {

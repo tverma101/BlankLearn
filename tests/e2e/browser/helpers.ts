@@ -113,7 +113,7 @@ export async function connectMock(page: Page, model: string): Promise<void> {
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK_BASE_URL);
   await page.getByRole('button', { name: 'Load list' }).click();
   await expect(page.getByText(/models found\./)).toBeVisible();
-  await page.getByRole('checkbox', { name: model }).check();
+  await page.getByRole('checkbox', { name: model, exact: true }).check();
   await page.getByRole('button', { name: `Make ${model} the default` }).click();
 }
 
