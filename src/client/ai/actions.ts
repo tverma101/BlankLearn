@@ -68,7 +68,8 @@ export const STATE_LABEL: Record<ActionState, string> = {
 export const CANCELLED_RESULT = { cancelled: true, note: 'The learner cancelled this. Do not try it again unless they ask.' } as const;
 
 const STATES: readonly ActionState[] = ['proposed', 'running', 'done', 'failed', 'cancelled'];
-const MAX_ACTIONS = 12;
+/** Room for every call one long reply can make (24 rounds of calls); the cap only guards corrupt storage. */
+const MAX_ACTIONS = 64;
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined);
 
 /**
