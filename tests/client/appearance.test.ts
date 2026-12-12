@@ -5,6 +5,31 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { clientStorage, initClientStorage } from '../../src/client/clientStorage';
 import { APPEARANCE_KEY, loadAppearance, saveAppearance } from '../../src/client/settings';
 
+/** WCAG contrast helpers over the styles.css theme tokens (root = dark, [data-theme='light'] = light). */
+function themeTokens() {
+  const css = readFileSync('src/client/styles.css', 'utf8');
+  const rootText = css.slice(css.indexOf(':root {'), css.indexOf(":root[data-theme='light']"));
+  const lightText = css.slice(css.indexOf(":root[data-theme='light'] {")).split('}')[0]!;
+  const token = (text: string, name: string) => new RegExp(`${name}:\\s*([^;]+);`).exec(text)?.[1]?.trim();
+  const at = (theme: 'dark' | 'light', name: string) =>
+    (theme === 'light' ? token(lightText, name) : undefined) ?? token(rootText, name);
+  const luminance = (hex: string) => {
+    const full = hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex;
+    const n = parseInt(full.slice(1), 16);
+    const channel = (v: number) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
+  };
+  const ratio = (fg: string, bg: string) => {
+    const a = luminance(fg);
+    const b = luminance(bg);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  };
+  return { css, rootText, lightText, token, at, ratio };
+}
+
 // The pre-paint script in index.html can only read localStorage, while the
 // library itself lives in IndexedDB (the migration removes the localStorage
 // copy). The saved appearance therefore has to be mirrored to localStorage:
@@ -40,30 +65,25 @@ describe('appearance storage', () => {
   it('keeps the scored lead badge (is-ok) at AA contrast in both themes', () => {
     // White text on the dark theme's bright --ok green is ~1.9:1; the badge
     // ink must follow the theme the way .btn-danger-fill already does.
-    const css = readFileSync('src/client/styles.css', 'utf8');
-    const rootText = css.slice(css.indexOf(':root {'), css.indexOf(":root[data-theme='light']"));
-    const lightText = css.slice(css.indexOf(":root[data-theme='light'] {")).split('}')[0]!;
-    const token = (text: string, name: string) => new RegExp(`${name}:\\s*([^;]+);`).exec(text)?.[1]?.trim();
+    const { css, rootText, lightText, token, at, ratio } = themeTokens();
     const resolve = (value: string, text: string) => (value.startsWith('var(') ? token(text, value.slice(4, -1)) ?? value : value);
-    const luminance = (hex: string) => {
-      const full = hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex;
-      const n = parseInt(full.slice(1), 16);
-      const channel = (v: number) => {
-        const c = v / 255;
-        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-      };
-      return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
-    };
-    const ratio = (fg: string, bg: string) => {
-      const a = luminance(fg);
-      const b = luminance(bg);
-      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-    };
     const darkInk = resolve(/\.lead-badge\.is-ok \{[^}]*color:\s*([^;]+);/.exec(css)![1]!, rootText);
     const lightOverride = /\[data-theme='light'\] \.lead-badge\.is-ok \{[^}]*color:\s*([^;]+);/.exec(css)?.[1];
     const lightInk = lightOverride ? resolve(lightOverride, lightText) : darkInk;
-    expect(ratio(darkInk, token(rootText, '--ok')!)).toBeGreaterThanOrEqual(4.5);
-    expect(ratio(lightInk, token(lightText, '--ok') ?? token(rootText, '--ok')!)).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(darkInk, at('dark', '--ok')!)).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(lightInk, at('light', '--ok')!)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('keeps the blue text tokens (--blue links, --accent meters) at AA in both themes', () => {
+    // #2f6fff as text is 4.3:1 on light surfaces and 3.8-4.3:1 on dark ones;
+    // links and meter labels are small text, so both tokens need the AA-safe blue per theme.
+    const { at, ratio } = themeTokens();
+    for (const theme of ['dark', 'light'] as const) {
+      expect(ratio(at(theme, '--blue')!, at(theme, '--stage')!), `${theme} --blue on --stage`).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(at(theme, '--blue')!, at(theme, '--card')!), `${theme} --blue on --card`).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(at(theme, '--accent')!, at(theme, '--stage')!), `${theme} --accent on --stage`).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(at(theme, '--accent')!, at(theme, '--card')!), `${theme} --accent on --card`).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it('backfills the mirror when another tab saved the choice', () => {

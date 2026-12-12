@@ -52,7 +52,8 @@
   --paper: #eff3f0;
   --on-paper: #0a0e0c;
   --focus: #5b8cff;
-  --accent: #2f6fff;
+  /* Also small text (meter labels): #2f6fff is under AA on dark surfaces, so accent matches --blue per theme. */
+  --accent: #5b8cff;
   /* Hover fill under white text: #2f6fff is only 4.34:1 with white; this passes AA in both themes. */
   --accent-hover: #1d4ed8;
   --accent-soft: rgba(47, 111, 255, 0.16);
@@ -92,7 +93,8 @@
   --coral-soft: #fff1ed;
   --rose-soft: #fff0f4;
   --teal-soft: #e6faf6;
-  --blue: #2f6fff;
+  /* Link/meter text: #2f6fff is only 4.3:1 on light surfaces; this passes AA as text here. */
+  --blue: #1d4ed8;
   --blue-hover: #1546c2;
   --indigo: #0a0e0c;
   --indigo-hover: #2f6fff;
@@ -116,7 +118,7 @@
   --paper: #0a0e0c;
   --on-paper: #ffffff;
   --focus: #2f6fff;
-  --accent: #2f6fff;
+  --accent: #1d4ed8;
   --accent-soft: rgba(47, 111, 255, 0.1);
   --ok: #0a7c5c;
   --ok-ink: #0a7c5c;
