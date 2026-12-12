@@ -332,6 +332,18 @@ describe('the tool loop (AI-4)', () => {
     await expect(runAgent(req('openai'), async () => [], new AbortController().signal, {}, empty.fetchImpl)).rejects.toThrow(/whole reply on thinking/);
   });
 
+  it('marks a reply whose stream stopped midway as cut, without running its tool calls', async () => {
+    const stopped = provider([[data({ choices: [{ delta: { content: 'The cell is' } }] })]]);
+    expect((await runAgent(req('openai'), async () => [], new AbortController().signal, {}, stopped.fetchImpl)).stopped).toBe('cut');
+    const ran = vi.fn(async () => ({}));
+    const midCall = provider([
+      [data({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'list_sets', arguments: '{}' } }] } }] })]
+    ]);
+    const result = await runAgent(req('openai'), ran, new AbortController().signal, {}, midCall.fetchImpl);
+    expect(result.stopped).toBe('cut');
+    expect(ran).not.toHaveBeenCalled();
+  });
+
   it('shortens only the oldest tool results once a run holds a lot of them', () => {
     const turns: AgentTurn[] = ['a', 'b', 'c'].map((id) => ({ role: 'tool', callId: id, name: 'get_set', content: id.repeat(MAX_TOOL_HISTORY_CHARS / 2) }));
     const sent = shortenOldResults(turns).map((t) => t.content);

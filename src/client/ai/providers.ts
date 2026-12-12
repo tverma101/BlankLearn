@@ -660,6 +660,8 @@ export type StreamEvent =
   | { type: 'tool-call-end'; call: ToolCall }
   | { type: 'error'; message: string }
   | { type: 'finish'; reason: string }
+  /** The stream ended with no finish reason and no done marker: cut off midway. */
+  | { type: 'incomplete' }
   | { type: 'done' };
 
 const THINK_OPEN = '<think>';
@@ -1019,12 +1021,12 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
   };
   const drain = (sse: readonly SseEvent[]) => sse.flatMap((e) => reader.read(e));
   // A stream that ends with neither a finish reason nor a done marker was cut
-  // off (dropped connection, provider timeout): what arrived is kept by the
-  // caller, but the reply must not pass as complete. A whole JSON body (the
-  // provider ignored the stream request) is complete by definition.
+  // off (dropped connection, provider timeout). That is reported as an
+  // incomplete event rather than thrown here, so low-level readers still
+  // flush what arrived; callers decide (streamChat fails, the agent marks
+  // the reply cut). A whole JSON body (the provider ignored the stream
+  // request) is complete by definition.
   const wholeJson = /application\/json/i.test(res.headers.get('content-type') ?? '');
-  const incomplete = () =>
-    new AiError(`${info.label} stopped sending before the reply finished. What arrived so far is kept; ask again to carry on.`);
 
   if (!res.body) {
     const { events } = parseSse(`${await res.text()}\n\n`);
@@ -1050,7 +1052,7 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
       if (yield* handle(drain(events))) return;
       if (done) {
         yield* handle(reader.finish());
-        if (!sawDone && !sawFinish && !wholeJson) throw incomplete();
+        if (!sawDone && !sawFinish && !wholeJson) yield { type: 'incomplete' } as StreamEvent;
         return;
       }
     }
@@ -1098,6 +1100,7 @@ export async function* streamChat(req: ChatRequest, signal?: AbortSignal, fetchI
     const continuing = continued.length > 0;
     let part = '';
     let finishReason = '';
+    let incompleteStream = false;
     try {
       for await (const event of streamEvents(continuedReq, signal, fetchImpl)) {
         if (event.type === 'text') {
@@ -1106,6 +1109,7 @@ export async function* streamChat(req: ChatRequest, signal?: AbortSignal, fetchI
           // it becomes part of the visible reply.
           if (!continuing) yield event.text;
         } else if (event.type === 'finish') finishReason = event.reason;
+        else if (event.type === 'incomplete') incompleteStream = true;
       }
     } catch (error) {
       // Some compatible models reject a schema parameter they do not know.
@@ -1119,6 +1123,11 @@ export async function* streamChat(req: ChatRequest, signal?: AbortSignal, fetchI
         continue;
       }
       throw error;
+    }
+    if (incompleteStream) {
+      throw new AiError(
+        `${providerInfo(baseReq.provider).label} stopped sending before the reply finished. What arrived so far is kept; ask again to carry on.`
+      );
     }
     const addition = continuing ? continuationAddition(continued, part) : part;
     if (continuing && addition) yield addition;
