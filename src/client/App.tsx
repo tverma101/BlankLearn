@@ -1402,8 +1402,10 @@ export default function App() {
     const old = noteSetId ? recentRef.current.find((item) => item.id === canonicalSetId(recentRef.current, noteSetId)) : undefined;
     const same = old && old.sourceMarkdown === markdown;
     const setId = idForSource(recentRef.current, markdown, old?.id);
+    // An identical set already saved elsewhere is reused where it is; only a new set goes in the note's folder.
+    const isNew = !recentRef.current.some((item) => item.id === setId);
     if (!(await startQuiz(markdown, old?.difficulty ?? DEFAULT_DIFFICULTY, same ? old?.overrides : undefined, 'overview', setId))) return;
-    if (!old) moveSets([setId], note.folderId);
+    if (!old && isNew) moveSets([setId], note.folderId);
     noteStore.change(note.id, (n) => ({ ...n, setId }));
   };
   /** Save what Make with AI made, then show it. */
@@ -1709,6 +1711,14 @@ export default function App() {
     if (byteLength(notes) > MAX_SOURCE_BYTES) {
       setErrorOperation('upload');
       setError('Those sets make more than 100 KB of notes together. Merge fewer.');
+      return;
+    }
+    // Merging the same sets again finds the merged set already saved: open it
+    // as it is, keeping the hand edits and settings made on it since.
+    const already = recentRef.current.find((item) => item.id === idForSource(recentRef.current, notes));
+    if (already) {
+      showToast({ text: 'Those sets are already merged, so the merged set is open.' });
+      void startQuiz(notes, already.difficulty, already.overrides, 'overview', already.id);
       return;
     }
     // Carry each source set's hand edits into the merged set, which starts

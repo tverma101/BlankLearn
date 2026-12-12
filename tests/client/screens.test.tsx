@@ -253,6 +253,22 @@ describe('library bulk actions', () => {
     expect(sent).toContain(NOTES.trim().split('\n')[0]);
   });
 
+  it('merging the same sets again opens the merged set with its own hand edits kept', async () => {
+    const calls = installFetch();
+    const merged = [`# ${titleFromMarkdown(OTHER)} + ${titleFromMarkdown(NOTES)}`, OTHER.trim(), NOTES.trim()].join('\n\n');
+    const [, , mergedId] = saveSets(NOTES, OTHER, merged);
+    const mine = { term: 'Mine', definition: 'Added by hand to the merged set' };
+    updateStoredProgress(mergedId!, (p) => ({ ...p, edits: { added: [mine] } }));
+    history.replaceState(null, '', '/#/library');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: `Select ${titleFromMarkdown(NOTES)}` }));
+    fireEvent.click(screen.getByRole('checkbox', { name: `Select ${titleFromMarkdown(OTHER)}` }));
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    expect(await screen.findByText('Those sets are already merged, so the merged set is open.')).toBeTruthy();
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/generate')).toBe(true));
+    expect(loadProgress(mergedId!).edits.added).toEqual([mine]);
+  });
+
   it('merging carries each set\'s hand edits into the new set (#212)', async () => {
     const calls = installFetch();
     const [sourceId] = saveSets(NOTES, OTHER);
