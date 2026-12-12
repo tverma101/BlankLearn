@@ -6,6 +6,7 @@
 
 import { clientStorage } from './clientStorage';
 import { newId } from './collection';
+import { persist } from './saveHealth';
 
 export const MEDIA_PREFIX = 'blanklearn:media:v1:';
 export const MEDIA_KEY_PATTERN = /^blanklearn:media:v1:[a-z0-9]{6,24}$/;
@@ -79,7 +80,10 @@ export async function saveMedia(blob: Blob, name = 'image'): Promise<{ id: strin
   if (data.length > MAX_STORED_BASE64_CHARS) throw new Error('That image stays too large after resizing. Crop or compress it first.');
   const id = newId();
   const stored: StoredMedia = { v: 1, mime: out.type || 'image/png', data };
-  clientStorage.setItem(mediaKey(id), JSON.stringify(stored));
+  // Through the same save path as every collection: a refused write (full
+  // storage) stays pending for the "Not saved" banner and its retry, instead
+  // of throwing the browser's raw quota error into the card editor.
+  persist(mediaKey(id), () => JSON.stringify(stored));
   return { id, markdown: `![${cleanAlt(name)}](media:${id})`, dataUrl: `data:${stored.mime};base64,${data}` };
 }
 

@@ -1,15 +1,19 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildFullBackup } from '../../src/client/backup';
 import MdBody from '../../src/client/components/MdBody';
 import { mediaAssetsForMarkdown, mediaDataUrl, mediaKey, occlusionMarkdown, parseMediaReference, restoreMediaAssets, saveMedia } from '../../src/client/media';
 import { buildBackup, parseBackup } from '../../src/client/cardIO';
 import { applyCardEdits } from '../../src/core/facts';
+import { resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
 
 const imageFile = () => new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'cell diagram.png', { type: 'image/png' });
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  resetSaveHealth();
+});
 afterEach(cleanup);
 
 describe('card media (#286)', () => {
@@ -20,6 +24,27 @@ describe('card media (#286)', () => {
 
     const backup = JSON.parse(buildFullBackup(new Date('2026-01-01T00:00:00Z'))) as { entries: Record<string, string> };
     expect(typeof backup.entries[mediaKey(saved.id)]).toBe('string');
+  });
+
+  it('keeps an image unsaved-but-retryable when storage is full instead of throwing a raw quota error', async () => {
+    // localStorage mode (no IndexedDB here): a refused write must follow the
+    // app-wide path — the work stays pending for the "Not saved" banner —
+    // rather than surfacing the browser's quota exception in the card editor.
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    });
+    let saved: Awaited<ReturnType<typeof saveMedia>>;
+    try {
+      saved = await saveMedia(imageFile(), 'cell diagram.png');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(saved!.markdown).toMatch(/media:[a-z0-9]{6,24}/);
+    expect(unsavedEntries().map((entry) => entry.key)).toEqual([mediaKey(saved!.id)]);
+    expect(mediaDataUrl(saved!.id)).toBeNull();
+    expect(await retryUnsaved()).toBe(true);
+    expect(mediaDataUrl(saved!.id)).toMatch(/^data:image\/png;base64,/);
+    resetSaveHealth();
   });
 
   it('keeps code and math delimiters in a filename out of the alt text', async () => {
