@@ -28,7 +28,8 @@ const ALLOWED = [
   /^blanklearn:rail$/,
   /^blanklearn:library-sort$/,
   /^blanklearn:pickup-hidden:v1$/,
-  /^blanklearn:chat-model:v1$/
+  /^blanklearn:chat-model:v1$/,
+  /^blanklearn:memory:v1$/
 ];
 const MAX_VALUE_CHARS = 2_000_000;
 /** The Library's sets and notes have no cap (#191), so each may fill the browser's whole quota. */
@@ -85,7 +86,8 @@ const DROPPED_LABELS: Record<string, string> = {
   'blanklearn:rail': 'sidebar state',
   'blanklearn:library-sort': 'library sort order',
   'blanklearn:pickup-hidden:v1': 'the cleared Pick up list',
-  'blanklearn:chat-model:v1': 'the Ask AI model choice'
+  'blanklearn:chat-model:v1': 'the Ask AI model choice',
+  'blanklearn:memory:v1': 'memory'
 };
 
 /** What a backup holds, as "3 sets, 1 note"; empty when it has no sets, notes, quizzes or folders. */

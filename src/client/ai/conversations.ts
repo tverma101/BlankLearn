@@ -35,6 +35,10 @@ export type Conversation = {
   summary?: ChatSummary;
   /** Explainer style turned off for this conversation ("stop explainer"); absent follows the setting. */
   explainerOff?: boolean;
+  /** "Don't use memory in this chat": no snapshot is injected and the memory tools stay off. */
+  memoryOff?: boolean;
+  /** The memory snapshot frozen at this chat's first send (absent until then; may be empty). */
+  memorySnapshot?: string;
 };
 
 export type SaveResult = { ok: true; bytes: number } | { ok: false; bytes: number; error: string };
@@ -115,6 +119,8 @@ function parseConversation(value: unknown): Conversation | null {
     ...(isChoice(v.model) ? { model: v.model } : {}),
     ...(summary ? { summary } : {}),
     ...(v.explainerOff === true || v.explainerOff === false ? { explainerOff: v.explainerOff } : {}),
+    ...(v.memoryOff === true ? { memoryOff: true } : {}),
+    ...(typeof v.memorySnapshot === 'string' ? { memorySnapshot: v.memorySnapshot.slice(0, 12_000) } : {}),
     messages
   };
 }

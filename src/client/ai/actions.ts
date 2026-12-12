@@ -52,7 +52,7 @@ export const AUTO_APPROVE_LABELS: Record<AutoApproveTool, string> = {
 };
 
 /** Every save: runs at once by default, behind a card only when confirmSaves is on. */
-export const SAVE_TOOLS = ['create_set', 'add_cards', 'create_notes_set', 'create_note', 'create_quiz', 'create_folder', 'create_study_packs', 'move_to_folder', 'create_set_from_note', 'merge_sets', 'duplicate_item', 'star_cards', 'set_exam_plan', 'set_difficulty', 'open_screen'] as const;
+export const SAVE_TOOLS = ['create_set', 'add_cards', 'create_notes_set', 'create_note', 'create_quiz', 'create_folder', 'create_study_packs', 'move_to_folder', 'create_set_from_note', 'merge_sets', 'duplicate_item', 'star_cards', 'set_exam_plan', 'set_difficulty', 'open_screen', 'memory'] as const;
 export type SaveTool = (typeof SAVE_TOOLS)[number];
 
 /** What a note, quiz or folder save reports back, enough to link and undo it. */
@@ -208,6 +208,12 @@ export function resultDetail(tool: string, result: unknown): string | undefined 
   if (tool === 'set_exam_plan') return 'Exam plan updated.';
   if (tool === 'set_difficulty') return 'Difficulty updated for next time.';
   if (tool === 'open_screen') return 'Opened.';
+  if (tool === 'memory') {
+    if (r.duplicate) return 'Already remembered.';
+    const label = r.target === 'user' ? 'About you' : 'Memory';
+    return typeof r.usage === 'number' && typeof r.limit === 'number' ? `${label}: ${r.usage}/${r.limit} characters.` : 'Saved to memory.';
+  }
+  if (tool === 'search_past_chats') return Array.isArray(r.matches) ? `${r.matches.length} past ${r.matches.length === 1 ? 'chat' : 'chats'} matched.` : undefined;
   return undefined;
 }
 

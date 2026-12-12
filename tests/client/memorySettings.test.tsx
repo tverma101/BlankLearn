@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EMPTY_AI, type AiSettings } from '../../src/client/ai/connections';
+import { loadMemoryState, saveMemoryState } from '../../src/client/ai/memory';
+import MemorySettings from '../../src/client/components/MemorySettings';
+
+beforeEach(() => {
+  localStorage.clear();
+  saveMemoryState({
+    memory: ['Likes worked examples first'],
+    user: ['Call me Sam', 'Exam on 12 June'],
+    memoryLimit: 2_200,
+    userLimit: 1_375,
+    updatedAt: 1
+  });
+});
+afterEach(cleanup);
+
+function renderSettings(ai: AiSettings = EMPTY_AI) {
+  const onAiChange = vi.fn();
+  render(<MemorySettings ai={ai} onAiChange={onAiChange} />);
+  return onAiChange;
+}
+
+describe('Memory settings', () => {
+  it('shows both stores with character meters and no forbidden words', () => {
+    renderSettings();
+    expect(document.body.textContent).toContain('of 2,200 characters');
+    expect(document.body.textContent).toContain('of 1,375 characters');
+    expect(screen.getByText('Likes worked examples first')).toBeTruthy();
+    expect(document.body.textContent?.toLowerCase()).not.toContain('adhd');
+    expect(screen.getByText(/sent to your chosen AI provider at the start of each chat/)).toBeTruthy();
+  });
+
+  it('edits an entry by hand', () => {
+    renderSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit About you entry: Call me Sam' }));
+    const area = screen.getByLabelText('Edit entry') as HTMLTextAreaElement;
+    fireEvent.change(area, { target: { value: 'Call me Sam, please' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save entry' }));
+    expect(loadMemoryState().user).toEqual(['Call me Sam, please', 'Exam on 12 June']);
+    expect(screen.getByText('Entry updated.')).toBeTruthy();
+  });
+
+  it('adds an entry to the chosen store', () => {
+    renderSettings();
+    fireEvent.change(screen.getByLabelText('New entry'), { target: { value: 'Goal: 20 cards a day' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add entry' }));
+    expect(loadMemoryState().user).toContain('Goal: 20 cards a day');
+  });
+
+  it('clears memory with a confirm, then Undo brings it back', () => {
+    renderSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear memory…' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Clear memory' }));
+    expect(loadMemoryState()).toMatchObject({ memory: [], user: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(loadMemoryState().user).toEqual(['Call me Sam', 'Exam on 12 June']);
+    expect(screen.getByText('Undone.')).toBeTruthy();
+  });
+
+  it('turns the switches off through the AI settings', () => {
+    const onAiChange = renderSettings();
+    fireEvent.click(screen.getByRole('switch', { name: 'Use memory' }));
+    expect(onAiChange).toHaveBeenCalledWith(expect.objectContaining({ memoryEnabled: false }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Let the AI update memory' }));
+    expect(onAiChange).toHaveBeenCalledWith(expect.objectContaining({ memoryWriteEnabled: false }));
+  });
+});

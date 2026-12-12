@@ -37,7 +37,9 @@ import { splitAtQuiz, quizFromReply } from '../ai/quizBlock';
 import { referenceBlock, type AiReference } from '../ai/references';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, providerInfo, type AgentTurn } from '../ai/providers';
-import { prepareCall, toolDefinitions, type ToolContext } from '../ai/tools';
+import { prepareCall, TOOLS, toolDefinitions, type ToolContext } from '../ai/tools';
+import { formatMemoryError, memorySuccess, visibleTools } from '../ai/memoryTools';
+import { applyMemoryOp, buildMemoryPromptFromSnapshot, buildSnapshot, loadMemoryState, restoreMemoryState, saveMemoryState, searchPastChats, useMemoryState } from '../ai/memory';
 import { explainerPhrase, looksLikeExplanation } from '../ai/skills/explainer';
 import { updateStoredProgress } from '../studyStore';
 import { folderStore } from '../folders';
@@ -567,6 +569,13 @@ export default function Assistant({
     );
   };
 
+  const memoryState = useMemoryState();
+  const memoryOn = ai.memoryEnabled !== false && Boolean(resolved) && active.memoryOff !== true;
+  const memoryWriteOn = memoryOn && ai.memoryWriteEnabled !== false;
+  const memorySearchOn = memoryOn && ai.memorySearchEnabled !== false;
+  /** The snapshot this chat carries: the frozen one, or what a first send would capture now. */
+  const memorySnapshotText = active.memorySnapshot ?? buildSnapshot(memoryState);
+  const memoryPromptNow = memoryOn ? buildMemoryPromptFromSnapshot(memorySnapshotText, memoryWriteOn) : '';
   const asked = withContext(draft, context).trim();
   const useTools = Boolean(tools) && resolved ? toolSupport(resolved.connection, resolved.model) : false;
   const attachedNotes = attached ? { title: attached.title, sourceMarkdown: attached.sourceMarkdown } : attachedNote ? { title: noteTitle(attachedNote), sourceMarkdown: noteMarkdown(attachedNote) } : null;
@@ -580,9 +589,9 @@ export default function Assistant({
   /** What can't be summarized away: the prompt, attachments, tools and the question itself. */
   const estimate: ContextEstimate | null = resolved
     ? estimateContext({
-        system: `${systemPrompt(attachedNotes, sets, useTools, true, ai.explainerEnabled !== false && active.explainerOff !== true && looksLikeExplanation(asked))}${referenceContext}${summaryBlock(summary)}`,
+        system: `${systemPrompt(attachedNotes, sets, useTools, true, ai.explainerEnabled !== false && active.explainerOff !== true && looksLikeExplanation(asked))}${referenceContext}${memoryPromptNow ? `\n\n${memoryPromptNow}` : ''}${summaryBlock(summary)}`,
         messages: asked ? [{ role: 'user', content: asked }] : [],
-        tools: useTools ? toolDefinitions() : undefined,
+        tools: useTools ? toolDefinitions(visibleTools(TOOLS, { memory: memoryWriteOn, search: memorySearchOn })) : undefined,
         maxOutputTokens: MAX_REPLY_TOKENS,
         info: modelInfo(resolved.connection, resolved.model)
       })
@@ -915,6 +924,23 @@ export default function Assistant({
           return true;
         });
         return true;
+      },
+      memoryApply: (op) => {
+        if (ai.memoryEnabled === false || active.memoryOff === true) throw new Error('Memory is off for this chat, so nothing was saved.');
+        if (ai.memoryWriteEnabled === false) throw new Error('Saving to memory is off in Settings, so nothing was saved.');
+        const before = loadMemoryState();
+        const result = applyMemoryOp(before, op);
+        if (!result.ok) throw new Error(formatMemoryError(result));
+        if (!result.duplicate) {
+          saveMemoryState(result.state);
+          addUndo(() => restoreMemoryState(before, result.state));
+        }
+        return memorySuccess(op, result);
+      },
+      searchPastChats: (query) => {
+        if (ai.memoryEnabled === false || ai.memorySearchEnabled === false || active.memoryOff === true)
+          throw new Error('Searching past chats is off, so no chats were searched.');
+        return searchPastChats(threadsRef.current, query);
       }
     };
     try {
@@ -1038,9 +1064,16 @@ export default function Assistant({
       apiKey: getApiKey(resolved.connection.id),
       baseUrl: resolved.connection.baseUrl
     };
-    const toolsNow = useToolsNow ? toolDefinitions() : undefined;
+    const toolsNow = useToolsNow ? toolDefinitions(visibleTools(TOOLS, { memory: memoryWriteOn, search: memorySearchOn })) : undefined;
     const explainerNow = ai.explainerEnabled !== false && active.explainerOff !== true && looksLikeExplanation(content);
-    const system = `${systemPrompt(notesNow, sets, useToolsNow, true, explainerNow)}${referenceContext}`;
+    // Freeze this chat's memory snapshot at its first send; later writes land in the next chat.
+    let memorySnapshotNow = '';
+    if (memoryOn) {
+      memorySnapshotNow = active.memorySnapshot ?? buildSnapshot(loadMemoryState());
+      if (active.memorySnapshot === undefined)
+        setThreads((list) => list.map((c) => (c.id === activeId ? { ...c, memorySnapshot: memorySnapshotNow, updatedAt: Date.now() } : c)));
+    }
+    const system = `${systemPrompt(notesNow, sets, useToolsNow, true, explainerNow)}${referenceContext}${memoryOn ? `\n\n${buildMemoryPromptFromSnapshot(memorySnapshotNow, memoryWriteOn)}` : ''}`;
     let covered = usableSummary(history, active.summary);
     if (!covered && active.summary) setSummary(null);
     let recent = messagesAfter(next, covered);
@@ -1282,6 +1315,11 @@ export default function Assistant({
 
   /** An action fills the box with an editable request; nothing is sent until the learner sends. */
   const runAction = (id: ChatActionId) => {
+    if ((id as string) === '__memory') {
+      setPlus('closed');
+      setThreads((list) => list.map((c) => (c.id === activeId ? { ...c, memoryOff: c.memoryOff === true ? false : true, updatedAt: Date.now() } : c)));
+      return;
+    }
     if (id === 'notes') {
       setDraft('');
       setPlus('notes');
@@ -1299,7 +1337,14 @@ export default function Assistant({
       ? [...sets.map((s) => ({ key: `set:${s.id}`, label: s.title })), ...savedNotes.map((n) => ({ key: `note:${n.id}`, label: noteTitle(n), hint: 'Note' }))].length
         ? [...sets.map((s) => ({ key: `set:${s.id}`, label: s.title })), ...savedNotes.map((n) => ({ key: `note:${n.id}`, label: noteTitle(n), hint: 'Note' }))]
         : [{ key: '', label: 'No sets or notes yet', hint: 'Create one first' }]
-      : CHAT_ACTIONS.map((a) => ({ key: a.id, label: a.label, hint: a.hint }));
+      : [
+          ...CHAT_ACTIONS.map((a) => ({ key: a.id, label: a.label, hint: a.hint })),
+          {
+            key: '__memory',
+            label: active.memoryOff ? 'Use memory in this chat' : "Don't use memory in this chat",
+            hint: active.memoryOff ? 'Memory is off in this chat' : 'No snapshot or memory tools here'
+          }
+        ];
 
   const startNew = () => {
     abort.current?.abort();
@@ -1760,6 +1805,18 @@ export default function Assistant({
       {fellBack && (
         <p className="meta as-notice" role="status">
           The model picked for this chat isn't available any more, so it uses {resolved.connection.name} › {resolved.model}.
+        </p>
+      )}
+      {active.memoryOff && (
+        <p className="meta as-notice" role="status">
+          Memory is off for this chat: nothing is read from or saved to memory here.
+        </p>
+      )}
+      {memoryOn && memorySnapshotText && (
+        <p className="meta as-notice" role="status">
+          {active.memorySnapshot === undefined
+            ? `Memory: ${memorySnapshotText.length} characters will be sent with your first message in this chat.`
+            : `Memory snapshot frozen for this chat: ${memorySnapshotText.length} characters.`}
         </p>
       )}
       {!ready && <KeyForm key={resolved.connection.id} connection={resolved.connection} onManage={onManage} />}

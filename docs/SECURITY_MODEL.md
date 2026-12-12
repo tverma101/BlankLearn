@@ -138,7 +138,7 @@ side panel while studying). It never touches the cloze engine, grading or answer
   the same model summarizes the older messages, and later requests send that
   summary plus the newer messages) and the notes, sets or files the learner picks or attaches. Memory
   tricks also send the terms and definitions of the set's most-missed cards.
-  Ask AI also sends the titles and ids of up to 40 of the learner's sets, so
+  Ask AI also sends the frozen memory snapshot (below) at the start of a chat when memory is on, and the titles and ids of up to 40 of the learner's sets, so
   answers can link to them; a model that supports tools can look up notes,
   quizzes and folders, and read one, while answering. Nothing is sent until the learner
   presses a button or Enter.
@@ -215,8 +215,10 @@ side panel while studying). It never touches the cloze engine, grading or answer
   progress shows while it runs. Each save shows as a card in the chat with Undo,
   and Undo on a batch reverses every item that call made, newest first.
   Settings → "When AI saves something" → **Ask me** makes every write wait on
-  that card instead. No tool can delete or overwrite anything, in either
-  setting. The study tools (`src/client/ai/studyTools.ts`, registered from
+  that card instead. No tool can delete or overwrite study material in either
+  setting; the one exception is memory entries, which the `memory` tool may
+  add, change or remove as settings (each with Undo, each editable in
+  Settings → AI → Memory), never notes, sets, quizzes or cards. The study tools (`src/client/ai/studyTools.ts`, registered from
   `tools.ts`) keep the same rule: they read a saved quiz's questions and a
   set's cards by id, list what is due, make an engine blanks set from a saved
   note, merge sets into a new set, duplicate an item as a new copy, star
@@ -227,6 +229,29 @@ side panel while studying). It never touches the cloze engine, grading or answer
   and restores a set's card edits only while they are exactly what the add
   left; otherwise it says it can't. A card still waiting when Ask AI closes or
   the page reloads comes back as cancelled.
+- **Persistent memory (Ask AI only, `src/client/ai/memory.ts`).** Modelled on
+  Hermes Agent's built-in memory (Nous Research, MIT): two small bounded
+  notebooks in this browser under one key (`blanklearn:memory:v1`) — the AI's
+  study notes (default 2,200 characters) and what the learner states about
+  themselves such as their name, level, goals and exam dates (default 1,375;
+  both budgets are configurable in Settings within sane limits). At the start
+  of a chat the notebooks are frozen into the system prompt sent to the
+  learner's chosen provider, and that frozen copy does not change mid-chat;
+  saves made during a chat persist at once and appear from the next chat.
+  Settings → AI → Memory switches memory, AI updates and past-chat search
+  separately (all on by default, effective only with a connection), shows
+  both stores with character meters, and lets the learner read, edit, delete
+  and clear them by hand. The `memory` tool (add, replace, remove by short
+  unique substring) is offered only when updates are on and this chat has not
+  turned memory off (+ menu); a write over budget fails with an error telling
+  the model to consolidate first — nothing is dropped or auto-compacted.
+  Guidance forbids saving secrets, keys, one-off details, or health
+  conditions, diagnoses and other sensitive inferences unless the learner
+  explicitly asks for that exact thing to be remembered, and credential-shaped
+  text is refused outright. `search_past_chats` searches saved Ask AI
+  conversations locally and returns short dated snippets. Memory is not sent
+  to Make with AI, recall checks or grading, holds no keys, is included in
+  backups, and is cleared by Delete everything.
 - **Explainer style (Ask AI explanations only).** When a learner asks a
   question in Ask AI and the Explainer setting is on (Settings → AI, on by
   default; "stop explainer" / "explainer on" switch it for one conversation),
