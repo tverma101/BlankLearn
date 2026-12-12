@@ -35,6 +35,7 @@ describe('the local mock AI server', () => {
       'mock-design',
       'mock-malformed',
       'mock-memory',
+      'mock-omni',
       'mock-pack',
       'mock-recall',
       'mock-recall-bad',

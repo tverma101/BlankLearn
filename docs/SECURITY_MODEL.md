@@ -164,6 +164,18 @@ side panel while studying). It never touches the cloze engine, grading or answer
   Backups leave the bytes out and say so by count (`chatImagesOmitted`); a
   restored chat keeps its words and picture names, and those pictures show as
   unavailable. Deleting everything frees the picture database too.
+- **Audio clips attached to chat messages** (`src/client/ai/chatAudio.ts`,
+  uploaded or recorded with the learner's permission) follow the same rules
+  in the same database. A file over 60 MB, or one whose metadata says it is
+  longer than 5 minutes, is refused before it is decoded (one whose length
+  can't be read must be under 8 MB). It is decoded once at 16 kHz, mixed to
+  mono and stored as 16-bit WAV (about 1.9 MB a minute), with its own
+  budgets (30 MB per chat, 120 MB overall) and at most 5 minutes per
+  message. Clips go only to models known to hear audio (Gemini, OpenAI's
+  gpt-audio, Mistral's Voxtral, those families through aggregators); only
+  the latest audio-bearing turn is re-sent and older clips are named.
+  Claude never receives audio. The microphone is opened only while
+  recording and released when it stops or the chat closes.
 - **Long chats** (`src/client/components/Assistant.tsx`) mount only nearby
   messages (with a "Show all" option, which screen-reader and find-in-page
   users may prefer), batch streamed text to animation frames, and save chats

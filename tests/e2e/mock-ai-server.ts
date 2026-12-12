@@ -14,6 +14,7 @@
  *   mock-malformed a truncated tool-call argument stream
  *   mock-visuals  a slow stream with a diagram, a chart, a graph and a progress view
  *   mock-design   a slide deck (one slide with a graph), a poster and a concept map
+ *   mock-omni     hears audio: replies with the clips the last message carried
  *   mock-create   complete-set notes (-repair: bad then good, -bad: always bad,
  *                 -fenced: good notes wrapped in a ```markdown fence)
  *   mock-401      401 with the request's key in the message
@@ -54,6 +55,7 @@ const MODELS = [
   { id: 'mock-malformed', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-visuals', object: 'model', owned_by: 'blanklearn-tests', tools: false },
   { id: 'mock-design', object: 'model', owned_by: 'blanklearn-tests', tools: false },
+  { id: 'mock-omni', object: 'model', owned_by: 'blanklearn-tests', tools: false },
   { id: 'mock-recall', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-recall-bad', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-401', object: 'model', owned_by: 'blanklearn-tests' },
@@ -371,6 +373,20 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
       if (model === 'mock-design') {
         sseHead(res);
         sendChunks(res, streamed(DESIGN_REPLY), 5);
+        return;
+      }
+      if (model === 'mock-omni') {
+        // Describe the input_audio parts of the last user message: format and WAV header.
+        const messages = Array.isArray(body?.messages) ? (body.messages as { role?: string; content?: unknown }[]) : [];
+        const last = [...messages].reverse().find((m) => m.role === 'user');
+        const parts = Array.isArray(last?.content) ? (last.content as { type?: string; input_audio?: { data?: string; format?: string } }[]) : [];
+        const clips = parts.filter((p) => p.type === 'input_audio' && p.input_audio);
+        const described = clips.map((c) => {
+          const bytes = Buffer.from(c.input_audio?.data ?? '', 'base64');
+          return `${c.input_audio?.format} ${bytes.subarray(0, 4).toString('latin1')} ${bytes.readUInt32LE(24)} Hz, ${bytes.length} bytes`;
+        });
+        sseHead(res);
+        sendChunks(res, streamed(clips.length ? `Heard ${clips.length} clip: ${described.join('; ')}.` : 'Heard no audio.'), 5);
         return;
       }
       if (model === 'mock-malformed') {

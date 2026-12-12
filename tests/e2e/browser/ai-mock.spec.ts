@@ -9,7 +9,7 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
   await page.getByRole('button', { name: 'Local server' }).click();
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
   await page.getByRole('button', { name: 'Load list' }).click();
-  await expect(page.getByText('14 models found.')).toBeVisible();
+  await expect(page.getByText('15 models found.')).toBeVisible();
 
   // Text creation.
   await page.getByRole('checkbox', { name: 'mock-text' }).check();
@@ -239,4 +239,67 @@ test('Ask AI design tools: a deck presents full screen, a poster tests the learn
   await map.getByRole('button', { name: /^Hidden idea under Ribosome/ }).click();
   await expect(map.getByText('7 still hidden. Say each one, then tap it to check.')).toBeVisible();
   await expect(page.getByText(/Couldn’t draw/)).toHaveCount(0);
+});
+
+/** A stereo 44.1 kHz 16-bit WAV of a tone, as an uploaded file would be. */
+function toneWav(seconds: number): Buffer {
+  const rate = 44_100;
+  const frames = Math.round(seconds * rate);
+  const out = Buffer.alloc(44 + frames * 4);
+  out.write('RIFF', 0, 'latin1');
+  out.writeUInt32LE(36 + frames * 4, 4);
+  out.write('WAVEfmt ', 8, 'latin1');
+  out.writeUInt32LE(16, 16);
+  out.writeUInt16LE(1, 20);
+  out.writeUInt16LE(2, 22);
+  out.writeUInt32LE(rate, 24);
+  out.writeUInt32LE(rate * 4, 28);
+  out.writeUInt16LE(4, 32);
+  out.writeUInt16LE(16, 34);
+  out.write('data', 36, 'latin1');
+  out.writeUInt32LE(frames * 4, 40);
+  for (let i = 0; i < frames; i += 1) {
+    const v = Math.round(Math.sin((i / rate) * 2 * Math.PI * 440) * 8000);
+    out.writeInt16LE(v, 44 + i * 4);
+    out.writeInt16LE(v, 46 + i * 4);
+  }
+  return out;
+}
+
+test('Ask AI audio: a clip is re-encoded to 16 kHz WAV, sent as input_audio, and blocked for a model that can’t hear', async ({ page }) => {
+  await page.goto('/#/settings/ai');
+  await page.getByRole('button', { name: 'Local server' }).click();
+  await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
+  await page.getByRole('button', { name: 'Load list' }).click();
+  await page.getByRole('checkbox', { name: 'mock-text', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'mock-omni', exact: true }).check();
+  await page.getByRole('button', { name: 'Make mock-text the default' }).click();
+
+  await page.goto('/#/ask');
+  const picker = page.locator('input[type="file"][accept*="audio"]');
+  await picker.setInputFiles({ name: 'lecture.wav', mimeType: 'audio/wav', buffer: toneWav(2) });
+  const chips = page.getByRole('list', { name: 'Audio attached' });
+  await expect(chips.getByRole('figure', { name: 'Audio: lecture.wav, 0:02' })).toBeVisible();
+
+  // mock-text can't hear: nothing is sent until the learner decides, and a
+  // clip with no words leaves nothing to send without it.
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'This model can’t hear audio, so nothing was sent.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send without audio' })).toBeDisabled();
+  await page.getByLabel('Message').fill('What note is this?');
+  await expect(page.getByRole('button', { name: 'Send without audio' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Keep audio attached' }).click();
+
+  await page.getByRole('combobox', { name: 'Model' }).click();
+  await page.getByRole('option', { name: /mock-omni/ }).click();
+  await page.getByRole('button', { name: 'Send' }).click();
+  // 2 s at 16 kHz mono 16-bit: 64,000 bytes of samples plus the 44-byte header.
+  await expect(page.getByText('Heard 1 clip: wav RIFF 16000 Hz, 64044 bytes.')).toBeVisible();
+  const sent = page.locator('.chat-msg.is-user', { hasText: 'What note is this?' });
+  await expect(sent.getByRole('figure', { name: 'Audio: lecture.wav, 0:02' }).locator('audio')).toHaveAttribute('src', /^blob:/);
+  await expect(chips).toHaveCount(0);
+
+  // The clip survives a reload as a playable reference.
+  await page.reload();
+  await expect(page.locator('.chat-msg.is-user').getByRole('figure', { name: 'Audio: lecture.wav, 0:02' }).locator('audio')).toHaveAttribute('src', /^blob:/);
 });

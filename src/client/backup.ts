@@ -175,7 +175,7 @@ export function buildFullBackup(
 function countChatImageRefs(entries: Readonly<Record<string, string>>): number {
   const ids = new Set<string>();
   for (const value of Object.values(entries)) {
-    for (const match of value.matchAll(/"images":\[([^\]]*)\]/g)) {
+    for (const match of value.matchAll(/"(?:images|audio)":\[([^\]]*)\]/g)) {
       for (const id of match[1]!.matchAll(/"id":"([a-z0-9]{6,24})"/g)) ids.add(id[1]!);
     }
   }

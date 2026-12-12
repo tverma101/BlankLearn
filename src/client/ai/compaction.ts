@@ -4,7 +4,7 @@
  * model, and later requests send that summary plus the newer messages. The
  * learner's transcript is never changed: only what is sent gets shorter.
  */
-import { historyTurns, CHAT_IMAGE_ID, type ChatImageRef, type ChatMessage } from './chat';
+import { clipLength, historyTurns, CHAT_IMAGE_ID, type ChatImageRef, type ChatMessage } from './chat';
 import type { CreatedRef } from './actions';
 import { MAX_REPLY_TOKENS } from './context';
 import { AiError, redact, streamEvents, type ChatRequest } from './providers';
@@ -190,8 +190,11 @@ export function summaryInput(messages: readonly ChatMessage[], prior: ChatSummar
   return [
     ...(prior ? [`Summary of what came before:\n${prior.text}`] : []),
     ...turns.map((turn, i) => {
-      const refs = messages[i]?.images ?? [];
-      const suffix = refs.length ? `\n[Learner attached ${refs.map((r: ChatImageRef) => `image “${r.name}” (id ${r.id})`).join('; ')}]` : '';
+      const refs = [
+        ...(messages[i]?.images ?? []).map((r: ChatImageRef) => `image “${r.name}” (id ${r.id})`),
+        ...(messages[i]?.audio ?? []).map((r) => `audio clip “${r.name}”, ${clipLength(r.seconds)}`)
+      ];
+      const suffix = refs.length ? `\n[Learner attached ${refs.join('; ')}]` : '';
       return `${turn.role === 'user' ? 'Learner' : 'Assistant'}: ${clip(turn.content, each)}${suffix}`;
     })
   ].join('\n\n');
