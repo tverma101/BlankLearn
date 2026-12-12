@@ -1035,4 +1035,17 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Type them out first' }));
     expect(document.querySelector('.to-text')?.textContent).toBe('mitochondria');
   });
+
+  it('resumes a recall draft in the section it was left in, even when headings repeat', async () => {
+    const notes = ['# Title', '', '## Summary', 'Alpha means one.', 'Beta means two.', '', '## Summary', 'Gamma means three.', 'Delta means four.', ''].join('\n');
+    const mk = (term: string, line: number) => ({ id: `card_${term}`, kind: 'definition', term, definition: `${term} def`, context: '', line }) as const;
+    const cards = [mk('Alpha', 4), mk('Beta', 5), mk('Gamma', 8), mk('Delta', 9)];
+    const draft = { sectionTitle: 'Summary', sectionStartLine: 7, text: 'Gamma', phase: 'write' as const, checks: 1, recalled: ['card_Gamma'] };
+    render(
+      <Recall title="T" notes={notes} cards={cards} best={null} onChecked={() => {}} onStudyMissed={() => {}} draft={draft} onDraftChange={() => {}} />
+    );
+    // Round 2 of the second Summary: Gamma recalled, only Delta left to write.
+    expect(await screen.findByText(/Round 2 · 1 of 2 recalled/)).toBeTruthy();
+    expect(screen.getByText('Write the 1 you left out')).toBeTruthy();
+  });
 });

@@ -66,7 +66,13 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
   // be restored, so re-checking its text would record a duplicate first try)
   // and a saved section that no longer exists (continuing would silently
   // widen the scope to the whole note). Both reopen at picking, empty.
-  const savedSection = draft?.sectionTitle ? (sections.find((s) => s.title === draft.sectionTitle) ?? null) : null;
+  // Headings can repeat, so a saved sitting is matched by its section's start
+  // line as well as its title; an older draft without the line resumes only
+  // when the title is unambiguous.
+  const byTitle = draft?.sectionTitle ? sections.filter((s) => s.title === draft.sectionTitle) : [];
+  const savedSection = draft?.sectionTitle
+    ? (sections.find((s) => s.startLine === draft.sectionStartLine && s.title === draft.sectionTitle) ?? (byTitle.length === 1 ? byTitle[0]! : null))
+    : null;
   const savedGone = Boolean(draft?.sectionTitle) && !savedSection;
   const savedChecked = draft?.phase === 'checked' || draft?.phase === 'review';
   const [phase, setPhase] = useState<Phase>(() => {
@@ -88,7 +94,7 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
   const draftChangeRef = useRef(onDraftChange);
   draftChangeRef.current = onDraftChange;
   useEffect(() => {
-    draftChangeRef.current?.({ sectionTitle: section?.title ?? null, text, phase, checks, recalled });
+    draftChangeRef.current?.({ sectionTitle: section?.title ?? null, ...(section ? { sectionStartLine: section.startLine } : {}), text, phase, checks, recalled });
   }, [phase, section, text, checks, recalled]);
   /** What was typed over the notes: practice with them on screen, never scored or saved. */
   const [copy, setCopy] = useState('');
