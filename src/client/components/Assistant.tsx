@@ -34,6 +34,7 @@ import { modelInfo, resolveChoice, toolSupport, type AiChoice, type AiSettings }
 import { compactionCut, historyBudget, isTooLong, messagesAfter, summarizeHistory, summaryBlock, usableSummary, type ChatSummary } from '../ai/compaction';
 import { estimateContext, MAX_REPLY_TOKENS, overageMessage, type ContextEstimate } from '../ai/context';
 import { noteMarkdown, noteStore, noteTitle } from '../notes';
+import { createDeck } from '../decks';
 import { splitAtQuiz, quizFromReply } from '../ai/quizBlock';
 import { choicesFromReply, splitAtChoices, type ChoiceOption } from '../ai/choices';
 import { referenceBlock, type AiReference } from '../ai/references';
@@ -1410,6 +1411,7 @@ export default function Assistant({
   const visualHost: VisualHost = useMemo(
     () => ({
       ...(tools ? { data: { sets: tools.sets, progress: tools.progress, today: tools.today } } : {}),
+      onSaveDeck: (spec) => createDeck({ spec, folderId: null })?.id ?? null,
       ...(visualAsking
         ? {
             onAsk: (text: string) => {

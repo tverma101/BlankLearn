@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type RefObject } from 'react';
 import type { RecentQuiz } from '../../recent';
 import type { SetProgress } from '../../studyStore';
+import type { SlidesSpec } from '../../visuals/artifacts/design';
 
 /** What a chat visual may read and do, given by the screen that shows the reply. */
 export type VisualHost = {
@@ -12,6 +13,8 @@ export type VisualHost = {
   };
   /** Ask the AI a follow-up, e.g. to fix a chart that didn't draw. */
   onAsk?: (text: string) => void;
+  /** Save a chat deck to the library as a presentation; returns its id, or null when nothing could be saved. Left out where the deck is already saved. */
+  onSaveDeck?: (spec: SlidesSpec) => string | null;
 };
 
 export const VisualHostContext = createContext<VisualHost>({});

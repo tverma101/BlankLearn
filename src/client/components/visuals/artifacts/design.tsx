@@ -5,6 +5,7 @@ import { printViaBrowser } from '../../../print';
 import { DrawAll } from '../../../useNearViewport';
 import { MAP_H, MAP_W, parseMap, parsePoster, parseSlides, slideText, type PosterSpec, type Slide, type SlidesSpec, type Theme } from '../../../visuals/artifacts/design';
 import { Actions, Btn, Rich, tone, useKept, useParsed, type ArtifactProps, type ViewProps } from './shared';
+import { useVisualHost } from '../context';
 import '../../../styles/print.css';
 import '../../../styles/design.css';
 
@@ -252,6 +253,9 @@ function Slides(props: ViewProps) {
   const [outline, setOutline] = useState(false);
   const [presenting, setPresenting] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const { onSaveDeck } = useVisualHost();
+  const [savedId, setSavedId] = useKept<string>('saved', '');
+  const [saveFailed, setSaveFailed] = useState(false);
   const presentRef = useRef<HTMLButtonElement>(null);
   const total = spec?.slides.length ?? 1;
   const at = Math.min(kept, total - 1);
@@ -326,6 +330,27 @@ function Slides(props: ViewProps) {
         <Btn onClick={() => setPrinting(true)} disabled={printing}>
           {printing ? 'Preparing…' : 'Print or PDF'}
         </Btn>
+        {onSaveDeck &&
+          (savedId ? (
+            <a className="btn btn-sm btn-outline" href={`#/deck/${savedId}`}>
+              Saved · Open in Library
+            </a>
+          ) : (
+            <Btn
+              onClick={() => {
+                const id = onSaveDeck(spec);
+                setSaveFailed(!id);
+                if (id) setSavedId(id);
+              }}
+            >
+              Save to Library
+            </Btn>
+          ))}
+        {saveFailed && (
+          <span className="dz-muted" role="alert">
+            Couldn’t save this deck. Storage may be full.
+          </span>
+        )}
       </Actions>
       {presenting && <Presenter spec={spec} at={at} go={go} onClose={stop} />}
       {printing && (
