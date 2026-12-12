@@ -88,12 +88,17 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
   }, [retrying, round]);
 
   const question = round?.[index];
+  const prevCheckRef = useRef<typeof check>(null);
   useEffect(() => {
+    const wasChecked = prevCheckRef.current !== null;
+    prevCheckRef.current = check;
     if (check) continueRef.current?.focus();
     else if (question?.type === 'written') inputRef.current?.focus();
     // A choice question has no input to land on; without this, pressing
-    // Continue (which then unmounts) strands focus on the page body.
-    else if (question) promptRef.current?.focus({ preventScroll: false });
+    // Continue (which then unmounts) strands focus on the page body. Only on
+    // the answered-to-next transition: first load and Retry land on the panel
+    // (App effect / the retry effect above), where 1-4 shortcuts work from.
+    else if (question && wasChecked) promptRef.current?.focus({ preventScroll: false });
   }, [check, question]);
 
   // 1–4 pick a choice, unless the learner is typing elsewhere.
