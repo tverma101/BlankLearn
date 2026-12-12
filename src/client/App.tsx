@@ -1,4 +1,3 @@
-import { flushClientStorage } from './clientStorage';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   BlankMetadata,
@@ -8,13 +7,12 @@ import type {
   GradeResponse,
   ManualOverrides
 } from '../core/types';
-import { MAX_CARDS, type CardEdits } from '../core/facts';
 import { ALGORITHM_VERSION } from '../core/constants';
 import { resolveDifficulty } from '../core/difficulty';
 import { ApiError, fetchCards, generateCloze, gradeAnswers } from './api';
 import { addBlank, carryAnswers, findInSource, hasOverrides, removeBlank } from './blankEdits';
-import { addCards, fileStem, fitFreshCards, mergedEdits, notesFromCards, plainTerm, type CardPair, type SetBackup } from './cardIO';
-import type { AddResult, AppTools } from './ai/actions';
+import { notesFromCards, type CardPair } from './cardIO';
+import type { AppTools } from './ai/actions';
 import FocusTimer from './components/FocusTimer';
 import NavIcon, { type IconName } from './components/NavIcon';
 import BlankLevel, { DEFAULT_DIFFICULTY } from './components/BlankLevel';
@@ -31,15 +29,14 @@ import { summarizeActivity } from './activity';
 import { loadSettings, saveSettings, SETTINGS_KEY, type Settings as SettingsValue } from './settings';
 import type { ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, quizzesDueCount, recordOutcomes, today } from './progress';
-import { childFolders, createFolder, createFolderPath, folderPath, folderStore } from './folders';
+import { childFolders, createFolder, folderPath, folderStore } from './folders';
 import { examSettingsForSet, validExamCapacity, validExamDate } from './exam';
-import { MEDIA_PREFIX, restoreMediaAssets, sweepOrphanMediaSoon } from './media';
-import type { ImportedCardGroup } from './importFiles';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { createQuiz, quizStore, type QuizQuestion } from './quizzes';
 import { libraryTools } from './ai/libraryTools';
 import { byteLength, MAX_SOURCE_BYTES, readNotesFile, withFileTitle } from './readNotes';
 import { capTextGrowth } from './capText';
+import { useLibrary, type LibrarySessionApi } from './useLibrary';
 import { COARSE_POINTER, MOD_KEY, MAX_SOURCE_CHARS, NEXT_BLANK_LEVEL, PASTE_CUT_NOTICE, SAMPLE_ID, focusBlankById, focusFirstRetry, hasHash, idForSource, restoredSetId, routeItem, useApiOnline, useMediaQuery, useRailOpen, useTheme, useTodayNumber, wordCount, type KeepAnswers, type View } from './appShared';
 
 // Kept as an App export for existing callers and tests.
@@ -51,28 +48,13 @@ import PrivacyNote from './components/PrivacyNote';
 import { enabledConnections } from './ai/connections';
 import type { AskContext } from './ai/ask';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
-import { addAttempt, clearAllProgress, clearProgress, loadProgress, mergeProgress, saveProgress, updateStoredProgress, type SetProgress } from './studyStore';
+import { addAttempt, loadProgress, updateStoredProgress } from './studyStore';
 import { TOP_BOX, type ReviewOutcome } from '../core/review';
 import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
 import { SAMPLE_MARKDOWN } from './sample';
 import { loadSession, saveSession, type StoredSetAnswers } from './storage';
-import { persist, retryUnsaved, unsavedEntries, useSaveProblem } from './saveHealth';
-import {
-  canonicalSetId,
-  diffRecent,
-  loadPickUpHidden,
-  loadRecent,
-  mergeRecent,
-  readRecent,
-  RECENT_KEY,
-  recordRecentScore,
-  PICK_UP_HIDDEN_KEY,
-  serializeRecent,
-  setIdForSource,
-  titleFromMarkdown,
-  upsertRecent,
-  type RecentQuiz
-} from './recent';
+import { retryUnsaved, unsavedEntries, useSaveProblem } from './saveHealth';
+import { canonicalSetId, loadRecent, recordRecentScore, titleFromMarkdown, upsertRecent, type RecentQuiz } from './recent';
 import './styles/app.css';
 
 // Screens most visits never open load on demand, keeping the first screen's download small.
@@ -95,13 +77,13 @@ function Chip({ children }: { children: ReactNode }) {
 
 export default function App() {
   const [initialRoute] = useState<Route>(currentRoute);
-  const [recent, setRecent] = useState<RecentQuiz[]>(() => loadRecent());
+  const [initialRecentList] = useState<RecentQuiz[]>(loadRecent);
   // An address naming another set wins over the restored session.
   const [initialOpen] = useState(() => {
     const saved = loadSession();
     if (!saved) return { session: null, setId: null as string | null };
-    const setId = restoredSetId(saved, recent);
-    const routeSetId = initialRoute.view === 'set' ? canonicalSetId(recent, initialRoute.setId) : null;
+    const setId = restoredSetId(saved, initialRecentList);
+    const routeSetId = initialRoute.view === 'set' ? canonicalSetId(initialRecentList, initialRoute.setId) : null;
     const keep = initialRoute.view !== 'set' || setId === routeSetId;
     return { session: keep ? saved : null, setId: keep ? setId : null };
   });
@@ -185,7 +167,7 @@ export default function App() {
   // screens, so Back (or the set in the sidebar) returns to it with answers intact.
   const initialSetId = initialOpen.setId;
   const [mode, setMode] = useState<Mode>(() =>
-    initialRoute.view === 'set' && canonicalSetId(recent, initialRoute.setId) === initialSetId ? initialRoute.mode : 'blanks'
+    initialRoute.view === 'set' && canonicalSetId(initialRecentList, initialRoute.setId) === initialSetId ? initialRoute.mode : 'blanks'
   );
   const [view, setView] = useState<View>(() => {
     if (initialRoute.view === 'home' && !hasHash()) return initialSession?.exercise ? 'set' : 'home';
@@ -229,55 +211,9 @@ export default function App() {
     showToast({ text: 'Saved.' });
   };
 
-  /** The library as of the last change, ahead of the next render (Ask AI's tools read it mid-reply). */
-  const recentRef = useRef(recent);
-  recentRef.current = recent;
-  /** Sets Clear history hid from Pick up (#216); they stay in the Library until opened again. */
-  const [pickUpHidden, setPickUpHiddenState] = useState<string[]>(loadPickUpHidden);
-  const setPickUpHidden = useCallback((ids: string[]) => {
-    setPickUpHiddenState(ids);
-    persist(PICK_UP_HIDDEN_KEY, () => (ids.length ? JSON.stringify(ids) : null));
-  }, []);
-  /** This tab's changes a failed write left out of storage, kept for the next save. */
-  const unsavedRecent = useRef({ upserts: new Map<string, RecentQuiz>(), deletes: new Set<string>() });
-  const updateRecent = useCallback((change: (list: RecentQuiz[]) => RecentQuiz[]) => {
-    const before = recentRef.current;
-    const { upserts, deletes } = diffRecent(before, change(before));
-    const pending = unsavedRecent.current;
-    upserts.forEach((row) => {
-      pending.upserts.set(row.id, row);
-      pending.deletes.delete(row.id);
-    });
-    deletes.forEach((id) => {
-      pending.deletes.add(id);
-      pending.upserts.delete(id);
-    });
-    // Another tab may have saved since this one last read the list: apply only this
-    // tab's changes, by set id, to what is stored now. A retry merges again the same way.
-    const merged = () => mergeRecent(readRecent() ?? recentRef.current, [...pending.upserts.values()], pending.deletes);
-    const next = merged();
-    recentRef.current = next;
-    persist(RECENT_KEY, () => serializeRecent(merged()), () => {
-      pending.upserts.clear();
-      pending.deletes.clear();
-    });
-    setRecent(next);
-  }, []);
-  // Keep the Library and Pick up in step when another tab changes them.
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === PICK_UP_HIDDEN_KEY || event.key === null) setPickUpHiddenState(loadPickUpHidden());
-      if (event.key !== RECENT_KEY && event.key !== null) return;
-      const stored = readRecent();
-      if (!stored) return;
-      const pending = unsavedRecent.current;
-      const next = mergeRecent(stored, [...pending.upserts.values()], pending.deletes);
-      recentRef.current = next;
-      setRecent(next);
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
+  const sessionRef = useRef<LibrarySessionApi | null>(null);
+  const navRef = useRef<{ openRoute: (route: Route) => void } | null>(null);
+  const { recent, recentRef, updateRecent, pickUpHidden, setPickUpHidden, moveSets, saveSet, saveCards, importGroups, importSet, addCardsToSet, restoreBackup, reviewSets, clearPickUp, deleteSets, deleteAllSets, mergeSets, exportSets, setsById } = useLibrary({ showToast, setError, setErrorOperation, setImportOpen, sessionRef, navRef });
 
   const generateAbort = useRef<AbortController | null>(null);
   const gradeAbort = useRef<AbortController | null>(null);
@@ -433,152 +369,6 @@ export default function App() {
     setBlankUndo([]);
     setBlankMessage(null);
   }, [invalidateInFlight]);
-
-  /** Saved sets and their progress, kept so a delete can be undone. */
-  const snapshotSets = useCallback(
-    (ids: readonly string[]) => {
-      const progress = new Map<string, SetProgress>(ids.map((id) => [id, loadProgress(id)]));
-      const before = recent;
-      return () => {
-        progress.forEach((p, id) => saveProgress(id, p));
-        // Put the sets back where they were, keeping any made since.
-        updateRecent((list) => {
-          const now = new Set(list.map((item) => item.id));
-          return [...before.filter((item) => ids.includes(item.id) && !now.has(item.id)), ...list].sort(
-            (a, b) => before.indexOf(a) - before.indexOf(b)
-          );
-        });
-      };
-    },
-    [recent, updateRecent]
-  );
-
-  /** Empty Home's Recent list only: everything in it stays saved. */
-  const clearPickUp = useCallback(
-    (ids: string[]) => {
-      const before = pickUpHidden;
-      setPickUpHidden([...new Set([...before, ...ids])]);
-      // The cleared list goes, so hand focus to the notes box.
-      document.getElementById('feedback-input')?.focus();
-      showToast({ text: 'Cleared. Everything is still in your library.', undo: () => setPickUpHidden(before) });
-    },
-    [pickUpHidden, setPickUpHidden, showToast]
-  );
-
-  /** Settings' "Delete all sets and progress": no Undo, so Settings confirms first. */
-  const deleteAllSets = useCallback(() => {
-    const ids = recentRef.current.map((item) => item.id);
-    ids.forEach(clearProgress);
-    clearAllProgress();
-    updateRecent(() => []);
-    setPickUpHidden([]);
-    setAnswersBySet({});
-    answersBySetRef.current = {};
-    // No Undo here (Settings confirms first), so pictures only these sets
-    // used go with them instead of filling the quota forever.
-    sweepOrphanMediaSoon();
-    // The open set was one of them: close it so it isn't restored or studied into new progress. The draft stays.
-    if (activeSetId && ids.includes(activeSetId)) {
-      resetExercise();
-      setSource('');
-    }
-  }, [updateRecent, setPickUpHidden, activeSetId, resetExercise]);
-
-  /** Delete sets right away; the toast's Undo brings them back with their progress. */
-  const deleteSets = useCallback(
-    (ids: readonly string[]) => {
-      if (!ids.length) return;
-      const restoreSets = snapshotSets(ids);
-      // Card-image payloads of these sets, captured for Undo before the sweep
-      // below removes unreferenced pictures. They stay in storage until the
-      // sweep runs, so the lazy capture still reads them in time.
-      const mediaReady = import('./mediaSweep')
-        .then((m) => m.mediaAssetsForDeletedSets(ids))
-        .catch(() => ({} as Record<string, string>));
-      // The open set is one of them: close it now so it isn't restored on reload
-      // or studied into new progress (as in deleteAllSets), and let Undo reopen
-      // it exactly as it was. The draft stays, as when deleting all sets.
-      const openId = activeSetId;
-      const closesOpen = openId !== null && ids.includes(openId);
-      const session = { source, difficulty, activeSetId, generationInput, exercise, answers, answersBySet, grade, retryIds, mode, editingBlanks, blankUndo, editingSource };
-      const undo = () => {
-        void mediaReady.then((media) => restoreMediaAssets(media));
-        restoreSets();
-        // Deleted sets get their stored answers back, whatever is open now.
-        setAnswersBySet((prev) => {
-          const next = { ...prev };
-          let changed = false;
-          ids.forEach((id) => {
-            const saved = session.answersBySet[id];
-            if (saved && !(id in next)) {
-              next[id] = saved;
-              changed = true;
-            }
-          });
-          return changed ? next : prev;
-        });
-        // A new exercise opened since the delete wins: never replace it with the deleted set's session.
-        if (!closesOpen || exerciseRef.current || generationInputRef.current) return;
-        setGenerationInput(session.generationInput);
-        setActiveSetId(session.activeSetId);
-        setExercise(session.exercise);
-        setAnswers(session.answers);
-        setAnswersBySet(session.answersBySet);
-        setGrade(session.grade);
-        prevGradeRef.current = session.grade;
-        setRetryIds(session.retryIds);
-        setSource(session.source);
-        setDifficulty(session.difficulty);
-        setMode(session.mode);
-        setEditingBlanks(session.editingBlanks);
-        setBlankUndo(session.blankUndo);
-        setEditingSource(session.editingSource);
-        // Grouped undos run in one tick, before the next render refreshes the refs:
-        // keep them current so an older delete's undo cannot overwrite this session.
-        exerciseRef.current = session.exercise;
-        generationInputRef.current = session.generationInput;
-        focusedExerciseId.current = session.exercise?.exerciseId ?? null;
-      };
-      const title = recent.find((item) => item.id === ids[0])?.title ?? 'set';
-      ids.forEach(clearProgress);
-      setAnswersBySet((prev) => {
-        const next = { ...prev };
-        ids.forEach((id) => delete next[id]);
-        return next;
-      });
-      updateRecent((list) => list.filter((item) => !ids.includes(item.id)));
-      // Pictures only the deleted sets used go once their payloads are safely
-      // captured above for Undo; the sweep itself also loads lazily.
-      void mediaReady.then((media) => sweepOrphanMediaSoon(Object.keys(media).map((key) => key.slice(MEDIA_PREFIX.length))));
-      if (closesOpen) {
-        resetExercise();
-        setSource('');
-      }
-      const label = (n: number) => (n === 1 ? `Deleted ${title}.` : `Deleted ${n} sets.`);
-      // Deletes made while the last one's toast shows share its Undo, so each stays recoverable.
-      showToast({ text: label(ids.length), undo, group: { key: 'delete-sets', count: ids.length, label } });
-    },
-    [
-      recent,
-      updateRecent,
-      snapshotSets,
-      showToast,
-      activeSetId,
-      generationInput,
-      resetExercise,
-      source,
-      difficulty,
-      exercise,
-      answers,
-      answersBySet,
-      grade,
-      retryIds,
-      mode,
-      editingBlanks,
-      blankUndo,
-      editingSource
-    ]
-  );
 
   // The fifth slot records the mode startQuiz opened, so a retry can reopen the same way.
   // The sixth records the set an edit-notes regenerate replaces, for the same reason.
@@ -952,132 +742,6 @@ export default function App() {
   );
 
   // --- library import (PRD-10) -------------------------------------------------
-  /** Put sets in a folder (null: in none). */
-  const moveSets = useCallback(
-    (ids: readonly string[], folderId: string | null) =>
-      updateRecent((list) =>
-        list.map((item) => {
-          if (!ids.includes(item.id)) return item;
-          const { folderId: _was, ...rest } = item;
-          return folderId ? { ...rest, folderId } : rest;
-        })
-      ),
-    [updateRecent]
-  );
-
-  /** Save notes as a set without opening it; its id, or null when they can't be one. */
-  const saveSet = useCallback(
-    async (markdown: string, folderId?: string | null): Promise<string | null> => {
-      if (!markdown.trim() || byteLength(markdown) > MAX_SOURCE_BYTES) {
-        setErrorOperation('upload');
-        setError(markdown.trim() ? 'That makes more than 100 KB of notes. Split it into smaller sets.' : 'There is nothing to save yet.');
-        return null;
-      }
-      const id = idForSource(recentRef.current, markdown);
-      if (recentRef.current.some((item) => item.id === id)) {
-        if (folderId !== undefined) moveSets([id], folderId);
-        return id;
-      }
-      let blankCount = 0;
-      try {
-        blankCount = (await generateCloze({ sourceMarkdown: markdown, difficulty: DEFAULT_DIFFICULTY })).blanks.length;
-      } catch {
-        // Saving never depends on the server: opening the set makes its blanks.
-      }
-      updateRecent((list) => upsertRecent(list, { id, sourceMarkdown: markdown, difficulty: DEFAULT_DIFFICULTY, blankCount, folderId }, Date.now()));
-      return id;
-    },
-    [updateRecent, moveSets]
-  );
-
-  /** Save cards as a set; its id, or null when it couldn't be made. */
-  const saveCards = useCallback(
-    async (pairs: CardPair[], title: string, folderId?: string | null): Promise<string | null> => {
-      const markdown = notesFromCards(title || 'Imported cards', pairs);
-      // Cards the notes don't produce on their own are kept as added cards.
-      let made: string[] = [];
-      try {
-        made = (await fetchCards({ sourceMarkdown: markdown })).cards.map((c) => plainTerm(c.term));
-      } catch {
-        made = [];
-      }
-      const setId = await saveSet(markdown, folderId);
-      if (!setId) return null;
-      // The set keeps at most MAX_CARDS cards; extras past that are dropped on save.
-      const missing = fitFreshCards(pairs, new Set(made), made.length).fresh;
-      if (missing.length) updateStoredProgress(setId, (p) => ({ ...p, edits: addCards(p.edits, missing) }));
-      return setId;
-    },
-    [saveSet]
-  );
-
-  /** Save each imported deck as its own set, in folders from the deck names. Adds only; nothing is overwritten. */
-  const importGroups = useCallback(
-    async (groups: ImportedCardGroup[], baseFolderId: string | null): Promise<void> => {
-      let saved = 0;
-      for (const group of groups) {
-        const folderId = group.folderPath.length ? createFolderPath(group.folderPath) : baseFolderId;
-        if (await saveCards(group.cards, group.title, folderId)) saved += 1;
-      }
-      setImportOpen(false);
-      // Each deck rewrote the whole sets list; confirm only once those
-      // queued writes have committed, as the notes-zip import does.
-      await flushClientStorage().catch(() => undefined);
-      showToast({
-        text:
-          saved === groups.length
-            ? groups.length === 1
-              ? `Imported \u201C${groups[0]?.title}\u201D as a set.`
-              : `Imported ${groups.length} decks as sets.`
-            : saved === 0
-              ? 'No decks were imported.'
-              : `Imported ${saved} of ${groups.length} decks as sets.`
-      });
-    },
-    [saveCards, showToast]
-  );
-
-  /** Save cards as a set and open it. */
-  const importSet = useCallback(
-    async (pairs: CardPair[], title: string, folderId?: string | null): Promise<void> => {
-      const setId = await saveCards(pairs, title, folderId);
-      if (!setId) return;
-      setImportOpen(false);
-      openRouteRef.current({ view: 'set', setId, mode: 'overview' });
-    },
-    [saveCards]
-  );
-
-  /** Cards from the AI chat, added to a saved set; cards the set already has are skipped. */
-  const addCardsToSet = useCallback(async (setId: string, pairs: CardPair[]): Promise<AddResult | null> => {
-    const saved = recentRef.current.find((item) => item.id === setId);
-    if (!saved) return null;
-    const progress = loadProgress(setId);
-    let have = new Set<string>();
-    // How many cards the set already holds, for the 200-card cap. Without a
-    // successful fetch, fall back to the stored count or the added-cards count.
-    let held = Math.max(progress.cardCount ?? 0, progress.edits.added?.length ?? 0);
-    try {
-      const { cards } = await fetchCards({ sourceMarkdown: saved.sourceMarkdown, edits: progress.edits });
-      have = new Set(cards.map((c) => plainTerm(c.term)));
-      held = cards.length;
-    } catch {
-      // Without the set's cards, add them all; duplicates can be deleted in the card list.
-    }
-    const { fresh, skipped, overflow } = fitFreshCards(pairs, have, held);
-    const before = loadProgress(setId).edits;
-    const after = fresh.length ? updateStoredProgress(setId, (p) => ({ ...p, edits: addCards(p.edits, fresh) })).edits : before;
-    const notes = [
-      ...(skipped ? [`${skipped} already there`] : []),
-      ...(overflow ? [`${overflow} over the ${MAX_CARDS}-card limit`] : [])
-    ];
-    showToast({
-      text: `Added ${fresh.length} ${fresh.length === 1 ? 'card' : 'cards'} to ${saved.title}${notes.length ? ` (${notes.join('; ')})` : ''}.`
-    });
-    if (setId === activeSetIdRef.current) studyRef.current.reload();
-    return { added: fresh.length, skipped, overflow, before, after };
-  }, [generationInput, showToast]);
-
   // --- AI (bring your own key; optional) ---------------------------------------
   const askRequestId = useRef(0);
   /** Open Ask AI with a question ready to edit and send, a set's notes and any context shown as chips. */
@@ -1107,48 +771,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const restoreBackup = useCallback(
-    (backup: SetBackup) => {
-      if (byteLength(backup.sourceMarkdown) > MAX_SOURCE_BYTES) {
-        setErrorOperation('upload');
-        setError('That backup holds more than 100 KB of notes.');
-        return;
-      }
-      restoreMediaAssets(backup.media);
-      const setId = idForSource(recentRef.current, backup.sourceMarkdown);
-      updateStoredProgress(setId, (p) => ({
-        ...(backup.progress ? mergeProgress(p, backup.progress) : p),
-        edits: backup.edits
-      }));
-      setImportOpen(false);
-      void startQuiz(backup.sourceMarkdown, backup.difficulty, backup.overrides, 'flashcards', setId).then((opened) => {
-        if (!opened) return;
-        const examDate = validExamDate(backup.examDate);
-        const examCapacity = validExamCapacity(backup.examCapacity);
-        if (!examDate && !examCapacity) return;
-        updateRecent((list) =>
-          list.map((row) =>
-            row.id === setId
-              ? {
-                  ...row,
-                  ...(examDate ? { examDate } : {}),
-                  ...(examCapacity ? { examCapacity } : {})
-                }
-              : row
-          )
-        );
-      });
-    },
-    [startQuiz, updateRecent]
-  );
-
   // --- review across sets (PRD-3) ---------------------------------------------
-  const reviewSets: ReviewSet[] = [
-    ...recent.map((item) => ({ id: item.id, title: item.title, sourceMarkdown: item.sourceMarkdown })),
-    ...(recent.some((item) => item.id === SAMPLE_ID || item.sourceMarkdown === SAMPLE_MARKDOWN)
-      ? []
-      : [{ id: SAMPLE_ID, title: titleFromMarkdown(SAMPLE_MARKDOWN), sourceMarkdown: SAMPLE_MARKDOWN }])
-  ];
   const day = useTodayNumber();
   const quizDue = quizzesDueCount(quizzes, day);
   const totalDue = reviewSets.reduce((n, set) => n + dueCount(loadProgress(set.id), day), 0) + quizDue;
@@ -1362,6 +985,61 @@ export default function App() {
   const addCardsAndStudy = (setId: string, cards: CardPair[]) => {
     void addCardsToSet(setId, cards).then(() => openRouteRef.current({ view: 'set', setId, mode: 'flashcards' }));
   };
+
+  sessionRef.current = {
+    snapshot: () => ({ source, difficulty, activeSetId, generationInput, exercise, answers, answersBySet, grade, retryIds, mode, editingBlanks, blankUndo, editingSource }),
+    restore: (session, closesOpen) => {
+      if (!closesOpen || exerciseRef.current || generationInputRef.current) return;
+      setGenerationInput(session.generationInput);
+      setActiveSetId(session.activeSetId);
+      setExercise(session.exercise);
+      setAnswers(session.answers);
+      setAnswersBySet(session.answersBySet);
+      setGrade(session.grade);
+      prevGradeRef.current = session.grade;
+      setRetryIds(session.retryIds);
+      setSource(session.source);
+      setDifficulty(session.difficulty);
+      setMode(session.mode);
+      setEditingBlanks(session.editingBlanks);
+      setBlankUndo(session.blankUndo);
+      setEditingSource(session.editingSource);
+      exerciseRef.current = session.exercise;
+      generationInputRef.current = session.generationInput;
+      focusedExerciseId.current = session.exercise?.exerciseId ?? null;
+    },
+    closeOpenSet: () => {
+      resetExercise();
+      setSource('');
+    },
+    clearAllStoredAnswers: () => {
+      setAnswersBySet({});
+      answersBySetRef.current = {};
+    },
+    removeStoredAnswers: (ids) =>
+      setAnswersBySet((prev) => {
+        const next = { ...prev };
+        ids.forEach((id) => delete next[id]);
+        return next;
+      }),
+    restoreStoredAnswers: (ids, saved) =>
+      setAnswersBySet((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        ids.forEach((id) => {
+          const entry = saved[id];
+          if (entry && !(id in next)) {
+            next[id] = entry;
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      }),
+    getActiveSetId: () => activeSetIdRef.current,
+    reloadStudy: () => studyRef.current.reload(),
+    startQuiz
+  };
+  navRef.current = { openRoute };
 
   // A set named in the address when the page loads, other than the restored one.
   useEffect(() => {
@@ -1590,70 +1268,6 @@ export default function App() {
   // Only the first screen's summary line needs this, so skip the storage reads elsewhere.
   const activity =
     showHome && recent.length > 0 ? summarizeActivity(recent.flatMap((item) => loadProgress(item.id).attempts), day) : null;
-  /** One new set holding the notes of several, titled after them. */
-  const setsById = (ids: readonly string[]) => recent.filter((item) => ids.includes(item.id));
-  const mergeSets = async (items: readonly RecentQuiz[]) => {
-    const [first, second] = items;
-    if (!first || !second) return;
-    const title = items.length === 2 ? `${first.title} + ${second.title}` : `${first.title} + ${items.length - 1} more`;
-    const notes = [`# ${title}`, ...items.map((item) => item.sourceMarkdown.trim())].join('\n\n');
-    if (byteLength(notes) > MAX_SOURCE_BYTES) {
-      setErrorOperation('upload');
-      setError('Those sets make more than 100 KB of notes together. Merge fewer.');
-      return;
-    }
-    // Merging the same sets again finds the merged set already saved: open it
-    // as it is, keeping the hand edits and settings made on it since.
-    const already = recentRef.current.find((item) => item.id === idForSource(recentRef.current, notes));
-    if (already) {
-      showToast({ text: 'Those sets are already merged, so the merged set is open.' });
-      void startQuiz(notes, already.difficulty, already.overrides, 'overview', already.id);
-      return;
-    }
-    // Carry each source set's hand edits into the merged set, which starts
-    // with no progress of its own. The server supplies each source's cards
-    // with and without its edits; that pair is all the derivation needs.
-    // A source with no cards (every card deleted, or none extractable) is
-    // empty data, not a failure: /api/cards answers it with that code.
-    const fetchCardsOrEmpty = async (source: { sourceMarkdown: string; edits?: CardEdits }) => {
-      try {
-        return (await fetchCards(source)).cards;
-      } catch (err) {
-        if (err instanceof ApiError && err.code === 'NO_ELIGIBLE_CANDIDATES') return [];
-        throw err;
-      }
-    };
-    const sources = [];
-    let carryFailed = false;
-    for (const item of items) {
-      try {
-        const sourceEdits = loadProgress(item.id).edits;
-        const hasEdits = Boolean(sourceEdits.changed || sourceEdits.deleted?.length || sourceEdits.added?.length);
-        const extracted = await fetchCardsOrEmpty({ sourceMarkdown: item.sourceMarkdown });
-        const effective = hasEdits
-          ? await fetchCardsOrEmpty({ sourceMarkdown: item.sourceMarkdown, edits: sourceEdits })
-          : extracted;
-        sources.push({ extracted, effective });
-      } catch {
-        carryFailed = true;
-      }
-    }
-    const edits = mergedEdits(sources);
-    const mergedSetId = idForSource(recentRef.current, notes);
-    if (edits.added?.length || edits.deleted?.length) {
-      updateStoredProgress(mergedSetId, (p) => ({ ...p, edits }));
-    }
-    if (carryFailed) {
-      showToast({ text: 'Merged the sets, but hand edits could not be carried over.' });
-    }
-    void startQuiz(notes, first.difficulty, undefined, 'overview', mergedSetId);
-  };
-  const exportSets = (items: readonly RecentQuiz[]) => {
-    const notes = items.map((item) => item.sourceMarkdown.trim()).join('\n\n---\n\n');
-    const name = items.length === 1 && items[0] ? `${fileStem(items[0].title)}.md` : `blanklearn-${items.length}-sets.md`;
-    if (downloadTextFile(name, `${notes}\n`)) showToast({ text: `Downloaded ${name}.` });
-  };
-
   // Built only while the palette is open.
   const commands: Command[] = paletteOpen
     ? [
