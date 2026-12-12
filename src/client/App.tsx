@@ -1358,7 +1358,10 @@ export default function App() {
     if (route.view !== 'set') {
       if (route.view === 'settings') setSettingsSection(route.section ?? 'general');
       goTo(route.view, routeItem(route));
-      if (route.view === 'settings') canonicalize(routeHash(route));
+      // Settings sections and the old '#/chat' spelling are rewritten in place:
+      // the route-sync effect would otherwise push the canonical address on top,
+      // and Back would land on the old entry again and again.
+      if (route.view === 'settings' || route.view === 'create') canonicalize(routeHash(route));
       return;
     }
     const routeSetId = canonicalSetId(recentRef.current, route.setId);

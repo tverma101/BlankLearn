@@ -737,6 +737,27 @@ describe('links to deleted sets', () => {
     await waitFor(() => expect(window.location.hash).toBe(`#/set/${id}/blanks`));
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
   });
+
+  it('rewrites the old #/chat address in place when Back lands on it', async () => {
+    installFetch();
+    history.replaceState(null, '', '/');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: /^(Home|What are you studying\?)$/ })).toBeTruthy();
+    // Arrive at the old spelling the way Back does.
+    history.pushState(null, '', '/#/chat');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await waitFor(() => expect(document.title).toBe('Make with AI · BlankLearn'));
+    await waitFor(() => expect(window.location.hash).toBe('#/create'));
+    // Rewritten in place: the entry count is the one push we made, not a push more.
+    const entries = history.length;
+    history.pushState(null, '', '/#/');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(await screen.findByRole('heading', { name: /^(Home|What are you studying\?)$/ })).toBeTruthy();
+    history.pushState(null, '', '/#/chat');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await waitFor(() => expect(window.location.hash).toBe('#/create'));
+    expect(history.length).toBe(entries + 2);
+  });
 });
 
 describe('paste-first entry', () => {
