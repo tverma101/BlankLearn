@@ -4,7 +4,7 @@
  * a folder, or moved from the keyboard with "Move to folder".
  */
 import { clientStorage } from '../clientStorage';
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { CardPair, SetBackup } from '../cardIO';
 import { LIBRARY_SORT_KEY, LIBRARY_SORTS, readLibrarySort, sortLibrary, type LibrarySort } from '../librarySort';
 import {
@@ -242,11 +242,21 @@ export default function LibraryPage(props: LibraryPageProps) {
     ...notes.map((note) => ({ kind: 'note' as const, id: note.id, title: noteTitle(note), folderId: inFolder(note.folderId), updatedAt: note.updatedAt, note })),
     ...quizzes.map((quiz) => ({ kind: 'quiz' as const, id: quiz.id, title: quiz.title, folderId: inFolder(quiz.folderId), updatedAt: quiz.updatedAt, quiz }))
   ];
+  // Folded once per library contents, not per search keystroke: a restored
+  // library can hold tens of megabytes of note text.
+  const foldedById = useMemo(() => {
+    const map = new Map<string, { title: string; body: string }>();
+    for (const set of sets) map.set(set.id, { title: fold(set.title), body: fold(set.sourceMarkdown ?? '') });
+    for (const note of notes) map.set(note.id, { title: fold(noteTitle(note)), body: fold(note.body ?? '') });
+    for (const quiz of quizzes) {
+      const quizText = quiz.questions.map((q) => `${q.prompt} ${q.choices.join(' ')} ${q.why}`).join(' ');
+      map.set(quiz.id, { title: fold(quiz.title), body: fold(quizText) });
+    }
+    return map;
+  }, [sets, notes, quizzes]);
   const matches = (item: Item): boolean => {
-    if (item.kind === 'set') return fold(item.title).includes(query) || fold(item.set?.sourceMarkdown ?? '').includes(query);
-    if (item.kind === 'note') return fold(item.title).includes(query) || fold(item.note?.body ?? '').includes(query);
-    const quizText = item.quiz?.questions.map((q) => `${q.prompt} ${q.choices.join(' ')} ${q.why}`).join(' ') ?? '';
-    return fold(item.title).includes(query) || fold(quizText).includes(query);
+    const folded = foldedById.get(item.id);
+    return Boolean(folded && (folded.title.includes(query) || folded.body.includes(query)));
   };
   const scoped = searching ? allItems.filter(matches) : allItems.filter((i) => i.folderId === currentId);
   const shownFolders = searching

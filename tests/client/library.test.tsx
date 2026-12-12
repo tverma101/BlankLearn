@@ -174,6 +174,31 @@ describe('library page', () => {
     void quiz;
   });
 
+  it('does not refold every note body on each search keystroke', () => {
+    // A restored library can hold tens of megabytes of note text. Folding it
+    // all again per keystroke made typing in search freeze; the folded text
+    // is now built once per library contents.
+    const filler = 'filler word '.repeat(90_000);
+    const ids: string[] = [];
+    try {
+      for (let i = 1; i <= 40; i += 1) {
+        ids.push(createNote({ title: `Big ${i}`, body: `${filler} needleword end` }).id);
+      }
+      setup();
+      const search = screen.getByLabelText('Search library');
+      fireEvent.change(search, { target: { value: 'needle' } });
+      expect(screen.getByText('Big 1')).toBeTruthy();
+      const started = Date.now();
+      fireEvent.change(search, { target: { value: 'needleword' } });
+      expect(Date.now() - started).toBeLessThan(200);
+      expect(screen.getByText('Big 40')).toBeTruthy();
+    } finally {
+      // Too large to persist in this environment, so the store would keep
+      // them in memory and leak into later tests without this.
+      noteStore.remove(...ids);
+    }
+  });
+
   it('counts search matches against the type on the tab', () => {
     const rivers = makeSet('Rivers');
     createNote({ title: 'River notes', body: 'about rivers flowing' });
