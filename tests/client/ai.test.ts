@@ -76,6 +76,15 @@ describe('AI providers (bring your own key)', () => {
     expect(JSON.parse(String(init.body)).model).toBe('gpt-5-mini');
   });
 
+  it('does not show a raw HTML error page to the learner', async () => {
+    const html = '<html><head><title>502 Bad Gateway</title></head><body>nginx</body></html>';
+    const err = await collect(base, new Response(html, { status: 502, headers: { 'content-type': 'text/html' } })).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AiError);
+    expect((err as AiError).message).toContain('(502)');
+    expect((err as AiError).message).not.toContain('<html');
+    expect((err as AiError).message).not.toContain('nginx');
+  });
+
   it('surfaces a streamed error sent as a plain string', async () => {
     await expect(collect(base, sseResponse(['data: {"error":"provider exploded"}\n\n']))).rejects.toThrow(/provider exploded/);
     expect(readDelta('openai', { data: '{"error":"provider exploded"}' })).toEqual({ error: 'provider exploded' });

@@ -945,7 +945,8 @@ export async function describeFailure(res: Pick<Response, 'status' | 'text'>, re
         else if (Array.isArray(err.errors) && isRecord(err.errors[0]) && typeof err.errors[0].message === 'string') detail = err.errors[0].message;
       }
     } catch {
-      detail = raw.slice(0, 200);
+      // A gateway or proxy error page is markup, not a message: never show it raw.
+      detail = /^\s*</.test(raw) ? '' : raw.slice(0, 200);
     }
   } catch {
     detail = '';
