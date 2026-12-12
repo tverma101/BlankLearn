@@ -76,6 +76,23 @@ describe('AI providers (bring your own key)', () => {
     expect(JSON.parse(String(init.body)).model).toBe('gpt-5-mini');
   });
 
+  it('reads a whole Anthropic message when the stream request was ignored', async () => {
+    const body = JSON.stringify({
+      id: 'msg_1',
+      type: 'message',
+      content: [
+        { type: 'thinking', thinking: 'hmm' },
+        { type: 'text', text: 'Hello anthropic' },
+        { type: 'tool_use', id: 'toolu_1', name: 'list_sets', input: {} }
+      ],
+      stop_reason: 'tool_use'
+    });
+    const events: unknown[] = [];
+    const fetchImpl = vi.fn(async () => new Response(body, { status: 200, headers: { 'content-type': 'application/json' } }));
+    for await (const event of streamChat({ ...base, provider: 'anthropic' }, undefined, fetchImpl as unknown as typeof fetch)) events.push(event);
+    expect(events).toEqual(['Hello anthropic']);
+  });
+
   it('fails a reply whose stream stops without finishing, keeping what arrived', async () => {
     const chunks: string[] = [];
     const fetchImpl = vi.fn(async () => sseResponse(['data: {"choices":[{"delta":{"content":"Partial answ"}}]}\n\n']));

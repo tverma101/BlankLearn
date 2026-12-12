@@ -621,6 +621,11 @@ export function readDelta(provider: ProviderId, event: SseEvent): { text?: strin
   if (error) return { error };
   const wire = providerInfo(provider).wire;
   if (wire === 'anthropic') {
+    if (value.type === 'message') {
+      const blocks = Array.isArray(value.content) ? value.content : [];
+      const text = blocks.map((b: unknown) => (isRecord(b) && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('');
+      return text ? { text } : {};
+    }
     if (value.type === 'message_stop') return { done: true };
     const delta = value.delta;
     return isRecord(delta) && delta.type === 'text_delta' && typeof delta.text === 'string' ? { text: delta.text } : {};
@@ -760,6 +765,26 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
     const wire = providerInfo(provider).wire;
 
     if (wire === 'anthropic') {
+      // A whole message (the stream request was ignored) carries its blocks at once.
+      if (value.type === 'message' && Array.isArray(value.content)) {
+        for (const block of value.content) {
+          if (!isRecord(block)) continue;
+          if (block.type === 'text' && typeof block.text === 'string' && block.text) out.push({ type: 'text', text: block.text });
+          else if (block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking) out.push({ type: 'reasoning', text: block.thinking });
+          else if (block.type === 'tool_use' && typeof block.name === 'string') {
+            const id = typeof block.id === 'string' && block.id ? block.id : `toolu_${out.length}`;
+            const args = JSON.stringify(isRecord(block.input) ? block.input : {});
+            out.push(
+              { type: 'tool-call-start', id, name: block.name },
+              { type: 'tool-call-arguments', id, delta: args },
+              { type: 'tool-call-end', call: { id, name: block.name, arguments: args } }
+            );
+          }
+        }
+        if (typeof value.stop_reason === 'string') out.push({ type: 'finish', reason: value.stop_reason });
+        out.push(...finish(), { type: 'done' });
+        return out;
+      }
       const index = typeof value.index === 'number' ? value.index : -1;
       if (value.type === 'content_block_start' && isRecord(value.content_block) && value.content_block.type === 'tool_use') {
         const id = typeof value.content_block.id === 'string' ? value.content_block.id : `toolu_${index}`;
