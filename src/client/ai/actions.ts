@@ -34,6 +34,10 @@ export type ActionRecord = {
   undone?: boolean;
   /** What this call created (finished saves only), for the compaction ledger. */
   created?: CreatedRef[];
+  /** When the call started (ms epoch), while it runs or waits. */
+  startedAt?: number;
+  /** How long the call took once it settled, for the work log. */
+  ms?: number;
 };
 
 /**
@@ -112,6 +116,9 @@ export function parseActions(value: unknown): ActionRecord[] | undefined {
     const detail = interrupted ? 'Interrupted: the chat was closed before this finished.' : text(r.detail, 300);
     const href = typeof r.href === 'string' && r.href.startsWith('#/') ? r.href.slice(0, 80) : undefined;
     const created = interrupted ? undefined : parseCreated(r.created);
+    const startedAt = typeof r.startedAt === 'number' && Number.isFinite(r.startedAt) && r.startedAt > 0 ? r.startedAt : undefined;
+    const ms =
+      !interrupted && typeof r.ms === 'number' && Number.isFinite(r.ms) && r.ms >= 0 && r.ms < 3_600_000 ? Math.round(r.ms) : undefined;
     out.push({
       id,
       tool,
@@ -121,7 +128,9 @@ export function parseActions(value: unknown): ActionRecord[] | undefined {
       ...(detail ? { detail } : {}),
       ...(href ? { href } : {}),
       ...(r.undone === true ? { undone: true } : {}),
-      ...(created ? { created } : {})
+      ...(created ? { created } : {}),
+      ...(startedAt ? { startedAt } : {}),
+      ...(ms !== undefined ? { ms } : {})
     });
   }
   return out.length ? out : undefined;
@@ -214,6 +223,7 @@ export function resultDetail(tool: string, result: unknown): string | undefined 
     return typeof r.usage === 'number' && typeof r.limit === 'number' ? `${label}: ${r.usage}/${r.limit} characters.` : 'Saved to memory.';
   }
   if (tool === 'search_past_chats') return Array.isArray(r.matches) ? `${r.matches.length} past ${r.matches.length === 1 ? 'chat' : 'chats'} matched.` : undefined;
+  if (tool === 'offer_choices') return 'Choices shown under the reply.';
   return undefined;
 }
 

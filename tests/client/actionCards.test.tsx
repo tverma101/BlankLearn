@@ -194,7 +194,7 @@ describe('assistant action cards (AI-6)', () => {
     render(<Assistant {...props(tools, false)} />);
     await ask('Add to my cell set');
     await screen.findByText('Added.');
-    expect(screen.getByText('Look at your sets').closest('.action-read')?.className).toContain('is-done');
+    expect(screen.getByText('Look at your sets').closest('.worklog-step')?.className).toContain('is-done');
     expect(tools.addCards).toHaveBeenCalledTimes(1);
     const done = card(/^Done: Add 2 cards/);
     expect(done.className).toContain('is-done');
@@ -387,8 +387,8 @@ describe('assistant action cards (AI-6)', () => {
     await ask('Do things');
     await screen.findByText('That failed.');
     expect(tools.addCards).not.toHaveBeenCalled();
-    expect(screen.getByText('Use delete_set').closest('.action-read')?.className).toContain('is-failed');
-    expect(screen.getByText('Use add_cards').closest('.action-read')?.className).toContain('is-failed');
+    expect(screen.getByText('Use delete_set').closest('.worklog-step')?.className).toContain('is-failed');
+    expect(screen.getByText('Use add_cards').closest('.worklog-step')?.className).toContain('is-failed');
     expect(toolResult(sent[1]).error).toMatch(/no tool called delete_set/);
     const failed = card(/^Failed: Create set “Big”/);
     expect(failed.className).toContain('is-failed');
@@ -414,6 +414,8 @@ describe('assistant action cards (AI-6)', () => {
     first.unmount();
     // A card left waiting can't finish any more: it comes back as cancelled, and nothing ran.
     render(<Assistant {...props(tools)} />);
+    // Loaded history folds its work log; expand it to see the settled card.
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     expect(card(/^Cancelled: Create set “Organelles”/)).toBeTruthy();
     expect(screen.getByText('Stopped: Ask AI was closed before this finished.')).toBeTruthy();
     expect(tools.createSet).not.toHaveBeenCalled();

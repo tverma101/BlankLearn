@@ -190,6 +190,19 @@ side panel while studying). It never touches the cloze engine, grading or answer
   with `noopener`. Following a link only changes the screen. A reply's text
   saves nothing by itself: cards and quizzes in it are previewed with a Save
   button. Only a tool call the app has checked can save, as below.
+- **Quizzes and choices written in a reply stay in the browser.** A ```` ```quiz ````
+  block in an Ask AI reply is played inline and graded in the browser from
+  that block (`InlineQuiz`), and Make with AI previews its quizzes the same
+  way. That is the learner's own provider answering the learner directly —
+  the block (answers included, as the reply text itself already shows them)
+  never goes through BlankLearn's server, so the "answer key: server only"
+  rows above, which govern the server's own generate responses, do not apply
+  to it; marking it locally leaks nothing the learner's provider did not
+  already send them. The `offer_choices` tool and ```` ```choices ```` blocks
+  likewise only render tappable buttons in the browser: tapping one sends a
+  chat message the learner could have typed, or follows an `internalRoute`
+  address already checked against saved ids. Neither saves anything by
+  itself; any resulting save still goes through the checked tools above.
 - **Tool calling (AI-4, #46)** runs in the browser (`src/client/ai/agent.ts`).
   Tools go only to models known to support them (`toolSupport` in
   `src/client/ai/connections.ts`; what the model list reports wins, native

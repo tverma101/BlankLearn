@@ -105,13 +105,20 @@ describe('thinking', () => {
     open();
     await ask('What is ATP?');
     await reply.send(delta({ reasoning: 'The learner asks about energy.' }));
-    expect(screen.getByRole('button', { name: /^Thinking…/ }).getAttribute('aria-expanded')).toBe('true');
+    // The work log starts open while streaming; the reasoning itself is
+    // folded behind its own one-line toggle until tapped.
+    const thinkingToggle = screen.getByRole('button', { name: /^Thinking…/ });
+    expect(thinkingToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('The learner asks about energy.')).toBeNull();
+    fireEvent.click(thinkingToggle);
     expect(screen.getByText('The learner asks about energy.')).toBeTruthy();
     await reply.send(delta({ content: 'Energy currency.' }));
-    expect(screen.queryByText('The learner asks about energy.')).toBeNull();
     await reply.end();
 
-    fireEvent.click(await screen.findByRole('button', { name: /^Thought for/ }));
+    // Finished, the whole turn folds to one work-log summary line.
+    expect(screen.queryByText('The learner asks about energy.')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: /^Worked for/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Thought for/ }));
     expect(screen.getByText('The learner asks about energy.')).toBeTruthy();
     expect(screen.getByText('gpt-4.1-mini', { selector: '.chat-model' })).toBeTruthy();
     expect(saved().messages[1]!.thinking!.text).toBe('The learner asks about energy.');
@@ -139,7 +146,7 @@ describe('thinking', () => {
     await reply.send(delta({ reasoning: 'Let me see.' }));
     await press('Stop');
     await reply.abort();
-    expect(await screen.findByRole('button', { name: /^Thought for/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Worked for/ })).toBeTruthy();
     expect(saved().messages[1]!.content).toBe('*(stopped)*');
   });
 });

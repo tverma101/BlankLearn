@@ -11,7 +11,8 @@ import { parseLoose } from '../visuals/json';
 
 export const QUIZ_FORMAT =
   'Put the quiz in one ```quiz fenced block holding JSON like {"title": "...", "questions": [{"prompt": "...", "choices": ["...", "..."], "answer": 0, "why": "..."}]}. ' +
-  'Give 2 to 6 choices per question, make "answer" the index of the right choice, and keep "why" to one or two short sentences. Prompts, choices and whys are Markdown: write math as $...$ with every backslash doubled, and code in backticks. For a question about a piece of code, add "code" and "lang" fields to it; for one about a graph or figure, add "visual": {"kind": "plot", "fns": ["x^2"]} (or another visual block\'s name and fields). No text inside the block besides the JSON.';
+  'Give 2 to 6 choices per question, make "answer" the index of the right choice, and keep "why" to one or two short sentences. Prompts, choices and whys are Markdown: write math as $...$ with every backslash doubled, and code in backticks. For a question about a piece of code, add "code" and "lang" fields to it; for one about a graph or figure, add "visual": {"kind": "plot", "fns": ["x^2"]} (or another visual block\'s name and fields). No text inside the block besides the JSON. ' +
+  'A prompt or why may also carry its picture as a visual fence inside the string itself (the same fences a reply can draw: mermaid, plot, vega-lite, reaction, …) when the question is about it: "read the chart: what is the value at x=3?", "which step is missing from this diagram?". Prefer the "visual" field for a picture the question refers to. Never use stats in a quiz, as a fence or a "visual": it shows the learner\'s live progress, so its answer would change, and a saved quiz has no progress to draw.';
 
 export type ParsedQuiz = { title: string; questions: QuizQuestion[] };
 

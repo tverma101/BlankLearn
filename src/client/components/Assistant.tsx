@@ -17,7 +17,8 @@ import {
   systemPrompt,
   splitAtCards,
   type ChatActionId,
-  type ChatMessage
+  type ChatMessage,
+  type QuizPlay
 } from '../ai/chat';
 import {
   conversationTitle,
@@ -34,6 +35,7 @@ import { compactionCut, historyBudget, isTooLong, messagesAfter, summarizeHistor
 import { estimateContext, MAX_REPLY_TOKENS, overageMessage, type ContextEstimate } from '../ai/context';
 import { noteMarkdown, noteStore, noteTitle } from '../notes';
 import { splitAtQuiz, quizFromReply } from '../ai/quizBlock';
+import { choicesFromReply, splitAtChoices, type ChoiceOption } from '../ai/choices';
 import { referenceBlock, type AiReference } from '../ai/references';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, providerInfo, type AgentTurn } from '../ai/providers';
@@ -46,16 +48,19 @@ import { folderStore } from '../folders';
 import { fileStem, notesFromCards, type CardPair } from '../cardIO';
 import { copyText, downloadTextFile } from '../exportAnki';
 import { AddConnection, isReady, KeyForm } from './AiConnections';
-import ActionCard, { CardsPreview, type Decision, type PendingWrite } from './ActionCard';
+import { CardsPreview, type Decision, type PendingWrite } from './ActionCard';
 import CardEditor, { type EditorSet } from './CardEditor';
 import { PlusMenu, SlashList } from './ChatMenu';
 import Markdown from './Markdown';
 import ModelPicker from './ModelPicker';
 import QuizPreview from './QuizPreview';
+import InlineQuiz from './InlineQuiz';
+import WorkLog from './WorkLog';
+import Choices from './Choices';
 import '../styles/ask.css';
 import { useScrollFade } from './useScrollFade';
 import PrivacyNote from './PrivacyNote';
-import { Thinking, Waiting } from './Thinking';
+import { Waiting } from './Thinking';
 import ReferencePicker from './ReferencePicker';
 import { VisualHostContext, type VisualHost } from './visuals/context';
 import { firstVisibleIndex, prefixSums, windowFor } from './chatWindow';
@@ -198,6 +203,8 @@ type RowHooks = {
   decideAction: (actionId: string, decision: Decision) => void;
   undoAction: (id: string) => void;
   toggleCopied: (key: string) => void;
+  sendChoice: (text: string) => void;
+  setQuizPlay: (at: number, play: QuizPlay) => void;
 };
 
 type MessageRowProps = {
@@ -210,6 +217,10 @@ type MessageRowProps = {
   showTryAgain: boolean;
   showSaveNote: boolean;
   showSaveQuiz: boolean;
+  /** A later learner message exists, so this reply's choices are spent. */
+  choicesDone: boolean;
+  /** Finished this session (its work log stays open when it wrote things). */
+  fresh: boolean;
   dimmed: boolean;
   editorSetId: string | null;
   editorTitle: string;
@@ -251,29 +262,28 @@ const MessageRow = memo(
     const quizSavedByTool = made.has('quiz') || (!made.size && done.some((a) => a.tool === 'create_quiz' || a.tool === 'create_study_packs'));
     const setSavedByTool =
       made.has('set') || (!made.size && done.some((a) => a.tool === 'create_set' || a.tool === 'create_notes_set' || a.tool === 'create_study_packs'));
-    const before = splitAtCards(qs.before);
+    const preChoices = splitAtChoices(qs.before);
+    const postChoices = splitAtChoices(qs.after);
+    const before = splitAtCards(preChoices.after);
+    const blockChoices = choicesFromReply(m.content);
+    const choices: ChoiceOption[] = blockChoices.length ? blockChoices : (m.choices ?? []);
     const noteText = replyMarkdown(m.content);
     const key = `${m.at}-${i}`;
     return (
       <article className="chat-msg is-assistant" aria-label="AI">
-        {m.thinking && <Thinking text={m.thinking.text} ms={m.thinking.ms} />}
-        {m.actions?.length ? (
-          <div className="chat-actions">
-            {m.actions.map((a) => {
-              const undo = props.undos.get(a.id);
-              return (
-                <ActionCard
-                  key={a.id}
-                  action={a}
-                  pending={props.pending[a.id]}
-                  onDecide={(d) => h.decideAction(a.id, d)}
-                  sets={props.sets}
-                  onUndo={undo && !a.undone && undo.until > Date.now() ? () => h.undoAction(a.id) : undefined}
-                />
-              );
-            })}
-          </div>
-        ) : null}
+        <WorkLog
+          thinkingText={m.thinking?.text}
+          thinkingMs={m.thinking?.ms}
+          workMs={m.workMs}
+          fresh={props.fresh}
+          actions={m.actions ?? []}
+          pending={new Map(Object.entries(props.pending))}
+          undos={props.undos}
+          onUndo={(id) => h.undoAction(id)}
+          onDecide={(id, d) => h.decideAction(id, d)}
+          sets={props.sets}
+        />
+        {preChoices.before && <Markdown text={preChoices.before} />}
         {before.before && <Markdown text={before.before} />}
         {cards.length >= 2 &&
           (props.editing ? (
@@ -295,8 +305,20 @@ const MessageRow = memo(
             <CardsPreview cards={cards} {...(setSavedByTool ? {} : { onSave: () => h.setEditing(i) })} />
           ))}
         {before.after && <Markdown text={before.after} />}
-        {quiz && <QuizPreview quiz={quiz} {...(props.showSaveQuiz && !quizSavedByTool ? { onSave: () => h.saveQuiz(quiz) } : {})} />}
-        {replyMarkdown(qs.after) && <Markdown text={replyMarkdown(qs.after)} />}
+        {quiz && (
+          <InlineQuiz
+            key={`${m.at}-${i}-quiz`}
+            quiz={quiz}
+            {...(m.quizPlay ? { play: m.quizPlay } : {})}
+            onPlay={(play) => h.setQuizPlay(m.at, play)}
+            {...(props.showSaveQuiz && !quizSavedByTool ? { onSave: () => h.saveQuiz(quiz) } : {})}
+          />
+        )}
+        {postChoices.before && <Markdown text={postChoices.before} />}
+        {postChoices.after && <Markdown text={postChoices.after} />}
+        {choices.length > 0 && (
+          <Choices choices={choices} disabled={props.choicesDone} onPick={(text) => h.sendChoice(text)} />
+        )}
         {m.cut && (
           <p className="chat-cut" role="note">
             This reply ran out of room before it was finished.{' '}
@@ -336,6 +358,8 @@ const MessageRow = memo(
     prev.showTryAgain === next.showTryAgain &&
     prev.showSaveNote === next.showSaveNote &&
     prev.showSaveQuiz === next.showSaveQuiz &&
+    prev.choicesDone === next.choicesDone &&
+    prev.fresh === next.fresh &&
     prev.dimmed === next.dimmed &&
     prev.editorSetId === next.editorSetId &&
     prev.editorTitle === next.editorTitle &&
@@ -346,7 +370,11 @@ const MessageRow = memo(
 
 /** A run that ended early: anything still waiting or running didn't happen. */
 const settle = (actions: readonly ActionRecord[], why: string): ActionRecord[] =>
-  actions.map((a) => (a.state === 'proposed' || a.state === 'running' ? { ...a, state: 'cancelled', detail: why } : a));
+  actions.map((a) =>
+    a.state === 'proposed' || a.state === 'running'
+      ? { ...a, state: 'cancelled', detail: why, ...(a.ms === undefined && a.startedAt ? { ms: Math.max(0, Date.now() - a.startedAt) } : {}) }
+      : a
+  );
 
 /** Page starters: label, and the action whose prompt fills the composer. */
 const STARTERS: Array<{ label: string; action: Exclude<ChatActionId, 'notes'> | 'writenotes' }> = [
@@ -421,6 +449,10 @@ export default function Assistant({
   const liveRef = useRef<ActionRecord[]>([]);
   /** A screen open_screen asked for, applied when the reply finishes so the chat is not cut off mid-answer. */
   const pendingNavRef = useRef<string | null>(null);
+  /** Choices offer_choices showed during the turn being written. */
+  const offeredRef = useRef<ChoiceOption[] | undefined>(undefined);
+  /** `at` timestamps of assistant replies finished in this session. */
+  const freshAtRef = useRef(new Set<number>());
   /** Thinking in the reply being written, and when that reply was asked for. */
   const [thinking, setThinking] = useState('');
   const [since, setSince] = useState(0);
@@ -678,6 +710,7 @@ export default function Assistant({
         return;
       }
       const stopped: ChatMessage = { role: 'assistant', content: `${replyRef.current}\n\n*(stopped)*`.trim(), at: Date.now(), ...(actions.length ? { actions } : {}) };
+      freshAtRef.current.add(stopped.at);
       const conversations = loadConversations();
       const id = activeIdRef.current;
       const current = conversations.find((c) => c.id === id);
@@ -760,15 +793,21 @@ export default function Assistant({
    * checked against the registry again. Nothing deletes or overwrites.
    */
   const runner = (app: AppTools): ToolRunner => async (call, args, signal) => {
+    const startedOf = (id: string) => liveRef.current.find((a) => a.id === id)?.startedAt;
+    const settleMs = (id: string): number => {
+      const at = startedOf(id);
+      return at ? Math.max(0, Date.now() - at) : 0;
+    };
     const first = prepareCall(call.name, args, app);
     if (!first.ok) {
-      setActions([...liveRef.current, { id: call.id, tool: call.name, summary: `Use ${call.name}`, write: false, state: 'failed', detail: first.error }]);
+      const now = Date.now();
+      setActions([...liveRef.current, { id: call.id, tool: call.name, summary: `Use ${call.name}`, write: false, state: 'failed', detail: first.error, startedAt: now, ms: 0 }]);
       return { error: first.error };
     }
     let prepared = first;
     const write = prepared.tool.permission === 'write';
     const ask = write && confirmSaves;
-    setActions([...liveRef.current, { id: call.id, tool: prepared.tool.name, summary: prepared.summary, write, state: ask ? 'proposed' : 'running' }]);
+    setActions([...liveRef.current, { id: call.id, tool: prepared.tool.name, summary: prepared.summary, write, state: ask ? 'proposed' : 'running', startedAt: Date.now() }]);
     if (ask) {
       setPending((p) => ({ ...p, [call.id]: { tool: prepared.tool.name, input: prepared.input } }));
       let decision: Decision;
@@ -782,17 +821,17 @@ export default function Assistant({
         setPending(({ [call.id]: _, ...rest }) => rest);
       }
       if (!decision.ok) {
-        patchAction(call.id, { state: 'cancelled' });
+        patchAction(call.id, { state: 'cancelled', ms: settleMs(call.id) });
         return CANCELLED_RESULT;
       }
       const again = prepareCall(decision.tool, decision.input, app);
       if (!again.ok || again.tool.permission !== 'write') {
         const error = again.ok ? 'That action is not allowed.' : again.error;
-        patchAction(call.id, { state: 'failed', detail: error });
+        patchAction(call.id, { state: 'failed', detail: error, ms: settleMs(call.id) });
         return { error };
       }
       prepared = again;
-      patchAction(call.id, { state: 'running', tool: prepared.tool.name, summary: prepared.summary });
+      patchAction(call.id, { state: 'running', tool: prepared.tool.name, summary: prepared.summary, startedAt: Date.now(), ms: undefined });
     }
     // The writes report what Undo needs; the model only sees the tool's result.
     const undoSteps: Array<() => boolean | Promise<boolean>> = [];
@@ -941,6 +980,10 @@ export default function Assistant({
         if (ai.memoryEnabled === false || ai.memorySearchEnabled === false || active.memoryOff === true)
           throw new Error('Searching past chats is off, so no chats were searched.');
         return searchPastChats(threadsRef.current, query);
+      },
+      offerChoices: (choices) => {
+        offeredRef.current = choices;
+        return true;
       }
     };
     try {
@@ -950,13 +993,13 @@ export default function Assistant({
       const detail = resultDetail(prepared.tool.name, result);
       const href = resultHref(prepared.tool.name, result, prepared.input);
       const created = createdItems(prepared.tool.name, result, prepared.input);
-      patchAction(call.id, { state: 'done', ...(detail ? { detail } : {}), ...(href ? { href } : {}), ...(created.length ? { created } : {}) });
+      patchAction(call.id, { state: 'done', ms: settleMs(call.id), ...(detail ? { detail } : {}), ...(href ? { href } : {}), ...(created.length ? { created } : {}) });
       if (undoSteps.length) undos.set(call.id, { until: Date.now() + UNDO_MS, run: undoAll });
       return result;
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
       const error = err instanceof Error ? err.message : `${prepared.tool.name} failed.`;
-      patchAction(call.id, { state: 'failed', detail: error });
+      patchAction(call.id, { state: 'failed', detail: error, ms: settleMs(call.id) });
       return { error };
     }
   };
@@ -1006,6 +1049,7 @@ export default function Assistant({
     setSince(started);
     following.current = true;
     setActions([]);
+    offeredRef.current = undefined;
     replyRef.current = '';
     const controller = new AbortController();
     abort.current = controller;
@@ -1044,13 +1088,19 @@ export default function Assistant({
       replyRef.current = null;
       setActions([]);
       if (!body && !actions.length) return;
+      const offered = offeredRef.current;
+      offeredRef.current = undefined;
+      const at = Date.now();
+      freshAtRef.current.add(at);
       setMessages((list) => [
         ...list,
         {
           role: 'assistant',
           content: body,
-          at: Date.now(),
+          at,
           model: resolved.model,
+          workMs: Math.max(0, Date.now() - started),
+          ...(offered?.length ? { choices: offered } : {}),
           ...(actions.length ? { actions } : {}),
           ...(thought ? { thinking: { text: thought.length > MAX_THINKING_CHARS ? `${thought.slice(0, MAX_THINKING_CHARS - 1)}…` : thought, ms: (answeredAt || Date.now()) - started } } : {}),
           ...(cut ? { cut } : {})
@@ -1552,24 +1602,21 @@ export default function Assistant({
     </section>
   );
 
-  /** Tool cards in the reply being written (finished rows render their own via MessageRow). */
-  const liveActionCards = live.length ? (
-    <div className="chat-actions">
-      {live.map((a) => {
-        const undo = undos.get(a.id);
-        return (
-          <ActionCard
-            key={a.id}
-            action={a}
-            pending={pending[a.id]}
-            onDecide={(d) => decide.current.get(a.id)?.(d)}
-            sets={sets}
-            onUndo={undo && !a.undone && undo.until > Date.now() ? () => undoAction(a.id) : undefined}
-          />
-        );
-      })}
-    </div>
-  ) : null;
+  /** The work log of the reply being written (finished rows render their own via MessageRow). */
+  const liveWorkLog = (
+    <WorkLog
+      live
+      startedAt={since || undefined}
+      thinkingText={thinking || undefined}
+      thinkingLive={!streaming}
+      actions={live}
+      pending={new Map(Object.entries(pending))}
+      undos={undos}
+      onUndo={(id) => undoAction(id)}
+      onDecide={(id, d) => decide.current.get(id)?.(d)}
+      sets={sets}
+    />
+  );
 
   /** Latest row callbacks, read through the ref by memoized rows. */
   const hooksRef = useRef<RowHooks>(null!);
@@ -1591,6 +1638,20 @@ export default function Assistant({
     toggleCopied: (key) => {
       setCopied(key);
       setTimeout(() => setCopied((cur) => (cur === key ? null : cur)), 1500);
+    },
+    sendChoice: (text) => {
+      void send(text);
+    },
+    // Where the learner is in a chat quiz, kept on its reply so it resumes
+    // instead of restarting. Not a new message, so updatedAt stays.
+    setQuizPlay: (at, play) => {
+      setThreads((list) =>
+        list.map((c) =>
+          c.id === activeId
+            ? { ...c, messages: c.messages.map((msg) => (msg.at === at && msg.role === 'assistant' ? { ...msg, quizPlay: play } : msg)) }
+            : c
+        )
+      );
     }
   };
 
@@ -1640,6 +1701,8 @@ export default function Assistant({
           showTryAgain={!!askAgain && !error && isLast}
           showSaveNote={!!onSaveNote}
           showSaveQuiz={!!onSaveQuiz}
+          choicesDone={messages.slice(i + 1).some((m) => m.role === 'user')}
+          fresh={freshAtRef.current.has(m.at)}
           dimmed={rewording !== null && i >= rewording}
           editorSetId={attached?.id ?? null}
           editorTitle={attached ? `${attached.title} (AI cards)` : 'AI cards'}
@@ -1739,8 +1802,7 @@ export default function Assistant({
             const split = sofar.length >= 2 ? splitAtCards(qs.before) : { before: qs.before, after: '' };
             return (
               <article className="chat-msg is-assistant" aria-label="AI">
-                {thinking && <Thinking text={thinking} live={!streaming} since={since} ms={answered ? answered - since : 0} />}
-                {liveActionCards}
+                {liveWorkLog}
                 {split.before ? (
                   <Markdown text={split.before} live />
                 ) : (

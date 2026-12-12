@@ -15,6 +15,11 @@ describe('QUIZ_FORMAT', () => {
     expect(QUIZ_FORMAT).toContain('"questions"');
     expect(QUIZ_FORMAT).toContain('"answer"');
   });
+
+  it('keeps live progress charts out of quizzes', () => {
+    expect(QUIZ_FORMAT).not.toMatch(/vega-lite, stats/);
+    expect(QUIZ_FORMAT).toContain('Never use stats in a quiz');
+  });
 });
 
 describe('quizFromReply', () => {

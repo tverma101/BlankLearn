@@ -168,3 +168,43 @@
 .chat-summary > summary::before, .chat-summary > summary::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
 .chat-summary > .chat-md { margin-top: 8px; color: var(--fg-2); }
 @media (pointer: coarse) { .thinking-head { min-height: 44px; } }
+
+/* Work log: one AI turn's thinking and tool calls, folded when finished. */
+.worklog { margin: 0 0 8px; font-size: 13px; color: var(--fg-2); }
+.worklog-toggle { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; min-height: 28px; padding: 0; border: 0; background: transparent; color: var(--fg-2); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; text-align: left; }
+.worklog-toggle:hover { color: var(--fg); }
+.worklog-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.worklog-chevron { flex: none; font-size: 10px; }
+.worklog-glyph { flex: none; width: 12px; height: 12px; }
+.worklog-glyph.is-live { border: solid currentColor; border-width: 2px 2px 2px 0; border-radius: 50%; animation: worklog-spin 0.9s linear infinite; }
+@keyframes worklog-spin { to { transform: rotate(360deg); } }
+.worklog-body { margin: 2px 0 0 4px; padding: 2px 0 2px 12px; border-left: 1px solid var(--line); }
+.worklog-thinking-toggle { display: inline-flex; align-items: center; min-height: 28px; padding: 0; border: 0; background: transparent; color: var(--fg-2); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.worklog-thinking-toggle:hover { color: var(--fg); }
+.worklog-thinking-text { max-height: 180px; margin: 2px 0 6px; overflow-y: auto; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
+.worklog-steps { margin: 0; padding: 0; list-style: none; }
+.worklog-step { padding: 2px 0; }
+.worklog-step-row { display: flex; align-items: baseline; gap: 7px; }
+.worklog-step-glyph { flex: none; width: 14px; text-align: center; font-size: 12px; }
+.worklog-step-glyph.is-running { width: 11px; height: 11px; align-self: center; border: solid currentColor; border-width: 2px 2px 2px 0; border-radius: 50%; animation: worklog-spin 0.9s linear infinite; }
+.worklog-step.is-done .worklog-step-glyph { color: var(--ok, var(--fg)); }
+.worklog-step.is-failed .worklog-step-glyph { color: var(--bad, var(--fg)); }
+.worklog-step.is-undone { opacity: 0.65; }
+.worklog-step-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.worklog-step-detail { color: var(--fg-2); overflow-wrap: anywhere; }
+.worklog-step.is-failed .worklog-step-detail { color: var(--bad, var(--fg-2)); }
+.worklog-step-ms { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; opacity: 0.8; }
+.worklog-open, .worklog-undo { flex: none; }
+.worklog-step .action-card { margin-top: 6px; }
+@media (pointer: coarse) { .worklog-toggle, .worklog-thinking-toggle { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) {
+  .worklog-glyph.is-live, .worklog-step-glyph.is-running { animation: none; }
+}
+
+/* Tappable choices offered under a reply. */
+.choice-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.choice-btn { max-width: 100%; white-space: normal; text-align: left; }
+.choice-btn[aria-disabled='true'] { opacity: 0.55; pointer-events: none; }
+.worklog-step-write { display: flex; align-items: flex-start; gap: 8px; }
+.worklog-step-card { flex: 1; min-width: 0; }
+.worklog-step-card .action-card { margin: 0; }
