@@ -21,7 +21,7 @@ import { useNavigation } from './useNavigation';
 import { useAskAi } from './useAskAi';
 import SetPage, { useSetExam } from './components/SetPage';
 import Sidebar, { CrumbRow, StatusAlerts } from './components/Sidebar';
-import { COARSE_POINTER, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, idForSource, restoredSetId, useApiOnline, useMediaQuery, useRailOpen, useTheme, useTodayNumber, type View } from './appShared';
+import { COARSE_POINTER, LABELLED_FROM_PX, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, idForSource, restoredSetId, shouldUseIconRail, useApiOnline, useMediaQuery, useRailOpen, useTheme, useTodayNumber, type View } from './appShared';
 
 // Kept as an App export for existing callers and tests.
 export { readNotesFile };
@@ -33,7 +33,8 @@ import { downloadTextFile } from './exportAnki';
 import { SAMPLE_MARKDOWN } from './sample';
 import { loadSession } from './storage';
 import { retryUnsaved, unsavedEntries, useSaveProblem } from './saveHealth';
-import { canonicalSetId, loadRecent, titleFromMarkdown, type RecentQuiz } from './recent';
+import { canonicalSetId, loadRecent, newSetId, titleFromMarkdown, type RecentQuiz } from './recent';
+import type { SharedSet } from './share';
 import './styles/app.css';
 
 // Screens most visits never open load on demand, keeping the first screen's download small.
@@ -47,6 +48,7 @@ const LibraryPage = lazy(() => import('./components/LibraryPage'));
 const NotePage = lazy(() => import('./components/NotePage'));
 const QuizPage = lazy(() => import('./components/QuizPage'));
 const DeckPage = lazy(() => import('./components/DeckPage'));
+const SharedPage = lazy(() => import('./components/SharedPage'));
 const Review = lazy(() => import('./components/Review'));
 const Settings = lazy(() => import('./components/Settings'));
 
@@ -66,8 +68,9 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [errorOperation, setErrorOperation] = useState<'generate' | 'grade' | 'upload' | null>(null);
   const { appearance, theme, setAppearance, toggle: toggleTheme } = useTheme();
-  const wideScreen = useMediaQuery('(min-width: 1440px)');
+  const wideScreen = useMediaQuery(`(min-width: ${LABELLED_FROM_PX}px)`);
   const phoneScreen = useMediaQuery('(max-width: 900px)');
+  const phoneBar = useMediaQuery('(max-width: 640px)');
   const [railOpen, setRailOpenState] = useRailOpen();
   const railToggleFocus = useRef(false);
   const openRailButton = useRef<HTMLButtonElement>(null);
@@ -107,6 +110,7 @@ export default function App() {
   const folders = folderStore.useAll();
   const notes = noteStore.useAll();
   const quizzes = quizStore.useAll();
+  const decks = deckStore.useAll();
   const [importOpen, setImportOpen] = useState(false);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -172,6 +176,34 @@ export default function App() {
   sessionRef.current = sessionApi;
   navRef.current = { openRoute, setView };
 
+  /** Save a shared set as a new copy under a fresh id; the link never overwrites a saved set. */
+  const saveSharedSet = useCallback(
+    (item: SharedSet): string => {
+      let id = newSetId();
+      while (recentRef.current.some((row) => row.id === id || row.legacyId === id)) id = newSetId();
+      const row: RecentQuiz = {
+        id,
+        title: titleFromMarkdown(item.sourceMarkdown),
+        sourceMarkdown: item.sourceMarkdown,
+        difficulty: item.difficulty,
+        blankCount: 0,
+        updatedAt: Date.now(),
+        score: null,
+        ...(item.overrides && (item.overrides.include?.length || item.overrides.exclude?.length) ? { overrides: item.overrides } : {})
+      };
+      updateRecent((list) => [row, ...list]);
+      return id;
+    },
+    [updateRecent, recentRef]
+  );
+  const openSharedItem = useCallback(
+    (kind: SharedSet['kind'] | 'note' | 'quiz' | 'deck', id: string) => {
+      if (kind === 'set') openRoute({ view: 'set', setId: id, mode: 'overview' });
+      else goTo(kind, id);
+    },
+    [openRoute, goTo]
+  );
+
   // --- render ---------------------------------------------------------------
 const isGenerating = busy === 'generating';
   const isGrading = busy === 'grading';
@@ -180,15 +212,31 @@ const isGenerating = busy === 'generating';
 const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenerating);
 
   const { openSaved, openExam, changeOpenExam } = useSetExam(recent, openSetId, folders, updateRecent);
+  // Every item page shows the same way back: Library › folder path › the item
+  // itself (a set in a study mode adds the mode). A folder page's crumbs come
+  // from the library itself, which owns that row. Clicking a crumb pushes a
+  // history entry like any navigation, so the browser's Back still works.
+  const libraryCrumbs = (folderId: string | null) => [
+    { label: 'Library', onClick: () => goTo('library') },
+    ...folderPath(folders, folderId).map((f) => ({ label: f.name, onClick: () => openFolder(f.id) }))
+  ];
+  const openNote = itemId ? notes.find((n) => n.id === itemId) : undefined;
+  const openQuiz = itemId ? quizzes.find((q) => q.id === itemId) : undefined;
+  const openDeck = itemId ? decks.find((d) => d.id === itemId) : undefined;
   const crumbs: Array<{ label: string; onClick?: () => void }> = showSet
     ? [
-        { label: 'Library', onClick: () => goTo('library') },
-        ...folderPath(folders, openSaved?.folderId ?? null).map((f) => ({ label: f.name, onClick: () => openFolder(f.id) })),
+        ...libraryCrumbs(openSaved?.folderId ?? null),
         ...(mode === 'overview'
           ? [{ label: quizTitle }]
           : [{ label: quizTitle, onClick: () => openMode('overview') }, { label: modeLabel }])
       ]
-    : [];
+    : view === 'note'
+      ? [...libraryCrumbs(openNote?.folderId ?? null), { label: openNote ? noteTitle(openNote) : 'Note' }]
+      : view === 'quiz'
+        ? [...libraryCrumbs(openQuiz?.folderId ?? null), { label: openQuiz?.title ?? 'Quiz' }]
+        : view === 'deck'
+          ? [...libraryCrumbs(openDeck?.folderId ?? null), { label: openDeck?.title ?? 'Presentation' }]
+          : [];
   const homeActive = view === 'home' || (view === 'set' && !hasExercise);
   const reviewExitLabel =
     reviewReturn === 'set' && openSetId
@@ -201,9 +249,9 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
     showHome && recent.length > 0 ? summarizeActivity(recent.flatMap((item) => loadProgress(item.id).attempts), day) : null;
   const commands = buildCommands(paletteOpen);
 
-  // Icons only below 1440px unless the learner chose otherwise, and always in the phone top bar.
-  // Labels stay as accessible names and tooltips.
-  const iconRail = phoneScreen || settings.nav === 'icons' || (settings.nav === 'auto' && !wideScreen);
+  // Icons only below 1100px in "auto" (and always in the phone bar) unless the
+  // learner chose otherwise. Labels stay as accessible names and tooltips.
+  const iconRail = shouldUseIconRail(settings.nav, wideScreen, phoneScreen);
   return (
     <div className="frame">
       <a
@@ -220,7 +268,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
       </a>
       <div className={`stage${railOpen ? '' : ' is-rail-closed'}${iconRail ? ' is-icon-rail' : ''}${askOpen && view !== 'ask' ? ' has-dock' : ''}`}>
         {/* ── Rail: brand and navigation only ─────────────────────────── */}
-        <Sidebar railOpen={railOpen} setRailOpen={setRailOpen} closeRailButtonRef={closeRailButton} view={view} homeActive={homeActive} iconRail={iconRail} folders={folders} itemId={itemId} recent={recent} totalDue={totalDue} reviewOpen={reviewOpen} generationInput={generationInput} quizTitle={quizTitle} showSet={showSet} blanksLength={blanks.length} answeredCount={answeredCount} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} newNote={newNote} newDeck={newDeck} newSet={newSet} openCreate={openCreate} newFolder={newFolder} notes={notes} quizzes={quizzes} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openReview={openReview} openFolder={openFolder} openMode={openMode} />
+        <Sidebar railOpen={railOpen} setRailOpen={setRailOpen} closeRailButtonRef={closeRailButton} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} itemId={itemId} recent={recent} totalDue={totalDue} reviewOpen={reviewOpen} generationInput={generationInput} quizTitle={quizTitle} showSet={showSet} blanksLength={blanks.length} answeredCount={answeredCount} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} newNote={newNote} newDeck={newDeck} newSet={newSet} openCreate={openCreate} newFolder={newFolder} notes={notes} quizzes={quizzes} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openReview={openReview} openFolder={openFolder} openMode={openMode} />
 
         {/* ── Main: one centred column ─────────────────────────────────── */}
         <main className={view === 'ask' ? 'main is-chat' : 'main'} id="document-panel" tabIndex={-1}>
@@ -395,6 +443,10 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 showToast={showToast}
                 startEditing={startEditingDeckId === itemId}
               />
+            )}
+
+            {view === 'shared' && (
+              <SharedPage payload={itemId ?? ''} onSaveSet={saveSharedSet} onOpenItem={openSharedItem} onHome={() => goTo('home')} />
             )}
 
             {view === 'quiz' && itemId && (

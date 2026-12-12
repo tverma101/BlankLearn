@@ -10,6 +10,9 @@
  *   #/note/<id>             one note
  *   #/quiz/<id>             one saved quiz
  *   #/deck/<id>             one saved slide deck (presentation)
+ *   #/shared/<payload>      a set, note, quiz or presentation carried in the
+ *                           link itself (see share.ts); the address is left
+ *                           as typed, like "Page not found"
  *   #/ask                   Ask AI, as a full page
  *   #/create                make notes, cards and quizzes with the learner's own AI
  *                           (#/chat, its old address, lands here too)
@@ -43,6 +46,7 @@ export type Route =
   | { view: 'note'; noteId: string }
   | { view: 'quiz'; quizId: string }
   | { view: 'deck'; deckId: string }
+  | { view: 'shared'; payload: string }
   | { view: 'settings'; section?: SettingsSection }
   | { view: 'set'; setId: string; mode: Mode };
 
@@ -68,6 +72,8 @@ export function parseRoute(hash: string): Route {
     const section = parts[1] === 'privacy' ? 'about' : SETTINGS_SECTIONS.find((s) => s === parts[1]);
     return { view: 'settings', section: section ?? 'general' };
   }
+  // A share link names no saved id: the payload is the content, checked by share.ts.
+  if (parts[0] === 'shared' && parts.length <= 2) return { view: 'shared', payload: parts[1] ?? '' };
   if (parts.length === 2 && parts[1] && ID_PATTERN.test(parts[1])) {
     if (parts[0] === 'folder') return { view: 'folder', folderId: parts[1] };
     if (parts[0] === 'note') return { view: 'note', noteId: parts[1] };
@@ -105,6 +111,8 @@ export function routeHash(route: Route): string {
       return `#/quiz/${route.quizId}`;
     case 'deck':
       return `#/deck/${route.deckId}`;
+    case 'shared':
+      return `#/shared/${route.payload}`;
     case 'settings':
       return route.section && route.section !== 'general' ? `#/settings/${route.section}` : '#/settings';
     case 'set':

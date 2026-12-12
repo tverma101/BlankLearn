@@ -66,7 +66,7 @@ export default function FocusTimer({ now = systemNow }: { now?: () => number }) 
               Break over
             </span>
           )}
-          <button type="button" className="btn btn-link timer-start" onClick={() => start('focus')} title="Study for 25 minutes, then take a 5 minute break">
+          <button type="button" className="btn btn-link timer-start" onClick={() => start('focus')} aria-label="Focus 25m — study for 25 minutes, then take a 5 minute break" data-tip="Focus 25 minutes">
             <NavIcon name="timer" />
             <span className="timer-text">Focus {FOCUS_MIN}m</span>
           </button>

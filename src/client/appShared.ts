@@ -6,7 +6,7 @@ import { msUntilNextDay, today } from './progress';
 import { canonicalSetId, setIdForSource, type RecentQuiz } from './recent';
 import type { Route } from './route';
 import { SAMPLE_MARKDOWN } from './sample';
-import { APPEARANCE_KEY, loadAppearance, saveAppearance, type Appearance } from './settings';
+import { APPEARANCE_KEY, loadAppearance, saveAppearance, type Appearance, type NavStyle } from './settings';
 import type { loadSession } from './storage';
 
 /** Paste guard for the notes boxes: past this many characters the incoming text is cut (the 100 KB byte limit still decides at save). */
@@ -51,7 +51,7 @@ export function focusFirstRetry(retryIds: readonly string[]) {
 }
 
 export type View = Route['view'];
-/** The folder, note, quiz or deck a route names. */
+/** The folder, note, quiz or deck a route names; a shared route carries its payload here. */
 export const routeItem = (route: Route): string | null =>
   route.view === 'folder'
     ? route.folderId
@@ -61,7 +61,9 @@ export const routeItem = (route: Route): string | null =>
         ? route.quizId
         : route.view === 'deck'
           ? route.deckId
-          : null;
+          : route.view === 'shared'
+            ? route.payload
+            : null;
 export const hasHash = () => typeof location !== 'undefined' && location.hash.length > 1;
 
 export type Theme = Exclude<Appearance, 'system'>;
@@ -91,6 +93,19 @@ export function useTheme(): { appearance: Appearance; theme: Theme; setAppearanc
   }, []);
   const toggle = useCallback(() => setAppearance(theme === 'dark' ? 'light' : 'dark'), [setAppearance, theme]);
   return { appearance, theme, setAppearance, toggle };
+}
+
+/**
+ * From this width up, "auto" shows the labelled rail. The 200px rail plus the
+ * 768px reading column (and page padding) still fits at 1100px, so common
+ * 1280–1439px laptops keep their words; below it, down to the phone bar at
+ * 900px, icons alone would leave too little room beside the column.
+ */
+export const LABELLED_FROM_PX = 1100;
+
+/** Whether the rail is icons only: always in the phone bar, or as chosen, or in "auto" below the labelled width. */
+export function shouldUseIconRail(nav: NavStyle, labelledScreen: boolean, phoneScreen: boolean): boolean {
+  return phoneScreen || nav === 'icons' || (nav === 'auto' && !labelledScreen);
 }
 
 const RAIL_KEY = 'blanklearn:rail';

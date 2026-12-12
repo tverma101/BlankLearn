@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { GenerationInput } from '../../core/types';
 import { MOD_KEY, type Theme, type View } from '../appShared';
 import { childFolders, type Folder } from '../folders';
@@ -15,13 +15,15 @@ import NewMenu from './NewMenu';
 /** One breadcrumb entry: a label and, unless it is the current page, where it leads. */
 export type Crumb = { label: string; onClick?: () => void };
 
-interface SidebarProps {
+export interface SidebarProps {
   railOpen: boolean;
   setRailOpen: (open: boolean) => void;
   closeRailButtonRef: RefObject<HTMLButtonElement | null>;
   view: View;
   homeActive: boolean;
   iconRail: boolean;
+  /** Phone width (640px and under): the rail nav is the bottom bar, with five tabs and AI/More sheets. */
+  phoneBar?: boolean;
   folders: readonly Folder[];
   itemId: string | null;
   recent: readonly RecentQuiz[];
@@ -53,10 +55,81 @@ interface SidebarProps {
 
 /** The rail: brand, navigation and the open set's place in it, as App rendered it inline. */
 export default function Sidebar(props: SidebarProps) {
-  const { railOpen, setRailOpen, closeRailButtonRef, view, homeActive, iconRail, folders, itemId, recent, totalDue, reviewOpen, generationInput, quizTitle, showSet, blanksLength, answeredCount, apiOnline, theme, toggleTheme, newNote, newDeck, newSet, openCreate, newFolder, notes, quizzes, openSettings, setPaletteOpen, goTo, openReview, openFolder, openMode } = props;
+  const { railOpen, setRailOpen, closeRailButtonRef, view, homeActive, iconRail, phoneBar = false, folders, itemId, recent, totalDue, reviewOpen, generationInput, quizTitle, showSet, blanksLength, answeredCount, apiOnline, theme, toggleTheme, newNote, newDeck, newSet, openCreate, newFolder, notes, quizzes, openSettings, setPaletteOpen, goTo, openReview, openFolder, openMode } = props;
 
   // Recent chats, as in most chat apps. The icon rail and phone bar have no room; Ask AI → History has them all.
   const chatIndex = useChatIndex(!iconRail);
+
+  // Icon-rail tooltips: one fixed tip beside the hovered or focused button.
+  // Fixed, because the rail scrolls and would clip an absolute one. Buttons
+  // carry their words in data-tip (and as an accessible name); the phone bar
+  // shows words on the buttons themselves, so it never shows tips.
+  const [tip, setTip] = useState<{ text: string; top: number; left: number } | null>(null);
+  const showTipFor = (el: HTMLElement | null) => {
+    if (!iconRail || phoneBar) return;
+    const text = el?.dataset.tip;
+    if (!text) {
+      setTip(null);
+      return;
+    }
+    const box = el.getBoundingClientRect();
+    setTip({ text, top: box.top + box.height / 2, left: box.right + 10 });
+  };
+  const tippy = (event: MouseEvent | FocusEvent) => showTipFor((event.target as HTMLElement).closest<HTMLElement>('[data-tip]'));
+  const hideTip = () => setTip(null);
+  useEffect(() => {
+    if (!iconRail || phoneBar) setTip(null);
+  }, [iconRail, phoneBar]);
+
+  // The phone bar's AI and More sheets: five tabs, the other destinations one tap away.
+  const [sheet, setSheet] = useState<'ai' | 'more' | null>(null);
+  const aiTabRef = useRef<HTMLButtonElement>(null);
+  const moreTabRef = useRef<HTMLButtonElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const closeSheet = (refocus = true) => {
+    const trigger = sheet === 'ai' ? aiTabRef.current : moreTabRef.current;
+    setSheet(null);
+    if (refocus) trigger?.focus();
+  };
+  useEffect(() => {
+    if (!phoneBar) setSheet(null);
+  }, [phoneBar]);
+  useEffect(() => {
+    setSheet(null);
+  }, [view]);
+  useEffect(() => {
+    if (!sheet) return;
+    const run = () => sheetRef.current?.querySelector<HTMLElement>('[data-sheet-item]')?.focus();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+    else setTimeout(run, 0);
+  }, [sheet]);
+  useEffect(() => {
+    if (!sheet) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') closeSheet();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheet]);
+  const sheetKeys = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeSheet();
+      return;
+    }
+    if (event.key !== 'Tab' || !sheetRef.current) return;
+    const stops = [...sheetRef.current.querySelectorAll<HTMLButtonElement>('button')].filter((el) => !el.disabled);
+    if (!stops.length) return;
+    const at = stops.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : at === stops.length - 1 ? 0 : at + 1;
+    event.preventDefault();
+    stops[next]?.focus();
+  };
+  const sheetItem = (run: () => void) => () => {
+    closeSheet(false);
+    run();
+  };
 
   const navButton = (
     target: View,
@@ -71,8 +144,9 @@ export default function Sidebar(props: SidebarProps) {
       type="button"
       className={`nav-item${active ? ' is-active' : ''}`}
       aria-current={active ? 'page' : undefined}
+      aria-label={iconRail ? tip : undefined}
+      data-tip={iconRail ? tip : undefined}
       onClick={onClick}
-      title={iconRail ? tip : undefined}
     >
       <NavIcon name={icon} />
       <span className="nav-label">{label}</span>
@@ -81,7 +155,7 @@ export default function Sidebar(props: SidebarProps) {
   );
 
   return (
-        <aside className="rail" id="rail" aria-label="Navigation" hidden={!railOpen}>
+        <aside className="rail" id="rail" aria-label="Navigation" hidden={!railOpen} onMouseOver={tippy} onMouseLeave={hideTip} onFocus={tippy} onBlur={hideTip} onScroll={hideTip}>
           <div className="rail-top">
             <div className="wordmark">
               <svg className="wordmark-logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false">
@@ -114,7 +188,7 @@ export default function Sidebar(props: SidebarProps) {
               className="rail-search"
               onClick={() => setPaletteOpen(true)}
               aria-haspopup="dialog"
-              title={`Go to (${MOD_KEY}K)`}
+              data-tip={iconRail ? `Go to (${MOD_KEY}K)` : undefined}
             >
               <NavIcon name="search" />
               <span className="nav-label">Go to…</span>
@@ -135,14 +209,15 @@ export default function Sidebar(props: SidebarProps) {
               view === 'library' || view === 'note' || view === 'quiz' || (view === 'folder' && (iconRail || folders.find((f) => f.id === itemId)?.parentId !== null))
             )}
             {!iconRail &&
+              !phoneBar &&
               childFolders(folders, null).map((f) => (
                 <button key={f.id} type="button" className={`nav-item nav-folder c-${f.color}${view === 'folder' && itemId === f.id ? ' is-active' : ''}`} onClick={() => openFolder(f.id)} aria-current={view === 'folder' && itemId === f.id ? 'page' : undefined}>
                   <span className="nav-folder-dot" aria-hidden="true" />
                   <span className="nav-label">{f.name}</span>
                 </button>
               ))}
-            {navButton('ask', 'ask', 'Ask AI', 'Ask AI')}
-            {navButton('create', 'create', 'Make with AI', 'Make with AI', null, view === 'create', () => openCreate())}
+            {!phoneBar && navButton('ask', 'ask', 'Ask AI', 'Ask AI')}
+            {!phoneBar && navButton('create', 'create', 'Make with AI', 'Make with AI', null, view === 'create', () => openCreate())}
             {navButton(
               'review',
               'review',
@@ -157,8 +232,36 @@ export default function Sidebar(props: SidebarProps) {
               reviewOpen,
               openReview
             )}
-            {navButton('dashboard', 'dashboard', 'Progress', 'Progress')}
-            {generationInput && (
+            {phoneBar && (
+              <button
+                ref={aiTabRef}
+                type="button"
+                className={`nav-item phone-tab${view === 'ask' || view === 'create' ? ' is-active' : ''}`}
+                aria-haspopup="dialog"
+                aria-expanded={sheet === 'ai'}
+                aria-controls={sheet === 'ai' ? 'phone-sheet' : undefined}
+                onClick={() => setSheet(sheet === 'ai' ? null : 'ai')}
+              >
+                <NavIcon name="create" />
+                <span className="nav-label">AI</span>
+              </button>
+            )}
+            {phoneBar && (
+              <button
+                ref={moreTabRef}
+                type="button"
+                className={`nav-item phone-tab${view === 'dashboard' || view === 'settings' ? ' is-active' : ''}`}
+                aria-haspopup="dialog"
+                aria-expanded={sheet === 'more'}
+                aria-controls={sheet === 'more' ? 'phone-sheet' : undefined}
+                onClick={() => setSheet(sheet === 'more' ? null : 'more')}
+              >
+                <NavIcon name="more" />
+                <span className="nav-label">More</span>
+              </button>
+            )}
+            {!phoneBar && navButton('dashboard', 'dashboard', 'Progress', 'Progress')}
+            {!phoneBar && generationInput && (
               <>
                 <p className="rail-label" aria-hidden="true">
                   Studying
@@ -167,9 +270,10 @@ export default function Sidebar(props: SidebarProps) {
                   type="button"
                   className={`nav-item nav-item-set${showSet ? ' is-active' : ''}`}
                   aria-current={showSet ? 'page' : undefined}
+                  aria-label={iconRail ? quizTitle : undefined}
+                  data-tip={iconRail ? quizTitle : undefined}
                   // Already in the set: back to its home. Elsewhere: back where the learner was in it.
                   onClick={() => (showSet ? openMode('overview') : goTo('set'))}
-                  title={iconRail ? quizTitle : undefined}
                 >
                   <NavIcon name="set" />
                   <span className="nav-label nav-item-title">{quizTitle}</span>
@@ -181,7 +285,7 @@ export default function Sidebar(props: SidebarProps) {
                 </button>
               </>
             )}
-            {!iconRail && chatIndex.chats.length > 0 && (
+            {!iconRail && !phoneBar && chatIndex.chats.length > 0 && (
               <>
                 <p className="rail-label" id="rail-chats-label">
                   Chats
@@ -211,6 +315,49 @@ export default function Sidebar(props: SidebarProps) {
             )}
           </nav>
 
+          {phoneBar && sheet && (
+            <>
+              <div className="phone-sheet-backdrop" aria-hidden="true" onClick={() => closeSheet()} />
+              <div ref={sheetRef} id="phone-sheet" className="phone-sheet" role="dialog" aria-modal="true" aria-label={sheet === 'ai' ? 'AI' : 'More'} onKeyDown={sheetKeys}>
+                {sheet === 'ai' ? (
+                  <>
+                    <button type="button" data-sheet-item className="phone-sheet-item" aria-current={view === 'create' ? 'page' : undefined} onClick={sheetItem(() => openCreate())}>
+                      <NavIcon name="create" />
+                      <span>Make with AI</span>
+                    </button>
+                    <button type="button" data-sheet-item className="phone-sheet-item" aria-current={view === 'ask' ? 'page' : undefined} onClick={sheetItem(() => goTo('ask'))}>
+                      <NavIcon name="ask" />
+                      <span>Ask AI</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" data-sheet-item className="phone-sheet-item" aria-current={view === 'dashboard' ? 'page' : undefined} onClick={sheetItem(() => goTo('dashboard'))}>
+                      <NavIcon name="dashboard" />
+                      <span>Progress</span>
+                    </button>
+                    <button type="button" data-sheet-item className="phone-sheet-item" aria-current={view === 'settings' ? 'page' : undefined} onClick={sheetItem(() => openSettings('general'))}>
+                      <NavIcon name="settings" />
+                      <span>Settings</span>
+                    </button>
+                    <button type="button" data-sheet-item className="phone-sheet-item" onClick={sheetItem(() => setPaletteOpen(true))}>
+                      <NavIcon name="search" />
+                      <span>Go to…</span>
+                    </button>
+                  </>
+                )}
+                <button type="button" className="phone-sheet-close" aria-label="Close" onClick={() => closeSheet()}>
+                  ×
+                </button>
+              </div>
+            </>
+          )}
+          {tip && (
+            <div className="rail-tip" aria-hidden="true" style={{ top: tip.top, left: tip.left }}>
+              {tip.text}
+            </div>
+          )}
+
           <div className="rail-foot">
             {apiOnline === false && (
               <p className="api-status is-offline" role="status" title="Offline: studying still works locally; AI features need a connection">
@@ -224,8 +371,9 @@ export default function Sidebar(props: SidebarProps) {
               type="button"
               className={`nav-item nav-item-foot${view === 'settings' ? ' is-active' : ''}`}
               aria-current={view === 'settings' ? 'page' : undefined}
+              aria-label={iconRail ? 'Settings' : undefined}
+              data-tip={iconRail ? 'Settings' : undefined}
               onClick={() => openSettings('general')}
-              title="Settings"
             >
               <NavIcon name="settings" />
               <span className="nav-label">Settings</span>
@@ -235,7 +383,7 @@ export default function Sidebar(props: SidebarProps) {
               className="theme-toggle"
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+              data-tip={iconRail ? (theme === 'dark' ? 'Light theme' : 'Dark theme') : undefined}
             >
               <NavIcon name={theme === 'dark' ? 'sun' : 'moon'} />
             </button>
