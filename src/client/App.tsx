@@ -20,6 +20,7 @@ import NavIcon, { type IconName } from './components/NavIcon';
 import BlankLevel, { DEFAULT_DIFFICULTY } from './components/BlankLevel';
 import FolderPicker from './components/FolderPicker';
 import Home from './components/Home';
+import EmptyState from './components/EmptyState';
 import NewMenu from './components/NewMenu';
 import type { Command } from './components/CommandPalette';
 import ProgressRing from './components/ProgressRing';
@@ -1522,19 +1523,22 @@ export default function App() {
 
   // Each screen gets its own history entry. A set gets its address once its notes are known.
   const routeKey =
-    view === 'set'
-      ? openSetId
-        ? routeHash({ view: 'set', setId: openSetId, mode })
-        : null
-      : view === 'settings'
-        ? routeHash({ view, section: settingsSection })
-        : view === 'folder'
-          ? routeHash({ view, folderId: itemId ?? '' })
-          : view === 'note'
-            ? routeHash({ view, noteId: itemId ?? '' })
-            : view === 'quiz'
-              ? routeHash({ view, quizId: itemId ?? '' })
-              : routeHash({ view });
+    // "Not found" leaves the address as typed, so it can be checked or fixed.
+    view === 'notfound'
+      ? null
+      : view === 'set'
+        ? openSetId
+          ? routeHash({ view: 'set', setId: openSetId, mode })
+          : null
+        : view === 'settings'
+          ? routeHash({ view, section: settingsSection })
+          : view === 'folder'
+            ? routeHash({ view, folderId: itemId ?? '' })
+            : view === 'note'
+              ? routeHash({ view, noteId: itemId ?? '' })
+              : view === 'quiz'
+                ? routeHash({ view, quizId: itemId ?? '' })
+                : routeHash({ view });
   const firstRouteSync = useRef(true);
   /** The next address replaces this one, so Back never returns to a page that is gone. */
   const replaceRoute = useRef(false);
@@ -1582,6 +1586,7 @@ export default function App() {
     else if (view === 'quiz') title = `${quizzes.find((q) => q.id === itemId)?.title ?? 'Quiz'} · BlankLearn`;
     else if (view === 'set' && openSetId) title = `${mode === 'overview' ? quizTitle : `${modeLabel} · ${quizTitle}`} · BlankLearn`;
     else if (view === 'review') title = 'Review · BlankLearn';
+    else if (view === 'notfound') title = 'Page not found · BlankLearn';
     else if (view === 'dashboard') title = 'Dashboard · BlankLearn';
     else if (view === 'ask') title = 'Ask AI · BlankLearn';
     else if (view === 'create') title = 'Make with AI · BlankLearn';
@@ -2207,6 +2212,22 @@ export default function App() {
                     void startQuiz(set.sourceMarkdown, saved?.difficulty ?? difficulty, saved?.overrides, 'flashcards');
                   }}
                 />
+              </section>
+            )}
+
+            {view === 'notfound' && (
+              <section className="notfound-page" aria-label="Page not found">
+                <EmptyState
+                  icon="search"
+                  title="Page not found"
+                  actions={
+                    <button type="button" className="btn btn-primary" onClick={() => goTo('home')}>
+                      Go to Home
+                    </button>
+                  }
+                >
+                  There's nothing at this address. The link may be mistyped, or from an older version of BlankLearn.
+                </EmptyState>
               </section>
             )}
 
