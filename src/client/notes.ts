@@ -68,7 +68,15 @@ export function createNote(input: NoteInput = {}): Note {
  * write) per note, so a reload could keep only the prefix that had committed.
  */
 export function createNotes(inputs: readonly NoteInput[]): Note[] {
-  const notes = inputs.map(makeNote);
+  // Thousands of notes made in one millisecond share the time part of their
+  // ids, so re-roll any random-part clash rather than let one replace another.
+  const seen = new Set<string>();
+  const notes = inputs.map((input) => {
+    const note = makeNote(input);
+    while (seen.has(note.id)) note.id = newId(note.createdAt);
+    seen.add(note.id);
+    return note;
+  });
   if (notes.length) noteStore.put(...notes);
   return notes;
 }

@@ -244,6 +244,21 @@ describe('notes', () => {
     expect(writes).toHaveLength(1);
   });
 
+  it('re-rolls a clashing id so no note in a batch replaces another', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    let calls = 0;
+    // The first two notes draw the same random part; the re-roll draws a new one.
+    vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation(<T extends ArrayBufferView | null>(array: T): T => {
+      calls += 1;
+      if (array instanceof Uint32Array) array[0] = calls <= 2 ? 42 : calls;
+      return array;
+    });
+    const notes = createNotes([{ body: 'one' }, { body: 'two' }]);
+    vi.restoreAllMocks();
+    expect(new Set(notes.map((n) => n.id)).size).toBe(2);
+    expect(noteStore.all().map((n) => n.body).sort()).toEqual(['one', 'two']);
+  });
+
   it('keeps a refused note write and retries it', () => {
     quota();
     const note = createNote({ title: 'Kept', body: 'still here' });
