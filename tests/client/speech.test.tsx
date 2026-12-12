@@ -140,6 +140,11 @@ describe('speech utility', () => {
     expect(() => cancelSpeech(undefined)).not.toThrow();
   });
 
+  it('spokenText drops single-star emphasis, links and strikethrough', () => {
+    expect(spokenText('*cell* and _deep_ [ATP](https://example.com/x) ~~old~~')).toBe('cell and deep ATP old');
+    expect(spokenText('## Heading cell')).toBe('Heading cell');
+  });
+
   it('spokenText drops Markdown marks and reads a blank as "blank"', () => {
     expect(spokenText('The **cell** has a \\_\\_\\_\\_')).toBe('The cell has a blank');
     expect(spokenText('Mitochondria ![diagram](media:abcdef12)')).toBe('Mitochondria');
