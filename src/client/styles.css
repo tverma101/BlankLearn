@@ -1461,6 +1461,14 @@ kbd + kbd { margin-left: 2px; }
   :root .card-edit-btn { min-width: 44px; justify-content: flex-end; }
   :root .quiz-check { min-height: 44px; }
   :root :is(.quiz-check input, .row-check) { width: 24px; height: 24px; }
+  /* Shell controls the generic rules above miss: the toast's Undo/Dismiss are
+     sized by their own later rules, the theme toggle and sidebar toggle are
+     square icon buttons, and choice pills and palette rows are labels/rows. */
+  :root .toast .toast-undo { min-height: 44px; }
+  :root .toast-x { width: 44px; height: 44px; }
+  :root :is(.theme-toggle, .rail-toggle, .icon-btn) { min-width: 44px; min-height: 44px; }
+  :root .seg-item { display: inline-flex; align-items: center; min-height: 44px; }
+  :root .palette-option { min-height: 44px; }
   /* There is no hover to reveal these on a phone. */
   :root .row-check { opacity: 1; }
 }
