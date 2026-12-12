@@ -441,6 +441,18 @@ describe('assistant action cards (AI-6)', () => {
       'Saved 1 folder, 1 note and 1 set; 1 part failed.'
     );
   });
+
+  it('keeps the cards of a long reply through a save and reload', () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({
+      id: `call-${i}`,
+      tool: 'create_note',
+      summary: `Create note ${i}`,
+      write: true,
+      state: 'done',
+      detail: 'Saved as a note.'
+    }));
+    expect(parseActions(many)).toHaveLength(20);
+  });
 });
 
 describe('undo in the app (AI-6)', () => {

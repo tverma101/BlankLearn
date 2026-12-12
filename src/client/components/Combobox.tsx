@@ -131,7 +131,7 @@ export default function Combobox({ id, label, options, value, onChange, placehol
                 key={o.value}
                 id={optionId(i)}
                 role="option"
-                aria-selected={o.value === value}
+                aria-selected={i === active}
                 className={`combo-option${i === active ? ' is-active' : ''}${o.value === ACTION ? ' is-action' : ''}`}
                 // Keep focus in the box so the click lands before blur closes the list.
                 onMouseDown={(event) => event.preventDefault()}

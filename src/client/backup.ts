@@ -169,7 +169,8 @@ export function parseFullBackup(text: string): FullBackup | null {
     if (typeof val === 'string' && val.length <= maxCharsFor(key) && ALLOWED.some((re) => re.test(key))) entries[key] = cleanEntry(key, val);
     else dropped.push(key);
   }
-  return { format: BACKUP_ALL_FORMAT, exportedAt: typeof v.exportedAt === 'string' ? v.exportedAt : '', entries, dropped: dropped.sort() };
+  const exportedAt = typeof v.exportedAt === 'string' && !Number.isNaN(Date.parse(v.exportedAt)) ? v.exportedAt : '';
+  return { format: BACKUP_ALL_FORMAT, exportedAt, entries, dropped: dropped.sort() };
 }
 
 /** Replace this browser's BlankLearn data with a backup. False when storage refused it; the old data is left in place. */

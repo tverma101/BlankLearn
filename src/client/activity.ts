@@ -91,8 +91,7 @@ export type SetSnapshot = {
 
 /** One row of the dashboard's set table. Deleted cards don't count as due. */
 export function snapshotSet(id: string, title: string, progress: SetProgress, todayNumber: number): SetSnapshot {
-  const deleted = new Set(progress.edits.deleted ?? []);
-  const items = Object.entries(progress.review).filter(([cardId]) => !deleted.has(cardId));
+  const items = activeReviewItems(progress);
   const last = progress.attempts.slice(-3);
   const total = last.reduce((n, a) => n + a.total, 0);
   return {

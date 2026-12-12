@@ -345,6 +345,20 @@ describe('keyboard shortcuts with an IME', () => {
 });
 
 describe('combobox', () => {
+  it('marks the highlighted option selected for screen readers, not the saved value', () => {
+    render(
+      <Combobox id="model" label="Model" options={[{ value: '', label: 'Personal…' }, { value: 'AI', label: 'AI' }]} value="AI" onChange={() => undefined} />
+    );
+    const input = screen.getByLabelText('Model');
+    fireEvent.focus(input);
+    // Highlight moves to Personal… while the saved value is still AI.
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    const activeId = input.getAttribute('aria-activedescendant');
+    expect(screen.getByRole('option', { name: 'Personal…' }).id).toBe(activeId);
+    expect(screen.getByRole('option', { name: 'Personal…' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('option', { name: 'AI' }).getAttribute('aria-selected')).toBe('false');
+  });
+
   it('does not pick on Enter while composing text with an IME', () => {
     const onChange = vi.fn();
     render(
@@ -378,6 +392,29 @@ describe('settings', () => {
     expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').dailyGoal).toBe(35);
     fireEvent.click(nav().getByRole('button', { name: 'Progress' }));
     expect((await screen.findByText('Today', { selector: 'dt' })).nextElementSibling?.textContent).toBe('0 / 35');
+  });
+
+  it('follows another tab’s settings change without a reload', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/study');
+    render(<App />);
+    const input = (await screen.findByLabelText(/Daily goal/)) as HTMLInputElement;
+    expect(input.value).toBe('20');
+    // Another tab saved a new goal; its storage event reaches this tab.
+    localStorage.setItem('blanklearn:settings:v1', JSON.stringify({ dailyGoal: 33 }));
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'blanklearn:settings:v1' })));
+    await waitFor(() => expect(input.value).toBe('33'));
+  });
+
+  it('follows another tab’s theme choice without a reload', async () => {
+    installFetch();
+    localStorage.setItem('blanklearn:appearance', 'dark');
+    render(<App />);
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'));
+    // Another tab saved light; its storage event reaches this tab.
+    localStorage.setItem('blanklearn:appearance', 'light');
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'blanklearn:appearance' })));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('light'));
   });
 
   it('opens a section from its address, and registers connections with models from the provider', async () => {
@@ -472,6 +509,33 @@ describe('settings', () => {
     expect(document.activeElement).toBe(status);
     expect(screen.queryByRole('alertdialog', { name: 'Delete all sets and progress' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Delete all sets…' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('puts focus in the delete-everything confirm, and Escape cancels back to its button', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    const trigger = await screen.findByRole('button', { name: 'Delete everything' });
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete everything' });
+    const keep = within(dialog).getByRole('button', { name: 'Keep my data' });
+    await waitFor(() => expect(document.activeElement).toBe(keep));
+    fireEvent.keyDown(keep, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Delete everything' })).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('Escape cancels the delete-sets confirm back to its button', async () => {
+    installFetch();
+    saveSet(NOTES);
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    const trigger = await screen.findByRole('button', { name: 'Delete all sets…' });
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete all sets and progress' });
+    fireEvent.keyDown(within(dialog).getByLabelText('Type DELETE to confirm'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Delete all sets and progress' })).toBeNull());
+    expect(document.activeElement).toBe(trigger);
   });
 
   it('closes the open set when Delete all sets removes it, keeping the draft (#216)', async () => {

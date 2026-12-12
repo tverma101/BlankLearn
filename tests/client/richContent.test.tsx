@@ -12,6 +12,7 @@ import QuizPage from '../../src/client/components/QuizPage';
 import { codeName, tokens } from '../../src/client/highlight';
 import { aiMarkdown, keepMoney } from '../../src/client/mathText';
 import { createQuiz, parseQuestion, quizStore, type QuizQuestion } from '../../src/client/quizzes';
+import { saveMedia } from '../../src/client/media';
 import { blockKind } from '../../src/client/visuals/specs';
 
 vi.mock('../../src/client/components/FolderPicker', () => ({ default: () => null }));
@@ -94,6 +95,16 @@ describe('pictures on other sites', () => {
     expect(card.container.querySelector('img')).toBeNull();
     cleanup();
     expect(render(<Markdown text={text} images />).container.querySelector('img')).toBeTruthy();
+  });
+
+  it('renders the learner’s own stored images in notes, with and without remote pictures', async () => {
+    const saved = await saveMedia(new File([new Uint8Array([137, 80, 78, 71])], 'cell.png', { type: 'image/png' }), 'cell.png');
+    const text = `Before ![the cell diagram](media:${saved.id}) after`;
+    const note = render(<Markdown text={text} images />);
+    expect(note.container.querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    cleanup();
+    const reply = render(<Markdown text={text} />);
+    expect(reply.container.querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
   });
 });
 

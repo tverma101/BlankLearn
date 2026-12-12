@@ -57,6 +57,46 @@ describe('practice test submit', () => {
     expect(onDraftChange).toHaveBeenLastCalledWith(null);
   });
 
+  it('cannot discard while the grade is still being checked', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown, init?: { body?: string }) => {
+        const url = String(input);
+        const body = init?.body ? JSON.parse(init.body) : undefined;
+        if (url === '/api/test') return fakeResponse(buildTest(CARDS, body.config, body.seed));
+        if (url === '/api/test/grade') {
+          await gate;
+          return fakeResponse(gradeTest(CARDS, body.config, body.seed, body.answers));
+        }
+        return fakeResponse({ status: 404, code: 'NOT_FOUND' }, 404);
+      })
+    );
+    const onGraded = vi.fn();
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={onGraded} />);
+    onlyTypes('Written');
+    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    await screen.findByRole('button', { name: 'Submit' });
+    fireEvent.change(screen.getAllByRole('textbox')[0]!, { target: { value: 'something' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Submit anyway' }));
+    });
+    // Checking is in flight: Discard must wait, or the landing grade would
+    // record an attempt for a test the learner threw away.
+    expect((screen.getByRole('button', { name: 'Discard test' }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => {
+      release();
+    });
+    expect(await screen.findByLabelText('Test result')).toBeTruthy();
+    expect(onGraded).toHaveBeenCalledTimes(1);
+  });
+
   it('moves focus to the result when the paper is graded', async () => {
     installFetch();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);

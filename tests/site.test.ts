@@ -50,4 +50,19 @@ describe('Cloudflare site', () => {
     expect(pkg.scripts['build:cloudflare']).toContain('VITE_STATIC_ENGINE=true');
     expect(pkg.scripts['build:cloudflare']).toContain('--outDir dist-cloudflare');
   });
+
+  it('serves the shell files that must stay fresh with Cache-Control: no-cache', () => {
+    // http-policy.ts gives the server the same rules; the Cloudflare file
+    // claims to match it, so sw.js, precache.json and the shell cannot be
+    // left to a shared cache there either.
+    const lines = readFileSync(join('cloudflare', '_headers'), 'utf8')
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .map((line) => line.trim());
+    for (const path of ['/', '/index.html', '/sw.js', '/precache.json', '/manifest.webmanifest', '/favicon.ico']) {
+      const at = lines.indexOf(path);
+      expect(at, path).toBeGreaterThanOrEqual(0);
+      expect(lines[at + 1], path).toBe('Cache-Control: no-cache');
+    }
+  });
 });

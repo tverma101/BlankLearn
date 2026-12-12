@@ -15,6 +15,8 @@ export type RecallPhase = 'pick' | 'read' | 'copy' | 'write' | 'checked' | 'revi
  */
 export type RecallDraft = {
   sectionTitle: string | null;
+  /** 1-based line of the picked section's heading, so a repeated heading still resumes the right part. */
+  sectionStartLine?: number;
   text: string;
   phase: RecallPhase;
   checks?: number;
@@ -215,8 +217,13 @@ function recallDraftOf(value: unknown): RecallDraft | null {
   const recalled = Array.isArray(value.recalled)
     ? value.recalled.filter((id): id is string => typeof id === 'string' && id !== '').slice(0, 10_000)
     : undefined;
+  const sectionStartLine =
+    typeof value.sectionStartLine === 'number' && Number.isInteger(value.sectionStartLine) && value.sectionStartLine >= 1 && value.sectionStartLine <= 1_000_000
+      ? value.sectionStartLine
+      : undefined;
   return {
     sectionTitle: typeof value.sectionTitle === 'string' && value.sectionTitle.length <= 500 ? value.sectionTitle : null,
+    ...(sectionStartLine !== undefined ? { sectionStartLine } : {}),
     text: value.text,
     phase: value.phase as RecallPhase,
     ...(checks !== undefined ? { checks } : {}),

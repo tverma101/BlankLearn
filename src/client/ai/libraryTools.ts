@@ -9,6 +9,7 @@
 import { folderStore, createFolder as makeFolder } from '../folders';
 import { noteStore, createNote as makeNote } from '../notes';
 import { quizStore, createQuiz as makeQuiz } from '../quizzes';
+import { loadRecent } from '../recent';
 import type { AppTools } from './actions';
 
 export const libraryTools: Pick<AppTools, 'folders' | 'notes' | 'quizzes' | 'createFolder' | 'createNote' | 'createQuiz' | 'moveItem' | 'undoItem'> = {
@@ -47,6 +48,15 @@ export const libraryTools: Pick<AppTools, 'folders' | 'notes' | 'quizzes' | 'cre
     }
     const folder = folderStore.get(id);
     if (!folder || folder.createdAt !== at) return false;
+    // A folder that has gained anything since — a subfolder, a note, a quiz
+    // or a set — is no longer exactly as the chat made it: removing it would
+    // strand those items outside it, so Undo says it cannot.
+    const holds =
+      folderStore.all().some((f) => f.parentId === id) ||
+      noteStore.all().some((n) => n.folderId === id) ||
+      quizStore.all().some((q) => q.folderId === id) ||
+      loadRecent().some((s) => s.folderId === id);
+    if (holds) return false;
     folderStore.remove(id);
     return true;
   }

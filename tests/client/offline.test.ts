@@ -585,6 +585,36 @@ describe('service worker', () => {
     expect(await stored?.text()).toContain('BlankLearn shell');
   });
 
+  it('does not cache a redirected shell from a later navigation either', async () => {
+    // A real Response's redirected flag cannot survive clone(), so the fake
+    // carries a plain body string, which the rewrite also accepts.
+    const fakeRedirected = (): Response => {
+      const response = {
+        status: 200,
+        ok: true,
+        redirected: true,
+        headers: new Headers({ 'content-type': 'text/html' }),
+        body: shell,
+        clone: () => fakeRedirected(),
+        text: async () => shell
+      };
+      return response as unknown as Response;
+    };
+    const fetchImpl: SwFetch = async (input) => {
+      const path = new URL(typeof input === 'string' ? input : (input as { url: string }).url, ORIGIN).pathname;
+      if (path === '/precache.json') return Response.json(['/index.html']);
+      if (path === '/index.html' || path === '/') return fakeRedirected();
+      return new Response('Not found', { status: 404 });
+    };
+    const sw = loadServiceWorker(fetchImpl);
+    await sw.dispatch('install');
+    const navigation = await sw.dispatch('fetch', { request: sw.fakeRequest('/', { mode: 'navigate' }) });
+    await navigation.response;
+    const stored = sw.stores.get('blanklearn-static-v1')?.get('/index.html')?.response;
+    expect(stored?.redirected).toBe(false);
+    expect(await stored?.clone().text()).toContain('BlankLearn shell');
+  });
+
   it('never intercepts /api requests, so API data is never cached', async () => {
     const fetchImpl: SwFetch = async () => new Response('network');
     const sw = loadServiceWorker(fetchImpl);

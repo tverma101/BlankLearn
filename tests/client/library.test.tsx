@@ -12,6 +12,7 @@ import { recentIdFor, type RecentQuiz } from '../../src/client/recent';
 import { resetSaveHealth } from '../../src/client/saveHealth';
 import { updateStoredProgress } from '../../src/client/studyStore';
 import type { ToastValue } from '../../src/client/components/Toast';
+import { zipSync } from 'fflate';
 
 const day = today();
 
@@ -160,6 +161,19 @@ describe('library page', () => {
     expect(screen.getByText('Rivers')).toBeTruthy();
     void note;
     void quiz;
+  });
+
+  it('counts search matches against the type on the tab', () => {
+    const rivers = makeSet('Rivers');
+    createNote({ title: 'River notes', body: 'about rivers flowing' });
+    createNote({ title: 'Other one', body: 'unrelated text' });
+    createNote({ title: 'Other two', body: 'more text' });
+    createNote({ title: 'Other three', body: 'even more text' });
+    setup({ sets: [rivers] });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'river' } });
+    expect(screen.getByText('2 of 5')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+    expect(screen.getByText('1 of 4')).toBeTruthy();
   });
 
   it('finds accented titles and notes without the accents, across line breaks', () => {
@@ -404,6 +418,24 @@ describe('new menu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create set with 1 card' }));
     expect(props.onImportSet).toHaveBeenCalledWith([{ term: 'Mito', definition: 'Energy powerhouse' }], 'Imported cells', null);
   });
+
+  it('imports root-level notes from a Markdown zip into the folder on screen', async () => {
+    const biology = createFolder('Biology')!;
+    const { props, view } = setup({ folderId: biology.id, sets: [makeSet('Rivers', biology.id)] });
+    view.rerender(<LibraryPage {...props} importOpen />);
+    const zip = new File(
+      [zipSync({ 'Loose note.md': new TextEncoder().encode('# Loose note\n\nSome body text.'), 'Unit 1/Deep note.md': new TextEncoder().encode('# Deep note\n\nMore body.') })],
+      'vault.zip',
+      { type: 'application/zip' }
+    );
+    fireEvent.change(screen.getByLabelText('Cards file'), { target: { files: [zip] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Import 2 notes' }));
+    const loose = noteStore.all().find((n) => n.title === 'Loose note');
+    expect(loose?.folderId).toBe(biology.id);
+    const deep = noteStore.all().find((n) => n.title === 'Deep note');
+    expect(deep?.folderId).toBeTruthy();
+    expect(folderStore.all().find((f) => f.id === deep?.folderId)?.parentId).toBeNull();
+  });
 });
 
 describe('folder cards', () => {
@@ -572,6 +604,26 @@ describe('moving and deleting rows', () => {
 });
 
 describe('bulk actions', () => {
+  it('clears the ticks when the folder, search or tab changes, so bulk actions cannot hit unseen sets', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    const rivers = makeSet('Rivers', biology.id);
+    const atoms = makeSet('Atoms', chemistry.id);
+    const { props, view } = setup({ folderId: biology.id, sets: [rivers, atoms] });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    expect(screen.getByText('1 selected')).toBeTruthy();
+
+    // Another folder: the ticked set is not on screen any more.
+    view.rerender(<LibraryPage {...props} folderId={chemistry.id} />);
+    expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Atoms' }));
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    // A search that hides the ticked set clears it too.
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'rivers' } });
+    expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+  });
+
   it('ticks sets and offers Merge, Download notes, Move to… and Delete', () => {
     const biology = createFolder('Biology')!;
     const rivers = makeSet('Rivers', null, 2000);

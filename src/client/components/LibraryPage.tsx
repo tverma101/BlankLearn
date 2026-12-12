@@ -151,6 +151,11 @@ export default function LibraryPage(props: LibraryPageProps) {
   const [sort, setSortState] = useState<LibrarySort>(readLibrarySort);
   const [tab, setTab] = useState<Tab>('all');
   const [selected, setSelected] = useState<string[]>([]);
+  // Ticks belong to the list on screen: changing folder, search or tab clears
+  // them, so the bulk bar and drags never act on sets the learner cannot see.
+  useEffect(() => {
+    setSelected([]);
+  }, [folderId, search, tab]);
   const [newOpen, setNewOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
@@ -225,6 +230,10 @@ export default function LibraryPage(props: LibraryPageProps) {
   // A filter chosen elsewhere (another folder, a search) may name a type that
   // is not here; fall back to everything instead of hiding what there is.
   const effTab: Tab = tab === 'all' || presentKinds.includes(tab) ? tab : 'all';
+  // The search count's total is everything the tab searches: every kind (and
+  // folders) on All, just that kind on its tab, where folders are not shown.
+  const searchTotal =
+    effTab === 'all' ? allItems.length + folders.length : effTab === 'set' ? sets.length : effTab === 'note' ? notes.length : quizzes.length;
   const visible = effTab === 'all' ? scoped : scoped.filter((i) => i.kind === effTab);
   const scopedSets = scoped.filter((i) => i.kind === 'set').map((i) => i.set!);
   const orderedSets = sortLibrary(scopedSets, sort, day);
@@ -798,7 +807,12 @@ export default function LibraryPage(props: LibraryPageProps) {
           onImportMany={props.onImportGroups ? (groups) => props.onImportGroups?.(groups, currentId) : undefined}
           onImportNotes={(notes: ImportedNoteFile[]) => {
             for (const note of notes) {
-              createNote({ title: note.title, body: note.body, folderId: createFolderPath(note.folderPath) });
+              createNote({
+                title: note.title,
+                body: note.body,
+                // Notes at the zip's root go in the folder on screen, like decks without a folder path.
+                folderId: note.folderPath.length ? createFolderPath(note.folderPath) : currentId
+              });
             }
             props.onImportOpen(false);
             props.showToast({ text: `Imported ${notes.length} ${notes.length === 1 ? 'note' : 'notes'}.` });
@@ -855,7 +869,7 @@ export default function LibraryPage(props: LibraryPageProps) {
               />
               {searching && (
                 <span className="meta">
-                  {shown.length + shownFoldersVisible.length} of {allItems.length + folders.length}
+                  {shown.length + shownFoldersVisible.length} of {searchTotal}
                 </span>
               )}
             </>

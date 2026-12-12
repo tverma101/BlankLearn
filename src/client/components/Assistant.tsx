@@ -93,7 +93,12 @@ const CONTINUE = 'Continue exactly where you stopped.';
  * Kept while the panel is closed, so closing and reopening (or moving
  * between dock and page) returns to the same draft, context and Undo buttons.
  */
-const kept: { draft: string; context: AskContext | null } = { draft: '', context: null };
+const kept: { draft: string; context: AskContext | null; references: AiReference[]; attachedNoteId: string } = {
+  draft: '',
+  context: null,
+  references: [],
+  attachedNoteId: ''
+};
 const undos = new Map<string, { until: number; run: () => boolean | Promise<boolean> }>();
 /** The conversation the panel was on when it closed, so reopening resumes it. */
 let lastActiveId: string | null = null;
@@ -156,11 +161,11 @@ export default function Assistant({
   const [streaming, setStreaming] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attachedId, setAttachedId] = useState<string>(active.setId ?? contextSetId ?? '');
-  const [attachedNoteId, setAttachedNoteId] = useState('');
+  const [attachedNoteId, setAttachedNoteId] = useState(kept.attachedNoteId);
   const [editing, setEditing] = useState<number | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [choice, setChoice] = useState<AiChoice | null>(active.model ?? loadChatChoice());
-  const [references, setReferences] = useState<AiReference[]>([]);
+  const [references, setReferences] = useState<AiReference[]>(kept.references);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [renameId, setRenameId] = useState<string | null>(null);
@@ -267,7 +272,9 @@ export default function Assistant({
   useEffect(() => {
     kept.draft = draft;
     kept.context = context;
-  }, [draft, context]);
+    kept.references = references;
+    kept.attachedNoteId = attachedNoteId;
+  }, [draft, context, references, attachedNoteId]);
   // Closing the panel mid-reply stops it, and keeps what it did so far in the transcript.
   useEffect(
     () => () => {
@@ -1397,7 +1404,21 @@ export default function Assistant({
   }
 
   return (
-    <aside ref={dockRef} tabIndex={-1} className="assistant is-dock" aria-labelledby="assistant-heading" onKeyDown={(event) => event.key === 'Escape' && onClose()}>
+    <aside
+      ref={dockRef}
+      tabIndex={-1}
+      className="assistant is-dock"
+      aria-labelledby="assistant-heading"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        // With the history drawer open, Esc closes the drawer, like the page.
+        if (historyOpen) {
+          setHistoryOpen(false);
+          return;
+        }
+        onClose();
+      }}
+    >
       <header className="as-head">
         <h2 id="assistant-heading" className="as-title">
           Ask AI

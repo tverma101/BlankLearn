@@ -105,6 +105,11 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   const outsideDeck = (ids: readonly string[]) => ids.filter((id) => !deckIds.has(id));
   const restartPass = () => {
     setHistory([]);
+    // The first card can be the one on screen already; a fresh pass must
+    // still start on its front (and with a clean Spell answer).
+    setFlipped(false);
+    setTyped('');
+    setSpellResult(null);
     onRestart(outsideDeck(known), outsideDeck(learning));
   };
 

@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { recallsDefinition } from '../../core/card-text';
 import type { StudyCard } from '../../core/facts';
 import { cardsInSection, checkRecall, recallSections, typingText, type RecallResult, type RecallSection } from '../../core/recall';
 import type { AiSettings } from '../ai/connections';
@@ -46,7 +47,8 @@ const inlineTitle = (title: string) => title.replace(/^(\d+)([.)])(\s)/, '$1\\$2
 const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
 /** What the copy step shows: the part being recalled, or only the sentences still missing. */
-const leftMarkdown = (cards: readonly StudyCard[]) => cards.map((c) => `- ${c.context || `**${c.term}**: ${c.definition}`}`).join('\n');
+const leftMarkdown = (cards: readonly StudyCard[]) =>
+  cards.map((c) => `- ${recallsDefinition(c) ? c.definition : c.context || `**${c.term}**: ${c.definition}`}`).join('\n');
 
 /**
  * Recall, as a loop: pick a part of the notes, read it, type it out while it
@@ -64,7 +66,13 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
   // be restored, so re-checking its text would record a duplicate first try)
   // and a saved section that no longer exists (continuing would silently
   // widen the scope to the whole note). Both reopen at picking, empty.
-  const savedSection = draft?.sectionTitle ? (sections.find((s) => s.title === draft.sectionTitle) ?? null) : null;
+  // Headings can repeat, so a saved sitting is matched by its section's start
+  // line as well as its title; an older draft without the line resumes only
+  // when the title is unambiguous.
+  const byTitle = draft?.sectionTitle ? sections.filter((s) => s.title === draft.sectionTitle) : [];
+  const savedSection = draft?.sectionTitle
+    ? (sections.find((s) => s.startLine === draft.sectionStartLine && s.title === draft.sectionTitle) ?? (byTitle.length === 1 ? byTitle[0]! : null))
+    : null;
   const savedGone = Boolean(draft?.sectionTitle) && !savedSection;
   const savedChecked = draft?.phase === 'checked' || draft?.phase === 'review';
   const [phase, setPhase] = useState<Phase>(() => {
@@ -86,7 +94,7 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
   const draftChangeRef = useRef(onDraftChange);
   draftChangeRef.current = onDraftChange;
   useEffect(() => {
-    draftChangeRef.current?.({ sectionTitle: section?.title ?? null, text, phase, checks, recalled });
+    draftChangeRef.current?.({ sectionTitle: section?.title ?? null, ...(section ? { sectionStartLine: section.startLine } : {}), text, phase, checks, recalled });
   }, [phase, section, text, checks, recalled]);
   /** What was typed over the notes: practice with them on screen, never scored or saved. */
   const [copy, setCopy] = useState('');

@@ -154,7 +154,7 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
 
   // Quiz rows being removed stay removed while the rest stream in: new
   // questions are appended during render, so the preview never lags a tick.
-  const quizKey = `${session}:${assistantCount}`;
+  const quizKey = `${session}:${state.turns.filter((t) => t.role === 'user').length}`;
   const parsedQuestions = parsed?.quiz?.questions ?? [];
   if (quizState.key !== quizKey) {
     setQuizState({ key: quizKey, taken: 0, questions: [] });
@@ -206,8 +206,9 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
   const estimate = resolved
     ? estimateContext({
         system: createSystem,
+        // Make always starts afresh with this one message, so the size of an
+        // older creation still on screen must not block it.
         messages: [
-          ...state.turns,
           { role: 'user', content: createPrompt({ count: state.count, topic: state.topic, notesTitle: set?.title ?? null, noteTitle: note ? noteTitle(note) : null, parts, references }, replyFormat) }
         ],
         maxOutputTokens: MAX_REPLY_TOKENS,

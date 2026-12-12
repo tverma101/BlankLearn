@@ -81,6 +81,24 @@ describe('editing a card', () => {
     expect(screen.getByRole('alert').textContent).toBe('The definition gives away the term.');
   });
 
+  it('keeps the line breaks of a multi-line term pasted into a new card', () => {
+    const onAdd = vi.fn();
+    render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add card' }));
+    fireEvent.paste(field('Term'), { clipboardData: { getData: () => 'for i in range(2):\r\n    print(i)' } });
+    expect(field('Term').tagName).toBe('TEXTAREA');
+    fireEvent.change(field('Definition'), { target: { value: 'Runs the loop body twice.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onAdd).toHaveBeenCalledWith([{ term: 'for i in range(2):\n    print(i)', definition: 'Runs the loop body twice.' }]);
+  });
+
+  it('keeps a one-line Term field for a new card, so Enter still saves', () => {
+    const onAdd = vi.fn();
+    render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add card' }));
+    expect(field('Term').tagName).toBe('INPUT');
+  });
+
   it('refuses a term another card already uses', () => {
     const onEdit = setup();
     fireEvent.change(field('Term'), { target: { value: 'Osmosis' } });

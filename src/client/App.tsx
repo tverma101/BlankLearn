@@ -26,7 +26,7 @@ import ProgressRing from './components/ProgressRing';
 import Toast, { useToast } from './components/Toast';
 import type { AskRequest } from './components/Assistant';
 import { summarizeActivity } from './activity';
-import { loadSettings, saveSettings, type Appearance, type Settings as SettingsValue } from './settings';
+import { APPEARANCE_KEY, loadAppearance, loadSettings, saveAppearance, saveSettings, SETTINGS_KEY, type Appearance, type Settings as SettingsValue } from './settings';
 import type { ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, quizzesDueCount, recordOutcomes, today } from './progress';
 import { childFolders, createFolder, createFolderPath, folderPath, folderStore } from './folders';
@@ -127,33 +127,11 @@ const routeItem = (route: Route): string | null =>
 const hasHash = () => typeof location !== 'undefined' && location.hash.length > 1;
 
 type Theme = Exclude<Appearance, 'system'>;
-const APPEARANCE_KEY = 'blanklearn:appearance';
-/** Before "system" existed every visit saved its theme here, so only an explicit "light" carries over. */
-const LEGACY_THEME_KEY = 'blanklearn:theme';
 const THEME_COLOR: Record<Theme, string> = { dark: '#0a0e0c', light: '#ffffff' };
-
-function readAppearance(): Appearance {
-  try {
-    const store = clientStorage;
-    const saved = store?.getItem(APPEARANCE_KEY);
-    if (saved === 'dark' || saved === 'light' || saved === 'system') return saved;
-    const legacy = store?.getItem(LEGACY_THEME_KEY);
-    if (legacy !== null && legacy !== undefined) {
-      store?.removeItem(LEGACY_THEME_KEY);
-      if (legacy === 'light') {
-        store?.setItem(APPEARANCE_KEY, 'light');
-        return 'light';
-      }
-    }
-  } catch {
-    // Storage can be unavailable (private mode); use the default.
-  }
-  return 'light';
-}
 
 /** The chosen appearance (system, dark or light), the theme it resolves to now, and setters. */
 function useTheme(): { appearance: Appearance; theme: Theme; setAppearance: (next: Appearance) => void; toggle: () => void } {
-  const [appearance, setAppearanceState] = useState<Appearance>(readAppearance);
+  const [appearance, setAppearanceState] = useState<Appearance>(loadAppearance);
   const systemLight = useMediaQuery('(prefers-color-scheme: light)');
   const theme: Theme = appearance === 'system' ? (systemLight ? 'light' : 'dark') : appearance;
   useEffect(() => {
@@ -161,13 +139,17 @@ function useTheme(): { appearance: Appearance; theme: Theme; setAppearance: (nex
     document.documentElement.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[theme]);
   }, [theme]);
+  // Another tab's theme choice arrives as a storage event (native in localStorage mode, replayed by clientStorage in IndexedDB mode).
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === APPEARANCE_KEY || event.key === null) setAppearanceState(loadAppearance());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
   const setAppearance = useCallback((next: Appearance) => {
     setAppearanceState(next);
-    try {
-      clientStorage.setItem(APPEARANCE_KEY, next);
-    } catch {
-      // Storage can be unavailable (private mode); the choice still applies for this visit.
-    }
+    saveAppearance(next);
   }, []);
   const toggle = useCallback(() => setAppearance(theme === 'dark' ? 'light' : 'dark'), [setAppearance, theme]);
   return { appearance, theme, setAppearance, toggle };
@@ -300,6 +282,14 @@ export default function App() {
   const updateSettings = useCallback((next: SettingsValue) => {
     setSettingsState(next);
     saveSettings(next);
+  }, []);
+  // Another tab's settings change arrives as a storage event, like the theme's.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === SETTINGS_KEY || event.key === null) setSettingsState(loadSettings());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
     initialRoute.view === 'settings' ? (initialRoute.section ?? 'general') : 'general'
@@ -1164,16 +1154,21 @@ export default function App() {
   /** Save each imported deck as its own set, in folders from the deck names. Adds only; nothing is overwritten. */
   const importGroups = useCallback(
     async (groups: ImportedCardGroup[], baseFolderId: string | null): Promise<void> => {
+      let saved = 0;
       for (const group of groups) {
         const folderId = group.folderPath.length ? createFolderPath(group.folderPath) : baseFolderId;
-        await saveCards(group.cards, group.title, folderId);
+        if (await saveCards(group.cards, group.title, folderId)) saved += 1;
       }
       setImportOpen(false);
       showToast({
         text:
-          groups.length === 1
-            ? `Imported \u201C${groups[0]?.title}\u201D as a set.`
-            : `Imported ${groups.length} decks as sets.`
+          saved === groups.length
+            ? groups.length === 1
+              ? `Imported \u201C${groups[0]?.title}\u201D as a set.`
+              : `Imported ${groups.length} decks as sets.`
+            : saved === 0
+              ? 'No decks were imported.'
+              : `Imported ${saved} of ${groups.length} decks as sets.`
       });
     },
     [saveCards, showToast]
@@ -1343,10 +1338,18 @@ export default function App() {
   }, [inMode, paletteOpen, askOpen]);
 
   /** Show what a URL names: a screen, or a saved set (regenerated from its notes). */
-  const openRoute = (route: Route) => {
+  const openRoute = (route: Route, fromUrl = false) => {
+    // Arriving from the address (Back, Forward, a pasted link), the entry being
+    // shown may name a gone set or an old spelling of this screen. Rewrite it to
+    // the canonical address in place: when the screen was already showing, the
+    // route-sync effect below sees no change and would leave the stale address.
+    const canonicalize = (hash: string) => {
+      if (fromUrl && typeof window !== 'undefined' && location.hash !== hash) history.replaceState(null, '', hash);
+    };
     if (route.view !== 'set') {
       if (route.view === 'settings') setSettingsSection(route.section ?? 'general');
       goTo(route.view, routeItem(route));
+      if (route.view === 'settings') canonicalize(routeHash(route));
       return;
     }
     const routeSetId = canonicalSetId(recentRef.current, route.setId);
@@ -1354,6 +1357,7 @@ export default function App() {
       goTo('set');
       setMode(route.mode);
       setEditingBlanks(false);
+      canonicalize(routeHash({ view: 'set', setId: routeSetId, mode: route.mode }));
       return;
     }
     const sampleRow = route.setId === SAMPLE_ID ? recentRef.current.find((item) => item.sourceMarkdown === SAMPLE_MARKDOWN) : undefined;
@@ -1364,6 +1368,7 @@ export default function App() {
     if (!saved) {
       goTo('library');
       setNotice("That set isn't saved in this browser.");
+      canonicalize('#/library');
       return;
     }
     void startQuiz(saved.sourceMarkdown, saved.difficulty, saved.overrides, route.mode, savedRow?.id);
@@ -1494,7 +1499,7 @@ export default function App() {
 
   // Back and Forward (and edits to the address) move between screens.
   useEffect(() => {
-    const onPop = () => openRouteRef.current(currentRoute());
+    const onPop = () => openRouteRef.current(currentRoute(), true);
     window.addEventListener('popstate', onPop);
     // Hash-only navigation can happen while the asynchronous storage cache is
     // still loading; listening for both keeps an early address from being lost.

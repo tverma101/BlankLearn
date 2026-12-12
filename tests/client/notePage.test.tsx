@@ -135,6 +135,17 @@ describe('note page', () => {
     expect(noteStore.get(note.id)?.body).toContain('[plain](https://example.com)');
   });
 
+  it('does not mark the next line when the selection ends at its start', () => {
+    const note = createNote({ body: 'alpha\nbeta\ngamma' });
+    setup(note.id);
+    const area = screen.getByLabelText('Note body') as HTMLTextAreaElement;
+    area.focus();
+    // Select two whole lines, ending where the gamma line begins.
+    area.setSelectionRange(0, 'alpha\nbeta\n'.length);
+    fireEvent.click(screen.getByRole('button', { name: 'List' }));
+    expect(noteStore.get(note.id)?.body).toBe('- alpha\n- beta\ngamma');
+  });
+
   it('codes a selection, fenced when it spans lines', () => {
     const note = createNote({ body: 'one\ntwo' });
     setup(note.id);

@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import App from '../../src/client/App';
+import ProgressPanel from '../../src/client/components/ProgressPanel';
 import Flashcards from '../../src/client/components/Flashcards';
 import Recall from '../../src/client/components/Recall';
 import Match from '../../src/client/components/Match';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
+import { today } from '../../src/client/progress';
 import { loadRecent, saveRecent, upsertRecent } from '../../src/client/recent';
 import { clearSavedSession } from '../../src/client/storage';
 import { resetSaveHealth } from '../../src/client/saveHealth';
@@ -1005,5 +1008,121 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     expect(loadProgress(currentSetId()).known).toEqual(recalled);
     // The pass continues with only the cards left out to sort.
     expect(screen.getByText(`4 / ${CARDS.length}`)).toBeTruthy();
+  });
+
+  it('types out an occlusion card label, not its hidden-image markdown', async () => {
+    const occ = {
+      id: 'card_occ',
+      kind: 'definition',
+      term: '![Hidden label](media:abc123xy#0.1,0.2,0.3,0.4)',
+      definition: 'mitochondria',
+      context: '',
+      line: 3
+    } as const;
+    const other = { id: 'card_other', kind: 'definition', term: 'Nucleus', definition: 'holds DNA', context: '', line: 4 } as const;
+    render(
+      <Recall
+        title="T"
+        notes="## A\nx\n## B\ny"
+        cards={[occ, other]}
+        best={null}
+        onChecked={() => {}}
+        onStudyMissed={() => {}}
+        onDraftChange={() => {}}
+      />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip to writing from memory' }));
+    fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'Nucleus' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check what I recalled' }));
+    fireEvent.click(screen.getByRole('button', { name: "Show what's left" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Type them out first' }));
+    expect(document.querySelector('.to-text')?.textContent).toBe('mitochondria');
+  });
+
+  it('resumes a recall draft in the section it was left in, even when headings repeat', async () => {
+    const notes = ['# Title', '', '## Summary', 'Alpha means one.', 'Beta means two.', '', '## Summary', 'Gamma means three.', 'Delta means four.', ''].join('\n');
+    const mk = (term: string, line: number) => ({ id: `card_${term}`, kind: 'definition', term, definition: `${term} def`, context: '', line }) as const;
+    const cards = [mk('Alpha', 4), mk('Beta', 5), mk('Gamma', 8), mk('Delta', 9)];
+    const draft = { sectionTitle: 'Summary', sectionStartLine: 7, text: 'Gamma', phase: 'write' as const, checks: 1, recalled: ['card_Gamma'] };
+    render(
+      <Recall title="T" notes={notes} cards={cards} best={null} onChecked={() => {}} onStudyMissed={() => {}} draft={draft} onDraftChange={() => {}} />
+    );
+    // Round 2 of the second Summary: Gamma recalled, only Delta left to write.
+    expect(await screen.findByText(/Round 2 · 1 of 2 recalled/)).toBeTruthy();
+    expect(screen.getByText('Write the 1 you left out')).toBeTruthy();
+  });
+
+  it('lets the learner replace reviews/day by clearing the field first', () => {
+    const seen: Array<number | null> = [];
+    function Wrap() {
+      const [own, setOwn] = useState<number | null>(20);
+      return (
+        <ProgressPanel
+          progress={loadProgress('none')}
+          cards={CARDS}
+          day={today()}
+          exam={own === null ? {} : { examCapacity: own }}
+          onExamChange={(c) => {
+            seen.push(c.examCapacity ?? null);
+            if ('examCapacity' in c) setOwn(c.examCapacity ?? null);
+          }}
+        />
+      );
+    }
+    render(<Wrap />);
+    const input = screen.getByLabelText('Reviews/day') as HTMLInputElement;
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '' } });
+    // The field stays empty while editing, so the next keystroke starts a new number.
+    expect(input.value).toBe('');
+    fireEvent.change(input, { target: { value: '5' } });
+    expect(seen[seen.length - 1]).toBe(5);
+    expect(input.value).toBe('5');
+    fireEvent.blur(input);
+    expect(input.value).toBe('5');
+    // Clearing and leaving drops back to the default, as before.
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+    expect(input.value).toBe('20');
+  });
+
+  it('restarts a flashcards pass showing the front of the card', () => {
+    const cards = (['Alpha', 'Beta', 'Gamma'] as const).map(
+      (term) => ({ id: `card_${term.toLowerCase()}`, kind: 'definition', term, definition: `${term} def`, context: '', line: 1 }) as const
+    );
+    function Wrap() {
+      const [known, setKnown] = useState<string[]>([]);
+      const [learning, setLearning] = useState<string[]>([]);
+      return (
+        <Flashcards
+          cards={cards}
+          starred={[]}
+          known={known}
+          learning={learning}
+          onSort={(id, pile) => {
+            setKnown((k) => (pile === 'known' ? [...k.filter((x) => x !== id), id] : k.filter((x) => x !== id)));
+            setLearning((l) => (pile === 'learning' ? [...l.filter((x) => x !== id), id] : l.filter((x) => x !== id)));
+          }}
+          onToggleStar={() => {}}
+          onRestart={(k, l) => {
+            setKnown(k);
+            setLearning(l);
+          }}
+          order={{ card_beta: 0.1, card_alpha: 0.2, card_gamma: 0.3 }}
+          onOrderChange={() => {}}
+        />
+      );
+    }
+    render(<Wrap />);
+    // Shuffled order puts Beta first; sort it, then return to note order.
+    fireEvent.click(screen.getByRole('button', { name: /Good/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Shuffled' }));
+    // Alpha is first remaining again. Flip it, then Restart: Alpha comes
+    // first again, but a fresh pass must show its front, not its answer.
+    fireEvent.click(screen.getByRole('button', { name: /Flip card/ }));
+    expect(document.querySelector('.flash-tag')?.textContent).toBe('definition');
+    fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
+    expect(document.querySelector('.flash-tag')?.textContent).toBe('term');
   });
 });

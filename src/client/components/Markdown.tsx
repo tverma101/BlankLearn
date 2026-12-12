@@ -1,12 +1,13 @@
 import { useMemo, type ReactNode } from 'react';
 import 'katex/dist/katex.min.css';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { internalRoute } from '../ai/chat';
 import { aiMarkdown } from '../mathText';
 import Fence from './Fence';
+import { LocalMarkdownImage } from './MediaImage';
 import { MarkdownSourceContext } from './visuals/context';
 
 const components = {
@@ -28,17 +29,26 @@ const components = {
       </a>
     );
   },
-  // A picture on another site would be fetched from there just by reading the
-  // reply, telling that site so; the learner decides by opening it.
-  img: ({ src, alt }: { src?: string; alt?: string }) => (
-    <a href={src} target="_blank" rel="noreferrer noopener">
-      {alt || 'Picture'}
-    </a>
-  ),
+  // The learner's own stored pictures are local data, shown wherever the
+  // Markdown is. A picture on another site would be fetched from there just
+  // by reading the reply, telling that site so; the learner decides by
+  // opening it (images: true, in their own notes).
+  img: ({ src, alt }: { src?: string; alt?: string }) => {
+    const local = LocalMarkdownImage({ src, alt });
+    if (local) return local;
+    return (
+      <a href={src} target="_blank" rel="noreferrer noopener">
+        {alt || 'Picture'}
+      </a>
+    );
+  },
   pre: Fence
 };
 
-const withImages = { ...components, img: 'img' as const };
+const withImages = {
+  ...components,
+  img: ({ src, alt }: { src?: string; alt?: string }) => LocalMarkdownImage({ src, alt }) ?? <img src={src} alt={alt} />
+};
 
 /**
  * Markdown written by the learner or their AI: GitHub tables, code, math, safe
@@ -50,7 +60,12 @@ export default function Markdown({ text, live = false, images = false }: { text:
   return (
     <MarkdownSourceContext.Provider value={source}>
       <div className="chat-md">
-        <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]} components={images ? withImages : components}>
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm, remarkMath]}
+          rehypePlugins={[rehypeKatex]}
+          components={images ? withImages : components}
+          urlTransform={(url) => (url.startsWith('media:') ? url : defaultUrlTransform(url))}
+        >
           {source.text}
         </ReactMarkdown>
       </div>

@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Assistant from '../../src/client/components/Assistant';
+import type { EditorSet } from '../../src/client/components/CardEditor';
 import type { AppTools } from '../../src/client/ai/actions';
 import type { ChatMessage } from '../../src/client/ai/chat';
 import { CONVERSATIONS_KEY, loadConversations } from '../../src/client/ai/conversations';
@@ -40,13 +41,28 @@ function installAi(replies: Array<() => Response>) {
   return sent;
 }
 
-function open(tools?: AppTools) {
+function open(tools?: AppTools, opts: { sets?: EditorSet[]; layout?: 'page' | 'dock' } = {}) {
   setApiKey('openai', KEY);
   const conn = newConnection('openai', []);
   const ai: AiSettings = { connections: [conn], active: { connectionId: conn.id, model: 'gpt-4.1-mini' } };
   const none = () => {};
   render(
-    <Assistant sets={[]} contextSetId={null} ai={ai} onAiChange={none} onManage={none} onPrivacy={none} onCreate={none} onCreateSet={none} onAddCards={none} onClose={none} request={null} confirmSaves={false} {...(tools ? { tools } : {})} />
+    <Assistant
+      sets={opts.sets ?? []}
+      layout={opts.layout ?? 'page'}
+      contextSetId={null}
+      ai={ai}
+      onAiChange={none}
+      onManage={none}
+      onPrivacy={none}
+      onCreate={none}
+      onCreateSet={none}
+      onAddCards={none}
+      onClose={none}
+      request={null}
+      confirmSaves={false}
+      {...(tools ? { tools } : {})}
+    />
   );
 }
 async function ask(text: string) {
@@ -271,4 +287,38 @@ it('follows the reply until the learner scrolls up', async () => {
   expect(scroll).not.toHaveBeenCalled();
   await reply.end();
   delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+});
+
+describe('attached materials', () => {
+  it('keeps attached references when the dock opens as the full page', () => {
+    const sets: EditorSet[] = [{ id: 'set1', title: 'Cells', sourceMarkdown: '# Cells\n\n- **A**: a' }];
+    installAi([]);
+    open(undefined, { sets, layout: 'dock' });
+    fireEvent.click(screen.getByRole('button', { name: /Attach materials/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Cells/ }));
+    expect(screen.getByText('Set: Cells')).toBeTruthy();
+    cleanup();
+    open(undefined, { sets, layout: 'page' });
+    expect(screen.getByText('Set: Cells')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove reference Cells' }));
+  });
+
+  it('Esc closes the materials picker without closing the dock', () => {
+    const sets: EditorSet[] = [{ id: 'set1', title: 'Cells', sourceMarkdown: '# Cells\n\n- **A**: a' }];
+    open(undefined, { sets, layout: 'dock' });
+    fireEvent.click(screen.getByRole('button', { name: /Attach materials/ }));
+    fireEvent.keyDown(screen.getByRole('checkbox', { name: /Cells/ }), { key: 'Escape' });
+    expect(screen.queryByRole('checkbox', { name: /Cells/ })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Ask AI' })).toBeTruthy();
+  });
+
+  it('Esc closes the dock history drawer without closing the dock', () => {
+    open(undefined, { layout: 'dock' });
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    const item = document.querySelector('.as-history-open');
+    expect(item).toBeTruthy();
+    fireEvent.keyDown(item!, { key: 'Escape' });
+    expect(screen.getByRole('heading', { name: 'Ask AI' })).toBeTruthy();
+    expect(document.querySelector('.as-history-open')).toBeNull();
+  });
 });
