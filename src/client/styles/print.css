@@ -160,6 +160,13 @@
     overflow-wrap: anywhere;
   }
 
+  /* A cell's inner height is 46mm (58mm row minus padding); the screen
+     stylesheet allows card pictures 360px tall, which painted over the
+     neighbouring cards instead of sitting inside the cut-out box. */
+  .print-cards-page .media-img {
+    max-height: 44mm;
+  }
+
   /* ── Paper tests and answer sheets ─────────────────────────────── */
 
   .print-test-head {

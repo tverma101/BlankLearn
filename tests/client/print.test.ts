@@ -207,6 +207,15 @@ describe('print stylesheet', () => {
     expect(cardCode).toContain('overflow-x: visible');
   });
 
+  it('fits card pictures inside their printed cell', () => {
+    // The screen stylesheet allows card images 360px (≈95mm) tall, but a
+    // printed cell's inner height is 46mm: an image card painted over its
+    // neighbours instead of sitting inside its cut-out box.
+    const css = readFileSync(join(process.cwd(), 'src/client/styles/print.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const image = css.match(/\.print-cards-page \.media-img\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(image).toContain('max-height: 44mm');
+  });
+
   it('leaves screen-only controls off the paper', () => {
     // The code block header's Copy button reached the printed note as a
     // stray "Copy" label above every code block.
