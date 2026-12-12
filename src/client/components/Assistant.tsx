@@ -185,6 +185,8 @@ export default function Assistant({
   const [, setTick] = useState(0);
   const decide = useRef(new Map<string, (decision: Decision) => void>());
   const liveRef = useRef<ActionRecord[]>([]);
+  /** A screen open_screen asked for, applied when the reply finishes so the chat is not cut off mid-answer. */
+  const pendingNavRef = useRef<string | null>(null);
   /** Thinking in the reply being written, and when that reply was asked for. */
   const [thinking, setThinking] = useState('');
   const [since, setSince] = useState(0);
@@ -501,6 +503,40 @@ export default function Assistant({
         const moved = app.moveItem(kind, id, folderId);
         if (moved) addUndo(() => app.moveItem(kind, id, before));
         return moved;
+      },
+      setStarred: (setId, cardIds, starred) => {
+        const before = new Set(app.progress(setId).starred);
+        const done = app.setStarred?.(setId, cardIds, starred) ?? false;
+        if (done)
+          addUndo(() => {
+            const toStar = cardIds.filter((id) => before.has(id) && !starred);
+            const toUnstar = cardIds.filter((id) => !before.has(id) && starred);
+            let ok = true;
+            if (toStar.length) ok = (app.setStarred?.(setId, toStar, true) ?? false) && ok;
+            if (toUnstar.length) ok = (app.setStarred?.(setId, toUnstar, false) ?? false) && ok;
+            return ok;
+          });
+        return done;
+      },
+      setExamSettings: (kind, id, change) => {
+        const current = kind === 'set' ? app.sets().find((s) => s.id === id) : app.folders().find((f) => f.id === id);
+        const before = { examDate: current?.examDate ?? null, examCapacity: current?.examCapacity ?? null };
+        const done = app.setExamSettings?.(kind, id, change) ?? false;
+        if (done) addUndo(() => app.setExamSettings?.(kind, id, before) ?? false);
+        return done;
+      },
+      setDifficulty: (setId, level) => {
+        const before = app.sets().find((s) => s.id === setId)?.difficulty;
+        const done = app.setDifficulty?.(setId, level) ?? false;
+        if (done && before !== undefined) addUndo(() => app.setDifficulty?.(setId, before) ?? false);
+        return done;
+      },
+      openRoute: (href) => {
+        if (!app.openRoute) return false;
+        const previous = typeof window !== 'undefined' && window.location.hash.startsWith('#/') ? window.location.hash : '#/ask';
+        pendingNavRef.current = href;
+        addUndo(() => app.openRoute?.(previous) ?? false);
+        return true;
       }
     };
     try {
@@ -664,7 +700,11 @@ export default function Assistant({
       ]);
       if (!body && !liveRef.current.length) setError('The provider sent an empty reply. Try again.');
       finish(body, liveRef.current);
+      const nav = pendingNavRef.current;
+      pendingNavRef.current = null;
+      if (nav) tools?.openRoute?.(nav);
     } catch (err) {
+      pendingNavRef.current = null;
       const actions = settle(liveRef.current, 'Stopped before this finished.');
       if (err instanceof DOMException && err.name === 'AbortError') {
         finish(reply || thought ? joinText([reply, '*(stopped)*']) : '', actions);

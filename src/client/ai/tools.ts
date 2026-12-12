@@ -20,6 +20,7 @@ import { noteMarkdown, noteTitle, type Note } from '../notes';
 import { allDifferent, MAX_CHOICE, MAX_PROMPT, MAX_WHY, type Quiz, type QuizQuestion } from '../quizzes';
 import type { RecentQuiz } from '../recent';
 import type { SetProgress } from '../studyStore';
+import { STUDY_TOOLS } from './studyTools';
 
 export type ToolPermission = 'read' | 'write';
 
@@ -50,6 +51,12 @@ export type ToolContext = {
   createQuiz: (input: { title: string; questions: QuizQuestion[]; folderId?: string | null }) => Quiz | null;
   moveItem: (kind: 'note' | 'quiz', id: string, folderId: string | null) => boolean;
   undoItem: (kind: 'note' | 'quiz' | 'folder', id: string, at: number) => boolean;
+  /** Study tools (studyTools.ts); supplied by App, absent where unused. */
+  setStarred?: (setId: string, cardIds: readonly string[], starred: boolean) => boolean;
+  openRoute?: (href: string) => boolean;
+  setExamSettings?: (kind: 'set' | 'folder', id: string, change: { examDate?: string | null; examCapacity?: number | null }) => boolean;
+  setDifficulty?: (setId: string, level: number) => boolean;
+  linkNoteToSet?: (noteId: string, setId: string) => void;
   reportProgress?: (text: string) => void;
   signal?: AbortSignal;
 };
@@ -794,7 +801,8 @@ export const TOOLS: readonly RegisteredTool<any>[] = [
   createNoteTool,
   createQuizTool,
   createStudyPacks,
-  moveToFolder
+  moveToFolder,
+  ...STUDY_TOOLS
 ];
 
 export function findTool(name: string): RegisteredTool<unknown> | undefined {

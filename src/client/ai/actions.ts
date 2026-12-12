@@ -47,7 +47,7 @@ export const AUTO_APPROVE_LABELS: Record<AutoApproveTool, string> = {
 };
 
 /** Every save: runs at once by default, behind a card only when confirmSaves is on. */
-export const SAVE_TOOLS = ['create_set', 'add_cards', 'create_notes_set', 'create_note', 'create_quiz', 'create_folder', 'create_study_packs', 'move_to_folder'] as const;
+export const SAVE_TOOLS = ['create_set', 'add_cards', 'create_notes_set', 'create_note', 'create_quiz', 'create_folder', 'create_study_packs', 'move_to_folder', 'create_set_from_note', 'merge_sets', 'duplicate_item', 'star_cards', 'set_exam_plan', 'set_difficulty', 'open_screen'] as const;
 export type SaveTool = (typeof SAVE_TOOLS)[number];
 
 /** What a note, quiz or folder save reports back, enough to link and undo it. */
@@ -143,6 +143,12 @@ export type AppTools = Omit<
   undoCreate: (setId: string, sourceMarkdown: string) => boolean;
   /** Put a set's edits back to `before`, if they are still exactly `after`. */
   undoAdd: (setId: string, before: CardEdits, after: CardEdits) => boolean;
+  /** Study-tool callbacks (studyTools.ts), when App supplies them. */
+  setStarred?: (setId: string, cardIds: readonly string[], starred: boolean) => boolean;
+  openRoute?: (href: string) => boolean;
+  setExamSettings?: (kind: 'set' | 'folder', id: string, change: { examDate?: string | null; examCapacity?: number | null }) => boolean;
+  setDifficulty?: (setId: string, level: number) => boolean;
+  linkNoteToSet?: (noteId: string, setId: string) => void;
 };
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -175,6 +181,13 @@ export function resultDetail(tool: string, result: unknown): string | undefined 
   if (tool === 'create_quiz') return 'Saved as a quiz.';
   if (tool === 'create_folder') return 'Saved as a folder.';
   if (tool === 'move_to_folder') return 'Moved.';
+  if (tool === 'create_set_from_note') return r.existing ? 'That set already existed.' : 'Made a blanks set from the note.';
+  if (tool === 'merge_sets') return r.existing ? 'That merged set already existed.' : 'Saved the merged set.';
+  if (tool === 'duplicate_item') return 'Saved a copy.';
+  if (tool === 'star_cards') return r.starred === false ? 'Unstarred.' : 'Starred.';
+  if (tool === 'set_exam_plan') return 'Exam plan updated.';
+  if (tool === 'set_difficulty') return 'Difficulty updated for next time.';
+  if (tool === 'open_screen') return 'Opened.';
   return undefined;
 }
 
@@ -199,6 +212,20 @@ export function resultHref(tool: string, result: unknown, input?: unknown): stri
   if (tool === 'create_note') return id(r.id) ? `#/note/${r.id}` : undefined;
   if (tool === 'create_quiz') return id(r.id) ? `#/quiz/${r.id}` : undefined;
   if (tool === 'create_folder') return id(r.id) ? `#/folder/${r.id}` : undefined;
+  if (tool === 'create_set_from_note' || tool === 'merge_sets' || tool === 'set_difficulty') return id(r.setId) ? `#/set/${r.setId}` : undefined;
+  if (tool === 'duplicate_item') {
+    const kind = r.kind ?? inp.kind;
+    const itemId = id(r.id);
+    if (!itemId) return undefined;
+    return kind === 'note' ? `#/note/${itemId}` : kind === 'quiz' ? `#/quiz/${itemId}` : `#/set/${itemId}`;
+  }
+  if (tool === 'star_cards') return id(r.setId) ? `#/set/${r.setId}` : id(inp.setId) ? `#/set/${inp.setId}` : undefined;
+  if (tool === 'set_exam_plan') {
+    const kind = r.kind ?? inp.kind;
+    const itemId = id(r.id) ?? id(inp.id);
+    return itemId ? (kind === 'folder' ? `#/folder/${itemId}` : `#/set/${itemId}`) : undefined;
+  }
+  if (tool === 'open_screen') return id(r.href) ?? (typeof inp.destination === 'string' && inp.destination.startsWith('#/') ? inp.destination : undefined);
   if (tool === 'move_to_folder') {
     const kind = r.kind ?? inp.kind;
     const itemId = id(r.id) ?? id(inp.id);
