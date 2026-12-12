@@ -1167,4 +1167,26 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
     expect(document.querySelector('.flash-tag')?.textContent).toBe('term');
   });
+
+  it('puts a card missing from the saved shuffle last, not first', () => {
+    // A card added after the shuffle was saved has no rank. Rank 0 would put
+    // it ahead of every shuffled card; it belongs at the end of the deck.
+    const cards = (['Newcard', 'Beta', 'Alpha'] as const).map(
+      (term) => ({ id: `card_${term.toLowerCase()}`, kind: 'definition', term, definition: `${term} def`, context: '', line: 1 }) as const
+    );
+    render(
+      <Flashcards
+        cards={cards}
+        starred={[]}
+        known={[]}
+        learning={[]}
+        onSort={() => {}}
+        onToggleStar={() => {}}
+        onRestart={() => {}}
+        order={{ card_beta: 0.2, card_alpha: 0.1 }}
+        onOrderChange={() => {}}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Flip card' }).textContent).toContain('Alpha');
+  });
 });
