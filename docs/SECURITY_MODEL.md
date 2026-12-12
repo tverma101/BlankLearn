@@ -149,6 +149,26 @@ side panel while studying). It never touches the cloze engine, grading or answer
   back with later questions. (DeepSeek's API needs it back while the same reply
   is still using tools.) Provider error text is shown with any copy of the key
   replaced by `[your key]`, and errors are not saved.
+- **Pictures attached to chat messages** (`src/client/ai/chatImages.ts`) are
+  compacted before anything else happens: refused when the file or its pixel
+  count (read from the header, before decoding) is absurd, then downscaled to
+  a 1568px longest edge and re-encoded, which drops EXIF and GPS metadata.
+  The bytes are stored once as blobs in a separate IndexedDB database
+  (`blanklearn-chat-images`), referenced by id from the conversation — never
+  as base64 in the conversation JSON, localStorage or a backup. Per-chat
+  (25 MB) and overall (100 MB) budgets are enforced with a learner-visible
+  refusal when full, and deleting a chat frees its pictures. They are sent
+  only to models known to accept pictures (a text-only model is named before
+  sending, with the offer to send without them), and only the most recent few
+  image-bearing turns travel per request; older pictures are named in text.
+  Backups leave the bytes out and say so by count (`chatImagesOmitted`); a
+  restored chat keeps its words and picture names, and those pictures show as
+  unavailable. Deleting everything frees the picture database too.
+- **Long chats** (`src/client/components/Assistant.tsx`) mount only nearby
+  messages (with a "Show all" option, which screen-reader and find-in-page
+  users may prefer), batch streamed text to animation frames, and save chats
+  debounced and at stream end. Only what is sent to the model shrinks when a
+  chat is summarized; the full transcript stays on the device, scrollable.
 - **Recall accuracy check (AI-14, #168).** The deterministic check stays the
   default. Only when the learner presses **Check with AI** and then **Send to
   AI** does the browser send the first 6,000 characters of the write-up (the

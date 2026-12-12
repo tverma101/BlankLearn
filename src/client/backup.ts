@@ -64,6 +64,8 @@ export type FullBackup = {
   entries: Record<string, string>;
   /** Keys in the file that a restore will leave out (unknown, or too large). Empty for backups this app wrote. */
   dropped: string[];
+  /** Chat pictures left out of this backup (their bytes live outside the entries). Count only. */
+  chatImagesOmitted?: number;
 };
 
 const DROPPED_LABELS: Record<string, string> = {
@@ -156,8 +158,26 @@ export function buildFullBackup(
   for (const [key, value] of Object.entries(unsaved)) {
     if (ALLOWED.some((re) => re.test(key))) entries[key] = cleanEntry(key, value);
   }
-  const backup: FullBackup = { format: BACKUP_ALL_FORMAT, exportedAt: now.toISOString(), entries, dropped: [] };
-  return `${JSON.stringify({ format: backup.format, exportedAt: backup.exportedAt, entries: backup.entries })}\n`;
+  const chatImagesOmitted = countChatImageRefs(entries);
+  const backup: FullBackup = {
+    format: BACKUP_ALL_FORMAT,
+    exportedAt: now.toISOString(),
+    entries,
+    dropped: [],
+    ...(chatImagesOmitted ? { chatImagesOmitted } : {})
+  };
+  return `${JSON.stringify({ format: backup.format, exportedAt: backup.exportedAt, entries: backup.entries, ...(chatImagesOmitted ? { chatImagesOmitted } : {}) })}\n`;
+}
+
+/** Distinct chat picture ids referenced by the kept entries (their bytes are not part of a backup). */
+function countChatImageRefs(entries: Readonly<Record<string, string>>): number {
+  const ids = new Set<string>();
+  for (const value of Object.values(entries)) {
+    for (const match of value.matchAll(/"images":\[([^\]]*)\]/g)) {
+      for (const id of match[1]!.matchAll(/"id":"([a-z0-9]{6,24})"/g)) ids.add(id[1]!);
+    }
+  }
+  return ids.size;
 }
 
 /** Read a full backup, keeping only keys BlankLearn knows. Null when the text isn't one. */
@@ -180,7 +200,11 @@ export function parseFullBackup(text: string): FullBackup | null {
     else dropped.push(key);
   }
   const exportedAt = typeof v.exportedAt === 'string' && !Number.isNaN(Date.parse(v.exportedAt)) ? v.exportedAt : '';
-  return { format: BACKUP_ALL_FORMAT, exportedAt, entries, dropped: dropped.sort() };
+  const chatImagesOmitted =
+    typeof v.chatImagesOmitted === 'number' && Number.isFinite(v.chatImagesOmitted) && v.chatImagesOmitted > 0 && v.chatImagesOmitted <= 100_000
+      ? Math.floor(v.chatImagesOmitted)
+      : undefined;
+  return { format: BACKUP_ALL_FORMAT, exportedAt, entries, dropped: dropped.sort(), ...(chatImagesOmitted ? { chatImagesOmitted } : {}) };
 }
 
 /** Replace this browser's BlankLearn data with a backup. False when storage refused it; the old data is left in place. */
@@ -218,6 +242,10 @@ export function deleteAllData(store: StorageLike | null = storage()): void {
   // Pending write journals from closed tabs would replay the deleted data on
   // the next launch, so they go with it (this tab's own are cleared on commit).
   if (store === clientStorage) forgetClientStorageJournals();
+  // Chat picture blobs live in their own database; free them too (loaded lazily to keep this module light).
+  void import('./ai/chatImages')
+    .then((m) => m.clearAllChatImages())
+    .catch(() => undefined);
 }
 
 /** Approximate bytes used (the browser cache keeps UTF-16 strings). */

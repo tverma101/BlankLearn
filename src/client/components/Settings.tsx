@@ -350,6 +350,12 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                       </label>
                     </>
                   )}
+                  {pendingContents && !!pending.chatImagesOmitted && (
+                    <p>
+                      Chat pictures aren’t included in backups ({pending.chatImagesOmitted} left out), so restored chats keep their words and
+                      picture names, but the pictures themselves are gone.
+                    </p>
+                  )}
                   {pendingContents && pending.dropped.length > 0 && (
                     <>
                       <p>
