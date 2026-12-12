@@ -308,6 +308,7 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
           <button
             type="button"
             className="btn btn-link"
+            disabled={busy}
             onClick={() => (answered > 0 && !discarding ? setDiscarding(true) : discard())}
             onBlur={() => setDiscarding(false)}
           >
