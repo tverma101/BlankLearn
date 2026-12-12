@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { calendarDaysAgo, dayOf, snapshotSet, suggestNext, summarizeActivity } from '../../src/client/activity';
 import type { Attempt, SetProgress } from '../../src/client/studyStore';
+import { addedCardId } from '../../src/core/facts';
 
 const empty: SetProgress = { starred: [], known: [], learning: [], mastery: {}, testBest: null, matchBest: null, cardCount: null, edits: {}, review: {}, attempts: [] };
 // Noon local time, `daysAgo` days before a fixed "today".
@@ -52,5 +53,19 @@ describe('study activity (dashboard)', () => {
     const stale = snapshotSet('bbbbbbbb', 'Atoms', { ...empty, attempts: [attempt(9, 4, 4)] }, TODAY);
     expect(suggestNext([weak, stale], 1).map((s) => s.kind)).toEqual(['review', 'weak', 'resume']);
     expect(suggestNext([], 0)).toEqual([{ kind: 'new', text: 'Make your first set' }]);
+  });
+
+  it('counts a re-added card whose old id is tombstoned, like the set page does', () => {
+    // The card was edited (old id tombstoned) then added back with the same
+    // words, so its id is live again; the dashboard must count it due and
+    // memorized, as dueCount() on the set page does.
+    const id = addedCardId('Foo', 'Bar');
+    const p: SetProgress = {
+      ...empty,
+      cardCount: 1,
+      edits: { added: [{ term: 'Foo', definition: 'Bar' }], deleted: [id] },
+      review: { [id]: { box: 5, due: TODAY - 1, seen: 5, misses: 1 } }
+    };
+    expect(snapshotSet('aaaaaaaa', 'Cells', p, TODAY)).toMatchObject({ due: 1, memorized: 1 });
   });
 });
