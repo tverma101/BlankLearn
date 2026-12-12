@@ -242,6 +242,13 @@ const MessageRow = memo(
     const quiz = quizFromReply(m.content);
     const qs = splitAtQuiz(m.content);
     const cards = cardsFromReply(`${qs.before}\n${qs.after}`);
+    // A tool save in this same reply already saved what the quiz/cards block
+    // repeats; offering Save again would quietly make a second copy.
+    const done = (m.actions ?? []).filter((a) => a.state === 'done' && !a.undone);
+    const made = new Set(done.flatMap((a) => (a.created ?? []).map((c) => c.kind)));
+    const quizSavedByTool = made.has('quiz') || (!made.size && done.some((a) => a.tool === 'create_quiz' || a.tool === 'create_study_packs'));
+    const setSavedByTool =
+      made.has('set') || (!made.size && done.some((a) => a.tool === 'create_set' || a.tool === 'create_notes_set' || a.tool === 'create_study_packs'));
     const before = splitAtCards(qs.before);
     const noteText = replyMarkdown(m.content);
     const key = `${m.at}-${i}`;
@@ -283,10 +290,10 @@ const MessageRow = memo(
               }}
             />
           ) : (
-            <CardsPreview cards={cards} onSave={() => h.setEditing(i)} />
+            <CardsPreview cards={cards} {...(setSavedByTool ? {} : { onSave: () => h.setEditing(i) })} />
           ))}
         {before.after && <Markdown text={before.after} />}
-        {quiz && <QuizPreview quiz={quiz} {...(props.showSaveQuiz ? { onSave: () => h.saveQuiz(quiz) } : {})} />}
+        {quiz && <QuizPreview quiz={quiz} {...(props.showSaveQuiz && !quizSavedByTool ? { onSave: () => h.saveQuiz(quiz) } : {})} />}
         {replyMarkdown(qs.after) && <Markdown text={replyMarkdown(qs.after)} />}
         {m.cut && (
           <p className="chat-cut" role="note">
@@ -1128,7 +1135,14 @@ export default function Assistant({
       finish(body, liveRef.current);
       const nav = pendingNavRef.current;
       pendingNavRef.current = null;
-      if (nav) window.location.hash = nav;
+      // Let the finished reply render and save before the route change unmounts
+      // this page; navigating in the same tick can drop the reply (and its
+      // action cards) before the save effect runs.
+      if (nav)
+        setTimeout(() => {
+          flushSave();
+          window.location.hash = nav;
+        }, 0);
     } catch (err) {
       pendingNavRef.current = null;
       const actions = settle(liveRef.current, 'Stopped before this finished.');

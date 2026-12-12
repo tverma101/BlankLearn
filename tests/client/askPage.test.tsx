@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newConnection, type AiSettings } from '../../src/client/ai/connections';
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
 import type { AppTools } from '../../src/client/ai/actions';
+import { loadConversations } from '../../src/client/ai/conversations';
 import Assistant from '../../src/client/components/Assistant';
 
 const KEY = '[REDACTED]';
@@ -234,5 +235,50 @@ describe('saving from the chat', () => {
       questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0, why: 'Fuel.' }]
     });
     expect(screen.queryByText(/```quiz/)).toBeNull();
+  });
+
+  it('does not offer Save quiz or Save to a set when the same reply already saved them by tool', async () => {
+    const tools = fakeTools();
+    const reply = [
+      'Saved your quiz and cards.',
+      '',
+      '```quiz',
+      JSON.stringify({ title: 'Cells quiz', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0, why: 'Fuel.' }] }),
+      '```',
+      '',
+      '```cards',
+      'ATP | energy',
+      'DNA | code',
+      '```'
+    ].join('\n');
+    installAi([
+      calls([
+        ['c1', 'create_quiz', { title: 'Cells quiz', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0 }] }],
+        ['c2', 'create_set', { title: 'Cells cards', cards: [{ term: 'ATP', definition: 'energy' }] }]
+      ]),
+      say(reply)
+    ]);
+    render(<Assistant {...props({ layout: 'page', tools, onSaveQuiz: () => {}, onSaveNote: () => {} })} />);
+    await ask('Make a quiz and flashcards about cells and save them');
+    await screen.findByText('Saved your quiz and cards.');
+    expect(screen.getByRole('group', { name: /^Done: Create quiz/ })).toBeTruthy();
+    expect(screen.getByRole('group', { name: /^Done: Create a set|Done: Create set/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save quiz' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save to a set' })).toBeNull();
+  });
+
+  it('keeps the reply and its open_screen card when the screen change unmounts the chat', async () => {
+    const tools = fakeTools();
+    installAi([call('c1', 'open_screen', { destination: '#/review' }), say('Opening Review for you.')]);
+    render(<Assistant {...props({ layout: 'page', tools })} />);
+    await ask('Open the Review screen');
+    await screen.findByText('Opening Review for you.');
+    await waitFor(() => expect(window.location.hash).toBe('#/review'));
+    cleanup();
+    const messages = loadConversations()[0]!.messages;
+    const last = messages[messages.length - 1]!;
+    expect(last.role).toBe('assistant');
+    expect(last.content).toContain('Opening Review for you.');
+    expect(last.actions?.map((a) => a.tool)).toEqual(['open_screen']);
   });
 });
