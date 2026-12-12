@@ -201,3 +201,57 @@ describe('clientStorage (#275)', () => {
     expect(localStorage.getItem(failedWrite)).toBeNull();
   }, 20_000);
 });
+
+describe('clientStorage verification (#275, #286)', () => {
+  it('keeps both tabs’ concurrent collection writes instead of overwriting (#275)', async () => {
+    const KEY = 'blanklearn:tabs:v1';
+    const row = (id: string) => ({ id, text: id });
+    vi.resetModules();
+    const tabA = await import('../../src/client/clientStorage');
+    await tabA.initClientStorage();
+    vi.resetModules();
+    const tabB = await import('../../src/client/clientStorage');
+    await tabB.initClientStorage();
+
+    // Each tab writes its own new row from the same empty base, before either commits.
+    tabA.clientStorage.setItem(KEY, JSON.stringify([row('tab-a')]));
+    tabB.clientStorage.setItem(KEY, JSON.stringify([row('tab-b')]));
+    await tabA.flushClientStorage();
+    await tabB.flushClientStorage();
+
+    const durable = JSON.parse((await rawValue(KEY))!) as Array<{ id: string }>;
+    expect(new Set(durable.map((r) => r.id))).toEqual(new Set(['tab-a', 'tab-b']));
+    tabA.clientStorage.removeItem(KEY);
+    await tabA.flushClientStorage();
+  });
+
+  it('round-trips a card image through a full backup in IndexedDB mode (#286)', async () => {
+    vi.resetModules();
+    const storage = await import('../../src/client/clientStorage');
+    await storage.initClientStorage();
+    const media = await import('../../src/client/media');
+    const backup = await import('../../src/client/backup');
+    const saved = await media.saveMedia(new File([new Uint8Array([137, 80, 78, 71, 13, 10])], 'cell.png', { type: 'image/png' }), 'cell.png');
+    storage.clientStorage.setItem(
+      'blanklearn:set:v1:tabtest1',
+      JSON.stringify({ edits: { added: [{ term: media.occlusionMarkdown(saved.id, { x: 0.1, y: 0.1, w: 0.2, h: 0.2 }), definition: 'Mitochondria' }] } })
+    );
+    await storage.flushClientStorage();
+
+    const text = backup.buildFullBackup(new Date('2026-01-01T00:00:00Z'), storage.clientStorage);
+    storage.clientStorage.removeItem(media.mediaKey(saved.id));
+    storage.clientStorage.removeItem('blanklearn:set:v1:tabtest1');
+    await storage.flushClientStorage();
+    expect(media.mediaDataUrl(saved.id)).toBeNull();
+
+    const parsed = backup.parseFullBackup(text);
+    expect(parsed?.entries[media.mediaKey(saved.id)]).toBeTypeOf('string');
+    expect(await backup.restoreFullBackup(parsed!, storage.clientStorage)).toBe(true);
+    await storage.flushClientStorage();
+    expect(media.mediaDataUrl(saved.id)).toMatch(/^data:image\/png;base64,/);
+    expect(storage.clientStorage.getItem('blanklearn:set:v1:tabtest1')).toContain('Mitochondria');
+    storage.clientStorage.removeItem(media.mediaKey(saved.id));
+    storage.clientStorage.removeItem('blanklearn:set:v1:tabtest1');
+    await storage.flushClientStorage();
+  });
+});

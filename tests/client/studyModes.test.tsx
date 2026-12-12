@@ -16,6 +16,7 @@ import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { applyCardEdits, droppedEditCounts, extractCards } from '../../src/core/facts';
 import { buildTest, checkLearnAnswer, gradeTest, learnRound } from '../../src/core/study';
 import { makeGenerateResponse, makeGradeResponse } from './fixtures';
+import { occlusionMarkdown, saveMedia } from '../../src/client/media';
 
 /** Saved notes (the sample itself is never saved). */
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
@@ -254,6 +255,29 @@ describe('study set page', () => {
     fireEvent.click(good);
     fireEvent.click(screen.getByRole('button', { name: /Good/ }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: /Pass done/ })));
+  });
+
+  it('flashcards: an occlusion card hides its label on the front and reveals the diagram on the back (#286)', async () => {
+    const saved = await saveMedia(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'diagram.png', { type: 'image/png' }), 'diagram.png');
+    const occ = {
+      id: 'card_occflash',
+      kind: 'definition',
+      term: occlusionMarkdown(saved.id, { x: 0.1, y: 0.2, w: 0.3, h: 0.4 }),
+      definition: 'Mitochondria',
+      context: '',
+      line: 1
+    } as const;
+    render(<Flashcards cards={[occ]} starred={[]} known={[]} learning={[]} onSort={() => {}} onToggleStar={() => {}} onRestart={() => {}} />);
+
+    const flip = await screen.findByRole('button', { name: 'Flip card' });
+    await waitFor(() => expect(document.querySelector('.media-occlusion')).toBeTruthy());
+    expect(document.querySelector('.media-img')?.getAttribute('alt')).toBe('Hidden label');
+    expect(flip.textContent).not.toContain('Mitochondria');
+
+    fireEvent.click(flip);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show front' }).textContent).toContain('Mitochondria'));
+    expect(document.querySelector('.media-occlusion')).toBeNull();
+    expect(document.querySelector('.media-img')?.getAttribute('src')).toMatch(/^data:image\//);
   });
 
   it('flashcards: restarting a starred-only pass keeps the piles outside the deck', () => {
