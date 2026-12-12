@@ -1064,7 +1064,7 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
           exam={own === null ? {} : { examCapacity: own }}
           onExamChange={(c) => {
             seen.push(c.examCapacity ?? null);
-            if ('examCapacity' in c) setOwn(c.examCapacity);
+            if ('examCapacity' in c) setOwn(c.examCapacity ?? null);
           }}
         />
       );
