@@ -116,12 +116,10 @@ export function droppedEntryLabels(dropped: readonly string[]): string[] {
   let imageCount = 0;
   let unknownCount = 0;
   for (const key of dropped) {
-    if (/^blanklearn:set:v1:[a-z0-9]{6,24}$/.test(key)) {
-      setCount += 1;
-      continue;
-    }
-    if (/^blanklearn:media:v1:[a-z0-9]{6,24}$/.test(key)) {
-      imageCount += 1;
+    const isSet = key.startsWith('blanklearn:set:v1:');
+    if (isSet || key.startsWith('blanklearn:media:v1:')) {
+      if (isSet) setCount += 1;
+      else imageCount += 1;
       continue;
     }
     const label = Object.hasOwn(DROPPED_LABELS, key) ? DROPPED_LABELS[key] : undefined;

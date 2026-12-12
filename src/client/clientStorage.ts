@@ -141,18 +141,15 @@ function clearJournalEntriesBefore(cutoff: number): void {
 export function forgetClientStorageJournals(): void {
   const local = nativeLocalStorage();
   if (!local) return;
-  const stale: string[] = [];
-  for (let i = 0; i < local.length; i += 1) {
+  for (let i = local.length - 1; i >= 0; i -= 1) {
     const key = local.key(i);
-    if (key?.startsWith(JOURNAL_PREFIX)) stale.push(key);
-  }
-  stale.forEach((key) => {
+    if (!key?.startsWith(JOURNAL_PREFIX)) continue;
     try {
       local.removeItem(key);
     } catch {
       // Best effort.
     }
-  });
+  }
 }
 
 function parseJournal(key: string, text: string): { id: string; entry: JournalOperation } | null {
