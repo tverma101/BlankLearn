@@ -339,7 +339,10 @@ export function supportsJsonSchema(provider: ProviderId, model = '', info?: Mode
   return false;
 }
 
-export type ChatTurn = { role: 'user' | 'assistant'; content: string };
+/** One image carried by a user turn, as base64 for the provider's wire format (built at send time, never stored). */
+export type ChatImagePart = { mime: string; data: string };
+
+export type ChatTurn = { role: 'user' | 'assistant'; content: string; images?: readonly ChatImagePart[] };
 
 /** A tool the model may call, described once and mapped to each provider's wire format. */
 export type AssistantTool = {
@@ -427,6 +430,14 @@ function openAiMessages(system: string, turns: readonly AgentTurn[]): unknown[] 
         ...('reasoningContent' in t && t.reasoningContent ? { reasoning_content: t.reasoningContent } : {}),
         tool_calls: callsOf(t).map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments || '{}' } }))
       });
+    else if (t.role === 'user' && t.images?.length)
+      out.push({
+        role: 'user',
+        content: [
+          { type: 'text', text: t.content },
+          ...t.images.map((img) => ({ type: 'image_url', image_url: { url: `data:${img.mime};base64,${img.data}` } }))
+        ]
+      });
     else out.push({ role: t.role, content: t.content });
   }
   return out;
@@ -451,6 +462,11 @@ function anthropicMessages(turns: readonly AgentTurn[]): AnthropicMessage[] {
       add('assistant', [
         ...(t.content ? [{ type: 'text', text: t.content }] : []),
         ...callsOf(t).map((c) => ({ type: 'tool_use', id: c.id, name: c.name, input: argsObject(c.arguments) }))
+      ]);
+    else if (t.role === 'user' && t.images?.length)
+      add('user', [
+        ...(t.content ? [{ type: 'text', text: t.content }] : []),
+        ...t.images.map((img) => ({ type: 'image', source: { type: 'base64', media_type: img.mime, data: img.data } }))
       ]);
     else if (out[out.length - 1]?.role === t.role) add(t.role, [{ type: 'text', text: t.content }]);
     else out.push({ role: t.role, content: t.content });
@@ -479,6 +495,11 @@ function geminiContents(turns: readonly AgentTurn[]): GeminiContent[] {
           functionCall: { ...(c.id.startsWith(GEMINI_LOCAL_ID) ? {} : { id: c.id }), name: c.name, args: argsObject(c.arguments) },
           ...(c.signature ? { thoughtSignature: c.signature } : {})
         }))
+      ]);
+    else if (t.role === 'user' && t.images?.length)
+      add('user', [
+        ...(t.content ? [{ text: t.content }] : []),
+        ...t.images.map((img) => ({ inlineData: { mimeType: img.mime, data: img.data } }))
       ]);
     else add(t.role === 'assistant' ? 'model' : 'user', [{ text: t.content }]);
   }
@@ -525,7 +546,7 @@ export function buildRequest(req: ChatRequest): { url: string; init: { method: '
       };
     case 'gemini':
       return {
-        url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
+        url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.replace(/^models\//, ''))}:streamGenerateContent?alt=sse`,
         init: {
           method: 'POST',
           headers: { ...json, 'x-goog-api-key': req.apiKey },
@@ -607,6 +628,10 @@ function contentText(value: unknown): string {
     .join('');
 }
 
+/** A streamed error message: an object with a message, or a plain string (some compatible servers send the latter). */
+const streamError = (value: Record<string, unknown>): string | undefined =>
+  isRecord(value.error) && typeof value.error.message === 'string' ? value.error.message : typeof value.error === 'string' ? value.error : undefined;
+
 /** Text (or an error) carried by one streamed event. */
 export function readDelta(provider: ProviderId, event: SseEvent): { text?: string; error?: string; done?: boolean } {
   if (event.data === '[DONE]') return { done: true };
@@ -617,10 +642,15 @@ export function readDelta(provider: ProviderId, event: SseEvent): { text?: strin
     return {};
   }
   if (!isRecord(value)) return {};
-  const error = isRecord(value.error) && typeof value.error.message === 'string' ? value.error.message : undefined;
+  const error = streamError(value);
   if (error) return { error };
   const wire = providerInfo(provider).wire;
   if (wire === 'anthropic') {
+    if (value.type === 'message') {
+      const blocks = Array.isArray(value.content) ? value.content : [];
+      const text = blocks.map((b: unknown) => (isRecord(b) && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('');
+      return text ? { text } : {};
+    }
     if (value.type === 'message_stop') return { done: true };
     const delta = value.delta;
     return isRecord(delta) && delta.type === 'text_delta' && typeof delta.text === 'string' ? { text: delta.text } : {};
@@ -754,12 +784,21 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
       return [];
     }
     if (!isRecord(value)) return [];
-    const error = isRecord(value.error) && typeof value.error.message === 'string' ? value.error.message : undefined;
+    const error = streamError(value);
     if (error) return [{ type: 'error', message: error }];
     const out: StreamEvent[] = [];
     const wire = providerInfo(provider).wire;
 
     if (wire === 'anthropic') {
+      // A whole message (the stream request was ignored) carries its text blocks at once.
+      if (Array.isArray(value.content)) {
+        for (const block of value.content) {
+          if (isRecord(block) && block.type === 'text' && typeof block.text === 'string') out.push({ type: 'text', text: block.text });
+        }
+        if (typeof value.stop_reason === 'string') out.push({ type: 'finish', reason: value.stop_reason });
+        out.push(...finish(), { type: 'done' });
+        return out;
+      }
       const index = typeof value.index === 'number' ? value.index : -1;
       if (value.type === 'content_block_start' && isRecord(value.content_block) && value.content_block.type === 'tool_use') {
         const id = typeof value.content_block.id === 'string' ? value.content_block.id : `toolu_${index}`;
@@ -900,8 +939,17 @@ function failureLead(label: string, keyless: boolean, status: number): string {
   return `${label} returned an error (${status}).`;
 }
 
+/** "Try again in about N minutes." from a Retry-After delay-seconds header, when present. */
+function retryHint(res: Pick<Response, 'headers'>): string {
+  const secs = +(res.headers.get('retry-after') ?? '');
+  return secs > 0 ? ` Retry in about ${Math.max(1, Math.ceil(secs / 60))} min.` : '';
+}
+
 /** A readable reason for a failed provider response. */
-export async function describeFailure(res: Pick<Response, 'status' | 'text'>, req: Pick<ChatRequest, 'provider' | 'apiKey'>): Promise<string> {
+export async function describeFailure(
+  res: Pick<Response, 'status' | 'text' | 'headers'>,
+  req: Pick<ChatRequest, 'provider' | 'apiKey'>
+): Promise<string> {
   let detail = '';
   try {
     const raw = await res.text();
@@ -916,14 +964,16 @@ export async function describeFailure(res: Pick<Response, 'status' | 'text'>, re
         else if (Array.isArray(err.errors) && isRecord(err.errors[0]) && typeof err.errors[0].message === 'string') detail = err.errors[0].message;
       }
     } catch {
-      detail = raw.slice(0, 200);
+      // A gateway or proxy error page is markup, not a message: never show it raw.
+      detail = /^\s*</.test(raw) ? '' : raw.slice(0, 200);
     }
   } catch {
     detail = '';
   }
   const { label, access } = providerInfo(req.provider);
   const lead = failureLead(label, access === 'keyless', res.status);
-  return redact(detail ? `${lead} ${detail.slice(0, 300)}` : lead, req.apiKey);
+  const hint = res.status === 429 ? retryHint(res) : '';
+  return redact(detail ? `${lead} ${detail.slice(0, 300)}${hint}` : `${lead}${hint}`, req.apiKey);
 }
 
 /**
@@ -952,10 +1002,12 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
   const reader = createStreamReader(req.provider);
   const decoder = new TextDecoder();
   let buffer = '';
+  let finished = false;
   /** Yields the events; true once the reply has said it is done. */
   const handle = function* (events: readonly StreamEvent[]): Generator<StreamEvent, boolean> {
     for (const event of events) {
       if (event.type === 'error') throw new AiError(redact(`${info.label}: ${event.message}`, req.apiKey));
+      if (event.type === 'finish') finished = true;
       if (event.type === 'done') return true;
       yield event;
     }
@@ -987,6 +1039,9 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
       if (yield* handle(drain(events))) return;
       if (done) {
         yield* handle(reader.finish());
+        // No finish reason and no done marker: the stream was cut off. What
+        // arrived has been yielded; fail rather than pass it off as complete.
+        if (!finished) throw new AiError(`${info.label} stopped mid-reply.`);
         return;
       }
     }

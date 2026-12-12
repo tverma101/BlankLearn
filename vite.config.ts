@@ -157,6 +157,11 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // Build output, Wrangler state and docs never feed the dev page; watching
+    // them only burns CPU on every build or deploy run beside `npm run dev`.
+    watch: {
+      ignored: ['**/dist*/**', '**/.wrangler/**', '**/test-results/**', '**/playwright-report/**', '**/docs/**']
+    },
     proxy: {
       '/api': `http://localhost:${apiPort}`
     }
@@ -202,6 +207,11 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // Worker threads start faster and use less memory than forked processes,
+    // and half the cores keeps the machine usable while tests run (several
+    // checkouts often test at once). VITEST_MAX_WORKERS overrides it, e.g. in CI.
+    pool: 'threads',
+    maxWorkers: process.env.VITEST_MAX_WORKERS || '50%',
     globals: true,
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx']
   }

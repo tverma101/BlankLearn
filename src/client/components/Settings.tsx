@@ -89,9 +89,25 @@ export default function Settings({ section, onSection, settings, onChange, setCo
     else if (which === 'delete') deleteAllButton.current?.focus();
   };
   const onConfirmKey = (event: React.KeyboardEvent) => {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    cancelConfirm();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelConfirm();
+      return;
+    }
+    // Keep Tab inside the confirm: an alertdialog whose focus can tab out
+    // to the page behind it (and then ignore Escape) strands the learner.
+    if (event.key !== 'Tab') return;
+    const focusables = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')];
+    if (focusables.length === 0) return;
+    const first = focusables[0]!;
+    const last = focusables[focusables.length - 1]!;
+    if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    } else if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    }
   };
   const statusRef = useRef<HTMLParagraphElement>(null);
   /** Set when an action removed the control that had focus; the status line takes it. */
@@ -334,6 +350,12 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                       </label>
                     </>
                   )}
+                  {pendingContents && !!pending.chatImagesOmitted && (
+                    <p>
+                      Chat pictures aren’t included in backups ({pending.chatImagesOmitted} left out), so restored chats keep their words and
+                      picture names, but the pictures themselves are gone.
+                    </p>
+                  )}
                   {pendingContents && pending.dropped.length > 0 && (
                     <>
                       <p>
@@ -481,6 +503,18 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   onChange={(v) => onChange({ ...settings, confirmSaves: v === 'ask' })}
                 />
               </Row>
+              <Row label="Explainer" hint="Answers questions with the answer first, clear steps and one next thing to study. Only explanations, never the study material itself.">
+                <Choice<'on' | 'off'>
+                  name="explainer"
+                  label="Explainer"
+                  value={settings.ai.explainerEnabled === false ? 'off' : 'on'}
+                  options={[
+                    { id: 'on', label: 'On' },
+                    { id: 'off', label: 'Off' }
+                  ]}
+                  onChange={(v) => onChange({ ...settings, ai: { ...settings.ai, explainerEnabled: v === 'on' } })}
+                />
+              </Row>
             </section>
           )}
 
@@ -509,7 +543,14 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 <p>
                   Your browser talks to the provider you connected directly, and that provider bills your account. It receives what you send:
                   your message or request, the notes you attach or it looks up for you, and, in Ask AI, the titles and ids of your folders, notes, sets and quizzes so answers can link to them.
-                  It can save new notes, sets, quizzes and folders for you, each with Undo; it can never delete or overwrite your work.
+                  It can save new notes, sets, quizzes and folders for you, move them, and change study settings like stars, exam dates and difficulty, each with Undo; it can never delete or overwrite your work.
+                </p>
+                <h4 className="settings-sub">Credits</h4>
+                <p>
+                  Explainer style adapted from ayghri's open-source answer-style skill (MIT).{' '}
+                  <a href={`${import.meta.env.BASE_URL}third-party-licenses.txt`} target="_blank" rel="noreferrer noopener">
+                    Third-party licences
+                  </a>
                 </p>
               </div>
             </section>

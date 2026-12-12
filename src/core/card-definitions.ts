@@ -426,7 +426,8 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
 }
 
 export function listDefinition(text: string): DefinitionCandidate | null {
-  const m = /^(.{2,60}?)\s*(?::|\s[–—-])\s+(.+)$/u.exec(text);
+  // A colon or dash needs a space after it (so `10:30` is no card); a tab is enough alone.
+  const m = /^(.{2,60}?)(?:\s*(?::|\s[–—-])\s+|[ ]*\t\s*)(.+)$/u.exec(text);
   if (!m) return null;
   const term = cleanTerm(m[1] as string);
   const definition = trimDefinition(m[2] as string);
@@ -449,7 +450,8 @@ const LINE_LABELS = new Set([
 ]);
 
 /**
- * A plain paragraph typed as a glossary: every line is `Term: definition`.
+ * A plain paragraph typed as a glossary: every line is `Term: definition`
+ * (or the dash and tab forms pasted glossaries arrive in).
  * One line that isn't makes the whole paragraph ordinary prose, so a colon
  * inside a sentence never becomes a card.
  */
@@ -461,7 +463,7 @@ export function definitionLines(text: string): DefinitionCandidate[] | null {
     offset += line.length + 1;
     if (!line.trim()) continue;
     // `**Term**: …` lines are explicit cards and keep their own path.
-    const def = /^(?!\*\*|__)[^:]{2,60}:\s/u.test(line.trim()) ? listDefinition(line.trim()) : null;
+    const def = /^(?!\*\*|__)[^:\t]{2,60}(?::\s|\s[–—-]\s|\t)/u.test(line.trim()) ? listDefinition(line.trim()) : null;
     if (
       !def ||
       /[,;.!?]/u.test(def.term) ||

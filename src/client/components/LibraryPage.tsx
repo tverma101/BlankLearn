@@ -4,7 +4,7 @@
  * a folder, or moved from the keyboard with "Move to folder".
  */
 import { clientStorage } from '../clientStorage';
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { CardPair, SetBackup } from '../cardIO';
 import { LIBRARY_SORT_KEY, LIBRARY_SORTS, readLibrarySort, sortLibrary, type LibrarySort } from '../librarySort';
 import {
@@ -28,6 +28,7 @@ import { activeReviewItems, dueCount, quizDueCount, quizzesDueCount } from '../p
 import { DEFAULT_EXAM_CAPACITY, MAX_EXAM_CAPACITY, todayInputValue, validExamCapacity, validExamDate } from '../exam';
 import { loadRecent, type RecentQuiz } from '../recent';
 import { loadProgress } from '../studyStore';
+import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
 import { TOP_BOX } from '../../core/review';
 import EmptyState from './EmptyState';
 import FolderArt, { itemsText } from './FolderArt';
@@ -129,6 +130,22 @@ function menuKeys(event: KeyboardEvent<HTMLElement>, close: () => void, focusBac
   }
 }
 
+/**
+ * Put focus back on a row's Move button when its popover closes. The row
+ * may be gone by then (moved out of the folder being browsed); only then
+ * fall back to the main panel instead of stranding focus on <body>.
+ */
+function focusMoveTrigger(trigger: HTMLElement | null) {
+  trigger?.focus();
+  requestAnimationFrame(() => {
+    if (trigger?.isConnected) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) {
+      document.getElementById('document-panel')?.focus({ preventScroll: false });
+    }
+  });
+}
+
 /** Close a menu when a press lands outside it. */
 function useOutsideClose(ref: { current: HTMLElement | null }, open: boolean, close: () => void) {
   useEffect(() => {
@@ -225,11 +242,21 @@ export default function LibraryPage(props: LibraryPageProps) {
     ...notes.map((note) => ({ kind: 'note' as const, id: note.id, title: noteTitle(note), folderId: inFolder(note.folderId), updatedAt: note.updatedAt, note })),
     ...quizzes.map((quiz) => ({ kind: 'quiz' as const, id: quiz.id, title: quiz.title, folderId: inFolder(quiz.folderId), updatedAt: quiz.updatedAt, quiz }))
   ];
+  // Folded once per library contents, not per search keystroke: a restored
+  // library can hold tens of megabytes of note text.
+  const foldedById = useMemo(() => {
+    const map = new Map<string, { title: string; body: string }>();
+    for (const set of sets) map.set(set.id, { title: fold(set.title), body: fold(set.sourceMarkdown ?? '') });
+    for (const note of notes) map.set(note.id, { title: fold(noteTitle(note)), body: fold(note.body ?? '') });
+    for (const quiz of quizzes) {
+      const quizText = quiz.questions.map((q) => `${q.prompt} ${q.choices.join(' ')} ${q.why}`).join(' ');
+      map.set(quiz.id, { title: fold(quiz.title), body: fold(quizText) });
+    }
+    return map;
+  }, [sets, notes, quizzes]);
   const matches = (item: Item): boolean => {
-    if (item.kind === 'set') return fold(item.title).includes(query) || fold(item.set?.sourceMarkdown ?? '').includes(query);
-    if (item.kind === 'note') return fold(item.title).includes(query) || fold(item.note?.body ?? '').includes(query);
-    const quizText = item.quiz?.questions.map((q) => `${q.prompt} ${q.choices.join(' ')} ${q.why}`).join(' ') ?? '';
-    return fold(item.title).includes(query) || fold(quizText).includes(query);
+    const folded = foldedById.get(item.id);
+    return Boolean(folded && (folded.title.includes(query) || folded.body.includes(query)));
   };
   const scoped = searching ? allItems.filter(matches) : allItems.filter((i) => i.folderId === currentId);
   const shownFolders = searching
@@ -310,22 +337,44 @@ export default function LibraryPage(props: LibraryPageProps) {
     });
   };
 
+  /** A delete unmounts the button that had focus; land on the heading instead of <body>. */
+  const focusHeadingIfStranded = () => {
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body || !active.isConnected) {
+        document.getElementById('library-heading')?.focus({ preventScroll: false });
+      }
+    });
+  };
+
   const deleteNote = (note: Note) => {
+    const media = mediaAssetsForMarkdown([note.body]);
     noteStore.remove(note.id);
+    sweepOrphanMediaSoon(mediaIdsIn([note.body]));
     const title = noteTitle(note);
     showToast({
       text: `Deleted ${title}.`,
-      undo: () => noteStore.put(note),
+      undo: () => {
+        restoreMediaAssets(media);
+        noteStore.put(note);
+      },
       group: { key: 'delete-notes', count: 1, label: (n) => `Deleted ${n} notes.` }
     });
+    focusHeadingIfStranded();
   };
   const deleteQuiz = (quiz: Quiz) => {
+    const media = mediaAssetsForMarkdown([JSON.stringify(quiz)]);
     quizStore.remove(quiz.id);
+    sweepOrphanMediaSoon(mediaIdsIn([JSON.stringify(quiz)]));
     showToast({
       text: `Deleted ${quiz.title}.`,
-      undo: () => quizStore.put(quiz),
+      undo: () => {
+        restoreMediaAssets(media);
+        quizStore.put(quiz);
+      },
       group: { key: 'delete-quizzes', count: 1, label: (n) => `Deleted ${n} quizzes.` }
     });
+    focusHeadingIfStranded();
   };
 
   /** Deleting a folder moves everything in it to its parent; Undo puts it all back. */
@@ -366,6 +415,7 @@ export default function LibraryPage(props: LibraryPageProps) {
         });
       }
     });
+    focusHeadingIfStranded();
   };
 
   /** A refused name (already taken beside it) says why and keeps the field open to fix. */
@@ -755,7 +805,7 @@ export default function LibraryPage(props: LibraryPageProps) {
         </nav>
       )}
       <div className="page-head-row">
-        <h2 id="library-heading" className="page-title">
+        <h2 id="library-heading" className="page-title" tabIndex={-1}>
           {currentFolder?.name ?? 'Library'}
         </h2>
         <div className="page-tools lib-tools">
@@ -1111,7 +1161,13 @@ export default function LibraryPage(props: LibraryPageProps) {
                       aria-expanded={moveFor === key}
                       onClick={() => {
                         setBulkMoveOpen(false);
+                        const opening = moveFor !== key;
                         setMoveFor((at) => (at === key ? null : key));
+                        // Land in the picker, not back on the page behind it:
+                        // the next tabbable after this button is Delete.
+                        if (opening) {
+                          requestAnimationFrame(() => document.getElementById(`move-${key}`)?.focus());
+                        }
                       }}
                     >
                       Move
@@ -1124,6 +1180,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                         if (item.kind === 'set') {
                           props.onDeleteSets([item.id]);
                           setSelected((list) => list.filter((id) => id !== item.id));
+                          focusHeadingIfStranded();
                         } else if (item.kind === 'note' && item.note) deleteNote(item.note);
                         else if (item.kind === 'quiz' && item.quiz) deleteQuiz(item.quiz);
                       }}
@@ -1152,11 +1209,20 @@ export default function LibraryPage(props: LibraryPageProps) {
                           label={`Folder for ${item.title}`}
                           value={item.folderId}
                           onChange={(folderId) => {
+                            const trigger = document.querySelector<HTMLElement>('.lib-row-move[aria-expanded="true"]');
                             moveItem(item, folderId);
                             setMoveFor(null);
+                            focusMoveTrigger(trigger);
                           }}
                         />
-                        <button type="button" className="btn btn-link" onClick={() => setMoveFor(null)}>
+                        <button
+                          type="button"
+                          className="btn btn-link"
+                          onClick={(event) => {
+                            focusMoveTrigger(event.currentTarget.closest('li')?.querySelector<HTMLElement>('.lib-row-move') ?? null);
+                            setMoveFor(null);
+                          }}
+                        >
                           Cancel
                         </button>
                       </span>
@@ -1201,7 +1267,11 @@ export default function LibraryPage(props: LibraryPageProps) {
               ref={bulkMoveButtonRef}
               className="btn btn-link"
               aria-expanded={bulkMoveOpen}
-              onClick={() => setBulkMoveOpen((open) => !open)}
+              onClick={() => {
+                const opening = !bulkMoveOpen;
+                setBulkMoveOpen((open) => !open);
+                if (opening) requestAnimationFrame(() => document.getElementById('bulk-move-folder')?.focus());
+              }}
             >
               Move to…
             </button>
@@ -1211,11 +1281,20 @@ export default function LibraryPage(props: LibraryPageProps) {
               onClick={() => {
                 props.onDeleteSets(selectedSets.map((s) => s.id));
                 setSelected([]);
+                focusHeadingIfStranded();
               }}
             >
               Delete
             </button>
-            <button type="button" className="toast-x" aria-label="Clear selection" onClick={() => setSelected([])}>
+            <button
+              type="button"
+              className="toast-x"
+              aria-label="Clear selection"
+              onClick={() => {
+                setSelected([]);
+                focusHeadingIfStranded();
+              }}
+            >
               ×
             </button>
           </div>
@@ -1243,7 +1322,9 @@ export default function LibraryPage(props: LibraryPageProps) {
                 onChange={(folderId) => {
                   const moving = selectedSets.filter((s) => inFolder(s.folderId) !== folderId);
                   setBulkMoveOpen(false);
+                  // Clearing the ticks unmounts the bulk bar and this picker.
                   setSelected([]);
+                  focusHeadingIfStranded();
                   if (!moving.length) return;
                   const ids = moving.map((s) => s.id);
                   const before = moving.map((s) => ({ id: s.id, folderId: inFolder(s.folderId) }));
@@ -1257,7 +1338,14 @@ export default function LibraryPage(props: LibraryPageProps) {
                   });
                 }}
               />
-              <button type="button" className="btn btn-link" onClick={() => setBulkMoveOpen(false)}>
+              <button
+                type="button"
+                className="btn btn-link"
+                onClick={() => {
+                  setBulkMoveOpen(false);
+                  bulkMoveButtonRef.current?.focus();
+                }}
+              >
                 Cancel
               </button>
             </div>

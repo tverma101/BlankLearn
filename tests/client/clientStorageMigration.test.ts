@@ -62,4 +62,46 @@ describe('first localStorage migration with another tab (#275)', () => {
     expect(next.clientStorage.getItem(SETTINGS_KEY)).toBe(late);
     expect(localStorage.getItem(SETTINGS_KEY)).toBeNull();
   });
+
+  it('leaves the old localStorage library usable when IndexedDB cannot open (#275)', async () => {
+    const legacy = JSON.stringify([{ id: 'note0000', title: 'Legacy', body: 'still here', folderId: null, createdAt: 1, updatedAt: 1 }]);
+    localStorage.setItem(NOTES_KEY, legacy);
+
+    // The open request fails outright (private mode), then the blocked form
+    // (another tab holding an older database): both must fall back the same way.
+    const failOpen = (fire: 'error' | 'blocked') =>
+      vi.spyOn(indexedDB, 'open').mockImplementation((() => {
+        const request = {
+          error: new Error('IndexedDB unavailable'),
+          result: undefined,
+          onsuccess: null as null | (() => void),
+          onerror: null as null | (() => void),
+          onblocked: null as null | (() => void),
+          onupgradeneeded: null as null | (() => void)
+        };
+        queueMicrotask(() => {
+          if (fire === 'error') request.onerror?.();
+          else request.onblocked?.();
+        });
+        return request as unknown as IDBOpenDBRequest;
+      }) as typeof indexedDB.open);
+
+    for (const fire of ['error', 'blocked'] as const) {
+      const spy = failOpen(fire);
+      try {
+        vi.resetModules();
+        const storage = await import('../../src/client/clientStorage');
+        await storage.initClientStorage();
+        expect(storage.clientStorageKind()).toBe('localstorage');
+        expect(storage.clientStorage.getItem(NOTES_KEY)).toBe(legacy);
+        const updated = JSON.stringify([{ id: 'note0000', title: 'Legacy', body: 'edited on the fallback', folderId: null, createdAt: 1, updatedAt: 2 }]);
+        storage.clientStorage.setItem(NOTES_KEY, updated);
+        expect(localStorage.getItem(NOTES_KEY)).toBe(updated);
+      } finally {
+        spy.mockRestore();
+        localStorage.setItem(NOTES_KEY, legacy);
+      }
+    }
+    localStorage.clear();
+  });
 });

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildServer } from '../../src/server/app.js';
 import worker, { type Env } from '../../src/server/worker.js';
+import { BODY_LIMIT_BYTES } from '../../src/server/routes.js';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample.js';
 import type { GenerateResponse } from '../../src/core/types.js';
 
@@ -209,5 +210,67 @@ describe('Worker static fallback policy', () => {
     );
     expect(head.status).toBe(404);
     expect(await head.text()).toBe('');
+  });
+});
+
+describe('Worker request body limit', () => {
+  /** A chunked JSON body with no truthful content-length, produced lazily chunk by chunk. */
+  function chunkedJson(chunks: number, chunkBytes: number) {
+    let produced = 0;
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (produced >= chunks) {
+          controller.close();
+          return;
+        }
+        produced += 1;
+        controller.enqueue(new Uint8Array(chunkBytes).fill(120));
+      },
+      cancel() {
+        cancelled = true;
+      }
+    });
+    const request = new Request(`${ORIGIN}/api/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: stream,
+      // Node's fetch requires this flag for a stream body; workerd ignores it.
+      duplex: 'half'
+    } as RequestInit);
+    return { request, produced: () => produced, cancelled: () => cancelled };
+  }
+
+  it('refuses an over-limit chunked body without buffering it all', async () => {
+    const chunkBytes = 64 * 1024;
+    const chunks = Math.ceil((BODY_LIMIT_BYTES * 4) / chunkBytes);
+    const { request, produced, cancelled } = chunkedJson(chunks, chunkBytes);
+    const response = await worker.fetch(request, env);
+    expect(response.status).toBe(413);
+    expect(((await response.json()) as { code?: string }).code).toBe('PAYLOAD_TOO_LARGE');
+    // The stream was abandoned as soon as the limit was crossed, not read to
+    // the end into memory first.
+    expect(cancelled()).toBe(true);
+    expect(produced()).toBeLessThan(chunks);
+  });
+
+  it('still reads a small chunked body', async () => {
+    const payload = JSON.stringify({ sourceMarkdown: 'Entropy increases in an isolated system.', difficulty: 50 });
+    const bytes = new TextEncoder().encode(payload);
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, 10));
+        controller.enqueue(bytes.subarray(10));
+        controller.close();
+      }
+    });
+    const request = new Request(`${ORIGIN}/api/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: stream,
+      duplex: 'half'
+    } as RequestInit);
+    const response = await worker.fetch(request, env);
+    expect(response.status).toBe(200);
   });
 });

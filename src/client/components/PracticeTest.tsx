@@ -199,6 +199,22 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
     if (result) resultRef.current?.focus();
   }, [result]);
 
+  // Starting replaces the Start button (and discarding the Discard button),
+  // which would drop keyboard focus on the page body; land on the paper, or
+  // back on the setup heading. Only when focus was actually stranded.
+  const optionsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const hadPaperRef = useRef(false);
+  useEffect(() => {
+    const hadPaper = hadPaperRef.current;
+    hadPaperRef.current = Boolean(paper);
+    if (!paper && hadPaper) {
+      optionsHeadingRef.current?.focus({ preventScroll: false });
+      return;
+    }
+    const stranded = !document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected;
+    if (paper && !result && stranded) paperRef.current?.focus({ preventScroll: false });
+  }, [paper, result]);
+
   // Once every question is answered the question is settled; clearing one later must not re-raise it.
   const allAnswered = paper !== null && answered === paper.questions.length;
   useEffect(() => {
@@ -208,7 +224,7 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
   if (!paper) {
     return (
       <section className="card sheet test-options" aria-labelledby="test-options-heading">
-        <h3 id="test-options-heading" className="card-title">
+        <h3 id="test-options-heading" className="card-title" ref={optionsHeadingRef} tabIndex={-1}>
           Practice test
         </h3>
         <div className="opt-row" role="group" aria-label="Questions">
@@ -297,7 +313,7 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
           ))}
         </div>
       )}
-      <section className="card sheet test-paper" aria-label="Practice test" ref={paperRef}>
+      <section className="card sheet test-paper" aria-label="Practice test" ref={paperRef} tabIndex={-1}>
         {paper.questions.map((q, index) => (
           <Question key={q.id} q={q} number={index + 1} answer={answers[q.id]} result={byId.get(q.id)} onAnswer={(v) => set(q.id, v)} onAsk={onAsk} />
         ))}
@@ -374,6 +390,24 @@ function Question({ q, number, answer, result, onAnswer, onAsk }: QuestionProps)
   const graded = Boolean(result);
   const headId = `${q.id}-text`;
   const ask = q.answerSide === 'term' ? 'term' : 'definition';
+  // Radiogroup arrows, as on a native radio group: move focus and pick.
+  // The picked option (or the first) is the group's one tab stop.
+  const radioValues: TestAnswer[] =
+    q.type === 'true-false' ? [true, false] : q.type === 'choice' ? q.options.map((_, i) => i) : [];
+  const moveRadio = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (graded) return;
+    const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+    const at = radios.indexOf(document.activeElement as HTMLElement);
+    const step: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+    let next: number | null = null;
+    if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = radios.length - 1;
+    else if (at >= 0 && step[event.key]) next = (at + step[event.key] + radios.length) % radios.length;
+    if (next === null || radioValues[next] === undefined) return;
+    event.preventDefault();
+    radios[next]?.focus();
+    onAnswer(radioValues[next]);
+  };
   return (
     <div className={`q${result ? (result.correct ? ' is-correct' : ' is-incorrect') : ''}`} data-qid={q.id}>
       <div className="q-head">
@@ -400,7 +434,7 @@ function Question({ q, number, answer, result, onAnswer, onAsk }: QuestionProps)
       )}
 
       {(q.type === 'choice' || q.type === 'true-false') && (
-        <div className="q-body opts" role="radiogroup" aria-labelledby={headId}>
+        <div className="q-body opts" role="radiogroup" aria-labelledby={headId} onKeyDown={moveRadio}>
           {q.type === 'true-false' && (
             <p className="q-shown">
               <span className="meta">{ask}:</span> <Md>{q.shown}</Md>
@@ -410,7 +444,7 @@ function Question({ q, number, answer, result, onAnswer, onAsk }: QuestionProps)
             const value: TestAnswer = q.type === 'choice' ? i : i === 0;
             const picked = answer === value;
             return (
-              <button key={i} type="button" role="radio" aria-checked={picked} disabled={graded} className={`opt${picked ? ' is-picked' : ''}`} onClick={() => onAnswer(value)}>
+              <button key={i} type="button" role="radio" aria-checked={picked} disabled={graded} tabIndex={picked || (answer === undefined && i === 0) ? 0 : -1} className={`opt${picked ? ' is-picked' : ''}`} onClick={() => onAnswer(value)}>
                 <b>{q.type === 'choice' ? LETTERS[i] : i === 0 ? 't' : 'f'}</b>
                 <Md>{option}</Md>
               </button>

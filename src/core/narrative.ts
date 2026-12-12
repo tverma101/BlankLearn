@@ -187,6 +187,9 @@ const ABBREVIATION_WORDS = new Set(
 );
 
 function endsWithAbbreviation(raw: string): boolean {
+  // The match must end in a period; checking first keeps the unanchored
+  // pattern from rescanning a long unpunctuated fragment at every position.
+  if (!raw.trimEnd().endsWith('.')) return false;
   const word = /([A-Za-z][A-Za-z.]*)\.$/.exec(raw.trimEnd());
   if (!word) return false;
   const text = word[1] as string;

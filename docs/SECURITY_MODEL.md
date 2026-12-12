@@ -72,7 +72,9 @@ browser reports offline) the client sends the same request to a dedicated
 Web Worker (`src/client/offline/`) that runs the server route table
 (`src/server/routes.ts`) over `src/core/` in the browser. HTTP error
 responses never fall back, and `/api/health` never does either on a server
-deployment (it is the connectivity probe). The GitHub Pages and Cloudflare
+deployment (it is the connectivity probe). On a static build the probe
+instead reports the browser's own offline state, since the worker would
+always answer ok and the indicator would claim online. The GitHub Pages and Cloudflare
 (`npm run build:cloudflare`) builds have no API server, so they set
 `VITE_STATIC_ENGINE` and use the same worker and route table as the primary
 study engine rather than adding a hosted service. The exposure rules above hold unchanged: generate, test and learn
@@ -147,6 +149,26 @@ side panel while studying). It never touches the cloze engine, grading or answer
   back with later questions. (DeepSeek's API needs it back while the same reply
   is still using tools.) Provider error text is shown with any copy of the key
   replaced by `[your key]`, and errors are not saved.
+- **Pictures attached to chat messages** (`src/client/ai/chatImages.ts`) are
+  compacted before anything else happens: refused when the file or its pixel
+  count (read from the header, before decoding) is absurd, then downscaled to
+  a 1568px longest edge and re-encoded, which drops EXIF and GPS metadata.
+  The bytes are stored once as blobs in a separate IndexedDB database
+  (`blanklearn-chat-images`), referenced by id from the conversation — never
+  as base64 in the conversation JSON, localStorage or a backup. Per-chat
+  (25 MB) and overall (100 MB) budgets are enforced with a learner-visible
+  refusal when full, and deleting a chat frees its pictures. They are sent
+  only to models known to accept pictures (a text-only model is named before
+  sending, with the offer to send without them), and only the most recent few
+  image-bearing turns travel per request; older pictures are named in text.
+  Backups leave the bytes out and say so by count (`chatImagesOmitted`); a
+  restored chat keeps its words and picture names, and those pictures show as
+  unavailable. Deleting everything frees the picture database too.
+- **Long chats** (`src/client/components/Assistant.tsx`) mount only nearby
+  messages (with a "Show all" option, which screen-reader and find-in-page
+  users may prefer), batch streamed text to animation frames, and save chats
+  debounced and at stream end. Only what is sent to the model shrinks when a
+  chat is summarized; the full transcript stays on the device, scrollable.
 - **Recall accuracy check (AI-14, #168).** The deterministic check stays the
   default. Only when the learner presses **Check with AI** and then **Send to
   AI** does the browser send the first 6,000 characters of the write-up (the
@@ -194,10 +216,28 @@ side panel while studying). It never touches the cloze engine, grading or answer
   and Undo on a batch reverses every item that call made, newest first.
   Settings → "When AI saves something" → **Ask me** makes every write wait on
   that card instead. No tool can delete or overwrite anything, in either
-  setting. Undo removes only an item this chat made that is still exactly as
-  it was made, and restores a set's card edits only while they are exactly
-  what the add left; otherwise it says it can't. A card still waiting when Ask
-  AI closes or the page reloads comes back as cancelled.
+  setting. The study tools (`src/client/ai/studyTools.ts`, registered from
+  `tools.ts`) keep the same rule: they read a saved quiz's questions and a
+  set's cards by id, list what is due, make an engine blanks set from a saved
+  note, merge sets into a new set, duplicate an item as a new copy, star
+  cards, set exam-plan and difficulty settings, and open a screen the learner
+  sees. Star, exam-plan and difficulty changes are settings, restored by Undo
+  from the values they replaced; they never change notes or card text. Undo
+  removes only an item this chat made that is still exactly as it was made,
+  and restores a set's card edits only while they are exactly what the add
+  left; otherwise it says it can't. A card still waiting when Ask AI closes or
+  the page reloads comes back as cancelled.
+- **Explainer style (Ask AI explanations only).** When a learner asks a
+  question in Ask AI and the Explainer setting is on (Settings → AI, on by
+  default; "stop explainer" / "explainer on" switch it for one conversation),
+  the prompt adds a neutral answer-style adaptation of an open-source skill
+  (MIT; vendored for provenance in `src/client/ai/skills/i-have-adhd/`, with
+  the licence in the app's served `third-party-licenses.txt`). It shapes only
+  that reply's prose: answer first, numbered steps, one next study action.
+  It is never sent for a make/add/move turn, never shapes created cards,
+  notes, quizzes or packs, and never goes to Make with AI, recall feedback,
+  compaction or error text. Its safety rules outrank its brevity rules, and
+  it never mentions or assumes any condition about the learner.
 - **Prompt injection is not authority.** Notes, card text, provider errors and
   AI replies are untrusted input, and text inside a note could talk the model
   into a tool call. The worst that can do is add or move something the learner

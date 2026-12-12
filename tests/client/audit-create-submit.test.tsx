@@ -94,6 +94,13 @@ afterEach(() => {
 });
 
 describe('Make submit', () => {
+  it('caps a giant paste into the topic box', () => {
+    renderCreate(vi.fn().mockResolvedValue(undefined));
+    const area = screen.getByLabelText('What are you studying?') as HTMLTextAreaElement;
+    fireEvent.change(area, { target: { value: 'Cells '.repeat(40_000) } });
+    expect(area.value.length).toBe(100_000);
+  });
+
   it('starts one stream when Make is pressed twice during the reference fetch', async () => {
     const cardsFetch = deferred<Response>();
     let providerCalls = 0;

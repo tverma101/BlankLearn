@@ -174,6 +174,43 @@ describe('library page', () => {
     void quiz;
   });
 
+  it('does not refold every note body on each search keystroke', () => {
+    // A restored library can hold tens of megabytes of note text. Folding it
+    // all again per keystroke made typing in search freeze; the folded text
+    // is now built once per library contents.
+    const filler = 'filler word '.repeat(90_000);
+    const ids: string[] = [];
+    try {
+      for (let i = 1; i <= 8; i += 1) {
+        ids.push(createNote({ title: `Big ${i}`, body: `${filler} needleword end` }).id);
+      }
+      setup();
+      const search = screen.getByLabelText('Search library');
+      fireEvent.change(search, { target: { value: 'needle' } });
+      expect(screen.getByText('Big 1')).toBeTruthy();
+      // Deterministic check instead of timing: folding a body runs
+      // String.normalize on it, so count normalizations of large strings
+      // during the next keystroke; a memoized fold must do none.
+      const original = String.prototype.normalize;
+      let bigFolds = 0;
+      String.prototype.normalize = function (this: string) {
+        if (this.length > 100_000) bigFolds += 1;
+        return original.call(this, 'NFD');
+      };
+      try {
+        fireEvent.change(search, { target: { value: 'needleword' } });
+      } finally {
+        String.prototype.normalize = original;
+      }
+      expect(bigFolds).toBe(0);
+      expect(screen.getByText('Big 8')).toBeTruthy();
+    } finally {
+      // Too large to persist in this environment, so the store would keep
+      // them in memory and leak into later tests without this.
+      noteStore.remove(...ids);
+    }
+  });
+
   it('counts search matches against the type on the tab', () => {
     const rivers = makeSet('Rivers');
     createNote({ title: 'River notes', body: 'about rivers flowing' });
@@ -687,6 +724,30 @@ describe('moving and deleting rows', () => {
     expect(folderStore.get(biology.id)?.examCapacity).toBe(5);
   });
 
+  it('focuses the folder picker when a row move popover opens', async () => {
+    createNote({ title: 'Sunlight notes', body: 'plants' });
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Move Sunlight notes to folder' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Folder for Sunlight notes')));
+  });
+
+  it('returns focus to Move when a row move popover is cancelled or a folder is chosen', async () => {
+    const biology = createFolder('Biology')!;
+    // Filed in Biology and browsed there, so choosing Biology again keeps the row on screen.
+    createNote({ title: 'Sunlight notes', body: 'plants', folderId: biology.id });
+    setup({ folderId: biology.id, sets: [makeSet('Rivers')] });
+    const moveButton = screen.getByRole('button', { name: 'Move Sunlight notes to folder' });
+    fireEvent.click(moveButton);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Folder for Sunlight notes')).toBeNull();
+    expect(document.activeElement).toBe(moveButton);
+
+    fireEvent.click(moveButton);
+    fireEvent.change(await screen.findByLabelText('Folder for Sunlight notes'), { target: { value: biology.id } });
+    expect(screen.queryByLabelText('Folder for Sunlight notes')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(moveButton));
+  });
+
   it('dismisses a row move popover with Escape, returning focus to its Move button', () => {
     createNote({ title: 'Sunlight notes', body: 'plants' });
     setup({ sets: [makeSet('Rivers')] });
@@ -726,6 +787,17 @@ describe('moving and deleting rows', () => {
 
     pressUndo(props);
     expect(folderStore.get(unit.id)?.parentId).toBe(chemistry.id);
+  });
+
+  it('puts focus on the library heading when a row delete removes the focused button', async () => {
+    const rivers = makeSet('Rivers');
+    const { props, view } = setup({ sets: [rivers] });
+    const deleteButton = screen.getByRole('button', { name: 'Delete Rivers' });
+    deleteButton.focus();
+    fireEvent.click(deleteButton);
+    // The app removes the row; LibraryPage alone receives the shorter list.
+    view.rerender(<LibraryPage {...props} sets={[]} />);
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById('library-heading')));
   });
 
   it('deletes a set through the lead, keeping its name', () => {
@@ -800,6 +872,38 @@ describe('bulk actions', () => {
     fireEvent.click(moveButton);
     fireEvent.focusOut(screen.getByLabelText('Move selected sets to folder'), { relatedTarget: document.body });
     expect(screen.queryByLabelText('Move selected sets to folder')).toBeNull();
+  });
+
+  it('keeps keyboard focus when the bulk bar or its picker closes', async () => {
+    const biology = createFolder('Biology')!;
+    setup({ sets: [makeSet('Rivers'), makeSet('Lakes')] });
+    const tick = () => fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    const bar = () => within(screen.getByRole('toolbar', { name: 'Selected sets' }));
+    const heading = screen.getByRole('heading', { name: /library/i, level: 2 });
+
+    // Cancel returns to the Move button instead of the page body.
+    tick();
+    const moveButton = bar().getByRole('button', { name: 'Move to…' });
+    fireEvent.click(moveButton);
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    cancel.focus();
+    fireEvent.click(cancel);
+    expect(document.activeElement).toBe(moveButton);
+
+    // Choosing a folder clears the ticks, which unmounts the whole bar.
+    fireEvent.click(moveButton);
+    const picker = screen.getByLabelText('Move selected sets to folder');
+    picker.focus();
+    fireEvent.change(picker, { target: { value: biology.id } });
+    expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+
+    // Clearing the selection unmounts it too.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Lakes' }));
+    const clear = bar().getByRole('button', { name: 'Clear selection' });
+    clear.focus();
+    fireEvent.click(clear);
+    await waitFor(() => expect(document.activeElement).toBe(heading));
   });
 
   it('moves ticked sets back to the Library from the bulk picker', () => {

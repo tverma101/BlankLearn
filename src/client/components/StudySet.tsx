@@ -7,7 +7,7 @@ import { addCards, buildBackup, editCardProgress, fileStem, setBackupSizeProblem
 import { downloadTextFile } from '../exportAnki';
 import { reconcileProgressCards, recordOutcomes, today } from '../progress';
 import type { ExamSettings } from '../exam';
-import { mediaAssetsForMarkdown } from '../media';
+import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
 import { addAttempt, loadProgress, updateStoredProgress, type SetProgress } from '../studyStore';
 import { testOutcomes } from '../testOutcomes';
 import Arcade from './Arcade';
@@ -16,7 +16,6 @@ import Flashcards from './Flashcards';
 import Learn from './Learn';
 import Match, { formatTenths } from './Match';
 import NavIcon from './NavIcon';
-import PracticeTest from './PracticeTest';
 import ProgressPanel from './ProgressPanel';
 import SetCards from './SetCards';
 import type { OnAsk } from '../ai/ask';
@@ -24,6 +23,9 @@ import type { AiSettings } from '../ai/connections';
 
 // Recall's Markdown/math renderer is large and this mode is opened rarely.
 const Recall = lazy(() => import('./Recall'));
+// Practice test is a whole screen of its own; loading it lazily like Recall
+// keeps it out of the initial bundle (the budget has ~600 B of headroom).
+const PracticeTest = lazy(() => import('./PracticeTest'));
 
 /** A set's home (overview) or one of its study modes, each on its own page. */
 export type Mode = 'overview' | 'blanks' | 'flashcards' | 'learn' | 'test' | 'match' | 'arcade' | 'blocks' | 'recall';
@@ -232,8 +234,8 @@ export function SetCardList({
   overrides?: ManualOverrides;
   exam?: ExamSettings;
 }) {
-  const { cards, progress, updateProgress, source } = study;
-  const [undo, setUndo] = useState<{ card: StudyCard; before: CardEdits } | null>(null);
+  const { cards, progress, updateProgress, source, setId } = study;
+  const [undo, setUndo] = useState<{ card: StudyCard; before: CardEdits; media: Record<string, string> } | null>(null);
   const toggleStar = useCallback((id: string) => updateProgress((p) => ({ ...p, starred: toggle(p.starred, id) })), [updateProgress]);
   if (cards === null || !source) return null;
   return (
@@ -245,13 +247,18 @@ export function SetCardList({
       // The cards API takes at most MAX_CARDS cards and MAX_CARDS added rows.
       room={MAX_CARDS - Math.max(cards.length, progress.edits.added?.length ?? 0)}
       onEdit={(card, next) => {
-        if (!next) setUndo({ card, before: progress.edits });
+        // A deleted or replaced card's picture may now be unreferenced; sweep
+        // after saving, keeping the deleted card's payloads for Undo.
+        if (!next) setUndo({ card, before: progress.edits, media: mediaAssetsForMarkdown([card.term, card.definition]) });
         updateProgress((p) => editCardProgress(p, card, next));
+        // Only a saved set's edit reaches storage; an unsaved one still holds the card.
+        if (setId) sweepOrphanMediaSoon(mediaIdsIn([card.term, card.definition]));
       }}
       onAdd={(pairs) => updateProgress((p) => ({ ...p, edits: addCards(p.edits, pairs) }))}
       onUndoDelete={
         undo
           ? () => {
+              restoreMediaAssets(undo.media);
               updateProgress((p) => ({ ...p, edits: undoDelete(p.edits, undo.card, undo.before) }));
               setUndo(null);
             }
@@ -509,6 +516,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
   }
   if (mode === 'test') {
     return (
+      <Suspense fallback={<CardsLoading />}>
       <PracticeTest
         title={title}
         source={source}
@@ -527,6 +535,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
           });
         }}
       />
+      </Suspense>
     );
   }
   if (mode === 'recall') {

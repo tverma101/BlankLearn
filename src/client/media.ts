@@ -6,6 +6,7 @@
 
 import { clientStorage } from './clientStorage';
 import { newId } from './collection';
+import { persist } from './saveHealth';
 
 export const MEDIA_PREFIX = 'blanklearn:media:v1:';
 export const MEDIA_KEY_PATTERN = /^blanklearn:media:v1:[a-z0-9]{6,24}$/;
@@ -18,6 +19,8 @@ type StoredMedia = {
   v: 1;
   mime: string;
   data: string;
+  /** When the image was stored; the orphan sweep spares fresh images (see below). */
+  at?: number;
 };
 
 export type MediaReference = {
@@ -74,12 +77,22 @@ async function compressed(blob: Blob): Promise<Blob> {
 export async function saveMedia(blob: Blob, name = 'image'): Promise<{ id: string; markdown: string; dataUrl: string }> {
   if (!blob.type.startsWith('image/')) throw new Error('Choose an image file.');
   if (blob.size > MAX_SOURCE_BYTES) throw new Error('That image is over 20 MB. Export or crop it smaller first.');
+  // Header dimension check, loaded lazily like the other file parsers.
+  const { assertImageDimensionsSane } = await import('./imageDims');
+  await assertImageDimensionsSane(blob, name);
   const out = await compressed(blob);
+  // Refuse from the size alone before building a base64 string a third larger than the blob.
+  if (Math.ceil(out.size / 3) * 4 > MAX_STORED_BASE64_CHARS) {
+    throw new Error('That image stays too large after resizing. Crop or compress it first.');
+  }
   const data = await base64For(out);
   if (data.length > MAX_STORED_BASE64_CHARS) throw new Error('That image stays too large after resizing. Crop or compress it first.');
   const id = newId();
-  const stored: StoredMedia = { v: 1, mime: out.type || 'image/png', data };
-  clientStorage.setItem(mediaKey(id), JSON.stringify(stored));
+  const stored: StoredMedia = { v: 1, mime: out.type || 'image/png', data, at: Date.now() };
+  // Through the same save path as every collection: a refused write (full
+  // storage) stays pending for the "Not saved" banner and its retry, instead
+  // of throwing the browser's raw quota error into the card editor.
+  persist(mediaKey(id), () => JSON.stringify(stored));
   return { id, markdown: `![${cleanAlt(name)}](media:${id})`, dataUrl: `data:${stored.mime};base64,${data}` };
 }
 
@@ -158,9 +171,34 @@ export function mediaAssetsForMarkdown(texts: readonly string[]): Record<string,
   return out;
 }
 
+/**
+ * Ids of the pictures these Markdown texts reference: the candidates a delete
+ * hands to the sweep, so it only ever considers the deleted item's own images.
+ */
+export function mediaIdsIn(texts: readonly string[]): string[] {
+  const ids = new Set<string>();
+  for (const text of texts) for (const match of text.matchAll(/media:([a-z0-9]{6,24})/g)) ids.add(match[1] as string);
+  return [...ids];
+}
+
 /** True when a backup row is exactly the stored payload for the media id in its key. */
 export function validMediaSnapshot(key: string, value: unknown): boolean {
   return typeof value === 'string' && MEDIA_KEY_PATTERN.test(key) && value.length <= 1_000_000 && parseMediaAsset(value) !== null;
+}
+
+/**
+ * Ask for the orphan sweep (mediaSweep.ts) without blocking on it. Loaded
+ * lazily so the cleanup code stays out of the first screen's download;
+ * callers that offer Undo snapshot payloads first and restore them, so the
+ * sweep ordering against a quick Undo does not matter.
+ */
+export function sweepOrphanMediaSoon(candidates?: readonly string[]): void {
+  if (candidates && !candidates.length) return;
+  void import('./mediaSweep')
+    .then((m) => m.sweepOrphanMedia(candidates))
+    .catch(() => {
+      // A failed sweep leaves orphans for the next delete to collect.
+    });
 }
 
 /** Restore media rows from a set backup. Unknown or malformed rows are ignored. */

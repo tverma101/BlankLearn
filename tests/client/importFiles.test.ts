@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
-import { unzipSync, zipSync } from 'fflate';
+import { deflateSync, unzipSync, zipSync } from 'fflate';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { extractCards } from '../../src/core/facts';
@@ -228,8 +228,15 @@ describe('Anki .apkg import (issue #283)', () => {
   });
 
   it('turns field HTML into card text', () => {
-    expect(ankiHtmlToText('One<br>two &amp; <b>three</b> &#39;four&#39;')).toBe("One two & three 'four'");
+    expect(ankiHtmlToText('One<br>two &amp; <b>three</b> &#39;four&#39;')).toBe("One two & **three** 'four'");
+    expect(ankiHtmlToText('<strong>Strong</strong> and <em>emphasis</em> and <i>italics</i>')).toBe('**Strong** and *emphasis* and *italics*');
+    expect(ankiHtmlToText('caf&eacute; &rsquo;quoted&rsquo; &hellip; &copy; &deg;C &Eacute;tude')).toBe('café ’quoted’ … © °C Étude');
     expect(ankiHtmlToText('<img src="media/pic 1.jpg">after')).toBe('[image: pic 1.jpg] after');
+    // Anki writes MathJax delimiters; BlankLearn cards render $…$, so the
+    // backslash forms must convert instead of showing literally — except
+    // inside code, where they are just characters.
+    expect(ankiHtmlToText('Energy \\(x^{2}\\) and display \\[y=1\\] done')).toBe('Energy $x^{2}$ and display $$y=1$$ done');
+    expect(ankiHtmlToText('<code>\\(not math\\)</code>')).toBe('\\(not math\\)');
   });
 
   it('fails safely on malformed files', async () => {
@@ -451,6 +458,29 @@ describe('one damaged entry does not abort the whole zip import (MEDIUM 3)', () 
     const { notes, skipped } = await parseMarkdownZip(bytes);
     expect(notes.map((n) => n.title)).toEqual(['Before', 'After']);
     expect(skipped).toEqual([{ name: 'broken.md', reason: "couldn't be read (its zip entry is damaged)" }]);
+  });
+});
+
+describe('a zip that lies about unpacked sizes cannot exceed the total cap (zip bomb)', () => {
+  it('stops at the actual unpacked total, not the declared one', async () => {
+    // Each entry declares 10 unpacked bytes but really inflates to 300 KB.
+    // The declared total slips under the 20 MB gate, so only counting the
+    // actual bytes keeps the tab from holding ~27 MB of notes (and, with
+    // more entries, far more).
+    const body = 'x'.repeat(300_000);
+    const deflated = deflateSync(enc.encode(`# Note\n\n${body}\n`));
+    const entries = Array.from({ length: 90 }, (_, i) => ({
+      name: `Note${i}.md`,
+      data: deflated,
+      method: 8,
+      compressedSize: deflated.length,
+      unpackedSize: 10
+    }));
+    const { notes, skipped } = await parseMarkdownZip(craftedZip(entries));
+    const total = notes.reduce((n, note) => n + note.body.length, 0);
+    expect(notes.length).toBeGreaterThan(0);
+    expect(total).toBeLessThanOrEqual(20 * 1024 * 1024);
+    expect(skipped.some((s) => /20 MB/.test(s.reason))).toBe(true);
   });
 });
 

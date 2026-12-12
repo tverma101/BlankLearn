@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { CANCELLED_RESULT, resultDetail, resultHref, UNDO_MS, type ActionRecord, type AppTools } from '../ai/actions';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { capTextGrowth } from '../capText';
+import { CANCELLED_RESULT, createdItems, resultDetail, resultHref, UNDO_MS, type ActionRecord, type AppTools } from '../ai/actions';
 import { runAgent, stopNote, type ToolRunner } from '../ai/agent';
 import { withContext, type AskContext } from '../ai/ask';
 import {
@@ -37,6 +38,9 @@ import { referenceBlock, type AiReference } from '../ai/references';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, providerInfo, type AgentTurn } from '../ai/providers';
 import { prepareCall, toolDefinitions, type ToolContext } from '../ai/tools';
+import { explainerPhrase, looksLikeExplanation } from '../ai/skills/explainer';
+import { updateStoredProgress } from '../studyStore';
+import { folderStore } from '../folders';
 import { fileStem, notesFromCards, type CardPair } from '../cardIO';
 import { copyText, downloadTextFile } from '../exportAnki';
 import { AddConnection, isReady, KeyForm } from './AiConnections';
@@ -52,7 +56,25 @@ import PrivacyNote from './PrivacyNote';
 import { Thinking, Waiting } from './Thinking';
 import ReferencePicker from './ReferencePicker';
 import { VisualHostContext, type VisualHost } from './visuals/context';
+import { firstVisibleIndex, prefixSums, windowFor } from './chatWindow';
+import ChatImageThumb from './ChatImageThumb';
+import {
+  chatImageUsage,
+  deleteChatImage,
+  deleteChatImages,
+  getChatImagePart,
+  imageIdsToSend,
+  imageRoomProblem,
+  putChatImage,
+  prepareChatImage,
+  supportsImages
+} from '../ai/chatImages';
+import { MAX_IMAGES_PER_MESSAGE, type ChatImageRef } from '../ai/chat';
+import type { ChatImagePart } from '../ai/providers';
 import type { QuizQuestion } from '../quizzes';
+
+/** Matches the stored-message cap in ai/chat; pasting more is cut instead of held and saved whole. */
+const MAX_DRAFT_CHARS = 40_000;
 
 /** Under a reply sent without the older messages because summarizing them failed. */
 const UNSUMMARIZED_NOTE = "Couldn't summarize the earlier messages, so this reply only saw the latest ones.";
@@ -87,13 +109,48 @@ type Props = {
   request: AskRequest | null;
 };
 
+function applyStars(setId: string, cardIds: readonly string[], starred: boolean): boolean {
+  updateStoredProgress(setId, (p) => ({
+    ...p,
+    starred: starred ? [...new Set([...p.starred, ...cardIds])] : p.starred.filter((id) => !cardIds.includes(id))
+  }));
+  return true;
+}
+
+function applyExamSettings(
+  app: Pick<AppTools, 'applyRecent'>,
+  kind: 'set' | 'folder',
+  id: string,
+  change: { examDate?: string | null; examCapacity?: number | null }
+): boolean {
+  const apply = <T extends object>(row: T): T => {
+    const next = { ...row, ...change } as Record<string, unknown>;
+    if (change.examDate === null) delete next.examDate;
+    if (change.examCapacity === null) delete next.examCapacity;
+    return next as T;
+  };
+  if (kind === 'folder') {
+    folderStore.change(id, (f) => apply(f));
+    return true;
+  }
+  if (!app.applyRecent) return false;
+  app.applyRecent((list) => list.map((row) => (row.id === id ? apply(row) : row)));
+  return true;
+}
+
 const CONTINUE = 'Continue exactly where you stopped.';
 
 /**
  * Kept while the panel is closed, so closing and reopening (or moving
  * between dock and page) returns to the same draft, context and Undo buttons.
  */
-const kept: { draft: string; context: AskContext | null; references: AiReference[]; attachedNoteId: string } = {
+const kept: {
+  draft: string;
+  context: AskContext | null;
+  references: AiReference[];
+  attachedNoteId: string;
+  pendingImages?: { conversationId: string; refs: ChatImageRef[] };
+} = {
   draft: '',
   context: null,
   references: [],
@@ -105,6 +162,178 @@ let lastActiveId: string | null = null;
 
 /** Text of a run's replies so far, one paragraph per step. */
 const joinText = (parts: readonly string[]) => parts.filter((t) => t.trim()).join('\n\n');
+
+/** Animation-frame scheduling with a timer fallback (tests, old browsers). */
+const frame = (cb: () => void): number =>
+  typeof requestAnimationFrame === 'function' ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number);
+const cancelFrame = (id: number): void => {
+  if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id);
+  else clearTimeout(id);
+};
+
+/** Estimated row height before measurement, by content shape; measured heights replace it. */
+export function estimateRowHeight(message: ChatMessage): number {
+  const lines = Math.min(80, message.content.split('\n').length);
+  const chars = Math.min(message.content.length, 6000);
+  const base =
+    message.role === 'user'
+      ? 54 + lines * 23 + (chars / 70) * 10
+      : 92 + lines * 21 + (chars / 62) * 19;
+  const extras = (message.images?.length ?? 0) * 176 + (message.actions?.length ?? 0) * 46 + 12;
+  return Math.max(52, Math.min(2600, Math.round(base + extras)));
+}
+
+/** Latest callbacks for message rows, read through a ref so memoized rows do not re-render for them. */
+type RowHooks = {
+  saveReplyNote: (markdown: string) => void;
+  saveQuiz: (quiz: { title: string; questions: QuizQuestion[] }) => void;
+  setEditing: (index: number | null) => void;
+  reword: () => void;
+  sendAgain: () => void;
+  continueReply: () => void;
+  createSetIn: (pairs: CardPair[], title: string) => void;
+  addCardsTo: (setId: string, pairs: CardPair[]) => void;
+  decideAction: (actionId: string, decision: Decision) => void;
+  undoAction: (id: string) => void;
+  toggleCopied: (key: string) => void;
+};
+
+type MessageRowProps = {
+  message: ChatMessage;
+  index: number;
+  copied: boolean;
+  editing: boolean;
+  showReword: boolean;
+  showCutContinue: boolean;
+  showTryAgain: boolean;
+  showSaveNote: boolean;
+  showSaveQuiz: boolean;
+  dimmed: boolean;
+  editorSetId: string | null;
+  editorTitle: string;
+  pending: Record<string, PendingWrite>;
+  sets: readonly EditorSet[];
+  undos: ReadonlyMap<string, { until: number }>;
+  hooks: { current: RowHooks };
+};
+
+/**
+ * One finished message. Memoized on the message object plus the few flags
+ * that change its rendering, so a streamed chunk re-renders only the
+ * streaming reply, never finished rows.
+ */
+const MessageRow = memo(
+  function MessageRow(props: MessageRowProps) {
+    const { message: m, index: i, hooks } = props;
+    const h = hooks.current;
+    if (m.role === 'user') {
+      return (
+        <article className={`chat-msg is-user${props.dimmed ? ' is-rewording' : ''}`} aria-label="You">
+          {m.images?.map((img) => <ChatImageThumb key={img.id} image={img} />)}
+          {m.content && <p className="chat-user-text">{m.content}</p>}
+          {props.showReword && (
+            <button type="button" className="btn btn-link btn-sm chat-reword" onClick={() => h.reword()}>
+              Edit
+            </button>
+          )}
+        </article>
+      );
+    }
+    const quiz = quizFromReply(m.content);
+    const qs = splitAtQuiz(m.content);
+    const cards = cardsFromReply(`${qs.before}\n${qs.after}`);
+    const before = splitAtCards(qs.before);
+    const noteText = replyMarkdown(m.content);
+    const key = `${m.at}-${i}`;
+    return (
+      <article className="chat-msg is-assistant" aria-label="AI">
+        {m.thinking && <Thinking text={m.thinking.text} ms={m.thinking.ms} />}
+        {m.actions?.length ? (
+          <div className="chat-actions">
+            {m.actions.map((a) => {
+              const undo = props.undos.get(a.id);
+              return (
+                <ActionCard
+                  key={a.id}
+                  action={a}
+                  pending={props.pending[a.id]}
+                  onDecide={(d) => h.decideAction(a.id, d)}
+                  sets={props.sets}
+                  onUndo={undo && !a.undone && undo.until > Date.now() ? () => h.undoAction(a.id) : undefined}
+                />
+              );
+            })}
+          </div>
+        ) : null}
+        {before.before && <Markdown text={before.before} />}
+        {cards.length >= 2 &&
+          (props.editing ? (
+            <CardEditor
+              cards={cards}
+              sets={props.sets}
+              defaultSetId={props.editorSetId}
+              defaultTitle={props.editorTitle}
+              onCreate={(pairs, title) => {
+                h.setEditing(null);
+                h.createSetIn(pairs, title);
+              }}
+              onAdd={(setId, pairs) => {
+                h.setEditing(null);
+                h.addCardsTo(setId, pairs);
+              }}
+            />
+          ) : (
+            <CardsPreview cards={cards} onSave={() => h.setEditing(i)} />
+          ))}
+        {before.after && <Markdown text={before.after} />}
+        {quiz && <QuizPreview quiz={quiz} {...(props.showSaveQuiz ? { onSave: () => h.saveQuiz(quiz) } : {})} />}
+        {replyMarkdown(qs.after) && <Markdown text={replyMarkdown(qs.after)} />}
+        {m.cut && (
+          <p className="chat-cut" role="note">
+            This reply ran out of room before it was finished.{' '}
+            {props.showCutContinue && (
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => h.continueReply()}>
+                Continue
+              </button>
+            )}
+          </p>
+        )}
+        <div className="chat-actions-row">
+          <button type="button" className="btn btn-link btn-sm" onClick={() => void copyText(m.content).then((ok) => ok && h.toggleCopied(key))}>
+            {props.copied ? 'Copied' : 'Copy'}
+          </button>
+          {props.showSaveNote && noteText && (
+            <button type="button" className="btn btn-link btn-sm" onClick={() => h.saveReplyNote(noteText)}>
+              Save as note
+            </button>
+          )}
+          {props.showTryAgain && (
+            <button type="button" className="btn btn-link btn-sm" onClick={() => h.sendAgain()}>
+              Try again
+            </button>
+          )}
+          {m.model && <span className="meta chat-model">{m.model}</span>}
+        </div>
+      </article>
+    );
+  },
+  (prev, next) =>
+    prev.message === next.message &&
+    prev.index === next.index &&
+    prev.copied === next.copied &&
+    prev.editing === next.editing &&
+    prev.showReword === next.showReword &&
+    prev.showCutContinue === next.showCutContinue &&
+    prev.showTryAgain === next.showTryAgain &&
+    prev.showSaveNote === next.showSaveNote &&
+    prev.showSaveQuiz === next.showSaveQuiz &&
+    prev.dimmed === next.dimmed &&
+    prev.editorSetId === next.editorSetId &&
+    prev.editorTitle === next.editorTitle &&
+    prev.pending === next.pending &&
+    prev.sets === next.sets &&
+    prev.undos === next.undos
+);
 
 /** A run that ended early: anything still waiting or running didn't happen. */
 const settle = (actions: readonly ActionRecord[], why: string): ActionRecord[] =>
@@ -181,6 +410,8 @@ export default function Assistant({
   const [, setTick] = useState(0);
   const decide = useRef(new Map<string, (decision: Decision) => void>());
   const liveRef = useRef<ActionRecord[]>([]);
+  /** A screen open_screen asked for, applied when the reply finishes so the chat is not cut off mid-answer. */
+  const pendingNavRef = useRef<string | null>(null);
   /** Thinking in the reply being written, and when that reply was asked for. */
   const [thinking, setThinking] = useState('');
   const [since, setSince] = useState(0);
@@ -200,12 +431,102 @@ export default function Assistant({
   const [slashActive, setSlashActive] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
   const slashId = useId();
+  /** Pictures attached to the next message, stored by id in the chat-image store. */
+  const [pendingImages, setPendingImages] = useState<ChatImageRef[]>(() =>
+    kept.pendingImages && kept.pendingImages.conversationId === activeId ? kept.pendingImages.refs : []
+  );
+  const pendingImagesRef = useRef(pendingImages);
+  pendingImagesRef.current = pendingImages;
+  const [imageError, setImageError] = useState('');
+  const [imageBlocked, setImageBlocked] = useState(false);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (pendingImages.length) kept.pendingImages = { conversationId: activeId, refs: pendingImages };
+    else if (kept.pendingImages?.conversationId === activeId) kept.pendingImages = undefined;
+  }, [pendingImages, activeId]);
+  /** Long threads mount only nearby rows; "show all" turns this off (screen readers, find-in-page). */
+  const [showAll, setShowAll] = useState(false);
+  const [measuredHeights, setMeasuredHeights] = useState<Record<string, number>>({});
+  const [viewport, setViewport] = useState({ top: 0, height: 0 });
+  const [windowMeasured, setWindowMeasured] = useState(false);
+  const logBoxRef = useRef<HTMLDivElement | null>(null);
+  const itemsRef = useRef<Array<{ key: string }>>([]);
+  const offsetsRef = useRef<number[]>([0]);
+  const offsetsByKeyRef = useRef(new Map<string, number>());
+  const firstVisibleKeyRef = useRef<string | null>(null);
+  const prevOffsetsRef = useRef(new Map<string, number>());
+  const viewportRafRef = useRef(0);
+  const rowObserverRef = useRef<ResizeObserver | null>(null);
+  const rowObserver = (): ResizeObserver | null => {
+    if (typeof ResizeObserver === 'undefined') return null;
+    rowObserverRef.current ??= new ResizeObserver((entries) => {
+      const updates: Record<string, number> = {};
+      for (const entry of entries) {
+        const key = (entry.target as HTMLElement).dataset.rowkey;
+        // +12: the wrapper's bottom margin, outside the measured box.
+        const height = Math.round(entry.contentRect.height) + 12;
+        if (key && height > 0) updates[key] = height;
+      }
+      if (Object.keys(updates).length)
+        setMeasuredHeights((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const [k, v] of Object.entries(updates)) if (prev[k] !== v) { next[k] = v; changed = true; }
+          return changed ? next : prev;
+        });
+    });
+    return rowObserverRef.current;
+  };
+  const rowRefCallbacks = useRef(new Map<string, (el: HTMLElement | null) => void>());
+  const rowRefFor = (key: string) => {
+    let cb = rowRefCallbacks.current.get(key);
+    if (!cb) {
+      let observed: HTMLElement | null = null;
+      cb = (el) => {
+        const ro = rowObserver();
+        if (ro && observed && observed !== el) ro.unobserve(observed);
+        observed = el;
+        if (ro && el) {
+          el.dataset.rowkey = key;
+          ro.observe(el);
+        }
+      };
+      rowRefCallbacks.current.set(key, cb);
+    }
+    return cb;
+  };
+  useEffect(() => () => rowObserverRef.current?.disconnect(), []);
+  /** Keep the row under the reader's eye when rows above it are measured at a truer height. */
+  useEffect(() => {
+    const key = firstVisibleKeyRef.current;
+    const el = logBoxRef.current;
+    if (key && el && !following.current && windowMeasured) {
+      const before = prevOffsetsRef.current.get(key);
+      const now = offsetsByKeyRef.current.get(key);
+      if (before !== undefined && now !== undefined && now !== before && Math.abs(now - before) >= 1) {
+        el.scrollTop += now - before;
+      }
+    }
+    prevOffsetsRef.current = offsetsByKeyRef.current;
+  });
   const abort = useRef<AbortController | null>(null);
   const activeIdRef = useRef(activeId);
   activeIdRef.current = activeId;
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fade = useScrollFade<HTMLDivElement>();
+  /** Stable attach for the log box: an inline ref would re-fire setState on every commit. */
+  const logRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      fade(el);
+      logBoxRef.current = el;
+      if (el && typeof ResizeObserver !== 'undefined') {
+        setWindowMeasured(true);
+        setViewport((v) => (v.top === el.scrollTop && v.height === el.clientHeight ? v : { top: el.scrollTop, height: el.clientHeight }));
+      }
+    },
+    [fade]
+  );
   useKeys();
 
   const resolved = resolveChoice(ai, choice);
@@ -252,7 +573,7 @@ export default function Assistant({
   /** What can't be summarized away: the prompt, attachments, tools and the question itself. */
   const estimate: ContextEstimate | null = resolved
     ? estimateContext({
-        system: `${systemPrompt(attachedNotes, sets, useTools, true)}${referenceContext}${summaryBlock(summary)}`,
+        system: `${systemPrompt(attachedNotes, sets, useTools, true, ai.explainerEnabled !== false && active.explainerOff !== true && looksLikeExplanation(asked))}${referenceContext}${summaryBlock(summary)}`,
         messages: asked ? [{ role: 'user', content: asked }] : [],
         tools: useTools ? toolDefinitions() : undefined,
         maxOutputTokens: MAX_REPLY_TOKENS,
@@ -263,10 +584,59 @@ export default function Assistant({
   useEffect(() => {
     lastActiveId = activeId;
   }, [activeId]);
-  useEffect(() => {
-    const saved = saveConversations(threads);
+  // Saving is debounced only while a reply streams: changes then land at most
+  // 400 ms late (and on hide/unload). Finished changes save at once.
+  const threadsRef = useRef(threads);
+  threadsRef.current = threads;
+  const streamingRef = useRef(streaming);
+  streamingRef.current = streaming;
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveDirtyRef = useRef(false);
+  const flushSave = () => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (!saveDirtyRef.current) return;
+    saveDirtyRef.current = false;
+    const saved = saveConversations(threadsRef.current);
     setStorageWarning(saved.ok ? null : saved.error);
+  };
+  const savePrimedRef = useRef(false);
+  useEffect(() => {
+    saveDirtyRef.current = true;
+    if (!savePrimedRef.current) {
+      // The first save (the loaded threads) lands at once, as before.
+      savePrimedRef.current = true;
+      flushSave();
+      return;
+    }
+    // Mid-stream chunks are the frequent writes worth coalescing; a finished
+    // change (a sent message, an undo, a decision) saves at once, as before.
+    if (streamingRef.current === null) {
+      flushSave();
+      return;
+    }
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(flushSave, 400);
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threads]);
+  /** Land the pending save on the next tick, once the finished reply has rendered. */
+  const flushSaveSoon = () => {
+    saveDirtyRef.current = true;
+    setTimeout(() => flushSave(), 0);
+  };
+  useEffect(() => {
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') flushSave();
+    };
+    document.addEventListener('visibilitychange', onHidden);
+    return () => document.removeEventListener('visibilitychange', onHidden);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => saveChatChoice(choice), [choice]);
   useEffect(() => {
     if (!choice) return;
@@ -312,10 +682,14 @@ export default function Assistant({
       }
       replyRef.current = null;
     };
-    const onPageHide = () => keep('Stopped: the page was reloaded or closed before this finished.');
+    const onPageHide = () => {
+      flushSave();
+      keep('Stopped: the page was reloaded or closed before this finished.');
+    };
     window.addEventListener('pagehide', onPageHide);
     return () => {
       window.removeEventListener('pagehide', onPageHide);
+      flushSave();
       keep('Stopped: Ask AI was closed before this finished.');
     };
   }, []);
@@ -497,6 +871,43 @@ export default function Assistant({
         const moved = app.moveItem(kind, id, folderId);
         if (moved) addUndo(() => app.moveItem(kind, id, before));
         return moved;
+      },
+      setStarred: (setId, cardIds, starred) => {
+        const before = new Set(app.progress(setId).starred);
+        const done = applyStars(setId, cardIds, starred);
+        if (done)
+          addUndo(() => {
+            const toStar = cardIds.filter((id) => before.has(id) && !starred);
+            const toUnstar = cardIds.filter((id) => !before.has(id) && starred);
+            let ok = true;
+            if (toStar.length) ok = applyStars(setId, toStar, true) && ok;
+            if (toUnstar.length) ok = applyStars(setId, toUnstar, false) && ok;
+            return ok;
+          });
+        return done;
+      },
+      setExamSettings: (kind, id, change) => {
+        const current = kind === 'set' ? app.sets().find((s) => s.id === id) : app.folders().find((f) => f.id === id);
+        const before = { examDate: current?.examDate ?? null, examCapacity: current?.examCapacity ?? null };
+        const done = applyExamSettings(app, kind, id, change);
+        if (done) addUndo(() => applyExamSettings(app, kind, id, before));
+        return done;
+      },
+      setDifficulty: (setId, level) => {
+        if (!app.applyRecent) return false;
+        const before = app.sets().find((s) => s.id === setId)?.difficulty;
+        app.applyRecent((list) => list.map((row) => (row.id === setId ? { ...row, difficulty: level } : row)));
+        if (before !== undefined) addUndo(() => (app.applyRecent?.((list) => list.map((row) => (row.id === setId ? { ...row, difficulty: before } : row))), true));
+        return true;
+      },
+      openRoute: (href) => {
+        const previous = typeof window !== 'undefined' && window.location.hash.startsWith('#/') ? window.location.hash : '#/ask';
+        pendingNavRef.current = href;
+        addUndo(() => {
+          window.location.hash = previous;
+          return true;
+        });
+        return true;
       }
     };
     try {
@@ -505,7 +916,8 @@ export default function Assistant({
       if (write) await new Promise<void>((resolve) => setTimeout(resolve, 0));
       const detail = resultDetail(prepared.tool.name, result);
       const href = resultHref(prepared.tool.name, result, prepared.input);
-      patchAction(call.id, { state: 'done', ...(detail ? { detail } : {}), ...(href ? { href } : {}) });
+      const created = createdItems(prepared.tool.name, result, prepared.input);
+      patchAction(call.id, { state: 'done', ...(detail ? { detail } : {}), ...(href ? { href } : {}), ...(created.length ? { created } : {}) });
       if (undoSteps.length) undos.set(call.id, { until: Date.now() + UNDO_MS, run: undoAll });
       return result;
     } catch (err) {
@@ -532,10 +944,25 @@ export default function Assistant({
     }
   };
 
-  const send = async (text: string, history: ChatMessage[] = messages, notes = attachedNotes) => {
+  const send = async (text: string, history: ChatMessage[] = messages, notes = attachedNotes, images: ChatImageRef[] = []) => {
     const content = text.trim();
-    if (!content || streaming !== null || !resolved) return;
-    const next: ChatMessage[] = [...history, { role: 'user', content, at: Date.now() }];
+    if ((!content && !images.length) || streaming !== null || !resolved) return;
+    // "stop explainer" / "explainer on": settled here, in one line, never sent to the model.
+    const phrase = images.length ? null : explainerPhrase(content);
+    if (phrase) {
+      const off = phrase === 'off';
+      const now = Date.now();
+      setThreads((list) => list.map((c) => (c.id === activeId ? { ...c, explainerOff: off, updatedAt: now } : c)));
+      setMessages((list) => [
+        ...list,
+        { role: 'user', content, at: now },
+        { role: 'assistant', content: off ? 'Explainer off for this chat.' : 'Explainer on for this chat.', at: now }
+      ]);
+      setDraft('');
+      return;
+    }
+    const next: ChatMessage[] = [...history, { role: 'user', content, at: Date.now(), ...(images.length ? { images } : {}) }];
+    if (images.length) setPendingImages([]);
     setMessages(next);
     setDraft('');
     setRewording(null);
@@ -556,6 +983,20 @@ export default function Assistant({
     let thought = '';
     let answeredAt = 0;
     let cut = false;
+    // Streamed text is batched to animation frames: many chunks arriving
+    // between frames cost one render, not one per chunk.
+    let rafId = 0;
+    let queuedReply = '';
+    let queuedThink: string | null = null;
+    const flushStream = () => {
+      rafId = 0;
+      setStreaming(queuedReply);
+      if (queuedThink !== null) setThinking(queuedThink);
+      queuedThink = null;
+    };
+    const queueStream = () => {
+      if (!rafId) rafId = frame(flushStream);
+    };
     const show = (value: string) => {
       if (value && !answeredAt) {
         answeredAt = Date.now();
@@ -563,7 +1004,8 @@ export default function Assistant({
       }
       reply = value;
       replyRef.current = value;
-      setStreaming(value);
+      queuedReply = value;
+      queueStream();
     };
     const finish = (body: string, actions: ActionRecord[]) => {
       replyRef.current = null;
@@ -581,6 +1023,7 @@ export default function Assistant({
           ...(cut ? { cut } : {})
         }
       ]);
+      flushSaveSoon();
     };
     const target = {
       provider: resolved.connection.type,
@@ -589,7 +1032,8 @@ export default function Assistant({
       baseUrl: resolved.connection.baseUrl
     };
     const toolsNow = useToolsNow ? toolDefinitions() : undefined;
-    const system = `${systemPrompt(notesNow, sets, useToolsNow, true)}${referenceContext}`;
+    const explainerNow = ai.explainerEnabled !== false && active.explainerOff !== true && looksLikeExplanation(content);
+    const system = `${systemPrompt(notesNow, sets, useToolsNow, true, explainerNow)}${referenceContext}`;
     let covered = usableSummary(history, active.summary);
     if (!covered && active.summary) setSummary(null);
     let recent = messagesAfter(next, covered);
@@ -616,12 +1060,31 @@ export default function Assistant({
       setSince(started);
       return true;
     };
+    const canSeeImages = supportsImages(resolved.connection.type, resolved.model);
+    /** Bytes for the pictures this request carries (recent turns; see chatImages.ts). Empty for text-only models. */
+    const loadImageData = async (): Promise<Map<string, ChatImagePart>> => {
+      const data = new Map<string, ChatImagePart>();
+      if (!canSeeImages) return data;
+      const ids = imageIdsToSend(recent, next, content);
+      await Promise.all(
+        [...ids].map(async (id) => {
+          try {
+            const part = await getChatImagePart(id);
+            if (part) data.set(id, part);
+          } catch {
+            // Missing bytes become the named placeholder in historyTurns.
+          }
+        })
+      );
+      return data;
+    };
+    let imageData: Map<string, ChatImagePart> | null = null;
     const ask = () =>
       runAgent(
         {
           ...target,
           system: `${system}${summaryBlock(covered)}`,
-          messages: historyTurns(recent),
+          messages: historyTurns(recent, imageData ?? undefined),
           maxTokens: MAX_REPLY_TOKENS,
           ...(toolsNow ? { tools: toolsNow } : {})
         },
@@ -631,7 +1094,8 @@ export default function Assistant({
           onText: (step) => show(joinText([...done, step])),
           onReasoning: (text) => {
             thought = text;
-            setThinking(text);
+            queuedThink = text;
+            queueStream();
           },
           onTurns: (turns: readonly AgentTurn[]) => {
             done = turns.flatMap((t) => (t.role === 'assistant' && t.content ? [t.content] : []));
@@ -643,13 +1107,15 @@ export default function Assistant({
       const fixed = estimateContext({ system: `${system}${summaryBlock(covered)}`, messages: [], tools: toolsNow }).inputTokens;
       const budget = historyBudget(modelInfo(resolved.connection, resolved.model)?.context, fixed);
       await compact(budget);
+      imageData = await loadImageData();
       let result;
       try {
         result = await ask();
       } catch (err) {
         // The provider's own limit can be lower than the window it reports, or unknown.
-        const size = estimateContext({ system: '', messages: historyTurns(recent) }).inputTokens;
+        const size = estimateContext({ system: '', messages: historyTurns(recent, imageData) }).inputTokens;
         if (reply || liveRef.current.length || !isTooLong(err) || !(await compact(Math.floor(size / 2)))) throw err;
+        imageData = await loadImageData();
         result = await ask();
       }
       cut = result.stopped === 'cut';
@@ -658,8 +1124,13 @@ export default function Assistant({
         stopNote(result.stopped) ? `*${stopNote(result.stopped)}*` : '',
         unsummarized ? `*${UNSUMMARIZED_NOTE}*` : ''
       ]);
-      finish(body || (liveRef.current.length ? '' : '(empty reply)'), liveRef.current);
+      if (!body && !liveRef.current.length) setError('The provider sent an empty reply. Try again.');
+      finish(body, liveRef.current);
+      const nav = pendingNavRef.current;
+      pendingNavRef.current = null;
+      if (nav) window.location.hash = nav;
     } catch (err) {
+      pendingNavRef.current = null;
       const actions = settle(liveRef.current, 'Stopped before this finished.');
       if (err instanceof DOMException && err.name === 'AbortError') {
         finish(reply || thought ? joinText([reply, '*(stopped)*']) : '', actions);
@@ -668,6 +1139,8 @@ export default function Assistant({
         setError(err instanceof AiError ? err.message : 'The request failed. Please try again.');
       }
     } finally {
+      flushSaveSoon();
+      if (rafId) cancelFrame(rafId);
       if (abort.current === controller) abort.current = null;
       replyRef.current = null;
       setStreaming(null);
@@ -689,29 +1162,81 @@ export default function Assistant({
     inputRef.current?.focus();
   }, [request, sets]);
 
-  const canSend = ready && streaming === null && (draft.trim() !== '' || context !== null) && !estimate?.over;
+  const canSend = ready && streaming === null && (draft.trim() !== '' || context !== null || pendingImages.length > 0) && !estimate?.over;
+  /** Drop every not-yet-sent picture and free its stored bytes. */
+  const detachAllPending = () => {
+    const refs = pendingImagesRef.current;
+    setPendingImages([]);
+    for (const ref of refs) void deleteChatImage(ref.id).catch(() => undefined);
+  };
+  /** Compact and store attached pictures (paste, drop or picker), within the chat's picture budget. */
+  const attachFiles = async (files: readonly File[]) => {
+    const images = files.filter((f) => f.type.startsWith('image/'));
+    if (!images.length) return;
+    setImageError('');
+    setImageBlocked(false);
+    if (pendingImagesRef.current.length + images.length > MAX_IMAGES_PER_MESSAGE) {
+      setImageError(`At most ${MAX_IMAGES_PER_MESSAGE} pictures can go with one message.`);
+      return;
+    }
+    let usage = await chatImageUsage(activeIdRef.current);
+    for (const file of images) {
+      try {
+        const prepared = await prepareChatImage(file, file.name || 'image');
+        const problem = imageRoomProblem(usage.chatBytes, usage.totalBytes, prepared.blob.size);
+        if (problem) {
+          setImageError(problem);
+          break;
+        }
+        const ref = await putChatImage({ conversationId: activeIdRef.current, name: file.name || 'image' }, prepared);
+        usage = { chatBytes: usage.chatBytes + ref.bytes, totalBytes: usage.totalBytes + ref.bytes, count: usage.count + 1 };
+        setPendingImages((prev) => [...prev, ref]);
+      } catch (err) {
+        setImageError(err instanceof Error ? err.message : 'That picture could not be attached.');
+        break;
+      }
+    }
+  };
+  const detachImage = (ref: ChatImageRef) => {
+    setPendingImages((prev) => prev.filter((r) => r.id !== ref.id));
+    void deleteChatImage(ref.id).catch(() => undefined);
+  };
   /**
    * What visuals in replies may use: saved progress for ```stats blocks, and
    * a follow-up to the AI when one doesn't draw. The draft is kept.
    */
-  const visualHost: VisualHost = {
-    ...(tools ? { data: { sets: tools.sets, progress: tools.progress, today: tools.today } } : {}),
-    ...(streaming === null && resolved
-      ? {
-          onAsk: (text: string) => {
-            const keep = draft;
-            void send(text);
-            setDraft(keep);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const visualAsking = streaming === null && resolved !== null;
+  // Memoized so finished rows do not re-render when the panel does.
+  const visualHost: VisualHost = useMemo(
+    () => ({
+      ...(tools ? { data: { sets: tools.sets, progress: tools.progress, today: tools.today } } : {}),
+      ...(visualAsking
+        ? {
+            onAsk: (text: string) => {
+              const keep = draftRef.current;
+              void sendRef.current(text);
+              setDraft(keep);
+            }
           }
-        }
-      : {})
-  };
+        : {})
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tools, visualAsking]
+  );
 
   const submit = () => {
     if (!canSend) return;
+    const refs = pendingImagesRef.current;
+    if (refs.length && resolved && !supportsImages(resolved.connection.type, resolved.model)) {
+      setImageBlocked(true);
+      return;
+    }
+    setImageBlocked(false);
     const text = withContext(draft, context);
     setContext(null);
-    void send(text, threadSoFar);
+    void send(text, threadSoFar, undefined, refs);
   };
 
   const lastUserAt = messages.map((m) => m.role).lastIndexOf('user');
@@ -723,25 +1248,6 @@ export default function Assistant({
     fillComposer(messages[lastUserAt]!.content);
   };
   const lastUser = [...messages].reverse().find((m) => m.role === 'user');
-
-  const actionCards = (actions: readonly ActionRecord[] | undefined) =>
-    actions?.length ? (
-      <div className="chat-actions">
-        {actions.map((a) => {
-          const undo = undos.get(a.id);
-          return (
-            <ActionCard
-              key={a.id}
-              action={a}
-              pending={pending[a.id]}
-              onDecide={(d) => decide.current.get(a.id)?.(d)}
-              sets={sets}
-              onUndo={undo && !a.undone && undo.until > Date.now() ? () => undoAction(a.id) : undefined}
-            />
-          );
-        })}
-      </div>
-    ) : null;
 
   // "/" alone in the box opens the study actions; what follows filters them.
   const slashQuery = /^\/(\S*)$/.exec(draft)?.[1] ?? null;
@@ -795,6 +1301,7 @@ export default function Assistant({
       return;
     }
     const made = newConversation({ setId: attachedId || null, model: choice });
+    detachAllPending();
     setThreads((list) => [made, ...list]);
     setActiveId(made.id);
     // The draft stays: switching conversations keeps it, and New chat is no
@@ -814,6 +1321,7 @@ export default function Assistant({
     const next = threads.find((c) => c.id === id);
     if (!next) return;
     abort.current?.abort();
+    detachAllPending();
     setActiveId(next.id);
     setChoice(next.model ?? loadChatChoice());
     // Materials attached for the last conversation stay behind (see startNew).
@@ -838,6 +1346,10 @@ export default function Assistant({
   const removeConversation = (id: string) => {
     // Only deleting the conversation being answered stops its reply.
     if (id === activeId) abort.current?.abort();
+    if (id === activeId) detachAllPending();
+    if (kept.pendingImages?.conversationId === id) kept.pendingImages = undefined;
+    // Deleting a chat frees its pictures.
+    void deleteChatImages(id).catch(() => undefined);
     const rest = threads.filter((c) => c.id !== id);
     const made = rest.length ? null : newConversation({ setId: attachedId || null, model: choice });
     const next = made ? [made, ...rest] : rest;
@@ -981,110 +1493,140 @@ export default function Assistant({
     </section>
   );
 
-  /** Quiet actions under a finished reply: copy it, or save it as a note. Cards and quiz saves sit with their previews. */
-  const replyActions = (m: ChatMessage, i: number) => {
-    const noteText = replyMarkdown(m.content);
-    const key = `${m.at}-${i}`;
+  /** Tool cards in the reply being written (finished rows render their own via MessageRow). */
+  const liveActionCards = live.length ? (
+    <div className="chat-actions">
+      {live.map((a) => {
+        const undo = undos.get(a.id);
+        return (
+          <ActionCard
+            key={a.id}
+            action={a}
+            pending={pending[a.id]}
+            onDecide={(d) => decide.current.get(a.id)?.(d)}
+            sets={sets}
+            onUndo={undo && !a.undone && undo.until > Date.now() ? () => undoAction(a.id) : undefined}
+          />
+        );
+      })}
+    </div>
+  ) : null;
+
+  /** Latest row callbacks, read through the ref by memoized rows. */
+  const hooksRef = useRef<RowHooks>(null!);
+  hooksRef.current = {
+    saveReplyNote: (markdown) => onSaveNote?.(markdown),
+    saveQuiz: (quiz) => onSaveQuiz?.(quiz),
+    setEditing: (index) => setEditing(index),
+    reword: () => reword(),
+    sendAgain: () => {
+      void send(messages[lastUserAt]!.content, messages.slice(0, lastUserAt), undefined, messages[lastUserAt]!.images ?? []);
+    },
+    continueReply: () => {
+      void send(CONTINUE);
+    },
+    createSetIn: (pairs, title) => onCreateSet(pairs, title),
+    addCardsTo: (setId, pairs) => onAddCards(setId, pairs),
+    decideAction: (id, decision) => decide.current.get(id)?.(decision),
+    undoAction: (id) => undoAction(id),
+    toggleCopied: (key) => {
+      setCopied(key);
+      setTimeout(() => setCopied((cur) => (cur === key ? null : cur)), 1500);
+    }
+  };
+
+  /** Timeline items: messages plus the summary marker after the message it summarizes through. */
+  type LogItem = { key: string; message?: ChatMessage; index: number; marker?: boolean };
+  const logItems: LogItem[] = [];
+  messages.forEach((message, index) => {
+    logItems.push({ key: `${message.at}-${index}`, message, index });
+    if (active.summary && message.at === active.summary.through && !logItems.some((it) => it.marker)) {
+      logItems.push({ key: 'summary-marker', index, marker: true });
+    }
+  });
+  const itemHeights = logItems.map((item) =>
+    item.marker ? 42 : measuredHeights[item.key] ?? estimateRowHeight(item.message!)
+  );
+  const itemOffsets = prefixSums(itemHeights);
+  itemsRef.current = logItems;
+  offsetsRef.current = itemOffsets;
+  offsetsByKeyRef.current = new Map(logItems.map((item, i) => [item.key, itemOffsets[i]!]));
+  const windowing = !showAll && logItems.length > 24 && typeof ResizeObserver !== 'undefined';
+  const win = !windowing
+    ? { start: 0, end: logItems.length, topSpacer: 0, bottomSpacer: 0 }
+    : !windowMeasured
+      ? { start: Math.max(0, logItems.length - 24), end: logItems.length, topSpacer: itemOffsets[Math.max(0, logItems.length - 24)] ?? 0, bottomSpacer: 0 }
+      : windowFor(itemOffsets, logItems.length, viewport.top, viewport.height || 800, Math.max(1200, (viewport.height || 800) * 1.5));
+  const renderLogItem = (item: LogItem) => {
+    if (item.marker) {
+      return (
+        <details key="summary-marker" className="chat-summary">
+          <summary>Messages above were summarized for the AI</summary>
+          <Markdown text={active.summary!.text} />
+        </details>
+      );
+    }
+    const m = item.message!;
+    const i = item.index;
+    const isLast = i === messages.length - 1;
     return (
-      <div className="chat-actions-row">
-        <button
-          type="button"
-          className="btn btn-link btn-sm"
-          onClick={() => {
-            void copyText(m.content).then((ok) => ok && setCopied(key));
-          }}
-        >
-          {copied === key ? 'Copied' : 'Copy'}
-        </button>
-        {onSaveNote && noteText && (
-          <button type="button" className="btn btn-link btn-sm" onClick={() => onSaveNote(noteText)}>
-            Save as note
-          </button>
-        )}
-        {askAgain && !error && i === messages.length - 1 && (
-          <button type="button" className="btn btn-link btn-sm" onClick={() => void send(messages[lastUserAt]!.content, messages.slice(0, lastUserAt))}>
-            Try again
-          </button>
-        )}
-        {m.model && <span className="meta chat-model">{m.model}</span>}
+      <div key={item.key} ref={rowRefFor(item.key)} data-rowkey={item.key} className={`chat-win-row${m.role === 'user' ? ' is-user-row' : ''}`}>
+        <MessageRow
+          message={m}
+          index={i}
+          copied={copied === `${m.at}-${i}`}
+          editing={editing === i}
+          showReword={i === lastUserAt && !!askAgain && rewording === null}
+          showCutContinue={isLast && streaming === null && ready}
+          showTryAgain={!!askAgain && !error && isLast}
+          showSaveNote={!!onSaveNote}
+          showSaveQuiz={!!onSaveQuiz}
+          dimmed={rewording !== null && i >= rewording}
+          editorSetId={attached?.id ?? null}
+          editorTitle={attached ? `${attached.title} (AI cards)` : 'AI cards'}
+          pending={pending}
+          sets={sets}
+          undos={undos}
+          hooks={hooksRef}
+        />
       </div>
     );
   };
 
-  const cardsBlock = (cards: CardPair[], i: number) =>
-    editing === i ? (
-      <CardEditor
-        cards={cards}
-        sets={sets}
-        defaultSetId={attached?.id ?? null}
-        defaultTitle={attached ? `${attached.title} (AI cards)` : 'AI cards'}
-        onCreate={(pairs, title) => {
-          setEditing(null);
-          onCreateSet(pairs, title);
-        }}
-        onAdd={(setId, pairs) => {
-          setEditing(null);
-          onAddCards(setId, pairs);
-        }}
-      />
-    ) : (
-      <CardsPreview cards={cards} onSave={() => setEditing(i)} />
-    );
-
-  const renderMessage = (m: ChatMessage, i: number) => {
-    if (m.role === 'user') {
-      return (
-        <article key={`${m.at}-${i}`} className={`chat-msg is-user${rewording === i ? ' is-rewording' : ''}`} aria-label="You">
-          <p className="chat-user-text">{m.content}</p>
-          {i === lastUserAt && askAgain && rewording === null && (
-            <button type="button" className="btn btn-link btn-sm chat-reword" onClick={reword}>
-              Edit
-            </button>
-          )}
-        </article>
-      );
-    }
-    const quiz = quizFromReply(m.content);
-    const qs = splitAtQuiz(m.content);
-    const cards = cardsFromReply(`${qs.before}\n${qs.after}`);
-    const before = splitAtCards(qs.before);
-    return (
-      <article key={`${m.at}-${i}`} className="chat-msg is-assistant" aria-label="AI">
-        {m.thinking && <Thinking text={m.thinking.text} ms={m.thinking.ms} />}
-        {actionCards(m.actions)}
-        {before.before && <Markdown text={before.before} />}
-        {cards.length >= 2 && cardsBlock(cards, i)}
-        {before.after && <Markdown text={before.after} />}
-        {quiz && <QuizPreview quiz={quiz} {...(onSaveQuiz ? { onSave: () => onSaveQuiz(quiz) } : {})} />}
-        {replyMarkdown(qs.after) && <Markdown text={replyMarkdown(qs.after)} />}
-        {m.cut && (
-          <p className="chat-cut" role="note">
-            This reply ran out of room before it was finished.{' '}
-            {i === messages.length - 1 && streaming === null && ready && (
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => void send(CONTINUE)}>
-                Continue
-              </button>
-            )}
-          </p>
-        )}
-        {replyActions(m, i)}
-      </article>
-    );
-  };
+  const windowNote = logItems.length > 40 && (windowing || showAll) && (
+    <div className="as-virtual-note">
+      <span>{showAll ? 'Showing every message in this chat.' : 'Showing nearby messages as you scroll. Find-in-page sees loaded messages only.'}</span>
+      <button type="button" className="btn btn-link btn-sm" aria-pressed={showAll} onClick={() => setShowAll((v) => !v)}>
+        {showAll ? 'Show nearby only' : 'Show all'}
+      </button>
+    </div>
+  );
 
   const log = (
     <VisualHostContext.Provider value={visualHost}>
       <div
-        ref={fade}
+        ref={logRef}
         className="as-log"
         aria-live="polite"
         aria-busy={streaming !== null}
         onScroll={(event) => {
-          const { scrollTop, clientHeight, scrollHeight } = event.currentTarget;
+          const el = event.currentTarget;
+          const { scrollTop, clientHeight, scrollHeight } = el;
           // Only scrolling up stops it: a diagram drawn late also leaves the view short of the end.
           if (scrollTop + clientHeight >= scrollHeight - 60) following.current = true;
           else if (scrollTop < lastTop.current) following.current = false;
           lastTop.current = scrollTop;
+          if (windowing) {
+            const firstIdx = firstVisibleIndex(offsetsRef.current, itemsRef.current.length, scrollTop);
+            firstVisibleKeyRef.current = itemsRef.current[firstIdx]?.key ?? null;
+            if (!viewportRafRef.current) {
+              viewportRafRef.current = frame(() => {
+                viewportRafRef.current = 0;
+                setWindowMeasured(true);
+                setViewport((v) => (v.top === el.scrollTop && v.height === el.clientHeight ? v : { top: el.scrollTop, height: el.clientHeight }));
+              });
+            }
+          }
         }}
       >
         {!resolved &&
@@ -1127,19 +1669,9 @@ export default function Assistant({
             </ul>
           </div>
         )}
-        {messages.flatMap((m, i) => {
-          const shown = renderMessage(m, i);
-          // The line between what the AI gets as a summary and what it gets word for word.
-          return active.summary && m.at === active.summary.through
-            ? [
-                shown,
-                <details key="summary" className="chat-summary">
-                  <summary>Messages above were summarized for the AI</summary>
-                  <Markdown text={active.summary.text} />
-                </details>
-              ]
-            : [shown];
-        })}
+        {windowing && win.topSpacer > 0 && <div className="chat-win-spacer" style={{ height: win.topSpacer }} aria-hidden="true" />}
+        {logItems.slice(win.start, win.end).map(renderLogItem)}
+        {windowing && win.bottomSpacer > 0 && <div className="chat-win-spacer" style={{ height: win.bottomSpacer }} aria-hidden="true" />}
         {streaming !== null &&
           (() => {
             const quiz = quizFromReply(streaming);
@@ -1149,7 +1681,7 @@ export default function Assistant({
             return (
               <article className="chat-msg is-assistant" aria-label="AI">
                 {thinking && <Thinking text={thinking} live={!streaming} since={since} ms={answered ? answered - since : 0} />}
-                {actionCards(live)}
+                {liveActionCards}
                 {split.before ? (
                   <Markdown text={split.before} live />
                 ) : (
@@ -1201,6 +1733,14 @@ export default function Assistant({
       onSubmit={(event) => {
         event.preventDefault();
         submit();
+      }}
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => {
+        const files = [...event.dataTransfer.files];
+        if (files.some((f) => f.type.startsWith('image/'))) {
+          event.preventDefault();
+          void attachFiles(files);
+        }
       }}
     >
       {fellBack && (
@@ -1259,6 +1799,47 @@ export default function Assistant({
           )}
         </ul>
       )}
+      {pendingImages.length > 0 && (
+        <ul className="as-chips" aria-label="Pictures attached">
+          {pendingImages.map((ref) => (
+            <li key={ref.id} className="as-chip as-img-chip">
+              <ChatImageThumb image={ref} className="as-img-chip-thumb" />
+              <span className="as-chip-text">{ref.name}</span>
+              <button type="button" className="as-chip-x" aria-label={`Remove ${ref.name}`} onClick={() => detachImage(ref)}>
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {imageError && (
+        <p className="alert alert-error" role="alert">
+          {imageError}
+        </p>
+      )}
+      {imageBlocked && (
+        <div className="alert as-img-blocked" role="alert">
+          <p>This model can’t see pictures, so nothing was sent.</p>
+          <div className="as-img-blocked-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                detachAllPending();
+                setImageBlocked(false);
+                const text = withContext(draft, context);
+                setContext(null);
+                void send(text, threadSoFar);
+              }}
+            >
+              Send without pictures
+            </button>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setImageBlocked(false)}>
+              Keep pictures attached
+            </button>
+          </div>
+        </div>
+      )}
       <label className="sr-only" htmlFor="as-input">
         Message
       </label>
@@ -1275,8 +1856,15 @@ export default function Assistant({
         aria-expanded={slashOpen ? true : undefined}
         aria-controls={slashOpen ? slashId : undefined}
         aria-activedescendant={slashOpen && slashItems.length ? `${slashId}-${slashAt}` : undefined}
+        onPaste={(event) => {
+          const files = [...event.clipboardData.files];
+          if (files.some((f) => f.type.startsWith('image/'))) {
+            event.preventDefault();
+            void attachFiles(files);
+          }
+        }}
         onChange={(event) => {
-          setDraft(event.target.value);
+          setDraft(capTextGrowth(event.target.value, draft, MAX_DRAFT_CHARS));
           setSlashActive(0);
         }}
         onKeyDown={(event) => {
@@ -1336,6 +1924,28 @@ export default function Assistant({
             }}
           />
         )}
+        <button
+          type="button"
+          className="btn btn-outline btn-sm"
+          disabled={!ready}
+          aria-label="Attach a picture"
+          onClick={() => imageInputRef.current?.click()}
+        >
+          Image
+        </button>
+        <input
+          ref={imageInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          aria-hidden="true"
+          tabIndex={-1}
+          onChange={(event) => {
+            void attachFiles([...(event.target.files ?? [])]);
+            event.target.value = '';
+          }}
+        />
         <ModelPicker
           ai={ai}
           value={{ connectionId: resolved.connection.id, model: resolved.model }}
@@ -1406,6 +2016,7 @@ export default function Assistant({
               Ask AI
             </h2>
           </header>
+          {windowNote}
           {log}
           {resolved && <div className="as-composer-wrap">{composer}</div>}
         </div>
@@ -1451,6 +2062,7 @@ export default function Assistant({
 
       {storageAlert}
       {historyOpen && historyList}
+      {windowNote}
       {log}
       {composer}
     </aside>

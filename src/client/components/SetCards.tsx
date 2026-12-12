@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { MAX_CARDS, type StudyCard } from '../../core/facts';
 import { addProblem, editProblem, plainTerm as plainKey, type CardPair } from '../cardIO';
 import { printViaBrowser } from '../print';
-import { saveMedia } from '../media';
+import { mediaIdsIn, saveMedia, sweepOrphanMediaSoon } from '../media';
 import ImportPanel from './ImportPanel';
-import OcclusionMaker from './OcclusionMaker';
+
+// Loaded only when a card's image boxes are opened, like the lazy screens in App.
+const OcclusionMaker = lazy(() => import('./OcclusionMaker'));
 import Md from './Md';
 import { CardsPrintSheet, PrintArea } from './PrintSheets';
 
@@ -317,15 +319,17 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
         </div>
       )}
       {occluding && (
-        <OcclusionMaker
-          room={room}
-          existing={cards}
-          onAdd={(pairs) => {
-            onAdd(pairs);
-            setOccluding(false);
-          }}
-          onCancel={() => setOccluding(false)}
-        />
+        <Suspense fallback={null}>
+          <OcclusionMaker
+            room={room}
+            existing={cards}
+            onAdd={(pairs) => {
+              onAdd(pairs);
+              setOccluding(false);
+            }}
+            onCancel={() => setOccluding(false)}
+          />
+        </Suspense>
       )}
       {importing && (
         <ImportPanel
@@ -378,7 +382,12 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
                     onEdit(card, next);
                     setEditing(null);
                   },
-                  () => setEditing(null),
+                  () => {
+                    setEditing(null);
+                    // Only pictures this edit added: the card's own may live in an unsaved set.
+                    const kept = new Set(mediaIdsIn([card.term, card.definition]));
+                    sweepOrphanMediaSoon(mediaIdsIn([draft.term, draft.definition]).filter((id) => !kept.has(id)));
+                  },
                   card
                 )}
               </li>
@@ -420,7 +429,10 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
                 onAdd([next]);
                 setDraft({ term: '', definition: '' });
               },
-              () => setAdding(false)
+              () => {
+                setAdding(false);
+                sweepOrphanMediaSoon(mediaIdsIn([draft.term, draft.definition]));
+              }
             )}
           </li>
         )}

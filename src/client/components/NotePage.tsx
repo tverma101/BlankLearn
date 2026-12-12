@@ -2,8 +2,9 @@
  * One note as a page: a big title, Markdown you write with the text saved as
  * you type, and a Read view. A set is only made when you press its button.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { editNote, noteMarkdown, noteStore, noteTitle, type Note } from '../notes';
+import { capTextGrowth } from '../capText';
 import { fileStem } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
 import { printViaBrowser, whenInPrintArea } from '../print';
@@ -13,6 +14,9 @@ import FolderPicker from './FolderPicker';
 import Markdown from './Markdown';
 import { NotePrintSheet, PrintArea } from './PrintSheets';
 import '../styles/library.css';
+
+/** Paste guard for the body box; a saved longer note can still be edited down. */
+const MAX_NOTE_BODY_CHARS = 1_000_000;
 
 export type NotePageProps = {
   noteId: string;
@@ -83,6 +87,11 @@ export default function NotePage(props: NotePageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note]);
 
+  // Counting a 200KB body allocates a word array per keystroke (~0.8ms);
+  // the count is display-only, so let React defer it off the typing path.
+  const deferredBody = useDeferredValue(body);
+  const words = wordCount(deferredBody);
+
   if (!note) {
     return (
       <section className="note-page" aria-label="Note not found">
@@ -101,7 +110,6 @@ export default function NotePage(props: NotePageProps) {
     );
   }
 
-  const words = wordCount(body);
   const linkedSet = note.setId ? sets.find((s) => s.id === note.setId) : undefined;
   /** The note as it stands now, local typing included. */
   const current = (): Note => ({ ...note, title, body });
@@ -186,9 +194,28 @@ export default function NotePage(props: NotePageProps) {
     // frame is not enough for the chunk to load and render, so wait until the
     // real rendering is in the print area (bounded — a chunk that never loads
     // still prints the fallback rather than nothing).
-    void whenInPrintArea('.print-notes-sheet .chat-md').then(() => {
-      printViaBrowser(noteTitle(current()), () => setPrinting(false));
-    });
+    void whenInPrintArea('.print-notes-sheet .chat-md')
+      .then(async () => {
+        // Pictures load after the Markdown renders; printing before they
+        // arrive would leave blank boxes where the learner's images belong
+        // (bounded, so a picture that never loads still prints).
+        const images = [...document.querySelectorAll('.print-notes-sheet img')];
+        await Promise.all(
+          images.map(
+            (img) =>
+              (img as HTMLImageElement).complete ||
+              new Promise<void>((resolve) => {
+                const done = () => resolve();
+                img.addEventListener('load', done, { once: true });
+                img.addEventListener('error', done, { once: true });
+                setTimeout(done, 4000);
+              })
+          )
+        );
+      })
+      .then(() => {
+        printViaBrowser(noteTitle(current()), () => setPrinting(false));
+      });
   };
 
   const remove = () => {
@@ -276,7 +303,7 @@ export default function NotePage(props: NotePageProps) {
           value={body}
           placeholder="Start writing…"
           spellCheck={false}
-          onChange={(event) => write({ body: event.target.value })}
+          onChange={(event) => write({ body: capTextGrowth(event.target.value, body, MAX_NOTE_BODY_CHARS) })}
           onKeyDown={(event) => {
             if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
             const key = event.key.toLowerCase();

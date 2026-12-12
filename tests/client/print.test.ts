@@ -65,6 +65,11 @@ describe('quiz CSV', () => {
     expect(rows[2]?.[8]).toBe('H2O');
   });
 
+  it('quotes a field holding a carriage return so the row survives a spreadsheet', () => {
+    const csv = quizToCsv({ questions: [{ prompt: 'first\rsecond?', choices: ['a', 'b'], answer: 0, why: '' }] });
+    expect(csv).toContain('"first\rsecond?"');
+  });
+
   it('shields formula-leading cells from spreadsheets with a leading apostrophe', () => {
     const rows = parseCsv(
       quizToCsv({
@@ -193,5 +198,46 @@ describe('print stylesheet', () => {
     const cellBlock = css.match(/\.print-card-cell\s*\{[^}]*\}/)?.[0] ?? '';
     expect(cellBlock).toContain('overflow: visible');
     expect(cellBlock).not.toContain('overflow: hidden');
+  });
+
+  it('wraps long code lines on paper instead of clipping them at the edge', () => {
+    // Headless Chromium: the <code> inside a printed note's <pre> kept
+    // white-space: pre from the screen stylesheet (overriding the inherited
+    // pre-wrap), so a long code line ran off the page and its tail was lost.
+    const css = readFileSync(join(process.cwd(), 'src/client/styles/print.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const noteCode = css.match(/\.print-notes \.chat-md pre code\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(noteCode).toContain('white-space: pre-wrap');
+    const cardCode = css.match(/\.print-area \.md-code\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(cardCode).toContain('white-space: pre-wrap');
+    expect(cardCode).toContain('overflow-x: visible');
+  });
+
+  it('fits card pictures inside their printed cell', () => {
+    // The screen stylesheet allows card images 360px (≈95mm) tall, but a
+    // printed cell's inner height is 46mm: an image card painted over its
+    // neighbours instead of sitting inside its cut-out box.
+    const css = readFileSync(join(process.cwd(), 'src/client/styles/print.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const image = css.match(/\.print-cards-page \.media-img\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(image).toContain('max-height: 44mm');
+  });
+
+  it('leaves screen-only controls off the paper', () => {
+    // The code block header's Copy button reached the printed note as a
+    // stray "Copy" label above every code block.
+    const css = readFileSync(join(process.cwd(), 'src/client/styles/print.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const copyButton = css.match(/\.print-area \.code-head button\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(copyButton).toContain('display: none');
+  });
+
+  it('keeps every card row the same height however long a card is', () => {
+    // Headless Chromium: with flexible rows a 480-character definition
+    // stretched its track, pushing the backs below it off the sheet (and
+    // adding a blank page at the end). Percentage rows cannot grow:
+    // 8 cells per sheet over 2 columns is exactly 4 rows. Fronts and backs
+    // share the grid, so this also keeps the duplex alignment exact.
+    const css = readFileSync(join(process.cwd(), 'src/client/styles/print.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const gridBlock = css.match(/\.print-cards-grid\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(gridBlock).toContain('grid-template-rows: repeat(4, 25%)');
+    expect(gridBlock).not.toContain('grid-auto-rows: 1fr');
   });
 });

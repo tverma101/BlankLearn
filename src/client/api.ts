@@ -104,6 +104,17 @@ async function requestJson<T>(path: string, init: RequestInit, signal?: AbortSig
   if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
   const staticEngine = import.meta.env.VITE_STATIC_ENGINE === 'true';
   if (staticEngine) {
+    // The health probe is the connectivity indicator's only signal, and the
+    // worker would always answer "ok": report down while the browser itself
+    // says offline, or static builds (Pages, Cloudflare) would show online
+    // with no network.
+    if (
+      path === '/api/health' &&
+      typeof navigator !== 'undefined' &&
+      navigator.onLine === false
+    ) {
+      throw new ApiError(friendlyMessage(null));
+    }
     const method = (init.method ?? 'GET').toUpperCase();
     let offlineBody: unknown;
     if (typeof init.body === 'string') {

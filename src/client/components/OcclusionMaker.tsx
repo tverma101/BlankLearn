@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { CardPair } from '../cardIO';
 import { plain } from '../../core/card-text';
 import { normalizeAnswer } from '../../core/normalize';
-import { occlusionMarkdown, saveMedia } from '../media';
+import { occlusionMarkdown, saveMedia, sweepOrphanMediaSoon } from '../media';
 
 type Box = { x: number; y: number; w: number; h: number; label: string };
 type Point = { x: number; y: number };
@@ -26,6 +26,9 @@ export default function OcclusionMaker({ room, existing, onAdd, onCancel }: Prop
   const [problem, setProblem] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const surface = useRef<HTMLDivElement>(null);
+  /** Every picture stored here; those no card ends up using are swept on close. */
+  const pickedIds = useRef<string[]>([]);
+  const close = () => sweepOrphanMediaSoon(pickedIds.current);
 
   const openFile = async (picked: File | undefined) => {
     if (!picked) return;
@@ -37,6 +40,7 @@ export default function OcclusionMaker({ room, existing, onAdd, onCancel }: Prop
     setProblem(null);
     try {
       const saved = await saveMedia(picked, picked.name);
+      pickedIds.current.push(saved.id);
       setAsset({ id: saved.id, url: saved.dataUrl });
       setBoxes([]);
     } catch (error) {
@@ -103,6 +107,18 @@ export default function OcclusionMaker({ room, existing, onAdd, onCancel }: Prop
       setProblem('Hidden labels need different names.');
       return;
     }
+    // Two boxes over the same spot would make the same card term; the set
+    // keeps only one of them, so the second label would vanish silently.
+    const terms = boxes.map((box) => occlusionMarkdown(asset.id, box));
+    if (new Set(terms.map((term) => key(term))).size !== terms.length) {
+      setProblem('Two boxes cover the same spot. Move or remove the duplicate box.');
+      return;
+    }
+    const usedTerms = new Set(existing.map((card) => key(card.term)));
+    if (terms.some((term) => usedTerms.has(key(term)))) {
+      setProblem('Another card already covers that spot. Move or remove the duplicate box.');
+      return;
+    }
     const used = new Set(existing.map((card) => key(card.definition)));
     const repeated = labels.find((label) => used.has(key(label)));
     if (repeated) {
@@ -113,7 +129,8 @@ export default function OcclusionMaker({ room, existing, onAdd, onCancel }: Prop
       setProblem(`This set has room for ${room} more ${room === 1 ? 'card' : 'cards'}; remove ${boxes.length - room} ${boxes.length - room === 1 ? 'box' : 'boxes'}.`);
       return;
     }
-    onAdd(boxes.map((box, index) => ({ term: occlusionMarkdown(asset.id, box), definition: labels[index] as string })));
+    onAdd(terms.map((term, index) => ({ term, definition: labels[index] as string })));
+    close();
   };
 
   return (
@@ -219,7 +236,10 @@ export default function OcclusionMaker({ room, existing, onAdd, onCancel }: Prop
         <button type="button" className="btn btn-primary" disabled={!asset || !boxes.length || busy} onClick={makeCards}>
           Add {boxCount(boxes.length)}
         </button>
-        <button type="button" className="btn btn-link" onClick={onCancel}>
+        <button type="button" className="btn btn-link" onClick={() => {
+            onCancel();
+            close();
+          }}>
           Cancel
         </button>
       </div>

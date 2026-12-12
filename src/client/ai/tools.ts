@@ -20,6 +20,7 @@ import { noteMarkdown, noteTitle, type Note } from '../notes';
 import { allDifferent, MAX_CHOICE, MAX_PROMPT, MAX_WHY, type Quiz, type QuizQuestion } from '../quizzes';
 import type { RecentQuiz } from '../recent';
 import type { SetProgress } from '../studyStore';
+import { STUDY_TOOLS } from './studyTools';
 
 export type ToolPermission = 'read' | 'write';
 
@@ -50,6 +51,12 @@ export type ToolContext = {
   createQuiz: (input: { title: string; questions: QuizQuestion[]; folderId?: string | null }) => Quiz | null;
   moveItem: (kind: 'note' | 'quiz', id: string, folderId: string | null) => boolean;
   undoItem: (kind: 'note' | 'quiz' | 'folder', id: string, at: number) => boolean;
+  /** Study tools (studyTools.ts); supplied by App, absent where unused. */
+  setStarred?: (setId: string, cardIds: readonly string[], starred: boolean) => boolean;
+  openRoute?: (href: string) => boolean;
+  setExamSettings?: (kind: 'set' | 'folder', id: string, change: { examDate?: string | null; examCapacity?: number | null }) => boolean;
+  setDifficulty?: (setId: string, level: number) => boolean;
+  linkNoteToSet?: (noteId: string, setId: string) => void;
   reportProgress?: (text: string) => void;
   signal?: AbortSignal;
 };
@@ -321,7 +328,7 @@ const createNotesSet: RegisteredTool<{ markdown: string; folderId?: string }> = 
       .string()
       .trim()
       .min(1)
-      .refine((s) => new TextEncoder().encode(s).length <= LIMITS.notesBytes, 'notes must be under 100 KB'),
+      .refine((s) => new TextEncoder().encode(s).length <= LIMITS.notesBytes, 'under 100 KB'),
     folderId: folderIdSchema.optional()
   }),
   permission: 'write',
@@ -434,6 +441,14 @@ const createFolderTool: RegisteredTool<{ name: string; parentId?: string }> = {
   }
 };
 
+const markdownBounded = (maxChars: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(maxChars)
+    .refine((s) => new TextEncoder().encode(s).length <= LIMITS.notesBytes, 'under 100 KB');
+
 const createNoteTool: RegisteredTool<{ title: string; markdown: string; folderId?: string }> = {
   name: 'create_note',
   description:
@@ -442,14 +457,14 @@ const createNoteTool: RegisteredTool<{ title: string; markdown: string; folderId
     type: 'object',
     properties: {
       title: { type: 'string', maxLength: 120, description: 'A short title for the note.' },
-      markdown: { type: 'string', description: 'The note in Markdown.' },
+      markdown: { type: 'string', description: 'Markdown.' },
       folderId: FOLDER_ID_JSON
     },
     required: ['title', 'markdown']
   },
   validate: z.object({
     title: z.string().trim().min(1).max(120),
-    markdown: z.string().trim().min(1),
+    markdown: markdownBounded(100_000),
     folderId: folderIdSchema.optional()
   }),
   permission: 'write',
@@ -521,14 +536,6 @@ type StudyPack = {
   set?: { title: string; cards: CardPair[] };
   quiz?: { title: string; questions: PackQuizQuestion[] };
 };
-
-const markdownBounded = (maxChars: number) =>
-  z
-    .string()
-    .trim()
-    .min(1)
-    .max(maxChars)
-    .refine((s) => new TextEncoder().encode(s).length <= LIMITS.notesBytes, 'notes must be under 100 KB');
 
 const studyPackSchema = z.object({
   folder: z.object({ name: z.string().trim().min(1).max(60), parentId: folderIdSchema.optional() }).optional(),
@@ -794,7 +801,8 @@ export const TOOLS: readonly RegisteredTool<any>[] = [
   createNoteTool,
   createQuizTool,
   createStudyPacks,
-  moveToFolder
+  moveToFolder,
+  ...STUDY_TOOLS
 ];
 
 export function findTool(name: string): RegisteredTool<unknown> | undefined {

@@ -36,6 +36,8 @@ export type AiSettings = {
   connections: AiConnection[];
   /** What a new chat uses. */
   active: AiChoice | null;
+  /** Explainer answer style for explanation replies in Ask AI. On unless turned off. */
+  explainerEnabled?: boolean;
 };
 
 export const MAX_CONNECTIONS = 12;
@@ -45,7 +47,7 @@ export const DEFAULT_BASE_URL = 'http://localhost:11434/v1';
 /** Short names for buttons and the model picker, from the provider descriptors. */
 export const SHORT_NAMES: Record<ProviderId, string> = Object.fromEntries(PROVIDERS.map((p) => [p.id, p.short])) as Record<ProviderId, string>;
 
-export const EMPTY_AI: AiSettings = { connections: [], active: null };
+export const EMPTY_AI: AiSettings = { connections: [], active: null, explainerEnabled: true };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const modelName = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= 200;
@@ -164,17 +166,17 @@ function parseConnection(v: unknown): AiConnection | null {
  * a model per provider) become one connection, if the learner had set one up.
  */
 export function parseAiSettings(v: unknown): AiSettings {
-  if (!isRecord(v)) return { connections: [], active: null };
+  if (!isRecord(v)) return { connections: [], active: null, explainerEnabled: true };
   if (!Array.isArray(v.connections)) {
     const provider = PROVIDERS.find((p) => p.id === v.provider)?.id;
     const models = isRecord(v.models) ? v.models : {};
     const touched = provider && (provider !== 'openai' || Object.keys(models).length > 0);
-    if (!provider || !touched) return { connections: [], active: null };
+    if (!provider || !touched) return { connections: [], active: null, explainerEnabled: v.explainerEnabled !== false };
     const conn = newConnection(provider, []);
     const model = models[provider];
     if (modelName(model)) conn.picked = [(conn.defaultModel = model.trim())];
     if (provider === 'custom' && validUrl(v.customBaseUrl)) conn.baseUrl = v.customBaseUrl;
-    return { connections: [conn], active: { connectionId: conn.id, model: conn.defaultModel } };
+    return { connections: [conn], active: { connectionId: conn.id, model: conn.defaultModel }, explainerEnabled: v.explainerEnabled !== false };
   }
   const connections: AiConnection[] = [];
   for (const raw of v.connections.slice(0, MAX_CONNECTIONS)) {
@@ -186,7 +188,7 @@ export function parseAiSettings(v: unknown): AiSettings {
     a && typeof a.connectionId === 'string' && modelName(a.model) && connections.some((c) => c.id === a.connectionId)
       ? { connectionId: a.connectionId, model: a.model.trim() }
       : null;
-  return { connections, active };
+  return { connections, active, explainerEnabled: v.explainerEnabled !== false };
 }
 
 /** Connections that are switched on. */

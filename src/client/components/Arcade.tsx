@@ -68,6 +68,8 @@ export default function Arcade({
   const resolvedRef = useRef(false);
   /** Milliseconds spent on this question before the current running segment. */
   const elapsedRef = useRef(0);
+  /** The half-percent last shown; the countdown only re-renders when it changes. */
+  const shownStep = useRef(200);
   const segmentStartRef = useRef(0);
   const bestRef = useRef(best);
   bestRef.current = best;
@@ -87,6 +89,7 @@ export default function Arcade({
     resolvedRef.current = false;
     elapsedRef.current = 0;
     segmentStartRef.current = now();
+    shownStep.current = 200;
     setFraction(1);
     setResolved(null);
     setIndex(index + 1);
@@ -135,6 +138,7 @@ export default function Arcade({
     setIndex(0);
     setScore(0);
     setStreak(0);
+    shownStep.current = 200;
     setFraction(1);
     setCue('');
     setFinal(null);
@@ -167,11 +171,21 @@ export default function Arcade({
       if (!live) return;
       const remaining = timeMs - (elapsedRef.current + (now() - segmentStartRef.current));
       if (remaining <= 0) {
+        shownStep.current = 0;
         setFraction(0);
         resolveRef.current('timeout', null);
         return;
       }
-      setFraction(remaining / timeMs);
+      // The bar and aria-valuenow read whole percents, and the falling
+      // prompt moves slowly enough that half-percent steps (every ~50ms
+      // at the default 10s) look continuous. A state update per frame
+      // re-rendered the whole game 60 times a second for motion finer
+      // than anyone can see; update at half-percent steps instead.
+      const step = Math.round((remaining / timeMs) * 200);
+      if (step !== shownStep.current) {
+        shownStep.current = step;
+        setFraction(step / 200);
+      }
       raf = scheduleFrame(tick);
     };
     raf = scheduleFrame(tick);

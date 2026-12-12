@@ -136,6 +136,38 @@ describe('AI references', () => {
     expect(JSON.stringify(calls[0]!.body)).not.toContain(KEY);
   });
 
+  it('caps a giant paste into the pasted-reference box', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'References' }));
+    const area = screen.getByLabelText('Pasted reference text') as HTMLTextAreaElement;
+    fireEvent.change(area, { target: { value: 'word '.repeat(100_000) } });
+    expect(area.value.length).toBe(MAX_REFERENCE_BYTES);
+  });
+
+  it('caps a giant paste into the Ask AI message box at the stored message limit', () => {
+    setApiKey('openai', KEY);
+    const conn = newConnection('openai', []);
+    const ai: AiSettings = { connections: [conn], active: { connectionId: conn.id, model: conn.defaultModel } };
+    render(
+      <Assistant
+        sets={SETS}
+        contextSetId={null}
+        ai={ai}
+        onAiChange={() => {}}
+        onManage={() => {}}
+        onPrivacy={() => {}}
+        onCreate={() => {}}
+        onCreateSet={() => {}}
+        onAddCards={() => {}}
+        onClose={() => {}}
+        request={null}
+      />
+    );
+    const area = screen.getByLabelText('Message') as HTMLTextAreaElement;
+    fireEvent.change(area, { target: { value: 'hello '.repeat(20_000) } });
+    expect(area.value.length).toBe(40_000);
+  });
+
   it('adds pasted text and keeps a valid file when another file fails', async () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'References' }));
@@ -151,6 +183,35 @@ describe('AI references', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('scan.png'));
     expect(screen.getByText('File: cells.txt')).toBeTruthy();
     expect(screen.getByText('Text: Lecture')).toBeTruthy();
+  });
+
+  it('reads at most 20 attached files at once and names the rest', async () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'References' }));
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const files = Array.from({ length: 25 }, (_, i) => new File([`alpha ${i}`], `notes${i}.txt`, { type: 'text/plain' }));
+    fireEvent.change(input, { target: { files } });
+    await waitFor(() => expect(screen.getByTestId('count').textContent).toBe('20'));
+    expect(screen.getByRole('alert').textContent).toContain('5 more files');
+  });
+
+  it('does not read a plain-text file that cannot fit the remaining reference budget', async () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'References' }));
+    fireEvent.change(screen.getByLabelText('Pasted reference text'), { target: { value: 'a'.repeat(150_000) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add text' }));
+    await waitFor(() => expect(screen.getByTestId('count').textContent).toBe('1'));
+
+    const read = vi.fn(async () => {
+      throw new Error('must not be read');
+    });
+    const big = new File(['b'.repeat(150_000)], 'big.txt', { type: 'text/plain' });
+    Object.defineProperty(big, 'arrayBuffer', { value: read });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [big] } });
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('big.txt'));
+    expect(read).not.toHaveBeenCalled();
+    expect(screen.getByTestId('count').textContent).toBe('1');
   });
 
   it('keeps two different pasted references with the same title and byte length', () => {

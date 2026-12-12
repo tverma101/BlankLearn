@@ -295,6 +295,11 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
         );
         return;
       }
+      if (model === 'mock-empty') {
+        sseHead(res);
+        sendChunks(res, textChunksFor(''), 2);
+        return;
+      }
       if (model === 'mock-cutoff') {
         sseHead(res);
         sendChunks(

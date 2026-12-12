@@ -51,6 +51,7 @@ describe('AI providers (bring your own key)', () => {
     expect(buildRequest({ ...base, provider: 'custom', baseUrl: 'http://localhost:11434/v1/' }).url).toBe('http://localhost:11434/v1/chat/completions');
     expect(buildRequest({ ...base, provider: 'anthropic' }).init.headers['anthropic-dangerous-direct-browser-access']).toBe('true');
     expect(buildRequest({ ...base, provider: 'gemini', model: 'gemini-x' }).url).toContain('/models/gemini-x:streamGenerateContent?alt=sse');
+    expect(buildRequest({ ...base, provider: 'gemini', model: 'models/gemini-x' }).url).toContain('/models/gemini-x:streamGenerateContent?alt=sse');
     // A custom server without a key gets no Authorization header.
     expect(buildRequest({ ...base, provider: 'custom', apiKey: '', baseUrl: 'http://x/v1' }).init.headers.authorization).toBeUndefined();
   });
@@ -74,6 +75,59 @@ describe('AI providers (bring your own key)', () => {
     const { text, init } = await collect(base, sseResponse(['data: {"choices":[{"delta":{"content":"Hel"}}]}\n\nda', 'ta: {"choices":[{"delta":{"content":"lo"}}]}\n\ndata: [DONE]\n\n']));
     expect(text).toBe('Hello');
     expect(JSON.parse(String(init.body)).model).toBe('gpt-5-mini');
+  });
+
+  it('tells the learner how long to wait when a 429 carries Retry-After', async () => {
+    const secs = new Response(JSON.stringify({ error: { message: 'Rate limit reached' } }), { status: 429, headers: { 'Retry-After': '45' } });
+    const errSecs = await collect(base, secs).catch((e: unknown) => e);
+    expect((errSecs as AiError).message).toContain('about 1 min');
+    const long = new Response(JSON.stringify({ error: { message: 'Rate limit reached' } }), { status: 429, headers: { 'Retry-After': '180' } });
+    const errLong = await collect(base, long).catch((e: unknown) => e);
+    expect((errLong as AiError).message).toContain('about 3 min.');
+  });
+
+  it('does not show a raw HTML error page to the learner', async () => {
+    const html = '<html><head><title>502 Bad Gateway</title></head><body>nginx</body></html>';
+    const err = await collect(base, new Response(html, { status: 502, headers: { 'content-type': 'text/html' } })).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AiError);
+    expect((err as AiError).message).toContain('(502)');
+    expect((err as AiError).message).not.toContain('<html');
+    expect((err as AiError).message).not.toContain('nginx');
+  });
+
+  it('surfaces a streamed error sent as a plain string', async () => {
+    await expect(collect(base, sseResponse(['data: {"error":"provider exploded"}\n\n']))).rejects.toThrow(/provider exploded/);
+    expect(readDelta('openai', { data: '{"error":"provider exploded"}' })).toEqual({ error: 'provider exploded' });
+  });
+
+  it('reads a whole Anthropic message when the stream request was ignored', async () => {
+    const body = JSON.stringify({
+      id: 'msg_1',
+      type: 'message',
+      content: [
+        { type: 'thinking', thinking: 'hmm' },
+        { type: 'text', text: 'Hello anthropic' },
+        { type: 'tool_use', id: 'toolu_1', name: 'list_sets', input: {} }
+      ],
+      stop_reason: 'tool_use'
+    });
+    const events: unknown[] = [];
+    const fetchImpl = vi.fn(async () => new Response(body, { status: 200, headers: { 'content-type': 'application/json' } }));
+    for await (const event of streamChat({ ...base, provider: 'anthropic' }, undefined, fetchImpl as unknown as typeof fetch)) events.push(event);
+    expect(events).toEqual(['Hello anthropic']);
+  });
+
+  it('fails a reply whose stream stops without finishing, keeping what arrived', async () => {
+    const chunks: string[] = [];
+    const fetchImpl = vi.fn(async () => sseResponse(['data: {"choices":[{"delta":{"content":"Partial answ"}}]}\n\n']));
+    await expect(async () => {
+      for await (const chunk of streamChat(base, undefined, fetchImpl as unknown as typeof fetch)) chunks.push(chunk);
+    }).rejects.toThrow(/stopped mid-reply/);
+    expect(chunks).toEqual(['Partial answ']);
+  });
+
+  it('fails an empty stream instead of returning an empty reply', async () => {
+    await expect(collect(base, sseResponse([]))).rejects.toThrow(/stopped mid-reply/);
   });
 
   it('explains failures without ever echoing the key', async () => {

@@ -182,6 +182,40 @@ describe('BlankLearn App flow', () => {
     expect(screen.getByRole('heading', { name: /^(Home|What are you studying\?)$/ })).toBeTruthy();
   });
 
+  it('does not autofocus the notes box on first load, so the skip link stays the first stop', async () => {
+    installFetch();
+    render(<App />);
+    expect(screen.getByLabelText('Your notes')).not.toBe(document.activeElement);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('moves focus to the main panel when a mode card opens a mode', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Fill in blanks/ }));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    expect(document.activeElement).toBe(document.getElementById('document-panel'));
+  });
+
+  it('moves focus to the main panel when New opens a note', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Write something down/ }));
+    await waitFor(() => expect(screen.getByLabelText('Note title')).toBeTruthy());
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById('document-panel')));
+  });
+
+  it('caps a giant paste into the home notes box instead of holding it all', async () => {
+    installFetch();
+    render(<App />);
+    const area = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
+    fireEvent.change(area, { target: { value: 'word '.repeat(60_000) } });
+    expect(area.value.length).toBe(150_000);
+    expect(screen.getByText(/That paste was cut at 150,000 characters/)).toBeTruthy();
+  });
+
   it('runs paste → difficulty → generate → type → check → retry incorrect → perfect score', async () => {
     const { calls } = installFetch();
     const writeText = vi.fn(async (_text: string) => undefined);

@@ -52,8 +52,14 @@ export default function Toast({ toast, onDismiss }: { toast: ToastValue | null; 
   }, [toast]);
   const dismiss = () => {
     const target = returnTo.current;
-    if (target instanceof HTMLElement && target.isConnected && toastRef.current?.contains(document.activeElement)) {
-      target.focus();
+    if (toastRef.current?.contains(document.activeElement)) {
+      if (target instanceof HTMLElement && target !== document.body && target.isConnected) {
+        target.focus();
+      } else {
+        // The control that had focus is gone (the deleted row Undo just
+        // restored is a new element): land on the main panel, not <body>.
+        document.getElementById('document-panel')?.focus({ preventScroll: false });
+      }
     }
     setHeld(false);
     onDismiss();

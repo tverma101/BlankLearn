@@ -127,6 +127,14 @@ describe('structured Make replies', () => {
     expect(parsed.notes).toBe(notes);
   });
 
+  it('never keeps a truncated last card from a finished-but-incomplete JSON reply', () => {
+    const truncated = '{"notes":"# Cells","cards":[{"term":"A","definition":"one"},{"term":"B","definition":"two and two makes a ver';
+    expect(parseMakeReply(truncated, false, ['notes', 'cards']).cards).toEqual([{ term: 'A', definition: 'one' }]);
+    // A cut after the cards array closed keeps every finished card.
+    const cutLater = '{"cards":[{"term":"A","definition":"one"}],"quiz":{"title":"Q","questions":[{"prompt":"p","choices":["a","b"],"answer":0,"why":"w"}]},"tricks":"cut';
+    expect(parseMakeReply(cutLater, false, ['cards', 'quiz']).cards).toEqual([{ term: 'A', definition: 'one' }]);
+  });
+
   it('reads only finished rows from a JSON reply still streaming', () => {
     const partial = '{"cards":[{"term":"a","definition":"b"},{"term":"c","definition":"d"';
     expect(parseMakeReply(partial, true, ['cards']).cards).toEqual([{ term: 'a', definition: 'b' }]);

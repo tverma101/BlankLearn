@@ -339,6 +339,46 @@ const columnIndex = (columns: string[], name: string, fallback: number) => {
 
 // ── Anki ──────────────────────────────────────────────────────────────────────
 
+// Named entities decks actually contain (web-copied decks encode accents and
+// punctuation this way). Keys keep their case — &Eacute; is not &eacute; — so
+// lookup tries the entity as written before any lowercased fallback.
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  lsquo: '‘', rsquo: '’', sbquo: '‚', ldquo: '“', rdquo: '”', bdquo: '„',
+  dagger: '†', Dagger: '‡', hellip: '…', ndash: '–', mdash: '—', bull: '•',
+  prime: '′', Prime: '″', trade: '™', euro: '€', permil: '‰', lsaquo: '‹', rsaquo: '›',
+  iexcl: '¡', cent: '¢', pound: '£', curren: '¤', yen: '¥', brvbar: '¦', sect: '§',
+  uml: '¨', ordf: 'ª', laquo: '«', shy: '­', copy: '©', reg: '®', macr: '¯', deg: '°',
+  plusmn: '±', sup2: '²', sup3: '³', acute: '´', micro: 'µ', para: '¶', middot: '·',
+  cedil: '¸', sup1: '¹', ordm: 'º', raquo: '»', frac14: '¼', frac12: '½', frac34: '¾', iquest: '¿'
+};
+{
+  const lowerNames = [
+    'agrave', 'aacute', 'acirc', 'atilde', 'auml', 'aring', 'aelig', 'ccedil',
+    'egrave', 'eacute', 'ecirc', 'euml', 'igrave', 'iacute', 'icirc', 'iuml',
+    'eth', 'ntilde', 'ograve', 'oacute', 'ocirc', 'otilde', 'ouml', 'times',
+    'oslash', 'ugrave', 'uacute', 'ucirc', 'uuml', 'yacute', 'thorn', 'yuml'
+  ];
+  const upperNames = [
+    'Agrave', 'Aacute', 'Acirc', 'Atilde', 'Auml', 'Aring', 'Aelig', 'Ccedil',
+    'Egrave', 'Eacute', 'Ecirc', 'Euml', 'Igrave', 'Iacute', 'Icirc', 'Iuml',
+    'Eth', 'Ntilde', 'Ograve', 'Oacute', 'Ocirc', 'Otilde', 'Ouml'
+  ];
+  lowerNames.forEach((name, i) => {
+    NAMED_ENTITIES[name] = String.fromCodePoint(0xe0 + i);
+  });
+  upperNames.forEach((name, i) => {
+    NAMED_ENTITIES[name] = String.fromCodePoint(0xc0 + i);
+  });
+  NAMED_ENTITIES.Oslash = String.fromCodePoint(0xd8);
+  NAMED_ENTITIES.Ugrave = String.fromCodePoint(0xd9);
+  NAMED_ENTITIES.Uacute = String.fromCodePoint(0xda);
+  NAMED_ENTITIES.Ucirc = String.fromCodePoint(0xdb);
+  NAMED_ENTITIES.Uuml = String.fromCodePoint(0xdc);
+  NAMED_ENTITIES.Yacute = String.fromCodePoint(0xdd);
+  NAMED_ENTITIES.Thorn = String.fromCodePoint(0xde);
+}
+
 const decodeEntities = (text: string): string =>
   text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, body: string) => {
     if (body.startsWith('#x') || body.startsWith('#X')) {
@@ -349,21 +389,38 @@ const decodeEntities = (text: string): string =>
       const code = parseInt(body.slice(1), 10);
       return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
     }
-    const named: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-    return named[body.toLowerCase()] ?? whole;
+    return NAMED_ENTITIES[body] ?? NAMED_ENTITIES[body.toLowerCase()] ?? whole;
   });
 
 /** Anki field HTML → card text: breaks become spaces, images stay named, other tags go. */
 export function ankiHtmlToText(html: string): string {
-  const withImages = html.replace(/<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/gi, (_m, a, b, c) => {
+  // Code spans keep their exact characters: everything below (tag stripping,
+  // MathJax conversion) must leave \(…\) inside <code> alone.
+  const codeSpans: string[] = [];
+  const stashed = html.replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_m, inner: string) => {
+    codeSpans.push(inner);
+    return `\u0000${codeSpans.length - 1}\u0000`;
+  });
+  const withImages = stashed.replace(/<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/gi, (_m, a, b, c) => {
     const src = decodeEntities(String(a ?? b ?? c ?? '')).split('/').pop() ?? '';
     return src ? ` [image: ${src}] ` : ' ';
   });
   const text = withImages
     .replace(/<br\b[^>]*>/gi, ' ')
     .replace(/<\/(?:p|div|li|tr|h[1-6])>/gi, ' ')
+    // Keep the emphasis a learner saw in Anki, as Markdown the card renderer
+    // understands; the generic tag strip below would drop it silently.
+    .replace(/<(?:b|strong)\b[^>]*>([\s\S]*?)<\/(?:b|strong)>/gi, (_m, inner: string) => `**${inner}**`)
+    .replace(/<(?:i|em)\b[^>]*>([\s\S]*?)<\/(?:i|em)>/gi, (_m, inner: string) => `*${inner}*`)
     .replace(/<[^>]*>/g, '');
-  return cleanCardField(decodeEntities(text));
+  // Anki MathJax uses \(…\) and \[…\]; cards render $…$ and $$…$$.
+  const math = decodeEntities(text)
+    .replace(/\\\[([\s\S]*?)\\\]/g, (_m, body: string) => `$$${body}$$`)
+    .replace(/\\\(([\s\S]*?)\\\)/g, (_m, body: string) => `$${body}$`);
+  const restored = math.replace(/\u0000(\d+)\u0000/g, (_m, at: string) =>
+    decodeEntities((codeSpans[Number(at)] ?? '').replace(/<[^>]*>/g, ''))
+  );
+  return cleanCardField(restored);
 }
 
 const clozePattern = () => /\{\{c(\d+)::([\s\S]*?)\}\}/g;
@@ -589,6 +646,10 @@ export async function parseMarkdownZip(
   const entries = listZipEntries(bytes, limits);
   const notes: ImportedNoteFile[] = [];
   const skipped: SkippedItem[] = [];
+  // Declared unpacked sizes can lie, so the total cap also counts actual
+  // inflated bytes; past it, remaining notes are listed as skipped.
+  let actualTotal = 0;
+  let overTotal = false;
   for (const entry of entries) {
     const name = entry.name.replace(/\\/g, '/');
     const parts = name.split('/').filter((part) => part !== '' && part !== '.');
@@ -610,12 +671,23 @@ export async function parseMarkdownZip(
       skipped.push({ name: entry.name, reason: 'is too large to import as a note' });
       continue;
     }
+    if (overTotal) {
+      skipped.push({ name: entry.name, reason: 'was not imported because the unpacked notes exceed 20 MB in total' });
+      continue;
+    }
     // One damaged entry (bad deflate stream, lying sizes) is listed and the
     // rest of the zip still imports, like every other skip.
     let body: string;
     try {
+      const raw = await readZipEntryBytes(bytes, entry, MAX_MARKDOWN_NOTE_BYTES);
+      actualTotal += raw.byteLength;
+      if (actualTotal > MAX_IMPORT_UNPACKED_BYTES) {
+        overTotal = true;
+        skipped.push({ name: entry.name, reason: 'was not imported because the unpacked notes exceed 20 MB in total' });
+        continue;
+      }
       body = new TextDecoder()
-        .decode(await readZipEntryBytes(bytes, entry, MAX_MARKDOWN_NOTE_BYTES))
+        .decode(raw)
         .replace(/^\uFEFF/, '')
         .replace(/\r\n?/g, '\n');
     } catch (err) {

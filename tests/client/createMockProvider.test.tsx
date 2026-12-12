@@ -174,13 +174,24 @@ describe('Create against the mock provider', () => {
     expect(made.quiz).toHaveLength(1);
   });
 
-  it('reports a repeatedly cut-off reply instead of saving the partial one', async () => {
+  it('reports a repeatedly cut-off reply and keeps the partial one for the learner', async () => {
     renderCreate('mock-cutoff');
     await make();
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('cut off');
     expect(server.requests.filter((r) => r.url?.includes('/chat/completions'))).toHaveLength(3);
     await waitFor(() => expect(loadCreations()).toHaveLength(1));
+    const savedAssistant = loadCreations()[0]?.state.turns.find((turn) => turn.role === 'assistant');
+    expect(savedAssistant?.content).toContain('Mitochondria');
+  });
+
+  it('reports an empty reply instead of saving a placeholder note', async () => {
+    renderCreate('mock-empty');
+    await make();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('empty reply');
+    await waitFor(() => expect(loadCreations()).toHaveLength(1));
     expect(loadCreations()[0]?.state.turns.some((turn) => turn.role === 'assistant')).toBe(false);
+    expect(screen.queryByRole('button', { name: /Save notes/ })).toBeNull();
   });
 });

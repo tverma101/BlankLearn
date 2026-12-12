@@ -345,31 +345,50 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
   const change = (fn: (c: AiConnection) => AiConnection) => onChange(updateConnection(aiRef.current, connection.id, fn));
   const isActive = ai.active?.connectionId === connection.id;
 
+  // A provider that accepts the connection but never answers must not leave
+  // the button busy forever: these probes time out on their own.
+  const timed = (ms: number) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ms);
+    return { signal: controller.signal, stop: () => clearTimeout(timer) };
+  };
+  const isAbort = (err: unknown) => typeof err === 'object' && err !== null && 'name' in err && (err as { name?: unknown }).name === 'AbortError';
+
   const loadModels = async () => {
     setStatus({ state: 'busy', text: 'Loading models…' });
+    const { signal, stop } = timed(30_000);
     try {
-      const models = await listModels(connection.type, getApiKey(connection.id), connection.baseUrl);
+      const models = await listModels(connection.type, getApiKey(connection.id), connection.baseUrl, signal);
       change((c) => ({ ...c, models, fetchedAt: Date.now() }));
       setStatus({ state: 'ok', text: `${models.length} ${models.length === 1 ? 'model' : 'models'} found. Tick the ones you want in the model picker.` });
     } catch (err) {
-      setStatus({ state: 'bad', text: err instanceof AiError ? err.message : 'Loading models failed.' });
+      setStatus({
+        state: 'bad',
+        text: isAbort(err) ? 'Loading the model list timed out. Check the address and your connection, then try again.' : err instanceof AiError ? err.message : 'Loading models failed.'
+      });
+    } finally {
+      stop();
     }
   };
 
   const test = async () => {
     setStatus({ state: 'busy', text: 'Testing…' });
+    const { signal, stop } = timed(90_000);
     try {
       let reply = '';
-      for await (const chunk of streamChat({
-        provider: connection.type,
-        model: connection.defaultModel,
-        apiKey: getApiKey(connection.id),
-        baseUrl: connection.baseUrl,
-        system: 'Reply with the single word OK.',
-        messages: [{ role: 'user', content: 'Say OK.' }],
-        // Reasoning models think before they answer; a tiny cap would end the reply first.
-        maxTokens: 1024
-      })) {
+      for await (const chunk of streamChat(
+        {
+          provider: connection.type,
+          model: connection.defaultModel,
+          apiKey: getApiKey(connection.id),
+          baseUrl: connection.baseUrl,
+          system: 'Reply with the single word OK.',
+          messages: [{ role: 'user', content: 'Say OK.' }],
+          // Reasoning models think before they answer; a tiny cap would end the reply first.
+          maxTokens: 1024
+        },
+        signal
+      )) {
         reply += chunk;
       }
       const text = reply.trim() ? `Connected: ${connection.defaultModel} replied.` : 'Connected, but the reply was empty.';
@@ -377,7 +396,10 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
       change((c) => ({ ...c, test: testResult('ok', text, Date.now()) }));
     } catch (err) {
       setStatus({ state: 'idle' });
-      change((c) => ({ ...c, test: testResult('bad', err instanceof AiError ? err.message : 'The test failed.', Date.now()) }));
+      const message = isAbort(err) ? 'The test timed out: the provider took too long to reply. Check the address, key and model.' : err instanceof AiError ? err.message : 'The test failed.';
+      change((c) => ({ ...c, test: testResult('bad', message, Date.now()) }));
+    } finally {
+      stop();
     }
   };
   const lastTest = connection.test;

@@ -35,9 +35,35 @@ async function readJsonBody(request: Request): Promise<unknown> {
   if (Number.isFinite(declared) && declared > BODY_LIMIT_BYTES) {
     throw new ProblemError('PAYLOAD_TOO_LARGE', 'Request body is too large.');
   }
-  const bytes = new Uint8Array(await request.arrayBuffer());
-  if (bytes.byteLength > BODY_LIMIT_BYTES) {
-    throw new ProblemError('PAYLOAD_TOO_LARGE', 'Request body is too large.');
+  // A chunked body can lie about (or omit) its length, so count bytes as
+  // they arrive and abandon the stream past the cap instead of buffering
+  // the whole request first.
+  let bytes: Uint8Array;
+  if (request.body) {
+    const reader = request.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > BODY_LIMIT_BYTES) {
+        await reader.cancel();
+        throw new ProblemError('PAYLOAD_TOO_LARGE', 'Request body is too large.');
+      }
+      chunks.push(value);
+    }
+    bytes = new Uint8Array(total);
+    let at = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, at);
+      at += chunk.length;
+    }
+  } else {
+    bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.byteLength > BODY_LIMIT_BYTES) {
+      throw new ProblemError('PAYLOAD_TOO_LARGE', 'Request body is too large.');
+    }
   }
   const text = new TextDecoder().decode(bytes);
   if (text.trim() === '') {

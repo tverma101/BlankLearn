@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import {
   addReference,
   formatReferenceBytes,
@@ -13,6 +13,7 @@ import {
   type AiReference
 } from '../ai/references';
 import { readNotesFile } from '../readNotes';
+import { capTextGrowth } from '../capText';
 
 type SetLike = { id: string; title: string; sourceMarkdown: string };
 
@@ -25,6 +26,8 @@ type Props = {
 };
 
 const ACCEPT = '.md,.markdown,.txt,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+/** Files read per attach, so a huge multi-select cannot keep the picker busy for minutes. */
+const MAX_ATTACH_FILES = 20;
 
 /**
  * One picker for Create and Ask. Saved sets and local files become labelled,
@@ -40,6 +43,13 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
   const fileRef = useRef<HTMLInputElement>(null);
   const total = referenceBytes(value);
   const selected = new Set(value.map((r) => r.id));
+  // Measuring every saved set re-encodes its full text; do it once per set
+  // list, not on every render of the picker.
+  const setRefs = useMemo(
+    () => sets.map((set) => ({ set, reference: referenceFromSet(set) })),
+    [sets]
+  );
+  const setsTotal = useMemo(() => setRefs.reduce((n, x) => n + x.reference.bytes, 0), [setRefs]);
 
   const add = (next: AiReference) => {
     const result = addReference(value, next);
@@ -82,7 +92,26 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
     if (!files?.length) return;
     let list = [...value];
     const failures: string[] = [];
-    for (const file of Array.from(files)) {
+    // Bound the work before reading anything: at most 20 files per attach,
+    // and once the combined budget is full the rest are refused unread.
+    const picked = Array.from(files);
+    const considered = picked.slice(0, MAX_ATTACH_FILES);
+    if (picked.length > MAX_ATTACH_FILES) {
+      failures.push(`${picked.length - MAX_ATTACH_FILES} more files weren't read (at most ${MAX_ATTACH_FILES} at a time).`);
+    }
+    for (const file of considered) {
+      const remaining = MAX_REFERENCE_BYTES - referenceBytes(list);
+      if (remaining <= 0) {
+        failures.push(`${file.name} wasn't read because the references already use the ${formatReferenceBytes(MAX_REFERENCE_BYTES)} limit.`);
+        continue;
+      }
+      // Plain text extracts to at least half its file bytes (UTF-16) and at
+      // most twice them (Latin-1 re-encoded), so a text file over twice the
+      // remaining budget cannot fit; refuse it before reading.
+      if (/\.(md|markdown|txt)$/i.test(file.name) && file.size > remaining * 2) {
+        failures.push(`${file.name} wasn't read because it is larger than the ${formatReferenceBytes(remaining)} left.`);
+        continue;
+      }
       const read = await readNotesFile(file);
       if ('error' in read) {
         failures.push(read.error);
@@ -165,13 +194,11 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
                   Attach all ({sets.length})
                 </button>
                 <span className="meta">
-                  {formatReferenceBytes(sets.reduce((n, s) => n + new TextEncoder().encode(s.sourceMarkdown).length, 0))} total
+                  {formatReferenceBytes(setsTotal)} total
                 </span>
               </div>
               <ul className="refs-sets">
-                {sets.map((set) => {
-                  const reference = referenceFromSet(set);
-                  return (
+                {setRefs.map(({ set, reference }) => (
                     <li key={set.id}>
                       <label className="refs-check">
                         <input type="checkbox" checked={selected.has(reference.id)} onChange={() => attachSet(set)} />
@@ -179,8 +206,7 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
                         <span className="meta">{formatReferenceBytes(reference.bytes)}</span>
                       </label>
                     </li>
-                  );
-                })}
+                  ))}
               </ul>
             </section>
           )}
@@ -219,7 +245,7 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
               rows={3}
               placeholder="Paste notes or another passage"
               value={pasteText}
-              onChange={(event) => setPasteText(event.target.value)}
+              onChange={(event) => setPasteText(capTextGrowth(event.target.value, pasteText, MAX_REFERENCE_BYTES))}
             />
             <button type="button" className="btn btn-outline btn-sm" disabled={!pasteText.trim()} onClick={addPaste}>
               Add text

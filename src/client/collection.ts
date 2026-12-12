@@ -82,17 +82,26 @@ export function createCollection<T extends Row>(key: string, parse: (value: unkn
   const commit = (changes: ReadonlyMap<string, T | null>) => {
     if (!changes.size) return;
     changes.forEach((row, id) => unsaved.set(id, row));
-    const merged = () => apply(decode(read()), unsaved);
+    // Merge from the rows already in memory (refresh parses the stored text
+    // only when another tab changed it) instead of decoding the whole
+    // stored list before the write and again after it: typing in a large
+    // note used to JSON-parse and re-validate every record twice per
+    // keystroke. The value function re-merges on a save-health retry, so a
+    // retry still writes the newest stored list plus these changes. Rows
+    // keep the callers' objects, as the refused-write path already did;
+    // the next external change re-decodes through parse as before.
+    let list: readonly T[] = rows;
     persist(
       key,
       () => {
-        const list = merged();
+        refresh();
+        list = apply(rows, unsaved);
         return list.length ? JSON.stringify(list) : null;
       },
       () => unsaved.clear()
     );
     raw = read();
-    rows = apply(decode(raw), unsaved);
+    rows = list;
     listeners.forEach((listener) => listener());
   };
   const subscribe = (listener: () => void) => {

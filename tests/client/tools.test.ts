@@ -73,6 +73,11 @@ function context(overrides: Partial<ToolContext> = {}) {
     })),
     moveItem: vi.fn(() => true),
     undoItem: vi.fn(() => true),
+    setStarred: vi.fn(() => true),
+    openRoute: vi.fn(() => true),
+    setExamSettings: vi.fn(() => true),
+    setDifficulty: vi.fn(() => true),
+    linkNoteToSet: vi.fn(),
     ...overrides
   };
   return ctx;
@@ -124,7 +129,17 @@ const EXAMPLES: Record<string, { valid: unknown; invalid: unknown; error: RegExp
     invalid: { packs: [] },
     error: /packs: /
   },
-  move_to_folder: { valid: { kind: 'note', id: 'note00001', folderId: null }, invalid: { kind: 'set', id: 'nope/../x', folderId: null }, error: /id: / }
+  move_to_folder: { valid: { kind: 'note', id: 'note00001', folderId: null }, invalid: { kind: 'set', id: 'nope/../x', folderId: null }, error: /id: / },
+  list_cards: { valid: { setId: SAMPLE.id }, invalid: { setId: '../etc' }, error: /setId: / },
+  read_quiz: { valid: { quizId: 'quiz00001' }, invalid: { quizId: '../etc' }, error: /quizId: / },
+  list_due: { valid: {}, invalid: 'nope', error: /arguments: / },
+  create_set_from_note: { valid: { noteId: 'note00001' }, invalid: { noteId: '../etc' }, error: /noteId: / },
+  open_screen: { valid: { destination: '#/review' }, invalid: { destination: 'https://evil.example' }, error: /destination: / },
+  star_cards: { valid: { setId: SAMPLE.id, cardIds: [SAMPLE_CARDS[0]!.id], starred: true }, invalid: { setId: SAMPLE.id, cardIds: ['nope'], starred: true }, error: /cardIds\.0: / },
+  set_exam_plan: { valid: { kind: 'set', id: SAMPLE.id, examDate: '2027-01-15' }, invalid: { kind: 'set', id: SAMPLE.id, examCapacity: 0 }, error: /examCapacity: / },
+  set_difficulty: { valid: { setId: SAMPLE.id, level: 'expert' }, invalid: { setId: SAMPLE.id, level: 'hard' }, error: /level: / },
+  merge_sets: { valid: { setIds: [SAMPLE.id, LONG.id] }, invalid: { setIds: [SAMPLE.id] }, error: /setIds: / },
+  duplicate_item: { valid: { kind: 'quiz', id: 'quiz00001' }, invalid: { kind: 'folder', id: 'quiz00001' }, error: /kind: / }
 };
 
 describe('the tool registry (AI-5)', () => {
@@ -264,6 +279,14 @@ describe('write tools (AI-5)', () => {
     expect(ctx.addCards).not.toHaveBeenCalled();
   });
 
+  it('bounds a single note like the notes-set and study-pack note tools', async () => {
+    const ctx = context();
+    const huge = 'x'.repeat(500_000);
+    expect(await runTool('create_note', { title: 'Big', markdown: huge }, ctx)).toMatchObject({ error: expect.stringMatching(/markdown/) });
+    expect(ctx.createNote).not.toHaveBeenCalled();
+    expect(await runTool('create_note', { title: 'Ok', markdown: '# Cells\n\nShort.' }, ctx)).toMatchObject({ title: 'Ok' });
+  });
+
   it('reports a failing app path as an error result', async () => {
     const ctx = context({ createNotesSet: async () => Promise.reject(new Error('Those notes are more than 100 KB.')) });
     expect(await runTool('create_notes_set', { markdown: '# A\n\nB' }, ctx)).toEqual({ error: 'Those notes are more than 100 KB.' });
@@ -392,5 +415,79 @@ Notes.` },
     expect(ctx.moveSet).toHaveBeenCalledWith(SAMPLE.id, null);
     expect(await runTool('move_to_folder', { kind: 'quiz', id: 'quiz99999', folderId: null }, ctx)).toMatchObject({ error: expect.stringContaining('No saved quiz') });
     expect(await runTool('move_to_folder', { kind: 'note', id: 'note00001', folderId: 'folder999' }, ctx)).toMatchObject({ error: expect.stringContaining('No folder has the id folder999') });
+  });
+});
+
+describe('study tools (screen parity)', () => {
+  it('list_cards returns ids, terms and stars; read_quiz returns the saved questions', async () => {
+    const ctx = context();
+    const cards = (await runTool('list_cards', { setId: SAMPLE.id }, ctx)) as Record<string, any>;
+    expect(cards.cards[0]).toMatchObject({ id: SAMPLE_CARDS[0]!.id, term: SAMPLE_CARDS[0]!.term, starred: true });
+    expect(cards.cardCount).toBe(SAMPLE_CARDS.length);
+    const quizOut = (await runTool('read_quiz', { quizId: 'quiz00001' }, ctx)) as Record<string, any>;
+    expect(quizOut).toMatchObject({ id: 'quiz00001', title: 'Cells quiz', questionCount: 1 });
+    expect(quizOut.questions[0]).toMatchObject({ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0 });
+    expect(await runTool('read_quiz', { quizId: 'quiz99999' }, ctx)).toMatchObject({ error: expect.stringContaining('No saved quiz') });
+  });
+
+  it('list_due reports due cards with terms', async () => {
+    const out = (await runTool('list_due', {}, context())) as Record<string, any>;
+    expect(out.totalDue).toBeGreaterThanOrEqual(1);
+    expect(out.sets[0]).toMatchObject({ setId: SAMPLE.id, due: 1 });
+    expect(out.sets[0].cards[0]).toMatchObject({ cardId: SAMPLE_CARDS[0]!.id, term: SAMPLE_CARDS[0]!.term });
+  });
+
+  it('create_set_from_note makes an engine set from the saved note and an existing set comes back', async () => {
+    const ctx = context();
+    const out = (await runTool('create_set_from_note', { noteId: 'note00001' }, ctx)) as Record<string, any>;
+    expect(out).toMatchObject({ setId: 'n07e5', existing: false, folderId: 'folder001' });
+    expect(ctx.createNotesSet).toHaveBeenCalledWith(expect.stringContaining('ATP is **energy**'), 'folder001');
+    const existingRow = quiz('# Cells\n\n# Cells\n\nATP is **energy** for the cell.');
+    const ctx2 = context({ sets: () => [existingRow] });
+    const again = (await runTool('create_set_from_note', { noteId: 'note00001' }, ctx2)) as Record<string, any>;
+    expect(again).toMatchObject({ setId: existingRow.id, existing: true });
+    expect(ctx2.createNotesSet).not.toHaveBeenCalled();
+  });
+
+  it('open_screen opens only known in-app addresses', async () => {
+    const ctx = context();
+    expect(await runTool('open_screen', { destination: '#/review' }, ctx)).toEqual({ href: '#/review' });
+    expect(ctx.openRoute).toHaveBeenCalledWith('#/review');
+    expect(await runTool('open_screen', { destination: `#/set/${SAMPLE.id}/learn` }, ctx)).toMatchObject({ href: `#/set/${SAMPLE.id}/learn` });
+    expect(await runTool('open_screen', { destination: '#/set/ffffffff/learn' }, ctx)).toMatchObject({ error: expect.stringContaining('Nothing saved has the id ffffffff') });
+  });
+
+  it('star_cards verifies card ids before starring; set_exam_plan and set_difficulty pass settings through', async () => {
+    const ctx = context();
+    const starred = (await runTool('star_cards', { setId: SAMPLE.id, cardIds: [SAMPLE_CARDS[1]!.id], starred: true }, ctx)) as Record<string, any>;
+    expect(starred.cards).toEqual([{ cardId: SAMPLE_CARDS[1]!.id, term: SAMPLE_CARDS[1]!.term }]);
+    expect(ctx.setStarred).toHaveBeenCalledWith(SAMPLE.id, [SAMPLE_CARDS[1]!.id], true);
+    const bad = 'card_0000000000000000';
+    expect(await runTool('star_cards', { setId: SAMPLE.id, cardIds: [bad], starred: true }, ctx)).toMatchObject({ error: expect.stringContaining('No card has the id') });
+    expect(await runTool('set_exam_plan', { kind: 'folder', id: 'folder001', examDate: '2027-01-15', examCapacity: 30 }, ctx)).toMatchObject({ examDate: '2027-01-15', examCapacity: 30 });
+    expect(ctx.setExamSettings).toHaveBeenCalledWith('folder', 'folder001', { examDate: '2027-01-15', examCapacity: 30 });
+    expect(await runTool('set_exam_plan', { kind: 'set', id: SAMPLE.id, examDate: '2027-02-30' }, ctx)).toMatchObject({ error: expect.stringContaining('not a real calendar date') });
+    expect(await runTool('set_difficulty', { setId: SAMPLE.id, level: 'expert' }, ctx)).toMatchObject({ level: 'expert', difficulty: 90 });
+    expect(ctx.setDifficulty).toHaveBeenCalledWith(SAMPLE.id, 90);
+  });
+
+  it('merge_sets and duplicate_item only add new items', async () => {
+    const ctx = context();
+    const merged = (await runTool('merge_sets', { setIds: [SAMPLE.id, LONG.id] }, ctx)) as Record<string, any>;
+    expect(merged).toMatchObject({ setId: 'n07e5', existing: false });
+    const markdown = (ctx.createNotesSet as any).mock.calls[0][0] as string;
+    expect(markdown).toContain(SAMPLE.sourceMarkdown.trim());
+    expect(markdown).toContain('Mitochondria');
+    expect(await runTool('merge_sets', { setIds: [SAMPLE.id, SAMPLE.id] }, ctx)).toMatchObject({ error: expect.stringContaining('only once') });
+    const dupQuiz = (await runTool('duplicate_item', { kind: 'quiz', id: 'quiz00001' }, ctx)) as Record<string, any>;
+    expect(dupQuiz).toMatchObject({ kind: 'quiz', title: 'Cells quiz (copy)' });
+    expect(ctx.createQuiz).toHaveBeenCalledWith(expect.objectContaining({ title: 'Cells quiz (copy)' }));
+    const dupNote = (await runTool('duplicate_item', { kind: 'note', id: 'note00001' }, ctx)) as Record<string, any>;
+    expect(dupNote).toMatchObject({ kind: 'note', title: 'Cells (copy)', folderId: 'folder001' });
+    const dupSet = (await runTool('duplicate_item', { kind: 'set', id: SAMPLE.id }, ctx)) as Record<string, any>;
+    expect(dupSet.kind).toBe('set');
+    const copyMarkdown = (ctx.createNotesSet as any).mock.calls.at(-1)[0] as string;
+    expect(copyMarkdown).toContain('(copy)');
+    expect(copyMarkdown).not.toBe(SAMPLE.sourceMarkdown);
   });
 });

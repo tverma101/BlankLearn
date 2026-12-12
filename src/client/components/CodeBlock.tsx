@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { copyText } from '../exportAnki';
+import { useNearViewport } from '../useNearViewport';
 import { codeName, tokens } from '../highlight';
 import '../styles/code.css';
 
@@ -12,6 +13,8 @@ export function Highlight({ code, lang }: { code: string; lang: string | null })
 /** A block of code: its language, colours and a copy button. */
 export default function CodeBlock({ code, lang }: { code: string; lang: string | null }) {
   const [copied, setCopied] = useState(false);
+  /** Colouring is deferred until the block nears the viewport; plain text shows first. */
+  const [preRef, near] = useNearViewport<HTMLPreElement>('400px');
   const name = codeName(lang);
   const copy = () =>
     void copyText(code).then((ok) => {
@@ -27,10 +30,8 @@ export default function CodeBlock({ code, lang }: { code: string; lang: string |
           <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
         </button>
       </div>
-      <pre tabIndex={0}>
-        <code>
-          <Highlight code={code} lang={lang} />
-        </code>
+      <pre tabIndex={0} ref={preRef}>
+        <code>{near ? <Highlight code={code} lang={lang} /> : code}</code>
       </pre>
     </div>
   );

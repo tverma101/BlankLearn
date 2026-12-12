@@ -33,12 +33,17 @@ import type { ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, msUntilNextDay, quizzesDueCount, recordOutcomes, today } from './progress';
 import { childFolders, createFolder, createFolderPath, folderPath, folderStore } from './folders';
 import { examSettingsForSet, validExamCapacity, validExamDate } from './exam';
-import { restoreMediaAssets } from './media';
+import { MEDIA_PREFIX, restoreMediaAssets, sweepOrphanMediaSoon } from './media';
 import type { ImportedCardGroup } from './importFiles';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { createQuiz, quizStore, type QuizQuestion } from './quizzes';
 import { libraryTools } from './ai/libraryTools';
 import { byteLength, MAX_SOURCE_BYTES, readNotesFile, withFileTitle } from './readNotes';
+import { capTextGrowth } from './capText';
+
+/** Paste guard for the notes boxes: past this many characters the incoming text is cut (the 100 KB byte limit still decides at save). */
+const MAX_SOURCE_CHARS = 150_000;
+const PASTE_CUT_NOTICE = 'That paste was cut at 150,000 characters. Notes can be up to 100 KB; split longer text into more than one set.';
 
 // Kept as an App export for existing callers and tests.
 export { readNotesFile };
@@ -54,7 +59,6 @@ import { TOP_BOX, type ReviewOutcome } from '../core/review';
 import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
 import { SAMPLE_MARKDOWN } from './sample';
 import { loadSession, saveSession, type StoredSetAnswers } from './storage';
-import { buildFullBackup } from './backup';
 import { persist, retryUnsaved, unsavedEntries, useSaveProblem } from './saveHealth';
 import {
   canonicalSetId,
@@ -369,9 +373,12 @@ export default function App() {
     if (!saveProblem) setRetryFailed(false);
   }, [saveProblem]);
   const exportUnsavedBackup = () => {
-    const day = new Date().toISOString().slice(0, 10);
-    const ok = downloadTextFile(`blanklearn-backup-${day}.json`, buildFullBackup(new Date(), undefined, unsavedEntries()));
-    showToast({ text: ok ? 'Backup downloaded.' : 'The browser blocked the download.' });
+    // Loaded on demand: the first screen should not carry the backup builder.
+    void import('./backup').then(({ buildFullBackup }) => {
+      const day = new Date().toISOString().slice(0, 10);
+      const ok = downloadTextFile(`blanklearn-backup-${day}.json`, buildFullBackup(new Date(), undefined, unsavedEntries()));
+      showToast({ text: ok ? 'Backup downloaded.' : 'The browser blocked the download.' });
+    });
   };
   const retrySaving = () => {
     if (!retryUnsaved()) {
@@ -480,38 +487,47 @@ export default function App() {
   // "offline" here only means network-dependent features are unavailable.
   useEffect(() => {
     let cancelled = false;
-    let serverDown = false;
     const probe = () => {
       fetchHealth()
         .then(() => {
-          if (cancelled) return;
-          serverDown = false;
-          setApiOnline(true);
+          if (!cancelled) setApiOnline(true);
         })
         .catch(() => {
-          if (cancelled) return;
-          serverDown = true;
-          setApiOnline(false);
+          if (!cancelled) setApiOnline(false);
         });
     };
     probe();
     const onOnline = () => probe();
-    const onOffline = () => {
-      serverDown = true;
-      setApiOnline(false);
-    };
+    const onOffline = () => setApiOnline(false);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
-    const retry = window.setInterval(() => {
-      if (serverDown) probe();
-    }, 20000);
     return () => {
       cancelled = true;
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
-      window.clearInterval(retry);
     };
   }, []);
+
+  // While the server looks down, re-probe slowly — but only when there is
+  // a retry to run: no interval at all while it is up, and none firing in
+  // a hidden tab (becoming visible again re-probes at once). The probe on
+  // load and on 'online' above covers the healthy path.
+  useEffect(() => {
+    if (apiOnline !== false) return;
+    const probe = () => {
+      if (document.visibilityState === 'hidden') return;
+      fetchHealth()
+        .then(() => setApiOnline(true))
+        .catch(() => undefined);
+    };
+    const retry = window.setInterval(probe, 20000);
+    const onVisible = () => probe();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(retry);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [apiOnline]);
 
   useEffect(() => {
     return () => {
@@ -662,6 +678,9 @@ export default function App() {
     setPickUpHidden([]);
     setAnswersBySet({});
     answersBySetRef.current = {};
+    // No Undo here (Settings confirms first), so pictures only these sets
+    // used go with them instead of filling the quota forever.
+    sweepOrphanMediaSoon();
     // The open set was one of them: close it so it isn't restored or studied into new progress. The draft stays.
     if (activeSetId && ids.includes(activeSetId)) {
       resetExercise();
@@ -674,6 +693,12 @@ export default function App() {
     (ids: readonly string[]) => {
       if (!ids.length) return;
       const restoreSets = snapshotSets(ids);
+      // Card-image payloads of these sets, captured for Undo before the sweep
+      // below removes unreferenced pictures. They stay in storage until the
+      // sweep runs, so the lazy capture still reads them in time.
+      const mediaReady = import('./mediaSweep')
+        .then((m) => m.mediaAssetsForDeletedSets(ids))
+        .catch(() => ({} as Record<string, string>));
       // The open set is one of them: close it now so it isn't restored on reload
       // or studied into new progress (as in deleteAllSets), and let Undo reopen
       // it exactly as it was. The draft stays, as when deleting all sets.
@@ -681,6 +706,7 @@ export default function App() {
       const closesOpen = openId !== null && ids.includes(openId);
       const session = { source, difficulty, activeSetId, generationInput, exercise, answers, answersBySet, grade, retryIds, mode, editingBlanks, blankUndo, editingSource };
       const undo = () => {
+        void mediaReady.then((media) => restoreMediaAssets(media));
         restoreSets();
         // Deleted sets get their stored answers back, whatever is open now.
         setAnswersBySet((prev) => {
@@ -725,6 +751,9 @@ export default function App() {
         return next;
       });
       updateRecent((list) => list.filter((item) => !ids.includes(item.id)));
+      // Pictures only the deleted sets used go once their payloads are safely
+      // captured above for Undo; the sweep itself also loads lazily.
+      void mediaReady.then((media) => sweepOrphanMediaSoon(Object.keys(media).map((key) => key.slice(MEDIA_PREFIX.length))));
       if (closesOpen) {
         resetExercise();
         setSource('');
@@ -1526,7 +1555,8 @@ export default function App() {
         if (openSetIdRef.current === setId) studyRef.current.reload();
         latest.current.showToast({ text: 'Took the added cards back out.' });
         return true;
-      }
+      },
+      applyRecent: updateRecent
     };
   }, []);
 
@@ -1607,6 +1637,18 @@ export default function App() {
   const answeredPct = blanks.length ? (answeredCount / blanks.length) * 100 : 0;
   const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current set';
   const modeLabel = labelForMode(mode);
+  // A new screen (or study mode) usually unmounts the button that opened it;
+  // when that strands focus on <body>, land on the main panel instead. A
+  // screen that focuses its own first control wins: those effects run first.
+  const screenRef = useRef({ view, itemId, mode });
+  useEffect(() => {
+    const prev = screenRef.current;
+    screenRef.current = { view, itemId, mode };
+    if (prev.view === view && prev.itemId === itemId && prev.mode === mode) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    document.getElementById('document-panel')?.focus({ preventScroll: false });
+  }, [view, itemId, mode]);
   // The tab names the screen (and the folder, note, quiz or set on it), so
   // several open tabs can be told apart.
   useEffect(() => {
@@ -1679,8 +1721,10 @@ export default function App() {
         className="feedback-input"
         value={source}
         onChange={(event) => {
-          setSource(event.target.value);
-          if (notice) setNotice(null);
+          const capped = capTextGrowth(event.target.value, source, MAX_SOURCE_CHARS);
+          setSource(capped);
+          if (capped !== event.target.value) setNotice(PASTE_CUT_NOTICE);
+          else if (notice) setNotice(null);
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
@@ -2355,15 +2399,16 @@ export default function App() {
               hidden={pickUpHidden}
               draft={draft}
               onDraft={(text) => {
-                setDraft(text);
-                if (notice) setNotice(null);
-                if (!text) {
+                const capped = capTextGrowth(text, draft, MAX_SOURCE_CHARS);
+                setDraft(capped);
+                if (capped !== text) setNotice(PASTE_CUT_NOTICE);
+                else if (notice) setNotice(null);
+                if (!capped) {
                   setError(null);
                   setErrorOperation(null);
                 }
               }}
               busy={isGenerating}
-              autoFocus={!COARSE_POINTER}
               modKey={MOD_KEY}
               touch={COARSE_POINTER}
               welcome={

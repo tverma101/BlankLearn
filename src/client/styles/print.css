@@ -109,7 +109,12 @@
     flex: 1;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    grid-auto-rows: 1fr;
+    /* Eight cells per sheet over two columns is exactly four rows.
+       Percentage rows keep every row the same height: flexible 1fr rows
+       grow to fit an over-long card (their minimum is the content size),
+       which pushes the rows below off the sheet and breaks the duplex
+       alignment. The card text still overflows its cell visibly. */
+    grid-template-rows: repeat(4, 25%);
   }
 
   .print-card-cell {
@@ -153,6 +158,13 @@
   /* Card text keeps its own inline Markdown sizing on paper. */
   .print-card-cell .md {
     overflow-wrap: anywhere;
+  }
+
+  /* A cell's inner height is 46mm (58mm row minus padding); the screen
+     stylesheet allows card pictures 360px tall, which painted over the
+     neighbouring cards instead of sitting inside the cut-out box. */
+  .print-cards-page .media-img {
+    max-height: 44mm;
   }
 
   /* ── Paper tests and answer sheets ─────────────────────────────── */
@@ -306,6 +318,25 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     break-inside: avoid;
+  }
+
+  /* The screen stylesheet sets white-space: pre on the <code> itself, which
+     beats the inherited wrap above: a long code line would run off the page
+     and lose its tail. Wrap the code element on paper. */
+  .print-notes .chat-md pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .print-area .md-code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-x: visible;
+  }
+
+  /* Screen controls have no place on paper. */
+  .print-area .code-head button {
+    display: none;
   }
 
   .print-notes .chat-md table {

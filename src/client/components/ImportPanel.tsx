@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import { MAX_CARDS } from '../../core/facts';
 import { MAX_SET_BACKUP_FILE_BYTES, parseBackup, parseImport, usableImportCards, type CardPair, type CardSeparator, type ImportOptions, type SetBackup, type TermSeparator } from '../cardIO';
 import type { ImportedCardGroup, ImportedNoteFile, SkippedItem } from '../importFiles';
+import { capTextGrowth } from '../capText';
 import { restoreMediaAssets } from '../media';
 import { decodeTextFile } from '../readNotes';
 
@@ -223,8 +224,15 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
         spellCheck={false}
         placeholder={'term\tdefinition\nterm\tdefinition\n\nPaste from a spreadsheet or Quizlet Export, or open a .csv, .tsv, .txt, Anki .apkg, Markdown-export .zip or set backup .json. Google Docs: download as .docx and open it as notes.'}
         onChange={(e) => {
-          setText(e.target.value);
-          setError(null);
+          // Pasted text is parsed on every keystroke; cap it at the file
+          // limit so a huge paste cannot freeze the panel.
+          const capped = capTextGrowth(e.target.value, text, MAX_FILE_BYTES);
+          setText(capped);
+          setError(
+            capped.length < e.target.value.length
+              ? 'Pasted text is capped at 512 KB, the same limit as an imported file. Split it into smaller imports.'
+              : null
+          );
           setFilePreview(null);
         }}
       />

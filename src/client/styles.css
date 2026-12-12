@@ -52,7 +52,8 @@
   --paper: #eff3f0;
   --on-paper: #0a0e0c;
   --focus: #5b8cff;
-  --accent: #2f6fff;
+  /* Also small text (meter labels): #2f6fff is under AA on dark surfaces, so accent matches --blue per theme. */
+  --accent: #5b8cff;
   /* Hover fill under white text: #2f6fff is only 4.34:1 with white; this passes AA in both themes. */
   --accent-hover: #1d4ed8;
   --accent-soft: rgba(47, 111, 255, 0.16);
@@ -92,7 +93,8 @@
   --coral-soft: #fff1ed;
   --rose-soft: #fff0f4;
   --teal-soft: #e6faf6;
-  --blue: #2f6fff;
+  /* Link/meter text: #2f6fff is only 4.3:1 on light surfaces; this passes AA as text here. */
+  --blue: #1d4ed8;
   --blue-hover: #1546c2;
   --indigo: #0a0e0c;
   --indigo-hover: #2f6fff;
@@ -116,7 +118,7 @@
   --paper: #0a0e0c;
   --on-paper: #ffffff;
   --focus: #2f6fff;
-  --accent: #2f6fff;
+  --accent: #1d4ed8;
   --accent-soft: rgba(47, 111, 255, 0.1);
   --ok: #0a7c5c;
   --ok-ink: #0a7c5c;
@@ -695,7 +697,9 @@ kbd + kbd { margin-left: 2px; }
   background: var(--card-strong);
   color: var(--fg);
 }
-.lead-badge.is-ok { background: var(--ok); color: #fff; }
+/* White on the dark theme's bright green is only 1.9:1; near-black ink passes on it, so only light theme keeps white below. */
+.lead-badge.is-ok { background: var(--ok); color: var(--on-mode); }
+:root[data-theme='light'] .lead-badge.is-ok { color: var(--white); }
 .lead-badge.is-new { background: transparent; color: var(--fg-3); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .lead-go { font-weight: 500; white-space: nowrap; color: var(--fg); }
 .lead-go::after { content: ' →' / ''; }
@@ -1456,7 +1460,7 @@ kbd + kbd { margin-left: 2px; }
    over the feature CSS, which loads after this file. */
 @media (pointer: coarse) {
   :root :is(.btn, .btn-sm, .lib-tab, .model-picker, .settings-nav-item, select) { min-height: 44px; }
-  :root .btn-link { min-height: 44px; padding-block: 0; margin-block: -10px; }
+  :root .btn-link { min-width: 44px; min-height: 44px; padding-block: 0; margin-block: -10px; }
   :root .crumb-link { padding-block: 12px; margin-block: -12px; }
   :root .star { min-width: 44px; min-height: 44px; margin: -8px; }
   :root .lib-more { width: 44px; height: 44px; margin: -6px; }
@@ -1471,6 +1475,11 @@ kbd + kbd { margin-left: 2px; }
   :root :is(.theme-toggle, .rail-toggle, .icon-btn) { min-width: 44px; min-height: 44px; }
   :root .seg-item { display: inline-flex; align-items: center; min-height: 44px; }
   :root .palette-option { min-height: 44px; }
+  /* Rail shell buttons: the phone rail shrinks New to 36px (app.css) and the
+     icon rail keeps search/nav/timer at 36-40px tall, so lift them here. The
+     .stage.is-icon-rail selector outranks the phone shrink on purpose. */
+  :root .stage.is-icon-rail .new-button { min-width: 44px; min-height: 44px; }
+  :root :is(.is-icon-rail .rail-search, .is-icon-rail .nav-item, .is-icon-rail .timer-start) { min-width: 44px; min-height: 44px; }
   /* There is no hover to reveal these on a phone. */
   :root .row-check { opacity: 1; }
 }
@@ -1647,7 +1656,8 @@ textarea.text-input { resize: vertical; }
 }
 .blank-chip-x:hover, .blank-chip-x:focus-visible { background: var(--bad-bg); color: var(--bad-ink); }
 .cloze-document.is-editing { user-select: text; }
-.cloze-document.is-editing ::selection { background: var(--accent); color: var(--white); }
+.cloze-document.is-editing ::selection { background: var(--accent); color: var(--on-mode); }
+:root[data-theme='light'] .cloze-document.is-editing ::selection { color: var(--white); }
 
 @media (max-width: 640px) {
   .card-edit { grid-template-columns: minmax(0, 1fr); }
@@ -2021,7 +2031,9 @@ select.text-input { appearance: auto; cursor: pointer; }
   font-weight: 600;
   text-decoration: none;
 }
-.chat-md .app-link:hover { background: var(--accent); color: var(--white); }
+/* White on the dark theme's lighter accent is under AA; dark ink passes there, light theme keeps white. */
+.chat-md .app-link:hover { background: var(--accent); color: var(--on-mode); }
+:root[data-theme='light'] .chat-md .app-link:hover { color: var(--white); }
 .chat-actions { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
 .action-read { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--fg-3); font-size: 13px; }
 .action-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; transform: translateY(-1px); }
@@ -2100,7 +2112,7 @@ select.text-input { appearance: auto; cursor: pointer; }
 .as-history-actions .btn-sm { padding: 2px 4px; font-size: 11px; }
 .as-history-rename { display: flex; align-items: center; gap: 4px; width: 100%; padding: 4px 0; }
 .as-history-rename .text-input { flex: 1 1 auto; min-width: 0; }
-.as-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; scrollbar-width: thin; }
+.as-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0; padding: 14px 16px; scrollbar-width: thin; }
 .as-empty { display: flex; flex-direction: column; gap: 10px; }
 .as-empty p { margin: 0; }
 .as-composer { position: relative; display: flex; flex-direction: column; gap: 6px; margin: 0 12px 12px; padding: 8px; background: var(--card); border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--line); }

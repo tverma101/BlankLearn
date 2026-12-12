@@ -23,7 +23,7 @@ import { CLOZE_GAP } from '../core/facts';
 import { fileStem } from './cardIO';
 import { downloadBytesFile } from './exportAnki';
 import { keepMoney } from './mathText';
-import { mediaDataUrl, parseMediaReference } from './media';
+import { mediaDataUrl, parseMediaReference, type MediaReference } from './media';
 
 export type ApkgCard = { term: string; definition: string };
 
@@ -153,7 +153,10 @@ export function ankiHtml(text: string, mediaFiles?: ReadonlyMap<string, string>)
   // alt text, exactly as the app itself shows it without fetching anything.
   t = t.replace(/!\[([^\]]*)\]\((media:[^)\s]+|https?:[^)\s]+)\)/g, (_m, alt: string, dest: string) => {
     const ref = parseMediaReference(dest);
-    const file = ref ? mediaFiles?.get(ref.id) : undefined;
+    // An occluded reference names its masked file only: falling back to the
+    // plain picture would show the label printed on the diagram, which is
+    // the answer the box exists to hide.
+    const file = ref ? mediaFiles?.get(mediaFileKey(ref)) : undefined;
     return file ? stash(`<img src="${file}" alt="${escapeHtml(alt)}">`) : stash(escapeHtml(alt));
   });
   t = t.replace(/(?<!\\)\$\$([\s\S]+?)(?<!\\)\$\$/g, (_m, body: string) => stash(escapeHtml(`\\[${body}\\]`)));
@@ -302,6 +305,46 @@ const EXT_BY_MIME: Record<string, string> = {
   'image/x-icon': 'ico'
 };
 
+/** The package file key a reference names: the bare id, or id plus its occlusion box. */
+function mediaFileKey(ref: MediaReference): string {
+  return ref.box ? `${ref.id}#${ref.box.x},${ref.box.y},${ref.box.w},${ref.box.h}` : ref.id;
+}
+
+/**
+ * The picture with one rectangle painted over it, as PNG bytes, for Anki
+ * fronts (Anki has no overlay layer). Browser-only: without a canvas there
+ * is no masked file, and the caller leaves the front as alt text rather
+ * than exporting the revealing original.
+ */
+async function maskedImageBytes(
+  bytes: Uint8Array,
+  mime: string,
+  box: NonNullable<MediaReference['box']>
+): Promise<{ mime: string; bytes: Uint8Array } | null> {
+  if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') return null;
+  let bitmap: ImageBitmap | null = null;
+  try {
+    const copy = new Uint8Array(bytes.length);
+    copy.set(bytes);
+    bitmap = await createImageBitmap(new Blob([copy], { type: mime }));
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(bitmap, 0, 0);
+    ctx.fillStyle = '#171717';
+    ctx.fillRect(box.x * canvas.width, box.y * canvas.height, box.w * canvas.width, box.h * canvas.height);
+    const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!out) return null;
+    return { mime: 'image/png', bytes: new Uint8Array(await out.arrayBuffer()) };
+  } catch {
+    return null;
+  } finally {
+    bitmap?.close();
+  }
+}
+
 /** Bytes and mime type behind a `data:<mime>;base64,...` URL, or null when it is not one. */
 function decodeDataUrl(dataUrl: string | null): { mime: string; bytes: Uint8Array } | null {
   const match = dataUrl ? /^data:([^;,]+);base64,([\s\S]*)$/.exec(dataUrl) : null;
@@ -327,17 +370,25 @@ export async function buildApkg(
   const resolveMedia = opts.media ?? ((id: string) => mediaDataUrl(id));
   const mediaById = new Map<string, string>();
   const mediaBytes = new Map<string, Uint8Array>();
+  const settled = new Set<string>();
   for (const card of usable) {
     for (const text of [card.term, card.definition]) {
-      for (const match of text.matchAll(/media:([a-z0-9]{6,24})(?:#[^)\s]+)?/g)) {
-        const id = match[1] as string;
-        if (mediaById.has(id)) continue;
-        const decoded = decodeDataUrl(resolveMedia(id));
+      for (const match of text.matchAll(/media:[a-z0-9]{6,24}(?:#[^)\s]+)?/g)) {
+        const ref = parseMediaReference(match[0]);
+        if (!ref) continue;
+        const key = mediaFileKey(ref);
+        if (settled.has(key)) continue;
+        settled.add(key);
+        const decoded = decodeDataUrl(resolveMedia(ref.id));
         if (!decoded) continue;
-        const ext = EXT_BY_MIME[decoded.mime] ?? decoded.mime.split('/')[1]?.replace(/[^a-z0-9]/gi, '') ?? 'bin';
+        // An occluded reference ships its masked variant only (see ankiHtml);
+        // without a canvas to paint it, it ships nothing.
+        const pictured = ref.box ? await maskedImageBytes(decoded.bytes, decoded.mime, ref.box) : decoded;
+        if (!pictured) continue;
+        const ext = EXT_BY_MIME[pictured.mime] ?? pictured.mime.split('/')[1]?.replace(/[^a-z0-9]/gi, '') ?? 'bin';
         const filename = `${mediaBytes.size}.${ext || 'bin'}`;
-        mediaById.set(id, filename);
-        mediaBytes.set(filename, decoded.bytes);
+        mediaById.set(key, filename);
+        mediaBytes.set(filename, pictured.bytes);
       }
     }
   }
@@ -433,9 +484,17 @@ export async function buildApkg(
       for (const match of `${front}\n${back}`.matchAll(/<img src="([^"]+)"/g)) referenced.add(match[1] as string);
     }
     const keptMedia = [...mediaBytes].filter(([name]) => referenced.has(name));
-    const media = new TextEncoder().encode(JSON.stringify(Object.fromEntries(keptMedia.map(([name]) => [name, name]))));
+    // Anki's layout: zip entries are named "0", "1", … and the media file
+    // maps each number to the filename the card HTML references.
+    const media = new TextEncoder().encode(
+      JSON.stringify(Object.fromEntries(keptMedia.map(([name], at) => [String(at), name])))
+    );
     return zipSync(
-      { 'collection.anki2': collection, media, ...Object.fromEntries(keptMedia) },
+      {
+        'collection.anki2': collection,
+        media,
+        ...Object.fromEntries(keptMedia.map(([name, bytes], at) => [String(at), bytes]))
+      },
       { level: 6, mtime: new Date(nowMs) }
     );
   } finally {

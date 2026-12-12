@@ -164,6 +164,18 @@ describe('note print sheet', () => {
     render(<NotePrintSheet markdown={'# My heading\n\nSome **bold** text.'} />);
     expect(await screen.findByRole('heading', { name: 'My heading' })).toBeTruthy();
   });
+
+  it('prints the pictures the learner sees on screen, not just their alt text', async () => {
+    const { container } = render(
+      <NotePrintSheet markdown={'Before\n\n![cell diagram](https://example.com/cell.png)\n\nAfter'} />
+    );
+    const img = await vi.waitFor(() => {
+      const found = container.querySelector('.print-notes-sheet img');
+      expect(found).not.toBeNull();
+      return found as HTMLImageElement;
+    });
+    expect(img.getAttribute('src')).toBe('https://example.com/cell.png');
+  });
 });
 
 describe('Print cards button', () => {

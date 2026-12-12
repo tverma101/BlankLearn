@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import NavIcon from './NavIcon';
+import { useTickWhenVisible } from './useVisibleInterval';
 
 const FOCUS_MIN = 25;
 const BREAK_MIN = 5;
@@ -19,16 +20,15 @@ export default function FocusTimer({ now = systemNow }: { now?: () => number }) 
   const [, tick] = useState(0);
   const [finished, setFinished] = useState<'focus' | 'break' | null>(null);
 
-  useEffect(() => {
+  // Ticks only while a phase runs and the tab is visible; the remaining
+  // time is derived from endsAt, so a hidden stretch needs no catching up.
+  useTickWhenVisible(Boolean(phase), 1000, () => {
     if (!phase) return;
-    const id = setInterval(() => {
-      if (now() >= phase.endsAt) {
-        setFinished(phase.kind);
-        setPhase(null);
-      } else tick((n) => n + 1);
-    }, 1000);
-    return () => clearInterval(id);
-  }, [phase, now]);
+    if (now() >= phase.endsAt) {
+      setFinished(phase.kind);
+      setPhase(null);
+    } else tick((n) => n + 1);
+  });
 
   const start = (kind: 'focus' | 'break') => {
     setFinished(null);

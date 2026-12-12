@@ -83,7 +83,11 @@ describe('ankiHtml', () => {
   it('turns stored images into img fields and other pictures into their alt text', () => {
     const files = new Map([['abc123xy', '0.png']]);
     expect(ankiHtml('![the cell](media:abc123xy)', files)).toBe('<img src="0.png" alt="the cell">');
-    expect(ankiHtml('![Hidden label](media:abc123xy#0,0,0.5,0.5)', files)).toBe('<img src="0.png" alt="Hidden label">');
+    // An occluded reference must never fall back to the unmasked picture: the
+    // label printed on the diagram is the answer. Only its masked file counts.
+    expect(ankiHtml('![Hidden label](media:abc123xy#0,0,0.5,0.5)', files)).toBe('Hidden label');
+    const masked = new Map([['abc123xy#0,0,0.5,0.5', '1.png']]);
+    expect(ankiHtml('![Hidden label](media:abc123xy#0,0,0.5,0.5)', masked)).toBe('<img src="1.png" alt="Hidden label">');
     expect(ankiHtml('![the cell](media:abc123xy)')).toBe('the cell');
     expect(ankiHtml('![the cell](https://example.com/a.png)')).toBe('the cell');
   });
@@ -176,9 +180,11 @@ describe('buildApkg', () => {
     const bytes = await buildApkg(withPictures, opts);
     expect(Buffer.from(bytes).equals(Buffer.from(await buildApkg(withPictures, opts)))).toBe(true);
     const files = unzipSync(bytes);
-    expect(Object.keys(files).sort()).toEqual(['0.png', 'collection.anki2', 'media']);
-    expect(files['0.png']).toEqual(png);
-    expect(JSON.parse(new TextDecoder().decode(files['media']))).toEqual({ '0.png': '0.png' });
+    // Anki's own layout: zip entries are named by number ("0") and the media
+    // file maps that number to the filename the card HTML references.
+    expect(Object.keys(files).sort()).toEqual(['0', 'collection.anki2', 'media']);
+    expect(files['0']).toEqual(png);
+    expect(JSON.parse(new TextDecoder().decode(files['media']))).toEqual({ '0': '0.png' });
     const db = new SQL.Database(files['collection.anki2']);
     try {
       const notes = rowsOf(db, 'select flds from notes order by id');
@@ -190,6 +196,32 @@ describe('buildApkg', () => {
       expect(back1).toContain('<img src="0.png" alt="diagram">');
       expect(back1).toContain('missing');
       expect(back1).not.toContain('media:');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('never exports the unmasked picture for an occlusion card', async () => {
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10]);
+    const dataUrl = `data:image/png;base64,${Buffer.from(png).toString('base64')}`;
+    const withOcclusion = [
+      { term: '![Hidden label](media:abc123xy#0.1,0.2,0.3,0.4)', definition: 'Mitochondria' },
+      { term: '![the cell](media:abc123xy)', definition: 'Makes energy.' }
+    ];
+    const opts = { deckName: 'Cells', nowMs: NOW, media: (id: string) => (id === 'abc123xy' ? dataUrl : null) };
+    const bytes = await buildApkg(withOcclusion, opts);
+    const files = unzipSync(bytes);
+    const db = new SQL.Database(files['collection.anki2']);
+    try {
+      const notes = rowsOf(db, 'select flds from notes order by id');
+      const [front0] = String(notes[0]?.[0]).split('\u001f');
+      const [front1] = String(notes[1]?.[0]).split('\u001f');
+      // Outside a browser there is no canvas to burn the mask in, so the
+      // occluded front keeps only its alt text — never the revealing picture.
+      expect(front0).toBe('Hidden label');
+      expect(front1).toBe('<img src="0.png" alt="the cell">');
+      expect(files['0']).toEqual(png);
+      expect(Object.keys(files).sort()).toEqual(['0', 'collection.anki2', 'media']);
     } finally {
       db.close();
     }
@@ -253,6 +285,52 @@ describe('buildApkg', () => {
       const flds = String(rowsOf(db, 'select flds from notes')[0]?.[0]);
       expect(flds.split('\u001f')).toHaveLength(2);
       expect(flds.split('\u001f')[0]).toBe('one two');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('keeps referential integrity against the Anki collection schema', async () => {
+    // Read back with sql.js the way Anki's schema-11 importer trusts it:
+    // one col row whose models/decks JSON names the ids the notes and cards
+    // actually use, unique guids, and cards pointing at real notes and decks.
+    const bytes = await buildApkg(cards, { deckName: 'Integrity', nowMs: NOW });
+    const files = unzipSync(bytes);
+    const db = new SQL.Database(files['collection.anki2']);
+    try {
+      const col = rowsOf(db, 'select ver, models, decks, dconf, conf, tags from col');
+      expect(col).toHaveLength(1);
+      const [ver, modelsRaw, decksRaw, dconfRaw, confRaw, tagsRaw] = col[0] ?? [];
+      expect(ver).toBe(11);
+      const models = JSON.parse(String(modelsRaw)) as Record<string, { id: number; flds: { ord: number }[]; tmpls: { ord: number }[] }>;
+      const modelIds = Object.keys(models).map(Number);
+      expect(modelIds).toEqual([BASIC_MODEL_ID]);
+      expect(models[String(BASIC_MODEL_ID)]?.flds.map((f) => f.ord)).toEqual([0, 1]);
+      expect(models[String(BASIC_MODEL_ID)]?.tmpls.map((t) => t.ord)).toEqual([0]);
+      const decks = JSON.parse(String(decksRaw)) as Record<string, { id: number; name: string }>;
+      const deckIds = Object.values(decks).map((d) => d.id);
+      expect(deckIds).toContain(deckIdFor('Integrity'));
+      expect(JSON.parse(String(dconfRaw))).toHaveProperty('1');
+      expect(JSON.parse(String(confRaw))).toEqual({});
+      expect(JSON.parse(String(tagsRaw))).toEqual({});
+
+      const notes = rowsOf(db, 'select id, guid, mid, flds, sfld, csum from notes');
+      const noteIds = new Set(notes.map((n) => n[0]));
+      const guids = notes.map((n) => n[1]);
+      expect(new Set(guids).size).toBe(guids.length);
+      for (const note of notes) {
+        expect(modelIds).toContain(note[2]);
+        expect(String(note[3]).split('\u001f')).toHaveLength(2);
+        expect(note[5]).toBe(ankiCsum(String(note[4])));
+      }
+      const cardRows = rowsOf(db, 'select nid, did, ord, due from cards');
+      expect(cardRows).toHaveLength(notes.length);
+      for (const card of cardRows) {
+        expect(noteIds.has(card[0])).toBe(true);
+        expect(deckIds).toContain(card[1]);
+        expect(card[2]).toBe(0);
+      }
+      expect(cardRows.map((c) => c[3]).sort((a, b) => Number(a) - Number(b))).toEqual(notes.map((_, i) => i + 1));
     } finally {
       db.close();
     }

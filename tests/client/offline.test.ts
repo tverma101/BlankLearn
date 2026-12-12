@@ -293,6 +293,16 @@ describe('client API offline fallback', () => {
     expect(FakeWorker.calls[0]).toMatchObject({ method: 'GET', path: '/api/health' });
   });
 
+  it('reports the health probe as down while the browser is offline in a static build', async () => {
+    // The worker would always answer "ok", which would pin the connectivity
+    // indicator to online on Pages/Cloudflare builds even with no network.
+    vi.stubEnv('VITE_STATIC_ENGINE', 'true');
+    vi.stubGlobal('Worker', FakeWorker);
+    vi.stubGlobal('navigator', { onLine: false });
+    await expect(fetchHealth()).rejects.toBeInstanceOf(ApiError);
+    expect(FakeWorker.calls).toHaveLength(0);
+  });
+
   it('keeps worker problem details in a static hosting build', async () => {
     vi.stubEnv('VITE_STATIC_ENGINE', 'true');
     vi.stubGlobal('Worker', FakeWorker);
@@ -624,6 +634,23 @@ describe('service worker', () => {
     expect(post.response).toBeUndefined();
     const health = await sw.dispatch('fetch', { request: sw.fakeRequest('/api/health') });
     expect(health.response).toBeUndefined();
+  });
+
+  it('never intercepts API requests under a subdirectory scope either', async () => {
+    // The never-cache-API rule must apply the app's base path first:
+    // /BlankLearn/app/api/health is an API request. Intercepting it would
+    // put grading replies (which carry expected answers) in Cache Storage.
+    const base = '/BlankLearn/app/';
+    const fetchImpl: SwFetch = async () => new Response('network');
+    const sw = loadServiceWorker(fetchImpl, `${base}sw.js`);
+    const health = await sw.dispatch('fetch', { request: sw.fakeRequest(`${base}api/health`) });
+    expect(health.response).toBeUndefined();
+    const generate = await sw.dispatch('fetch', {
+      request: sw.fakeRequest(`${base}api/generate`, { method: 'POST' })
+    });
+    expect(generate.response).toBeUndefined();
+    const cache = sw.stores.get('blanklearn-static-v1');
+    expect(cache?.size ?? 0).toBe(0);
   });
 
   it('serves hashed assets cache-first after the first fetch', async () => {

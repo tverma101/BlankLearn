@@ -137,6 +137,21 @@ function clearJournalEntriesBefore(cutoff: number): void {
   });
 }
 
+/** Drop every pending write journal, including other tabs'. Deleted data must not replay back. */
+export function forgetClientStorageJournals(): void {
+  const local = nativeLocalStorage();
+  if (!local) return;
+  for (let i = local.length - 1; i >= 0; i -= 1) {
+    const key = local.key(i);
+    if (!key?.startsWith(JOURNAL_PREFIX)) continue;
+    try {
+      local.removeItem(key);
+    } catch {
+      // Best effort.
+    }
+  }
+}
+
 function parseJournal(key: string, text: string): { id: string; entry: JournalOperation } | null {
   try {
     const entry: unknown = JSON.parse(text);
@@ -184,20 +199,54 @@ function openDatabase(): Promise<IDBDatabase> {
 
 type TableRow = Record<string, unknown> & { id: string };
 
+let rowsCacheText: string | null = null;
+let rowsCacheRows: TableRow[] | null = null;
+
+/**
+ * The rows in a stored list text, or null when it is not an id-keyed list.
+ * One-entry cache: a write's merge base is usually the previous write's
+ * text, so typing reuses one parse instead of re-parsing the whole list
+ * for the journal, the merge and the patch on every keystroke. Callers
+ * treat the rows as read-only.
+ */
 function rowsWithIds(value: string | null): TableRow[] | null {
   if (value === null) return null;
+  if (value === rowsCacheText) return rowsCacheRows;
+  let rows: TableRow[] | null = null;
   try {
     const parsed: unknown = JSON.parse(value);
-    if (!Array.isArray(parsed)) return null;
-    return parsed.every((row) => Boolean(row) && typeof row === 'object' && !Array.isArray(row) && typeof (row as TableRow).id === 'string')
-      ? (parsed as TableRow[])
-      : null;
+    if (Array.isArray(parsed) && parsed.every((row) => Boolean(row) && typeof row === 'object' && !Array.isArray(row) && typeof (row as TableRow).id === 'string')) {
+      rows = parsed as TableRow[];
+    }
   } catch {
-    return null;
+    rows = null;
   }
+  rowsCacheText = value;
+  rowsCacheRows = rows;
+  return rows;
 }
 
-const sameJson = (a: unknown, b: unknown): boolean => (a === undefined && b === undefined) || JSON.stringify(a) === JSON.stringify(b);
+/**
+ * Structural equality for JSON-parsed values. The merge and journal paths
+ * compared rows with JSON.stringify on both sides, re-allocating the
+ * string form of every unchanged row (a 200KB note body included) on
+ * every keystroke; field-by-field comparison stops at the first
+ * differing primitive and shares equal strings by content.
+ */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== typeof b || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => sameJson(item, b[i]));
+  }
+  if (typeof a === 'object') {
+    const aRows = a as Record<string, unknown>;
+    const bRows = b as Record<string, unknown>;
+    const keys = Object.keys(aRows);
+    return keys.length === Object.keys(bRows).length && keys.every((key) => Object.prototype.hasOwnProperty.call(bRows, key) && sameJson(aRows[key], bRows[key]));
+  }
+  return false;
+}
 
 /** Three-way merge collection-shaped arrays by id, so concurrent tabs keep each other's rows. */
 function mergeRows(base: readonly TableRow[], current: readonly TableRow[], next: readonly TableRow[]): TableRow[] {

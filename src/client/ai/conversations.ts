@@ -5,7 +5,7 @@
  * v2 write succeeds. Pure apart from load/save; no network here.
  */
 
-import { parseChat, parseReplyExtras, MAX_MESSAGES, type ChatMessage } from './chat';
+import { parseChat, parseImageRefs, parseReplyExtras, MAX_MESSAGES, type ChatMessage } from './chat';
 import { parseActions } from './actions';
 import { parseSummary, type ChatSummary } from './compaction';
 import { clientStorage } from '../clientStorage';
@@ -33,6 +33,8 @@ export type Conversation = {
   messages: ChatMessage[];
   /** What the AI gets in place of the oldest messages once the chat is long. */
   summary?: ChatSummary;
+  /** Explainer style turned off for this conversation ("stop explainer"); absent follows the setting. */
+  explainerOff?: boolean;
 };
 
 export type SaveResult = { ok: true; bytes: number } | { ok: false; bytes: number; error: string };
@@ -94,10 +96,11 @@ function parseConversation(value: unknown): Conversation | null {
             typeof (m as ChatMessage).content === 'string' &&
             isTime((m as ChatMessage).at)
         )
-        .map(({ thinking, model, cut, actions, ...m }) => ({
+        .map(({ thinking, model, cut, actions, images, ...m }) => ({
           ...m,
           content: m.content.slice(0, 40_000),
           ...(m.role === 'assistant' ? { actions: parseActions(actions) } : {}),
+          ...(m.role === 'user' ? { images: parseImageRefs(images) } : {}),
           ...parseReplyExtras({ thinking, model, cut })
         }))
         .slice(-MAX_MESSAGES)
@@ -111,6 +114,7 @@ function parseConversation(value: unknown): Conversation | null {
     ...(typeof v.setId === 'string' && ID_PATTERN.test(v.setId) ? { setId: v.setId } : {}),
     ...(isChoice(v.model) ? { model: v.model } : {}),
     ...(summary ? { summary } : {}),
+    ...(v.explainerOff === true || v.explainerOff === false ? { explainerOff: v.explainerOff } : {}),
     messages
   };
 }
@@ -220,6 +224,8 @@ export function conversationToMarkdown(conversation: Conversation, now = new Dat
   ];
   for (const message of conversation.messages) {
     lines.push(message.role === 'user' ? '## You' : '## AI', '', message.content.trim(), '');
+    // Chat picture bytes are not in exports or backups (see docs/SECURITY_MODEL.md); the name travels.
+    for (const image of message.images ?? []) lines.push(`[Image attached: ${image.name}]`, '');
   }
   return `${lines.join('\n').trim()}\n`;
 }

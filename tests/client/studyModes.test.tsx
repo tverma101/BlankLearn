@@ -16,6 +16,7 @@ import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { applyCardEdits, droppedEditCounts, extractCards } from '../../src/core/facts';
 import { buildTest, checkLearnAnswer, gradeTest, learnRound } from '../../src/core/study';
 import { makeGenerateResponse, makeGradeResponse } from './fixtures';
+import { occlusionMarkdown, saveMedia } from '../../src/client/media';
 
 /** Saved notes (the sample itself is never saved). */
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
@@ -223,6 +224,62 @@ describe('study set page', () => {
     expect(document.querySelector('.flash-tag')?.textContent).toBe('sentence');
   });
 
+  it('flashcards: focus lands on the pass-done summary when the last card is sorted', async () => {
+    const cards = (['Alpha', 'Beta'] as const).map(
+      (term) => ({ id: `card_${term.toLowerCase()}`, kind: 'definition', term, definition: `${term} def`, context: '', line: 1 }) as const
+    );
+    function Wrap() {
+      const [known, setKnown] = useState<string[]>([]);
+      const [learning, setLearning] = useState<string[]>([]);
+      return (
+        <Flashcards
+          cards={cards}
+          starred={[]}
+          known={known}
+          learning={learning}
+          onSort={(id, pile) => {
+            setKnown((k) => (pile === 'known' ? [...k.filter((x) => x !== id), id] : k.filter((x) => x !== id)));
+            setLearning((l) => (pile === 'learning' ? [...l.filter((x) => x !== id), id] : l.filter((x) => x !== id)));
+          }}
+          onToggleStar={() => {}}
+          onRestart={(k, l) => {
+            setKnown(k);
+            setLearning(l);
+          }}
+        />
+      );
+    }
+    render(<Wrap />);
+    const good = screen.getByRole('button', { name: /Good/ });
+    good.focus();
+    fireEvent.click(good);
+    fireEvent.click(screen.getByRole('button', { name: /Good/ }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: /Pass done/ })));
+  });
+
+  it('flashcards: an occlusion card hides its label on the front and reveals the diagram on the back (#286)', async () => {
+    const saved = await saveMedia(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'diagram.png', { type: 'image/png' }), 'diagram.png');
+    const occ = {
+      id: 'card_occflash',
+      kind: 'definition',
+      term: occlusionMarkdown(saved.id, { x: 0.1, y: 0.2, w: 0.3, h: 0.4 }),
+      definition: 'Mitochondria',
+      context: '',
+      line: 1
+    } as const;
+    render(<Flashcards cards={[occ]} starred={[]} known={[]} learning={[]} onSort={() => {}} onToggleStar={() => {}} onRestart={() => {}} />);
+
+    const flip = await screen.findByRole('button', { name: 'Flip card' });
+    await waitFor(() => expect(document.querySelector('.media-occlusion')).toBeTruthy());
+    expect(document.querySelector('.media-img')?.getAttribute('alt')).toBe('Hidden label');
+    expect(flip.textContent).not.toContain('Mitochondria');
+
+    fireEvent.click(flip);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show front' }).textContent).toContain('Mitochondria'));
+    expect(document.querySelector('.media-occlusion')).toBeNull();
+    expect(document.querySelector('.media-img')?.getAttribute('src')).toMatch(/^data:image\//);
+  });
+
   it('flashcards: restarting a starred-only pass keeps the piles outside the deck', () => {
     const [starredCard, outsideKnown, outsideLearning] = CARDS as [(typeof CARDS)[0], (typeof CARDS)[0], (typeof CARDS)[0]];
     const onRestart = vi.fn();
@@ -309,6 +366,19 @@ describe('study set page', () => {
 });
 
 describe('match game', () => {
+  it('tells screen readers which side each tile shows', () => {
+    const cards = CARDS.slice(0, 2);
+    render(<Match cards={cards} best={null} onFinish={vi.fn()} random={() => 0.5} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+    const [a] = cards as [(typeof cards)[0]];
+    const side = (text: string) => {
+      const tile = screen.getAllByRole('button').find((b) => b.textContent?.startsWith(text.slice(0, 8)))!;
+      return document.getElementById(tile.getAttribute('aria-describedby') ?? '')?.textContent?.trim();
+    };
+    expect(side(a.term)).toBe('Term');
+    expect(side(a.definition)).toBe('Definition');
+  });
+
   it('clears right pairs, adds a second for a wrong pair, and reports the time', () => {
     const cards = CARDS.slice(0, 2);
     const onFinish = vi.fn();

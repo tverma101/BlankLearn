@@ -91,6 +91,55 @@ describe('learn shortcuts (#214)', () => {
     expect(await screen.findByText(/was the answer|Right\./)).toBeTruthy();
   });
 
+  it('lands focus on the next prompt after Continue, not on the page body', async () => {
+    installLearnFetch();
+    await renderLearn();
+    for (let round = 0; round < 6; round += 1) {
+      const before = (document.querySelector('.learn-prompt') as HTMLElement).textContent;
+      if (screen.queryAllByRole('radio').length > 0) {
+        await act(async () => {
+          fireEvent.keyDown(document.body, { key: '1' });
+        });
+      } else {
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'wrong' } });
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+        });
+      }
+      fireEvent.click(await screen.findByRole('button', { name: /Continue/ }));
+      await waitFor(() => expect((document.querySelector('.learn-prompt') as HTMLElement).textContent).not.toBe(before));
+      if (screen.queryAllByRole('radio').length > 0) {
+        await waitFor(() => expect(document.activeElement).toBe(document.querySelector('.learn-prompt')));
+        return;
+      }
+      // A written question keeps its existing landing spot; move on to find a choice one.
+      expect(document.activeElement).toBe(screen.getByRole('textbox'));
+    }
+    throw new Error('no choice question followed a Continue in six rounds');
+  });
+
+  it('makes the choice radios one tab stop with arrow-key movement that does not answer', async () => {
+    const calls = installLearnFetch();
+    await renderLearn();
+    const radios = screen.getAllByRole('radio');
+    expect(radios.map((r) => r.tabIndex)).toEqual([0, ...radios.slice(1).map(() => -1)]);
+    radios[0]!.focus();
+    await act(async () => {
+      fireEvent.keyDown(radios[0], { key: 'ArrowDown' });
+    });
+    expect(document.activeElement).toBe(radios[1]);
+    expect(answers(calls)).toBe(0);
+    await act(async () => {
+      fireEvent.keyDown(radios[1], { key: 'ArrowUp' });
+    });
+    expect(document.activeElement).toBe(radios[0]);
+    await act(async () => {
+      fireEvent.keyDown(radios[0], { key: 'End' });
+    });
+    expect(document.activeElement).toBe(radios.at(-1));
+    expect(radios.at(-1)!.tabIndex).toBe(0);
+  });
+
   it('still picks a choice with focus on the question', async () => {
     const calls = installLearnFetch();
     await renderLearn();

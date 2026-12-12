@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { capTextGrowth } from '../capText';
 import { fetchCards } from '../api';
 import { systemPrompt } from '../ai/chat';
 import { modelInfo, resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
@@ -40,6 +41,9 @@ import PrivacyNote from './PrivacyNote';
 import QuizPreview from './QuizPreview';
 import ReferencePicker from './ReferencePicker';
 import '../styles/make.css';
+
+/** Paste guard for the topic box; the full notes path is the reference picker. */
+const MAX_TOPIC_CHARS = 100_000;
 
 export type MadeWithAi = {
   title: string;
@@ -248,13 +252,19 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
         reply += chunk;
         setStreaming(reply);
       }
-      const content = reply || '(empty reply)';
-      if (current()) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content }] }));
+      if (!reply) {
+        if (current()) setError('The provider sent an empty reply. Nothing was made; try again.');
+      } else if (current()) {
+        setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
+      }
     } catch (err) {
       if (controller.signal.aborted || (err as { name?: string })?.name === 'AbortError') {
         if (current() && reply) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
       } else if (current()) {
         setError(err instanceof AiError ? err.message : 'The request failed. Please try again.');
+        // Keep the partial reply: the error above says it is unfinished, and
+        // the learner can refine it or save the complete parts.
+        if (reply) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
       }
     } finally {
       if (abort.current === controller) abort.current = null;
@@ -468,7 +478,7 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
               rows={3}
               value={state.topic}
               placeholder={hasSource ? 'Focus (optional), like “only chapter 2”…' : 'A topic, like “the Krebs cycle”, or paste text to work from'}
-              onChange={(event) => update({ topic: event.target.value })}
+              onChange={(event) => update({ topic: capTextGrowth(event.target.value, state.topic, MAX_TOPIC_CHARS) })}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                   event.preventDefault();
