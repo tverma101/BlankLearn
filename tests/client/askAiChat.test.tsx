@@ -302,4 +302,23 @@ describe('attached materials', () => {
     expect(screen.getByText('Set: Cells')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Remove reference Cells' }));
   });
+
+  it('Esc closes the materials picker without closing the dock', () => {
+    const sets: EditorSet[] = [{ id: 'set1', title: 'Cells', sourceMarkdown: '# Cells\n\n- **A**: a' }];
+    open(undefined, { sets, layout: 'dock' });
+    fireEvent.click(screen.getByRole('button', { name: /Attach materials/ }));
+    fireEvent.keyDown(screen.getByRole('checkbox', { name: /Cells/ }), { key: 'Escape' });
+    expect(screen.queryByRole('checkbox', { name: /Cells/ })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Ask AI' })).toBeTruthy();
+  });
+
+  it('Esc closes the dock history drawer without closing the dock', () => {
+    open(undefined, { layout: 'dock' });
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    const item = document.querySelector('.as-history-open');
+    expect(item).toBeTruthy();
+    fireEvent.keyDown(item!, { key: 'Escape' });
+    expect(screen.getByRole('heading', { name: 'Ask AI' })).toBeTruthy();
+    expect(document.querySelector('.as-history-open')).toBeNull();
+  });
 });

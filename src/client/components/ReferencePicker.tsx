@@ -111,7 +111,19 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
   };
 
   return (
-    <div className="refs" aria-label="AI references">
+    <div
+      className="refs"
+      aria-label="AI references"
+      onKeyDown={(event) => {
+        // Esc closes the picker itself; it must not bubble to a surrounding
+        // panel (the Ask AI dock) that would close the whole panel.
+        if (event.key === 'Escape' && open) {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(false);
+        }
+      }}
+    >
       <div className="refs-head">
         <button type="button" className="btn btn-link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           {label}

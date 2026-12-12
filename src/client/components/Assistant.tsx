@@ -1404,7 +1404,21 @@ export default function Assistant({
   }
 
   return (
-    <aside ref={dockRef} tabIndex={-1} className="assistant is-dock" aria-labelledby="assistant-heading" onKeyDown={(event) => event.key === 'Escape' && onClose()}>
+    <aside
+      ref={dockRef}
+      tabIndex={-1}
+      className="assistant is-dock"
+      aria-labelledby="assistant-heading"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        // With the history drawer open, Esc closes the drawer, like the page.
+        if (historyOpen) {
+          setHistoryOpen(false);
+          return;
+        }
+        onClose();
+      }}
+    >
       <header className="as-head">
         <h2 id="assistant-heading" className="as-title">
           Ask AI
