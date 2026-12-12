@@ -168,10 +168,38 @@ export function cardsFromReply(text: string): CardPair[] {
   const fence = /```cards[^\n]*\n([\s\S]*?)(?:```|$)/g;
   for (let m = fence.exec(text); m; m = fence.exec(text)) lines.push(...(m[1] ?? '').split('\n'));
   if (!lines.length) {
-    const table = text.split('\n').filter((l) => /^\s*\|.*\|\s*$/.test(l));
+    // The first table only, outside any fence: a fenced example is not cards,
+    // and a later table's header and rule are not terms either.
+    const table: string[] = [];
+    let fenced = false;
+    for (const line of text.split('\n')) {
+      if (/^\s*(?:```|~~~)/.test(line)) {
+        fenced = !fenced;
+        continue;
+      }
+      if (fenced) continue;
+      if (/^\s*\|.*\|\s*$/.test(line)) table.push(line);
+      else if (table.length) break;
+    }
     // Skip the header and the |---|---| rule. A wider table is data, not terms and definitions.
     if (table.length >= 3 && /^\s*\|[\s:-]+\|[\s:-]+\|\s*$/.test(table[1] ?? '')) {
-      lines.push(...table.slice(2).map((row) => row.split('|').slice(1, 3).join(' | ')));
+      const cellsOf = (row: string): string[] => {
+        const cells: string[] = [];
+        let cell = '';
+        const trimmed = row.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
+        for (let i = 0; i < trimmed.length; i += 1) {
+          if (trimmed[i] === '\\' && trimmed[i + 1] === '|') {
+            cell += '|';
+            i += 1;
+          } else if (trimmed[i] === '|') {
+            cells.push(cell);
+            cell = '';
+          } else cell += trimmed[i];
+        }
+        cells.push(cell);
+        return cells.map((c) => c.trim());
+      };
+      lines.push(...table.slice(2).map((row) => cellsOf(row).join(' | ')));
     }
   }
   const seen = new Set<string>();

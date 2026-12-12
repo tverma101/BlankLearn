@@ -253,6 +253,15 @@ describe('AI chat helpers', () => {
     expect(cardsFromReply('| Stage | Place | ATP |\n|---|---|---|\n| Glycolysis | Cytoplasm | 2 |\n| Krebs | Matrix | 2 |')).toEqual([]);
   });
 
+  it('reads only the first table, never a fenced example, and keeps escaped pipes in definitions', () => {
+    const twoTables = '| Term | Meaning |\n|---|---|\n| Osmosis | water across a membrane |\n\nThen another table:\n\n| Term | Meaning |\n|---|---|\n| Diffusion | spreading out |';
+    expect(cardsFromReply(twoTables)).toEqual([{ term: 'Osmosis', definition: 'water across a membrane' }]);
+    const example = 'Write it like this:\n\n```\n| Term | Meaning |\n|---|---|\n| Osmosis | water across a membrane |\n```';
+    expect(cardsFromReply(example)).toEqual([]);
+    const escaped = '| Term | Meaning |\n|---|---|\n| Ratio | a \\| b |';
+    expect(cardsFromReply(escaped)).toEqual([{ term: 'Ratio', definition: 'a | b' }]);
+  });
+
   it('attaches notes to the system prompt only when chosen, and names sets (titles only) so answers can link to them', () => {
     expect(systemPrompt(null)).not.toContain('<notes>');
     expect(systemPrompt({ title: 'Cells', sourceMarkdown: '# Cells' })).toContain('<notes>\n# Cells\n</notes>');
