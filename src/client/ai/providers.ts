@@ -929,8 +929,27 @@ function failureLead(label: string, keyless: boolean, status: number): string {
   return `${label} returned an error (${status}).`;
 }
 
+/** "Try again in about N minutes." from a Retry-After header (delay-seconds or HTTP-date), when present. */
+function retryHint(res: Pick<Response, 'headers'>): string {
+  let raw: string | null = null;
+  try {
+    raw = res.headers?.get?.('retry-after') ?? null;
+  } catch {
+    return '';
+  }
+  if (!raw) return '';
+  const secs = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : Math.round((Date.parse(raw) - Date.now()) / 1000);
+  if (!Number.isFinite(secs) || secs <= 0) return '';
+  const minutes = Math.round(secs / 60);
+  const wait = secs < 90 ? `${secs} second${secs === 1 ? '' : 's'}` : `about ${minutes} minute${minutes === 1 ? '' : 's'}`;
+  return ` Try again in ${wait}.`;
+}
+
 /** A readable reason for a failed provider response. */
-export async function describeFailure(res: Pick<Response, 'status' | 'text'>, req: Pick<ChatRequest, 'provider' | 'apiKey'>): Promise<string> {
+export async function describeFailure(
+  res: Pick<Response, 'status' | 'text' | 'headers'>,
+  req: Pick<ChatRequest, 'provider' | 'apiKey'>
+): Promise<string> {
   let detail = '';
   try {
     const raw = await res.text();
@@ -953,7 +972,8 @@ export async function describeFailure(res: Pick<Response, 'status' | 'text'>, re
   }
   const { label, access } = providerInfo(req.provider);
   const lead = failureLead(label, access === 'keyless', res.status);
-  return redact(detail ? `${lead} ${detail.slice(0, 300)}` : lead, req.apiKey);
+  const hint = res.status === 429 || res.status === 503 ? retryHint(res) : '';
+  return redact(detail ? `${lead} ${detail.slice(0, 300)}${hint}` : `${lead}${hint}`, req.apiKey);
 }
 
 /**

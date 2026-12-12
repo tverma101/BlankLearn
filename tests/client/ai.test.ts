@@ -76,6 +76,16 @@ describe('AI providers (bring your own key)', () => {
     expect(JSON.parse(String(init.body)).model).toBe('gpt-5-mini');
   });
 
+  it('tells the learner how long to wait when a 429 carries Retry-After', async () => {
+    const secs = new Response(JSON.stringify({ error: { message: 'Rate limit reached' } }), { status: 429, headers: { 'Retry-After': '45' } });
+    const errSecs = await collect(base, secs).catch((e: unknown) => e);
+    expect((errSecs as AiError).message).toContain('45 seconds');
+    const when = new Date(Date.now() + 90_000).toUTCString();
+    const dated = new Response(JSON.stringify({ error: { message: 'Rate limit reached' } }), { status: 429, headers: { 'Retry-After': when } });
+    const errDated = await collect(base, dated).catch((e: unknown) => e);
+    expect((errDated as AiError).message).toMatch(/about (90 seconds|1 minute|2 minutes)/);
+  });
+
   it('does not show a raw HTML error page to the learner', async () => {
     const html = '<html><head><title>502 Bad Gateway</title></head><body>nginx</body></html>';
     const err = await collect(base, new Response(html, { status: 502, headers: { 'content-type': 'text/html' } })).catch((e: unknown) => e);
