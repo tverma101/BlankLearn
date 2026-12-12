@@ -17,7 +17,8 @@ import {
   systemPrompt,
   splitAtCards,
   type ChatActionId,
-  type ChatMessage
+  type ChatMessage,
+  type QuizPlay
 } from '../ai/chat';
 import {
   conversationTitle,
@@ -203,6 +204,7 @@ type RowHooks = {
   undoAction: (id: string) => void;
   toggleCopied: (key: string) => void;
   sendChoice: (text: string) => void;
+  setQuizPlay: (at: number, play: QuizPlay) => void;
 };
 
 type MessageRowProps = {
@@ -304,7 +306,13 @@ const MessageRow = memo(
           ))}
         {before.after && <Markdown text={before.after} />}
         {quiz && (
-          <InlineQuiz key={`${m.at}-${i}-quiz`} quiz={quiz} {...(props.showSaveQuiz && !quizSavedByTool ? { onSave: () => h.saveQuiz(quiz) } : {})} />
+          <InlineQuiz
+            key={`${m.at}-${i}-quiz`}
+            quiz={quiz}
+            {...(m.quizPlay ? { play: m.quizPlay } : {})}
+            onPlay={(play) => h.setQuizPlay(m.at, play)}
+            {...(props.showSaveQuiz && !quizSavedByTool ? { onSave: () => h.saveQuiz(quiz) } : {})}
+          />
         )}
         {postChoices.before && <Markdown text={postChoices.before} />}
         {postChoices.after && <Markdown text={postChoices.after} />}
@@ -1633,6 +1641,17 @@ export default function Assistant({
     },
     sendChoice: (text) => {
       void send(text);
+    },
+    // Where the learner is in a chat quiz, kept on its reply so it resumes
+    // instead of restarting. Not a new message, so updatedAt stays.
+    setQuizPlay: (at, play) => {
+      setThreads((list) =>
+        list.map((c) =>
+          c.id === activeId
+            ? { ...c, messages: c.messages.map((msg) => (msg.at === at && msg.role === 'assistant' ? { ...msg, quizPlay: play } : msg)) }
+            : c
+        )
+      );
     }
   };
 

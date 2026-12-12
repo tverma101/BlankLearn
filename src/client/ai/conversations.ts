@@ -100,12 +100,12 @@ function parseConversation(value: unknown): Conversation | null {
             typeof (m as ChatMessage).content === 'string' &&
             isTime((m as ChatMessage).at)
         )
-        .map(({ thinking, model, cut, choices, workMs, actions, images, ...m }) => ({
+        .map(({ thinking, model, cut, choices, workMs, quizPlay, actions, images, ...m }) => ({
           ...m,
           content: m.content.slice(0, 40_000),
           ...(m.role === 'assistant' ? { actions: parseActions(actions) } : {}),
           ...(m.role === 'user' ? { images: parseImageRefs(images) } : {}),
-          ...parseReplyExtras({ thinking, model, cut, choices, workMs })
+          ...parseReplyExtras({ thinking, model, cut, choices, workMs, quizPlay })
         }))
         .slice(-MAX_MESSAGES)
     : [];

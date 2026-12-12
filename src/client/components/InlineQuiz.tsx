@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { QuizPlay } from '../ai/chat';
 import type { ParsedQuiz } from '../ai/quizBlock';
 import RichText from './RichText';
 import '../styles/quiz.css';
@@ -18,16 +19,45 @@ const normalize = (s: string) =>
  * governs the server's generate responses, not this). Prompts and
  * explanations are RichText, so visual fences inside them render as today.
  * `onSave` is absent when a tool already saved this quiz, so it is never
- * offered twice.
+ * offered twice. `play` is where the learner left off and `onPlay` reports
+ * each step, so the quiz picks up there after a reload or scroll-back
+ * instead of restarting, and "Saved ✓" stays saved.
  */
-export default function InlineQuiz({ quiz, onSave }: { quiz: ParsedQuiz; onSave?: () => void }) {
-  const [index, setIndex] = useState(0);
-  const [picked, setPicked] = useState<number | null>(null);
-  const [typed, setTyped] = useState('');
-  const [checked, setChecked] = useState(false);
-  const [results, setResults] = useState<boolean[]>([]);
-  const [done, setDone] = useState(false);
-  const [saved, setSaved] = useState(false);
+export default function InlineQuiz({
+  quiz,
+  onSave,
+  play,
+  onPlay
+}: {
+  quiz: ParsedQuiz;
+  onSave?: () => void;
+  play?: QuizPlay;
+  onPlay?: (play: QuizPlay) => void;
+}) {
+  const start = play && play.index < quiz.questions.length ? play : undefined;
+  const [index, setIndex] = useState(start?.index ?? 0);
+  const [picked, setPicked] = useState<number | null>(start?.picked ?? null);
+  const [typed, setTyped] = useState(start?.typed ?? '');
+  const [checked, setChecked] = useState(start?.checked ?? false);
+  const [results, setResults] = useState<boolean[]>(start?.results.slice(0, quiz.questions.length) ?? []);
+  const [done, setDone] = useState(start?.done ?? false);
+  const [saved, setSaved] = useState(play?.saved ?? false);
+
+  // Report each step after the first render; the parent stores it on the
+  // message. Typing alone is not a step (that would save the whole chat per
+  // key press); the typed answer goes along with the next Check.
+  const onPlayRef = useRef(onPlay);
+  onPlayRef.current = onPlay;
+  const typedRef = useRef(typed);
+  typedRef.current = typed;
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    onPlayRef.current?.({ index, results, picked, typed: typedRef.current, checked, done, saved });
+  }, [index, results, picked, checked, done, saved]);
 
   const question = quiz.questions[index];
   if (!question) return null;

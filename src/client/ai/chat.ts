@@ -70,22 +70,57 @@ export type ChatMessage = Omit<ChatTurn, 'images'> & {
   model?: string;
   /** The reply ran out of room before it was finished. */
   cut?: boolean;
+  /** Where the learner is in this reply's in-chat quiz, so it never restarts on reload. */
+  quizPlay?: QuizPlay;
 };
+
+/** Progress through a reply's in-chat quiz. Kept on the message; never sent to the model. */
+export type QuizPlay = {
+  index: number;
+  results: boolean[];
+  picked: number | null;
+  typed: string;
+  checked: boolean;
+  done: boolean;
+  saved: boolean;
+};
+
+const MAX_QUIZ_PLAY_QUESTIONS = 100;
+
+/** A saved quiz position, checked field by field; null when it is not one. */
+export function parseQuizPlay(value: unknown): QuizPlay | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const int = (n: unknown, max: number) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < max;
+  if (!int(v.index, MAX_QUIZ_PLAY_QUESTIONS)) return null;
+  const results = Array.isArray(v.results) ? v.results.slice(0, MAX_QUIZ_PLAY_QUESTIONS).filter((r): r is boolean => typeof r === 'boolean') : [];
+  return {
+    index: v.index as number,
+    results,
+    picked: int(v.picked, 26) ? (v.picked as number) : null,
+    typed: typeof v.typed === 'string' ? v.typed.slice(0, 500) : '',
+    checked: v.checked === true,
+    done: v.done === true,
+    saved: v.saved === true
+  };
+}
 
 export const MAX_THINKING_CHARS = 6_000;
 
 /** The extra fields of a saved reply, checked one by one. */
-export function parseReplyExtras(m: Record<string, unknown>): Pick<ChatMessage, 'thinking' | 'model' | 'cut' | 'choices' | 'workMs'> {
+export function parseReplyExtras(m: Record<string, unknown>): Pick<ChatMessage, 'thinking' | 'model' | 'cut' | 'choices' | 'workMs' | 'quizPlay'> {
   const t = m.thinking as { text?: unknown; ms?: unknown } | null | undefined;
   const thinking = t && typeof t === 'object' && typeof t.ms === 'number' && Number.isFinite(t.ms) ? { text: typeof t.text === 'string' ? t.text.slice(0, MAX_THINKING_CHARS) : '', ms: t.ms } : null;
   const choices = parseSavedChoices(m.choices);
+  const quizPlay = parseQuizPlay(m.quizPlay);
   const workMs = typeof m.workMs === 'number' && Number.isFinite(m.workMs) && m.workMs >= 0 && m.workMs < 3_600_000 ? Math.round(m.workMs) : undefined;
   return {
     ...(thinking ? { thinking } : {}),
     ...(typeof m.model === 'string' && m.model ? { model: m.model.slice(0, 200) } : {}),
     ...(m.cut === true ? { cut: true } : {}),
     ...(choices ? { choices } : {}),
-    ...(workMs !== undefined ? { workMs } : {})
+    ...(workMs !== undefined ? { workMs } : {}),
+    ...(quizPlay ? { quizPlay } : {})
   };
 }
 

@@ -8,7 +8,7 @@ import Choices from '../../src/client/components/Choices';
 import Assistant from '../../src/client/components/Assistant';
 import { QuizPrintSheet } from '../../src/client/components/PrintSheets';
 import type { ActionRecord } from '../../src/client/ai/actions';
-import type { ChatMessage } from '../../src/client/ai/chat';
+import { parseQuizPlay, type ChatMessage, type QuizPlay } from '../../src/client/ai/chat';
 import { CONVERSATIONS_KEY } from '../../src/client/ai/conversations';
 import { newConnection, type AiSettings } from '../../src/client/ai/connections';
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
@@ -140,6 +140,28 @@ describe('InlineQuiz', () => {
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Saved ✓')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save quiz' })).toBeNull();
+  });
+
+  it('resumes where the learner left off and reports each step', () => {
+    const plays: QuizPlay[] = [];
+    const play: QuizPlay = { index: 1, results: [false], picked: null, typed: '', checked: false, done: false, saved: true };
+    render(<InlineQuiz quiz={quiz} play={play} onPlay={(p) => plays.push(p)} onSave={vi.fn()} />);
+    expect(screen.getByText('Question 2 of 2')).toBeTruthy();
+    expect(screen.getByText('Saved ✓')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save quiz' })).toBeNull();
+    expect(plays).toHaveLength(0);
+    // Typing is not a step; it rides along with Check.
+    fireEvent.change(screen.getByLabelText('or type your answer'), { target: { value: 'histones' } });
+    expect(plays).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(plays.at(-1)).toEqual({ index: 1, results: [false, true], picked: null, typed: 'histones', checked: true, done: false, saved: true });
+    fireEvent.click(screen.getByRole('button', { name: 'See score' }));
+    expect(plays.at(-1)?.done).toBe(true);
+  });
+
+  it('starts fresh when saved progress no longer fits the quiz', () => {
+    render(<InlineQuiz quiz={quiz} play={{ index: 5, results: [true], picked: 0, typed: '', checked: true, done: false, saved: false }} />);
+    expect(screen.getByText('Question 1 of 2')).toBeTruthy();
   });
 
   it('renders a visual fence in the prompt and in the explanation', async () => {
@@ -301,6 +323,27 @@ describe('chat integration', () => {
     expect(screen.queryByRole('button', { name: 'Save quiz' })).toBeNull();
   });
 
+  it('keeps quiz progress and the saved state across a reload', async () => {
+    seedChat([
+      { role: 'user', content: 'Quiz me', at: 1000 },
+      assistantMsg('Here is a quiz.\n\n```quiz\n' + JSON.stringify({ title: 'Cells check', questions: quiz.questions }) + '\n```')
+    ]);
+    const onSaveQuiz = vi.fn();
+    openChat(onSaveQuiz);
+    fireEvent.click(screen.getByRole('radio', { name: 'Mitochondria' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next question' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save quiz' }));
+    expect(onSaveQuiz).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(localStorage.getItem(CONVERSATIONS_KEY) ?? '').toContain('"quizPlay"'));
+    cleanup();
+
+    openChat(onSaveQuiz);
+    expect(screen.getByText('Question 2 of 2')).toBeTruthy();
+    expect(screen.getByText('Saved ✓')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save quiz' })).toBeNull();
+  });
+
   it('disables a spent choices row after the learner types instead', () => {
     seedChat([
       { role: 'user', content: 'Teach me cells', at: 1000 },
@@ -310,6 +353,17 @@ describe('chat integration', () => {
     openChat(vi.fn());
     expect((screen.getByRole('button', { name: 'Quiz me' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Draw a diagram' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('parseQuizPlay', () => {
+  it('keeps valid progress and rejects anything malformed', () => {
+    const ok = { index: 1, results: [true, false], picked: 2, typed: 'x', checked: true, done: false, saved: true };
+    expect(parseQuizPlay(JSON.parse(JSON.stringify(ok)))).toEqual(ok);
+    expect(parseQuizPlay({ ...ok, picked: 'a', checked: 'yes' })).toEqual({ ...ok, picked: null, checked: false });
+    expect(parseQuizPlay({ ...ok, index: -1 })).toBeNull();
+    expect(parseQuizPlay({ ...ok, results: ['y', true] })?.results).toEqual([true]);
+    expect(parseQuizPlay('nope')).toBeNull();
   });
 });
 
