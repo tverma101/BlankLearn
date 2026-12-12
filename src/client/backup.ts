@@ -5,7 +5,7 @@
  * hold only 4 KB). AI keys are never in browser key/value storage, so never in a backup.
  */
 
-import { clientStorage, replaceClientStorageEntries } from './clientStorage';
+import { clientStorage, forgetClientStorageJournals, replaceClientStorageEntries } from './clientStorage';
 import { parseSettings } from './settings';
 
 export const BACKUP_ALL_FORMAT = 'blanklearn-backup-v1';
@@ -217,6 +217,9 @@ export async function restoreFullBackup(backup: FullBackup, store: StorageLike |
 /** Remove every BlankLearn key from this browser. */
 export function deleteAllData(store: StorageLike | null = storage()): void {
   for (const key of ownKeys(store)) store?.removeItem(key);
+  // Pending write journals from closed tabs would replay the deleted data on
+  // the next launch, so they go with it (this tab's own are cleared on commit).
+  if (store === clientStorage) forgetClientStorageJournals();
 }
 
 /** Approximate bytes used (the browser cache keeps UTF-16 strings). */

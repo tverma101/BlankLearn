@@ -136,6 +136,17 @@ describe('full backup', () => {
     });
   });
 
+  it('forgets other tabs’ pending write journals when everything is deleted', () => {
+    // A tab that closed mid-write leaves a journal row tagged with its writer.
+    // Delete-everything must drop those too, or the next launch replays the
+    // row and brings the deleted library back.
+    localStorage.setItem('blanklearn:notes:v1', '[]');
+    localStorage.setItem('blanklearn-journal:v1:deadtab99:blanklearn%3Anotes%3Av1', JSON.stringify({ v: 1, writer: 'deadtab99', seq: 1, time: 1, op: 'put', key: 'blanklearn:notes:v1', value: '[]' }));
+    deleteAllData();
+    expect(localStorage.getItem('blanklearn:notes:v1')).toBeNull();
+    expect(localStorage.getItem('blanklearn-journal:v1:deadtab99:blanklearn%3Anotes%3Av1')).toBeNull();
+  });
+
   it('deletes only BlankLearn data and reports usage', () => {
     localStorage.setItem('blanklearn:theme', 'light');
     localStorage.setItem('other-app', 'x');
