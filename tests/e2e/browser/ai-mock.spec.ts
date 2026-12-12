@@ -9,7 +9,7 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
   await page.getByRole('button', { name: 'Local server' }).click();
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
   await page.getByRole('button', { name: 'Load list' }).click();
-  await expect(page.getByText('11 models found.')).toBeVisible();
+  await expect(page.getByText('13 models found.')).toBeVisible();
 
   // Text creation.
   await page.getByRole('checkbox', { name: 'mock-text' }).check();
@@ -148,4 +148,42 @@ test('Ask AI memory: a save shows its card with Undo, the next chat sends the sn
   expect(offBody).not.toContain('Learner is studying cell biology and has an exam on 12 June');
   expect(offBody).not.toContain('"name":"memory"');
   expect(offBody).not.toContain('"name":"search_past_chats"');
+});
+
+test('chat work log, a tapped choice and an inline quiz play through one conversation', async ({ page }) => {
+  await page.goto('/#/settings/ai');
+  await page.getByRole('button', { name: 'Local server' }).click();
+  await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
+  await page.getByRole('button', { name: 'Load list' }).click();
+  await page.getByRole('checkbox', { name: 'mock-chatux', exact: true }).check();
+  await page.getByRole('button', { name: 'Make mock-chatux the default' }).click();
+
+  await page.goto('/#/ask');
+  await page.getByLabel('Message').fill('Teach me cells, then quiz me');
+  await page.getByRole('button', { name: 'Send' }).click();
+
+  // The finished turn folds to one work-log line; expanding shows the tool row.
+  const workLog = page.getByRole('button', { name: /Worked for/ });
+  await expect(workLog).toBeVisible();
+  await expect(workLog).toContainText('thought, used 1 tool');
+  await workLog.click();
+  await expect(page.getByText('Look at your sets')).toBeVisible();
+
+  // The inline quiz plays in the chat: pick, check, next, score.
+  await page.getByRole('radio', { name: 'Mitochondria' }).click();
+  await page.getByRole('button', { name: 'Check' }).click();
+  await expect(page.getByText(/Right\./)).toBeVisible();
+  await page.getByRole('button', { name: 'Next question' }).click();
+  await expect(page.getByText('Question 2 of 2')).toBeVisible();
+  await page.getByRole('radio', { name: '9' }).click();
+  await page.getByRole('button', { name: 'Check' }).click();
+  await page.getByRole('button', { name: 'See score' }).click();
+  await expect(page.getByText('You got 2 of 2 right.')).toBeVisible();
+
+  // Tapping a choice sends it as the learner's message; the row then spends.
+  await page.getByRole('button', { name: 'Make 10 flashcards' }).click();
+  await expect(page.locator('.chat-msg.is-user', { hasText: 'Make 10 flashcards' })).toBeVisible();
+  await expect(page.getByText('Here are your flashcards — ten cells cards, saved as a set.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Make 10 flashcards' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Quiz me again' })).toBeDisabled();
 });

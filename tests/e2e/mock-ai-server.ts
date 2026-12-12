@@ -5,6 +5,9 @@
  * Models select a scenario:
  *   mock-text     streamed text
  *   mock-tool     one tool call, then text after the tool result comes back
+ *   mock-chatux   reasoning + list_sets, then a quiz + choices reply; a tapped
+ *                 "Make 10 flashcards" choice is answered with plain text
+ *                 (mock-chatux-slow delays the post-tool reply for screenshots)
  *   mock-pack     create_folder, then create_note + create_set + create_quiz
  *                 into that folder (ids read from the tool results), then text
  *   mock-delay    a slow text stream that notices disconnects
@@ -43,6 +46,8 @@ const readJson = (name: string): StreamFixture => JSON.parse(readFileSync(join(f
 const MODELS = [
   { id: 'mock-text', object: 'model', owned_by: 'blanklearn-tests', tools: false },
   { id: 'mock-tool', object: 'model', owned_by: 'blanklearn-tests', tools: true },
+  { id: 'mock-chatux', object: 'model', owned_by: 'blanklearn-tests', tools: true },
+  { id: 'mock-chatux-slow', object: 'model', owned_by: 'blanklearn-tests', tools: true },
   { id: 'mock-pack', object: 'model', owned_by: 'blanklearn-tests', tools: true },
   { id: 'mock-delay', object: 'model', owned_by: 'blanklearn-tests', tools: false },
   { id: 'mock-malformed', object: 'model', owned_by: 'blanklearn-tests' },
@@ -381,6 +386,66 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
           return;
         }
         sendChunks(res, textChunksFor(PACK.reply), 2);
+        return;
+      }
+      if (model === 'mock-chatux' || model === 'mock-chatux-slow') {
+        // Chat UX flow: reason, call list_sets, then reply with a playable
+        // quiz (one chart question) and tappable choices. Tapping a choice
+        // sends it as the next user message; answer that with plain text.
+        const messages = (Array.isArray(body.messages) ? body.messages : []).filter(
+          (m): m is Record<string, unknown> => Boolean(m) && typeof m === 'object'
+        );
+        const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+        const lastUserText = typeof lastUser?.content === 'string' ? lastUser.content : '';
+        const hasToolResult = messages.some((m) => m.role === 'tool');
+        if (hasToolResult && lastUserText.includes('Make 10 flashcards')) {
+          sseHead(res);
+          sendChunks(res, textChunksFor('Here are your flashcards — ten cells cards, saved as a set.'), 2);
+          return;
+        }
+        if (hasToolResult) {
+          const quiz = {
+            title: 'Cells check',
+            questions: [
+              { prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0, why: 'Mitochondria make ATP.' },
+              {
+                prompt: 'Read the chart: what is y at x=3?\n\n```plot\n{"title": "squares", "fns": ["x^2"]}\n```',
+                choices: ['9', '6', '3'],
+                answer: 0,
+                why: '3 squared is 9.'
+              }
+            ]
+          };
+          const reply = [
+            'Mitochondria make ATP for the cell. Try these:',
+            '',
+            '```quiz',
+            JSON.stringify(quiz),
+            '```',
+            '',
+            '```choices',
+            JSON.stringify(['Make 10 flashcards', 'Quiz me again']),
+            '```'
+          ].join('\n');
+          const sendReply = () => {
+            sseHead(res);
+            sendChunks(res, textChunksFor(reply), 2);
+          };
+          // The slow variant holds the reply so screenshots can catch the
+          // work log mid-run (spinner row, ticking header).
+          if (model === 'mock-chatux-slow') setTimeout(sendReply, 2500);
+          else sendReply();
+          return;
+        }
+        sseHead(res);
+        sendChunks(
+          res,
+          [
+            `data: ${JSON.stringify({ choices: [{ index: 0, delta: { reasoning_content: 'The learner wants cells help. I will check their sets first.' } }] })}\n\n`,
+            ...toolCallChunks([{ id: 'call_chatux_sets', name: 'list_sets', args: {} }])
+          ],
+          2
+        );
         return;
       }
       if (model === 'mock-tool') {
