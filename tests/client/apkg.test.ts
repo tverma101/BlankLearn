@@ -83,7 +83,11 @@ describe('ankiHtml', () => {
   it('turns stored images into img fields and other pictures into their alt text', () => {
     const files = new Map([['abc123xy', '0.png']]);
     expect(ankiHtml('![the cell](media:abc123xy)', files)).toBe('<img src="0.png" alt="the cell">');
-    expect(ankiHtml('![Hidden label](media:abc123xy#0,0,0.5,0.5)', files)).toBe('<img src="0.png" alt="Hidden label">');
+    // An occluded reference must never fall back to the unmasked picture: the
+    // label printed on the diagram is the answer. Only its masked file counts.
+    expect(ankiHtml('![Hidden label](media:abc123xy#0,0,0.5,0.5)', files)).toBe('Hidden label');
+    const masked = new Map([['abc123xy#0,0,0.5,0.5', '1.png']]);
+    expect(ankiHtml('![Hidden label](media:abc123xy#0,0,0.5,0.5)', masked)).toBe('<img src="1.png" alt="Hidden label">');
     expect(ankiHtml('![the cell](media:abc123xy)')).toBe('the cell');
     expect(ankiHtml('![the cell](https://example.com/a.png)')).toBe('the cell');
   });
@@ -192,6 +196,32 @@ describe('buildApkg', () => {
       expect(back1).toContain('<img src="0.png" alt="diagram">');
       expect(back1).toContain('missing');
       expect(back1).not.toContain('media:');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('never exports the unmasked picture for an occlusion card', async () => {
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10]);
+    const dataUrl = `data:image/png;base64,${Buffer.from(png).toString('base64')}`;
+    const withOcclusion = [
+      { term: '![Hidden label](media:abc123xy#0.1,0.2,0.3,0.4)', definition: 'Mitochondria' },
+      { term: '![the cell](media:abc123xy)', definition: 'Makes energy.' }
+    ];
+    const opts = { deckName: 'Cells', nowMs: NOW, media: (id: string) => (id === 'abc123xy' ? dataUrl : null) };
+    const bytes = await buildApkg(withOcclusion, opts);
+    const files = unzipSync(bytes);
+    const db = new SQL.Database(files['collection.anki2']);
+    try {
+      const notes = rowsOf(db, 'select flds from notes order by id');
+      const [front0] = String(notes[0]?.[0]).split('\u001f');
+      const [front1] = String(notes[1]?.[0]).split('\u001f');
+      // Outside a browser there is no canvas to burn the mask in, so the
+      // occluded front keeps only its alt text — never the revealing picture.
+      expect(front0).toBe('Hidden label');
+      expect(front1).toBe('<img src="0.png" alt="the cell">');
+      expect(files['0.png']).toEqual(png);
+      expect(Object.keys(files).sort()).toEqual(['0.png', 'collection.anki2', 'media']);
     } finally {
       db.close();
     }
