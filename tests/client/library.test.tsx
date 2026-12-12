@@ -12,6 +12,7 @@ import { recentIdFor, type RecentQuiz } from '../../src/client/recent';
 import { resetSaveHealth } from '../../src/client/saveHealth';
 import { updateStoredProgress } from '../../src/client/studyStore';
 import type { ToastValue } from '../../src/client/components/Toast';
+import { zipSync } from 'fflate';
 
 const day = today();
 
@@ -403,6 +404,24 @@ describe('new menu', () => {
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Imported cells' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create set with 1 card' }));
     expect(props.onImportSet).toHaveBeenCalledWith([{ term: 'Mito', definition: 'Energy powerhouse' }], 'Imported cells', null);
+  });
+
+  it('imports root-level notes from a Markdown zip into the folder on screen', async () => {
+    const biology = createFolder('Biology')!;
+    const { props, view } = setup({ folderId: biology.id, sets: [makeSet('Rivers', biology.id)] });
+    view.rerender(<LibraryPage {...props} importOpen />);
+    const zip = new File(
+      [zipSync({ 'Loose note.md': new TextEncoder().encode('# Loose note\n\nSome body text.'), 'Unit 1/Deep note.md': new TextEncoder().encode('# Deep note\n\nMore body.') })],
+      'vault.zip',
+      { type: 'application/zip' }
+    );
+    fireEvent.change(screen.getByLabelText('Cards file'), { target: { files: [zip] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Import 2 notes' }));
+    const loose = noteStore.all().find((n) => n.title === 'Loose note');
+    expect(loose?.folderId).toBe(biology.id);
+    const deep = noteStore.all().find((n) => n.title === 'Deep note');
+    expect(deep?.folderId).toBeTruthy();
+    expect(folderStore.all().find((f) => f.id === deep?.folderId)?.parentId).toBeNull();
   });
 });
 

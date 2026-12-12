@@ -798,7 +798,12 @@ export default function LibraryPage(props: LibraryPageProps) {
           onImportMany={props.onImportGroups ? (groups) => props.onImportGroups?.(groups, currentId) : undefined}
           onImportNotes={(notes: ImportedNoteFile[]) => {
             for (const note of notes) {
-              createNote({ title: note.title, body: note.body, folderId: createFolderPath(note.folderPath) });
+              createNote({
+                title: note.title,
+                body: note.body,
+                // Notes at the zip's root go in the folder on screen, like decks without a folder path.
+                folderId: note.folderPath.length ? createFolderPath(note.folderPath) : currentId
+              });
             }
             props.onImportOpen(false);
             props.showToast({ text: `Imported ${notes.length} ${notes.length === 1 ? 'note' : 'notes'}.` });
