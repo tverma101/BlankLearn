@@ -206,8 +206,9 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
   const estimate = resolved
     ? estimateContext({
         system: createSystem,
+        // Make always starts afresh with this one message, so the size of an
+        // older creation still on screen must not block it.
         messages: [
-          ...state.turns,
           { role: 'user', content: createPrompt({ count: state.count, topic: state.topic, notesTitle: set?.title ?? null, noteTitle: note ? noteTitle(note) : null, parts, references }, replyFormat) }
         ],
         maxOutputTokens: MAX_REPLY_TOKENS,

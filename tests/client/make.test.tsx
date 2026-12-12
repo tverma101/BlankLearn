@@ -172,6 +172,29 @@ describe('Make with AI form', () => {
     expect(screen.getByText(/too long for m1/i)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Make' })).toHaveProperty('disabled', true);
   });
+
+  it('does not block a fresh Make with the size of an old creation it will not send', () => {
+    saveCreations([
+      newCreation(
+        {
+          kind: 'complete',
+          count: 20,
+          topic: 'Old topic',
+          setId: null,
+          turns: [
+            { role: 'user', content: 'word '.repeat(8000) },
+            { role: 'assistant', content: 'word '.repeat(8000) }
+          ]
+        },
+        { id: 'old1' }
+      )
+    ]);
+    installFetch([{ text: MAKE_REPLY }]);
+    renderCreate({ ai: settings(20000) });
+    fireEvent.change(screen.getByLabelText('What are you studying?'), { target: { value: 'Cells' } });
+    expect(screen.queryByText(/too long for m1/i)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Make' })).toHaveProperty('disabled', false);
+  });
 });
 
 describe('Make with AI result', () => {
