@@ -339,6 +339,46 @@ const columnIndex = (columns: string[], name: string, fallback: number) => {
 
 // ── Anki ──────────────────────────────────────────────────────────────────────
 
+// Named entities decks actually contain (web-copied decks encode accents and
+// punctuation this way). Keys keep their case — &Eacute; is not &eacute; — so
+// lookup tries the entity as written before any lowercased fallback.
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  lsquo: '‘', rsquo: '’', sbquo: '‚', ldquo: '“', rdquo: '”', bdquo: '„',
+  dagger: '†', Dagger: '‡', hellip: '…', ndash: '–', mdash: '—', bull: '•',
+  prime: '′', Prime: '″', trade: '™', euro: '€', permil: '‰', lsaquo: '‹', rsaquo: '›',
+  iexcl: '¡', cent: '¢', pound: '£', curren: '¤', yen: '¥', brvbar: '¦', sect: '§',
+  uml: '¨', ordf: 'ª', laquo: '«', shy: '­', copy: '©', reg: '®', macr: '¯', deg: '°',
+  plusmn: '±', sup2: '²', sup3: '³', acute: '´', micro: 'µ', para: '¶', middot: '·',
+  cedil: '¸', sup1: '¹', ordm: 'º', raquo: '»', frac14: '¼', frac12: '½', frac34: '¾', iquest: '¿'
+};
+{
+  const lowerNames = [
+    'agrave', 'aacute', 'acirc', 'atilde', 'auml', 'aring', 'aelig', 'ccedil',
+    'egrave', 'eacute', 'ecirc', 'euml', 'igrave', 'iacute', 'icirc', 'iuml',
+    'eth', 'ntilde', 'ograve', 'oacute', 'ocirc', 'otilde', 'ouml', 'times',
+    'oslash', 'ugrave', 'uacute', 'ucirc', 'uuml', 'yacute', 'thorn', 'yuml'
+  ];
+  const upperNames = [
+    'Agrave', 'Aacute', 'Acirc', 'Atilde', 'Auml', 'Aring', 'Aelig', 'Ccedil',
+    'Egrave', 'Eacute', 'Ecirc', 'Euml', 'Igrave', 'Iacute', 'Icirc', 'Iuml',
+    'Eth', 'Ntilde', 'Ograve', 'Oacute', 'Ocirc', 'Otilde', 'Ouml'
+  ];
+  lowerNames.forEach((name, i) => {
+    NAMED_ENTITIES[name] = String.fromCodePoint(0xe0 + i);
+  });
+  upperNames.forEach((name, i) => {
+    NAMED_ENTITIES[name] = String.fromCodePoint(0xc0 + i);
+  });
+  NAMED_ENTITIES.Oslash = String.fromCodePoint(0xd8);
+  NAMED_ENTITIES.Ugrave = String.fromCodePoint(0xd9);
+  NAMED_ENTITIES.Uacute = String.fromCodePoint(0xda);
+  NAMED_ENTITIES.Ucirc = String.fromCodePoint(0xdb);
+  NAMED_ENTITIES.Uuml = String.fromCodePoint(0xdc);
+  NAMED_ENTITIES.Yacute = String.fromCodePoint(0xdd);
+  NAMED_ENTITIES.Thorn = String.fromCodePoint(0xde);
+}
+
 const decodeEntities = (text: string): string =>
   text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, body: string) => {
     if (body.startsWith('#x') || body.startsWith('#X')) {
@@ -349,8 +389,7 @@ const decodeEntities = (text: string): string =>
       const code = parseInt(body.slice(1), 10);
       return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
     }
-    const named: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-    return named[body.toLowerCase()] ?? whole;
+    return NAMED_ENTITIES[body] ?? NAMED_ENTITIES[body.toLowerCase()] ?? whole;
   });
 
 /** Anki field HTML → card text: breaks become spaces, images stay named, other tags go. */
