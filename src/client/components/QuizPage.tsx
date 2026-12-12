@@ -51,6 +51,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
   const [picks, setPicks] = useState<Record<number, number>>({});
   const [recorded, setRecorded] = useState(false);
   const [titleDraft, setTitleDraft] = useState(() => quizStore.get(quizId)?.title ?? '');
+  const titleDirty = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [draft, setDraft] = useState<DraftQuestion[]>([]);
   const [editError, setEditError] = useState<string | null>(null);
@@ -70,6 +71,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
     setConfirmDelete(false);
     setEditError(null);
     setTitleDraft(quizStore.get(quizId)?.title ?? '');
+    titleDirty.current = false;
   }, [quizId]);
 
   const missedOf = (order: readonly number[], seed: number, answers: Record<number, number>): number[] =>
@@ -194,9 +196,17 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
 
   const commitTitle = () => {
     if (!quiz) return;
+    // Compare against the stored title, not this render's: a rename from
+    // another tab must survive a blur of a field the learner never edited.
+    const fresh = quizStore.get(quiz.id) ?? quiz;
+    if (!titleDirty.current) {
+      setTitleDraft(fresh.title);
+      return;
+    }
+    titleDirty.current = false;
     const title = titleDraft.trim().slice(0, 120);
-    if (title && title !== quiz.title) quizStore.change(quiz.id, (q) => ({ ...q, title, updatedAt: Date.now() }));
-    else setTitleDraft(quiz.title);
+    if (title && title !== fresh.title) quizStore.change(quiz.id, (q) => ({ ...q, title, updatedAt: Date.now() }));
+    else setTitleDraft(fresh.title);
   };
 
   const openEdit = () => {
@@ -299,7 +309,10 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
             className="quiz-title-input"
             value={titleDraft}
             maxLength={120}
-            onChange={(event) => setTitleDraft(event.target.value)}
+            onChange={(event) => {
+              titleDirty.current = true;
+              setTitleDraft(event.target.value);
+            }}
             onBlur={commitTitle}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {

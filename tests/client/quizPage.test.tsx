@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import QuizPage from '../../src/client/components/QuizPage';
 import { today } from '../../src/client/progress';
@@ -323,6 +323,17 @@ describe('QuizPage editing and deleting', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save questions' }));
     expect(screen.getByRole('alert').textContent).toMatch(/One question needs/);
     expect(is(quiz.id)?.questions[0]?.prompt).toBe('What makes ATP?');
+  });
+
+  it('does not revert a rename made elsewhere when the title field blurs untouched', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    const title = screen.getByLabelText('Quiz title');
+    fireEvent.focus(title);
+    // Another tab renames the quiz while this field is only focused, not edited.
+    act(() => quizStore.change(quiz.id, (q) => ({ ...q, title: 'Renamed elsewhere' })));
+    fireEvent.blur(title);
+    expect(is(quiz.id)?.title).toBe('Renamed elsewhere');
   });
 
   it('refuses to save after removing every question, keeping the quiz', () => {
