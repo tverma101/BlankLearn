@@ -3,7 +3,7 @@
  * Search looks everywhere; rows can be ticked for set actions, dragged onto
  * a folder, or moved from the keyboard with "Move to folder".
  */
-import { clientStorage } from '../clientStorage';
+import { clientStorage, flushClientStorage } from '../clientStorage';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { CardPair, SetBackup } from '../cardIO';
 import { LIBRARY_SORT_KEY, LIBRARY_SORTS, readLibrarySort, sortLibrary, type LibrarySort } from '../librarySort';
@@ -21,7 +21,7 @@ import {
   type Folder,
   type FolderColor
 } from '../folders';
-import { createNote, noteStore, notePreview, noteTitle, type Note } from '../notes';
+import { createNotes, noteStore, notePreview, noteTitle, type Note } from '../notes';
 import type { ImportedCardGroup, ImportedNoteFile } from '../importFiles';
 import { quizStore, type Quiz } from '../quizzes';
 import { activeReviewItems, dueCount, quizDueCount, quizzesDueCount } from '../progress';
@@ -384,11 +384,18 @@ export default function LibraryPage(props: LibraryPageProps) {
     const childSets = sets.filter((s) => inFolder(s.folderId) === folder.id);
     const childNotes = notes.filter((n) => inFolder(n.folderId) === folder.id);
     const childQuizzes = quizzes.filter((q) => inFolder(q.folderId) === folder.id);
+    // One write per collection, read fresh so a concurrent edit to a child's
+    // text is kept: a per-item loop rewrote the whole list for every child.
+    const moveRows = (toFolder: string | null, noteIds: ReadonlySet<string>, quizIds: ReadonlySet<string>) => {
+      const movedNotes = noteStore.all().filter((n) => noteIds.has(n.id)).map((n) => ({ ...n, folderId: toFolder }));
+      if (movedNotes.length) noteStore.put(...movedNotes);
+      const movedQuizzes = quizStore.all().filter((q) => quizIds.has(q.id)).map((q) => ({ ...q, folderId: toFolder }));
+      if (movedQuizzes.length) quizStore.put(...movedQuizzes);
+    };
     const apply = (toFolder: string | null) => {
       subs.forEach((f) => folderStore.change(f.id, (row) => ({ ...row, parentId: toFolder })));
       if (childSets.length) props.onMoveSets(childSets.map((s) => s.id), toFolder);
-      childNotes.forEach((n) => noteStore.change(n.id, (row) => ({ ...row, folderId: toFolder })));
-      childQuizzes.forEach((q) => quizStore.change(q.id, (row) => ({ ...row, folderId: toFolder })));
+      moveRows(toFolder, new Set(childNotes.map((n) => n.id)), new Set(childQuizzes.map((q) => q.id)));
     };
     folderStore.remove(folder.id);
     apply(parent);
@@ -407,12 +414,11 @@ export default function LibraryPage(props: LibraryPageProps) {
           }
         });
         if (backSets.length) props.onMoveSets(backSets, folder.id);
-        childNotes.forEach((n) => {
-          if (freshFolderOf('note', n.id) === parent) noteStore.change(n.id, (row) => ({ ...row, folderId: folder.id }));
-        });
-        childQuizzes.forEach((q) => {
-          if (freshFolderOf('quiz', q.id) === parent) quizStore.change(q.id, (row) => ({ ...row, folderId: folder.id }));
-        });
+        moveRows(
+          folder.id,
+          new Set(childNotes.filter((n) => freshFolderOf('note', n.id) === parent).map((n) => n.id)),
+          new Set(childQuizzes.filter((q) => freshFolderOf('quiz', q.id) === parent).map((q) => q.id))
+        );
       }
     });
     focusHeadingIfStranded();
@@ -917,16 +923,28 @@ export default function LibraryPage(props: LibraryPageProps) {
           onImport={(pairs, title) => props.onImportSet(pairs, title, currentId)}
           onImportMany={props.onImportGroups ? (groups) => props.onImportGroups?.(groups, currentId) : undefined}
           onImportNotes={(notes: ImportedNoteFile[]) => {
-            for (const note of notes) {
-              createNote({
-                title: note.title,
-                body: note.body,
-                // Notes at the zip's root go in the folder on screen, like decks without a folder path.
-                folderId: note.folderPath.length ? createFolderPath(note.folderPath) : currentId
-              });
-            }
+            // One storage write for the whole zip, and the toast waits for it
+            // to commit: a per-note loop queued a whole-list write per note, so
+            // closing the tab could silently keep only the committed prefix.
+            const folderByPath = new Map<string, string | null>();
+            createNotes(
+              notes.map((note) => {
+                let folderId: string | null;
+                if (!note.folderPath.length) {
+                  // Notes at the zip's root go in the folder on screen, like decks without a folder path.
+                  folderId = currentId;
+                } else {
+                  const key = note.folderPath.join('/');
+                  if (!folderByPath.has(key)) folderByPath.set(key, createFolderPath(note.folderPath));
+                  folderId = folderByPath.get(key) ?? null;
+                }
+                return { title: note.title, body: note.body, folderId };
+              })
+            );
             props.onImportOpen(false);
-            props.showToast({ text: `Imported ${notes.length} ${notes.length === 1 ? 'note' : 'notes'}.` });
+            void flushClientStorage()
+              .catch(() => undefined)
+              .then(() => props.showToast({ text: `Imported ${notes.length} ${notes.length === 1 ? 'note' : 'notes'}.` }));
           }}
           onBackup={(backup) => props.onRestoreSet(backup)}
           onCancel={() => props.onImportOpen(false)}

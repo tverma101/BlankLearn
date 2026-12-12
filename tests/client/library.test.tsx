@@ -512,6 +512,9 @@ describe('new menu', () => {
     const deep = noteStore.all().find((n) => n.title === 'Deep note');
     expect(deep?.folderId).toBeTruthy();
     expect(folderStore.all().find((f) => f.id === deep?.folderId)?.parentId).toBeNull();
+    // The toast follows the durable write, not just the in-memory notes.
+    await waitFor(() => expect(props.showToast).toHaveBeenCalledWith({ text: 'Imported 2 notes.' }));
+    expect(props.onImportOpen).toHaveBeenCalledWith(false);
   });
 });
 
