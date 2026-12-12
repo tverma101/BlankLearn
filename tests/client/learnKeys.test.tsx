@@ -91,6 +91,33 @@ describe('learn shortcuts (#214)', () => {
     expect(await screen.findByText(/was the answer|Right\./)).toBeTruthy();
   });
 
+  it('lands focus on the next prompt after Continue, not on the page body', async () => {
+    installLearnFetch();
+    await renderLearn();
+    for (let round = 0; round < 6; round += 1) {
+      const before = (document.querySelector('.learn-prompt') as HTMLElement).textContent;
+      if (screen.queryAllByRole('radio').length > 0) {
+        await act(async () => {
+          fireEvent.keyDown(document.body, { key: '1' });
+        });
+      } else {
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'wrong' } });
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+        });
+      }
+      fireEvent.click(await screen.findByRole('button', { name: /Continue/ }));
+      await waitFor(() => expect((document.querySelector('.learn-prompt') as HTMLElement).textContent).not.toBe(before));
+      if (screen.queryAllByRole('radio').length > 0) {
+        await waitFor(() => expect(document.activeElement).toBe(document.querySelector('.learn-prompt')));
+        return;
+      }
+      // A written question keeps its existing landing spot; move on to find a choice one.
+      expect(document.activeElement).toBe(screen.getByRole('textbox'));
+    }
+    throw new Error('no choice question followed a Continue in six rounds');
+  });
+
   it('still picks a choice with focus on the question', async () => {
     const calls = installLearnFetch();
     await renderLearn();

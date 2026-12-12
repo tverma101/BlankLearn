@@ -40,6 +40,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
+  const promptRef = useRef<HTMLParagraphElement>(null);
   const regionRef = useRef<HTMLElement>(null);
   const masteryRef = useRef(mastery);
   masteryRef.current = mastery;
@@ -90,6 +91,9 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
   useEffect(() => {
     if (check) continueRef.current?.focus();
     else if (question?.type === 'written') inputRef.current?.focus();
+    // A choice question has no input to land on; without this, pressing
+    // Continue (which then unmounts) strands focus on the page body.
+    else if (question) promptRef.current?.focus({ preventScroll: false });
   }, [check, question]);
 
   // 1–4 pick a choice, unless the learner is typing elsewhere.
@@ -221,7 +225,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
           <p className="meta learn-step">
             {index + 1} / {total} · {question.type === 'choice' ? 'Pick the term' : 'Type the term'}
           </p>
-          <p className="learn-prompt" id="learn-prompt">
+          <p className="learn-prompt" id="learn-prompt" ref={promptRef} tabIndex={-1}>
             <Md>{question.prompt}</Md>
           </p>
 
