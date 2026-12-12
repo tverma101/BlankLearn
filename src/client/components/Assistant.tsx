@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { CANCELLED_RESULT, resultDetail, resultHref, UNDO_MS, type ActionRecord, type AppTools } from '../ai/actions';
-import { LIMIT_NOTE, runAgent, type ToolRunner } from '../ai/agent';
+import { runAgent, stopNote, type ToolRunner } from '../ai/agent';
 import { withContext, type AskContext } from '../ai/ask';
 import {
   actionPrompt,
@@ -275,12 +275,14 @@ export default function Assistant({
     kept.references = references;
     kept.attachedNoteId = attachedNoteId;
   }, [draft, context, references, attachedNoteId]);
-  // Closing the panel mid-reply stops it, and keeps what it did so far in the transcript.
-  useEffect(
-    () => () => {
+  // Closing the panel, or reloading or leaving the page, mid-reply stops it
+  // and keeps what it did so far in the transcript. The save is synchronous,
+  // so it lands before the page goes.
+  useEffect(() => {
+    const keep = (why: string) => {
       if (replyRef.current === null) return;
       abort.current?.abort();
-      const actions = settle(liveRef.current, 'Stopped: Ask AI was closed before this finished.');
+      const actions = settle(liveRef.current, why);
       // Like Stop: with nothing written or done yet, the question stands alone.
       if (!replyRef.current && !actions.length) {
         replyRef.current = null;
@@ -306,9 +308,14 @@ export default function Assistant({
         );
       }
       replyRef.current = null;
-    },
-    []
-  );
+    };
+    const onPageHide = () => keep('Stopped: the page was reloaded or closed before this finished.');
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      keep('Stopped: Ask AI was closed before this finished.');
+    };
+  }, []);
   // Re-render when the next Undo runs out.
   useEffect(() => {
     const now = Date.now();
@@ -645,7 +652,7 @@ export default function Assistant({
       cut = result.stopped === 'cut';
       const body = joinText([
         joinText(done),
-        result.stopped === 'limit' ? `*${LIMIT_NOTE}*` : '',
+        stopNote(result.stopped) ? `*${stopNote(result.stopped)}*` : '',
         unsummarized ? `*${UNSUMMARIZED_NOTE}*` : ''
       ]);
       finish(body || (liveRef.current.length ? '' : '(empty reply)'), liveRef.current);
