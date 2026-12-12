@@ -89,9 +89,25 @@ export default function Settings({ section, onSection, settings, onChange, setCo
     else if (which === 'delete') deleteAllButton.current?.focus();
   };
   const onConfirmKey = (event: React.KeyboardEvent) => {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    cancelConfirm();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelConfirm();
+      return;
+    }
+    // Keep Tab inside the confirm: an alertdialog whose focus can tab out
+    // to the page behind it (and then ignore Escape) strands the learner.
+    if (event.key !== 'Tab') return;
+    const focusables = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')];
+    if (focusables.length === 0) return;
+    const first = focusables[0]!;
+    const last = focusables[focusables.length - 1]!;
+    if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    } else if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    }
   };
   const statusRef = useRef<HTMLParagraphElement>(null);
   /** Set when an action removed the control that had focus; the status line takes it. */

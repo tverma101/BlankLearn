@@ -615,6 +615,21 @@ describe('settings', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it('keeps Tab inside the delete-everything confirm instead of tabbing out to the page', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete everything' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete everything' });
+    const confirmDelete = within(dialog).getByRole('button', { name: 'Delete everything' });
+    const keep = within(dialog).getByRole('button', { name: 'Keep my data' });
+    keep.focus();
+    fireEvent.keyDown(keep, { key: 'Tab' });
+    expect(document.activeElement).toBe(confirmDelete);
+    fireEvent.keyDown(confirmDelete, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(keep);
+  });
+
   it('Escape cancels the delete-sets confirm back to its button', async () => {
     installFetch();
     saveSet(NOTES);
