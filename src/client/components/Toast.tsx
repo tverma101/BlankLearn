@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type ToastValue = {
   text: string;
@@ -38,6 +38,24 @@ export function useToast(): [ToastValue | null, (toast: ToastValue) => void, () 
 
 export default function Toast({ toast, onDismiss }: { toast: ToastValue | null; onDismiss: () => void }) {
   const [held, setHeld] = useState(false);
+  const toastRef = useRef<HTMLDivElement>(null);
+  /** Where focus was when this toast appeared: Undo/Dismiss hand it back, or dismissing drops focus to the page top. */
+  const returnTo = useRef<Element | null>(null);
+  const wasShowing = useRef(false);
+  useEffect(() => {
+    if (toast && !wasShowing.current) {
+      const active = document.activeElement;
+      returnTo.current = active && !toastRef.current?.contains(active) ? active : null;
+    }
+    wasShowing.current = Boolean(toast);
+    if (!toast) returnTo.current = null;
+  }, [toast]);
+  const restoreFocus = () => {
+    const target = returnTo.current;
+    if (target instanceof HTMLElement && target.isConnected && toastRef.current?.contains(document.activeElement)) {
+      target.focus();
+    }
+  };
   useEffect(() => {
     if (!toast || held) return;
     const timer = setTimeout(onDismiss, TOAST_MS);
@@ -48,6 +66,7 @@ export default function Toast({ toast, onDismiss }: { toast: ToastValue | null; 
     <div className="toast-region" role="status" aria-live="polite">
       {toast && (
         <div
+          ref={toastRef}
           className="toast"
           onMouseEnter={() => setHeld(true)}
           onMouseLeave={() => setHeld(false)}
@@ -61,6 +80,7 @@ export default function Toast({ toast, onDismiss }: { toast: ToastValue | null; 
               className="btn btn-link toast-undo"
               onClick={() => {
                 toast.undo?.();
+                restoreFocus();
                 setHeld(false);
                 onDismiss();
               }}
@@ -73,6 +93,7 @@ export default function Toast({ toast, onDismiss }: { toast: ToastValue | null; 
             className="toast-x"
             aria-label="Dismiss"
             onClick={() => {
+              restoreFocus();
               setHeld(false);
               onDismiss();
             }}
