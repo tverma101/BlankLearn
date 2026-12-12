@@ -59,7 +59,10 @@ async function loadDue(sets: readonly ReviewSet[], quizzes: readonly Quiz[], day
     } catch (err) {
       if (signal.aborted) throw err;
       // A set whose notes no longer make cards is skipped; any other failure can be retried.
-      if (!(err instanceof ApiError && err.status === 422)) failed.push(set.id);
+      if (err instanceof ApiError && err.status === 422) {
+        // The notes no longer make any cards, so their review rows are orphans: retire them, as a successful load does.
+        if (!signal?.aborted) updateStoredProgress(set.id, (p) => reconcileProgressCards(p, []));
+      } else failed.push(set.id);
     }
   }
   for (const due of dueQuizQuestions(freshQuizzes(quizzes), day)) {
@@ -99,16 +102,16 @@ export function interleave<T extends { setId: string; review: Pick<ReviewItem, '
 }
 
 /** Earliest future review across the sets and quizzes, or null when nothing has been studied. */
-function nextDueDay(sets: readonly ReviewSet[], quizzes: readonly Quiz[]): number | null {
+function nextDueDay(sets: readonly ReviewSet[], quizzes: readonly Quiz[], day: number): number | null {
   let next: number | null = null;
   for (const set of sets) {
     const progress = loadProgress(set.id);
     for (const [, item] of activeReviewItems(progress)) {
-      if (next === null || item.due < next) next = item.due;
+      if (item.due > day && (next === null || item.due < next)) next = item.due;
     }
   }
   const quizNext = nextQuizDueDay(quizzes);
-  if (quizNext !== null && (next === null || quizNext < next)) next = quizNext;
+  if (quizNext !== null && quizNext > day && (next === null || quizNext < next)) next = quizNext;
   return next;
 }
 
@@ -399,7 +402,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   }
 
   if (queue.length === 0) {
-    const next = nextDueDay(sets, freshQuizzes(quizzes));
+    const next = nextDueDay(sets, freshQuizzes(quizzes), today());
     return (
       <section className="review-empty" role="status">
         <EmptyState

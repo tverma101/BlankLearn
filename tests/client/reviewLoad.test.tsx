@@ -454,4 +454,24 @@ describe('review quiz shuffle, keys and override', () => {
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
     expect(await screen.findByText('Review done: 1 of 1 right.')).toBeTruthy();
   });
+
+  it('drops review rows for a set whose notes now make no cards, instead of promising a review today', async () => {
+    const prose: ReviewSet = { id: 'set-prose', title: 'Prose', sourceMarkdown: 'Just some prose with nothing to make cards from.\n' };
+    updateStoredProgress(prose.id, (p) => ({
+      ...p,
+      review: { [CARDS[0]!.id]: { box: 1, due: today() - 2, seen: 1, misses: 1 } }
+    }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        if (String(input) === '/api/cards') return fakeResponse({ status: 422, code: 'NO_ELIGIBLE_CANDIDATES' }, 422);
+        return fakeResponse({ status: 404, code: 'NOT_FOUND' }, 404);
+      })
+    );
+    renderReview([prose]);
+    expect(await screen.findByText('Nothing due today.')).toBeTruthy();
+    expect(screen.queryByText(/Next review today/)).toBeNull();
+    // The orphaned row is retired, so the set no longer counts as due anywhere.
+    expect(loadProgress(prose.id).review[CARDS[0]!.id]).toBeUndefined();
+  });
 });
