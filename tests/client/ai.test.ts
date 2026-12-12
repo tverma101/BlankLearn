@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { appGuide, cardsFromReply, internalRoute, parseChat, systemPrompt } from '../../src/client/ai/chat';
+import { appGuide, cardsFromReply, internalRoute, parseChat, replyMarkdown, splitAtCards, systemPrompt } from '../../src/client/ai/chat';
 import { enabledConnections, insecureEndpointWarning, newConnection, parseAiSettings, pickModel, removeConnection, resolveChoice, testResult, unpickModel } from '../../src/client/ai/connections';
 import { loadSettings, saveSettings } from '../../src/client/settings';
 import { testedAgo } from '../../src/client/components/AiConnections';
@@ -251,6 +251,13 @@ describe('AI chat helpers', () => {
     expect(cardsFromReply(reply)).toHaveLength(2);
     expect(cardsFromReply('no cards here | really')).toEqual([]);
     expect(cardsFromReply('| Stage | Place | ATP |\n|---|---|---|\n| Glycolysis | Cytoplasm | 2 |\n| Krebs | Matrix | 2 |')).toEqual([]);
+  });
+
+  it('reads cards fences with capitals or tildes, and strips them from notes', () => {
+    expect(cardsFromReply('```Cards\na | 1\n```')).toEqual([{ term: 'a', definition: '1' }]);
+    expect(cardsFromReply('~~~cards\na | 1\n~~~')).toEqual([{ term: 'a', definition: '1' }]);
+    expect(replyMarkdown('hi\n\n```Cards\na | 1\n```')).toBe('hi');
+    expect(splitAtCards('before\n\n~~~cards\na | 1\n~~~\n\nafter')).toEqual({ before: 'before', after: 'after' });
   });
 
   it('reads only the first table, never a fenced example, and keeps escaped pipes in definitions', () => {

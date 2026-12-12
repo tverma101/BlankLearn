@@ -165,7 +165,7 @@ function splitLine(line: string): CardPair | null {
  */
 export function cardsFromReply(text: string): CardPair[] {
   const lines: string[] = [];
-  const fence = /```cards[^\n]*\n([\s\S]*?)(?:```|$)/g;
+  const fence = /(?:```|~~~)cards[^\n]*\n([\s\S]*?)(?:```|~~~|$)/gi;
   for (let m = fence.exec(text); m; m = fence.exec(text)) lines.push(...(m[1] ?? '').split('\n'));
   if (!lines.length) {
     // The first table only, outside any fence: a fenced example is not cards,
@@ -276,17 +276,17 @@ export function actionPrompt(id: Exclude<ChatActionId, 'notes'>, hasNotes: boole
  * compact preview in that place. Later cards blocks are dropped from the text.
  */
 export function splitAtCards(text: string): { before: string; after: string } {
-  const block = /```cards[^\n]*\n[\s\S]*?(?:```|$)/;
+  const block = /(?:```|~~~)cards[^\n]*\n[\s\S]*?(?:```|~~~|$)/i;
   const at = block.exec(text);
   if (!at) return { before: text.trim(), after: '' };
-  const after = text.slice(at.index + at[0].length).replace(new RegExp(block.source, 'g'), '');
+  const after = text.slice(at.index + at[0].length).replace(new RegExp(block.source, 'gi'), '');
   return { before: text.slice(0, at.index).trim(), after: after.trim() };
 }
 
 /** A reply as plain Markdown for saving as a note: cards and quiz blocks taken out. */
 export function replyMarkdown(text: string): string {
   return text
-    .replace(/```cards[^\n]*\n[\s\S]*?(?:```|$)/g, '')
+    .replace(/(?:```|~~~)cards[^\n]*\n[\s\S]*?(?:```|~~~|$)/gi, '')
     .replace(/```quiz[^\n]*\n[\s\S]*?(?:```|$)/g, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
