@@ -154,7 +154,7 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
 
   // Quiz rows being removed stay removed while the rest stream in: new
   // questions are appended during render, so the preview never lags a tick.
-  const quizKey = `${session}:${assistantCount}`;
+  const quizKey = `${session}:${state.turns.filter((t) => t.role === 'user').length}`;
   const parsedQuestions = parsed?.quiz?.questions ?? [];
   if (quizState.key !== quizKey) {
     setQuizState({ key: quizKey, taken: 0, questions: [] });

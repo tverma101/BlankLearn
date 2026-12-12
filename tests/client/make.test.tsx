@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Create from '../../src/client/components/Create';
 import type { EditorSet } from '../../src/client/components/CardEditor';
@@ -272,6 +272,42 @@ describe('Make with AI result', () => {
     expect(made.quiz).toEqual([
       { prompt: 'Where is DNA held?', choices: ['Nucleus', 'Golgi'], answer: 0, why: 'The nucleus holds DNA.' }
     ]);
+  });
+
+  it('keeps a question removed while the quiz is still streaming', async () => {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const response = new Response(
+      new ReadableStream<Uint8Array>({
+        start: (c) => void (controller = c)
+      }),
+      { status: 200, headers: { 'content-type': 'text/event-stream' } }
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes('/api/cards')) {
+          return new Response(JSON.stringify({ sourceMarkdown: '', cards: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' }
+          });
+        }
+        return response;
+      })
+    );
+    renderCreate();
+    fireEvent.change(screen.getByLabelText('What are you studying?'), { target: { value: 'Cells' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Make' }));
+    const enc = new TextEncoder();
+    const chunk = `data: ${JSON.stringify({ choices: [{ delta: { content: MAKE_REPLY } }] })}\n\n`;
+    await act(async () => controller.enqueue(enc.encode(chunk)));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove question 1' }));
+    await act(async () => {
+      controller.enqueue(enc.encode('data: [DONE]\n\n'));
+      controller.close();
+    });
+    await screen.findByRole('button', { name: 'Save' });
+    expect(screen.queryByText('What makes ATP?')).toBeNull();
+    expect(screen.getByText('Where is DNA held?')).toBeTruthy();
   });
 
   it('carries the chosen folder into the save', async () => {
