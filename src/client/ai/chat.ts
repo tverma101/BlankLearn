@@ -14,7 +14,7 @@ import { ARTIFACTS_PROMPT } from '../visuals/artifacts/registry';
 import { EXPLAINER_PROMPT } from './skills/explainer';
 
 export const CHAT_KEY = 'blanklearn:chat:v1';
-export const MAX_MESSAGES = 400;
+export const MAX_MESSAGES = 2000;
 const MAX_MESSAGE_CHARS = 40_000;
 
 /**
@@ -26,7 +26,7 @@ export type ChatImageRef = { id: string; name: string; mime: string; bytes: numb
 
 export const CHAT_IMAGE_ID = /^[a-z0-9]{6,24}$/;
 const CHAT_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp', 'image/avif']);
-const MAX_IMAGES_PER_MESSAGE = 10;
+export const MAX_IMAGES_PER_MESSAGE = 10;
 
 /** Saved image references, checked one by one; malformed rows are dropped. */
 export function parseImageRefs(value: unknown): ChatImageRef[] | undefined {

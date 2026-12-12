@@ -6,6 +6,7 @@ import { parseLoose } from '../../visuals/json';
 import { KeptProvider } from './artifacts/kept';
 import type { ArtifactProps } from './artifacts/shared';
 import { useVisualHost } from './context';
+import { useNearViewport } from '../../useNearViewport';
 import StatsView, { resolveStats, statsHeading } from './StatsView';
 
 const loadMermaid = () => import('./MermaidView');
@@ -301,12 +302,14 @@ export default function VisualBlock({ kind, source, writing }: { kind: BlockKind
   const [failure, setFailure] = useState<{ source: string; error: string } | null>(null);
   const [panel, setPanel] = useState<'visual' | 'source' | 'data'>('visual');
   const [expanded, setExpanded] = useState(false);
-  const bodyRef = useRef<HTMLDivElement>(null);
+  /** Heavy diagrams (mermaid, vega-lite, …) mount only near the viewport; offscreen ones stay a placeholder. */
+  const [bodyRef, near] = useNearViewport<HTMLDivElement>('700px');
 
   useEffect(() => {
+    if (!near) return;
     // A failed preload shows up when the lazy view loads, in its error state.
     (isArtifact(kind) ? loadGroup[artifactInfo(kind).group] : PRELOAD[kind])?.().catch(() => undefined);
-  }, [kind]);
+  }, [kind, near]);
 
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -379,6 +382,12 @@ export default function VisualBlock({ kind, source, writing }: { kind: BlockKind
 
   let body: ReactNode;
   if (writing) body = <Placeholder kind={kind} text={`Drawing ${nounOf(kind)}…`} />;
+  else if (!near)
+    body = (
+      <div className="vis-placeholder vis-lazy" style={{ minHeight: Math.min(420, 90 + Math.round(source.length / 40)) }}>
+        {nounOf(kind)} loads as you scroll near it.
+      </div>
+    );
   else if (loadFailed) {
     body = (
       <div className="vis-error">

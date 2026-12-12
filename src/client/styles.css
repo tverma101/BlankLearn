@@ -2112,7 +2112,7 @@ select.text-input { appearance: auto; cursor: pointer; }
 .as-history-actions .btn-sm { padding: 2px 4px; font-size: 11px; }
 .as-history-rename { display: flex; align-items: center; gap: 4px; width: 100%; padding: 4px 0; }
 .as-history-rename .text-input { flex: 1 1 auto; min-width: 0; }
-.as-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; scrollbar-width: thin; }
+.as-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0; padding: 14px 16px; scrollbar-width: thin; }
 .as-empty { display: flex; flex-direction: column; gap: 10px; }
 .as-empty p { margin: 0; }
 .as-composer { position: relative; display: flex; flex-direction: column; gap: 6px; margin: 0 12px 12px; padding: 8px; background: var(--card); border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--line); }
