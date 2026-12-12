@@ -171,6 +171,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   const dragRef = useRef<Payload | null>(null);
   const newButtonRef = useRef<HTMLButtonElement>(null);
   const folderTriggerRefs = useRef(new Map<string, HTMLButtonElement>());
+  const bulkMoveButtonRef = useRef<HTMLButtonElement>(null);
 
   useOutsideClose(newMenuRef, newOpen, () => setNewOpen(false));
   useOutsideClose(folderMenuRef, folderMenuId !== null, () => setFolderMenuId(null));
@@ -1112,7 +1113,22 @@ export default function LibraryPage(props: LibraryPageProps) {
                       Delete
                     </button>
                     {moveFor === key && (
-                      <span className="lib-move-pop">
+                      <span
+                        className="lib-move-pop"
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') {
+                            event.preventDefault();
+                            event.currentTarget.closest('li')?.querySelector<HTMLElement>('.lib-row-move')?.focus();
+                            setMoveFor(null);
+                          }
+                        }}
+                        onBlur={(event) => {
+                          const target = event.relatedTarget as Node | null;
+                          const trigger = event.currentTarget.closest('li')?.querySelector('.lib-row-move');
+                          if (target === trigger) return; // its click toggles
+                          if (!event.currentTarget.contains(target)) setMoveFor(null);
+                        }}
+                      >
                         <FolderPicker
                           id={`move-${key}`}
                           label={`Folder for ${item.title}`}
@@ -1162,7 +1178,13 @@ export default function LibraryPage(props: LibraryPageProps) {
             <button type="button" className="btn btn-link" onClick={() => props.onExportSets(selectedSets.map((s) => s.id))}>
               Download notes
             </button>
-            <button type="button" className="btn btn-link" aria-expanded={bulkMoveOpen} onClick={() => setBulkMoveOpen((open) => !open)}>
+            <button
+              type="button"
+              ref={bulkMoveButtonRef}
+              className="btn btn-link"
+              aria-expanded={bulkMoveOpen}
+              onClick={() => setBulkMoveOpen((open) => !open)}
+            >
               Move to…
             </button>
             <button
@@ -1180,7 +1202,21 @@ export default function LibraryPage(props: LibraryPageProps) {
             </button>
           </div>
           {bulkMoveOpen && (
-            <div className="lib-move-pop lib-bulk-move">
+            <div
+              className="lib-move-pop lib-bulk-move"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  setBulkMoveOpen(false);
+                  bulkMoveButtonRef.current?.focus();
+                }
+              }}
+              onBlur={(event) => {
+                const target = event.relatedTarget as Node | null;
+                if (target === bulkMoveButtonRef.current) return; // its click toggles
+                if (!event.currentTarget.contains(target)) setBulkMoveOpen(false);
+              }}
+            >
               <FolderPicker
                 id="bulk-move-folder"
                 label="Move selected sets to folder"

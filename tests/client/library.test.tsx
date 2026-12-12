@@ -674,6 +674,16 @@ describe('moving and deleting rows', () => {
     expect(quizStore.get(quiz.id)?.title).toBe('Cell quiz');
   });
 
+  it('dismisses a row move popover with Escape, returning focus to its Move button', () => {
+    createNote({ title: 'Sunlight notes', body: 'plants' });
+    setup({ sets: [makeSet('Rivers')] });
+    const moveButton = screen.getByRole('button', { name: 'Move Sunlight notes to folder' });
+    fireEvent.click(moveButton);
+    fireEvent.keyDown(screen.getByLabelText('Folder for Sunlight notes'), { key: 'Escape' });
+    expect(screen.queryByLabelText('Folder for Sunlight notes')).toBeNull();
+    expect(document.activeElement).toBe(moveButton);
+  });
+
   it('a move Undo does not clobber a later move of the same note', () => {
     const biology = createFolder('Biology')!;
     const chemistry = createFolder('Chemistry')!;
@@ -762,6 +772,21 @@ describe('bulk actions', () => {
     fireEvent.click(bar().getByRole('button', { name: 'Delete' }));
     expect(props.onDeleteSets).toHaveBeenCalledWith([rivers.id]);
     expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+  });
+
+  it('dismisses the bulk move popover with Escape, and when tabbing away', () => {
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    const bar = within(screen.getByRole('toolbar', { name: 'Selected sets' }));
+    const moveButton = bar.getByRole('button', { name: 'Move to…' });
+    fireEvent.click(moveButton);
+    fireEvent.keyDown(screen.getByLabelText('Move selected sets to folder'), { key: 'Escape' });
+    expect(screen.queryByLabelText('Move selected sets to folder')).toBeNull();
+    expect(document.activeElement).toBe(moveButton);
+    // Tabbing away closes it too, instead of leaving it floating over the page.
+    fireEvent.click(moveButton);
+    fireEvent.focusOut(screen.getByLabelText('Move selected sets to folder'), { relatedTarget: document.body });
+    expect(screen.queryByLabelText('Move selected sets to folder')).toBeNull();
   });
 
   it('moves ticked sets back to the Library from the bulk picker', () => {
