@@ -1,0 +1,176 @@
+import { useCallback, useEffect, useMemo, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import type { AddResult, AppTools } from './ai/actions';
+import type { AskContext } from './ai/ask';
+import { enabledConnections } from './ai/connections';
+import { libraryTools } from './ai/libraryTools';
+import { fetchCards } from './api';
+import { notesFromCards, type CardPair } from './cardIO';
+import type { AskRequest } from './components/Assistant';
+import type { StudySetState } from './components/StudySet';
+import { useToast } from './components/Toast';
+import { createNote, noteStore, noteTitle } from './notes';
+import { createQuiz, quizStore, type QuizQuestion } from './quizzes';
+import { loadProgress, updateStoredProgress } from './studyStore';
+import { today } from './progress';
+import type { RecentQuiz } from './recent';
+import type { Route, SettingsSection } from './route';
+import type { Settings as SettingsValue } from './settings';
+
+type ShowToast = ReturnType<typeof useToast>[1];
+
+interface UseAskAiDeps {
+  settings: SettingsValue;
+  updateSettings: (settings: SettingsValue) => void;
+  recent: RecentQuiz[];
+  recentRef: RefObject<RecentQuiz[]>;
+  showSet: boolean;
+  openSetId: string | null;
+  openSettings: (section: SettingsSection) => void;
+  openCreate: (from?: { setId?: string | null; noteId?: string; folderId?: string | null }) => void;
+  saveSet: (markdown: string, folderId?: string | null) => Promise<string | null>;
+  saveCards: (pairs: CardPair[], title: string, folderId?: string | null) => Promise<string | null>;
+  moveSets: (ids: readonly string[], folderId: string | null) => void;
+  addCardsToSet: (setId: string, pairs: CardPair[]) => Promise<AddResult | null>;
+  deleteSets: (ids: readonly string[]) => void;
+  goTo: (view: import('./appShared').View, id?: string | null) => void;
+  openRoute: (route: Route) => void;
+  showToast: ShowToast;
+  setAskOpen: Dispatch<SetStateAction<boolean>>;
+  setAskRequest: Dispatch<SetStateAction<AskRequest | null>>;
+  askRequest: AskRequest | null;
+  setPaletteOpen: Dispatch<SetStateAction<boolean>>;
+  updateRecent: (change: (list: RecentQuiz[]) => RecentQuiz[]) => void;
+  studyRef: RefObject<StudySetState>;
+}
+
+/**
+ * Ask AI wiring: opening the panel with a prepared question, the global
+ * shortcuts, and the tools a reply may use (the same library paths the
+ * screens use, always through the latest app functions). The panel's
+ * open/request state stays in App because navigation closes the panel.
+ */
+export function useAskAi(deps: UseAskAiDeps) {
+  const { settings, updateSettings, recent, recentRef, showSet, openSetId, openSettings, openCreate, saveSet, saveCards, moveSets, addCardsToSet, deleteSets, goTo, openRoute, showToast, setAskOpen, setAskRequest, askRequest, setPaletteOpen, updateRecent, studyRef } = deps;
+
+  // --- AI (bring your own key; optional) ---------------------------------------
+  const askRequestId = useRef(0);
+  /** Open Ask AI with a question ready to edit and send, a set's notes and any context shown as chips. */
+  const askAi = useCallback((text: string, setId: string | null, context?: AskContext) => {
+    askRequestId.current += 1;
+    setAskRequest({ id: askRequestId.current, text, setId, context });
+    setAskOpen(true);
+  }, []);
+  const hasAi = enabledConnections(settings.ai).length > 0;
+
+  // ⌘J or ⌘. (Ctrl on Windows and Linux) opens and closes Ask AI from any screen; ⌘K the palette.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      // Ctrl+K and Ctrl+J convert text in some IMEs; leave them to it while composing.
+      if (event.isComposing) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 'j' || key === '.') {
+        event.preventDefault();
+        setAskOpen((open) => !open);
+      } else if (key === 'k') {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const openSetIdRef = useRef(openSetId);
+  openSetIdRef.current = openSetId;
+  const goalRef = useRef(settings.dailyGoal);
+  goalRef.current = settings.dailyGoal;
+  // A reply can run for a while: its tools always call the latest app functions, which see sets made since it started.
+  const latest = useRef({ saveSet, saveCards, moveSets, addCardsToSet, goTo, deleteSets, showToast });
+  latest.current = { saveSet, saveCards, moveSets, addCardsToSet, goTo, deleteSets, showToast };
+  const assistantTools = useMemo<AppTools>(() => {
+    const exists = (id: string) => recentRef.current.some((s) => s.id === id);
+    return {
+      ...libraryTools,
+      sets: () => recentRef.current,
+      progress: loadProgress,
+      cards: async (set, progress) => (await fetchCards({ sourceMarkdown: set.sourceMarkdown, edits: progress.edits })).cards,
+      today,
+      dailyGoal: () => goalRef.current,
+      moveSet: (id, folderId) => {
+        if (!exists(id)) return false;
+        latest.current.moveSets([id], folderId);
+        return true;
+      },
+      createSet: async (cards, title, folderId) => {
+        const markdown = notesFromCards(title || 'Imported cards', cards);
+        const created = !recentRef.current.some((item) => item.sourceMarkdown === markdown);
+        const setId = await latest.current.saveCards(cards, title, folderId);
+        if (!setId) throw new Error('The set could not be made. The learner sees why on screen.');
+        return { setId, created };
+      },
+      addCards: async (setId, cards) => {
+        const result = await latest.current.addCardsToSet(setId, cards);
+        if (!result) throw new Error(`No saved set has the id ${setId}.`);
+        return result;
+      },
+      createNotesSet: async (markdown, folderId) => {
+        const created = !recentRef.current.some((item) => item.sourceMarkdown === markdown);
+        const setId = await latest.current.saveSet(markdown, folderId);
+        if (!setId) throw new Error('Those notes could not be turned into a set. The learner sees why on screen.');
+        return { setId, created };
+      },
+      undoCreate: (setId, sourceMarkdown) => {
+        const saved = recentRef.current.find((set) => set.id === setId);
+        if (!saved || saved.sourceMarkdown !== sourceMarkdown || loadProgress(setId).attempts.length) return false;
+        if (openSetIdRef.current === setId) latest.current.goTo('library');
+        latest.current.deleteSets([setId]);
+        return true;
+      },
+      undoAdd: (setId, before, after) => {
+        if (!exists(setId) || JSON.stringify(loadProgress(setId).edits) !== JSON.stringify(after)) return false;
+        updateStoredProgress(setId, (p) => ({ ...p, edits: before }));
+        if (openSetIdRef.current === setId) studyRef.current.reload();
+        latest.current.showToast({ text: 'Took the added cards back out.' });
+        return true;
+      },
+      applyRecent: updateRecent
+    };
+  }, []);
+  /** Cards from AI, added to a set, which then opens in flashcards. */
+  const addCardsAndStudy = (setId: string, cards: CardPair[]) => {
+    void addCardsToSet(setId, cards).then(() => openRoute({ view: 'set', setId, mode: 'flashcards' }));
+  };
+  const assistantProps = {
+    sets: recent,
+    contextSetId: showSet ? openSetId : null,
+    ai: settings.ai,
+    onAiChange: (ai: SettingsValue['ai']) => updateSettings({ ...settings, ai }),
+    onManage: () => {
+      setAskOpen(false);
+      openSettings('ai');
+    },
+    onPrivacy: () => {
+      setAskOpen(false);
+      openSettings('about');
+    },
+    onCreate: () => openCreate({ setId: showSet ? openSetId : null }),
+    onCreateSet: (cards: CardPair[], title: string) =>
+      void saveCards(cards, title).then((id) => {
+        if (id) showToast({ text: `Saved ${cards.length} cards to your library.` });
+      }),
+    onAddCards: (setId: string, cards: CardPair[]) => void addCardsToSet(setId, cards),
+    onSaveNote: (markdown: string) => {
+      const note = createNote({ body: markdown });
+      showToast({ text: `Saved ${noteTitle(note)} to your notes.`, undo: () => noteStore.remove(note.id) });
+    },
+    onSaveQuiz: (made: { title: string; questions: QuizQuestion[] }) => {
+      const quiz = createQuiz(made);
+      if (quiz) showToast({ text: `Saved ${quiz.title}.`, undo: () => quizStore.remove(quiz.id) });
+    },
+    tools: assistantTools,
+    confirmSaves: settings.confirmSaves,
+    request: askRequest
+  };
+
+  return { askAi, hasAi, assistantProps, addCardsAndStudy };
+}
