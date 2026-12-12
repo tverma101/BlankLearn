@@ -42,11 +42,18 @@ type Props = {
   onSample: () => void;
 };
 
-function when(at: number, now = Date.now()): string {
-  const day = 24 * 60 * 60 * 1000;
-  const today = new Date(now).setHours(0, 0, 0, 0);
-  if (at >= today) return 'Today';
-  if (at >= today - day) return 'Yesterday';
+/** "Today"/"Yesterday" by calendar day: a fixed 24h step mislabels the hour after a DST change. */
+export function when(at: number, now = Date.now()): string {
+  const startOfDay = (time: number) => {
+    const date = new Date(time);
+    date.setHours(0, 0, 0, 0);
+    return date.getTime();
+  };
+  const today = startOfDay(now);
+  if (startOfDay(at) === today) return 'Today';
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (startOfDay(at) === yesterday.getTime()) return 'Yesterday';
   return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 

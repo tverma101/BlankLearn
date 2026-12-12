@@ -38,18 +38,22 @@ function shuffle<T>(items: readonly T[], random: () => number): T[] {
 
 /**
  * Deal `count` questions over `cards`: a shuffled deck, each card asked once
- * at most, with the answer plus three distractors whose definition-side texts
- * differ from it and each other (so no option is ambiguous). Cards that
- * cannot offer three distinct distractors are skipped. Returns fewer than
- * GAME_MIN_CARDS questions when the set cannot field a round; callers treat
- * that as "needs at least four cards".
+ * at most and each term shown as a prompt at most once (two cards can share a
+ * term with different definitions; asking both would show the same prompt
+ * with two different right answers), with the answer plus three distractors
+ * whose definition-side texts differ from it and each other (so no option is
+ * ambiguous). Cards that cannot offer three distinct distractors are
+ * skipped. Returns fewer than GAME_MIN_CARDS questions when the set cannot
+ * field a round; callers treat that as "needs at least four cards".
  */
 export function buildQuestions(cards: readonly StudyCard[], random: () => number, count: number): GameQuestion[] {
   const byId = new Map<string, StudyCard>();
   for (const card of cards) if (!byId.has(card.id)) byId.set(card.id, card);
   const pool = [...byId.values()];
   const questions: GameQuestion[] = [];
+  const prompts = new Set<string>();
   for (const card of shuffle(pool, random).slice(0, count)) {
+    if (prompts.has(card.term)) continue;
     const seen = new Set<string>([card.definition]);
     const distractors: StudyCard[] = [];
     for (const other of shuffle(pool, random)) {
@@ -59,6 +63,7 @@ export function buildQuestions(cards: readonly StudyCard[], random: () => number
       if (distractors.length === GAME_OPTIONS - 1) break;
     }
     if (distractors.length < GAME_OPTIONS - 1) continue;
+    prompts.add(card.term);
     const options = shuffle([card, ...distractors], random).map((c) => ({ cardId: c.id, text: c.definition }));
     questions.push({ cardId: card.id, prompt: card.term, options });
   }
@@ -67,17 +72,20 @@ export function buildQuestions(cards: readonly StudyCard[], random: () => number
 
 /**
  * Whether these cards can field a round of either game: at least
- * GAME_MIN_CARDS distinct cards, with at least that many distinct
- * definition-side texts, so every question can offer distinct distractors.
+ * GAME_MIN_CARDS distinct cards, with at least that many distinct terms and
+ * definition-side texts, so every question can offer distinct prompts and
+ * distinct distractors.
  */
 export function gameEligible(cards: readonly StudyCard[]): boolean {
   const ids = new Set<string>();
+  const terms = new Set<string>();
   const definitions = new Set<string>();
   for (const card of cards) {
     ids.add(card.id);
+    terms.add(card.term);
     definitions.add(card.definition);
   }
-  return ids.size >= GAME_MIN_CARDS && definitions.size >= GAME_MIN_CARDS;
+  return ids.size >= GAME_MIN_CARDS && terms.size >= GAME_MIN_CARDS && definitions.size >= GAME_MIN_CARDS;
 }
 
 /** Points for one arcade answer: 100 for right, plus up to 100 for speed. */

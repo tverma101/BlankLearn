@@ -5,6 +5,7 @@ import {
   buildBackup,
   cleanCardField,
   editCard,
+  editCardProgress,
   editProblem,
   fileStem,
   fitFreshCards,
@@ -135,6 +136,17 @@ describe('notesFromCards', () => {
     expect(notes.startsWith('# Bio 101\n')).toBe(true);
     const terms = extractCards(notes).map((c) => c.term.replace(/\*\*/g, ''));
     expect(terms).toEqual(expect.arrayContaining(['Glycolysis', 'Osmosis']));
+  });
+
+  it('keeps a fenced code block in a definition on its own lines', () => {
+    const code = '```js\nfor (let i = 0;\n  i < 3; i++) {}\n```';
+    const notes = notesFromCards('Code', [
+      { term: 'Loop', definition: code },
+      { term: 'Plain', definition: 'A normal card.' }
+    ]);
+    expect(notes).toContain(code);
+    expect(notes).not.toContain('```js for');
+    expect(notes).toContain('- **Plain**: A normal card.');
   });
 
   it('round-trips long explicit cards unchanged and still studies them', () => {
@@ -448,6 +460,37 @@ describe('card edits', () => {
     const restored = undoDelete(removed, added, edits);
     expect(restored.added).toEqual([{ term: 'ATP', definition: 'energy' }]);
     expect(restored.deleted).toEqual([]);
+  });
+
+  it('carries an added card’s star and progress to its new id when its text is edited', () => {
+    const edits = addCards({}, [{ term: 'ATP', definition: 'energy' }]);
+    const added = applyCardEdits(cards, edits).find((c) => c.term === 'ATP')!;
+    const progress: SetProgress = {
+      starred: [added.id],
+      known: [added.id],
+      learning: [],
+      mastery: { [added.id]: 2 },
+      testBest: null,
+      matchBest: null,
+      cardCount: null,
+      edits,
+      review: { [added.id]: { box: 3, due: 123, seen: 4, misses: 1 } },
+      attempts: [],
+      flashcardOrder: { [added.id]: 7 }
+    };
+    const after = editCardProgress(progress, added, { term: 'ATP', definition: 'energy currency' });
+    const newId = addedCardId('ATP', 'energy currency');
+    expect(newId).not.toBe(added.id);
+    expect(after.starred).toEqual([newId]);
+    expect(after.known).toEqual([newId]);
+    expect(after.mastery).toEqual({ [newId]: 2 });
+    expect(after.review[newId]).toEqual({ box: 3, due: 123, seen: 4, misses: 1 });
+    expect(after.flashcardOrder).toEqual({ [newId]: 7 });
+    expect(applyCardEdits(cards, after.edits).find((c) => c.id === newId)?.definition).toBe('energy currency');
+    // Deleting keeps the dormant progress for undo; editing an extracted card keeps its id.
+    expect(editCardProgress(progress, added, null).starred).toEqual([added.id]);
+    const extractedEdit = editCardProgress({ ...progress, edits: {} }, first, { term: 'Glycolysis', definition: 'Splits glucose in two.' });
+    expect(extractedEdit.edits.changed?.[first.id]).toBeDefined();
   });
 
   it('refuses edits that the set rules would drop, and allows safe ones', () => {

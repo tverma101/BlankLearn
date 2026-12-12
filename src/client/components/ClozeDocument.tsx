@@ -21,6 +21,8 @@ type ClozeDocumentProps = {
   onEnterNext?: (current: HTMLInputElement) => void;
   /** Edit-blanks mode (UX-1): each blank becomes a chip with a remove button. */
   onRemoveBlank?: (blank: BlankMetadata) => void;
+  /** Disables the removal chips while a regenerate runs, so a second removal cannot start from the pre-removal state and overwrite the first. */
+  removeBlankDisabled?: boolean;
 };
 
 /**
@@ -38,7 +40,8 @@ export default function ClozeDocument({
   hintLevel,
   onAnswerChange,
   onEnterNext,
-  onRemoveBlank
+  onRemoveBlank,
+  removeBlankDisabled
 }: ClozeDocumentProps) {
   const editing = Boolean(onRemoveBlank);
   const source = useMemo(() => keepMoney(clozeMarkdown), [clozeMarkdown]);
@@ -52,8 +55,8 @@ export default function ClozeDocument({
   // The react-markdown component map must stay referentially stable while the
   // learner types — recreating it per keystroke would remount every input and
   // lose focus/caret. Dynamic values are therefore read through a latest ref.
-  const dynamicRef = useRef({ answers, gradeByBlankId, onAnswerChange, onEnterNext, onRemoveBlank });
-  dynamicRef.current = { answers, gradeByBlankId, onAnswerChange, onEnterNext, onRemoveBlank };
+  const dynamicRef = useRef({ answers, gradeByBlankId, onAnswerChange, onEnterNext, onRemoveBlank, removeBlankDisabled });
+  dynamicRef.current = { answers, gradeByBlankId, onAnswerChange, onEnterNext, onRemoveBlank, removeBlankDisabled };
 
   const components = useMemo<Components>(() => {
     const renderBlank = (part: BlankToken) => {
@@ -72,6 +75,7 @@ export default function ClozeDocument({
               className="blank-chip-x"
               aria-label={`Remove blank ${number}`}
               title="Don't blank this"
+              disabled={dynamicRef.current.removeBlankDisabled}
               onClick={() => dynamicRef.current.onRemoveBlank?.(meta)}
             >
               ×

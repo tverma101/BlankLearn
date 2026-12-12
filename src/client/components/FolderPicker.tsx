@@ -8,6 +8,7 @@ import { createFolder, folderOptions, folderStore } from '../folders';
 import '../styles/library.css';
 
 const NEW = '__new_folder__';
+const UNCHOSEN = '__choose__';
 /** Run after this render, so focus lands on the field that just appeared. */
 const afterFrame = (run: () => void) => {
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
@@ -18,17 +19,22 @@ export default function FolderPicker({
   value,
   onChange,
   label,
-  id
+  id,
+  placeholder
 }: {
   value: string | null;
   onChange: (id: string | null) => void;
   label?: string;
   id?: string;
+  /** Start unchosen, so picking "No folder" still fires when value is already null. */
+  placeholder?: string;
 }) {
   const folders = folderStore.useAll();
   const auto = useId();
   const selectId = id ?? auto;
   const [adding, setAdding] = useState(false);
+  const [picked, setPicked] = useState(false);
+  const showPlaceholder = placeholder !== undefined && !picked && !adding;
   const [name, setName] = useState('');
   const nameRef = useRef<HTMLInputElement>(null);
   const selectRef = useRef<HTMLSelectElement>(null);
@@ -64,8 +70,9 @@ export default function FolderPicker({
         id={selectId}
         className="text-input folder-picker-select"
         aria-label={label ? undefined : 'Folder'}
-        value={adding ? NEW : (current ?? '')}
+        value={adding ? NEW : showPlaceholder ? UNCHOSEN : (current ?? '')}
         onChange={(event) => {
+          setPicked(true);
           if (event.target.value === NEW) {
             setAdding(true);
             setName('');
@@ -75,6 +82,11 @@ export default function FolderPicker({
           }
         }}
       >
+        {showPlaceholder && (
+          <option value={UNCHOSEN} disabled>
+            {placeholder}
+          </option>
+        )}
         <option value="">No folder</option>
         {folderOptions(folders).map((option) => (
           <option key={option.id} value={option.id}>

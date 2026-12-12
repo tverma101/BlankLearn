@@ -8,7 +8,7 @@ import { LIBRARY_SORT_KEY } from '../../src/client/librarySort';
 import { createNote, noteStore, noteTitle } from '../../src/client/notes';
 import { today } from '../../src/client/progress';
 import { createQuiz, quizStore, recordQuizOutcomes } from '../../src/client/quizzes';
-import { recentIdFor, type RecentQuiz } from '../../src/client/recent';
+import { loadRecent, recentIdFor, saveRecent, type RecentQuiz } from '../../src/client/recent';
 import { resetSaveHealth } from '../../src/client/saveHealth';
 import { updateStoredProgress } from '../../src/client/studyStore';
 import type { ToastValue } from '../../src/client/components/Toast';
@@ -70,6 +70,17 @@ const pressUndo = (props: LibraryPageProps) =>
   act(() => {
     toastOf(props).undo?.();
   });
+
+/** A moveSets that persists like App's, so fresh folder reads see the move. */
+const persistingMoveSets = () => (ids: readonly string[], folderId: string | null) => {
+  saveRecent(
+    loadRecent().map((s) => {
+      if (!ids.includes(s.id)) return s;
+      const { folderId: _gone, ...rest } = s;
+      return folderId ? { ...rest, folderId } : rest;
+    })
+  );
+};
 
 beforeEach(() => {
   localStorage.clear();
@@ -349,6 +360,35 @@ describe('new menu', () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it('keeps Tab out of its menus, so tabbing away lands outside instead of on the page', () => {
+    createFolder('Biology');
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+    const folderMenu = screen.getByRole('menu', { name: 'Actions for Biology' });
+    for (const item of within(folderMenu).getAllByRole('menuitem')) expect(item.tabIndex).toBe(-1);
+    for (const swatch of within(folderMenu).getAllByRole('button', { name: /^Colour / })) expect(swatch.tabIndex).toBe(-1);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: /New/ }));
+    const newMenu = screen.getByRole('menu', { name: 'New' });
+    for (const item of within(newMenu).getAllByRole('menuitem')) expect(item.tabIndex).toBe(-1);
+  });
+
+  it('returns Escape focus to the folder whose menu was open, even with a same-named twin', async () => {
+    const alpha = createFolder('Alpha')!;
+    const beta = createFolder('Beta')!;
+    createFolder('Notes', alpha.id);
+    createFolder('Notes', beta.id);
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.change(screen.getByLabelText('Search library'), { target: { value: 'Notes' } });
+    const triggers = screen.getAllByRole('button', { name: 'More actions for Notes' });
+    expect(triggers).toHaveLength(2);
+    const second = triggers[1]!;
+    fireEvent.click(second);
+    await waitFor(() => expect(document.activeElement?.getAttribute('role')).toBe('menuitem'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(document.activeElement).toBe(second);
+  });
+
   it('opens onto its first item from Enter or a click', async () => {
     setup({ sets: [makeSet('Rivers')] });
     fireEvent.click(screen.getByRole('button', { name: /New/ }));
@@ -539,6 +579,45 @@ describe('folder cards', () => {
     expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
     expect(props.onMoveSets).toHaveBeenLastCalledWith([rivers.id], biology.id);
   });
+
+  it('folder Undo does not steal back contents moved elsewhere since the delete', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    const unit = createFolder('Unit 1', biology.id)!;
+    const note = createNote({ title: 'Sunlight notes', body: 'plants', folderId: biology.id });
+    const rivers = makeSet('Rivers', biology.id);
+    saveRecent([rivers]);
+    // Loading migrates the set's legacy id; drive the page with the stored row.
+    const saved = loadRecent()[0]!;
+    const { props } = setup({
+      sets: [saved],
+      // Persist moves like App does, so the stale-prop guard sees fresh folders.
+      onMoveSets: (ids: readonly string[], folderId: string | null) => {
+        saveRecent(
+          loadRecent().map((s) => {
+            if (!ids.includes(s.id)) return s;
+            const { folderId: _gone, ...rest } = s;
+            return folderId ? { ...rest, folderId } : rest;
+          })
+        );
+      }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(noteStore.get(note.id)?.folderId).toBeNull();
+    // Before Undo, the learner files the spilled note, set and sub-folder into Chemistry.
+    act(() => {
+      noteStore.change(note.id, (n) => ({ ...n, folderId: chemistry.id }));
+      folderStore.change(unit.id, (f) => ({ ...f, parentId: chemistry.id }));
+      saveRecent(loadRecent().map((s) => ({ ...s, folderId: chemistry.id })));
+    });
+
+    pressUndo(props);
+    expect(folderStore.get(biology.id)?.name).toBe('Biology');
+    expect(noteStore.get(note.id)?.folderId).toBe(chemistry.id);
+    expect(folderStore.get(unit.id)?.parentId).toBe(chemistry.id);
+    expect(loadRecent().find((s) => s.id === saved.id)?.folderId).toBe(chemistry.id);
+  });
 });
 
 describe('moving and deleting rows', () => {
@@ -593,6 +672,60 @@ describe('moving and deleting rows', () => {
     expect(quizStore.get(quiz.id)).toBeUndefined();
     pressUndo(props);
     expect(quizStore.get(quiz.id)?.title).toBe('Cell quiz');
+  });
+
+  it('lets the reviews-per-day field be cleared and retyped while focused', () => {
+    const biology = createFolder('Biology')!;
+    setup({ folderId: biology.id, sets: [] });
+    const input = screen.getByLabelText('Reviews/day') as HTMLInputElement;
+    expect(input.value).toBe('20');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input.value).toBe('');
+    fireEvent.change(input, { target: { value: '5' } });
+    expect(input.value).toBe('5');
+    expect(folderStore.get(biology.id)?.examCapacity).toBe(5);
+  });
+
+  it('dismisses a row move popover with Escape, returning focus to its Move button', () => {
+    createNote({ title: 'Sunlight notes', body: 'plants' });
+    setup({ sets: [makeSet('Rivers')] });
+    const moveButton = screen.getByRole('button', { name: 'Move Sunlight notes to folder' });
+    fireEvent.click(moveButton);
+    fireEvent.keyDown(screen.getByLabelText('Folder for Sunlight notes'), { key: 'Escape' });
+    expect(screen.queryByLabelText('Folder for Sunlight notes')).toBeNull();
+    expect(document.activeElement).toBe(moveButton);
+  });
+
+  it('a move Undo does not clobber a later move of the same note', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    const note = createNote({ title: 'Sunlight notes', body: 'plants' });
+    const { props } = setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Move Sunlight notes to folder' }));
+    fireEvent.change(screen.getByLabelText('Folder for Sunlight notes'), { target: { value: biology.id } });
+    expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
+    // The learner then files it into Chemistry instead.
+    act(() => noteStore.change(note.id, (n) => ({ ...n, folderId: chemistry.id })));
+
+    pressUndo(props);
+    expect(noteStore.get(note.id)?.folderId).toBe(chemistry.id);
+  });
+
+  it('a folder move Undo does not clobber a later move of that folder', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    const unit = createFolder('Unit 1', biology.id)!;
+    const { props } = setup({ folderId: biology.id, sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Unit 1' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to…' }));
+    fireEvent.change(screen.getByLabelText('Move Unit 1 to folder'), { target: { value: '' } });
+    expect(folderStore.get(unit.id)?.parentId).toBeNull();
+    // The learner then puts Unit 1 under Chemistry instead.
+    act(() => folderStore.change(unit.id, (f) => ({ ...f, parentId: chemistry.id })));
+
+    pressUndo(props);
+    expect(folderStore.get(unit.id)?.parentId).toBe(chemistry.id);
   });
 
   it('deletes a set through the lead, keeping its name', () => {
@@ -652,6 +785,76 @@ describe('bulk actions', () => {
     fireEvent.click(bar().getByRole('button', { name: 'Delete' }));
     expect(props.onDeleteSets).toHaveBeenCalledWith([rivers.id]);
     expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+  });
+
+  it('dismisses the bulk move popover with Escape, and when tabbing away', () => {
+    setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    const bar = within(screen.getByRole('toolbar', { name: 'Selected sets' }));
+    const moveButton = bar.getByRole('button', { name: 'Move to…' });
+    fireEvent.click(moveButton);
+    fireEvent.keyDown(screen.getByLabelText('Move selected sets to folder'), { key: 'Escape' });
+    expect(screen.queryByLabelText('Move selected sets to folder')).toBeNull();
+    expect(document.activeElement).toBe(moveButton);
+    // Tabbing away closes it too, instead of leaving it floating over the page.
+    fireEvent.click(moveButton);
+    fireEvent.focusOut(screen.getByLabelText('Move selected sets to folder'), { relatedTarget: document.body });
+    expect(screen.queryByLabelText('Move selected sets to folder')).toBeNull();
+  });
+
+  it('moves ticked sets back to the Library from the bulk picker', () => {
+    const biology = createFolder('Biology')!;
+    const rivers = makeSet('Rivers', biology.id);
+    const { props } = setup({ folderId: biology.id, sets: [rivers] });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    const bar = within(screen.getByRole('toolbar', { name: 'Selected sets' }));
+    fireEvent.click(bar.getByRole('button', { name: 'Move to…' }));
+    const picker = screen.getByLabelText('Move selected sets to folder') as HTMLSelectElement;
+    // The picker starts on a placeholder, not on "No folder", so choosing the
+    // top level is a real change the select can report.
+    expect(picker.value).not.toBe('');
+    fireEvent.change(picker, { target: { value: '' } });
+    expect(props.onMoveSets).toHaveBeenCalledWith([rivers.id], null);
+  });
+
+  it('a bulk move Undo does not clobber a later move of one set', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    saveRecent([makeSet('Rivers'), makeSet('Atoms')]);
+    const [rivers, atoms] = loadRecent();
+    const { props } = setup({ sets: [rivers!, atoms!], onMoveSets: persistingMoveSets() });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Atoms' }));
+    const bar = within(screen.getByRole('toolbar', { name: 'Selected sets' }));
+    fireEvent.click(bar.getByRole('button', { name: 'Move to…' }));
+    fireEvent.change(screen.getByLabelText('Move selected sets to folder'), { target: { value: biology.id } });
+    expect(loadRecent().every((s) => s.folderId === biology.id)).toBe(true);
+    // The learner then files Atoms into Chemistry.
+    act(() => saveRecent(loadRecent().map((s) => (s.id === atoms!.id ? { ...s, folderId: chemistry.id } : s))));
+
+    pressUndo(props);
+    expect(loadRecent().find((s) => s.id === rivers!.id)?.folderId).toBeUndefined();
+    expect(loadRecent().find((s) => s.id === atoms!.id)?.folderId).toBe(chemistry.id);
+  });
+
+  it('a drag move Undo does not clobber a later move of one ticked set', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    saveRecent([makeSet('Rivers'), makeSet('Atoms')]);
+    const [rivers, atoms] = loadRecent();
+    const { props } = setup({ sets: [rivers!, atoms!], onMoveSets: persistingMoveSets() });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Atoms' }));
+    const row = screen.getByText('Rivers').closest('li')!;
+    fireEvent.dragStart(row, { dataTransfer: { setData: vi.fn(), getData: vi.fn(() => '') } });
+    const card = screen.getByRole('button', { name: 'Biology' }).closest('.lib-folder')!;
+    fireEvent.drop(card, { dataTransfer: { getData: vi.fn(() => ''), setData: vi.fn() } });
+    expect(loadRecent().every((s) => s.folderId === biology.id)).toBe(true);
+    act(() => saveRecent(loadRecent().map((s) => (s.id === atoms!.id ? { ...s, folderId: chemistry.id } : s))));
+
+    pressUndo(props);
+    expect(loadRecent().find((s) => s.id === rivers!.id)?.folderId).toBeUndefined();
+    expect(loadRecent().find((s) => s.id === atoms!.id)?.folderId).toBe(chemistry.id);
   });
 });
 

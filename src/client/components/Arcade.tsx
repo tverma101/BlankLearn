@@ -202,13 +202,16 @@ export default function Arcade({
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (fromField(event) || phase !== 'playing') return;
-    if ((event.key === 'p' || event.key === 'P') && !(event.target as HTMLElement)?.closest('button:not(.game-option)')) {
+    // P and 1-4 mean the same anywhere in the game, including from the game
+    // bar buttons (Pause, Calm, Exit): a learner who tabbed there to pause
+    // or switch calm mode still expects the number keys to answer.
+    if (event.key === 'p' || event.key === 'P') {
       togglePause();
       return;
     }
     const targets = optionsRef.current?.contains(event.target as Node);
     moveFocus(event, targets ? optionsRef.current : null);
-    if (!targets || resolved || paused) return;
+    if (resolved || paused) return;
     const pickIndex = ['1', '2', '3', '4'].indexOf(event.key);
     if (pickIndex >= 0) pick(pickIndex);
   };
@@ -216,7 +219,7 @@ export default function Arcade({
   if (!gameEligible(cards)) {
     return (
       <section className="card sheet" aria-label="Arcade">
-        <p className="meta">Arcade needs at least four cards with different definitions.</p>
+        <p className="meta">Arcade needs at least four cards with different terms and definitions.</p>
       </section>
     );
   }

@@ -152,6 +152,25 @@ describe('structured Make replies', () => {
     expect(parsed.notes).toBe('# Notes');
     expect(parsed.cards).toEqual([{ term: 'a', definition: 'b' }]);
   });
+
+  it('accepts front/back and question/answer card keys in JSON replies', () => {
+    const reply = JSON.stringify({
+      notes: '# Cells',
+      cards: [
+        { front: 'Mitosis', back: 'Cell division' },
+        { question: 'Osmosis', answer: 'Water movement' }
+      ]
+    });
+    expect(parseMakeReply(reply, false, ['notes', 'cards']).cards).toEqual([
+      { term: 'Mitosis', definition: 'Cell division' },
+      { term: 'Osmosis', definition: 'Water movement' }
+    ]);
+  });
+
+  it('reads cards fences with capitals or tildes in Markdown replies', () => {
+    expect(parseMakeReply('# Notes\n\n```Cards\na | b\n```', false, ['notes', 'cards'])).toMatchObject({ notes: '# Notes', cards: [{ term: 'a', definition: 'b' }] });
+    expect(parseMakeReply('# Notes\n\n~~~cards\na | b\n~~~', false, ['notes', 'cards'])).toMatchObject({ notes: '# Notes', cards: [{ term: 'a', definition: 'b' }] });
+  });
 });
 
 describe('length-limited replies', () => {

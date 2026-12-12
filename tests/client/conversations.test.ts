@@ -90,6 +90,26 @@ describe('conversation history', () => {
     expect(parseConversations(JSON.stringify([threads[0]]))).toHaveLength(1);
   });
 
+  it('drops malformed action cards instead of carrying them into the chat', () => {
+    const raw = JSON.stringify([
+      {
+        id: 'cbad1',
+        title: 'Bad actions',
+        createdAt: 1,
+        updatedAt: 2,
+        messages: [
+          { role: 'assistant', content: 'one', at: 3, actions: 'not-an-array' },
+          { role: 'assistant', content: 'two', at: 4, actions: [{ bogus: 1 }, { id: 'a1', tool: 'create_set', summary: 'Made a set', write: true, state: 'done' }] }
+        ]
+      }
+    ]);
+    const [loaded] = parseConversations(raw);
+    expect(loaded?.messages[0]?.actions).toBeUndefined();
+    expect(loaded?.messages[1]?.actions).toEqual([
+      expect.objectContaining({ id: 'a1', tool: 'create_set', summary: 'Made a set', write: true, state: 'done' })
+    ]);
+  });
+
   it('exports Markdown in order with roles and cards fences intact', () => {
     const markdown = conversationToMarkdown(
       conversation({

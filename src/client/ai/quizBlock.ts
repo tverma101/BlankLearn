@@ -97,6 +97,11 @@ const asText = (v: unknown): string =>
   typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '';
 
 function answerIndex(raw: unknown, choices: string[]): number | null {
+  if (typeof raw === 'boolean') {
+    const want = raw ? 'true' : 'false';
+    const at = choices.findIndex((c) => c.trim().toLowerCase() === want);
+    return at >= 0 ? at : null;
+  }
   if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw < choices.length) return raw;
   if (typeof raw !== 'string') return null;
   const t = raw.trim();

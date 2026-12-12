@@ -26,7 +26,7 @@ import type { ImportedCardGroup, ImportedNoteFile } from '../importFiles';
 import { quizStore, type Quiz } from '../quizzes';
 import { activeReviewItems, dueCount, quizDueCount, quizzesDueCount } from '../progress';
 import { DEFAULT_EXAM_CAPACITY, MAX_EXAM_CAPACITY, todayInputValue, validExamCapacity, validExamDate } from '../exam';
-import type { RecentQuiz } from '../recent';
+import { loadRecent, type RecentQuiz } from '../recent';
 import { loadProgress } from '../studyStore';
 import { TOP_BOX } from '../../core/review';
 import EmptyState from './EmptyState';
@@ -156,6 +156,14 @@ export default function LibraryPage(props: LibraryPageProps) {
   useEffect(() => {
     setSelected([]);
   }, [folderId, search, tab]);
+  // While focused, the Reviews/day field shows the learner's draft (even an
+  // empty or unfinished one); the stored value returns on blur.
+  const [capacityDraft, setCapacityDraft] = useState<string | null>(null);
+  const [capacityFocused, setCapacityFocused] = useState(false);
+  useEffect(() => {
+    setCapacityFocused(false);
+    setCapacityDraft(null);
+  }, [folderId]);
   const [newOpen, setNewOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
@@ -170,6 +178,8 @@ export default function LibraryPage(props: LibraryPageProps) {
   const folderMenuRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Payload | null>(null);
   const newButtonRef = useRef<HTMLButtonElement>(null);
+  const folderTriggerRefs = useRef(new Map<string, HTMLButtonElement>());
+  const bulkMoveButtonRef = useRef<HTMLButtonElement>(null);
 
   useOutsideClose(newMenuRef, newOpen, () => setNewOpen(false));
   useOutsideClose(folderMenuRef, folderMenuId !== null, () => setFolderMenuId(null));
@@ -272,6 +282,16 @@ export default function LibraryPage(props: LibraryPageProps) {
     }
   };
 
+  /** A folder id that still exists, or null: dangling ids count as the top level. */
+  const normFolder = (folderId: string | null | undefined): string | null =>
+    folderId && folderStore.all().some((f) => f.id === folderId) ? folderId : null;
+  /** Where an item lives right now, read fresh: Undo closures hold render-time props. */
+  const freshFolderOf = (kind: Kind, id: string): string | null => {
+    if (kind === 'set') return normFolder(loadRecent().find((s) => s.id === id)?.folderId);
+    if (kind === 'note') return normFolder(noteStore.get(id)?.folderId);
+    return normFolder(quizStore.get(id)?.folderId);
+  };
+
   const applyMove = (item: Item, folderId: string | null) => {
     if (item.kind === 'set') props.onMoveSets([item.id], folderId);
     else if (item.kind === 'note') noteStore.change(item.id, (n) => ({ ...n, folderId }));
@@ -283,7 +303,10 @@ export default function LibraryPage(props: LibraryPageProps) {
     applyMove(item, folderId);
     showToast({
       text: folderId ? `Moved ${item.title} to ${folderName(folderId)}.` : `Moved ${item.title} to Library.`,
-      undo: () => applyMove(item, before)
+      // Undo only if the item is still where this move put it.
+      undo: () => {
+        if (freshFolderOf(item.kind, item.id) === folderId) applyMove(item, before);
+      }
     });
   };
 
@@ -325,7 +348,22 @@ export default function LibraryPage(props: LibraryPageProps) {
       text: `Deleted folder ${folder.name}.`,
       undo: () => {
         folderStore.put(folder);
-        apply(folder.id);
+        // Only contents still where the delete spilled them come back; anything
+        // filed elsewhere since Undo would steal it out of its new folder.
+        const backSets = childSets.filter((s) => freshFolderOf('set', s.id) === parent).map((s) => s.id);
+        subs.forEach((f) => {
+          const cur = folderStore.get(f.id);
+          if (cur && normFolder(cur.parentId) === parent) {
+            folderStore.change(f.id, (row) => ({ ...row, parentId: folder.id }));
+          }
+        });
+        if (backSets.length) props.onMoveSets(backSets, folder.id);
+        childNotes.forEach((n) => {
+          if (freshFolderOf('note', n.id) === parent) noteStore.change(n.id, (row) => ({ ...row, folderId: folder.id }));
+        });
+        childQuizzes.forEach((q) => {
+          if (freshFolderOf('quiz', q.id) === parent) quizStore.change(q.id, (row) => ({ ...row, folderId: folder.id }));
+        });
       }
     });
   };
@@ -346,7 +384,10 @@ export default function LibraryPage(props: LibraryPageProps) {
     folderStore.change(folder.id, (f) => ({ ...f, parentId }));
     showToast({
       text: parentId ? `Moved folder ${folder.name} to ${folderName(parentId)}.` : `Moved folder ${folder.name} to Library.`,
-      undo: () => folderStore.change(folder.id, (f) => ({ ...f, parentId: before }))
+      undo: () => {
+        const cur = folderStore.get(folder.id);
+        if (cur && normFolder(cur.parentId) === parentId) folderStore.change(folder.id, (f) => ({ ...f, parentId: before }));
+      }
     });
   };
 
@@ -391,7 +432,10 @@ export default function LibraryPage(props: LibraryPageProps) {
       props.onMoveSets(moving.map((s) => s.id), folderId);
       showToast({
         text: folderId ? `Moved ${moving.length} sets to ${folderName(folderId)}.` : `Moved ${moving.length} sets to Library.`,
-        undo: () => before.forEach((b) => props.onMoveSets([b.id], b.folderId))
+        undo: () =>
+          before.forEach((b) => {
+            if (freshFolderOf('set', b.id) === folderId) props.onMoveSets([b.id], b.folderId);
+          })
       });
       return;
     }
@@ -474,6 +518,10 @@ export default function LibraryPage(props: LibraryPageProps) {
             <span className="lib-menu-wrap" ref={menuOpen ? folderMenuRef : undefined}>
               <button
                 type="button"
+                ref={(el) => {
+                  if (el) folderTriggerRefs.current.set(folder.id, el);
+                  else folderTriggerRefs.current.delete(folder.id);
+                }}
                 className="lib-more"
                 aria-label={`More actions for ${folder.name}`}
                 aria-haspopup="menu"
@@ -499,14 +547,13 @@ export default function LibraryPage(props: LibraryPageProps) {
                   aria-label={`Actions for ${folder.name}`}
                   data-folder-menu={folder.id}
                   onKeyDown={(event) =>
-                    menuKeys(event, () => setFolderMenuId(null), () =>
-                      [...document.querySelectorAll<HTMLElement>('[aria-label]')].find((el) => el.getAttribute('aria-label') === `More actions for ${folder.name}`)?.focus()
-                    )
+                    menuKeys(event, () => setFolderMenuId(null), () => folderTriggerRefs.current.get(folder.id)?.focus())
                   }
                 >
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     className="lib-menu-item"
                     onClick={() => {
                       setFolderMenuId(null);
@@ -522,6 +569,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                       <button
                         key={color}
                         type="button"
+                        tabIndex={-1}
                         data-menu-stop=""
                         className={`lib-swatch c-${color}${folder.color === color ? ' is-on' : ''}`}
                         aria-label={`Colour ${color}`}
@@ -536,6 +584,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     className="lib-menu-item"
                     onClick={() => {
                       setFolderMenuId(null);
@@ -547,6 +596,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                   <button
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     className="lib-menu-item lib-menu-danger"
                     onClick={() => {
                       setFolderMenuId(null);
@@ -749,6 +799,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                     key={label}
                     type="button"
                     role="menuitem"
+                    tabIndex={-1}
                     className="lib-menu-item"
                     onClick={() => {
                       setNewOpen(false);
@@ -787,8 +838,18 @@ export default function LibraryPage(props: LibraryPageProps) {
                 type="number"
                 min={1}
                 max={MAX_EXAM_CAPACITY}
-                value={currentFolder.examCapacity ?? DEFAULT_EXAM_CAPACITY}
+                value={
+                  capacityFocused && capacityDraft !== null
+                    ? capacityDraft
+                    : (currentFolder.examCapacity ?? DEFAULT_EXAM_CAPACITY)
+                }
+                onFocus={() => {
+                  setCapacityFocused(true);
+                  setCapacityDraft(String(currentFolder.examCapacity ?? DEFAULT_EXAM_CAPACITY));
+                }}
+                onBlur={() => setCapacityFocused(false)}
                 onChange={(event) => {
+                  setCapacityDraft(event.target.value);
                   if (event.target.value === '') return changeFolderExam({ examCapacity: null });
                   const capacity = Number(event.target.value);
                   if (Number.isInteger(capacity) && capacity >= 1 && capacity <= MAX_EXAM_CAPACITY) changeFolderExam({ examCapacity: capacity });
@@ -1070,7 +1131,22 @@ export default function LibraryPage(props: LibraryPageProps) {
                       Delete
                     </button>
                     {moveFor === key && (
-                      <span className="lib-move-pop">
+                      <span
+                        className="lib-move-pop"
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') {
+                            event.preventDefault();
+                            event.currentTarget.closest('li')?.querySelector<HTMLElement>('.lib-row-move')?.focus();
+                            setMoveFor(null);
+                          }
+                        }}
+                        onBlur={(event) => {
+                          const target = event.relatedTarget as Node | null;
+                          const trigger = event.currentTarget.closest('li')?.querySelector('.lib-row-move');
+                          if (target === trigger) return; // its click toggles
+                          if (!event.currentTarget.contains(target)) setMoveFor(null);
+                        }}
+                      >
                         <FolderPicker
                           id={`move-${key}`}
                           label={`Folder for ${item.title}`}
@@ -1120,7 +1196,13 @@ export default function LibraryPage(props: LibraryPageProps) {
             <button type="button" className="btn btn-link" onClick={() => props.onExportSets(selectedSets.map((s) => s.id))}>
               Download notes
             </button>
-            <button type="button" className="btn btn-link" aria-expanded={bulkMoveOpen} onClick={() => setBulkMoveOpen((open) => !open)}>
+            <button
+              type="button"
+              ref={bulkMoveButtonRef}
+              className="btn btn-link"
+              aria-expanded={bulkMoveOpen}
+              onClick={() => setBulkMoveOpen((open) => !open)}
+            >
               Move to…
             </button>
             <button
@@ -1138,20 +1220,40 @@ export default function LibraryPage(props: LibraryPageProps) {
             </button>
           </div>
           {bulkMoveOpen && (
-            <div className="lib-move-pop lib-bulk-move">
+            <div
+              className="lib-move-pop lib-bulk-move"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  setBulkMoveOpen(false);
+                  bulkMoveButtonRef.current?.focus();
+                }
+              }}
+              onBlur={(event) => {
+                const target = event.relatedTarget as Node | null;
+                if (target === bulkMoveButtonRef.current) return; // its click toggles
+                if (!event.currentTarget.contains(target)) setBulkMoveOpen(false);
+              }}
+            >
               <FolderPicker
                 id="bulk-move-folder"
                 label="Move selected sets to folder"
                 value={null}
+                placeholder="Choose a folder…"
                 onChange={(folderId) => {
-                  const ids = selectedSets.map((s) => s.id);
-                  const before = selectedSets.map((s) => ({ id: s.id, folderId: inFolder(s.folderId) }));
-                  props.onMoveSets(ids, folderId);
+                  const moving = selectedSets.filter((s) => inFolder(s.folderId) !== folderId);
                   setBulkMoveOpen(false);
                   setSelected([]);
+                  if (!moving.length) return;
+                  const ids = moving.map((s) => s.id);
+                  const before = moving.map((s) => ({ id: s.id, folderId: inFolder(s.folderId) }));
+                  props.onMoveSets(ids, folderId);
                   showToast({
                     text: folderId ? `Moved ${ids.length} sets to ${folderName(folderId)}.` : `Moved ${ids.length} sets to Library.`,
-                    undo: () => before.forEach((b) => props.onMoveSets([b.id], b.folderId))
+                    undo: () =>
+                      before.forEach((b) => {
+                        if (freshFolderOf('set', b.id) === folderId) props.onMoveSets([b.id], b.folderId);
+                      })
                   });
                 }}
               />

@@ -167,4 +167,26 @@ describe('ClozeDocument', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onEnterNext).toHaveBeenCalledTimes(1);
   });
+
+  it('disables blank removal chips while a regenerate is running, so rapid removals cannot overwrite each other', () => {
+    const onRemoveBlank = vi.fn();
+    const base = {
+      clozeMarkdown: 'The ⟦BL000001⟧ and ⟦BL000002⟧.',
+      blanks,
+      answers: {},
+      gradeByBlankId: new Map(),
+      hintLevel: 'first-and-length' as const,
+      onAnswerChange: vi.fn(),
+      onRemoveBlank
+    };
+    const enabled = render(<ClozeDocument {...base} />);
+    const remove = screen.getByRole('button', { name: 'Remove blank 1' }) as HTMLButtonElement;
+    expect(remove.disabled).toBe(false);
+    fireEvent.click(remove);
+    expect(onRemoveBlank).toHaveBeenCalledWith(expect.objectContaining({ blankId: 'blank-1' }));
+    enabled.unmount();
+    render(<ClozeDocument {...base} removeBlankDisabled />);
+    expect((screen.getByRole('button', { name: 'Remove blank 1' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Remove blank 2' }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

@@ -737,6 +737,43 @@ describe('links to deleted sets', () => {
     await waitFor(() => expect(window.location.hash).toBe(`#/set/${id}/blanks`));
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
   });
+
+  it('rewrites an old mode address in place when the set opens from it', async () => {
+    installFetch();
+    saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: '# Cells\n\nThe mitochondria makes glucose energy.', difficulty: 45, blankCount: 2 }, Date.now()));
+    const id = loadRecent()[0]!.id;
+    history.replaceState(null, '', '/#/library');
+    render(<App />);
+    await waitFor(() => expect(document.title).toBe('Library · BlankLearn'));
+    history.pushState(null, '', `/#/set/${id}/notes`);
+    const entries = history.length;
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    await waitFor(() => expect(window.location.hash).toBe(`#/set/${id}/blanks`));
+    // Canonicalized by replacement: opening the set added no extra entry.
+    expect(history.length).toBe(entries);
+  });
+
+  it('rewrites the old #/chat address in place when Back lands on it', async () => {
+    installFetch();
+    history.replaceState(null, '', '/');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: /^(Home|What are you studying\?)$/ })).toBeTruthy();
+    // Arrive at the old spelling the way Back does.
+    history.pushState(null, '', '/#/chat');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await waitFor(() => expect(document.title).toBe('Make with AI · BlankLearn'));
+    await waitFor(() => expect(window.location.hash).toBe('#/create'));
+    // Rewritten in place: the entry count is the one push we made, not a push more.
+    const entries = history.length;
+    history.pushState(null, '', '/#/');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(await screen.findByRole('heading', { name: /^(Home|What are you studying\?)$/ })).toBeTruthy();
+    history.pushState(null, '', '/#/chat');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await waitFor(() => expect(window.location.hash).toBe('#/create'));
+    expect(history.length).toBe(entries + 2);
+  });
 });
 
 describe('paste-first entry', () => {

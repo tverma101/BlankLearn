@@ -111,11 +111,33 @@ export function recordOutcomes(progress: SetProgress, outcomes: ReadonlyArray<[s
   return { ...progress, review };
 }
 
-/** Match graded notes blanks to cards by their answer, so missed blanks come back in review. */
+/**
+ * Match graded notes blanks to cards by their answer, so missed blanks come back in review.
+ * Cards sharing a term are consumed in card order, one per blank: two cards
+ * with the same term are different cards, and a single blank belongs to the
+ * first of them, not whichever the map happened to keep last.
+ */
 export function cardsForAnswers(cards: readonly StudyCard[], expected: readonly string[]): Array<string | null> {
   const plain = (s: string) => normalizeAnswer(s.replace(/\*\*|__|\\_|\$/g, ''));
-  const byTerm = new Map(cards.map((c) => [plain(c.term), c.id] as const));
-  return expected.map((answer) => byTerm.get(plain(answer)) ?? null);
+  const byTerm = new Map<string, string[]>();
+  for (const card of cards) {
+    const key = plain(card.term);
+    const queue = byTerm.get(key);
+    if (queue) queue.push(card.id);
+    else byTerm.set(key, [card.id]);
+  }
+  // The last card for a term stays to take any further blanks of it: one card's
+  // term can be blanked more than once in the same notes.
+  return expected.map((answer) => {
+    const queue = byTerm.get(plain(answer));
+    return (queue && queue.length > 1 ? queue.shift() : queue?.[0]) ?? null;
+  });
+}
+
+/** Milliseconds from `now` to the next local midnight (DST-correct via the Date constructor). */
+export function msUntilNextDay(now = new Date()): number {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return Math.max(0, next.getTime() - now.getTime());
 }
 
 export function formatDay(day: number, todayNumber: number): string {

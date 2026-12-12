@@ -1,7 +1,7 @@
 /**
  * Export flashcards as an Anki `.apkg` package, built entirely in the
  * browser. An `.apkg` is a zip holding `collection.anki2` (a SQLite
- * database) and a `media` JSON map; Anki upgrades the schema-11 database
+ * database), a `media` JSON map and any card images it names; Anki upgrades the schema-11 database
  * written here on import. sql.js (SQLite compiled to WebAssembly) writes
  * the database and fflate zips it — both are loaded only when the learner
  * asks for an .apkg, so the first screen never downloads them.
@@ -22,6 +22,8 @@ import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import { CLOZE_GAP } from '../core/facts';
 import { fileStem } from './cardIO';
 import { downloadBytesFile } from './exportAnki';
+import { keepMoney } from './mathText';
+import { mediaDataUrl, parseMediaReference } from './media';
 
 export type ApkgCard = { term: string; definition: string };
 
@@ -127,29 +129,44 @@ export function deckIdFor(deckName: string): number {
 const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+const fenceBody = (raw: string) => raw.replace(/^(`{3,}|~{3,})[^\n]*\n/, '').replace(/\s*(`{3,}|~{3,})\s*$/, '').replace(/\n$/, '');
+
 /**
  * BlankLearn card text (inline Markdown) as an Anki HTML field: emphasis,
  * code and safe links become HTML, `$math$` becomes Anki's `\(...\)`, and
- * line breaks become `<br>`. Anything else is escaped plain text.
+ * line breaks become `<br>`. Anything else is escaped plain text. Code and
+ * maths are stashed first so formatting never reaches inside them, and
+ * money amounts stay money: `keepMoney` marks them as escaped dollars,
+ * which the maths patterns skip and the end of the pipeline unescapes.
  */
-export function ankiHtml(text: string): string {
-  const math: string[] = [];
-  const stash = (raw: string) => `\u0000${math.push(raw) - 1}\u0000`;
+export function ankiHtml(text: string, mediaFiles?: ReadonlyMap<string, string>): string {
+  const stashed: string[] = [];
+  const stash = (raw: string) => `\u0000${stashed.push(raw) - 1}\u0000`;
   // Anki joins the fields of one note with U+001F, so the character can
   // never survive inside a field: a copied one becomes the space it usually means.
-  let t = text.replace(/\u001f/g, ' ').split(CLOZE_GAP).join('____');
-  t = t.replace(/\$\$([\s\S]+?)\$\$/g, (_m, body: string) => stash(escapeHtml(`\\[${body}\\]`)));
-  t = t.replace(/\$([^$\n]+?)\$/g, (_m, body: string) => stash(escapeHtml(`\\(${body}\\)`)));
+  let t = keepMoney(text.replace(/\u001f/g, ' ').split(CLOZE_GAP).join('____'));
+  t = t.replace(/```[^\n]*\n[\s\S]*?```|~~~[^\n]*\n[\s\S]*?~~~|`[^`\n]+`/g, (raw) =>
+    stash(`<code>${escapeHtml(raw.startsWith('`') && !raw.startsWith('```') && !raw.startsWith('~~~') ? raw.slice(1, -1) : fenceBody(raw)).replace(/\r\n|\r|\n/g, '<br>')}</code>`)
+  );
+  // Stored images become img fields naming their package file; any other
+  // picture (a web address, or a stored image that is missing) keeps its
+  // alt text, exactly as the app itself shows it without fetching anything.
+  t = t.replace(/!\[([^\]]*)\]\((media:[^)\s]+|https?:[^)\s]+)\)/g, (_m, alt: string, dest: string) => {
+    const ref = parseMediaReference(dest);
+    const file = ref ? mediaFiles?.get(ref.id) : undefined;
+    return file ? stash(`<img src="${file}" alt="${escapeHtml(alt)}">`) : stash(escapeHtml(alt));
+  });
+  t = t.replace(/(?<!\\)\$\$([\s\S]+?)(?<!\\)\$\$/g, (_m, body: string) => stash(escapeHtml(`\\[${body}\\]`)));
+  t = t.replace(/(?<!\\)\$([^$\n]+?)(?<!\\)\$/g, (_m, body: string) => stash(escapeHtml(`\\(${body}\\)`)));
   t = escapeHtml(t);
   t = t
     .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
     .replace(/__([^_\n]+)__/g, '<b>$1</b>')
     .replace(/~~([^~\n]+)~~/g, '<s>$1</s>')
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>')
-    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-    .replace(/\[([^\]]+)\]\((https?:[^\s)]+)\)/g, '<a href="$2">$1</a>');
-  t = t.replace(/\r\n|\r|\n/g, '<br>');
-  return t.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => math[Number(i)] ?? '');
+    .replace(/(?<![\w*])\*([^*\s][^*]*?[^*\s]|[^\s*])\*(?![\w*])/g, '<i>$1</i>')
+    .replace(/\[([^\]]+)\]\((https?:[^\s(]+(?:\([^)\s]*\)[^\s)]*)*)\)/g, '<a href="$2">$1</a>');
+  t = t.replace(/\\\$/g, '$').replace(/\r\n|\r|\n/g, '<br>');
+  return t.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => stashed[Number(i)] ?? '');
 }
 
 /** The plain-text sort field Anki derives from the first field. */
@@ -274,19 +291,63 @@ function loadSql(): Promise<SqlJsStatic> {
  * `nowMs` anchors every timestamp and id; pass a fixed value (as tests do)
  * for byte-identical output.
  */
+const EXT_BY_MIME: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/svg+xml': 'svg',
+  'image/avif': 'avif',
+  'image/bmp': 'bmp',
+  'image/x-icon': 'ico'
+};
+
+/** Bytes and mime type behind a `data:<mime>;base64,...` URL, or null when it is not one. */
+function decodeDataUrl(dataUrl: string | null): { mime: string; bytes: Uint8Array } | null {
+  const match = dataUrl ? /^data:([^;,]+);base64,([\s\S]*)$/.exec(dataUrl) : null;
+  if (!match) return null;
+  try {
+    const binary = atob(match[2] as string);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return { mime: match[1] as string, bytes };
+  } catch {
+    return null;
+  }
+}
+
 export async function buildApkg(
   cards: readonly ApkgCard[],
-  opts: { deckName: string; nowMs?: number }
+  opts: { deckName: string; nowMs?: number; media?: (id: string) => string | null }
 ): Promise<Uint8Array> {
   const usable = cards.filter((c) => c.term.trim() && c.definition.trim());
   if (!usable.length) throw new Error('No cards to export.');
+  // Stored card images travel with the package: each resolved image gets a
+  // stable file name in first-use order, and its cards name that file.
+  const resolveMedia = opts.media ?? ((id: string) => mediaDataUrl(id));
+  const mediaById = new Map<string, string>();
+  const mediaBytes = new Map<string, Uint8Array>();
+  for (const card of usable) {
+    for (const text of [card.term, card.definition]) {
+      for (const match of text.matchAll(/media:([a-z0-9]{6,24})(?:#[^)\s]+)?/g)) {
+        const id = match[1] as string;
+        if (mediaById.has(id)) continue;
+        const decoded = decodeDataUrl(resolveMedia(id));
+        if (!decoded) continue;
+        const ext = EXT_BY_MIME[decoded.mime] ?? decoded.mime.split('/')[1]?.replace(/[^a-z0-9]/gi, '') ?? 'bin';
+        const filename = `${mediaBytes.size}.${ext || 'bin'}`;
+        mediaById.set(id, filename);
+        mediaBytes.set(filename, decoded.bytes);
+      }
+    }
+  }
   // A note's guid derives from its fields alone, so a repeated pair would
   // export as a second note Anki then drops on import. Cards whose Markdown
   // differs but renders alike (`**x**` next to `__x__`) share one guid too;
   // either way only the first copy is worth a note.
   const seen = new Set<string>();
   const unique = usable
-    .map((card) => ({ front: ankiHtml(card.term), back: ankiHtml(card.definition) }))
+    .map((card) => ({ front: ankiHtml(card.term, mediaById), back: ankiHtml(card.definition, mediaById) }))
     .filter(({ front, back }) => {
       const flds = `${front}\u001f${back}`;
       if (seen.has(flds)) return false;
@@ -365,8 +426,18 @@ export async function buildApkg(
       ]);
     });
     const collection = db.export();
-    const media = new TextEncoder().encode('{}');
-    return zipSync({ 'collection.anki2': collection, media }, { level: 6, mtime: new Date(nowMs) });
+    // Only images a kept note actually names ride along; a duplicate card
+    // dropped above must not strand its picture in the package.
+    const referenced = new Set<string>();
+    for (const { front, back } of unique) {
+      for (const match of `${front}\n${back}`.matchAll(/<img src="([^"]+)"/g)) referenced.add(match[1] as string);
+    }
+    const keptMedia = [...mediaBytes].filter(([name]) => referenced.has(name));
+    const media = new TextEncoder().encode(JSON.stringify(Object.fromEntries(keptMedia.map(([name]) => [name, name]))));
+    return zipSync(
+      { 'collection.anki2': collection, media, ...Object.fromEntries(keptMedia) },
+      { level: 6, mtime: new Date(nowMs) }
+    );
   } finally {
     db.close();
   }

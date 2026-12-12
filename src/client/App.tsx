@@ -25,11 +25,12 @@ import NewMenu from './components/NewMenu';
 import type { Command } from './components/CommandPalette';
 import ProgressRing from './components/ProgressRing';
 import Toast, { useToast } from './components/Toast';
+import ChunkBoundary from './components/ChunkBoundary';
 import type { AskRequest } from './components/Assistant';
 import { summarizeActivity } from './activity';
 import { APPEARANCE_KEY, loadAppearance, loadSettings, saveAppearance, saveSettings, SETTINGS_KEY, type Appearance, type Settings as SettingsValue } from './settings';
 import type { ReviewSet } from './components/Review';
-import { cardsForAnswers, dueCount, quizzesDueCount, recordOutcomes, today } from './progress';
+import { cardsForAnswers, dueCount, msUntilNextDay, quizzesDueCount, recordOutcomes, today } from './progress';
 import { childFolders, createFolder, createFolderPath, folderPath, folderStore } from './folders';
 import { examSettingsForSet, validExamCapacity, validExamDate } from './exam';
 import { restoreMediaAssets } from './media';
@@ -220,6 +221,32 @@ function restoredSetId(saved: NonNullable<ReturnType<typeof loadSession>>, recen
   if (!saved.generationInput) return null;
   if (saved.setId) return canonicalSetId(recent, saved.setId);
   return idForSource(recent, saved.generationInput.sourceMarkdown);
+}
+
+/**
+ * The local day number, refreshed when midnight passes while the tab stays
+ * open: a timer to the next midnight, plus a check on refocus (timers are
+ * throttled in hidden tabs). Without it, Today, the streak and due counts
+ * keep showing yesterday until the learner next interacts.
+ */
+function useTodayNumber(): number {
+  const [day, setDay] = useState(today);
+  useEffect(() => {
+    let timer: number | undefined;
+    const check = () => {
+      window.clearTimeout(timer);
+      setDay(today());
+      timer = window.setTimeout(check, msUntilNextDay() + 1000);
+    };
+    const onWake = () => check();
+    timer = window.setTimeout(check, msUntilNextDay() + 1000);
+    document.addEventListener('visibilitychange', onWake);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onWake);
+    };
+  }, []);
+  return day;
 }
 
 export default function App() {
@@ -1295,7 +1322,7 @@ export default function App() {
       ? []
       : [{ id: SAMPLE_ID, title: titleFromMarkdown(SAMPLE_MARKDOWN), sourceMarkdown: SAMPLE_MARKDOWN }])
   ];
-  const day = today();
+  const day = useTodayNumber();
   const quizDue = quizzesDueCount(quizzes, day);
   const totalDue = reviewSets.reduce((n, set) => n + dueCount(loadProgress(set.id), day), 0) + quizDue;
 
@@ -1358,7 +1385,10 @@ export default function App() {
     if (route.view !== 'set') {
       if (route.view === 'settings') setSettingsSection(route.section ?? 'general');
       goTo(route.view, routeItem(route));
-      if (route.view === 'settings') canonicalize(routeHash(route));
+      // Settings sections and the old '#/chat' spelling are rewritten in place:
+      // the route-sync effect would otherwise push the canonical address on top,
+      // and Back would land on the old entry again and again.
+      if (route.view === 'settings' || route.view === 'create') canonicalize(routeHash(route));
       return;
     }
     const routeSetId = canonicalSetId(recentRef.current, route.setId);
@@ -1380,6 +1410,10 @@ export default function App() {
       canonicalize('#/library');
       return;
     }
+    // An old mode spelling ('#/set/<id>/notes') is rewritten in place, as when
+    // the set was already showing above; otherwise the route sync pushes the
+    // canonical address when the set opens, leaving a duplicate entry behind.
+    if (savedRow) canonicalize(routeHash({ view: 'set', setId: savedRow.id, mode: route.mode }));
     void startQuiz(saved.sourceMarkdown, saved.difficulty, saved.overrides, route.mode, savedRow?.id);
   };
   const openRouteRef = useRef(openRoute);
@@ -1770,7 +1804,7 @@ export default function App() {
     if (carryFailed) {
       showToast({ text: 'Merged the sets, but hand edits could not be carried over.' });
     }
-    void startQuiz(notes, difficulty, undefined, 'overview', mergedSetId);
+    void startQuiz(notes, first.difficulty, undefined, 'overview', mergedSetId);
   };
   const exportSets = (items: readonly RecentQuiz[]) => {
     const notes = items.map((item) => item.sourceMarkdown.trim()).join('\n\n---\n\n');
@@ -2151,9 +2185,10 @@ export default function App() {
             </p>
           )}
 
-          <Suspense
-            fallback={
-              <section className="page-skeleton is-loading" aria-busy="true" aria-label="Loading">
+          <ChunkBoundary>
+            <Suspense
+              fallback={
+                <section className="page-skeleton is-loading" aria-busy="true" aria-label="Loading">
                 <div className="skeleton skeleton-title" />
                 <div className="skeleton" />
                 <div className="skeleton" />
@@ -2310,7 +2345,8 @@ export default function App() {
                 onDataReplaced={() => window.location.reload()}
               />
             )}
-          </Suspense>
+            </Suspense>
+          </ChunkBoundary>
 
           {showHome && (
             <Home
@@ -2643,7 +2679,8 @@ export default function App() {
                     </p>
                   </div>
                 ) : (
-                  <Suspense fallback={<div className="card sheet is-loading" aria-busy="true" aria-label="Loading blanks" />}>
+                  <ChunkBoundary compact>
+                    <Suspense fallback={<div className="card sheet is-loading" aria-busy="true" aria-label="Loading blanks" />}>
                     <ClozeDocument
                       clozeMarkdown={exercise.clozeMarkdown}
                       blanks={blanks}
@@ -2657,8 +2694,10 @@ export default function App() {
                           ? (blank) => void applyOverrides(removeBlank(generationInput.overrides, blank.range))
                           : undefined
                       }
+                      removeBlankDisabled={isGenerating}
                     />
-                  </Suspense>
+                    </Suspense>
+                  </ChunkBoundary>
                 )}
 
                 {blanks.length > 0 && (
@@ -2703,16 +2742,20 @@ export default function App() {
         </main>
         <Toast toast={toast} onDismiss={dismissToast} />
         {paletteOpen && (
-          <Suspense fallback={null}>
-            <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />
-          </Suspense>
+          <ChunkBoundary compact>
+            <Suspense fallback={null}>
+              <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />
+            </Suspense>
+          </ChunkBoundary>
         )}
         {askOpen && view !== 'ask' && (
-          <Suspense fallback={null}>
-            <div id="assistant" className="assistant-dock">
-              <Assistant key="dock" {...assistantProps} onClose={() => setAskOpen(false)} onExpand={() => goTo('ask')} />
-            </div>
-          </Suspense>
+          <ChunkBoundary compact>
+            <Suspense fallback={null}>
+              <div id="assistant" className="assistant-dock">
+                <Assistant key="dock" {...assistantProps} onClose={() => setAskOpen(false)} onExpand={() => goTo('ask')} />
+              </div>
+            </Suspense>
+          </ChunkBoundary>
         )}
       </div>
     </div>

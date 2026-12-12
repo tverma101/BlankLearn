@@ -128,6 +128,7 @@ describe('AI references', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     });
     await waitFor(() => expect(calls).toHaveLength(1));
+    await screen.findByText('Use the mitochondria.');
     const system = calls[0]!.body.messages[0].content;
     expect(system).toContain('Reference 1: saved-set “Cells”');
     expect(system).not.toContain('Reference 2:');
@@ -173,5 +174,46 @@ describe('AI references', () => {
     await waitFor(() => expect(screen.getByTestId('count').textContent).toBe('2'));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getAllByText('File: notes.txt')).toHaveLength(2);
+  });
+  it('does not send the attached set again when it is also picked as a reference', async () => {
+    const calls: Array<{ body: any }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: unknown, init?: { body?: string }) => {
+        calls.push({ body: init?.body ? JSON.parse(init.body) : undefined });
+        return sse('From the notes.');
+      })
+    );
+    setApiKey('openai', KEY);
+    const conn = newConnection('openai', []);
+    const ai: AiSettings = { connections: [conn], active: { connectionId: conn.id, model: conn.defaultModel } };
+    render(
+      <Assistant
+        sets={SETS}
+        contextSetId="aaaa1111"
+        ai={ai}
+        onAiChange={() => {}}
+        onManage={() => {}}
+        onPrivacy={() => {}}
+        onCreate={() => {}}
+        onCreateSet={() => {}}
+        onAddCards={() => {}}
+        onClose={() => {}}
+        request={null}
+      />
+    );
+    // The dock keeps references between mounts; start from none.
+    const inherited = screen.queryByRole('button', { name: 'Remove reference Cells' });
+    if (inherited) fireEvent.click(inherited);
+    fireEvent.click(screen.getByRole('button', { name: /Attach materials/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Cells/ }));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Explain this' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    const system = calls[0]!.body.messages[0].content as string;
+    expect(system.split('makes ATP')).toHaveLength(2);
+    expect(system).not.toContain('Reference 1: saved-set “Cells”');
   });
 });

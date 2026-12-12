@@ -202,14 +202,15 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
   }, [startFolderId]);
 
   const update = (patch: Partial<CreateState>) => setState((s) => ({ ...s, ...patch }));
-  const createSystem = `${systemPrompt(attached)}${references.length ? `\n\n${referenceBlock(references)}` : ''}`;
+  const sentReferences = references.filter((r) => !(set && r.id === `set:${set.id}`) && !(note && r.id === `note:${note.id}`));
+  const createSystem = `${systemPrompt(attached)}${sentReferences.length ? `\n\n${referenceBlock(sentReferences)}` : ''}`;
   const estimate = resolved
     ? estimateContext({
         system: createSystem,
         // Make always starts afresh with this one message, so the size of an
         // older creation still on screen must not block it.
         messages: [
-          { role: 'user', content: createPrompt({ count: state.count, topic: state.topic, notesTitle: set?.title ?? null, noteTitle: note ? noteTitle(note) : null, parts, references }, replyFormat) }
+          { role: 'user', content: createPrompt({ count: state.count, topic: state.topic, notesTitle: set?.title ?? null, noteTitle: note ? noteTitle(note) : null, parts, references: sentReferences }, replyFormat) }
         ],
         maxOutputTokens: MAX_REPLY_TOKENS,
         info: resolvedModelInfo
@@ -307,7 +308,7 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
               noteTitle: note ? noteTitle(note) : null,
               parts,
               missed,
-              references
+              references: sentReferences
             },
             replyFormat
           )

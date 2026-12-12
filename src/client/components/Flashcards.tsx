@@ -84,7 +84,10 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
 
   const deck = useMemo(() => {
     const chosen = cards.filter((c) => (!focus || focus.includes(c.id)) && (!starredOnly || starred.includes(c.id)));
-    return order ? [...chosen].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)) : chosen;
+    // A card added after this shuffle was saved has no rank: it sorts last, not first.
+    return order
+      ? [...chosen].sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER))
+      : chosen;
   }, [cards, starred, starredOnly, order, focus]);
   // Computed outside the state updater: React may invoke updaters twice
   // (StrictMode), which would fire the parent save twice with different orders.

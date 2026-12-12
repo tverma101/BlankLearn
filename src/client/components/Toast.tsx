@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type ToastValue = {
   text: string;
@@ -38,6 +38,26 @@ export function useToast(): [ToastValue | null, (toast: ToastValue) => void, () 
 
 export default function Toast({ toast, onDismiss }: { toast: ToastValue | null; onDismiss: () => void }) {
   const [held, setHeld] = useState(false);
+  const toastRef = useRef<HTMLDivElement>(null);
+  /** Where focus was when this toast appeared: Undo/Dismiss hand it back, or dismissing drops focus to the page top. */
+  const returnTo = useRef<Element | null>(null);
+  useEffect(() => {
+    if (!toast) {
+      returnTo.current = null;
+      return;
+    }
+    if (returnTo.current) return;
+    const active = document.activeElement;
+    if (active && !toastRef.current?.contains(active)) returnTo.current = active;
+  }, [toast]);
+  const dismiss = () => {
+    const target = returnTo.current;
+    if (target instanceof HTMLElement && target.isConnected && toastRef.current?.contains(document.activeElement)) {
+      target.focus();
+    }
+    setHeld(false);
+    onDismiss();
+  };
   useEffect(() => {
     if (!toast || held) return;
     const timer = setTimeout(onDismiss, TOAST_MS);
@@ -48,6 +68,7 @@ export default function Toast({ toast, onDismiss }: { toast: ToastValue | null; 
     <div className="toast-region" role="status" aria-live="polite">
       {toast && (
         <div
+          ref={toastRef}
           className="toast"
           onMouseEnter={() => setHeld(true)}
           onMouseLeave={() => setHeld(false)}
@@ -61,8 +82,7 @@ export default function Toast({ toast, onDismiss }: { toast: ToastValue | null; 
               className="btn btn-link toast-undo"
               onClick={() => {
                 toast.undo?.();
-                setHeld(false);
-                onDismiss();
+                dismiss();
               }}
             >
               Undo
@@ -72,10 +92,7 @@ export default function Toast({ toast, onDismiss }: { toast: ToastValue | null; 
             type="button"
             className="toast-x"
             aria-label="Dismiss"
-            onClick={() => {
-              setHeld(false);
-              onDismiss();
-            }}
+            onClick={dismiss}
           >
             ×
           </button>

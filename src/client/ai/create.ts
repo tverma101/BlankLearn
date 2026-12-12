@@ -248,7 +248,7 @@ export type MakeParts = {
 };
 
 function stripCardsBlocks(text: string): string {
-  return text.replace(/\n?[ \t]{0,3}(?:```|~~~)[^\n]*\bcards\b[^\n]*\n[\s\S]*?(?:```|~~~|$)/g, '\n');
+  return text.replace(/\n?[ \t]{0,3}(?:```|~~~)[^\n]*\bcards\b[^\n]*\n[\s\S]*?(?:```|~~~|$)/gi, '\n');
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -302,9 +302,12 @@ function structuredMake(text: string, streaming: boolean, parts?: readonly MakeP
     // A streaming repair closes the last object early. Keep it hidden until
     // another row (or the exact final JSON) proves its fields were complete.
     if (streaming && !complete && index === rows.length - 1) return [];
-    if (!isObject(row) || typeof row.term !== 'string' || typeof row.definition !== 'string') return [];
-    const term = row.term.trim();
-    const definition = row.definition.trim();
+    if (!isObject(row)) return [];
+    const rawTerm = row.term ?? row.front ?? row.question;
+    const rawDefinition = row.definition ?? row.back ?? row.answer;
+    if (typeof rawTerm !== 'string' || typeof rawDefinition !== 'string') return [];
+    const term = rawTerm.trim();
+    const definition = rawDefinition.trim();
     return term && definition ? [{ term, definition }] : [];
   });
   const quiz = wanted('quiz') && value.quiz !== undefined ? quizFromReply(JSON.stringify(value.quiz)) : null;

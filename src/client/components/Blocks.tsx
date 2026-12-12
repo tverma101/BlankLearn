@@ -192,7 +192,8 @@ export default function Blocks({
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (fromField(event) || phase !== 'playing' || paused) return;
-    if ((event.key === 'p' || event.key === 'P') && !(event.target as HTMLElement)?.closest('button:not(.game-option):not(.blocks-column-btn)')) {
+    // As in Arcade, P and 1-4 work from anywhere in the game, game bar included.
+    if (event.key === 'p' || event.key === 'P') {
       setPaused(true);
       return;
     }
@@ -224,7 +225,7 @@ export default function Blocks({
       return;
     }
     moveFocus(event, optionsRef.current);
-    if (sub !== 'asking' || !optionsRef.current?.contains(event.target as Node)) return;
+    if (sub !== 'asking') return;
     const pickIndex = ['1', '2', '3', '4'].indexOf(event.key);
     if (pickIndex >= 0) answer(pickIndex);
   };
@@ -232,7 +233,7 @@ export default function Blocks({
   if (!gameEligible(cards)) {
     return (
       <section className="card sheet" aria-label="Blocks">
-        <p className="meta">Blocks needs at least four cards with different definitions.</p>
+        <p className="meta">Blocks needs at least four cards with different terms and definitions.</p>
       </section>
     );
   }

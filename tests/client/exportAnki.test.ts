@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildAnkiClozeText,
   buildAnkiTsv,
+  downloadBytesFile,
+  downloadTextFile,
   sanitizeClozeAnswer
 } from '../../src/client/exportAnki';
 import { makeBlank } from './fixtures';
@@ -59,5 +62,24 @@ describe('Anki export', () => {
   it('leaves the answer back empty before grading', () => {
     const tsv = buildAnkiTsv(markdown, blanks);
     expect(tsv.split('\t')[1]).toBe('');
+  });
+
+  it('defers revoking the download URL so the click can start the download first', () => {
+    vi.useFakeTimers();
+    const revoked = vi.fn();
+    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:file'), revokeObjectURL: revoked });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      expect(downloadTextFile('a.txt', 'hello')).toBe(true);
+      expect(downloadBytesFile('a.bin', new Uint8Array([1, 2]))).toBe(true);
+      expect(click).toHaveBeenCalledTimes(2);
+      expect(revoked).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1001);
+      expect(revoked).toHaveBeenCalledTimes(2);
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 });

@@ -16,7 +16,7 @@ export const plain = (s: string) => stripEmphasis(s).replace(/\s+/g, ' ').trim()
  * are found in one left-to-right pass because whichever marker opens first
  * wins; this also keeps dollar currency out of math using the renderer's rule.
  */
-function literalSpans(text: string): Array<[number, number]> {
+export function literalSpans(text: string): Array<[number, number]> {
   const ranges: Array<[number, number]> = [];
   const fence = /^ {0,3}(?:(?:[-*+>]|\d+[.)]) +)*(`{3,}|~{3,})[^\n]*$/gm;
   for (let open = fence.exec(text); open; open = fence.exec(text)) {

@@ -331,6 +331,31 @@ describe('match game', () => {
     expect(screen.getByText('New best time.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
   });
+
+  it('deals no two tiles with the same definition text', () => {
+    const dupCards = [
+      { id: 'card_0000000000000001', term: 'Alpha', definition: 'Same answer', line: 1, side: 'term' },
+      { id: 'card_0000000000000002', term: 'Beta', definition: 'Same answer', line: 2, side: 'term' },
+      { id: 'card_0000000000000003', term: 'Gamma', definition: 'Gamma def', line: 3, side: 'term' },
+      { id: 'card_0000000000000004', term: 'Delta', definition: 'Delta def', line: 4, side: 'term' }
+    ];
+    render(<Match cards={dupCards as never} best={null} onFinish={() => {}} random={() => 0.5} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+    expect(screen.getAllByRole('button', { name: 'Same answer' })).toHaveLength(1);
+  });
+
+  it('needs two different pairs, not just two cards', () => {
+    const sameCards = [1, 2, 3].map((n) => ({
+      id: `card_000000000000000${n}`,
+      term: `Term ${n}`,
+      definition: 'Same answer',
+      line: n,
+      side: 'term'
+    }));
+    render(<Match cards={sameCards as never} best={null} onFinish={() => {}} random={() => 0.5} />);
+    expect(screen.getByText(/different terms and definitions/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start game' })).toBeNull();
+  });
 });
 
 describe('card editing and import (PRD-10)', () => {
@@ -1141,5 +1166,27 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     expect(document.querySelector('.flash-tag')?.textContent).toBe('definition');
     fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
     expect(document.querySelector('.flash-tag')?.textContent).toBe('term');
+  });
+
+  it('puts a card missing from the saved shuffle last, not first', () => {
+    // A card added after the shuffle was saved has no rank. Rank 0 would put
+    // it ahead of every shuffled card; it belongs at the end of the deck.
+    const cards = (['Newcard', 'Beta', 'Alpha'] as const).map(
+      (term) => ({ id: `card_${term.toLowerCase()}`, kind: 'definition', term, definition: `${term} def`, context: '', line: 1 }) as const
+    );
+    render(
+      <Flashcards
+        cards={cards}
+        starred={[]}
+        known={[]}
+        learning={[]}
+        onSort={() => {}}
+        onToggleStar={() => {}}
+        onRestart={() => {}}
+        order={{ card_beta: 0.2, card_alpha: 0.1 }}
+        onOrderChange={() => {}}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Flip card' }).textContent).toContain('Alpha');
   });
 });

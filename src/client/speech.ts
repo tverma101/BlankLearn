@@ -8,7 +8,7 @@
  * themselves. The functions take the synthesis engine as an argument (the
  * real `window.speechSynthesis` by default) so tests can mock it.
  */
-import { stripMarkdownImages } from '../core/card-text';
+import { stripEmphasis, stripMarkdownImages } from '../core/card-text';
 import { clientStorage } from './clientStorage';
 import { useEffect, useState } from 'react';
 
@@ -45,11 +45,19 @@ export type SpeakOptions = {
   onEnd?: () => void;
 };
 
-/** Card Markdown as it is read aloud: emphasis marks dropped, a blank spoken as "blank". */
+/**
+ * Card Markdown as it is read aloud: emphasis (bold and single-star alike),
+ * links (their label only), headings and strikethrough dropped, a blank
+ * spoken as "blank". Left in, the voice reads the marks and the web address.
+ */
 export const spokenText = (md: string) =>
-  stripMarkdownImages(md)
-    .replace(/(?:\\_){2,}/g, 'blank')
-    .replace(/\*\*|__|`|\$/g, '')
+  stripEmphasis(
+    stripMarkdownImages(md)
+      .replace(/(?:\\_){2,}/g, 'blank')
+      .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+  )
+    .replace(/~~|`|\$/g, '')
     .replace(/\\(.)/g, '$1')
     .trim();
 
@@ -92,10 +100,47 @@ export function voiceLanguages(voices: readonly VoiceLike[]): string[] {
 }
 
 /**
+ * Utterances longer than this are cut off mid-sentence by Chrome (with a
+ * network voice, after roughly two hundred characters), so long card text is
+ * read in sentence-sized chunks instead of one utterance.
+ */
+const MAX_SPEECH_CHARS = 180;
+
+/** `text` split into sequential chunks of at most MAX_SPEECH_CHARS, at sentence or word boundaries. */
+function speechChunks(text: string): string[] {
+  const pieces = text.match(/[^.!?\n]+[.!?]+["'”’)\]]*\s*|[^.!?\n]+\s*|\n+/g) ?? [text];
+  const chunks: string[] = [];
+  let current = '';
+  const flush = () => {
+    if (current) chunks.push(current);
+    current = '';
+  };
+  for (const piece of pieces) {
+    let rest = piece.trim();
+    if (!rest) continue;
+    while (rest.length > MAX_SPEECH_CHARS) {
+      flush();
+      let cut = rest.lastIndexOf(' ', MAX_SPEECH_CHARS);
+      if (cut <= 0) cut = MAX_SPEECH_CHARS;
+      chunks.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (current && current.length + 1 + rest.length > MAX_SPEECH_CHARS) flush();
+    current = current ? `${current} ${rest}` : rest;
+  }
+  flush();
+  return chunks.length > 0 ? chunks : [text];
+}
+
+/** Invalidated by every new utterance and every cancel, so a stopped chain never resumes. */
+let speechGeneration = 0;
+
+/**
  * Speak `text` now, stopping anything already speaking. Returns false (and
  * speaks nothing) where there is no synthesis engine or utterance support.
  * With no voice for `lang` the utterance still carries the language, so the
- * browser picks its own matching voice.
+ * browser picks its own matching voice. Long text is spoken chunk by chunk;
+ * `onEnd` fires once, after the last chunk.
  */
 export function speakText(
   text: string,
@@ -105,8 +150,9 @@ export function speakText(
 ): boolean {
   const clean = text.trim();
   if (!clean || !synth) return false;
-  const utterance = makeUtterance(clean);
-  if (!utterance) return false;
+  const chunks = speechChunks(clean);
+  const first = makeUtterance(chunks[0] as string);
+  if (!first) return false;
   let voices: VoiceLike[] = [];
   try {
     voices = synth.getVoices() ?? [];
@@ -114,21 +160,43 @@ export function speakText(
     voices = [];
   }
   const voice = pickVoice(voices, options.lang ?? '');
-  utterance.voice = voice ?? null;
-  utterance.lang = voice?.lang || (options.lang ?? '').trim();
-  utterance.rate = 1;
-  if (options.onEnd) {
-    const done = options.onEnd;
-    utterance.onend = done;
-    utterance.onerror = done;
-  }
-  synth.cancel();
-  synth.speak(utterance);
+  const generation = ++speechGeneration;
+  let index = 0;
+  const speakNext = (utterance: UtteranceLike) => {
+    utterance.voice = voice ?? null;
+    utterance.lang = voice?.lang || (options.lang ?? '').trim();
+    utterance.rate = 1;
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      if (generation !== speechGeneration) return;
+      index += 1;
+      if (index >= chunks.length) {
+        options.onEnd?.();
+        return;
+      }
+      const next = makeUtterance(chunks[index] as string);
+      if (!next) {
+        options.onEnd?.();
+        return;
+      }
+      speakNext(next);
+    };
+    if (options.onEnd || index < chunks.length - 1) {
+      utterance.onend = done;
+      utterance.onerror = done;
+    }
+    if (index === 0) synth.cancel();
+    synth.speak(utterance);
+  };
+  speakNext(first);
   return true;
 }
 
-/** Stop any speech. Safe to call where there is no engine. */
+/** Stop any speech, including a chunk chain still to come. Safe to call where there is no engine. */
 export function cancelSpeech(synth: SynthLike | undefined = defaultSynth()): void {
+  speechGeneration += 1;
   try {
     synth?.cancel();
   } catch {

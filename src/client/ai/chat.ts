@@ -165,13 +165,41 @@ function splitLine(line: string): CardPair | null {
  */
 export function cardsFromReply(text: string): CardPair[] {
   const lines: string[] = [];
-  const fence = /```cards[^\n]*\n([\s\S]*?)(?:```|$)/g;
+  const fence = /(?:```|~~~)cards[^\n]*\n([\s\S]*?)(?:```|~~~|$)/gi;
   for (let m = fence.exec(text); m; m = fence.exec(text)) lines.push(...(m[1] ?? '').split('\n'));
   if (!lines.length) {
-    const table = text.split('\n').filter((l) => /^\s*\|.*\|\s*$/.test(l));
+    // The first table only, outside any fence: a fenced example is not cards,
+    // and a later table's header and rule are not terms either.
+    const table: string[] = [];
+    let fenced = false;
+    for (const line of text.split('\n')) {
+      if (/^\s*(?:```|~~~)/.test(line)) {
+        fenced = !fenced;
+        continue;
+      }
+      if (fenced) continue;
+      if (/^\s*\|.*\|\s*$/.test(line)) table.push(line);
+      else if (table.length) break;
+    }
     // Skip the header and the |---|---| rule. A wider table is data, not terms and definitions.
     if (table.length >= 3 && /^\s*\|[\s:-]+\|[\s:-]+\|\s*$/.test(table[1] ?? '')) {
-      lines.push(...table.slice(2).map((row) => row.split('|').slice(1, 3).join(' | ')));
+      const cellsOf = (row: string): string[] => {
+        const cells: string[] = [];
+        let cell = '';
+        const trimmed = row.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
+        for (let i = 0; i < trimmed.length; i += 1) {
+          if (trimmed[i] === '\\' && trimmed[i + 1] === '|') {
+            cell += '|';
+            i += 1;
+          } else if (trimmed[i] === '|') {
+            cells.push(cell);
+            cell = '';
+          } else cell += trimmed[i];
+        }
+        cells.push(cell);
+        return cells.map((c) => c.trim());
+      };
+      lines.push(...table.slice(2).map((row) => cellsOf(row).join(' | ')));
     }
   }
   const seen = new Set<string>();
@@ -248,17 +276,17 @@ export function actionPrompt(id: Exclude<ChatActionId, 'notes'>, hasNotes: boole
  * compact preview in that place. Later cards blocks are dropped from the text.
  */
 export function splitAtCards(text: string): { before: string; after: string } {
-  const block = /```cards[^\n]*\n[\s\S]*?(?:```|$)/;
+  const block = /(?:```|~~~)cards[^\n]*\n[\s\S]*?(?:```|~~~|$)/i;
   const at = block.exec(text);
   if (!at) return { before: text.trim(), after: '' };
-  const after = text.slice(at.index + at[0].length).replace(new RegExp(block.source, 'g'), '');
+  const after = text.slice(at.index + at[0].length).replace(new RegExp(block.source, 'gi'), '');
   return { before: text.slice(0, at.index).trim(), after: after.trim() };
 }
 
 /** A reply as plain Markdown for saving as a note: cards and quiz blocks taken out. */
 export function replyMarkdown(text: string): string {
   return text
-    .replace(/```cards[^\n]*\n[\s\S]*?(?:```|$)/g, '')
+    .replace(/(?:```|~~~)cards[^\n]*\n[\s\S]*?(?:```|~~~|$)/gi, '')
     .replace(/```quiz[^\n]*\n[\s\S]*?(?:```|$)/g, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();

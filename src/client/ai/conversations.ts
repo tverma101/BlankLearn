@@ -6,6 +6,7 @@
  */
 
 import { parseChat, parseReplyExtras, MAX_MESSAGES, type ChatMessage } from './chat';
+import { parseActions } from './actions';
 import { parseSummary, type ChatSummary } from './compaction';
 import { clientStorage } from '../clientStorage';
 import type { AiChoice } from './connections';
@@ -93,9 +94,10 @@ function parseConversation(value: unknown): Conversation | null {
             typeof (m as ChatMessage).content === 'string' &&
             isTime((m as ChatMessage).at)
         )
-        .map(({ thinking, model, cut, ...m }) => ({
+        .map(({ thinking, model, cut, actions, ...m }) => ({
           ...m,
           content: m.content.slice(0, 40_000),
+          ...(m.role === 'assistant' ? { actions: parseActions(actions) } : {}),
           ...parseReplyExtras({ thinking, model, cut })
         }))
         .slice(-MAX_MESSAGES)

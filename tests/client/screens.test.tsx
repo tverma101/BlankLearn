@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import Combobox from '../../src/client/components/Combobox';
 import CommandPalette from '../../src/client/components/CommandPalette';
+import { when } from '../../src/client/components/Home';
 import { buildFullBackup } from '../../src/client/backup';
 import { forgetAllKeys } from '../../src/client/ai/keyStore';
 import { dayOf } from '../../src/client/activity';
@@ -253,6 +254,21 @@ describe('library bulk actions', () => {
     expect(sent).toContain(NOTES.trim().split('\n')[0]);
   });
 
+  it('merges at the first selected set difficulty, not the screen one', async () => {
+    const calls = installFetch();
+    let list = upsertRecent([], { sourceMarkdown: NOTES, difficulty: 80, blankCount: 3 }, Date.now());
+    list = upsertRecent(list, { sourceMarkdown: OTHER, difficulty: 90, blankCount: 3 }, Date.now() + 1);
+    saveRecent(list);
+    history.replaceState(null, '', '/#/library');
+    render(<App />);
+    for (const box of await screen.findAllByRole('checkbox', { name: /^Select / })) fireEvent.click(box);
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/generate')).toBe(true));
+    const sent = JSON.parse(String(calls.find((c) => c.url === '/api/generate')?.init?.body));
+    // The most recently saved set leads the list, so its difficulty leads the merge.
+    expect(sent.difficulty).toBe(90);
+  });
+
   it('merging the same sets again opens the merged set with its own hand edits kept', async () => {
     const calls = installFetch();
     const merged = [`# ${titleFromMarkdown(OTHER)} + ${titleFromMarkdown(NOTES)}`, OTHER.trim(), NOTES.trim()].join('\n\n');
@@ -297,7 +313,8 @@ describe('command palette', () => {
     render(<App />);
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const input = await screen.findByRole('combobox', { name: 'Go to a screen, set or action' });
-    expect(document.activeElement).toBe(input);
+    // The palette loads on demand, so its focus can land a moment after it appears.
+    await waitFor(() => expect(document.activeElement).toBe(input));
     // Each set's modes appear only once you type.
     expect(screen.queryByRole('option', { name: `${titleFromMarkdown(NOTES)} · flashcards` })).toBeNull();
     fireEvent.change(input, { target: { value: 'dash' } });
@@ -414,6 +431,26 @@ describe('combobox', () => {
   });
 });
 
+describe('home recent day labels', () => {
+  it('labels Today and Yesterday by calendar day across a DST change', () => {
+    const previousTz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      // Spring forward: Mar 8 2026 is a 23-hour day in New York. A fixed 24h
+      // subtraction from Mar 9 lands at Mar 7 23:00, calling that evening
+      // "Yesterday" when it is two calendar days ago.
+      const now = new Date(2026, 2, 9, 12, 0).getTime();
+      expect(when(new Date(2026, 2, 9, 0, 30).getTime(), now)).toBe('Today');
+      expect(when(new Date(2026, 2, 8, 0, 30).getTime(), now)).toBe('Yesterday');
+      expect(when(new Date(2026, 2, 7, 23, 30).getTime(), now)).not.toBe('Yesterday');
+      expect(when(new Date(2026, 2, 10, 0, 30).getTime(), now)).not.toBe('Today');
+    } finally {
+      if (previousTz === undefined) delete process.env.TZ;
+      else process.env.TZ = previousTz;
+    }
+  });
+});
+
 describe('settings', () => {
   it('saves the daily goal, and the dashboard uses it', async () => {
     installFetch();
@@ -425,6 +462,26 @@ describe('settings', () => {
     expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').dailyGoal).toBe(35);
     fireEvent.click(nav().getByRole('button', { name: 'Progress' }));
     expect((await screen.findByText('Today', { selector: 'dt' })).nextElementSibling?.textContent).toBe('0 / 35');
+  });
+
+  it('explains an out-of-range daily goal instead of silently reverting it', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/study');
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Enter a whole number from 1 to 500.')).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').dailyGoal).toBeUndefined();
+  });
+
+  it('moves focus to the status line when saving the daily goal disables Save', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/study');
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '35' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const status = await screen.findByText('Daily goal set to 35 answers.');
+    await waitFor(() => expect(document.activeElement).toBe(status));
   });
 
   it('follows another tab’s settings change without a reload', async () => {

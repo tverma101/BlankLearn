@@ -190,7 +190,14 @@ export function toTsv(cards: readonly CardPair[]): string {
 /** Notes for an import-only set: a heading and one "**term**: definition" item per card. */
 export function notesFromCards(title: string, cards: readonly CardPair[]): string {
   const safe = (s: string) => s.replace(/\s+/g, ' ').trim();
-  return [`# ${safe(title) || 'Imported cards'}`, '', ...cards.map((c) => `- **${safe(c.term).replace(/\*\*/g, '')}**: ${safe(c.definition)}`), ''].join('\n');
+  const hasFence = (s: string) => s.includes('```') || s.includes('~~~');
+  const lines = cards.flatMap((c) => {
+    // clean() keeps fenced code on its own lines; flattening it would corrupt the code.
+    if (hasFence(c.term)) return [`- ${clean(c.term)}`, '', clean(c.definition)];
+    if (hasFence(c.definition)) return [`- **${safe(c.term).replace(/\*\*/g, '')}**:`, '', clean(c.definition)];
+    return [`- **${safe(c.term).replace(/\*\*/g, '')}**: ${safe(c.definition)}`];
+  });
+  return [`# ${safe(title) || 'Imported cards'}`, '', ...lines, ''].join('\n');
 }
 
 export const BACKUP_FORMAT = 'blanklearn-set-v1';
@@ -317,6 +324,40 @@ export function editCard(edits: CardEdits, card: StudyCard, next: CardPair | nul
   delete changed[card.id];
   if (!next) return { ...edits, changed, deleted: [...new Set([...(edits.deleted ?? []), card.id])] };
   return { ...edits, changed: { ...changed, [card.id]: next } };
+}
+
+/**
+ * `editCard` applied to a whole set's progress. Editing an added card changes
+ * its text-derived id, so its star, piles, mastery, review schedule and
+ * flashcard rank are carried to the new id instead of being stranded on the
+ * retired one. Deleting keeps them dormant for undo, as before.
+ */
+export function editCardProgress(progress: SetProgress, card: StudyCard, next: CardPair | null): SetProgress {
+  const edits = editCard(progress.edits, card, next);
+  if (!next) return { ...progress, edits };
+  const wasAdded = (progress.edits.added ?? []).some((pair) => addedCardId(pair.term, pair.definition) === card.id);
+  if (!wasAdded) return { ...progress, edits };
+  const newId = addedCardId(next.term, next.definition);
+  if (newId === card.id) return { ...progress, edits };
+  const list = (ids: readonly string[]) => ids.map((id) => (id === card.id ? newId : id));
+  const record = <T,>(entries: Readonly<Record<string, T>>): Record<string, T> => {
+    if (!(card.id in entries)) return entries as Record<string, T>;
+    const out = { ...entries };
+    const value = out[card.id] as T;
+    delete out[card.id];
+    if (!(newId in out)) out[newId] = value;
+    return out;
+  };
+  return {
+    ...progress,
+    edits,
+    starred: list(progress.starred),
+    known: list(progress.known),
+    learning: list(progress.learning),
+    mastery: record(progress.mastery),
+    review: record(progress.review),
+    ...(progress.flashcardOrder ? { flashcardOrder: record(progress.flashcardOrder) } : {})
+  };
 }
 
 /**
