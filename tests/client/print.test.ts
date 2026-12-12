@@ -194,4 +194,16 @@ describe('print stylesheet', () => {
     expect(cellBlock).toContain('overflow: visible');
     expect(cellBlock).not.toContain('overflow: hidden');
   });
+
+  it('keeps every card row the same height however long a card is', () => {
+    // Headless Chromium: with flexible rows a 480-character definition
+    // stretched its track, pushing the backs below it off the sheet (and
+    // adding a blank page at the end). Percentage rows cannot grow:
+    // 8 cells per sheet over 2 columns is exactly 4 rows. Fronts and backs
+    // share the grid, so this also keeps the duplex alignment exact.
+    const css = readFileSync(join(process.cwd(), 'src/client/styles/print.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const gridBlock = css.match(/\.print-cards-grid\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(gridBlock).toContain('grid-template-rows: repeat(4, 25%)');
+    expect(gridBlock).not.toContain('grid-auto-rows: 1fr');
+  });
 });
