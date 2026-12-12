@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeckPage from '../../src/client/components/DeckPage';
 import { resetKept } from '../../src/client/components/visuals/artifacts/kept';
-import { createBlankDeck, createDeck, deckStore, MAX_DECK_SLIDES } from '../../src/client/decks';
+import { createBlankDeck, createDeck, deckStore, MAX_DECK_SLIDES, parseDeck } from '../../src/client/decks';
 import { resetSaveHealth } from '../../src/client/saveHealth';
 import { parseSlides, type SlidesSpec } from '../../src/client/visuals/artifacts/design';
 import type { ToastValue } from '../../src/client/components/Toast';
@@ -166,6 +166,30 @@ describe('deck slide editor', () => {
     renderPage(deck.id, true);
     expect(await screen.findByRole('heading', { name: 'Edit slides' })).toBeTruthy();
     expect((screen.getByLabelText('Title for slide 1') as HTMLInputElement).value).toBe('Untitled presentation');
+  });
+
+  it('never loses a presentation whose only slide was emptied', async () => {
+    const deck = createBlankDeck()!;
+    renderPage(deck.id, true);
+    await screen.findByRole('heading', { name: 'Edit slides' });
+    fireEvent.change(screen.getByLabelText('Title for slide 1'), { target: { value: '' } });
+    cleanup();
+    // What a reload reads: the stored rows, through the store's own parser.
+    const [row] = JSON.parse(localStorage.getItem(deckStore.key)!) as unknown[];
+    expect(parseDeck(row)?.slides).toHaveLength(1);
+  });
+
+  it('previews what the reader will show, not a layout or visual it would drop', async () => {
+    const deck = createDeck({ spec: specOf(CELLS) })!;
+    renderPage(deck.id);
+    await openEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Slide 2: Parts' }));
+    fireEvent.change(screen.getByLabelText('Layout for slide 2'), { target: { value: 'visual' } });
+    fireEvent.change(screen.getByLabelText('Visual (Markdown) for slide 2'), { target: { value: 'just words' } });
+    const preview = screen.getByRole('group', { name: 'Slide 2 of 2 preview: Parts' });
+    expect(preview.textContent).toContain('Nucleus holds DNA');
+    expect(preview.textContent).not.toContain('just words');
+    expect(screen.getByText(/cannot be drawn yet/)).toBeTruthy();
   });
 
   it('stops saving when the deck changes elsewhere, and lets the learner choose', async () => {

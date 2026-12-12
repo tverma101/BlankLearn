@@ -4,7 +4,7 @@
  * about React or storage; the editor keeps the working list and saves it.
  */
 
-import { DECK_LAYOUTS, DECK_MAX_POINTS, DECK_SLIDE_CAPS, MAX_DECK_SLIDES } from './decks';
+import { DECK_LAYOUTS, DECK_MAX_POINTS, DECK_SLIDE_CAPS, MAX_DECK_SLIDES, parseDeckSlide } from './decks';
 import type { Layout, Slide } from './visuals/artifacts/design';
 
 /** Every editable slide field; 'notes' is edited on all layouts and so is in no layout's list. */
@@ -73,13 +73,14 @@ export function updateSlide(slides: readonly Slide[], index: number, patch: Part
 
 /**
  * One slide as it may be stored: the deck store's caps, points kept to the
- * first DECK_MAX_POINTS non-empty trimmed lines. Mirrors parseDeckSlide,
- * except an emptied slide is kept (the editor, not the parser, decides
- * when a slide goes).
+ * first DECK_MAX_POINTS non-empty trimmed lines. An emptied slide gets a
+ * stand-in title, because the store drops a slide that shows nothing on the
+ * next load: its speaker notes would go with it, and a presentation with no
+ * other slide would go entirely.
  */
 export function normalizeSlide(slide: Slide): Slide {
   const caps = DECK_SLIDE_CAPS;
-  return {
+  const out: Slide = {
     layout: DECK_LAYOUTS.includes(slide.layout) ? slide.layout : 'points',
     title: slide.title.slice(0, caps.title).trim(),
     subtitle: slide.subtitle.slice(0, caps.subtitle).trim(),
@@ -94,6 +95,7 @@ export function normalizeSlide(slide: Slide): Slide {
     visual: slide.visual.slice(0, caps.visual),
     notes: slide.notes.slice(0, caps.notes)
   };
+  return parseDeckSlide(out) ? out : { ...out, title: 'Untitled slide' };
 }
 
 export const normalizeSlides = (slides: readonly Slide[]): Slide[] => slides.map(normalizeSlide);

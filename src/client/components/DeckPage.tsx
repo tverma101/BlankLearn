@@ -186,45 +186,45 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, showToast, 
               </button>
               {onAsk && (
                 <>
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() =>
-                onAsk(
-                  'Review this presentation: say in a few lines what works and what to fix (clarity, order, too much text, missing visuals). Then save an improved version as a new deck with create_presentation in the same folder. Keep my original.',
-                  deckContext(deck)
-                )
-              }
-            >
-              Ask AI to improve it
-            </button>
-            <button
-              type="button"
-              className="btn btn-link"
-              onClick={() => onAsk('Quiz me on this presentation, one question at a time.', deckContext(deck))}
-            >
-              Quiz me on it
-            </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() =>
+                      onAsk(
+                        'Review this presentation: say in a few lines what works and what to fix (clarity, order, too much text, missing visuals). Then save an improved version as a new deck with create_presentation in the same folder. Keep my original.',
+                        deckContext(deck)
+                      )
+                    }
+                  >
+                    Ask AI to improve it
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-link"
+                    onClick={() => onAsk('Quiz me on this presentation, one question at a time.', deckContext(deck))}
+                  >
+                    Quiz me on it
+                  </button>
                 </>
               )}
             </div>
 
             <div className="deck-danger-zone">
-          {confirmDelete ? (
-            <>
-              <span>Delete this presentation?</span>
-              <button type="button" className="btn btn-danger" onClick={remove}>
-                Delete
-              </button>
-              <button type="button" className="btn btn-link" onClick={() => setConfirmDelete(false)}>
-                Cancel
-              </button>
-            </>
-          ) : (
-            <button type="button" className="btn btn-link btn-danger" onClick={() => setConfirmDelete(true)}>
-              Delete presentation
-            </button>
-          )}
+              {confirmDelete ? (
+                <>
+                  <span>Delete this presentation?</span>
+                  <button type="button" className="btn btn-danger" onClick={remove}>
+                    Delete
+                  </button>
+                  <button type="button" className="btn btn-link" onClick={() => setConfirmDelete(false)}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="btn btn-link btn-danger" onClick={() => setConfirmDelete(true)}>
+                  Delete presentation
+                </button>
+              )}
             </div>
           </>
         )}

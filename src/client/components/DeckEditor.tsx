@@ -16,7 +16,7 @@ import {
   type SlideField
 } from '../deckSlides';
 import { useSaveProblem } from '../saveHealth';
-import type { Layout, Slide } from '../visuals/artifacts/design';
+import { readSlide, type Layout, type Slide } from '../visuals/artifacts/design';
 import { SlideFace } from './visuals/artifacts/design';
 import type { ToastValue } from './Toast';
 
@@ -245,6 +245,9 @@ export default function DeckEditor({ deck, showToast, onDone }: Props) {
   };
 
   const caps = DECK_SLIDE_CAPS;
+  // Through the reader's own parser, so the preview never shows a layout or a visual the finished slide will not.
+  const stored = normalizeSlide(slide);
+  const preview = readSlide(stored, at === 0) ?? { ...stored, visual: '' };
   const fieldControl = (field: SlideField) => {
     const label = FIELD_LABEL[field];
     if (field === 'points')
@@ -275,7 +278,13 @@ export default function DeckEditor({ deck, showToast, onDone }: Props) {
             placeholder={field === 'visual' ? '```chart\n…\n```' : undefined}
             onChange={(event) => patch({ [field]: event.target.value } as Partial<Slide>)}
           />
-          {field === 'visual' && <span className="deck-edit-hint">Markdown, usually a chart or diagram code block.</span>}
+          {field === 'visual' && (
+            <span className="deck-edit-hint">
+              {stored.visual.trim() && !preview.visual
+                ? 'This cannot be drawn yet, so the slide leaves it out. Use one chart or diagram code block.'
+                : 'One chart or diagram code block.'}
+            </span>
+          )}
         </label>
       );
     if (field === 'quote')
@@ -307,7 +316,6 @@ export default function DeckEditor({ deck, showToast, onDone }: Props) {
     );
   };
 
-  const preview = normalizeSlide(slide);
   const status = conflict
     ? 'Not saved'
     : saveProblem
@@ -376,14 +384,14 @@ export default function DeckEditor({ deck, showToast, onDone }: Props) {
             <button type="button" className="btn btn-outline btn-sm" aria-label={`Duplicate slide ${at + 1}`} disabled={atLimit} onClick={duplicate}>
               Duplicate
             </button>
-            <button type="button" className="btn btn-link btn-danger btn-sm" aria-label={`Delete slide ${at + 1}`} disabled={slides.length <= 1} onClick={removeSelected}>
-              Delete slide
-            </button>
             <button type="button" className="btn btn-outline btn-sm" aria-label={`Move slide ${at + 1} up`} disabled={at === 0} onClick={() => move(-1)}>
               Move up
             </button>
             <button type="button" className="btn btn-outline btn-sm" aria-label={`Move slide ${at + 1} down`} disabled={at === slides.length - 1} onClick={() => move(1)}>
               Move down
+            </button>
+            <button type="button" className="btn btn-link btn-danger btn-sm" aria-label={`Delete slide ${at + 1}`} disabled={slides.length <= 1} onClick={removeSelected}>
+              Delete slide
             </button>
           </div>
           {atLimit && <p className="deck-edit-hint">This presentation already has {MAX_DECK_SLIDES} slides, the maximum.</p>}
@@ -391,6 +399,20 @@ export default function DeckEditor({ deck, showToast, onDone }: Props) {
         </div>
 
         <div className="deck-edit-form-col">
+          <div className="deck-edit-preview">
+            <h4 className="deck-edit-preview-title">Preview</h4>
+            <div className={`dz-frame dz-theme dz-theme-${deck.theme}`}>
+              <div
+                className="dz-stage"
+                role="group"
+                aria-roledescription="slide"
+                aria-label={`Slide ${at + 1} of ${slides.length} preview${preview.title ? `: ${preview.title}` : ''}`}
+              >
+                <SlideFace slide={preview} n={at + 1} total={slides.length} />
+              </div>
+            </div>
+          </div>
+
           <form
             className="deck-edit-form"
             aria-label={`Slide ${at + 1} settings`}
@@ -414,24 +436,8 @@ export default function DeckEditor({ deck, showToast, onDone }: Props) {
             {SLIDE_LAYOUT_FIELDS[slide.layout].map(fieldControl)}
             {fieldControl('notes')}
           </form>
-
-          <div className="deck-edit-preview">
-            <h4 className="deck-edit-preview-title">Preview</h4>
-            <div className={`dz-frame dz-theme dz-theme-${deck.theme}`}>
-              <div
-                className="dz-stage"
-                role="group"
-                aria-roledescription="slide"
-                aria-label={`Slide ${at + 1} of ${slides.length} preview${preview.title ? `: ${preview.title}` : ''}`}
-              >
-                <SlideFace slide={preview} n={at + 1} total={slides.length} />
-              </div>
-            </div>
-          </div>
         </div>
       </div>
     </div>
   );
 }
-
-

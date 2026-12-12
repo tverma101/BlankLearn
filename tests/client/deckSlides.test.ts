@@ -113,6 +113,11 @@ describe('slide caps', () => {
     expect(normalizeSlides([slide({ layout: 'weird' as Slide['layout'] })])[0]!.layout).toBe('points');
   });
 
+  it('keeps an emptied slide, and its notes, through a reload', () => {
+    const emptied = normalizeSlide(slide({ title: ' ', notes: 'Say this.' }));
+    expect(parseDeckSlide(emptied)).toMatchObject({ title: 'Untitled slide', notes: 'Say this.' });
+  });
+
   it('keeps a blank-deck slide and a fresh slide readable after a reload', () => {
     expect(parseDeckSlide(blankSlide())).not.toBeNull();
     const deck = createBlankDeck();

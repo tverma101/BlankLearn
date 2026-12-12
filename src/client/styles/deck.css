@@ -27,7 +27,8 @@
 .deck-slide-item[aria-current='true'] { border-color: var(--rose); box-shadow: inset 3px 0 0 var(--rose); }
 .deck-slide-n { color: var(--fg-2); font-variant-numeric: tabular-nums; min-width: 1.4em; flex: none; }
 .deck-slide-name { overflow-wrap: anywhere; }
-.deck-slide-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.deck-slide-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.deck-slide-actions .btn-link { justify-self: start; }
 .deck-edit-form-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .deck-edit-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .deck-edit-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--fg-2); min-width: 0; }
