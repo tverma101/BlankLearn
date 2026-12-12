@@ -75,6 +75,7 @@ function context(overrides: Partial<ToolContext> = {}) {
     undoItem: vi.fn(() => true),
     setStarred: vi.fn(() => true),
     openRoute: vi.fn(() => true),
+    offerChoices: vi.fn(() => true),
     setExamSettings: vi.fn(() => true),
     setDifficulty: vi.fn(() => true),
     linkNoteToSet: vi.fn(),
@@ -135,6 +136,11 @@ const EXAMPLES: Record<string, { valid: unknown; invalid: unknown; error: RegExp
   list_due: { valid: {}, invalid: 'nope', error: /arguments: / },
   create_set_from_note: { valid: { noteId: 'note00001' }, invalid: { noteId: '../etc' }, error: /noteId: / },
   open_screen: { valid: { destination: '#/review' }, invalid: { destination: 'https://evil.example' }, error: /destination: / },
+  offer_choices: {
+    valid: { choices: [{ label: 'Quiz me' }, { label: 'Make flashcards', send: 'Make 10 flashcards' }] },
+    invalid: { choices: [{ label: 'Only one' }] },
+    error: /choices: /
+  },
   star_cards: { valid: { setId: SAMPLE.id, cardIds: [SAMPLE_CARDS[0]!.id], starred: true }, invalid: { setId: SAMPLE.id, cardIds: ['nope'], starred: true }, error: /cardIds\.0: / },
   set_exam_plan: { valid: { kind: 'set', id: SAMPLE.id, examDate: '2027-01-15' }, invalid: { kind: 'set', id: SAMPLE.id, examCapacity: 0 }, error: /examCapacity: / },
   set_difficulty: { valid: { setId: SAMPLE.id, level: 'expert' }, invalid: { setId: SAMPLE.id, level: 'hard' }, error: /level: / },
@@ -466,6 +472,25 @@ describe('study tools (screen parity)', () => {
     expect(ctx.openRoute).toHaveBeenCalledWith('#/review');
     expect(await runTool('open_screen', { destination: `#/set/${SAMPLE.id}/learn` }, ctx)).toMatchObject({ href: `#/set/${SAMPLE.id}/learn` });
     expect(await runTool('open_screen', { destination: '#/set/ffffffff/learn' }, ctx)).toMatchObject({ error: expect.stringContaining('Nothing saved has the id ffffffff') });
+  });
+
+  it('offer_choices shows checked choices and rejects unknown launch targets', async () => {
+    const ctx = context();
+    const shown = (await runTool(
+      'offer_choices',
+      { choices: [{ label: 'Quiz me' }, { label: 'Start quiz', open: '#/quiz/quiz00001' }] },
+      ctx
+    )) as Record<string, any>;
+    expect(shown.choices).toEqual(['Quiz me', 'Start quiz']);
+    expect(ctx.offerChoices).toHaveBeenCalledWith([
+      { label: 'Quiz me' },
+      { label: 'Start quiz', href: '#/quiz/quiz00001' }
+    ]);
+    const bad = (await runTool('offer_choices', { choices: [{ label: 'Go' }, { label: 'Start', open: '#/quiz/nope0001' }] }, ctx)) as Record<
+      string,
+      any
+    >;
+    expect(bad.error).toContain('points at nothing saved');
   });
 
   it('star_cards verifies card ids before starring; set_exam_plan and set_difficulty pass settings through', async () => {

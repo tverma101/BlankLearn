@@ -15,6 +15,7 @@ import { noteMarkdown, noteTitle } from '../notes';
 import { dueQuizQuestions } from '../quizzes';
 import { activeReviewItems } from '../progress';
 import type { RegisteredTool, ToolContext } from './tools';
+import { isChoiceHref, parseChoices } from './choices';
 
 const MAX_CARDS_OUT = 200;
 const MAX_NOTES_BYTES = 100 * 1024;
@@ -226,6 +227,79 @@ const openScreen: RegisteredTool<{ destination: string }> = {
     if (!context.openRoute) throw new Error('Opening screens is not available here. Give the learner the link instead.');
     if (!context.openRoute(href)) throw new Error('That screen could not be opened. Give the learner the link instead.');
     return { href };
+  }
+};
+
+type OfferChoicesInput = { choices: Array<string | { label: string; send?: string; open?: string }> };
+
+const offerChoicesTool: RegisteredTool<OfferChoicesInput> = {
+  name: 'offer_choices',
+  description:
+    'Show 2-5 tappable choice buttons under your reply. Tapping one sends its text as the learner\u2019s next message, which you then act on with the normal add-only tools — so offer, then stop; do not also do that work in this reply. Use when the request is ambiguous instead of guessing, and after explaining something when a quiz, flashcards or a diagram would help next (briefly, not every turn). Each choice has a short label and what tapping sends (send; defaults to the label). A choice may instead carry open with an in-app address (#/quiz/<id>, #/set/<id>/learn, …) to open that screen when tapped, e.g. {"label": "Start quiz", "open": "#/quiz/<id>"}. Nothing is saved by this tool.',
+  schema: {
+    type: 'object',
+    properties: {
+      choices: {
+        type: 'array',
+        minItems: 2,
+        maxItems: 5,
+        items: {
+          type: 'object',
+          properties: {
+            label: { type: 'string', maxLength: 80, description: 'The button text.' },
+            send: { type: 'string', maxLength: 300, description: 'What tapping sends as the learner\u2019s message. Defaults to the label.' },
+            open: { type: 'string', maxLength: 80, description: 'An in-app address to open instead, like #/quiz/<id> or #/set/<id>/learn.' }
+          },
+          required: ['label']
+        }
+      }
+    },
+    required: ['choices']
+  },
+  validate: z.object({
+    choices: z
+      .array(
+        z.union([
+          z.string().trim().min(1).max(80),
+          z.object({
+            label: z.string().trim().min(1).max(80),
+            send: z.string().trim().min(1).max(300).optional(),
+            open: z.string().trim().max(80).optional()
+          })
+        ])
+      )
+      .min(2)
+      .max(5)
+  }),
+  permission: 'read',
+  summary: ({ choices }) => {
+    const labels = parseChoices(choices)
+      .slice(0, 2)
+      .map((c) => quote(c.label));
+    return `Offer ${plural(choices.length, 'choice')}${labels.length ? `: ${labels.join(', ')}` : ''}`;
+  },
+  handler: async ({ choices }, context) => {
+    const parsed = parseChoices(choices);
+    if (parsed.length < 2) throw new Error('Offer at least two different choices.');
+    for (const choice of parsed) {
+      if (!choice.href) continue;
+      if (!isChoiceHref(choice.href)) throw new Error(`Choice ${quote(choice.label)} has an address that is not in the app: ${choice.href}.`);
+      const [head, id] = choice.href.replace(/^#\//, '').split('/').filter(Boolean);
+      const known =
+        head === 'set'
+          ? context.sets().some((s) => s.id === id)
+          : head === 'folder'
+            ? context.folders().some((f) => f.id === id)
+            : head === 'note'
+              ? context.notes().some((n) => n.id === id)
+              : head === 'quiz'
+                ? context.quizzes().some((q) => q.id === id)
+                : true;
+      if (!known) throw new Error(`Choice ${quote(choice.label)} points at nothing saved (id ${id}). Call list_library or list_sets for ids.`);
+    }
+    if (!context.offerChoices) throw new Error('Tappable choices are not available here. Ask in words instead.');
+    if (!context.offerChoices(parsed)) throw new Error('Those choices could not be shown.');
+    return { choices: parsed.map((c) => c.label) };
   }
 };
 
@@ -474,6 +548,7 @@ export const STUDY_TOOLS: readonly RegisteredTool<any>[] = [
   listDue,
   createSetFromNote,
   openScreen,
+  offerChoicesTool,
   starCards,
   setExamPlan,
   setDifficulty,

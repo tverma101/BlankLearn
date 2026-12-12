@@ -59,6 +59,8 @@ export type ToolContext = {
   setExamSettings?: (kind: 'set' | 'folder', id: string, change: { examDate?: string | null; examCapacity?: number | null }) => boolean;
   setDifficulty?: (setId: string, level: number) => boolean;
   linkNoteToSet?: (noteId: string, setId: string) => void;
+  /** Show tappable choices under the reply (offer_choices). */
+  offerChoices?: (choices: import('./choices').ChoiceOption[]) => boolean;
   reportProgress?: (text: string) => void;
   /** Run one memory operation with Undo registered (Assistant); absent falls back to the store directly. */
   memoryApply?: (op: MemoryOp) => unknown;
@@ -558,7 +560,7 @@ const QUESTIONS_JSON = {
   items: {
     type: 'object',
     properties: {
-      prompt: { type: 'string', maxLength: 2000 },
+      prompt: { type: 'string', maxLength: 6000 },
       choices: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'string', maxLength: 500 } },
       answer: { type: 'number', minimum: 0, description: '0-based index of the right choice.' },
       why: { type: 'string', maxLength: 1000 }
