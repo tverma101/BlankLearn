@@ -695,7 +695,9 @@ kbd + kbd { margin-left: 2px; }
   background: var(--card-strong);
   color: var(--fg);
 }
-.lead-badge.is-ok { background: var(--ok); color: #fff; }
+/* White on the dark theme's bright green is only 1.9:1; near-black ink passes on it, so only light theme keeps white below. */
+.lead-badge.is-ok { background: var(--ok); color: var(--on-mode); }
+:root[data-theme='light'] .lead-badge.is-ok { color: var(--white); }
 .lead-badge.is-new { background: transparent; color: var(--fg-3); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .lead-go { font-weight: 500; white-space: nowrap; color: var(--fg); }
 .lead-go::after { content: ' →' / ''; }
