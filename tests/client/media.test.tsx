@@ -40,7 +40,7 @@ describe('card media (#286)', () => {
       spy.mockRestore();
     }
     expect(saved!.markdown).toMatch(/media:[a-z0-9]{6,24}/);
-    expect(unsavedEntries().map((entry) => entry.key)).toEqual([mediaKey(saved!.id)]);
+    expect(Object.keys(unsavedEntries())).toEqual([mediaKey(saved!.id)]);
     expect(mediaDataUrl(saved!.id)).toBeNull();
     expect(await retryUnsaved()).toBe(true);
     expect(mediaDataUrl(saved!.id)).toMatch(/^data:image\/png;base64,/);
