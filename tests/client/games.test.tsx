@@ -276,6 +276,21 @@ describe('arcade game', () => {
     expect(await screen.findByText('Paused')).toBeTruthy();
   });
 
+  it('keys 1-4 and P work while focus is on a game bar button', async () => {
+    render(<Arcade cards={CARDS} best={null} random={mulberry32(9)} timeMs={60_000} feedbackMs={20} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    const calm = screen.getByRole('button', { name: /Calm mode/ });
+    calm.focus();
+    const asked = askedCard();
+    const second = optionButtons()[1]!;
+    const secondCard = CARDS.find((c) => second.textContent?.includes(c.definition))!;
+    fireEvent.keyDown(calm, { key: '2' });
+    expect(await screen.findByText(secondCard.id === asked.id ? /Right\./ : /Not that one\./)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/Question 2 \/ 5/)).toBeTruthy());
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Pause' }), { key: 'p' });
+    expect(await screen.findByText('Paused')).toBeTruthy();
+  });
+
   it('calm mode keeps the prompt still and shows the countdown as numbers', () => {
     const frames = fakeFrames();
     render(<Arcade cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} feedbackMs={20} reducedMotion />);
@@ -355,6 +370,17 @@ describe('blocks game', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
     await waitFor(() => expect(screen.getByText(/Card 2 \/ 5/)).toBeTruthy());
     expect(document.querySelectorAll('.blocks-cell.is-just-placed').length).toBeGreaterThan(0);
+  });
+
+  it('digits answer while focus is on the Pause button', async () => {
+    render(<Blocks cards={CARDS} best={null} random={mulberry32(21)} feedbackMs={20} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+    const pause = screen.getByRole('button', { name: 'Pause' });
+    pause.focus();
+    const asked = askedCard();
+    const correctIndex = optionButtons().findIndex((b) => b.textContent?.includes(asked.definition));
+    fireEvent.keyDown(pause, { key: String(correctIndex + 1) });
+    expect(await screen.findByText(/a piece is yours/)).toBeTruthy();
   });
 
   it('pause stops play until resumed', () => {
