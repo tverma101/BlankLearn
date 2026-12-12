@@ -2,7 +2,7 @@
  * One note as a page: a big title, Markdown you write with the text saved as
  * you type, and a Read view. A set is only made when you press its button.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { editNote, noteMarkdown, noteStore, noteTitle, type Note } from '../notes';
 import { capTextGrowth } from '../capText';
 import { fileStem } from '../cardIO';
@@ -87,6 +87,11 @@ export default function NotePage(props: NotePageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note]);
 
+  // Counting a 200KB body allocates a word array per keystroke (~0.8ms);
+  // the count is display-only, so let React defer it off the typing path.
+  const deferredBody = useDeferredValue(body);
+  const words = wordCount(deferredBody);
+
   if (!note) {
     return (
       <section className="note-page" aria-label="Note not found">
@@ -105,7 +110,6 @@ export default function NotePage(props: NotePageProps) {
     );
   }
 
-  const words = wordCount(body);
   const linkedSet = note.setId ? sets.find((s) => s.id === note.setId) : undefined;
   /** The note as it stands now, local typing included. */
   const current = (): Note => ({ ...note, title, body });
