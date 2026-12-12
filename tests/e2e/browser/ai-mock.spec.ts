@@ -9,7 +9,7 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
   await page.getByRole('button', { name: 'Local server' }).click();
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
   await page.getByRole('button', { name: 'Load list' }).click();
-  await expect(page.getByText('10 models found.')).toBeVisible();
+  await expect(page.getByText('11 models found.')).toBeVisible();
 
   // Text creation.
   await page.getByRole('checkbox', { name: 'mock-text' }).check();
@@ -91,4 +91,61 @@ test('Ask AI draws a streamed diagram, chart, graph and progress view without lo
   await expect(page.getByRole('figure', { name: 'Your progress · All sets' })).toContainText('Nothing is scheduled yet');
   await expect(page.getByText(/Couldn’t draw/)).toHaveCount(0);
   expect(outside).toEqual([]);
+});
+
+test('Ask AI memory: a save shows its card with Undo, the next chat sends the snapshot, and this-chat off omits it', async ({ page, request }) => {
+  const requests = async () =>
+    (await (await request.get('http://127.0.0.1:4319/__requests')).json()) as Array<{
+      url: string;
+      body?: { messages?: Array<{ role?: string; content?: unknown }>; tools?: Array<{ function?: { name?: string } }> };
+    }>;
+  const chats = (list: Awaited<ReturnType<typeof requests>>) => list.filter((r) => r.url === '/v1/chat/completions');
+
+  await page.goto('/#/settings/ai');
+  await page.getByRole('button', { name: 'Local server' }).click();
+  await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
+  await page.getByRole('button', { name: 'Load list' }).click();
+  await page.getByRole('checkbox', { name: 'mock-memory' }).check();
+  await page.getByRole('button', { name: 'Make mock-memory the default' }).click();
+  await page.goto('/#/ask');
+
+  // The model saves a memory: the card shows the entry with Undo.
+  await page.getByLabel('Message').fill('____memory_add____ Please remember my exam');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText(/Remembered:/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Undo' }).first()).toBeVisible();
+  await expect(page.getByText('Saved to memory.', { exact: true }).first()).toBeVisible();
+  const firstChat = chats(await requests());
+  const firstBody = JSON.stringify(firstChat[firstChat.length - 2]?.body ?? {});
+  expect(firstBody).not.toContain('Learner is studying cell biology'); // frozen snapshot predates the save
+
+  // Undo really removes the entry, and asking again saves it again.
+  await page.getByRole('button', { name: 'Undo' }).first().click();
+  await expect(page.getByText('Undone.', { exact: true }).first()).toBeVisible();
+  await page.getByLabel('Message').fill('____memory_add____ Once more');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Saved to memory.', { exact: true }).last()).toBeVisible();
+
+  // A new chat's first request carries the frozen snapshot and offers the tool.
+  await page.getByRole('button', { name: 'New chat' }).click();
+  const beforeNew = chats(await requests()).length;
+  await page.getByLabel('Message').fill('____memory_add____ What am I studying?');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Saved to memory.', { exact: true }).last()).toBeVisible();
+  const newChatBody = JSON.stringify(chats(await requests())[beforeNew]?.body ?? {});
+  expect(newChatBody).toContain('Learner is studying cell biology and has an exam on 12 June');
+  expect(newChatBody).toContain('"name":"memory"');
+
+  // "Don't use memory in this chat": no snapshot and no memory tool offered.
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await page.getByRole('button', { name: 'Study actions' }).click();
+  await page.getByRole('menuitem', { name: /use memory in this chat/i }).click();
+  const beforeOff = chats(await requests()).length;
+  await page.getByLabel('Message').fill('____memory_add____ Anything?');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Saved to memory.', { exact: true }).last()).toBeVisible();
+  const offBody = JSON.stringify(chats(await requests())[beforeOff]?.body ?? {});
+  expect(offBody).not.toContain('Learner is studying cell biology and has an exam on 12 June');
+  expect(offBody).not.toContain('"name":"memory"');
+  expect(offBody).not.toContain('"name":"search_past_chats"');
 });

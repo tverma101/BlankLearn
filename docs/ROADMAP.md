@@ -55,6 +55,7 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 |---|---|---|
 | Notes, cards and quiz from a topic or file | Quizlet, Knowt, Gizmo | Have |
 | Chat that makes and files things for you | Knowt | Have |
+| Persistent memory across chats | Hermes Agent | Have; Settings → AI → Memory |
 | Pick any AI (OpenAI, Claude, Gemini, OpenRouter, local) | none of these | Have |
 | Big documents in one go | NotebookLM | Multi-part jobs finish; a single prompt is still bounded by the provider's context |
 | Replies that can't come back broken or cut off | | [#278](https://github.com/tverma101/BlankLearn/issues/278) |

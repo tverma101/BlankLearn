@@ -80,7 +80,7 @@ describe('chat study actions', () => {
     const menu = screen.getByRole('menu', { name: 'Study actions' });
     const items = within(menu).getAllByRole('menuitem');
     expect(items.map((i) => i.querySelector('.as-menu-label')?.textContent)).toEqual([
-      'Make a study pack', 'Make flashcards', 'Explain simply', 'Memory tricks', 'Quiz me', 'Make a quiz', 'Teach it back', 'Ask me why', 'Study plan', 'Attach notes'
+      'Make a study pack', 'Make flashcards', 'Explain simply', 'Memory tricks', 'Quiz me', 'Make a quiz', 'Teach it back', 'Ask me why', 'Study plan', 'Attach notes', "Don't use memory in this chat"
     ]);
     expect(document.activeElement).toBe(items[0]);
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
@@ -89,7 +89,7 @@ describe('chat study actions', () => {
     expect(document.activeElement).toBe(items[3]);
     fireEvent.keyDown(menu, { key: 'ArrowUp' });
     fireEvent.keyDown(menu, { key: 'End' });
-    expect(document.activeElement).toBe(items[9]);
+    expect(document.activeElement).toBe(items[10]); // End: last item, the memory toggle
     fireEvent.click(items[4]!);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(box().value).toBe(actionPrompt('quiz', false));

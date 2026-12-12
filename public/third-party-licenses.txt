@@ -24,3 +24,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Memory design
+The two bounded stores, frozen prompt snapshot, budgeting errors and past-chat search in Ask AI's memory (src/client/ai/memory.ts) are adapted from the design of Hermes Agent by Nous Research (MIT, https://github.com/NousResearch/hermes-agent). No text is copied from it.

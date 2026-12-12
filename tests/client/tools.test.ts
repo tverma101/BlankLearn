@@ -139,7 +139,9 @@ const EXAMPLES: Record<string, { valid: unknown; invalid: unknown; error: RegExp
   set_exam_plan: { valid: { kind: 'set', id: SAMPLE.id, examDate: '2027-01-15' }, invalid: { kind: 'set', id: SAMPLE.id, examCapacity: 0 }, error: /examCapacity: / },
   set_difficulty: { valid: { setId: SAMPLE.id, level: 'expert' }, invalid: { setId: SAMPLE.id, level: 'hard' }, error: /level: / },
   merge_sets: { valid: { setIds: [SAMPLE.id, LONG.id] }, invalid: { setIds: [SAMPLE.id] }, error: /setIds: / },
-  duplicate_item: { valid: { kind: 'quiz', id: 'quiz00001' }, invalid: { kind: 'folder', id: 'quiz00001' }, error: /kind: / }
+  duplicate_item: { valid: { kind: 'quiz', id: 'quiz00001' }, invalid: { kind: 'folder', id: 'quiz00001' }, error: /kind: / },
+  memory: { valid: { action: 'add', target: 'user', content: 'Exam on 12 June' }, invalid: { action: 'add', target: 'user' }, error: /content/ },
+  search_past_chats: { valid: { query: 'cells' }, invalid: { query: ' ' }, error: /query/ }
 };
 
 describe('the tool registry (AI-5)', () => {
@@ -149,7 +151,16 @@ describe('the tool registry (AI-5)', () => {
       expect(tool.schema.type).toBe('object');
       expect(schemaKeys(tool.schema).every((k) => ALLOWED.has(k) || /^[a-zA-Z]+$/.test(k))).toBe(true);
       expect(schemaKeys(tool.schema)).not.toContain('additionalProperties');
-      const shape = (tool.validate as unknown as z.ZodObject<z.ZodRawShape>).shape;
+      const rawValidate = tool.validate as unknown as { shape?: z.ZodRawShape; _def?: { innerType?: unknown } };
+      const shape = ((): z.ZodRawShape => {
+        let current: unknown = rawValidate;
+        while (current && typeof current === 'object') {
+          const s = (current as { shape?: z.ZodRawShape }).shape;
+          if (s) return s;
+          current = (current as { _def?: { innerType?: unknown } })._def?.innerType;
+        }
+        return {};
+      })();
       expect(Object.keys((tool.schema.properties as object) ?? {}).sort()).toEqual(Object.keys(shape).sort());
       expect(['read', 'write']).toContain(tool.permission);
       const ok = prepareCall(tool.name, EXAMPLES[tool.name]!.valid, context());

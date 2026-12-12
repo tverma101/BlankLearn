@@ -19,6 +19,7 @@ import { downloadTextFile } from '../exportAnki';
 import { routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from '../route';
 import type { Appearance, NavStyle, Settings as SettingsValue } from '../settings';
 import AiConnections from './AiConnections';
+import MemorySettings from './MemorySettings';
 import PrivacyNote from './PrivacyNote';
 
 const SECTIONS = SETTINGS_SECTIONS.map((id) => ({ id, label: SETTINGS_LABELS[id] }));
@@ -515,6 +516,8 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   onChange={(v) => onChange({ ...settings, ai: { ...settings.ai, explainerEnabled: v === 'on' } })}
                 />
               </Row>
+            
+              <MemorySettings ai={settings.ai} onAiChange={(ai) => onChange({ ...settings, ai })} />
             </section>
           )}
 
@@ -545,9 +548,19 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   your message or request, the notes you attach or it looks up for you, and, in Ask AI, the titles and ids of your folders, notes, sets and quizzes so answers can link to them.
                   It can save new notes, sets, quizzes and folders for you, move them, and change study settings like stars, exam dates and difficulty, each with Undo; it can never delete or overwrite your work.
                 </p>
+                <h4 className="settings-sub">Memory</h4>
+                <p>
+                  Ask AI keeps two small notebooks in this browser: its own study notes, and what you tell it about you (the name to use,
+                  your level, goals and exam dates). At the start of each new chat the notebooks are sent to the provider you connected, so
+                  the AI is not lost every time; changes made during a chat appear from the next one. The AI may add, change or remove memory
+                  entries, each shown as a card with Undo, and you can read, edit or clear both notebooks in Settings → AI → Memory. Memory
+                  holds no keys or passwords, is included in backups, and is cleared by Delete everything. One chat can turn memory off
+                  from its + menu.
+                </p>
                 <h4 className="settings-sub">Credits</h4>
                 <p>
-                  Explainer style adapted from ayghri's open-source answer-style skill (MIT).{' '}
+                  Explainer style adapted from ayghri's open-source answer-style skill (MIT). Memory design adapted from Hermes Agent by
+                  Nous Research (MIT).{' '}
                   <a href={`${import.meta.env.BASE_URL}third-party-licenses.txt`} target="_blank" rel="noreferrer noopener">
                     Third-party licences
                   </a>

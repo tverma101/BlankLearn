@@ -21,6 +21,8 @@ import { allDifferent, MAX_CHOICE, MAX_PROMPT, MAX_WHY, type Quiz, type QuizQues
 import type { RecentQuiz } from '../recent';
 import type { SetProgress } from '../studyStore';
 import { STUDY_TOOLS } from './studyTools';
+import { MEMORY_TOOLS } from './memoryTools';
+import type { MemoryOp, PastChatHit } from './memory';
 
 export type ToolPermission = 'read' | 'write';
 
@@ -58,6 +60,10 @@ export type ToolContext = {
   setDifficulty?: (setId: string, level: number) => boolean;
   linkNoteToSet?: (noteId: string, setId: string) => void;
   reportProgress?: (text: string) => void;
+  /** Run one memory operation with Undo registered (Assistant); absent falls back to the store directly. */
+  memoryApply?: (op: MemoryOp) => unknown;
+  /** Search saved Ask AI chats (Assistant, from live threads); absent searches the stored conversations. */
+  searchPastChats?: (query: string) => PastChatHit[];
   signal?: AbortSignal;
 };
 
@@ -802,7 +808,8 @@ export const TOOLS: readonly RegisteredTool<any>[] = [
   createQuizTool,
   createStudyPacks,
   moveToFolder,
-  ...STUDY_TOOLS
+  ...STUDY_TOOLS,
+  ...MEMORY_TOOLS
 ];
 
 export function findTool(name: string): RegisteredTool<unknown> | undefined {
