@@ -312,7 +312,8 @@ describe('command palette', () => {
     render(<App />);
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const input = await screen.findByRole('combobox', { name: 'Go to a screen, set or action' });
-    expect(document.activeElement).toBe(input);
+    // The palette loads on demand, so its focus can land a moment after it appears.
+    await waitFor(() => expect(document.activeElement).toBe(input));
     // Each set's modes appear only once you type.
     expect(screen.queryByRole('option', { name: `${titleFromMarkdown(NOTES)} · flashcards` })).toBeNull();
     fireEvent.change(input, { target: { value: 'dash' } });
