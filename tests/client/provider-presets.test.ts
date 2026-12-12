@@ -210,6 +210,12 @@ describe('Cloudflare Workers AI through the learner\'s own relay', () => {
     expect(buildModelsRequest('cloudflare', KEY, BASE).url).toBe(`${BASE}/models`);
   });
 
+  it('shows Cloudflare\'s own reason when it refuses the token', async () => {
+    const fetchImpl = vi.fn(async () => new Response('{"success":false,"errors":[{"code":10000,"message":"Authentication error"}]}', { status: 401 }));
+    const iter = streamEvents({ ...base, provider: 'cloudflare', baseUrl: BASE }, undefined, fetchImpl as unknown as typeof fetch);
+    await expect(iter.next()).rejects.toThrow(/rejected the key \(401\)\. Authentication error/);
+  });
+
   it('asks for the relay before sending anything', async () => {
     const fetchImpl = vi.fn();
     const iter = streamEvents({ ...base, provider: 'cloudflare' }, undefined, fetchImpl as unknown as typeof fetch);

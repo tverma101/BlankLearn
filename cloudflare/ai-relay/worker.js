@@ -135,7 +135,7 @@ export default {
     }
     if (pathname === '/' && request.method === 'GET') {
       return respond(
-        'BlankLearn AI relay is working. In BlankLearn, use this address followed by /ACCOUNT_ID/v1 as the server address.\n',
+        'BlankLearn AI relay is working. Paste this address into BlankLearn: Settings, AI connections, Cloudflare.\n',
         200,
         'text/plain; charset=utf-8'
       );

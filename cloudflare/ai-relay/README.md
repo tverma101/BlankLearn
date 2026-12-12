@@ -69,15 +69,12 @@ Treat the token like a password. Paste it only into BlankLearn's **Key** field. 
 
 ## Use it in BlankLearn
 
-1. Open BlankLearn **Settings**.
-2. Under AI connections, choose **Add connection**.
-3. Choose **Local server** (an OpenAI-compatible server).
-4. Set **Server** to your relay address, your Account ID, and `/v1`. For example:
-
-   `https://blanklearn-ai.example.workers.dev/YOUR_ACCOUNT_ID/v1`
-
+1. Open BlankLearn **Settings**, then **AI connections**.
+2. Choose **Cloudflare**.
+3. Set **Relay** to your Worker address.
+4. Set **Account** to your Account ID.
 5. Set **Key** to your API token.
-6. Fetch the models. Pick one. Run the connection test.
+6. Choose **Test**. Choose **Load list** to pick other models.
 
 A good first model is [`@cf/openai/gpt-oss-20b`](https://developers.cloudflare.com/workers-ai/models/gpt-oss-20b/). It supports tools, which BlankLearn's AI features use. The model list also shows each model's context size and tool support, so you can pick another.
 

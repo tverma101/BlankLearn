@@ -206,7 +206,7 @@ describe('relay guards', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/plain');
-    expect(await res.text()).toContain('/v1');
+    expect(await res.text()).toContain('Settings, AI connections, Cloudflare');
     expectCors(res);
     expect(calls).toHaveLength(0);
   });

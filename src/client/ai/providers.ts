@@ -235,7 +235,9 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     keyRequired: true,
     keyUrl: 'https://dash.cloudflare.com/profile/api-tokens',
     keyPlaceholder: 'API token',
-    filterNonChat: true
+    filterNonChat: true,
+    // Until the model list is loaded, which reports this per model.
+    toolModels: /\/gpt-oss-/i
   },
   {
     id: 'custom',
@@ -708,6 +710,8 @@ export async function describeFailure(res: Pick<Response, 'status' | 'text'>, re
         if (isRecord(err.error) && typeof err.error.message === 'string') detail = err.error.message;
         else if (typeof err.error === 'string') detail = err.error;
         else if (typeof err.message === 'string') detail = err.message;
+        // Cloudflare's own envelope: { errors: [{ message }] }.
+        else if (Array.isArray(err.errors) && isRecord(err.errors[0]) && typeof err.errors[0].message === 'string') detail = err.errors[0].message;
       }
     } catch {
       detail = raw.slice(0, 200);
