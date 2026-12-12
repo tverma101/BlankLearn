@@ -1,5 +1,5 @@
 /* A saved presentation's page (DeckPage.tsx). The slides themselves are styled by design.css. */
-.deck-page { display: flex; flex-direction: column; gap: 14px; max-width: min(1040px, 100%); }
+.deck-page { display: flex; flex-direction: column; gap: 14px; max-width: min(900px, 100%); }
 .deck-back { align-self: flex-start; margin-left: -4px; }
 .deck-kicker { margin: 0; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; color: var(--fg-2); text-transform: uppercase; }
 .deck-title-input {

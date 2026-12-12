@@ -130,7 +130,7 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, showToast }
           <FolderPicker label="Folder" value={deck.folderId} onChange={(id) => deckStore.change(deck.id, (d) => ({ ...d, folderId: id }))} />
           <span className="folder-picker">
             <label className="folder-picker-label" htmlFor="deck-theme">
-              Theme
+              Slide colours
             </label>
             <select
               id="deck-theme"

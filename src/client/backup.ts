@@ -75,6 +75,7 @@ const DROPPED_LABELS: Record<string, string> = {
   'blanklearn:folders:v1': 'folders',
   'blanklearn:notes:v1': 'notes',
   'blanklearn:quizzes:v1': 'quizzes',
+  'blanklearn:decks:v1': 'presentations',
   'blanklearn:settings:v1': 'settings',
   'blanklearn:speech:v1': 'speech preferences',
   'blanklearn:chat:v1': 'chat history',
@@ -104,6 +105,7 @@ export function backupContents(backup: Pick<FullBackup, 'entries'>): string {
     [count('blanklearn:recent:v1'), 'set', 'sets'],
     [count('blanklearn:notes:v1'), 'note', 'notes'],
     [count('blanklearn:quizzes:v1'), 'quiz', 'quizzes'],
+    [count('blanklearn:decks:v1'), 'presentation', 'presentations'],
     [count('blanklearn:folders:v1'), 'folder', 'folders']
   ];
   return parts

@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { clearRequestedChat, onChatRequest, publishChats, requestedChat } from '../ai/chatIndex';
 import { capTextGrowth } from '../capText';
 import { CANCELLED_RESULT, createdItems, resultDetail, resultHref, UNDO_MS, type ActionRecord, type AppTools } from '../ai/actions';
 import { runAgent, stopNote, type ToolRunner } from '../ai/agent';
@@ -423,7 +424,8 @@ export default function Assistant({
   if (initial.current === null) {
     const saved = loadConversations();
     const threads = saved.length ? saved : [newConversation()];
-    const active = threads.find((c) => c.id === lastActiveId) ?? threads[0]!;
+    const wanted = (page && requestedChat()) || lastActiveId;
+    const active = threads.find((c) => c.id === wanted) ?? threads[0]!;
     initial.current = { threads, activeId: active.id };
   }
   const [threads, setThreads] = useState<Conversation[]>(initial.current.threads);
@@ -1554,6 +1556,16 @@ export default function Assistant({
     setDeleteId(null);
   };
 
+  // The app sidebar lists recent chats; keep it current and open what it picks.
+  useEffect(() => publishChats(threads, activeId), [threads, activeId]);
+  const switchToRef = useRef(switchTo);
+  switchToRef.current = switchTo;
+  useEffect(() => {
+    if (!page) return;
+    clearRequestedChat();
+    return onChatRequest((id) => switchToRef.current(id));
+  }, [page]);
+
   const commitRename = (id: string) => {
     const title = renameText.replace(/\s+/g, ' ').trim().slice(0, 80);
     if (title) setThreads((list) => list.map((c) => (c.id === id ? { ...c, title, updatedAt: Date.now() } : c)));
@@ -2270,25 +2282,32 @@ export default function Assistant({
           historyButtonRef.current?.focus();
         }}
       >
-        <div className="as-page-side" ref={pageSideRef}>
-          <div className="as-head">
-            <button type="button" className="btn btn-primary btn-sm" onClick={startNew}>
-              New chat
-            </button>
-          </div>
-          {storageAlert}
+        {/* One side panel: the app sidebar. Conversations slide in over the chat behind History. */}
+        <div className="as-page-side" ref={pageSideRef} aria-hidden={!historyOpen || undefined}>
+          <p className="as-page-side-title">Conversations</p>
           {historyList}
         </div>
+        {historyOpen && (
+          <button
+            type="button"
+            className="as-page-scrim"
+            aria-label="Close conversations"
+            tabIndex={-1}
+            onClick={() => {
+              setHistoryOpen(false);
+              historyButtonRef.current?.focus();
+            }}
+          />
+        )}
         <div className="as-page-main">
           <header className="as-head">
             <button
               type="button"
               ref={historyButtonRef}
-              className="btn btn-link as-page-history-btn"
+              className="btn btn-outline btn-sm as-page-history-btn"
               aria-expanded={historyOpen}
               onClick={() => {
                 setHistoryOpen(!historyOpen);
-                // This button shows only on narrow screens, where the list slides in over the chat.
                 if (!historyOpen) requestAnimationFrame(() => pageSideRef.current?.querySelector<HTMLElement>('button, input')?.focus());
               }}
             >
@@ -2297,7 +2316,12 @@ export default function Assistant({
             <h2 id="ask-heading" className="as-title">
               Ask AI
             </h2>
+            <span className="grow" />
+            <button type="button" className="btn btn-primary btn-sm" onClick={startNew}>
+              New chat
+            </button>
           </header>
+          {storageAlert}
           {windowNote}
           {log}
           {resolved && <div className="as-composer-wrap">{composer}</div>}
