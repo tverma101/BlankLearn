@@ -53,7 +53,7 @@ import { DROPPED_EDITS_NOTICE, MODES, MODE_COLOR, ModeGrid, SetCardList, StudyMo
 import PrivacyNote from './components/PrivacyNote';
 import { enabledConnections } from './ai/connections';
 import type { AskContext } from './ai/ask';
-import { currentRoute, parseRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
+import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
 import { addAttempt, clearAllProgress, clearProgress, loadProgress, mergeProgress, saveProgress, updateStoredProgress, type SetProgress } from './studyStore';
 import { TOP_BOX, type ReviewOutcome } from '../core/review';
 import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
@@ -1547,45 +1547,7 @@ export default function App() {
         latest.current.showToast({ text: 'Took the added cards back out.' });
         return true;
       },
-      setStarred: (setId, cardIds, starred) => {
-        if (!exists(setId)) return false;
-        updateStoredProgress(setId, (p) => ({
-          ...p,
-          starred: starred ? [...new Set([...p.starred, ...cardIds])] : p.starred.filter((id) => !cardIds.includes(id))
-        }));
-        if (openSetIdRef.current === setId) studyRef.current.reload();
-        return true;
-      },
-      openRoute: (href) => {
-        openRouteRef.current(parseRoute(href));
-        return true;
-      },
-      setExamSettings: (kind, id, change) => {
-        const apply = <T extends { examDate?: string; examCapacity?: number }>(row: T): T => {
-          const next = { ...row };
-          if (change.examDate === null) delete next.examDate;
-          else if (change.examDate) next.examDate = change.examDate;
-          if (change.examCapacity === null) delete next.examCapacity;
-          else if (change.examCapacity !== undefined) next.examCapacity = change.examCapacity;
-          return next;
-        };
-        if (kind === 'folder') {
-          if (!folderStore.get(id)) return false;
-          folderStore.change(id, (f) => apply(f));
-          return true;
-        }
-        if (!exists(id)) return false;
-        updateRecent((list) => list.map((row) => (row.id === id ? apply(row) : row)));
-        return true;
-      },
-      setDifficulty: (setId, level) => {
-        if (!exists(setId)) return false;
-        updateRecent((list) => list.map((row) => (row.id === setId ? { ...row, difficulty: level } : row)));
-        return true;
-      },
-      linkNoteToSet: (noteId, setId) => {
-        if (noteStore.get(noteId)) noteStore.change(noteId, (n) => ({ ...n, setId }));
-      }
+      applyRecent: updateRecent
     };
   }, []);
 

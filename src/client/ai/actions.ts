@@ -143,11 +143,8 @@ export type AppTools = Omit<
   undoCreate: (setId: string, sourceMarkdown: string) => boolean;
   /** Put a set's edits back to `before`, if they are still exactly `after`. */
   undoAdd: (setId: string, before: CardEdits, after: CardEdits) => boolean;
-  /** Study-tool callbacks (studyTools.ts), when App supplies them. */
-  setStarred?: (setId: string, cardIds: readonly string[], starred: boolean) => boolean;
-  openRoute?: (href: string) => boolean;
-  setExamSettings?: (kind: 'set' | 'folder', id: string, change: { examDate?: string | null; examCapacity?: number | null }) => boolean;
-  setDifficulty?: (setId: string, level: number) => boolean;
+  /** App's recent-list updater, for study-tool settings applied in the lazy chat chunk. */
+  applyRecent?: (change: (list: import('../recent').RecentQuiz[]) => import('../recent').RecentQuiz[]) => void;
   linkNoteToSet?: (noteId: string, setId: string) => void;
 };
 

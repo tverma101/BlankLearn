@@ -39,6 +39,8 @@ import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, providerInfo, type AgentTurn } from '../ai/providers';
 import { prepareCall, toolDefinitions, type ToolContext } from '../ai/tools';
 import { explainerPhrase, looksLikeExplanation } from '../ai/skills/explainer';
+import { updateStoredProgress } from '../studyStore';
+import { folderStore } from '../folders';
 import { fileStem, notesFromCards, type CardPair } from '../cardIO';
 import { copyText, downloadTextFile } from '../exportAnki';
 import { AddConnection, isReady, KeyForm } from './AiConnections';
@@ -91,6 +93,35 @@ type Props = {
   /** A question asked from elsewhere in the app ("Explain this card"). */
   request: AskRequest | null;
 };
+
+function applyStars(setId: string, cardIds: readonly string[], starred: boolean): boolean {
+  updateStoredProgress(setId, (p) => ({
+    ...p,
+    starred: starred ? [...new Set([...p.starred, ...cardIds])] : p.starred.filter((id) => !cardIds.includes(id))
+  }));
+  return true;
+}
+
+function applyExamSettings(
+  app: Pick<AppTools, 'applyRecent'>,
+  kind: 'set' | 'folder',
+  id: string,
+  change: { examDate?: string | null; examCapacity?: number | null }
+): boolean {
+  const apply = <T extends object>(row: T): T => {
+    const next = { ...row, ...change } as Record<string, unknown>;
+    if (change.examDate === null) delete next.examDate;
+    if (change.examCapacity === null) delete next.examCapacity;
+    return next as T;
+  };
+  if (kind === 'folder') {
+    folderStore.change(id, (f) => apply(f));
+    return true;
+  }
+  if (!app.applyRecent) return false;
+  app.applyRecent((list) => list.map((row) => (row.id === id ? apply(row) : row)));
+  return true;
+}
 
 const CONTINUE = 'Continue exactly where you stopped.';
 
@@ -507,14 +538,14 @@ export default function Assistant({
       },
       setStarred: (setId, cardIds, starred) => {
         const before = new Set(app.progress(setId).starred);
-        const done = app.setStarred?.(setId, cardIds, starred) ?? false;
+        const done = applyStars(setId, cardIds, starred);
         if (done)
           addUndo(() => {
             const toStar = cardIds.filter((id) => before.has(id) && !starred);
             const toUnstar = cardIds.filter((id) => !before.has(id) && starred);
             let ok = true;
-            if (toStar.length) ok = (app.setStarred?.(setId, toStar, true) ?? false) && ok;
-            if (toUnstar.length) ok = (app.setStarred?.(setId, toUnstar, false) ?? false) && ok;
+            if (toStar.length) ok = applyStars(setId, toStar, true) && ok;
+            if (toUnstar.length) ok = applyStars(setId, toUnstar, false) && ok;
             return ok;
           });
         return done;
@@ -522,21 +553,24 @@ export default function Assistant({
       setExamSettings: (kind, id, change) => {
         const current = kind === 'set' ? app.sets().find((s) => s.id === id) : app.folders().find((f) => f.id === id);
         const before = { examDate: current?.examDate ?? null, examCapacity: current?.examCapacity ?? null };
-        const done = app.setExamSettings?.(kind, id, change) ?? false;
-        if (done) addUndo(() => app.setExamSettings?.(kind, id, before) ?? false);
+        const done = applyExamSettings(app, kind, id, change);
+        if (done) addUndo(() => applyExamSettings(app, kind, id, before));
         return done;
       },
       setDifficulty: (setId, level) => {
+        if (!app.applyRecent) return false;
         const before = app.sets().find((s) => s.id === setId)?.difficulty;
-        const done = app.setDifficulty?.(setId, level) ?? false;
-        if (done && before !== undefined) addUndo(() => app.setDifficulty?.(setId, before) ?? false);
-        return done;
+        app.applyRecent((list) => list.map((row) => (row.id === setId ? { ...row, difficulty: level } : row)));
+        if (before !== undefined) addUndo(() => (app.applyRecent?.((list) => list.map((row) => (row.id === setId ? { ...row, difficulty: before } : row))), true));
+        return true;
       },
       openRoute: (href) => {
-        if (!app.openRoute) return false;
         const previous = typeof window !== 'undefined' && window.location.hash.startsWith('#/') ? window.location.hash : '#/ask';
         pendingNavRef.current = href;
-        addUndo(() => app.openRoute?.(previous) ?? false);
+        addUndo(() => {
+          window.location.hash = previous;
+          return true;
+        });
         return true;
       }
     };
@@ -718,7 +752,7 @@ export default function Assistant({
       finish(body, liveRef.current);
       const nav = pendingNavRef.current;
       pendingNavRef.current = null;
-      if (nav) tools?.openRoute?.(nav);
+      if (nav) window.location.hash = nav;
     } catch (err) {
       pendingNavRef.current = null;
       const actions = settle(liveRef.current, 'Stopped before this finished.');

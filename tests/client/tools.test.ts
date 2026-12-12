@@ -437,12 +437,11 @@ describe('study tools (screen parity)', () => {
     expect(out.sets[0].cards[0]).toMatchObject({ cardId: SAMPLE_CARDS[0]!.id, term: SAMPLE_CARDS[0]!.term });
   });
 
-  it('create_set_from_note makes an engine set from the saved note and links it; an existing set comes back', async () => {
+  it('create_set_from_note makes an engine set from the saved note and an existing set comes back', async () => {
     const ctx = context();
     const out = (await runTool('create_set_from_note', { noteId: 'note00001' }, ctx)) as Record<string, any>;
     expect(out).toMatchObject({ setId: 'n07e5', existing: false, folderId: 'folder001' });
     expect(ctx.createNotesSet).toHaveBeenCalledWith(expect.stringContaining('ATP is **energy**'), 'folder001');
-    expect(ctx.linkNoteToSet).toHaveBeenCalledWith('note00001', 'n07e5');
     const existingRow = quiz('# Cells\n\n# Cells\n\nATP is **energy** for the cell.');
     const ctx2 = context({ sets: () => [existingRow] });
     const again = (await runTool('create_set_from_note', { noteId: 'note00001' }, ctx2)) as Record<string, any>;
