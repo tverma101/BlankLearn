@@ -293,6 +293,16 @@ describe('client API offline fallback', () => {
     expect(FakeWorker.calls[0]).toMatchObject({ method: 'GET', path: '/api/health' });
   });
 
+  it('reports the health probe as down while the browser is offline in a static build', async () => {
+    // The worker would always answer "ok", which would pin the connectivity
+    // indicator to online on Pages/Cloudflare builds even with no network.
+    vi.stubEnv('VITE_STATIC_ENGINE', 'true');
+    vi.stubGlobal('Worker', FakeWorker);
+    vi.stubGlobal('navigator', { onLine: false });
+    await expect(fetchHealth()).rejects.toBeInstanceOf(ApiError);
+    expect(FakeWorker.calls).toHaveLength(0);
+  });
+
   it('keeps worker problem details in a static hosting build', async () => {
     vi.stubEnv('VITE_STATIC_ENGINE', 'true');
     vi.stubGlobal('Worker', FakeWorker);
