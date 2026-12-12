@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clean } from '../../src/core/card-text';
+import { CLOZE_GAP } from '../../src/core/facts';
 import { addedCardId, applyCardEdits } from '../../src/core/facts';
 import { quizFromReply } from '../../src/client/ai/quizBlock';
 import { withExtras } from '../../src/client/ai/quizExtras';
@@ -47,6 +48,25 @@ describe('money and math', () => {
     const { container } = render(<Markdown text="Tea is $5 and cake is $10 today." />);
     expect(container.textContent).toContain('Tea is $5 and cake is $10 today.');
     expect(container.querySelector('.katex')).toBeNull();
+  });
+});
+
+describe('cloze gaps in card text', () => {
+  it('keeps a link whose text is the blank working', async () => {
+    const text = `[${CLOZE_GAP}](https://example.com/photosynthesis) converts sunlight into glucose.`;
+    const { container } = render(<Md>{text}</Md>);
+    await vi.waitFor(() => expect(container.querySelector('a')?.getAttribute('href')).toBe('https://example.com/photosynthesis'));
+    expect(container.querySelector('.gap')).toBeTruthy();
+    expect(container.textContent).not.toContain('](');
+    expect(container.textContent).not.toContain('example.com');
+  });
+
+  it('keeps an emphasised sentence with a blank inside it emphasised, without stray asterisks', async () => {
+    const text = `*In plants, ${CLOZE_GAP} converts sunlight.*`;
+    const { container } = render(<Md>{text}</Md>);
+    await vi.waitFor(() => expect(container.querySelector('em')).toBeTruthy());
+    expect(container.querySelector('.gap')).toBeTruthy();
+    expect(container.textContent).not.toContain('*');
   });
 });
 
