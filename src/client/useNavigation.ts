@@ -207,19 +207,29 @@ export function useNavigation(deps: UseNavigationDeps) {
     noteStore.change(note.id, (n) => ({ ...n, setId }));
   };
   /** Save what Make with AI made, then show it. */
-  const saveMade = async (made: { title: string; folderId: string | null; notes?: string; cards?: CardPair[]; quiz?: QuizQuestion[] }) => {
+  const saveMade = async (made: {
+    title: string;
+    folderId: string | null;
+    notes?: string;
+    cards?: CardPair[];
+    quiz?: QuizQuestion[];
+    transcript?: string;
+  }) => {
     const { title, folderId } = made;
     const setId = made.cards?.length ? await saveCards(made.cards, title, folderId) : null;
     // saveCards already said why on screen; failing here keeps the result open to try again.
     if (made.cards?.length && !setId) throw new Error('The flashcards could not be saved.');
     const note = made.notes?.trim() ? createNote({ title, body: made.notes, folderId }) : null;
+    // An audio/video transcript saves as its own editable note, never folded into the study notes.
+    const transcriptNote = made.transcript?.trim() ? createNote({ title: `${title} — transcript`, body: made.transcript, folderId }) : null;
     const quiz = made.quiz?.length ? createQuiz({ title, questions: made.quiz, folderId }) : null;
-    const saved = [note && 'notes', setId && 'flashcards', quiz && 'quiz'].filter(Boolean);
+    const saved = [note && 'notes', transcriptNote && 'transcript', setId && 'flashcards', quiz && 'quiz'].filter(Boolean);
     if (!saved.length) return;
     const folder = folders.find((f) => f.id === folderId)?.name ?? 'your library';
     showToast({ text: `Saved ${saved.join(', ').replace(/, ([^,]*)$/, ' and $1')} to ${folder}.` });
     if (saved.length > 1) openFolder(folderId);
     else if (note) goTo('note', note.id);
+    else if (transcriptNote) goTo('note', transcriptNote.id);
     else if (quiz) goTo('quiz', quiz.id);
     else if (setId) openRouteRef.current({ view: 'set', setId, mode: 'overview' });
   };

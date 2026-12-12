@@ -60,7 +60,12 @@ const MODELS = [
   { id: 'mock-recall-bad', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-401', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-429', object: 'model', owned_by: 'blanklearn-tests' },
-  { id: 'mock-memory', object: 'model', owned_by: 'blanklearn-tests', tools: true }
+  { id: 'mock-memory', object: 'model', owned_by: 'blanklearn-tests', tools: true },
+  // Source models for issue #294 (structured, so Make with AI asks for JSON): a vision model,
+  // a Gemini model routed like an aggregator id (takes a video_url part), and an audio model.
+  { id: 'mock-vision-create', object: 'model', owned_by: 'blanklearn-tests', tools: false, structured: true },
+  { id: 'google/gemini-mock-create', object: 'model', owned_by: 'blanklearn-tests', tools: false, structured: true },
+  { id: 'mock-omni-create', object: 'model', owned_by: 'blanklearn-tests', tools: false, structured: true }
 ];
 
 function cors(res: ServerResponse) {
@@ -387,6 +392,24 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
         });
         sseHead(res);
         sendChunks(res, streamed(clips.length ? `Heard ${clips.length} clip: ${described.join('; ')}.` : 'Heard no audio.'), 5);
+        return;
+      }
+      if (model === 'mock-vision-create' || model === 'google/gemini-mock-create' || model === 'mock-omni-create') {
+        // One-go Make from a picture, clip or video link: full JSON parts, plus a transcript when speech came in.
+        const wire = JSON.stringify(body.messages ?? []);
+        const reply = {
+          notes: CREATE_NOTES,
+          cards: [{ front: 'What makes ATP?', back: 'Mitochondria.' }],
+          quiz: {
+            title: 'Cells',
+            questions: [{ question: 'What makes ATP?', choices: ['Mitochondria', 'Ribosome'], answerIndex: 0, explanation: 'Mitochondria makes ATP.' }]
+          },
+          ...(wire.includes('input_audio') || wire.includes('video_url')
+            ? { transcript: 'Mitochondria makes ATP. Ribosomes make proteins.' }
+            : {})
+        };
+        sseHead(res);
+        sendChunks(res, textChunksFor(JSON.stringify(reply)), 2);
         return;
       }
       if (model === 'mock-malformed') {

@@ -9,7 +9,9 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: 'http://localhost:5173',
-    trace: 'retain-on-failure'
+    trace: 'retain-on-failure',
+    // Silent suite: no audible output, and the microphone is a fake device so recording tests need no permission or hardware.
+    launchOptions: { args: ['--mute-audio', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }
   },
   webServer: [
     {

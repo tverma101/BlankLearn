@@ -85,6 +85,7 @@ import { audioIdsToSend, audioRoomProblem, isAudioFile, MAX_MESSAGE_AUDIO_SECOND
 import ChatAudioClip, { BarIcon, ChatRecorder } from './ChatAudio';
 import { clipLength, MAX_AUDIO_PER_MESSAGE, MAX_IMAGES_PER_MESSAGE, type ChatAudioRef, type ChatImageRef } from '../ai/chat';
 import type { ChatImagePart } from '../ai/providers';
+import { hasTurnMedia, MEDIA_ASK_PROMPT, referenceSourceKinds, sourceRejection, turnMediaOf, withTurnMedia } from '../ai/sources';
 import type { QuizQuestion } from '../quizzes';
 
 /** Matches the stored-message cap in ai/chat; pasting more is cut instead of held and saved whole. */
@@ -1074,9 +1075,12 @@ export default function Assistant({
     audio: ChatAudioRef[] = []
   ) => {
     const content = text.trim();
-    if ((!content && !images.length && !audio.length) || streaming !== null || !resolved) return;
+    // Media attached in the references panel travels with this message only (never saved with it).
+    const refMedia = turnMediaOf(sentReferences);
+    const refMediaIds = sentReferences.filter((r) => r.images?.length || r.audio?.length || r.videoUrl).map((r) => r.id);
+    if ((!content && !images.length && !audio.length && !hasTurnMedia(refMedia)) || streaming !== null || !resolved) return;
     // "stop explainer" / "explainer on": settled here, in one line, never sent to the model.
-    const phrase = images.length || audio.length ? null : explainerPhrase(content);
+    const phrase = images.length || audio.length || hasTurnMedia(refMedia) ? null : explainerPhrase(content);
     if (phrase) {
       const off = phrase === 'off';
       const now = Date.now();
@@ -1233,7 +1237,7 @@ export default function Assistant({
         {
           ...target,
           system: `${system}${summaryBlock(covered)}`,
-          messages: historyTurns(recent, imageData ?? undefined),
+          messages: withTurnMedia(historyTurns(recent, imageData ?? undefined), refMedia),
           maxTokens: MAX_REPLY_TOKENS,
           ...(toolsNow ? { tools: toolsNow } : {})
         },
@@ -1275,6 +1279,8 @@ export default function Assistant({
       ]);
       if (!body && !liveRef.current.length) setError('The provider sent an empty reply. Try again.');
       finish(body, liveRef.current);
+      // The media reached the model with this message; detach it here so later turns don't resend it.
+      if (refMediaIds.length) setReferences((list) => list.filter((r) => !refMediaIds.includes(r.id)));
       const nav = pendingNavRef.current;
       pendingNavRef.current = null;
       // Let the finished reply render and save before the route change unmounts
@@ -1319,7 +1325,11 @@ export default function Assistant({
   }, [request, sets]);
 
   const canSend =
-    ready && streaming === null && !readingAudio && (draft.trim() !== '' || context !== null || pendingImages.length > 0 || pendingAudio.length > 0) && !estimate?.over;
+    ready &&
+    streaming === null &&
+    !readingAudio &&
+    (draft.trim() !== '' || context !== null || pendingImages.length > 0 || pendingAudio.length > 0 || hasTurnMedia(turnMediaOf(sentReferences))) &&
+    !estimate?.over;
   /** Drop not-yet-sent pictures and/or clips and free their stored bytes. */
   const detachAllPending = (kinds: { images: boolean; audio: boolean } = { images: true, audio: true }) => {
     const refs = [...(kinds.images ? pendingImagesRef.current : []), ...(kinds.audio ? pendingAudioRef.current : [])];
@@ -1431,6 +1441,14 @@ export default function Assistant({
 
   const submit = () => {
     if (!canSend) return;
+    // A references-panel photo, clip or video link this model cannot take is refused here, before anything is sent.
+    if (resolved) {
+      const rejection = sourceRejection(resolved.connection.type, resolved.model, referenceSourceKinds(sentReferences));
+      if (rejection) {
+        setImageError(rejection);
+        return;
+      }
+    }
     const refs = pendingImagesRef.current;
     const clips = pendingAudioRef.current;
     const blocked = {
@@ -1442,7 +1460,9 @@ export default function Assistant({
       return;
     }
     setMediaBlocked(null);
-    const text = withContext(draft, context);
+    const typed = withContext(draft, context);
+    // A source with no words of its own still becomes a transcript note, study notes, cards and a quiz.
+    const text = typed.trim() ? typed : hasTurnMedia(turnMediaOf(sentReferences)) ? MEDIA_ASK_PROMPT : typed;
     setContext(null);
     void send(text, threadSoFar, undefined, refs, clips);
   };
@@ -2039,7 +2059,13 @@ export default function Assistant({
         </p>
       )}
       {!ready && <KeyForm key={resolved.connection.id} connection={resolved.connection} onManage={onManage} />}
-      <ReferencePicker sets={sets} value={references} onChange={setReferences} label="Attach materials" />
+      <ReferencePicker
+        sets={sets}
+        value={references}
+        onChange={setReferences}
+        label="Attach materials"
+        guard={resolved ? { provider: resolved.connection.type, model: resolved.model } : undefined}
+      />
       {estimate?.over && (
         <p className="alert alert-error" role="alert">
           {overageMessage(estimate)}

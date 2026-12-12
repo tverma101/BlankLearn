@@ -27,6 +27,7 @@ describe('the local mock AI server', () => {
   it('discovers models without a key or external request', async () => {
     const models = await listModels('custom', '', mock.baseUrl);
     expect(models.map((m) => m.id)).toEqual([
+      'google/gemini-mock-create',
       'mock-401',
       'mock-429',
       'mock-chatux',
@@ -36,11 +37,13 @@ describe('the local mock AI server', () => {
       'mock-malformed',
       'mock-memory',
       'mock-omni',
+      'mock-omni-create',
       'mock-pack',
       'mock-recall',
       'mock-recall-bad',
       'mock-text',
       'mock-tool',
+      'mock-vision-create',
       'mock-visuals'
     ]);
     expect(mock.requests.at(-1)?.url).toBe('/v1/models');
