@@ -1,4 +1,4 @@
-import { clientStorage, flushClientStorage } from './clientStorage';
+import { flushClientStorage } from './clientStorage';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   BlankMetadata,
@@ -11,7 +11,7 @@ import type {
 import { MAX_CARDS, type CardEdits } from '../core/facts';
 import { ALGORITHM_VERSION } from '../core/constants';
 import { resolveDifficulty } from '../core/difficulty';
-import { ApiError, fetchCards, fetchHealth, generateCloze, gradeAnswers } from './api';
+import { ApiError, fetchCards, generateCloze, gradeAnswers } from './api';
 import { addBlank, carryAnswers, findInSource, hasOverrides, removeBlank } from './blankEdits';
 import { addCards, fileStem, fitFreshCards, mergedEdits, notesFromCards, plainTerm, type CardPair, type SetBackup } from './cardIO';
 import type { AddResult, AppTools } from './ai/actions';
@@ -28,9 +28,9 @@ import Toast, { useToast } from './components/Toast';
 import ChunkBoundary from './components/ChunkBoundary';
 import type { AskRequest } from './components/Assistant';
 import { summarizeActivity } from './activity';
-import { APPEARANCE_KEY, loadAppearance, loadSettings, saveAppearance, saveSettings, SETTINGS_KEY, type Appearance, type Settings as SettingsValue } from './settings';
+import { loadSettings, saveSettings, SETTINGS_KEY, type Settings as SettingsValue } from './settings';
 import type { ReviewSet } from './components/Review';
-import { cardsForAnswers, dueCount, msUntilNextDay, quizzesDueCount, recordOutcomes, today } from './progress';
+import { cardsForAnswers, dueCount, quizzesDueCount, recordOutcomes, today } from './progress';
 import { childFolders, createFolder, createFolderPath, folderPath, folderStore } from './folders';
 import { examSettingsForSet, validExamCapacity, validExamDate } from './exam';
 import { MEDIA_PREFIX, restoreMediaAssets, sweepOrphanMediaSoon } from './media';
@@ -40,10 +40,7 @@ import { createQuiz, quizStore, type QuizQuestion } from './quizzes';
 import { libraryTools } from './ai/libraryTools';
 import { byteLength, MAX_SOURCE_BYTES, readNotesFile, withFileTitle } from './readNotes';
 import { capTextGrowth } from './capText';
-
-/** Paste guard for the notes boxes: past this many characters the incoming text is cut (the 100 KB byte limit still decides at save). */
-const MAX_SOURCE_CHARS = 150_000;
-const PASTE_CUT_NOTICE = 'That paste was cut at 150,000 characters. Notes can be up to 100 KB; split longer text into more than one set.';
+import { COARSE_POINTER, MOD_KEY, MAX_SOURCE_CHARS, NEXT_BLANK_LEVEL, PASTE_CUT_NOTICE, SAMPLE_ID, focusBlankById, focusFirstRetry, hasHash, idForSource, restoredSetId, routeItem, useApiOnline, useMediaQuery, useRailOpen, useTheme, useTodayNumber, wordCount, type KeepAnswers, type View } from './appShared';
 
 // Kept as an App export for existing callers and tests.
 export { readNotesFile };
@@ -92,165 +89,8 @@ const QuizPage = lazy(() => import('./components/QuizPage'));
 const Review = lazy(() => import('./components/Review'));
 const Settings = lazy(() => import('./components/Settings'));
 
-/** Phones and tablets: no keyboard shortcuts or drag-and-drop to mention, and no autofocused keyboard. */
-const COARSE_POINTER =
-  typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-const MOD_KEY =
-  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
-
-const SAMPLE_ID = 'sample000';
-
-const NEXT_BLANK_LEVEL: Record<DifficultyLevel, string | null> = {
-  gentle: 'Focused',
-  focused: 'Demanding',
-  demanding: 'Expert',
-  expert: null
-};
-
-/** Answers to carry over when only the blanks change (UX-1). */
-type KeepAnswers = { blanks: readonly BlankMetadata[]; answers: Readonly<Record<string, string>> };
-function wordCount(text: string): number {
-  const trimmed = text.trim();
-  return trimmed ? trimmed.split(/\s+/).filter(Boolean).length : 0;
-}
-
-function focusBlankById(blankId: string) {
-  if (typeof document === 'undefined') return false;
-  const input = document.getElementById(`blank-${blankId}`) as HTMLInputElement | null;
-  if (!input) return false;
-  input.focus();
-  input.select?.();
-  return true;
-}
-
-function focusFirstRetry(retryIds: readonly string[]) {
-  for (const id of retryIds) {
-    if (focusBlankById(id)) return;
-  }
-}
-
-type View = Route['view'];
-/** The folder, note or quiz a route names. */
-const routeItem = (route: Route): string | null =>
-  route.view === 'folder' ? route.folderId : route.view === 'note' ? route.noteId : route.view === 'quiz' ? route.quizId : null;
-const hasHash = () => typeof location !== 'undefined' && location.hash.length > 1;
-
-type Theme = Exclude<Appearance, 'system'>;
-const THEME_COLOR: Record<Theme, string> = { dark: '#0a0e0c', light: '#ffffff' };
-
-/** The chosen appearance (system, dark or light), the theme it resolves to now, and setters. */
-function useTheme(): { appearance: Appearance; theme: Theme; setAppearance: (next: Appearance) => void; toggle: () => void } {
-  const [appearance, setAppearanceState] = useState<Appearance>(loadAppearance);
-  const systemLight = useMediaQuery('(prefers-color-scheme: light)');
-  const theme: Theme = appearance === 'system' ? (systemLight ? 'light' : 'dark') : appearance;
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[theme]);
-  }, [theme]);
-  // Another tab's theme choice arrives as a storage event (native in localStorage mode, replayed by clientStorage in IndexedDB mode).
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === APPEARANCE_KEY || event.key === null) setAppearanceState(loadAppearance());
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
-  const setAppearance = useCallback((next: Appearance) => {
-    setAppearanceState(next);
-    saveAppearance(next);
-  }, []);
-  const toggle = useCallback(() => setAppearance(theme === 'dark' ? 'light' : 'dark'), [setAppearance, theme]);
-  return { appearance, theme, setAppearance, toggle };
-}
-
-const RAIL_KEY = 'blanklearn:rail';
-
-/** Sidebar open/closed, remembered across visits. Open by default. */
-function useRailOpen(): [boolean, (open: boolean) => void] {
-  const [open, setOpen] = useState<boolean>(() => {
-    try {
-      return clientStorage.getItem(RAIL_KEY) !== 'closed';
-    } catch {
-      return true;
-    }
-  });
-  const update = useCallback((next: boolean) => {
-    setOpen(next);
-    try {
-      if (next) clientStorage.removeItem(RAIL_KEY);
-      else clientStorage.setItem(RAIL_KEY, 'closed');
-    } catch {
-      // Storage can be unavailable; the choice still applies for this visit.
-    }
-  }, []);
-  return [open, update];
-}
-
-/** Whether a CSS media query matches, following changes (false where there's no matchMedia). */
-function useMediaQuery(query: string): boolean {
-  const read = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
-  const [matches, setMatches] = useState(read);
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const list = window.matchMedia(query);
-    const onChange = () => setMatches(list.matches);
-    onChange();
-    list.addEventListener?.('change', onChange);
-    return () => list.removeEventListener?.('change', onChange);
-  }, [query]);
-  return matches;
-}
-
 function Chip({ children }: { children: ReactNode }) {
   return <span className="chip">{children}</span>;
-}
-
-
-/** The id for notes being opened, keeping the built-in sample on its reserved alias. */
-function idForSource(list: readonly RecentQuiz[], sourceMarkdown: string, preferredId?: string): string {
-  if (preferredId) return setIdForSource(list, sourceMarkdown, preferredId);
-  if (sourceMarkdown === SAMPLE_MARKDOWN) {
-    const exact = list.find((row) => row.sourceMarkdown === SAMPLE_MARKDOWN)?.id;
-    if (exact) return exact;
-    // Once the sample itself was edited, its stable id belongs to those edited
-    // notes; starting the sample again makes a fresh set rather than reverting them.
-    return list.some((row) => row.id === SAMPLE_ID) ? setIdForSource(list, sourceMarkdown) : SAMPLE_ID;
-  }
-  return setIdForSource(list, sourceMarkdown);
-}
-
-/** The restored session's stable id, resolving a legacy link through the migrated library. */
-function restoredSetId(saved: NonNullable<ReturnType<typeof loadSession>>, recent: readonly RecentQuiz[]): string | null {
-  if (!saved.generationInput) return null;
-  if (saved.setId) return canonicalSetId(recent, saved.setId);
-  return idForSource(recent, saved.generationInput.sourceMarkdown);
-}
-
-/**
- * The local day number, refreshed when midnight passes while the tab stays
- * open: a timer to the next midnight, plus a check on refocus (timers are
- * throttled in hidden tabs). Without it, Today, the streak and due counts
- * keep showing yesterday until the learner next interacts.
- */
-function useTodayNumber(): number {
-  const [day, setDay] = useState(today);
-  useEffect(() => {
-    let timer: number | undefined;
-    const check = () => {
-      window.clearTimeout(timer);
-      setDay(today());
-      timer = window.setTimeout(check, msUntilNextDay() + 1000);
-    };
-    const onWake = () => check();
-    timer = window.setTimeout(check, msUntilNextDay() + 1000);
-    document.addEventListener('visibilitychange', onWake);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onWake);
-    };
-  }, []);
-  return day;
 }
 
 export default function App() {
@@ -294,7 +134,6 @@ export default function App() {
     initialSession?.exercise ? 'Restored your last exercise from this browser.' : null
   );
   const [exportStatus, setExportStatus] = useState<string | null>(null);
-  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [showRestored] = useState(Boolean(initialSession?.exercise));
   const { appearance, theme, setAppearance, toggle: toggleTheme } = useTheme();
   const wideScreen = useMediaQuery('(min-width: 1440px)');
@@ -485,49 +324,8 @@ export default function App() {
   // the banner must track the connection, not the first probe's luck. The
   // offline worker answers generation and grading without the network, so
   // "offline" here only means network-dependent features are unavailable.
-  useEffect(() => {
-    let cancelled = false;
-    const probe = () => {
-      fetchHealth()
-        .then(() => {
-          if (!cancelled) setApiOnline(true);
-        })
-        .catch(() => {
-          if (!cancelled) setApiOnline(false);
-        });
-    };
-    probe();
-    const onOnline = () => probe();
-    const onOffline = () => setApiOnline(false);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
-    };
-  }, []);
 
-  // While the server looks down, re-probe slowly — but only when there is
-  // a retry to run: no interval at all while it is up, and none firing in
-  // a hidden tab (becoming visible again re-probes at once). The probe on
-  // load and on 'online' above covers the healthy path.
-  useEffect(() => {
-    if (apiOnline !== false) return;
-    const probe = () => {
-      if (document.visibilityState === 'hidden') return;
-      fetchHealth()
-        .then(() => setApiOnline(true))
-        .catch(() => undefined);
-    };
-    const retry = window.setInterval(probe, 20000);
-    const onVisible = () => probe();
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.clearInterval(retry);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [apiOnline]);
+  const apiOnline = useApiOnline();
 
   useEffect(() => {
     return () => {
@@ -635,8 +433,6 @@ export default function App() {
     setBlankUndo([]);
     setBlankMessage(null);
   }, [invalidateInFlight]);
-
-
 
   /** Saved sets and their progress, kept so a delete can be undone. */
   const snapshotSets = useCallback(
@@ -1120,7 +916,6 @@ export default function App() {
     const ok = downloadTextFile('blanklearn-anki.txt', text);
     setExportStatus(ok ? 'Downloaded blanklearn-anki.txt — import it into Anki.' : 'Download was blocked by the browser.');
   }, [exercise, grade, expectedByBlankId]);
-
 
   // --- edit blanks (UX-1) ---------------------------------------------------
   const applyOverrides = useCallback(

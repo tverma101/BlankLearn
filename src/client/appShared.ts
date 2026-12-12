@@ -1,0 +1,222 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { BlankMetadata, DifficultyLevel } from '../core/types';
+import { fetchHealth } from './api';
+import { clientStorage } from './clientStorage';
+import { msUntilNextDay, today } from './progress';
+import { canonicalSetId, setIdForSource, type RecentQuiz } from './recent';
+import type { Route } from './route';
+import { SAMPLE_MARKDOWN } from './sample';
+import { APPEARANCE_KEY, loadAppearance, saveAppearance, type Appearance } from './settings';
+import type { loadSession } from './storage';
+
+/** Paste guard for the notes boxes: past this many characters the incoming text is cut (the 100 KB byte limit still decides at save). */
+export const MAX_SOURCE_CHARS = 150_000;
+export const PASTE_CUT_NOTICE = 'That paste was cut at 150,000 characters. Notes can be up to 100 KB; split longer text into more than one set.';
+
+/** Phones and tablets: no keyboard shortcuts or drag-and-drop to mention, and no autofocused keyboard. */
+export const COARSE_POINTER =
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+export const MOD_KEY =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
+
+export const SAMPLE_ID = 'sample000';
+
+export const NEXT_BLANK_LEVEL: Record<DifficultyLevel, string | null> = {
+  gentle: 'Focused',
+  focused: 'Demanding',
+  demanding: 'Expert',
+  expert: null
+};
+
+/** Answers to carry over when only the blanks change (UX-1). */
+export type KeepAnswers = { blanks: readonly BlankMetadata[]; answers: Readonly<Record<string, string>> };
+export function wordCount(text: string): number {
+  const trimmed = text.trim();
+  return trimmed ? trimmed.split(/\s+/).filter(Boolean).length : 0;
+}
+
+export function focusBlankById(blankId: string) {
+  if (typeof document === 'undefined') return false;
+  const input = document.getElementById(`blank-${blankId}`) as HTMLInputElement | null;
+  if (!input) return false;
+  input.focus();
+  input.select?.();
+  return true;
+}
+
+export function focusFirstRetry(retryIds: readonly string[]) {
+  for (const id of retryIds) {
+    if (focusBlankById(id)) return;
+  }
+}
+
+export type View = Route['view'];
+/** The folder, note or quiz a route names. */
+export const routeItem = (route: Route): string | null =>
+  route.view === 'folder' ? route.folderId : route.view === 'note' ? route.noteId : route.view === 'quiz' ? route.quizId : null;
+export const hasHash = () => typeof location !== 'undefined' && location.hash.length > 1;
+
+export type Theme = Exclude<Appearance, 'system'>;
+const THEME_COLOR: Record<Theme, string> = { dark: '#0a0e0c', light: '#ffffff' };
+
+/** The chosen appearance (system, dark or light), the theme it resolves to now, and setters. */
+export function useTheme(): { appearance: Appearance; theme: Theme; setAppearance: (next: Appearance) => void; toggle: () => void } {
+  const [appearance, setAppearanceState] = useState<Appearance>(loadAppearance);
+  const systemLight = useMediaQuery('(prefers-color-scheme: light)');
+  const theme: Theme = appearance === 'system' ? (systemLight ? 'light' : 'dark') : appearance;
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[theme]);
+  }, [theme]);
+  // Another tab's theme choice arrives as a storage event (native in localStorage mode, replayed by clientStorage in IndexedDB mode).
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === APPEARANCE_KEY || event.key === null) setAppearanceState(loadAppearance());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+  const setAppearance = useCallback((next: Appearance) => {
+    setAppearanceState(next);
+    saveAppearance(next);
+  }, []);
+  const toggle = useCallback(() => setAppearance(theme === 'dark' ? 'light' : 'dark'), [setAppearance, theme]);
+  return { appearance, theme, setAppearance, toggle };
+}
+
+const RAIL_KEY = 'blanklearn:rail';
+
+/** Sidebar open/closed, remembered across visits. Open by default. */
+export function useRailOpen(): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState<boolean>(() => {
+    try {
+      return clientStorage.getItem(RAIL_KEY) !== 'closed';
+    } catch {
+      return true;
+    }
+  });
+  const update = useCallback((next: boolean) => {
+    setOpen(next);
+    try {
+      if (next) clientStorage.removeItem(RAIL_KEY);
+      else clientStorage.setItem(RAIL_KEY, 'closed');
+    } catch {
+      // Storage can be unavailable; the choice still applies for this visit.
+    }
+  }, []);
+  return [open, update];
+}
+
+/** Whether a CSS media query matches, following changes (false where there's no matchMedia). */
+export function useMediaQuery(query: string): boolean {
+  const read = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
+  const [matches, setMatches] = useState(read);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const list = window.matchMedia(query);
+    const onChange = () => setMatches(list.matches);
+    onChange();
+    list.addEventListener?.('change', onChange);
+    return () => list.removeEventListener?.('change', onChange);
+  }, [query]);
+  return matches;
+}
+
+/** The id for notes being opened, keeping the built-in sample on its reserved alias. */
+export function idForSource(list: readonly RecentQuiz[], sourceMarkdown: string, preferredId?: string): string {
+  if (preferredId) return setIdForSource(list, sourceMarkdown, preferredId);
+  if (sourceMarkdown === SAMPLE_MARKDOWN) {
+    const exact = list.find((row) => row.sourceMarkdown === SAMPLE_MARKDOWN)?.id;
+    if (exact) return exact;
+    // Once the sample itself was edited, its stable id belongs to those edited
+    // notes; starting the sample again makes a fresh set rather than reverting them.
+    return list.some((row) => row.id === SAMPLE_ID) ? setIdForSource(list, sourceMarkdown) : SAMPLE_ID;
+  }
+  return setIdForSource(list, sourceMarkdown);
+}
+
+/** The restored session's stable id, resolving a legacy link through the migrated library. */
+export function restoredSetId(saved: NonNullable<ReturnType<typeof loadSession>>, recent: readonly RecentQuiz[]): string | null {
+  if (!saved.generationInput) return null;
+  if (saved.setId) return canonicalSetId(recent, saved.setId);
+  return idForSource(recent, saved.generationInput.sourceMarkdown);
+}
+
+/**
+ * The local day number, refreshed when midnight passes while the tab stays
+ * open: a timer to the next midnight, plus a check on refocus (timers are
+ * throttled in hidden tabs). Without it, Today, the streak and due counts
+ * keep showing yesterday until the learner next interacts.
+ */
+export function useTodayNumber(): number {
+  const [day, setDay] = useState(today);
+  useEffect(() => {
+    let timer: number | undefined;
+    const check = () => {
+      window.clearTimeout(timer);
+      setDay(today());
+      timer = window.setTimeout(check, msUntilNextDay() + 1000);
+    };
+    const onWake = () => check();
+    timer = window.setTimeout(check, msUntilNextDay() + 1000);
+    document.addEventListener('visibilitychange', onWake);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onWake);
+    };
+  }, []);
+  return day;
+}
+
+/**
+ * API health (non-blocking indicator): probed once on load, again whenever
+ * connectivity returns, and slowly while the server looks down.
+ */
+export function useApiOnline(): boolean | null {
+  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+useEffect(() => {
+  let cancelled = false;
+  const probe = () => {
+    fetchHealth()
+      .then(() => {
+        if (!cancelled) setApiOnline(true);
+      })
+      .catch(() => {
+        if (!cancelled) setApiOnline(false);
+      });
+  };
+  probe();
+  const onOnline = () => probe();
+  const onOffline = () => setApiOnline(false);
+  window.addEventListener('online', onOnline);
+  window.addEventListener('offline', onOffline);
+  return () => {
+    cancelled = true;
+    window.removeEventListener('online', onOnline);
+    window.removeEventListener('offline', onOffline);
+  };
+}, []);
+
+// While the server looks down, re-probe slowly — but only when there is
+// a retry to run: no interval at all while it is up, and none firing in
+// a hidden tab (becoming visible again re-probes at once). The probe on
+// load and on 'online' above covers the healthy path.
+useEffect(() => {
+  if (apiOnline !== false) return;
+  const probe = () => {
+    if (document.visibilityState === 'hidden') return;
+    fetchHealth()
+      .then(() => setApiOnline(true))
+      .catch(() => undefined);
+  };
+  const retry = window.setInterval(probe, 20000);
+  const onVisible = () => probe();
+  document.addEventListener('visibilitychange', onVisible);
+  return () => {
+    window.clearInterval(retry);
+    document.removeEventListener('visibilitychange', onVisible);
+  };
+}, [apiOnline]);
+  return apiOnline;
+}
