@@ -18,7 +18,14 @@ import { cleanCardField, parseImport, type CardPair, type ImportOptions } from '
 
 export const MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_IMPORT_UNPACKED_BYTES = 20 * 1024 * 1024;
-export const MAX_IMPORT_ENTRIES = 1000;
+/**
+ * Zip entries (files plus directories) in one import file. The 10 MB file and
+ * 20 MB unpacked caps are the real bounds; this only stops an absurd central
+ * directory. It was 1,000, which refused whole vault exports with more notes
+ * than that — directories and non-Markdown files count too — even when every
+ * note was small.
+ */
+export const MAX_IMPORT_ENTRIES = 10_000;
 /** One Markdown file bigger than this is skipped (and listed), not imported. */
 export const MAX_MARKDOWN_NOTE_BYTES = 1024 * 1024;
 
