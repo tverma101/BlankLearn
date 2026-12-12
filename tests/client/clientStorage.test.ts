@@ -40,6 +40,22 @@ describe('mergeStoredText', () => {
   it('keeps this tab’s deletion when the other tab did not change that row', () => {
     expect(mergeStoredText(text([row('a'), row('b')]), text([row('a'), row('b')]), text([row('a')]))).toBe(text([row('a')]));
   });
+
+  it('treats a row rewritten with a different key order as unchanged', () => {
+    const base = text([{ id: 'a', body: 'x', meta: { n: 1, tags: ['t'] } }]);
+    const current = text([{ id: 'a', meta: { tags: ['t'], n: 1 }, body: 'x' }]);
+    const next = text([{ id: 'a', body: 'y', meta: { n: 1, tags: ['t'] } }]);
+    // The other tab only reordered keys, so this tab's body edit is the one
+    // change and the merged row keeps this tab's shape.
+    expect(mergeStoredText(base, current, next)).toBe(next);
+  });
+
+  it('keeps the other tab’s nested edit when this tab left the row alone', () => {
+    const base = text([{ id: 'a', meta: { n: 1 } }]);
+    const current = text([{ id: 'a', meta: { n: 2 } }]);
+    const next = text([{ id: 'a', meta: { n: 1 } }]);
+    expect(mergeStoredText(base, current, next)).toBe(current);
+  });
 });
 
 describe('clientStorage (#275)', () => {
