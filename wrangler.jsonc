@@ -8,6 +8,9 @@
   "name": "blanklearn",
   "compatibility_date": "2026-11-01",
   "assets": {
-    "directory": "./dist-cloudflare"
+    "directory": "./dist-cloudflare",
+    // Unknown paths show cloudflare/404.html. Not the single-page fallback: a
+    // missing script would then come back as HTML.
+    "not_found_handling": "404-page"
   }
 }

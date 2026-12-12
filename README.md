@@ -115,13 +115,19 @@ sidebar, or pick System in Settings to follow your device.
   account). Settings can download a backup of everything, restore it on another
   device, ask the browser to protect the data, or delete it all.
 - Optional AI, bring your own key. Register connections in Settings → AI
-  connections: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, DeepSeek,
-  xAI, Mistral, Together, Fireworks, Cerebras or any other OpenAI-compatible
-  server (Ollama, LM Studio…). Each connection can load its provider's model
-  list, so you choose models from a searchable picker instead of typing names.
-  Kilo Gateway and Cloudflare Workers AI do not allow direct browser requests;
-  use their models through OpenRouter, or point an OpenAI-compatible-server
-  connection at a relay you control.
+  connections. Each one can load its provider's model list, so you choose
+  models from a searchable picker instead of typing names.
+  - No key needed: Kilo's free models, and Pollinations for short questions.
+  - Free with your own key: Google Gemini, OpenRouter, Groq, Cohere, Requesty
+    and Cloudflare Workers AI. Cloudflare doesn't allow direct browser
+    requests, so it needs a small relay on your own Cloudflare account:
+    [`cloudflare/ai-relay`](cloudflare/ai-relay/README.md).
+  - Paid: OpenAI, Anthropic, DeepSeek, xAI, Mistral, Together, Fireworks and
+    Cerebras.
+  - On your computer: Ollama, LM Studio or any OpenAI-compatible server.
+
+  Free tiers change, and some keep or train on what you send. Each connection
+  says so.
   - **Make with AI** (`#/create`): notes, flashcards, a quiz and memory tricks
     in one go, from a topic, pasted text, files, or a note or set you have.
     Keep the parts you want, choose a folder and save. Ask for changes
@@ -142,7 +148,7 @@ sidebar, or pick System in Settings to follow your device.
     reload), and the browser calls the provider directly; see
     [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md#bring-your-own-key-ai).
 - Local-first, no giant ML model, no account system. The cloze engine never
-  uses AI; AI is an optional extra that needs your own key.
+  uses AI; AI is an optional extra you connect yourself.
 
 ## Development
 

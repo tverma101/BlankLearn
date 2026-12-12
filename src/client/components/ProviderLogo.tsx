@@ -35,7 +35,12 @@ const MONOGRAMS: Partial<Record<ProviderId, { ch: string; bg: string }>> = {
   mistral: { ch: 'M', bg: '#ff7000' },
   together: { ch: 'T', bg: '#2563eb' },
   fireworks: { ch: 'F', bg: '#e11d48' },
-  cerebras: { ch: 'C', bg: '#0891b2' }
+  cerebras: { ch: 'C', bg: '#0891b2' },
+  cloudflare: { ch: 'C', bg: '#f38020' },
+  cohere: { ch: 'C', bg: '#39594d' },
+  requesty: { ch: 'R', bg: '#6d28d9' },
+  kilo: { ch: 'K', bg: '#3f3f46' },
+  pollinations: { ch: 'P', bg: '#15803d' }
 };
 
 export default function ProviderLogo({ id, size = 28 }: { id: ProviderId; size?: number }) {

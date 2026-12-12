@@ -25,7 +25,7 @@ export default function ModelPicker({ ai, value, onChange, onManage, up }: Props
   const options: ComboOption[] = enabledConnections(ai).flatMap((c) => {
     const kind = SHORT_NAMES[c.type];
     const name = c.name === kind ? c.name : `${c.name} · ${kind}`;
-    const group = isReady(c, getApiKey(c.id)) ? name : `${name} (needs key)`;
+    const group = isReady(c, getApiKey(c.id)) ? name : `${name} (not set up)`;
     const picked = c.picked.includes(value?.model ?? '') || value?.connectionId !== c.id ? c.picked : [...c.picked, value.model];
     // The connection's default first, then the rest in the order they were picked.
     const models = [...new Set([c.defaultModel, ...picked])].filter((m) => picked.includes(m));

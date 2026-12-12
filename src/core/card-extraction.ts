@@ -38,6 +38,7 @@ import {
 import {
   cleanTerm,
   definitionFrom,
+  definitionLines,
   hasProtectedMarkup,
   isExplicitTerm,
   isGoodTerm,
@@ -149,6 +150,28 @@ function extractCardRecords(
     );
   };
 
+  // Plain `Term: definition` lines count as a glossary only when two or more
+  // sit together, in one paragraph or in neighbouring ones. A repeated term
+  // means a script or an interview (`Romeo: …`), not definitions.
+  const glossary = new Map<(typeof prose)[number], DefinitionCandidate[]>();
+  let run: Array<[(typeof prose)[number], DefinitionCandidate[]]> = [];
+  const closeRun = () => {
+    const terms = run.flatMap(([, defs]) => defs.map((def) => normalizeAnswer(plain(def.term))));
+    if (terms.length >= 2 && new Set(terms).size === terms.length) {
+      for (const [block, defs] of run) glossary.set(block, defs);
+    }
+    run = [];
+  };
+  // Units join source lines with one space; put the breaks back in place.
+  const sourceLines = (block: (typeof prose)[number]): string =>
+    block.map.map((at, i) => (sourceMarkdown[at] === '\n' ? '\n' : block.text[i])).join('');
+  for (const block of prose) {
+    const defs = block.list ? null : definitionLines(sourceLines(block));
+    if (defs) run.push([block, defs]);
+    else closeRun();
+  }
+  closeRun();
+
   // Walk prose and tables in source order.
   const items: Array<{ line: number; run: () => void }> = [];
   for (const block of prose) {
@@ -156,6 +179,20 @@ function extractCardRecords(
       line: block.line,
       run: () => {
         const whole = mappedRange(block);
+        const lines = glossary.get(block);
+        if (lines) {
+          const before = records.length;
+          for (const def of lines) {
+            const termRange = mappedRange(block, def.termIndex, def.termIndex + def.term.length);
+            const definitionRange = mappedRange(block, def.definitionIndex, def.definitionIndex + def.definition.length);
+            if (!termRange || !definitionRange) continue;
+            const context = block.text.slice(def.termIndex, def.definitionIndex + def.definition.length);
+            if (definitionAllowed(def, { start: termRange.start, end: definitionRange.end }, termRange, definitionRange)) {
+              add('definition', def.term, def.definition, context, block.line + sourceLines(block).slice(0, def.termIndex).split('\n').length - 1, termRange);
+            }
+          }
+          if (records.length > before) return;
+        }
         if (block.list) {
           const explicitDef = definitionFrom(block.text);
           if (explicitDef?.explicit) {

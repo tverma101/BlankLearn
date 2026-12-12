@@ -115,16 +115,23 @@ side panel while studying). It never touches the cloze engine, grading or answer
   Anthropic needs its `anthropic-dangerous-direct-browser-access` opt-in
   header for browser calls; that is set, because the key is the learner's
   own, in their own tab. Preset endpoints (OpenAI, OpenRouter, Groq,
-  DeepSeek, xAI, Mistral, Together, Fireworks, Cerebras) are fixed in code
+  DeepSeek, xAI, Mistral, Together, Fireworks, Cerebras, Cohere, Requesty,
+  Kilo, Pollinations) are fixed in code
   from each provider's documented OpenAI-compatible base URL: a base URL
   stored in settings is ignored for them, so a preset's key can only go to
-  that preset's host. Only a `custom` connection uses a learner-typed server
-  address. Kilo Gateway and Cloudflare Workers AI are deliberately not fixed
-  presets: neither API sends the CORS headers a browser needs even to read a
-  reply. They can still be reached through a learner-controlled CORS-enabled
-  reverse proxy or tunnel as a custom OpenAI-compatible server, or the same
-  hosted models can be used through OpenRouter; BlankLearn itself never
-  proxies the calls.
+  that preset's host. Only a `custom` or `cloudflare` connection uses a
+  learner-typed address.
+- **Cloudflare Workers AI goes through the learner's own relay.** Its API sends
+  no CORS headers, so a browser can't read a reply. The learner deploys
+  `cloudflare/ai-relay/` to their own Cloudflare account; the browser sends
+  their API token to that Worker, which passes it to Cloudflare's fixed API host
+  and stores and logs nothing. BlankLearn runs no relay and never proxies the calls.
+- **Providers without a key** (Kilo, Pollinations) are only each operator's own
+  documented no-account service: never shared or pooled keys. The learner still
+  adds the connection themselves, nothing is sent before that, and no key or
+  authorization header goes with the request. These services see the learner's
+  IP address, and free models may keep prompts or train on them; the
+  connection's note says so.
 - **What is sent:** the request or conversation (Ask AI sends the last 20
   turns) and the notes, sets or files the learner picks or attaches. Memory
   tricks also send the terms and definitions of the set's most-missed cards.
@@ -228,7 +235,9 @@ side panel while studying). It never touches the cloze engine, grading or answer
   https://generativelanguage.googleapis.com https://openrouter.ai
   https://api.groq.com https://api.deepseek.com https://api.x.ai
   https://api.mistral.ai https://api.together.ai
-  https://api.fireworks.ai https://api.cerebras.ai` — plus any
+  https://api.fireworks.ai https://api.cerebras.ai https://api.cohere.ai
+  https://router.requesty.ai https://ai-gateway.kilo.ai
+  https://text.pollinations.ai` — plus any relay or
   self-hosted endpoint you intend to use, never `*`. Send
   `Referrer-Policy: strict-origin-when-cross-origin` (or `no-referrer`).
   Anthropic browser calls require its

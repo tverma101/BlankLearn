@@ -78,55 +78,59 @@ const DIFFICULTIES = [25, 50, 75, 100] as const;
  * fact-card subjects may use that proof as the one multiword exception at
  * Gentle. The d25-d100 blank surfaces are unchanged; every hash changed
  * because ALGORITHM_VERSION is part of the hashed response.
+ *
+ * v44 makes definition cards from plain `Term: definition` lines. No quality
+ * fixture has such lines: with the version held at v43 all 32 hashes match, so
+ * every hash changed only because ALGORITHM_VERSION is part of the response.
  */
 const GOLDEN: Record<string, string[]> = {
   "acid-base": [
-    "d581e36fff1ed793",
-    "43713b3b4f5c36fd",
-    "e0e4ce28631c90a7",
-    "8f59f869088d7a0c"
+    "0025e9d0a1516b22",
+    "47307f30f7af7bf9",
+    "ef7ae0b045662133",
+    "d9fd40b7ec1c5160"
   ],
   "binary-search": [
-    "2b1f692a550030ff",
-    "8d50fe286b54771d",
-    "b88e3af54a95f22b",
-    "b4ad99e46874abbb"
+    "cb5fd6eee9c1f646",
+    "d0307a344e6ecc25",
+    "2661c6d889950d25",
+    "84ce10d3b8512680"
   ],
   "cell-energy": [
-    "e1682945e38db9a5",
-    "44d48318b56a80ac",
-    "ca87fa75b09aad05",
-    "e6287d953db5fcd2"
+    "b030645f64f8acc0",
+    "30e86d5b7f9be695",
+    "63eb0604067533c1",
+    "89090a2bdd1dc18c"
   ],
   "derivatives": [
-    "486b8eeb3ead0ca3",
-    "50436ae64f85c391",
-    "92110ff6167b91e2",
-    "206403ef8584f3d1"
+    "2448f9f7d651fca7",
+    "77f89ebdc9910264",
+    "31f1dea6f0e5dda1",
+    "7c9f36ea6f0dd4b7"
   ],
   "french-revolution": [
-    "cff48e7aa659c687",
-    "9f61abf26c7b38fe",
-    "192faa2136682f00",
-    "3dfa88c62e44b24a"
+    "958634c948ddfa24",
+    "276b7a29729b1fc4",
+    "d9fb866e81f337cb",
+    "2ce9eac014e8ab0c"
   ],
   "neural-synapse": [
-    "d2ad10e65c8c815c",
-    "8e64ef0a4a6c4127",
-    "d72f959c704637bd",
-    "aa2f139a9d43cd1b"
+    "8fd988cb476eb58d",
+    "137368673d9182b8",
+    "b6bdfac63c026410",
+    "efcc73994f0b8708"
   ],
   "spanish-preterite": [
-    "cfb042e8ddc4a3e9",
-    "944e1e0ffd9b9311",
-    "eda374a452e947c4",
-    "f4a4cda74ba6ed10"
+    "bc967167255f195f",
+    "54ea7e24c4ad6175",
+    "722e2858bacf8b8d",
+    "85b707af5ef22409"
   ],
   "thermodynamics": [
-    "28def41e264a0be8",
-    "a26e85a81b5e9382",
-    "411de7ed63e6e339",
-    "5e54de7f5ab4aacd"
+    "ae3ba648e4ad920c",
+    "f877fb6f5d366a02",
+    "34043b00cc3f4220",
+    "8148c761d63b510e"
   ]
 };
 

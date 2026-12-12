@@ -111,7 +111,7 @@ describe('client API', () => {
       })
     );
     await expect(generateCloze(GENERATION_INPUT)).rejects.toMatchObject({
-      message: expect.stringContaining('npm run dev')
+      message: expect.stringContaining('could not be reached')
     });
   });
 });

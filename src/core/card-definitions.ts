@@ -442,6 +442,39 @@ export function listDefinition(text: string): DefinitionCandidate | null {
   };
 }
 
+/** Labels that open a line without naming something to learn. */
+const LINE_LABELS = new Set([
+  'question', 'answer', 'example', 'examples', 'homework', 'date', 'due', 'time', 'place', 'location', 'author', 'teacher', 'name', 'topic', 'subject',
+  'chapter', 'page', 'source', 'sources', 'reference', 'references', 'summary', 'warning', 'important',
+]);
+
+/**
+ * A plain paragraph typed as a glossary: every line is `Term: definition`.
+ * One line that isn't makes the whole paragraph ordinary prose, so a colon
+ * inside a sentence never becomes a card.
+ */
+export function definitionLines(text: string): DefinitionCandidate[] | null {
+  const out: DefinitionCandidate[] = [];
+  let offset = 0;
+  for (const line of text.split('\n')) {
+    const start = offset + (line.length - line.trimStart().length);
+    offset += line.length + 1;
+    if (!line.trim()) continue;
+    // `**Term**: …` lines are explicit cards and keep their own path.
+    const def = /^(?!\*\*|__)[^:]{2,60}:\s/u.test(line.trim()) ? listDefinition(line.trim()) : null;
+    if (
+      !def ||
+      /[,;.!?]/u.test(def.term) ||
+      LINE_LABELS.has(normalizeAnswer(plain(def.term).split(' ')[0] as string)) ||
+      hasClauseBoundary(def.term)
+    ) {
+      return null;
+    }
+    out.push({ ...def, termIndex: start + def.termIndex, definitionIndex: start + def.definitionIndex });
+  }
+  return out.length > 0 ? out : null;
+}
+
 /**
  * Markup that must never be the *content* of a card. A cloze prompt may show a
  * formula or link as visible context, exactly as the cloze passage does, but a

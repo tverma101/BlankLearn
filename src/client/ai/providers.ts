@@ -17,6 +17,11 @@ export type ProviderId =
   | 'together'
   | 'fireworks'
   | 'cerebras'
+  | 'cloudflare'
+  | 'cohere'
+  | 'requesty'
+  | 'kilo'
+  | 'pollinations'
   | 'custom';
 
 /** How a provider speaks: native Anthropic/Gemini formats, or OpenAI chat completions. */
@@ -27,15 +32,22 @@ export type ProviderWire = 'openai-compatible' | 'anthropic' | 'gemini';
  * rules, catalogue quirks, which model families take tools) lives here, so
  * request building is driven by the descriptor instead of conditionals.
  * Fixed endpoints are in code, never taken from saved settings: a preset's
- * key can only ever go to that preset's host. Only `custom` (the learner's
- * own server or relay) takes its address from settings.
+ * key can only ever go to that preset's host. Only `ownEndpoint` providers (the
+ * learner's own server, or their own Cloudflare relay) take their address from
+ * settings.
  */
+/** What it costs to start: nothing and no account, a free account's key, a paid key, or the learner's own computer. */
+export type ProviderAccess = 'keyless' | 'free' | 'paid' | 'local';
+
 export type ProviderInfo = {
   id: ProviderId;
   label: string;
   /** Short name for buttons and tiles. */
   short: string;
   wire: ProviderWire;
+  access: ProviderAccess;
+  /** The learner supplies the address: their own server or relay. */
+  ownEndpoint?: boolean;
   defaultModel: string;
   keyRequired: boolean;
   /** Where to create a key. */
@@ -48,7 +60,7 @@ export type ProviderInfo = {
   extraHeaders?: Readonly<Record<string, string>>;
   /** The model catalogue is public: no key is sent when listing models. */
   modelsPublic?: boolean;
-  /** The model list carries context_length, pricing and supported_parameters (OpenRouter). */
+  /** The model list carries context size, prices and tool support (OpenRouter, Kilo, Requesty). */
   catalogExtras?: boolean;
   /** Drop non-chat models (embeddings, speech, images…) from the model list. */
   filterNonChat?: boolean;
@@ -63,16 +75,16 @@ const OPENAI_TOOL_MODELS = /^(gpt-[4-9]|gpt-\d{2}|o\d|chatgpt-)/i;
 const OPENAI_NO_TOOLS = /instruct|audio|realtime|search|image/i;
 
 // Fixed endpoints below are the providers' documented OpenAI-compatible base
-// URLs. Kilo Gateway and Cloudflare Workers AI are deliberately absent: their
-// APIs do not send CORS headers, so a browser fetch cannot read even a failed
-// reply. Those providers remain usable through a learner-controlled custom
-// relay, or their hosted models through OpenRouter.
+// URLs, and each one answers browser (CORS) requests. Cloudflare Workers AI
+// does not, so its connection goes through a relay the learner runs on their own
+// Cloudflare account (cloudflare/ai-relay/). BlankLearn never proxies AI calls.
 export const PROVIDERS: readonly ProviderInfo[] = [
   {
     id: 'openai',
     label: 'OpenAI',
     short: 'OpenAI',
     wire: 'openai-compatible',
+    access: 'paid',
     defaultModel: 'gpt-5-mini',
     keyRequired: true,
     keyUrl: 'https://platform.openai.com/api-keys',
@@ -88,6 +100,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Anthropic (Claude)',
     short: 'Claude',
     wire: 'anthropic',
+    access: 'paid',
     defaultModel: 'claude-sonnet-5-5',
     keyRequired: true,
     keyUrl: 'https://console.anthropic.com/settings/keys',
@@ -98,20 +111,24 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Google Gemini',
     short: 'Gemini',
     wire: 'gemini',
-    defaultModel: 'gemini-2.5-flash',
+    access: 'free',
+    defaultModel: 'gemini-3.5-flash-lite',
     keyRequired: true,
     keyUrl: 'https://aistudio.google.com/apikey',
-    keyPlaceholder: 'AIza…'
+    keyPlaceholder: 'AIza…',
+    note: 'On the free tier, Google may use what you send to improve its products.'
   },
   {
     id: 'openrouter',
     label: 'OpenRouter (many models)',
     short: 'OpenRouter',
     wire: 'openai-compatible',
-    defaultModel: 'openrouter/auto',
+    access: 'free',
+    defaultModel: 'openrouter/free',
     keyRequired: true,
     keyUrl: 'https://openrouter.ai/keys',
     keyPlaceholder: 'sk-or-…',
+    note: 'Starts on its free models. Some free models keep what you send and may train on it.',
     baseUrl: 'https://openrouter.ai/api/v1',
     extraHeaders: { 'x-title': 'BlankLearn' },
     modelsPublic: true,
@@ -122,6 +139,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Groq',
     short: 'Groq',
     wire: 'openai-compatible',
+    access: 'free',
     defaultModel: 'openai/gpt-oss-20b',
     keyRequired: true,
     keyUrl: 'https://console.groq.com/keys',
@@ -134,6 +152,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'DeepSeek',
     short: 'DeepSeek',
     wire: 'openai-compatible',
+    access: 'paid',
     defaultModel: 'deepseek-flash',
     keyRequired: true,
     keyUrl: 'https://platform.deepseek.com/api_keys',
@@ -147,6 +166,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'xAI (Grok)',
     short: 'xAI',
     wire: 'openai-compatible',
+    access: 'paid',
     defaultModel: 'grok-4.7',
     keyRequired: true,
     keyUrl: 'https://console.x.ai',
@@ -161,6 +181,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Mistral AI',
     short: 'Mistral',
     wire: 'openai-compatible',
+    access: 'paid',
     defaultModel: 'mistral-small-latest',
     keyRequired: true,
     keyUrl: 'https://console.mistral.ai/api-keys',
@@ -175,6 +196,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Together AI',
     short: 'Together',
     wire: 'openai-compatible',
+    access: 'paid',
     defaultModel: 'Qwen/Qwen3.5-9B',
     keyRequired: true,
     keyUrl: 'https://api.together.ai/settings/projects/~current/api-keys',
@@ -187,6 +209,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Fireworks AI',
     short: 'Fireworks',
     wire: 'openai-compatible',
+    access: 'paid',
     defaultModel: 'accounts/fireworks/models/gpt-oss-120b',
     keyRequired: true,
     keyUrl: 'https://app.fireworks.ai/settings/users/api-keys',
@@ -199,6 +222,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Cerebras',
     short: 'Cerebras',
     wire: 'openai-compatible',
+    access: 'paid',
     defaultModel: 'qwen-3.8-27b',
     keyRequired: true,
     keyUrl: 'https://cloud.cerebras.ai',
@@ -207,10 +231,90 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     filterNonChat: true
   },
   {
+    id: 'cloudflare',
+    label: 'Cloudflare Workers AI',
+    short: 'Cloudflare',
+    wire: 'openai-compatible',
+    access: 'free',
+    ownEndpoint: true,
+    defaultModel: '@cf/openai/gpt-oss-20b',
+    keyRequired: true,
+    keyUrl: 'https://dash.cloudflare.com/profile/api-tokens',
+    keyPlaceholder: 'API token',
+    filterNonChat: true,
+    // Until the model list is loaded, which reports this per model.
+    toolModels: /\/gpt-oss-/i
+  },
+  {
+    id: 'cohere',
+    label: 'Cohere',
+    short: 'Cohere',
+    wire: 'openai-compatible',
+    access: 'free',
+    defaultModel: 'command-a-plus-05-2026',
+    keyRequired: true,
+    keyUrl: 'https://dashboard.cohere.com/api-keys',
+    keyPlaceholder: 'Trial key',
+    note: 'A trial key is free: 1,000 requests a month, not for commercial use.',
+    baseUrl: 'https://api.cohere.ai/compatibility/v1',
+    filterNonChat: true,
+    toolModels: /^command-/i
+  },
+  {
+    id: 'requesty',
+    label: 'Requesty (many models)',
+    short: 'Requesty',
+    wire: 'openai-compatible',
+    access: 'free',
+    defaultModel: 'google/gemma-4-31b-it',
+    keyRequired: true,
+    keyUrl: 'https://app.requesty.ai/api-keys',
+    keyPlaceholder: 'API key',
+    note: 'The free plan covers its free models, 200 requests a day. Requesty may train on what free accounts send.',
+    baseUrl: 'https://router.requesty.ai/v1',
+    modelsPublic: true,
+    catalogExtras: true,
+    filterNonChat: true
+  },
+  // The keyless presets are each operator's own documented no-account service.
+  {
+    id: 'kilo',
+    label: 'Kilo (free models)',
+    short: 'Kilo',
+    wire: 'openai-compatible',
+    access: 'keyless',
+    // A named model, not a router: kilo-auto/free and openrouter/free sometimes pick
+    // one that thinks for minutes or a tiny one that gets facts wrong (2026-12-11).
+    defaultModel: 'meta/muse-ember-1.1:free',
+    keyRequired: false,
+    keyPlaceholder: 'not needed',
+    note: 'Free models with no account, up to 200 requests an hour. A reply can take a minute to start. They may keep what you send and train on it, so leave out anything private.',
+    baseUrl: 'https://ai-gateway.kilo.ai/api/v1',
+    modelsPublic: true,
+    catalogExtras: true,
+    toolModels: /[:/]free$/i
+  },
+  {
+    id: 'pollinations',
+    label: 'Pollinations (short questions)',
+    short: 'Pollinations',
+    wire: 'openai-compatible',
+    access: 'keyless',
+    defaultModel: 'openai-fast',
+    keyRequired: false,
+    keyPlaceholder: 'not needed',
+    // Answers only from a hosted site: it refuses pages on localhost (403).
+    // No toolModels: the tool list alone is over its 16,000-character request limit.
+    note: 'Quick, short answers: one at a time, 45 seconds apart, 100 a day. Too small for long notes, and it can\'t search or change your library. Leave out anything private.',
+    baseUrl: 'https://text.pollinations.ai/openai'
+  },
+  {
     id: 'custom',
     label: 'OpenAI-compatible server',
     short: 'Local server',
     wire: 'openai-compatible',
+    access: 'local',
+    ownEndpoint: true,
     defaultModel: 'llama3.2',
     keyRequired: false,
     keyPlaceholder: 'optional',
@@ -261,7 +365,7 @@ export type ChatRequest = {
   model: string;
   apiKey: string;
   /**
-   * Endpoint override, honoured only for `custom`, where the learner owns
+   * Endpoint override, honoured only for `ownEndpoint` providers, where the learner owns
    * the address. Fixed presets ignore it and always use their documented
    * host, so a saved or crafted value can never redirect a preset's key.
    */
@@ -371,11 +475,11 @@ function geminiContents(turns: readonly AgentTurn[]): GeminiContent[] {
 }
 
 /**
- * The OpenAI-compatible base URL for a request: the learner's server for
- * `custom`, else the preset's fixed host.
+ * The OpenAI-compatible base URL for a request: the learner's own address for
+ * `ownEndpoint` providers, else the preset's fixed host.
  */
 function compatBase(req: Pick<ChatRequest, 'provider' | 'baseUrl'>): string {
-  if (req.provider === 'custom') return trimSlash(req.baseUrl ?? '');
+  if (providerInfo(req.provider).ownEndpoint) return trimSlash(req.baseUrl ?? '');
   return trimSlash(providerInfo(req.provider).baseUrl ?? '');
 }
 
@@ -656,9 +760,22 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
   return { read, finish };
 }
 
+const missingAddress = (info: ProviderInfo): string => (info.id === 'cloudflare' ? 'Add your relay address and account ID' : 'Set the server address');
+
 /** Remove the key from any text that might be shown or kept. */
 export function redact(text: string, apiKey: string): string {
   return apiKey && apiKey.length >= 6 ? text.split(apiKey).join('[your key]') : text;
+}
+
+function failureLead(label: string, keyless: boolean, status: number): string {
+  // Pollinations answers 402, not 429, when its free allowance is used up.
+  if (keyless && (status === 402 || status === 429)) return `You've reached ${label}'s free limit (${status}). Wait a minute, or use another AI connection.`;
+  if (keyless && (status === 401 || status === 403)) return `${label} needs an account for that model (${status}). Choose a free model.`;
+  if (status === 401 || status === 403) return `${label} rejected the key (${status}).`;
+  if (status === 404) return `${label} doesn't know that model or address (404).`;
+  if (status === 413) return `This is too long for ${label} (413). Remove an attachment or start a new chat.`;
+  if (status === 429) return `${label} says you're over your rate limit or credit (429).`;
+  return `${label} returned an error (${status}).`;
 }
 
 /** A readable reason for a failed provider response. */
@@ -673,6 +790,8 @@ export async function describeFailure(res: Pick<Response, 'status' | 'text'>, re
         if (isRecord(err.error) && typeof err.error.message === 'string') detail = err.error.message;
         else if (typeof err.error === 'string') detail = err.error;
         else if (typeof err.message === 'string') detail = err.message;
+        // Cloudflare's own envelope: { errors: [{ message }] }.
+        else if (Array.isArray(err.errors) && isRecord(err.errors[0]) && typeof err.errors[0].message === 'string') detail = err.errors[0].message;
       }
     } catch {
       detail = raw.slice(0, 200);
@@ -680,15 +799,8 @@ export async function describeFailure(res: Pick<Response, 'status' | 'text'>, re
   } catch {
     detail = '';
   }
-  const label = providerInfo(req.provider).label;
-  const lead =
-    res.status === 401 || res.status === 403
-      ? `${label} rejected the key (${res.status}).`
-      : res.status === 404
-        ? `${label} doesn't know that model or address (404).`
-        : res.status === 429
-          ? `${label} says you're over your rate limit or credit (429).`
-          : `${label} returned an error (${res.status}).`;
+  const { label, access } = providerInfo(req.provider);
+  const lead = failureLead(label, access === 'keyless', res.status);
   return redact(detail ? `${lead} ${detail.slice(0, 300)}` : lead, req.apiKey);
 }
 
@@ -700,10 +812,10 @@ export async function describeFailure(res: Pick<Response, 'status' | 'text'>, re
 export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetchImpl: typeof fetch = fetch): AsyncGenerator<StreamEvent> {
   const info = providerInfo(req.provider);
   if (info.keyRequired && !req.apiKey.trim()) throw new AiError(`Add your ${info.label} key in Settings first.`);
-  if (req.provider === 'custom' && !/^https?:\/\//.test(req.baseUrl ?? '')) throw new AiError('Set the server address in Settings first.');
+  if (info.ownEndpoint && !/^https?:\/\//.test(req.baseUrl ?? '')) throw new AiError(`${missingAddress(info)} in Settings first.`);
   const { url, init } = buildRequest(req);
   const unreachable =
-    req.provider === 'custom'
+    info.ownEndpoint
       ? `Couldn't reach ${trimSlash(req.baseUrl ?? '')}. Check the server is running and allows requests from this site.`
       : `Couldn't reach ${info.label}. Check your connection, and that the provider allows direct browser requests.`;
   let res: Response;
@@ -870,14 +982,15 @@ export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[]
       if (typeof m.tools === 'boolean') info.tools = m.tools;
       if (m.structured === true || m.structured_outputs === true) info.structured = true;
       if (desc.catalogExtras) {
-        info.context = num(m.context_length);
+        info.context = num(m.context_length) ?? num(m.context_window);
+        if (typeof m.supports_tool_calling === 'boolean') info.tools = m.supports_tool_calling;
         if (Array.isArray(m.supported_parameters)) {
           info.tools = m.supported_parameters.includes('tools');
           if (m.supported_parameters.includes('structured_outputs')) info.structured = true;
         }
         const pricing = isRecord(m.pricing) ? m.pricing : {};
-        const pin = num(pricing.prompt);
-        const pout = num(pricing.completion);
+        const pin = num(pricing.prompt) ?? num(m.input_price);
+        const pout = num(pricing.completion) ?? num(m.output_price);
         if (pin !== undefined) info.priceIn = Math.round(pin * 1e6 * 1000) / 1000;
         if (pout !== undefined) info.priceOut = Math.round(pout * 1e6 * 1000) / 1000;
       } else {
@@ -889,10 +1002,13 @@ export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[]
     }
   }
   const seen = new Set<string>();
+  const paid = (m: ModelInfo) => (m.priceIn === 0 && m.priceOut === 0 ? 0 : 1);
   return out
     .filter((m) => (seen.has(m.id) ? false : (seen.add(m.id), true)))
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .slice(0, MAX_MODELS);
+    // A list over the cap keeps its free models: a free key can't use the rest.
+    .sort((a, b) => paid(a) - paid(b) || a.id.localeCompare(b.id))
+    .slice(0, MAX_MODELS)
+    .sort((a, b) => a.id.localeCompare(b.id));
 }
 
 /** The request that lists a connection's models. Keys go in headers, never the URL. */
@@ -911,7 +1027,7 @@ export function buildModelsRequest(provider: ProviderId, apiKey: string, baseUrl
         // The catalogue is public; no key needed.
         return { url: `${trimSlash(info.baseUrl ?? '')}/models`, headers: {} };
       }
-      const base = provider === 'custom' ? trimSlash(baseUrl) : trimSlash(info.baseUrl ?? '');
+      const base = info.ownEndpoint ? trimSlash(baseUrl) : trimSlash(info.baseUrl ?? '');
       return { url: `${base}/models`, headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {} };
     }
   }
@@ -921,7 +1037,7 @@ export function buildModelsRequest(provider: ProviderId, apiKey: string, baseUrl
 export async function listModels(provider: ProviderId, apiKey: string, baseUrl = '', signal?: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<ModelInfo[]> {
   const info = providerInfo(provider);
   if (info.keyRequired && !info.modelsPublic && !apiKey.trim()) throw new AiError(`Add your ${info.label} key first.`);
-  if (provider === 'custom' && !/^https?:\/\//.test(baseUrl)) throw new AiError('Set the server address first.');
+  if (info.ownEndpoint && !/^https?:\/\//.test(baseUrl)) throw new AiError(`${missingAddress(info)} first.`);
   const { url, headers } = buildModelsRequest(provider, apiKey, baseUrl);
   let res: Response;
   try {
@@ -929,7 +1045,7 @@ export async function listModels(provider: ProviderId, apiKey: string, baseUrl =
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
     throw new AiError(
-      provider === 'custom'
+      info.ownEndpoint
         ? `Couldn't reach ${trimSlash(baseUrl)}. Check the server is running and allows requests from this site.`
         : `Couldn't reach ${info.label}. Check your connection, and that the provider allows direct browser requests.`
     );

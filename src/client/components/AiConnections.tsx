@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
+  cloudflareBaseUrl,
+  cloudflareParts,
   describeModel,
   insecureEndpointWarning,
   MAX_CONNECTIONS,
@@ -18,7 +20,7 @@ import { getApiKey, isRemembered, setApiKey, useApiKey } from '../ai/keyStore';
 import { canRemember } from '../ai/keyVault';
 import ProviderLogo from './ProviderLogo';
 import { useScrollFade } from './useScrollFade';
-import { AiError, listModels, PROVIDERS, providerInfo, streamChat, type ProviderId } from '../ai/providers';
+import { AiError, listModels, PROVIDERS, providerInfo, streamChat, type ProviderAccess, type ProviderId } from '../ai/providers';
 
 /** "just now", "5 min ago", "3 h ago", or a date, for when a connection was last tested. */
 export function testedAgo(at: number, now: number): string {
@@ -29,9 +31,10 @@ export function testedAgo(at: number, now: number): string {
   return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-/** Ready to send: a key when the provider needs one. */
+/** Ready to send: a key when the provider needs one, and an address when the learner supplies it. */
 export function isReady(connection: AiConnection, key: string): boolean {
-  return key !== '' || !providerInfo(connection.type).keyRequired;
+  const info = providerInfo(connection.type);
+  return (key !== '' || !info.keyRequired) && (!info.ownEndpoint || connection.baseUrl !== '');
 }
 
 /**
@@ -46,6 +49,17 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
   const [remember, setRemember] = useState(true);
   const inputId = useId();
   useEffect(() => setDraft(''), [connection.id]);
+  // On the AI pages the address is set in Settings, so say that's what is missing.
+  if (onManage && info.ownEndpoint && !connection.baseUrl) {
+    return (
+      <p className="ai-key-row">
+        <span>{connection.name} still needs its address.</span>
+        <button type="button" className="btn btn-link" onClick={onManage}>
+          Finish setting up
+        </button>
+      </p>
+    );
+  }
   if (key) {
     return (
       <p className="ai-key-row">
@@ -107,6 +121,14 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
   );
 }
 
+/** Provider tiles in the order a learner with nothing set up should read them. */
+const ACCESS_GROUPS: readonly { access: ProviderAccess; title: string; hint: string }[] = [
+  { access: 'keyless', title: 'No key needed', hint: 'Works straight away. Shared limits, so it can be slow or busy.' },
+  { access: 'free', title: 'Free with your own key', hint: 'Make a free account, then paste its key.' },
+  { access: 'paid', title: 'Paid', hint: 'Uses credit on your account.' },
+  { access: 'local', title: 'On your computer', hint: 'Ollama, LM Studio or any compatible server.' }
+];
+
 /** Buttons that add a connection of each type. */
 export function AddConnection({ ai, onChange, label }: { ai: AiSettings; onChange: (ai: AiSettings) => void; label?: string }) {
   // A reload keeps at most MAX_CONNECTIONS; offering a thirteenth would
@@ -123,14 +145,78 @@ export function AddConnection({ ai, onChange, label }: { ai: AiSettings; onChang
       {full ? (
         <span className="meta">You have {MAX_CONNECTIONS} connections. Remove one to add another.</span>
       ) : (
-        PROVIDERS.map((p) => (
-          <button key={p.id} type="button" className={`provider-tile is-${p.id}`} onClick={() => add(p.id)} title={p.note ?? p.label}>
-            <ProviderLogo id={p.id} size={30} />
-            <span>{SHORT_NAMES[p.id]}</span>
-          </button>
-        ))
+        ACCESS_GROUPS.map((group) => {
+          const providers = PROVIDERS.filter((p) => p.access === group.access);
+          if (!providers.length) return null;
+          return (
+            <div key={group.access} className="ai-add-group" role="group" aria-label={group.title}>
+              <p className="ai-add-title">
+                {group.title} <span className="meta">{group.hint}</span>
+              </p>
+              {providers.map((p) => (
+                <button key={p.id} type="button" className={`provider-tile is-${p.id}`} onClick={() => add(p.id)} title={p.note ?? p.label}>
+                  <ProviderLogo id={p.id} size={30} />
+                  <span>{SHORT_NAMES[p.id]}</span>
+                </button>
+              ))}
+            </div>
+          );
+        })
       )}
     </div>
+  );
+}
+
+const RELAY_GUIDE = 'https://github.com/tverma101/BlankLearn/tree/main/cloudflare/ai-relay#readme';
+
+/** A Cloudflare connection's address: the learner's own relay, and the account it calls. */
+function CloudflareAddress({ connection, onChange }: { connection: AiConnection; onChange: (baseUrl: string) => void }) {
+  const saved = cloudflareParts(connection.baseUrl);
+  const [relay, setRelay] = useState(saved.relay);
+  const [account, setAccount] = useState(saved.accountId);
+  const edit = (nextRelay: string, nextAccount: string) => {
+    setRelay(nextRelay);
+    setAccount(nextAccount);
+    onChange(cloudflareBaseUrl(nextRelay, nextAccount));
+  };
+  const badAccount = account.trim() !== '' && !/^[0-9a-f]{32}$/i.test(account.trim());
+  const badRelay = relay.trim() !== '' && cloudflareBaseUrl(relay, '0'.repeat(32)) === '';
+  return (
+    <>
+      <p className="meta conn-note">
+        Cloudflare blocks browser apps, so this goes through a small relay on your own Cloudflare account. BlankLearn never sees your key.{' '}
+        <a href={RELAY_GUIDE} target="_blank" rel="noreferrer noopener">
+          Set up the relay
+        </a>
+      </p>
+      <label className="conn-row">
+        <span className="conn-label">Relay</span>
+        <input
+          className="text-input"
+          value={relay}
+          placeholder="https://blanklearn-ai.your-name.workers.dev"
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(event) => edit(event.target.value, account)}
+        />
+      </label>
+      <label className="conn-row">
+        <span className="conn-label">Account</span>
+        <input
+          className="text-input"
+          value={account}
+          placeholder="Account ID (32 letters and numbers)"
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(event) => edit(relay, event.target.value)}
+        />
+      </label>
+      {(badRelay || badAccount) && (
+        <p className="field-error conn-note" role="status">
+          {badRelay ? 'Use your relay’s https:// address.' : 'An account ID is 32 letters and numbers. Copy it from your Cloudflare dashboard.'}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -281,7 +367,8 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
         baseUrl: connection.baseUrl,
         system: 'Reply with the single word OK.',
         messages: [{ role: 'user', content: 'Say OK.' }],
-        maxTokens: 16
+        // Reasoning models think before they answer; a tiny cap would end the reply first.
+        maxTokens: 1024
       })) {
         reply += chunk;
       }
@@ -295,7 +382,7 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
   };
   const lastTest = connection.test;
   const endpointWarning =
-    connection.type === 'custom' ? insecureEndpointWarning(typeof window === 'undefined' ? '' : window.location.href, connection.baseUrl) : null;
+    info.ownEndpoint ? insecureEndpointWarning(typeof window === 'undefined' ? '' : window.location.href, connection.baseUrl) : null;
 
   return (
     <li className={`conn${connection.disabled ? ' is-off' : ''}`} aria-label={connection.name}>
@@ -321,7 +408,7 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
         />
         {connection.name.trim() !== SHORT_NAMES[connection.type] && <span className="meta">{SHORT_NAMES[connection.type]}</span>}
         <span className={`conn-dot${!connection.disabled && isReady(connection, key) ? ' is-ready' : ''}`}>
-          {connection.disabled ? 'off' : isReady(connection, key) ? 'ready' : 'needs key'}
+          {connection.disabled ? 'off' : isReady(connection, key) ? 'ready' : info.keyRequired && !key ? 'needs key' : 'needs address'}
         </span>
         {connection.disabled ? null : isActive ? (
           <span className="meta">default</span>
@@ -345,6 +432,9 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
           Remove
         </button>
       </div>
+      {connection.type === 'cloudflare' && (
+        <CloudflareAddress connection={connection} onChange={(baseUrl) => change((c) => ({ ...c, baseUrl }))} />
+      )}
       {connection.type === 'custom' && (
         <label className="conn-row">
           <span className="conn-label">Server</span>
@@ -358,7 +448,7 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
           />
         </label>
       )}
-      {info.baseUrl && connection.type !== 'custom' && (
+      {info.baseUrl && (
         <p className="meta conn-note">
           Endpoint: <code>{info.baseUrl}</code>
         </p>
@@ -369,10 +459,12 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
         </p>
       )}
       {info.note && <p className="meta conn-note">{info.note}</p>}
-      <div className="conn-row">
-        <span className="conn-label">Key</span>
-        <KeyForm connection={connection} />
-      </div>
+      {info.access !== 'keyless' && (
+        <div className="conn-row">
+          <span className="conn-label">Key</span>
+          <KeyForm connection={connection} />
+        </div>
+      )}
       <div className="conn-row is-top">
         <span className="conn-label">Models</span>
         <ModelList
