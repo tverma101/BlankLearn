@@ -33,7 +33,13 @@ const ALLOWED = [
 const MAX_VALUE_CHARS = 2_000_000;
 /** The Library's sets and notes have no cap (#191), so each may fill the browser's whole quota. */
 const MAX_LIBRARY_CHARS = 60_000_000;
-const maxCharsFor = (key: string) => (key === 'blanklearn:recent:v1' || key === 'blanklearn:notes:v1' || key === 'blanklearn:quizzes:v1' ? MAX_LIBRARY_CHARS : MAX_VALUE_CHARS);
+// A set's progress entry can carry a saved test draft whose request holds the
+// whole source notes, so it gets the library cap too: dropping it on restore
+// would lose the learner's card edits along with the draft.
+const maxCharsFor = (key: string) =>
+  key === 'blanklearn:recent:v1' || key === 'blanklearn:notes:v1' || key === 'blanklearn:quizzes:v1' || key.startsWith('blanklearn:set:v1:')
+    ? MAX_LIBRARY_CHARS
+    : MAX_VALUE_CHARS;
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key'> & { readonly length: number };
 

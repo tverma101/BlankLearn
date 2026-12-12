@@ -72,8 +72,11 @@ describe('full backup', () => {
         }
       })
     );
-    expect(backup?.entries).toEqual({});
-    expect(droppedEntryLabels(backup?.dropped ?? [])).toEqual(['chat history', 'progress for 2 sets', '1 unrecognised entry']);
+    // Set progress entries ride the library cap (a test draft carries the full
+    // notes); the chat entry past its cap and the unrecognised key are dropped.
+    expect(Object.keys(backup?.entries ?? {})).toEqual(['blanklearn:set:v1:abcd1234', 'blanklearn:set:v1:ffffffff']);
+    expect(droppedEntryLabels(backup?.dropped ?? [])).toEqual(['chat history', '1 unrecognised entry']);
+    expect(droppedEntryLabels(['blanklearn:set:v1:abcd1234', 'blanklearn:set:v1:ffffffff'])).toEqual(['progress for 2 sets']);
     // Crafted keys must not read inherited Object.prototype members as labels.
     expect(droppedEntryLabels(['__proto__', 'constructor', 'toString'])).toEqual(['3 unrecognised entries']);
   });
@@ -84,6 +87,20 @@ describe('full backup', () => {
       JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:recent:v1': big, 'blanklearn:chat:v1': big } })
     );
     expect(Object.keys(backup?.entries ?? {})).toEqual(['blanklearn:recent:v1']);
+  });
+
+  it('restores a set progress entry over 2M characters, since a saved test draft carries the full notes (#275)', async () => {
+    // A practice-test draft stores the whole source notes, so a set built from
+    // 2 MB+ of notes has a progress entry (edits, review, the draft) past the
+    // ordinary per-entry cap. Dropping it would lose the learner's card edits.
+    const progress = JSON.stringify({ starred: [], known: [], learning: [], mastery: {}, testBest: null, matchBest: null, cardCount: 1, edits: { added: [{ term: 'T', definition: 'D' }] }, review: {}, attempts: [], testDraft: { request: { sourceMarkdown: 'x'.repeat(2_500_000), seed: '1', config: { count: 5, types: ['written'], answerWith: 'term' } }, paper: { testId: 't1', questions: [{ id: 'q1', type: 'written', answerSide: 'definition', prompt: 'p' }], warnings: [] }, answers: {} } });
+    expect(progress.length).toBeGreaterThan(2_000_000);
+    const backup = parseFullBackup(JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:set:v1:abc12345': progress } }));
+    expect(backup?.entries['blanklearn:set:v1:abc12345']).toBe(progress);
+    expect(backup?.dropped).toEqual([]);
+    localStorage.clear();
+    expect(await restoreFullBackup(backup!)).toBe(true);
+    expect(JSON.parse(localStorage.getItem('blanklearn:set:v1:abc12345')!).edits.added).toEqual([{ term: 'T', definition: 'D' }]);
   });
 
   it('scrubs secrets planted in settings on restore and export', async () => {
