@@ -227,6 +227,9 @@ const getWeakSpots: RegisteredTool<{ setId?: string; quizId?: string; limit?: nu
         const attemptMisses = new Map<string, number>();
         for (const attempt of progress.attempts) for (const id of attempt.missed) attemptMisses.set(id, (attemptMisses.get(id) ?? 0) + 1);
         const reviewById = new Map(activeReviewItems(progress));
+        const candidateIds = new Set([...[...reviewById].filter(([, item]) => item.misses > 0).map(([id]) => id), ...attemptMisses.keys()]);
+        // Making a set's cards is real work: only sets with something missed pay for it.
+        if (!candidateIds.size) continue;
         const inactive = inactiveReviewCardIds(progress.edits);
         let byId = new Map<string, StudyCard>();
         let loaded = false;
@@ -237,7 +240,6 @@ const getWeakSpots: RegisteredTool<{ setId?: string; quizId?: string; limit?: nu
         } catch {
           // Terms are a nicety; ids and miss counts still answer what is weak.
         }
-        const candidateIds = new Set([...reviewById.keys(), ...attemptMisses.keys()]);
         for (const cardId of candidateIds) {
           if (inactive.has(cardId)) continue;
           const item = reviewById.get(cardId);
