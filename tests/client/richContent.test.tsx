@@ -171,6 +171,8 @@ describe('quiz questions from an AI', () => {
     expect(quiz?.questions[1]?.prompt).toContain('```plot\n{"fns":["x^2"]}\n```');
     expect(withExtras('Q?', { visual: { kind: 'iframe', src: 'x' } })).toBe('Q?');
     expect(withExtras('Q?', { code: 'a ``` b' })).toContain('````\na ``` b\n````');
+    // An empty prompt with code must not silently lose the whole question.
+    expect(withExtras('', { code: CODE, lang: 'py' })).toBe(`\`\`\`py\n${CODE}\n\`\`\``);
   });
 
   it('keeps LaTeX whose backslashes were not doubled', () => {

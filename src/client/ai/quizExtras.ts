@@ -19,5 +19,8 @@ export function withExtras(prompt: string, { code, lang, language, visual }: Rec
     const body = JSON.stringify(spec);
     if (blockKind(name, body)) out += fenced(name, body);
   }
-  return prompt.trim() && out && !prompt.includes(out.trim()) ? prompt.trim() + out : prompt;
+  if (prompt.trim()) return out && !prompt.includes(out.trim()) ? prompt.trim() + out : prompt;
+  // No prompt text: the code or picture itself is the question, kept rather
+  // than dropped (an empty prompt would fail quiz validation downstream).
+  return out.trim();
 }
