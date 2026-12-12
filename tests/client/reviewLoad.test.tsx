@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Review, { type ReviewSet } from '../../src/client/components/Review';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
@@ -308,8 +308,20 @@ describe('review quiz shuffle, keys and override', () => {
     const quiz = makeDueQuiz(day - 1);
     installCardsFetch(new Set());
     vi.spyOn(Math, 'random').mockReturnValue(0);
+    const listen = vi.spyOn(window, 'addEventListener');
     renderReview([SET_A], { quizzes: quizStore.all() });
-    return { day, quiz };
+    return { day, quiz, listen };
+  }
+
+  /**
+   * `findByText` resolves when the prompt is committed, before React flushes the
+   * passive effect that installs the window key handler, so a key fired in that
+   * gap is silently ignored. Wait for the listener itself: this fails if it is
+   * never attached instead of racing it with a fixed delay.
+   */
+  async function waitForKeyHandler(listen: { mock: { calls: unknown[][] }; mockRestore: () => void }) {
+    await waitFor(() => expect(listen.mock.calls.some(([type]) => type === 'keydown')).toBe(true));
+    listen.mockRestore();
   }
 
   it('deals quiz choices shuffled for the sitting, not in stored order', async () => {
@@ -340,8 +352,9 @@ describe('review quiz shuffle, keys and override', () => {
   });
 
   it('answers the displayed first choice with the 1 key', async () => {
-    const { day, quiz } = renderSeededQuiz();
+    const { day, quiz, listen } = renderSeededQuiz();
     expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
+    await waitForKeyHandler(listen);
     fireEvent.keyDown(window, { key: '1' });
     // Display position 0 holds original choice 1 (Mitochondria), the right answer.
     expect(screen.getByText(/Right\./)).toBeTruthy();
@@ -355,8 +368,9 @@ describe('review quiz shuffle, keys and override', () => {
   });
 
   it('answers with letter keys by display position', async () => {
-    const { day, quiz } = renderSeededQuiz();
+    const { day, quiz, listen } = renderSeededQuiz();
     expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
+    await waitForKeyHandler(listen);
     fireEvent.keyDown(window, { key: 'c' });
     // Display position 2 holds original choice 0 (Nucleus), a wrong answer.
     expect(screen.getByText(/was the right answer/)).toBeTruthy();
@@ -374,8 +388,10 @@ describe('review quiz shuffle, keys and override', () => {
     const day = today();
     makeDueQuiz(day - 1);
     installCardsFetch(new Set());
+    const listen = vi.spyOn(window, 'addEventListener');
     renderReview([SET_A], { quizzes: quizStore.all() });
     expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
+    await waitForKeyHandler(listen);
     // Nothing to continue from yet: Enter does not end the question.
     fireEvent.keyDown(window, { key: 'Enter' });
     expect(screen.queryByRole('button', { name: /Continue/ })).toBeNull();
@@ -392,6 +408,7 @@ describe('review quiz shuffle, keys and override', () => {
     makeDueQuiz(day - 1);
     makeDue(SET_A, 0);
     installCardsFetch(new Set());
+    const listen = vi.spyOn(window, 'addEventListener');
     renderReview([SET_A], { quizzes: quizStore.all() });
     // The card, due long ago, comes first; keys pressed in its input are the learner's typing.
     expect(await screen.findByText(/1 \/ 2 · Type the term/)).toBeTruthy();
@@ -405,6 +422,7 @@ describe('review quiz shuffle, keys and override', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Continue/ }));
 
     expect(await screen.findByText('Which organelle makes ATP?')).toBeTruthy();
+    await waitForKeyHandler(listen);
     expect(screen.queryByRole('button', { name: /Continue/ })).toBeNull();
     // A held modifier (browser shortcuts) must not answer.
     fireEvent.keyDown(window, { key: '1', ctrlKey: true });

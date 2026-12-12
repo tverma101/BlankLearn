@@ -1004,10 +1004,27 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     expect(document.querySelector('.recall .display-num')?.textContent).toBe(`3 / ${CARDS.length}`);
     fireEvent.click(screen.getByRole('button', { name: 'Study them as flashcards' }));
     expect(modeHeading('Flashcards')).toBeTruthy();
-    const recalled = CARDS.filter((c) => ['Exergonic', 'Anabolic', '2 ATP'].includes(c.term)).map((c) => c.id);
-    expect(loadProgress(currentSetId()).known).toEqual(recalled);
-    // The pass continues with only the cards left out to sort.
-    expect(screen.getByText(`4 / ${CARDS.length}`)).toBeTruthy();
+    // The pass holds only the cards left out; no card is marked known for it.
+    expect(loadProgress(currentSetId()).known).toEqual([]);
+    expect(screen.getByText(`1 / ${CARDS.length - 3}`)).toBeTruthy();
+    // The learner can go back to the whole set.
+    fireEvent.click(screen.getByRole('button', { name: `Left out of Recall (${CARDS.length - 3})` }));
+    expect(screen.getByText(`1 / ${CARDS.length}`)).toBeTruthy();
+  });
+
+  it('recall on one part sends only that part\'s missed cards to flashcards, crediting no other part', async () => {
+    installStudyFetch();
+    await openSet();
+    goToMode('Recall');
+    // Part 1 holds Exergonic, Catabolic, Endergonic and Anabolic.
+    fireEvent.click((await screen.findAllByRole('button', { name: /terms$/ }))[1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to writing from memory' }));
+    fireEvent.change(screen.getByLabelText('Everything you remember'), { target: { value: 'Exergonic' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check what I recalled' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Study them as flashcards' }));
+    expect(modeHeading('Flashcards')).toBeTruthy();
+    expect(loadProgress(currentSetId()).known).toEqual([]);
+    expect(screen.getByText('1 / 3')).toBeTruthy();
   });
 
   it('types out an occlusion card label, not its hidden-image markdown', async () => {

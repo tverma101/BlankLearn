@@ -45,16 +45,33 @@ export default function CommandPalette({ commands, onClose }: { commands: readon
   const fade = useScrollFade<HTMLUListElement>();
   const shown = useMemo(() => filterCommands(commands, query), [commands, query]);
 
+  /** Set when a command runs, so closing can tell a jump from a dismissal. */
+  const ran = useRef(false);
+
   useEffect(() => {
     input.current?.focus();
     const back = returnFocus.current;
+    const openedAt = location.hash;
     return () => {
-      if (back instanceof HTMLElement && back.isConnected) back.focus();
+      const restore = () => {
+        if (back instanceof HTMLElement && back.isConnected) back.focus();
+      };
+      if (!ran.current) return restore();
+      // After the command has rendered: a jump to another screen puts focus at
+      // the start of that screen, so the keyboard doesn't begin again from the
+      // rail. An action that stayed here (or focused something itself) is left as is.
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (active && active !== document.body && active.isConnected) return;
+        if (location.hash !== openedAt) document.getElementById('document-panel')?.focus({ preventScroll: true });
+        else restore();
+      });
     };
   }, []);
 
   const run = (command: Command | undefined) => {
     if (!command) return;
+    ran.current = true;
     onClose();
     command.run();
   };

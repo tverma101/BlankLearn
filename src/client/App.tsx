@@ -21,7 +21,7 @@ import BlankLevel, { DEFAULT_DIFFICULTY } from './components/BlankLevel';
 import FolderPicker from './components/FolderPicker';
 import Home from './components/Home';
 import NewMenu from './components/NewMenu';
-import CommandPalette, { type Command } from './components/CommandPalette';
+import type { Command } from './components/CommandPalette';
 import ProgressRing from './components/ProgressRing';
 import Toast, { useToast } from './components/Toast';
 import type { AskRequest } from './components/Assistant';
@@ -74,6 +74,9 @@ import './styles/app.css';
 
 // Screens most visits never open load on demand, keeping the first screen's download small.
 const Assistant = lazy(() => import('./components/Assistant'));
+/** Ctrl+K's palette loads apart from the first screen, and is fetched soon after start so it opens at once. */
+const loadPalette = () => import('./components/CommandPalette');
+const CommandPalette = lazy(loadPalette);
 const ClozeDocument = lazy(() => import('./components/ClozeDocument'));
 const Create = lazy(() => import('./components/Create'));
 const Dashboard = lazy(() => import('./components/Dashboard'));
@@ -282,6 +285,11 @@ export default function App() {
   const updateSettings = useCallback((next: SettingsValue) => {
     setSettingsState(next);
     saveSettings(next);
+  }, []);
+  // Fetch the palette's code once the first screen is up, so Ctrl+K opens at once.
+  useEffect(() => {
+    const timer = setTimeout(() => void loadPalette().catch(() => undefined), 1500);
+    return () => clearTimeout(timer);
   }, []);
   // Another tab's settings change arrives as a storage event, like the theme's.
   useEffect(() => {
@@ -1402,8 +1410,10 @@ export default function App() {
     const old = noteSetId ? recentRef.current.find((item) => item.id === canonicalSetId(recentRef.current, noteSetId)) : undefined;
     const same = old && old.sourceMarkdown === markdown;
     const setId = idForSource(recentRef.current, markdown, old?.id);
+    // An identical set already saved elsewhere is reused where it is; only a new set goes in the note's folder.
+    const isNew = !recentRef.current.some((item) => item.id === setId);
     if (!(await startQuiz(markdown, old?.difficulty ?? DEFAULT_DIFFICULTY, same ? old?.overrides : undefined, 'overview', setId))) return;
-    if (!old) moveSets([setId], note.folderId);
+    if (!old && isNew) moveSets([setId], note.folderId);
     noteStore.change(note.id, (n) => ({ ...n, setId }));
   };
   /** Save what Make with AI made, then show it. */
@@ -1709,6 +1719,14 @@ export default function App() {
     if (byteLength(notes) > MAX_SOURCE_BYTES) {
       setErrorOperation('upload');
       setError('Those sets make more than 100 KB of notes together. Merge fewer.');
+      return;
+    }
+    // Merging the same sets again finds the merged set already saved: open it
+    // as it is, keeping the hand edits and settings made on it since.
+    const already = recentRef.current.find((item) => item.id === idForSource(recentRef.current, notes));
+    if (already) {
+      showToast({ text: 'Those sets are already merged, so the merged set is open.' });
+      void startQuiz(notes, already.difficulty, already.overrides, 'overview', already.id);
       return;
     }
     // Carry each source set's hand edits into the merged set, which starts
@@ -2663,7 +2681,11 @@ export default function App() {
           )}
         </main>
         <Toast toast={toast} onDismiss={dismissToast} />
-        {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+        {paletteOpen && (
+          <Suspense fallback={null}>
+            <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />
+          </Suspense>
+        )}
         {askOpen && view !== 'ask' && (
           <Suspense fallback={null}>
             <div id="assistant" className="assistant-dock">

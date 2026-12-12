@@ -5,7 +5,7 @@ import App from '../../src/client/App';
 import { clearSavedSession, loadSession, saveSession } from '../../src/client/storage';
 import { loadRecent, RECENT_KEY, recentIdFor, saveRecent, upsertRecent } from '../../src/client/recent';
 import { createFolder } from '../../src/client/folders';
-import { createNote, noteStore } from '../../src/client/notes';
+import { createNote, noteMarkdown, noteStore } from '../../src/client/notes';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { resetSaveHealth } from '../../src/client/saveHealth';
@@ -377,7 +377,7 @@ describe('BlankLearn App flow', () => {
     expect(loadRecent().find((row) => row.sourceMarkdown === edited)?.id).toBe('sample000');
 
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Go to a screen, set or action' }), { target: { value: 'sample' } });
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Go to a screen, set or action' }), { target: { value: 'sample' } });
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Go to a screen, set or action' }), { key: 'Enter' });
     await waitFor(() => expect(loadRecent().some((row) => row.sourceMarkdown === SAMPLE_MARKDOWN)).toBe(true));
     const rows = loadRecent();
@@ -656,6 +656,34 @@ describe('page title', () => {
     history.pushState(null, '', `/#/note/${note.id}`);
     window.dispatchEvent(new PopStateEvent('popstate'));
     await waitFor(() => expect(document.title).toBe('Cells · BlankLearn'));
+  });
+});
+
+describe('making a set from a note', () => {
+  it('reuses an identical set where it is, instead of moving it into the note\'s folder', async () => {
+    installFetch();
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    const note = createNote({ title: 'Cells', body: 'The mitochondria makes glucose energy.', folderId: chemistry.id });
+    saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: noteMarkdown(note), difficulty: 45, blankCount: 2 }, Date.now()));
+    saveRecent(loadRecent().map((row) => ({ ...row, folderId: biology.id })));
+    const id = loadRecent()[0]!.id;
+    history.replaceState(null, '', `/#/note/${note.id}`);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Make a study set' }));
+    await waitFor(() => expect(noteStore.get(note.id)?.setId).toBe(id));
+    expect(loadRecent().find((row) => row.id === id)?.folderId).toBe(biology.id);
+  });
+
+  it('puts a new set in the note\'s folder', async () => {
+    installFetch();
+    const chemistry = createFolder('Chemistry')!;
+    const note = createNote({ title: 'Cells', body: 'The mitochondria makes glucose energy.', folderId: chemistry.id });
+    history.replaceState(null, '', `/#/note/${note.id}`);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Make a study set' }));
+    await waitFor(() => expect(noteStore.get(note.id)?.setId).toBeTruthy());
+    expect(loadRecent().find((row) => row.id === noteStore.get(note.id)?.setId)?.folderId).toBe(chemistry.id);
   });
 });
 
