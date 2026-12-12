@@ -151,6 +151,11 @@ export default function LibraryPage(props: LibraryPageProps) {
   const [sort, setSortState] = useState<LibrarySort>(readLibrarySort);
   const [tab, setTab] = useState<Tab>('all');
   const [selected, setSelected] = useState<string[]>([]);
+  // Ticks belong to the list on screen: changing folder, search or tab clears
+  // them, so the bulk bar and drags never act on sets the learner cannot see.
+  useEffect(() => {
+    setSelected([]);
+  }, [folderId, search, tab]);
   const [newOpen, setNewOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');

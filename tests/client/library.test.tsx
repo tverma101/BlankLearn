@@ -604,6 +604,26 @@ describe('moving and deleting rows', () => {
 });
 
 describe('bulk actions', () => {
+  it('clears the ticks when the folder, search or tab changes, so bulk actions cannot hit unseen sets', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    const rivers = makeSet('Rivers', biology.id);
+    const atoms = makeSet('Atoms', chemistry.id);
+    const { props, view } = setup({ folderId: biology.id, sets: [rivers, atoms] });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    expect(screen.getByText('1 selected')).toBeTruthy();
+
+    // Another folder: the ticked set is not on screen any more.
+    view.rerender(<LibraryPage {...props} folderId={chemistry.id} />);
+    expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Atoms' }));
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    // A search that hides the ticked set clears it too.
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'rivers' } });
+    expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+  });
+
   it('ticks sets and offers Merge, Download notes, Move to… and Delete', () => {
     const biology = createFolder('Biology')!;
     const rivers = makeSet('Rivers', null, 2000);
