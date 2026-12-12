@@ -348,6 +348,17 @@ describe('Make with AI result', () => {
     expect(requests[0]?.messages.map((m) => m.content).join('\n')).toContain('from my note "Cell notes"');
   });
 
+  it('does not send the source set again when it is also picked as a reference', async () => {
+    const requests = installFetch([{ text: MAKE_REPLY }]);
+    renderCreate({ startSetId: 'set1' });
+    fireEvent.click(screen.getByRole('button', { name: 'Attach files' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Biology/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make' }));
+    await screen.findByRole('button', { name: 'Save' });
+    const sent = JSON.stringify(requests[0]);
+    expect(sent.split('Cells make energy')).toHaveLength(2);
+  });
+
   it('reopens a creation saved by the old screen and saves its notes', async () => {
     saveCreations([
       newCreation(
