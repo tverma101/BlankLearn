@@ -296,7 +296,7 @@ describe('command palette', () => {
     const [id] = saveSets(NOTES);
     render(<App />);
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-    const input = screen.getByRole('combobox', { name: 'Go to a screen, set or action' });
+    const input = await screen.findByRole('combobox', { name: 'Go to a screen, set or action' });
     expect(document.activeElement).toBe(input);
     // Each set's modes appear only once you type.
     expect(screen.queryByRole('option', { name: `${titleFromMarkdown(NOTES)} · flashcards` })).toBeNull();
@@ -307,7 +307,7 @@ describe('command palette', () => {
     await waitFor(() => expect(location.hash).toBe('#/dashboard'));
 
     fireEvent.click(screen.getByRole('button', { name: /Go to…/ }));
-    const again = screen.getByRole('combobox', { name: 'Go to a screen, set or action' });
+    const again = await screen.findByRole('combobox', { name: 'Go to a screen, set or action' });
     fireEvent.change(again, { target: { value: `${titleFromMarkdown(NOTES).slice(0, 8)} flash` } });
     fireEvent.click(screen.getByRole('option', { name: `${titleFromMarkdown(NOTES)} · flashcards` }));
     await waitFor(() => expect(location.hash).toBe(`#/set/${id}/flashcards`));
@@ -319,11 +319,11 @@ describe('command palette', () => {
     const opener = screen.getByRole('button', { name: /Go to…/ });
     opener.focus();
     fireEvent.click(opener);
-    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Go to a screen, set or action' }), { key: 'Escape' });
+    fireEvent.keyDown(await screen.findByRole('combobox', { name: 'Go to a screen, set or action' }), { key: 'Escape' });
     await waitFor(() => expect(document.activeElement).toBe(opener));
 
     fireEvent.click(opener);
-    const input = screen.getByRole('combobox', { name: 'Go to a screen, set or action' });
+    const input = await screen.findByRole('combobox', { name: 'Go to a screen, set or action' });
     fireEvent.change(input, { target: { value: 'dash' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(location.hash).toBe('#/dashboard'));
@@ -350,11 +350,11 @@ describe('command palette', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  it('closes on Escape and says when nothing matches', () => {
+  it('closes on Escape and says when nothing matches', async () => {
     installFetch();
     render(<App />);
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
-    const input = screen.getByRole('combobox', { name: 'Go to a screen, set or action' });
+    const input = await screen.findByRole('combobox', { name: 'Go to a screen, set or action' });
     fireEvent.change(input, { target: { value: 'zzzz' } });
     expect(screen.getByText('Nothing matches “zzzz”.')).toBeTruthy();
     fireEvent.keyDown(input, { key: 'Escape' });
@@ -363,7 +363,7 @@ describe('command palette', () => {
 });
 
 describe('keyboard shortcuts with an IME', () => {
-  it('leaves Ctrl+K to the IME while composing text', () => {
+  it('leaves Ctrl+K to the IME while composing text', async () => {
     installFetch();
     render(<App />);
     act(() => {
@@ -373,7 +373,7 @@ describe('keyboard shortcuts with an IME', () => {
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, isComposing: false }));
     });
-    expect(screen.getByRole('dialog', { name: 'Go to' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'Go to' })).toBeTruthy();
   });
 });
 

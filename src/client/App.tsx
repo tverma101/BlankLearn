@@ -21,7 +21,7 @@ import BlankLevel, { DEFAULT_DIFFICULTY } from './components/BlankLevel';
 import FolderPicker from './components/FolderPicker';
 import Home from './components/Home';
 import NewMenu from './components/NewMenu';
-import CommandPalette, { type Command } from './components/CommandPalette';
+import type { Command } from './components/CommandPalette';
 import ProgressRing from './components/ProgressRing';
 import Toast, { useToast } from './components/Toast';
 import type { AskRequest } from './components/Assistant';
@@ -74,6 +74,9 @@ import './styles/app.css';
 
 // Screens most visits never open load on demand, keeping the first screen's download small.
 const Assistant = lazy(() => import('./components/Assistant'));
+/** Ctrl+K's palette loads apart from the first screen, and is fetched soon after start so it opens at once. */
+const loadPalette = () => import('./components/CommandPalette');
+const CommandPalette = lazy(loadPalette);
 const ClozeDocument = lazy(() => import('./components/ClozeDocument'));
 const Create = lazy(() => import('./components/Create'));
 const Dashboard = lazy(() => import('./components/Dashboard'));
@@ -282,6 +285,11 @@ export default function App() {
   const updateSettings = useCallback((next: SettingsValue) => {
     setSettingsState(next);
     saveSettings(next);
+  }, []);
+  // Fetch the palette's code once the first screen is up, so Ctrl+K opens at once.
+  useEffect(() => {
+    const timer = setTimeout(() => void loadPalette().catch(() => undefined), 1500);
+    return () => clearTimeout(timer);
   }, []);
   // Another tab's settings change arrives as a storage event, like the theme's.
   useEffect(() => {
@@ -2673,7 +2681,11 @@ export default function App() {
           )}
         </main>
         <Toast toast={toast} onDismiss={dismissToast} />
-        {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+        {paletteOpen && (
+          <Suspense fallback={null}>
+            <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />
+          </Suspense>
+        )}
         {askOpen && view !== 'ask' && (
           <Suspense fallback={null}>
             <div id="assistant" className="assistant-dock">

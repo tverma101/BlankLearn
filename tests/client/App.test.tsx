@@ -377,7 +377,7 @@ describe('BlankLearn App flow', () => {
     expect(loadRecent().find((row) => row.sourceMarkdown === edited)?.id).toBe('sample000');
 
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Go to a screen, set or action' }), { target: { value: 'sample' } });
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Go to a screen, set or action' }), { target: { value: 'sample' } });
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Go to a screen, set or action' }), { key: 'Enter' });
     await waitFor(() => expect(loadRecent().some((row) => row.sourceMarkdown === SAMPLE_MARKDOWN)).toBe(true));
     const rows = loadRecent();
