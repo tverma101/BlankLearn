@@ -327,6 +327,40 @@ export function editCard(edits: CardEdits, card: StudyCard, next: CardPair | nul
 }
 
 /**
+ * `editCard` applied to a whole set's progress. Editing an added card changes
+ * its text-derived id, so its star, piles, mastery, review schedule and
+ * flashcard rank are carried to the new id instead of being stranded on the
+ * retired one. Deleting keeps them dormant for undo, as before.
+ */
+export function editCardProgress(progress: SetProgress, card: StudyCard, next: CardPair | null): SetProgress {
+  const edits = editCard(progress.edits, card, next);
+  if (!next) return { ...progress, edits };
+  const wasAdded = (progress.edits.added ?? []).some((pair) => addedCardId(pair.term, pair.definition) === card.id);
+  if (!wasAdded) return { ...progress, edits };
+  const newId = addedCardId(next.term, next.definition);
+  if (newId === card.id) return { ...progress, edits };
+  const list = (ids: readonly string[]) => ids.map((id) => (id === card.id ? newId : id));
+  const record = <T,>(entries: Readonly<Record<string, T>>): Record<string, T> => {
+    if (!(card.id in entries)) return entries as Record<string, T>;
+    const out = { ...entries };
+    const value = out[card.id] as T;
+    delete out[card.id];
+    if (!(newId in out)) out[newId] = value;
+    return out;
+  };
+  return {
+    ...progress,
+    edits,
+    starred: list(progress.starred),
+    known: list(progress.known),
+    learning: list(progress.learning),
+    mastery: record(progress.mastery),
+    review: record(progress.review),
+    ...(progress.flashcardOrder ? { flashcardOrder: record(progress.flashcardOrder) } : {})
+  };
+}
+
+/**
  * Why changing `card` to `next` would drop it or another card from the set,
  * or null when the edit is safe to save. It applies the change to the set's
  * current cards with the same rules the server uses (`applyCardEdits`), so an

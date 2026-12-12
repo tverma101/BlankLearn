@@ -3,7 +3,7 @@ import { dedupeCards, MAX_CARDS, type CardEdits, type StudyCard } from '../../co
 import type { ManualOverrides } from '../../core/types';
 import { scheduleReview, type ReviewItem, type ReviewOutcome } from '../../core/review';
 import { ApiError, fetchCards, type StudySource } from '../api';
-import { addCards, buildBackup, editCard, fileStem, setBackupSizeProblem, toCsv, toTsv, undoDelete } from '../cardIO';
+import { addCards, buildBackup, editCardProgress, fileStem, setBackupSizeProblem, toCsv, toTsv, undoDelete } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
 import { reconcileProgressCards, recordOutcomes, today } from '../progress';
 import type { ExamSettings } from '../exam';
@@ -246,7 +246,7 @@ export function SetCardList({
       room={MAX_CARDS - Math.max(cards.length, progress.edits.added?.length ?? 0)}
       onEdit={(card, next) => {
         if (!next) setUndo({ card, before: progress.edits });
-        updateProgress((p) => ({ ...p, edits: editCard(p.edits, card, next) }));
+        updateProgress((p) => editCardProgress(p, card, next));
       }}
       onAdd={(pairs) => updateProgress((p) => ({ ...p, edits: addCards(p.edits, pairs) }))}
       onUndoDelete={
