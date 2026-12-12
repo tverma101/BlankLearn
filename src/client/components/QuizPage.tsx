@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { isStudyShortcutTarget } from '../studyKeys';
 import { WHY_WRONG, missContext, type AskContext } from '../ai/ask';
 import { quizDueCount, today } from '../progress';
@@ -14,6 +14,9 @@ import RichText, { hasBlocks } from './RichText';
 import { VisualHostContext, type VisualHost } from './visuals/context';
 import FolderPicker from './FolderPicker';
 import '../styles/quiz.css';
+
+/** The share panel (and its compressor) loads only when Share link is pressed. */
+const ShareLinkDialog = lazy(() => import('./ShareLink'));
 
 type Props = {
   quizId: string;
@@ -55,6 +58,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [draft, setDraft] = useState<DraftQuestion[]>([]);
   const [editError, setEditError] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
 
   const promptRef = useRef<HTMLHeadingElement>(null);
@@ -364,7 +368,15 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
             <button type="button" className="btn btn-link" onClick={downloadCsv}>
               Download .csv
             </button>
+            <button type="button" className="btn btn-link" onClick={() => setShareOpen((open) => !open)} aria-expanded={shareOpen} aria-controls="share-link-panel">
+              Share link
+            </button>
           </div>
+          {shareOpen && (
+            <Suspense fallback={null}>
+              <ShareLinkDialog item={{ kind: 'quiz', title: quiz.title, questions: quiz.questions }} onClose={() => setShareOpen(false)} />
+            </Suspense>
+          )}
           <div className="quiz-danger-zone">
             {confirmDelete ? (
               <>

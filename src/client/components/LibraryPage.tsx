@@ -4,7 +4,7 @@
  * a folder, or moved from the keyboard with "Move to folder".
  */
 import { clientStorage, flushClientStorage } from '../clientStorage';
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { CardPair, SetBackup } from '../cardIO';
 import { LIBRARY_SORT_KEY, LIBRARY_SORTS, readLibrarySort, sortLibrary, type LibrarySort } from '../librarySort';
 import { LIBRARY_FILTER_KEY, readLibraryFilter, type LibraryFilter } from '../libraryFilter';
@@ -41,7 +41,11 @@ import NavIcon from './NavIcon';
 import ProgressRing from './ProgressRing';
 import type { Mode } from './StudySet';
 import type { ToastValue } from './Toast';
+import type { ShareableItem } from '../share';
 import '../styles/library.css';
+
+/** The share panel (and its compressor) loads only when Share link is pressed. */
+const ShareLinkDialog = lazy(() => import('./ShareLink'));
 
 export type LibraryPageProps = {
   /** Folder on screen; null is the top of the library. */
@@ -208,6 +212,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   const [renameDraft, setRenameDraft] = useState('');
   const [movingFolderId, setMovingFolderId] = useState<string | null>(null);
   const [moveFor, setMoveFor] = useState<string | null>(null);
+  const [shareItem, setShareItem] = useState<Item | null>(null);
   const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
   const [dropOn, setDropOn] = useState<string | null>(null);
   const newMenuRef = useRef<HTMLDivElement>(null);
@@ -350,6 +355,21 @@ export default function LibraryPage(props: LibraryPageProps) {
     if (kind === 'note') return normFolder(noteStore.get(id)?.folderId);
     if (kind === 'deck') return normFolder(deckStore.get(id)?.folderId);
     return normFolder(quizStore.get(id)?.folderId);
+  };
+
+  /** What a row's Share link carries: the item's content only, never its folder, progress or scores. */
+  const shareableOf = (item: Item): ShareableItem | null => {
+    if (item.kind === 'set' && item.set)
+      return {
+        kind: 'set',
+        sourceMarkdown: item.set.sourceMarkdown,
+        difficulty: item.set.difficulty,
+        ...(item.set.overrides ? { overrides: item.set.overrides } : {})
+      };
+    if (item.kind === 'note' && item.note) return { kind: 'note', title: item.note.title, body: item.note.body };
+    if (item.kind === 'quiz' && item.quiz) return { kind: 'quiz', title: item.quiz.title, questions: item.quiz.questions };
+    if (item.kind === 'deck' && item.deck) return { kind: 'deck', title: item.deck.title, theme: item.deck.theme, slides: item.deck.slides };
+    return null;
   };
 
   const applyMove = (item: Item, folderId: string | null) => {
@@ -1089,6 +1109,11 @@ export default function LibraryPage(props: LibraryPageProps) {
         </div>
       )}
       <div className="rule" aria-hidden="true" />
+      {shareItem && shareableOf(shareItem) && (
+        <Suspense fallback={null}>
+          <ShareLinkDialog item={shareableOf(shareItem)!} onClose={() => setShareItem(null)} />
+        </Suspense>
+      )}
       {searching && shown.length === 0 && shownFoldersVisible.length === 0 && (
         <p className="meta lib-no-match">
           {sets.length > 0 && notes.length === 0 && quizzes.length === 0 && decks.length === 0 && folders.length === 0 ? (
@@ -1243,6 +1268,15 @@ export default function LibraryPage(props: LibraryPageProps) {
                     ) : (
                       lead
                     )}
+                    <button
+                      type="button"
+                      className="btn btn-link lib-row-share"
+                      aria-label={`Share link for ${item.title}`}
+                      aria-expanded={shareItem?.kind === item.kind && shareItem?.id === item.id}
+                      onClick={() => setShareItem((at) => (at?.kind === item.kind && at?.id === item.id ? null : item))}
+                    >
+                      Share link
+                    </button>
                     <button
                       type="button"
                       className="btn btn-link lib-row-move"
