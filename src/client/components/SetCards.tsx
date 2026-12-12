@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { MAX_CARDS, type StudyCard } from '../../core/facts';
 import { addProblem, editProblem, plainTerm as plainKey, type CardPair } from '../cardIO';
 import { printViaBrowser } from '../print';
-import { saveMedia, sweepOrphanMediaSoon } from '../media';
+import { mediaIdsIn, saveMedia, sweepOrphanMediaSoon } from '../media';
 import ImportPanel from './ImportPanel';
 import OcclusionMaker from './OcclusionMaker';
 import Md from './Md';
@@ -324,11 +324,7 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
             onAdd(pairs);
             setOccluding(false);
           }}
-          onCancel={() => {
-            setOccluding(false);
-            // A picture picked for boxes that were never added is unreferenced.
-            sweepOrphanMediaSoon();
-          }}
+          onCancel={() => setOccluding(false)}
         />
       )}
       {importing && (
@@ -384,7 +380,9 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
                   },
                   () => {
                     setEditing(null);
-                    sweepOrphanMediaSoon();
+                    // Only pictures this edit added: the card's own may live in an unsaved set.
+                    const kept = new Set(mediaIdsIn([card.term, card.definition]));
+                    sweepOrphanMediaSoon(mediaIdsIn([draft.term, draft.definition]).filter((id) => !kept.has(id)));
                   },
                   card
                 )}
@@ -429,7 +427,7 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
               },
               () => {
                 setAdding(false);
-                sweepOrphanMediaSoon();
+                sweepOrphanMediaSoon(mediaIdsIn([draft.term, draft.definition]));
               }
             )}
           </li>

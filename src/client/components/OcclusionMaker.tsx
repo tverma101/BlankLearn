@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { CardPair } from '../cardIO';
 import { plain } from '../../core/card-text';
 import { normalizeAnswer } from '../../core/normalize';
-import { occlusionMarkdown, saveMedia } from '../media';
+import { occlusionMarkdown, saveMedia, sweepOrphanMediaSoon } from '../media';
 
 type Box = { x: number; y: number; w: number; h: number; label: string };
 type Point = { x: number; y: number };
@@ -26,6 +26,9 @@ export default function OcclusionMaker({ room, existing, onAdd, onCancel }: Prop
   const [problem, setProblem] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const surface = useRef<HTMLDivElement>(null);
+  /** Every picture stored here; those no card ends up using are swept on close. */
+  const pickedIds = useRef<string[]>([]);
+  const close = () => sweepOrphanMediaSoon(pickedIds.current);
 
   const openFile = async (picked: File | undefined) => {
     if (!picked) return;
@@ -37,6 +40,7 @@ export default function OcclusionMaker({ room, existing, onAdd, onCancel }: Prop
     setProblem(null);
     try {
       const saved = await saveMedia(picked, picked.name);
+      pickedIds.current.push(saved.id);
       setAsset({ id: saved.id, url: saved.dataUrl });
       setBoxes([]);
     } catch (error) {
@@ -126,6 +130,7 @@ export default function OcclusionMaker({ room, existing, onAdd, onCancel }: Prop
       return;
     }
     onAdd(terms.map((term, index) => ({ term, definition: labels[index] as string })));
+    close();
   };
 
   return (
@@ -231,7 +236,10 @@ export default function OcclusionMaker({ room, existing, onAdd, onCancel }: Prop
         <button type="button" className="btn btn-primary" disabled={!asset || !boxes.length || busy} onClick={makeCards}>
           Add {boxCount(boxes.length)}
         </button>
-        <button type="button" className="btn btn-link" onClick={onCancel}>
+        <button type="button" className="btn btn-link" onClick={() => {
+            onCancel();
+            close();
+          }}>
           Cancel
         </button>
       </div>

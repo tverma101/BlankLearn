@@ -33,7 +33,7 @@ import type { ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, msUntilNextDay, quizzesDueCount, recordOutcomes, today } from './progress';
 import { childFolders, createFolder, createFolderPath, folderPath, folderStore } from './folders';
 import { examSettingsForSet, validExamCapacity, validExamDate } from './exam';
-import { restoreMediaAssets, sweepOrphanMediaSoon } from './media';
+import { MEDIA_PREFIX, restoreMediaAssets, sweepOrphanMediaSoon } from './media';
 import type { ImportedCardGroup } from './importFiles';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { createQuiz, quizStore, type QuizQuestion } from './quizzes';
@@ -739,7 +739,7 @@ export default function App() {
       updateRecent((list) => list.filter((item) => !ids.includes(item.id)));
       // Pictures only the deleted sets used go once their payloads are safely
       // captured above for Undo; the sweep itself also loads lazily.
-      void mediaReady.then(() => sweepOrphanMediaSoon());
+      void mediaReady.then((media) => sweepOrphanMediaSoon(Object.keys(media).map((key) => key.slice(MEDIA_PREFIX.length))));
       if (closesOpen) {
         resetExercise();
         setSource('');

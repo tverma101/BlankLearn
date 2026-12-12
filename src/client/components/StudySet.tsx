@@ -7,7 +7,7 @@ import { addCards, buildBackup, editCardProgress, fileStem, setBackupSizeProblem
 import { downloadTextFile } from '../exportAnki';
 import { reconcileProgressCards, recordOutcomes, today } from '../progress';
 import type { ExamSettings } from '../exam';
-import { mediaAssetsForMarkdown, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
+import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
 import { addAttempt, loadProgress, updateStoredProgress, type SetProgress } from '../studyStore';
 import { testOutcomes } from '../testOutcomes';
 import Arcade from './Arcade';
@@ -234,7 +234,7 @@ export function SetCardList({
   overrides?: ManualOverrides;
   exam?: ExamSettings;
 }) {
-  const { cards, progress, updateProgress, source } = study;
+  const { cards, progress, updateProgress, source, setId } = study;
   const [undo, setUndo] = useState<{ card: StudyCard; before: CardEdits; media: Record<string, string> } | null>(null);
   const toggleStar = useCallback((id: string) => updateProgress((p) => ({ ...p, starred: toggle(p.starred, id) })), [updateProgress]);
   if (cards === null || !source) return null;
@@ -251,7 +251,8 @@ export function SetCardList({
         // after saving, keeping the deleted card's payloads for Undo.
         if (!next) setUndo({ card, before: progress.edits, media: mediaAssetsForMarkdown([card.term, card.definition]) });
         updateProgress((p) => editCardProgress(p, card, next));
-        sweepOrphanMediaSoon();
+        // Only a saved set's edit reaches storage; an unsaved one still holds the card.
+        if (setId) sweepOrphanMediaSoon(mediaIdsIn([card.term, card.definition]));
       }}
       onAdd={(pairs) => updateProgress((p) => ({ ...p, edits: addCards(p.edits, pairs) }))}
       onUndoDelete={

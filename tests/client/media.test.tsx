@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildFullBackup } from '../../src/client/backup';
 import MdBody from '../../src/client/components/MdBody';
-import { mediaAssetsForMarkdown, mediaDataUrl, mediaKey, occlusionMarkdown, parseMediaReference, restoreMediaAssets, saveMedia } from '../../src/client/media';
+import { mediaAssetsForMarkdown, mediaDataUrl, mediaIdsIn, mediaKey, occlusionMarkdown, parseMediaReference, restoreMediaAssets, saveMedia } from '../../src/client/media';
 import { sweepOrphanMedia } from '../../src/client/mediaSweep';
 import { buildBackup, parseBackup } from '../../src/client/cardIO';
 import { applyCardEdits } from '../../src/core/facts';
@@ -83,6 +83,23 @@ describe('card media (#286)', () => {
     const fresh = await saveMedia(imageFile(), 'fresh.png');
     expect(sweepOrphanMedia()).toBe(0);
     expect(mediaDataUrl(fresh.id)).toMatch(/^data:image\/png;base64,/);
+  });
+
+  it('sweeps only the named pictures, so an older draft image elsewhere survives a delete', async () => {
+    const deleted = await saveMedia(imageFile(), 'deleted.png');
+    const draft = await saveMedia(imageFile(), 'draft.png');
+    const shared = await saveMedia(imageFile(), 'shared.png');
+    // The draft's picture is old and unreferenced in storage, as an unsaved
+    // draft's would be; a whole-store sweep would take it.
+    const entry = JSON.parse(clientStorage.getItem(mediaKey(draft.id))!) as { at?: number };
+    clientStorage.setItem(mediaKey(draft.id), JSON.stringify({ ...entry, at: 0 }));
+    clientStorage.setItem('blanklearn:set:v1:abc12345', JSON.stringify({ edits: { added: [{ term: shared.markdown, definition: 'Still used' }] } }));
+
+    // Named pictures are swept even when fresh; a still-referenced one stays.
+    expect(sweepOrphanMedia(mediaIdsIn([`${deleted.markdown} ${shared.markdown}`]))).toBe(1);
+    expect(mediaDataUrl(deleted.id)).toBeNull();
+    expect(mediaDataUrl(shared.id)).toMatch(/^data:image\/png;base64,/);
+    expect(mediaDataUrl(draft.id)).toMatch(/^data:image\/png;base64,/);
   });
 
   it('keeps code and math delimiters in a filename out of the alt text', async () => {

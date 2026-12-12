@@ -48,7 +48,13 @@ export function mediaAssetsForDeletedSets(ids: readonly string[]): Record<string
  * other tabs' write journals. Fresh images are spared (see the grace above);
  * callers that offer Undo snapshot the payloads first and restore them.
  */
-export function sweepOrphanMedia(): number {
+export function sweepOrphanMedia(candidates?: readonly string[]): number {
+  // With candidates (a delete or a cancelled draft names its own pictures),
+  // only those are considered. Without them (Settings > delete all sets) the
+  // whole store is, and fresh images are spared. A full sweep after an
+  // ordinary delete could take a picture that only an unsaved draft, here
+  // or in another tab, still points at.
+  const only = candidates ? new Set(candidates) : null;
   const referenced = new Set<string>();
   const scan = (text: string | null) => {
     if (!text) return;
@@ -58,7 +64,9 @@ export function sweepOrphanMedia(): number {
   for (let i = 0; i < clientStorage.length; i += 1) {
     const key = clientStorage.key(i);
     if (!key) continue;
-    if (MEDIA_KEY_PATTERN.test(key)) mediaKeys.push(key);
+    if (MEDIA_KEY_PATTERN.test(key)) {
+      if (!only || only.has(key.slice(MEDIA_PREFIX.length))) mediaKeys.push(key);
+    }
     else scan(clientStorage.getItem(key));
   }
   for (const value of Object.values(unsavedEntries())) scan(value);
@@ -82,7 +90,7 @@ export function sweepOrphanMedia(): number {
     } catch {
       // An unreadable entry is not protected by its age either way.
     }
-    if (fresh) continue;
+    if (fresh && !only) continue;
     try {
       clientStorage.removeItem(key);
       removed += 1;

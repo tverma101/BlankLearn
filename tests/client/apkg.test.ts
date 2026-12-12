@@ -220,8 +220,8 @@ describe('buildApkg', () => {
       // occluded front keeps only its alt text — never the revealing picture.
       expect(front0).toBe('Hidden label');
       expect(front1).toBe('<img src="0.png" alt="the cell">');
-      expect(files['0.png']).toEqual(png);
-      expect(Object.keys(files).sort()).toEqual(['0.png', 'collection.anki2', 'media']);
+      expect(files['0']).toEqual(png);
+      expect(Object.keys(files).sort()).toEqual(['0', 'collection.anki2', 'media']);
     } finally {
       db.close();
     }

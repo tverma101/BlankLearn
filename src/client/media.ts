@@ -164,6 +164,16 @@ export function mediaAssetsForMarkdown(texts: readonly string[]): Record<string,
   return out;
 }
 
+/**
+ * Ids of the pictures these Markdown texts reference: the candidates a delete
+ * hands to the sweep, so it only ever considers the deleted item's own images.
+ */
+export function mediaIdsIn(texts: readonly string[]): string[] {
+  const ids = new Set<string>();
+  for (const text of texts) for (const match of text.matchAll(/media:([a-z0-9]{6,24})/g)) ids.add(match[1] as string);
+  return [...ids];
+}
+
 /** True when a backup row is exactly the stored payload for the media id in its key. */
 export function validMediaSnapshot(key: string, value: unknown): boolean {
   return typeof value === 'string' && MEDIA_KEY_PATTERN.test(key) && value.length <= 1_000_000 && parseMediaAsset(value) !== null;
@@ -175,9 +185,10 @@ export function validMediaSnapshot(key: string, value: unknown): boolean {
  * callers that offer Undo snapshot payloads first and restore them, so the
  * sweep ordering against a quick Undo does not matter.
  */
-export function sweepOrphanMediaSoon(): void {
+export function sweepOrphanMediaSoon(candidates?: readonly string[]): void {
+  if (candidates && !candidates.length) return;
   void import('./mediaSweep')
-    .then((m) => m.sweepOrphanMedia())
+    .then((m) => m.sweepOrphanMedia(candidates))
     .catch(() => {
       // A failed sweep leaves orphans for the next delete to collect.
     });

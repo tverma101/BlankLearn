@@ -28,7 +28,7 @@ import { activeReviewItems, dueCount, quizDueCount, quizzesDueCount } from '../p
 import { DEFAULT_EXAM_CAPACITY, MAX_EXAM_CAPACITY, todayInputValue, validExamCapacity, validExamDate } from '../exam';
 import { loadRecent, type RecentQuiz } from '../recent';
 import { loadProgress } from '../studyStore';
-import { mediaAssetsForMarkdown, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
+import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
 import { TOP_BOX } from '../../core/review';
 import EmptyState from './EmptyState';
 import FolderArt, { itemsText } from './FolderArt';
@@ -340,7 +340,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   const deleteNote = (note: Note) => {
     const media = mediaAssetsForMarkdown([note.body]);
     noteStore.remove(note.id);
-    sweepOrphanMediaSoon();
+    sweepOrphanMediaSoon(mediaIdsIn([note.body]));
     const title = noteTitle(note);
     showToast({
       text: `Deleted ${title}.`,
@@ -355,7 +355,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   const deleteQuiz = (quiz: Quiz) => {
     const media = mediaAssetsForMarkdown([JSON.stringify(quiz)]);
     quizStore.remove(quiz.id);
-    sweepOrphanMediaSoon();
+    sweepOrphanMediaSoon(mediaIdsIn([JSON.stringify(quiz)]));
     showToast({
       text: `Deleted ${quiz.title}.`,
       undo: () => {
