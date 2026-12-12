@@ -993,10 +993,6 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
     return false;
   };
   const drain = (sse: readonly SseEvent[]) => sse.flatMap((e) => reader.read(e));
-  // A stream that ends with no finish reason (and no done marker, which
-  // returns above) was cut off: everything arrived has been yielded, then
-  // this fails the reply instead of passing the partial text as complete.
-
 
   if (!res.body) {
     const { events } = parseSse(`${await res.text()}\n\n`);
@@ -1022,6 +1018,8 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
       if (yield* handle(drain(events))) return;
       if (done) {
         yield* handle(reader.finish());
+        // No finish reason and no done marker: the stream was cut off. What
+        // arrived has been yielded; fail rather than pass it off as complete.
         if (!finished) throw new AiError(`${info.label} stopped mid-reply.`);
         return;
       }
