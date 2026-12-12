@@ -366,8 +366,9 @@ export type PastChatHit = {
   score: number;
 };
 
+// Letters and digits in any script, so "fotosíntesis" or "光合作用" stay whole words.
 const tokenize = (query: string): string[] =>
-  [...new Set(query.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1))].slice(0, 12);
+  [...new Set(query.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => [...w].length > 1))].slice(0, 12);
 
 function snippetAround(text: string, words: readonly string[]): string {
   const lower = text.toLowerCase();

@@ -197,6 +197,15 @@ describe('past-chat search', () => {
     for (const hit of titled) expect(hit.snippet.length).toBeLessThanOrEqual(230);
   });
 
+  it('finds words written in any script, accents included', () => {
+    const chats = [
+      conv('es', 'Biología', 1_700_000_000_000, ['La fotosíntesis ocurre en el cloroplasto', 'la fotos del viaje']),
+      conv('zh', '生物', 1_700_100_000_000, ['光合作用 发生在 叶绿体'])
+    ];
+    expect(searchPastChats(chats, 'fotosíntesis').map((h) => h.snippet)).toEqual(['La fotosíntesis ocurre en el cloroplasto']);
+    expect(searchPastChats(chats, '光合作用').map((h) => h.conversationId)).toEqual(['zh']);
+  });
+
   it('stays fast and bounded on thousands of messages', () => {
     const big = Array.from({ length: 40 }, (_, i) =>
       conv(`c${i}`, `Chat ${i}`, 1_700_000_000_000 + i * 1000, Array.from({ length: 100 }, (_, j) => `filler text ${j} about rivers and mountains`))
