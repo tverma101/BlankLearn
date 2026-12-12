@@ -118,7 +118,9 @@ describe('progress summary (PRD-4)', () => {
     const term = a.term.replace(/\*\*/g, '');
     expect(cardsForAnswers(dupCards, [term])).toEqual([a.id]);
     expect(cardsForAnswers(dupCards, [term, term])).toEqual([a.id, b.id]);
-    expect(cardsForAnswers(dupCards, [term, term, term])).toEqual([a.id, b.id, null]);
+    expect(cardsForAnswers(dupCards, [term, term, term])).toEqual([a.id, b.id, b.id]);
+    // One card whose term is blanked twice in the notes still takes both blanks.
+    expect(cardsForAnswers([a], [term, term])).toEqual([a.id, a.id]);
   });
 
   it('labels a due date across a daylight-saving change with that day\'s own date', () => {

@@ -126,7 +126,12 @@ export function cardsForAnswers(cards: readonly StudyCard[], expected: readonly 
     if (queue) queue.push(card.id);
     else byTerm.set(key, [card.id]);
   }
-  return expected.map((answer) => byTerm.get(plain(answer))?.shift() ?? null);
+  // The last card for a term stays to take any further blanks of it: one card's
+  // term can be blanked more than once in the same notes.
+  return expected.map((answer) => {
+    const queue = byTerm.get(plain(answer));
+    return (queue && queue.length > 1 ? queue.shift() : queue?.[0]) ?? null;
+  });
 }
 
 export function formatDay(day: number, todayNumber: number): string {
