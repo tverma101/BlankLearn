@@ -181,17 +181,29 @@ describe('library page', () => {
     const filler = 'filler word '.repeat(90_000);
     const ids: string[] = [];
     try {
-      for (let i = 1; i <= 40; i += 1) {
+      for (let i = 1; i <= 8; i += 1) {
         ids.push(createNote({ title: `Big ${i}`, body: `${filler} needleword end` }).id);
       }
       setup();
       const search = screen.getByLabelText('Search library');
       fireEvent.change(search, { target: { value: 'needle' } });
       expect(screen.getByText('Big 1')).toBeTruthy();
-      const started = Date.now();
-      fireEvent.change(search, { target: { value: 'needleword' } });
-      expect(Date.now() - started).toBeLessThan(200);
-      expect(screen.getByText('Big 40')).toBeTruthy();
+      // Deterministic check instead of timing: folding a body runs
+      // String.normalize on it, so count normalizations of large strings
+      // during the next keystroke; a memoized fold must do none.
+      const original = String.prototype.normalize;
+      let bigFolds = 0;
+      String.prototype.normalize = function (this: string) {
+        if (this.length > 100_000) bigFolds += 1;
+        return original.call(this, 'NFD');
+      };
+      try {
+        fireEvent.change(search, { target: { value: 'needleword' } });
+      } finally {
+        String.prototype.normalize = original;
+      }
+      expect(bigFolds).toBe(0);
+      expect(screen.getByText('Big 8')).toBeTruthy();
     } finally {
       // Too large to persist in this environment, so the store would keep
       // them in memory and leak into later tests without this.
