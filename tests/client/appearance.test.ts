@@ -86,6 +86,23 @@ describe('appearance storage', () => {
     }
   });
 
+  it('gives the rail shell buttons 44px targets on coarse pointers', () => {
+    // The phone rail shrinks New to 36px and the icon rail keeps search/nav/timer
+    // at 36-40px tall; on touch screens they need the same 44px the coarse block
+    // already gives other controls. Verified visually at 390x844 (before11/after11 shots).
+    const css = readFileSync('src/client/styles.css', 'utf8') + readFileSync('src/client/styles/app.css', 'utf8');
+    const blocks = [...css.matchAll(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]!);
+    const coarse = blocks.find((b) => b.includes('.palette-option')) ?? '';
+    const rule = (selector: RegExp) => new RegExp(`(?:^|\\n)[^\\n]*${selector.source}[^\\n]*\\{([^}]*)\\}`).exec(coarse)?.[1] ?? '';
+    expect(rule(/\.btn-link/)).toContain('min-width: 44px');
+    expect(rule(/\.new-button/)).toContain('min-width: 44px');
+    expect(rule(/\.new-button/)).toContain('min-height: 44px');
+    expect(rule(/\.rail-search/)).toContain('min-height: 44px');
+    expect(rule(/\.nav-item/)).toContain('min-height: 44px');
+    expect(rule(/\.nav-item/)).toContain('min-width: 44px');
+    expect(rule(/\.timer-start/)).toContain('min-height: 44px');
+  });
+
   it('backfills the mirror when another tab saved the choice', () => {
     clientStorage.setItem(APPEARANCE_KEY, 'system');
     localStorage.removeItem(APPEARANCE_KEY);

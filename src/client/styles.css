@@ -1460,7 +1460,7 @@ kbd + kbd { margin-left: 2px; }
    over the feature CSS, which loads after this file. */
 @media (pointer: coarse) {
   :root :is(.btn, .btn-sm, .lib-tab, .model-picker, .settings-nav-item, select) { min-height: 44px; }
-  :root .btn-link { min-height: 44px; padding-block: 0; margin-block: -10px; }
+  :root .btn-link { min-width: 44px; min-height: 44px; padding-block: 0; margin-block: -10px; }
   :root .crumb-link { padding-block: 12px; margin-block: -12px; }
   :root .star { min-width: 44px; min-height: 44px; margin: -8px; }
   :root .lib-more { width: 44px; height: 44px; margin: -6px; }
@@ -1475,6 +1475,11 @@ kbd + kbd { margin-left: 2px; }
   :root :is(.theme-toggle, .rail-toggle, .icon-btn) { min-width: 44px; min-height: 44px; }
   :root .seg-item { display: inline-flex; align-items: center; min-height: 44px; }
   :root .palette-option { min-height: 44px; }
+  /* Rail shell buttons: the phone rail shrinks New to 36px (app.css) and the
+     icon rail keeps search/nav/timer at 36-40px tall, so lift them here. The
+     .stage.is-icon-rail selector outranks the phone shrink on purpose. */
+  :root .stage.is-icon-rail .new-button { min-width: 44px; min-height: 44px; }
+  :root :is(.is-icon-rail .rail-search, .is-icon-rail .nav-item, .is-icon-rail .timer-start) { min-width: 44px; min-height: 44px; }
   /* There is no hover to reveal these on a phone. */
   :root .row-check { opacity: 1; }
 }
