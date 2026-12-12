@@ -19,6 +19,15 @@ function panel(room?: number) {
   return onImport;
 }
 
+describe('paste size limit', () => {
+  it('caps pasted text at the file limit instead of parsing megabytes per keystroke', () => {
+    panel();
+    fireEvent.change(box(), { target: { value: 'word\tmeaning\n'.repeat(60_000) } });
+    expect(box().value.length).toBe(512 * 1024);
+    expect(screen.getByRole('alert').textContent).toMatch(/512 KB/);
+  });
+});
+
 describe('import capacity', () => {
   it('counts only rows that survive saving: no answer stated in the prompt, no repeated term or definition', async () => {
     const onImport = panel();
