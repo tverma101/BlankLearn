@@ -264,6 +264,14 @@ describe('write tools (AI-5)', () => {
     expect(ctx.addCards).not.toHaveBeenCalled();
   });
 
+  it('bounds a single note like the notes-set and study-pack note tools', async () => {
+    const ctx = context();
+    const huge = 'x'.repeat(500_000);
+    expect(await runTool('create_note', { title: 'Big', markdown: huge }, ctx)).toMatchObject({ error: expect.stringMatching(/markdown/) });
+    expect(ctx.createNote).not.toHaveBeenCalled();
+    expect(await runTool('create_note', { title: 'Ok', markdown: '# Cells\n\nShort.' }, ctx)).toMatchObject({ title: 'Ok' });
+  });
+
   it('reports a failing app path as an error result', async () => {
     const ctx = context({ createNotesSet: async () => Promise.reject(new Error('Those notes are more than 100 KB.')) });
     expect(await runTool('create_notes_set', { markdown: '# A\n\nB' }, ctx)).toEqual({ error: 'Those notes are more than 100 KB.' });
