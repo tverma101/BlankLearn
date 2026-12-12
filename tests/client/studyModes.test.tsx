@@ -223,6 +223,39 @@ describe('study set page', () => {
     expect(document.querySelector('.flash-tag')?.textContent).toBe('sentence');
   });
 
+  it('flashcards: focus lands on the pass-done summary when the last card is sorted', async () => {
+    const cards = (['Alpha', 'Beta'] as const).map(
+      (term) => ({ id: `card_${term.toLowerCase()}`, kind: 'definition', term, definition: `${term} def`, context: '', line: 1 }) as const
+    );
+    function Wrap() {
+      const [known, setKnown] = useState<string[]>([]);
+      const [learning, setLearning] = useState<string[]>([]);
+      return (
+        <Flashcards
+          cards={cards}
+          starred={[]}
+          known={known}
+          learning={learning}
+          onSort={(id, pile) => {
+            setKnown((k) => (pile === 'known' ? [...k.filter((x) => x !== id), id] : k.filter((x) => x !== id)));
+            setLearning((l) => (pile === 'learning' ? [...l.filter((x) => x !== id), id] : l.filter((x) => x !== id)));
+          }}
+          onToggleStar={() => {}}
+          onRestart={(k, l) => {
+            setKnown(k);
+            setLearning(l);
+          }}
+        />
+      );
+    }
+    render(<Wrap />);
+    const good = screen.getByRole('button', { name: /Good/ });
+    good.focus();
+    fireEvent.click(good);
+    fireEvent.click(screen.getByRole('button', { name: /Good/ }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: /Pass done/ })));
+  });
+
   it('flashcards: restarting a starred-only pass keeps the piles outside the deck', () => {
     const [starredCard, outsideKnown, outsideLearning] = CARDS as [(typeof CARDS)[0], (typeof CARDS)[0], (typeof CARDS)[0]];
     const onRestart = vi.fn();

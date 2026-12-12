@@ -65,6 +65,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   const [spellResult, setSpellResult] = useState<{ correct: boolean; overridden?: boolean } | null>(null);
   const spellInputRef = useRef<HTMLInputElement>(null);
   const regionRef = useRef<HTMLElement>(null);
+  const doneRef = useRef<HTMLHeadingElement>(null);
 
   const updatePrefs = useCallback((patch: Partial<SpeechPrefs>) => {
     setPrefs((prev) => {
@@ -121,6 +122,12 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   };
 
   useEffect(() => setFlipped(false), [card?.id]);
+
+  // Sorting the last card replaces the sort buttons, which would drop
+  // keyboard focus on the page body; land on the pass-done summary.
+  useEffect(() => {
+    if (!card && deck.length > 0) doneRef.current?.focus({ preventScroll: false });
+  }, [card, deck.length]);
 
   // A new card (or switching to Spell) starts the typed answer afresh.
   useEffect(() => {
@@ -480,7 +487,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
         </>
       ) : (
         <div className="flash-done card sheet" role="status">
-          <h3 className="card-title">
+          <h3 className="card-title" ref={doneRef} tabIndex={-1}>
             {deck.length === 0 ? 'No starred cards.' : `Pass done: ${knownInDeck} known, ${learningInDeck} still learning.`}
           </h3>
           <div className="btn-row">
