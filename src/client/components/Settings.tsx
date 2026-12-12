@@ -78,6 +78,21 @@ export default function Settings({ section, onSection, settings, onChange, setCo
   const [confirm, setConfirm] = useState<'restore' | 'delete' | 'delete-sets' | null>(null);
   const [typedDelete, setTypedDelete] = useState('');
   const deleteSetsButton = useRef<HTMLButtonElement>(null);
+  const restoreButton = useRef<HTMLButtonElement>(null);
+  const deleteAllButton = useRef<HTMLButtonElement>(null);
+  /** Cancel whichever confirm is open, and put focus back on the button that opened it. */
+  const cancelConfirm = () => {
+    const which = confirm;
+    setConfirm(null);
+    if (which === 'restore') restoreButton.current?.focus();
+    else if (which === 'delete-sets') deleteSetsButton.current?.focus();
+    else if (which === 'delete') deleteAllButton.current?.focus();
+  };
+  const onConfirmKey = (event: React.KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    cancelConfirm();
+  };
   const statusRef = useRef<HTMLParagraphElement>(null);
   /** Set when an action removed the control that had focus; the status line takes it. */
   const focusStatus = useRef(false);
@@ -275,7 +290,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 >
                   Download backup
                 </button>
-                <button type="button" className="btn btn-link" onClick={() => fileInput.current?.click()}>
+                <button ref={restoreButton} type="button" className="btn btn-link" onClick={() => fileInput.current?.click()}>
                   Restore backup
                 </button>
               </Row>
@@ -292,7 +307,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 }}
               />
               {confirm === 'restore' && pending && (
-                <div className="stale-note" role="alertdialog" aria-label="Restore backup">
+                <div className="stale-note" role="alertdialog" aria-label="Restore backup" onKeyDown={onConfirmKey}>
                   <p>
                     Replace everything in this browser with the backup
                     {pending.exportedAt ? ` from ${new Date(pending.exportedAt).toLocaleString()}` : ''}
@@ -336,7 +351,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                     >
                       Replace my data
                     </button>
-                    <button type="button" className="btn btn-link" onClick={() => setConfirm(null)}>
+                    <button type="button" className="btn btn-link" autoFocus onClick={cancelConfirm}>
                       Cancel
                     </button>
                   </div>
@@ -363,7 +378,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 </button>
               </Row>
               {confirm === 'delete-sets' && (
-                <div className="stale-note delete-sets-confirm" role="alertdialog" aria-label="Delete all sets and progress" aria-describedby="delete-sets-text">
+                <div className="stale-note delete-sets-confirm" role="alertdialog" aria-label="Delete all sets and progress" aria-describedby="delete-sets-text" onKeyDown={onConfirmKey}>
                   <p id="delete-sets-text">
                     Delete {setCount} {setCount === 1 ? 'set and its' : 'sets and their'} study progress. This can't be undone.
                   </p>
@@ -397,26 +412,19 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                     <button type="button" className="btn btn-link" onClick={exportBackup}>
                       Export backup first
                     </button>
-                    <button
-                      type="button"
-                      className="btn btn-link"
-                      onClick={() => {
-                        setConfirm(null);
-                        deleteSetsButton.current?.focus();
-                      }}
-                    >
+                    <button type="button" className="btn btn-link" onClick={cancelConfirm}>
                       Cancel
                     </button>
                   </div>
                 </div>
               )}
               <Row label="Delete everything" hint="Every note, set, quiz, folder, chat and setting in this browser." danger>
-                <button type="button" className="btn btn-link btn-danger" onClick={() => setConfirm('delete')}>
+                <button ref={deleteAllButton} type="button" className="btn btn-link btn-danger" onClick={() => setConfirm('delete')}>
                   Delete everything
                 </button>
               </Row>
               {confirm === 'delete' && (
-                <div className="stale-note" role="alertdialog" aria-label="Delete everything">
+                <div className="stale-note" role="alertdialog" aria-label="Delete everything" onKeyDown={onConfirmKey}>
                   <p>Delete every note, set, quiz, folder, chat and setting from this browser? This can't be undone.</p>
                   <div className="btn-row">
                     <button
@@ -434,7 +442,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                     >
                       Delete everything
                     </button>
-                    <button type="button" className="btn btn-link" onClick={() => setConfirm(null)}>
+                    <button type="button" className="btn btn-link" autoFocus onClick={cancelConfirm}>
                       Keep my data
                     </button>
                   </div>

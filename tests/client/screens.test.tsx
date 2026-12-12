@@ -497,6 +497,33 @@ describe('settings', () => {
     expect((screen.getByRole('button', { name: 'Delete all sets…' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('puts focus in the delete-everything confirm, and Escape cancels back to its button', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    const trigger = await screen.findByRole('button', { name: 'Delete everything' });
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete everything' });
+    const keep = within(dialog).getByRole('button', { name: 'Keep my data' });
+    await waitFor(() => expect(document.activeElement).toBe(keep));
+    fireEvent.keyDown(keep, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Delete everything' })).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('Escape cancels the delete-sets confirm back to its button', async () => {
+    installFetch();
+    saveSet(NOTES);
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    const trigger = await screen.findByRole('button', { name: 'Delete all sets…' });
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete all sets and progress' });
+    fireEvent.keyDown(within(dialog).getByLabelText('Type DELETE to confirm'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Delete all sets and progress' })).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it('closes the open set when Delete all sets removes it, keeping the draft (#216)', async () => {
     installFetch();
     render(<App />);
