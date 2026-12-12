@@ -518,7 +518,8 @@ function geminiContents(turns: readonly AgentTurn[]): GeminiContent[] {
       add('user', [
         ...(t.content ? [{ text: t.content }] : []),
         ...[...(t.images ?? []), ...(t.audio ?? [])].map((part) => ({ inlineData: { mimeType: part.mime, data: part.data } })),
-        ...(t.videoUrls ?? []).map((url) => ({ fileData: { mimeType: 'text/x-video-url', fileUri: url } }))
+        // A YouTube link is a fileData part with no mimeType, as Gemini's video docs send it.
+        ...(t.videoUrls ?? []).map((url) => ({ fileData: { fileUri: url } }))
       ]);
     else add(t.role === 'assistant' ? 'model' : 'user', [{ text: t.content }]);
   }

@@ -170,9 +170,14 @@ export function isYouTubeUrl(raw: string): boolean {
   return youTubeId(raw) !== null;
 }
 
-/** The link as given, trimmed; the picker validates with `isYouTubeUrl` first. */
+/**
+ * The link in its standard form (https://www.youtube.com/watch?v=<id>), so a
+ * pasted "youtu.be/…", "m.youtube.com/…" or a link without https:// reaches
+ * the model as an address it can open. The raw text when it is not a link.
+ */
 export function youTubeLink(raw: string): string {
-  return raw.trim();
+  const id = youTubeId(raw);
+  return id ? `https://www.youtube.com/watch?v=${id}` : raw.trim();
 }
 
 /** What Ask AI sends when the learner attaches a source with no words of their own. */

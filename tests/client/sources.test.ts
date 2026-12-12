@@ -9,7 +9,8 @@ import {
   supportsVideoUrl,
   transcriptNoteMarkdown,
   turnMediaOf,
-  withTurnMedia
+  withTurnMedia,
+  youTubeLink
 } from '../../src/client/ai/sources';
 import {
   addReference,
@@ -193,5 +194,13 @@ describe('image preparation', () => {
     const built = await blobToChatPart(blob);
     expect(built.mime).toBe('image/png');
     expect([...Uint8Array.from(atob(built.data), (c) => c.charCodeAt(0))]).toEqual([1, 2, 3, 250]);
+  });
+});
+
+describe('YouTube links in standard form', () => {
+  it('turns short, mobile and scheme-less links into a watch address', () => {
+    expect(youTubeLink('youtu.be/dQw4w9WgXcQ')).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    expect(youTubeLink(' https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=42 ')).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    expect(youTubeLink('youtube.com/shorts/dQw4w9WgXcQ')).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   });
 });
