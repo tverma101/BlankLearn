@@ -674,6 +674,19 @@ describe('moving and deleting rows', () => {
     expect(quizStore.get(quiz.id)?.title).toBe('Cell quiz');
   });
 
+  it('lets the reviews-per-day field be cleared and retyped while focused', () => {
+    const biology = createFolder('Biology')!;
+    setup({ folderId: biology.id, sets: [] });
+    const input = screen.getByLabelText('Reviews/day') as HTMLInputElement;
+    expect(input.value).toBe('20');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input.value).toBe('');
+    fireEvent.change(input, { target: { value: '5' } });
+    expect(input.value).toBe('5');
+    expect(folderStore.get(biology.id)?.examCapacity).toBe(5);
+  });
+
   it('dismisses a row move popover with Escape, returning focus to its Move button', () => {
     createNote({ title: 'Sunlight notes', body: 'plants' });
     setup({ sets: [makeSet('Rivers')] });

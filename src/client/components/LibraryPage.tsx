@@ -156,6 +156,14 @@ export default function LibraryPage(props: LibraryPageProps) {
   useEffect(() => {
     setSelected([]);
   }, [folderId, search, tab]);
+  // While focused, the Reviews/day field shows the learner's draft (even an
+  // empty or unfinished one); the stored value returns on blur.
+  const [capacityDraft, setCapacityDraft] = useState<string | null>(null);
+  const [capacityFocused, setCapacityFocused] = useState(false);
+  useEffect(() => {
+    setCapacityFocused(false);
+    setCapacityDraft(null);
+  }, [folderId]);
   const [newOpen, setNewOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
@@ -830,8 +838,18 @@ export default function LibraryPage(props: LibraryPageProps) {
                 type="number"
                 min={1}
                 max={MAX_EXAM_CAPACITY}
-                value={currentFolder.examCapacity ?? DEFAULT_EXAM_CAPACITY}
+                value={
+                  capacityFocused && capacityDraft !== null
+                    ? capacityDraft
+                    : (currentFolder.examCapacity ?? DEFAULT_EXAM_CAPACITY)
+                }
+                onFocus={() => {
+                  setCapacityFocused(true);
+                  setCapacityDraft(String(currentFolder.examCapacity ?? DEFAULT_EXAM_CAPACITY));
+                }}
+                onBlur={() => setCapacityFocused(false)}
                 onChange={(event) => {
+                  setCapacityDraft(event.target.value);
                   if (event.target.value === '') return changeFolderExam({ examCapacity: null });
                   const capacity = Number(event.target.value);
                   if (Number.isInteger(capacity) && capacity >= 1 && capacity <= MAX_EXAM_CAPACITY) changeFolderExam({ examCapacity: capacity });
