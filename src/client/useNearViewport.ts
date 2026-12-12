@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+
+/** True where everything must draw at once, offscreen or not: a printout being prepared. */
+export const DrawAll = createContext(false);
 
 /** The nearest ancestor that scrolls vertically, or null for the page itself. */
 function scrollParent(el: HTMLElement): HTMLElement | null {
@@ -19,7 +22,7 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
  */
 export function useNearViewport<T extends HTMLElement>(rootMargin: string): [React.RefObject<T | null>, boolean] {
   const ref = useRef<T>(null);
-  const [near, setNear] = useState(false);
+  const [near, setNear] = useState(useContext(DrawAll));
   useEffect(() => {
     const el = ref.current;
     if (!el || near) return;

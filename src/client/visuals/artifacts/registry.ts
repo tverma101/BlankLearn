@@ -7,7 +7,7 @@
  */
 
 /** Which lazy chunk draws it. */
-export type ArtifactGroup = 'study' | 'math' | 'physics' | 'chemistry' | 'life' | 'code';
+export type ArtifactGroup = 'study' | 'math' | 'physics' | 'chemistry' | 'life' | 'code' | 'design';
 
 type Info = {
   group: ArtifactGroup;
@@ -141,6 +141,21 @@ export const ARTIFACTS = {
     group: 'code', label: 'Code trace', noun: 'code trace', aliases: ['algorithm'],
     use: 'code or an algorithm run one step at a time: line numbers from 1, the variables, and an optional "list" with "mark"ed positions',
     example: '{"title":"…","lang":"python","code":"total = 0\\nfor n in [4, 7]:\\n    total += n","steps":[{"line":1,"vars":{"total":0},"note":"…"},{"line":3,"vars":{"total":4,"n":4},"list":[4,7],"mark":[0],"ask":"What is total now?"}]}'
+  },
+  slides: {
+    group: 'design', label: 'Slides', noun: 'slide deck', aliases: ['deck', 'presentation'],
+    use: 'a presentation the learner can present full screen and print: 3–12 slides, each with a short "title" and up to 5 short "points" (not paragraphs), optional "notes" for the speaker, "quote" + "by", "big" (a number with "subtitle"), or a "visual" ({"kind": any visual block\'s name, …its fields}; mermaid: {"kind": "mermaid", "code": "…"}). The first slide is the title slide. "theme": auto, paper, night, ocean, sunset, forest or mono',
+    example: '{"title":"Photosynthesis","theme":"forest","slides":[{"title":"Photosynthesis","subtitle":"How plants store sunlight"},{"title":"Two stages","points":["Light reactions make ATP","Calvin cycle fixes CO₂"],"notes":"Ask who has seen a leaf under a microscope."},{"title":"Rate vs light","points":["Rises, then levels off"],"visual":{"kind":"plot","fns":["10x/(2+x)"],"x":[0,10]}},{"big":"~1%","subtitle":"of sunlight becomes sugar"}]}'
+  },
+  poster: {
+    group: 'design', label: 'Poster', noun: 'poster', aliases: ['cheatsheet', 'infographic'],
+    use: 'a one-page cheat sheet or infographic to revise from and print: 2–6 "sections" with a "heading" and short "points", up to 4 "stats" ({"value", "label"}), a "callout" to remember; "theme" as for slides',
+    example: '{"title":"Cell organelles","subtitle":"What each part does","theme":"ocean","stats":[{"value":"~37 trillion","label":"cells in a human body"}],"sections":[{"heading":"Nucleus","points":["Holds DNA","Controls the cell"]},{"heading":"Mitochondria","points":["Aerobic respiration","Makes ATP"]}],"callout":"Plant cells add a cell wall, chloroplasts and a large vacuole."}'
+  },
+  map: {
+    group: 'design', label: 'Concept map', noun: 'concept map', aliases: ['conceptmap', 'mindmap'],
+    use: 'how ideas connect: a "center", 2–8 "branches" each with optional "link" (the relation) and up to 6 "children", plus cross "links" between any two labels; the learner can drag ideas and hide labels to test themselves',
+    example: '{"center":"Cell","branches":[{"label":"Nucleus","link":"contains","children":["DNA","Nucleolus"]},{"label":"Ribosome","link":"has","children":["Makes proteins"]},{"label":"Membrane","children":["Controls entry"]}],"links":[{"from":"DNA","to":"Ribosome","label":"codes for"}]}'
   },
   logic: {
     group: 'code', label: 'Logic', noun: 'truth table', aliases: ['truthtable', 'boolean'], plain: true,

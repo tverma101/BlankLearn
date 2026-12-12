@@ -9,6 +9,7 @@ import { parseMolecule, readSmiles } from '../../src/client/visuals/artifacts/sm
 import { mutationEffect, offspring, parseGene, parsePunnett, phenotype, tally, translate } from '../../src/client/visuals/artifacts/life';
 import { evalLogic, logicRows, logicText, parseLogic, parseTrace, readLogic } from '../../src/client/visuals/artifacts/code';
 import { parseLoose } from '../../src/client/visuals/json';
+import { MAX_SLIDES, parseMap, parsePoster, parseSlides, visualFence } from '../../src/client/visuals/artifacts/design';
 
 const ok = <T>(r: { ok: true; value: T } | { ok: false; error: string }): T => {
   if (!r.ok) throw new Error(r.error);
@@ -19,7 +20,8 @@ const f = (t: string) => readFormula(t) as Formula;
 const PARSERS: Record<ArtifactKind, (s: string) => { ok: boolean; error?: string }> = {
   explore: parseExplore, steps: parseSteps, check: parseCheck, order: parseOrder, sort: parseSort, compare: parseCompare, annotate: parseAnnotate, timeline: parseTimeline,
   formula: parseFormulaBlock, geometry: parseGeometry, matrix: parseMatrix, distribution: parseDistribution, sim: parseSim, forces: parseForces, circuit: parseCircuit,
-  molecule: parseMolecule, shape: parseShape, reaction: parseReaction, elements: parseElements, energy: parseEnergy, punnett: parsePunnett, gene: parseGene, trace: parseTrace, logic: parseLogic
+  molecule: parseMolecule, shape: parseShape, reaction: parseReaction, elements: parseElements, energy: parseEnergy, punnett: parsePunnett, gene: parseGene, trace: parseTrace, logic: parseLogic,
+  slides: parseSlides, poster: parsePoster, map: parseMap
 };
 
 /** The JSON at the start of an example, without the note some have after it. */
@@ -363,5 +365,77 @@ describe('study artifacts', () => {
   it('marks the phrase a note is about, once', () => {
     const a = ok(parseAnnotate('{"text":"to be or not to be","notes":[{"find":"to be","note":"one"},{"find":"to be","note":"two"},{"find":"nowhere","note":"three"}]}'));
     expect(a.parts.map((p) => p.note)).toEqual([0, null, 1]);
+  });
+});
+
+describe('design artifacts', () => {
+  it('lays each slide out for its content, unless it asks for a layout it can fill', () => {
+    const deck = ok(
+      parseSlides(
+        JSON.stringify({
+          title: 'Cells',
+          slides: [
+            { title: 'Cells', subtitle: 'The basics' },
+            { title: 'Parts', points: ['Nucleus', 'Membrane'] },
+            { title: 'Rate', points: ['Rises'], visual: { kind: 'plot', fns: ['x^2'] } },
+            { visual: { kind: 'mermaid', code: 'graph TD; A-->B' } },
+            { quote: 'Omnis cellula e cellula', by: 'Virchow' },
+            { big: '37T', subtitle: 'cells in you' },
+            { title: 'Asks for quote', layout: 'quote', points: ['but has none'] },
+            { title: 'Later section' },
+            { notes: 'only notes' },
+            7
+          ]
+        })
+      )
+    );
+    expect(deck.slides.map((s) => s.layout)).toEqual(['title', 'points', 'split', 'visual', 'quote', 'big', 'points', 'section']);
+    expect(deck.slides[2]!.visual).toBe('```plot\n{"fns":["x^2"]}\n```');
+    expect(deck.slides[3]!.visual).toBe('```mermaid\ngraph TD; A-->B\n```');
+    expect(deck.theme).toBe('auto');
+  });
+
+  it('keeps decks bounded, themed and free of nested design blocks', () => {
+    const many = ok(parseSlides(JSON.stringify({ theme: 'OCEAN', slides: Array.from({ length: 80 }, (_, i) => ({ title: `S${i}` })) })));
+    expect(many.slides).toHaveLength(MAX_SLIDES);
+    expect(many.theme).toBe('ocean');
+    expect(many.title).toBe('S0');
+    expect(ok(parseSlides('{"theme":"neon","slides":["Just a title"]}')).theme).toBe('auto');
+    expect(visualFence({ kind: 'slides', slides: [{ title: 'x' }] })).toBe('');
+    expect(visualFence('```poster\n{"title":"x","sections":[{"heading":"a","points":["b"]}]}\n```')).toBe('');
+    expect(visualFence({ kind: 'nonsense', a: 1 })).toBe('');
+    expect(visualFence('```plot\n{"fns":["sin(x)"]}\n```')).toBe('```plot\n{"fns":["sin(x)"]}\n```');
+    expect(visualFence({ kind: 'mermaid', code: 'a ``` b' })).toBe('````mermaid\na ``` b\n````');
+    expect(parseSlides('{"slides":[{"notes":"only"}]}').ok).toBe(false);
+  });
+
+  it('reads a poster and drops sections with nothing in them', () => {
+    const poster = ok(
+      parsePoster(JSON.stringify({ title: 'Organelles', stats: [{ value: '2', label: 'kinds' }, { value: '', label: 'no value' }], sections: [{ heading: 'Nucleus', points: ['DNA'] }, { heading: 'Empty' }, 'junk'], callout: 'Remember the wall' }))
+    );
+    expect(poster.stats).toEqual([{ value: '2', label: 'kinds' }]);
+    expect(poster.sections.map((s) => s.heading)).toEqual(['Nucleus']);
+    expect(parsePoster('{"sections":[{"heading":"a","points":["b"]}]}').ok).toBe(false);
+    expect(parsePoster('{"title":"No sections"}').ok).toBe(false);
+  });
+
+  it('places a concept map inside its space, the same way every time, and resolves links by label', () => {
+    const source = JSON.stringify({
+      center: 'Cell',
+      branches: Array.from({ length: 10 }, (_, i) => ({ label: `B${i}`, children: Array.from({ length: 9 }, (_, j) => `B${i}c${j}`) })),
+      links: [{ from: 'b0c0', to: 'B1', label: 'feeds' }, { from: 'B0', to: 'missing' }, { from: 'B2', to: 'B2' }]
+    });
+    const map = ok(parseMap(source));
+    expect(map.nodes.filter((n) => n.depth === 1)).toHaveLength(8);
+    expect(map.nodes.filter((n) => n.depth === 2)).toHaveLength(8 * 6);
+    for (const n of map.nodes) {
+      expect(n.x).toBeGreaterThanOrEqual(0);
+      expect(n.x).toBeLessThanOrEqual(1000);
+      expect(n.y).toBeGreaterThanOrEqual(0);
+      expect(n.y).toBeLessThanOrEqual(640);
+    }
+    expect(map.links).toEqual([{ from: 2, to: 8, label: 'feeds' }]);
+    expect(ok(parseMap(source))).toEqual(map);
+    expect(parseMap('{"center":"Only","branches":["one"]}').ok).toBe(false);
   });
 });

@@ -9,7 +9,7 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
   await page.getByRole('button', { name: 'Local server' }).click();
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
   await page.getByRole('button', { name: 'Load list' }).click();
-  await expect(page.getByText('13 models found.')).toBeVisible();
+  await expect(page.getByText('14 models found.')).toBeVisible();
 
   // Text creation.
   await page.getByRole('checkbox', { name: 'mock-text' }).check();
@@ -187,4 +187,56 @@ test('chat work log, a tapped choice and an inline quiz play through one convers
   await expect(page.getByText('Here are your flashcards — ten cells cards, saved as a set.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Make 10 flashcards' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Quiz me again' })).toBeDisabled();
+});
+
+test('Ask AI design tools: a deck presents full screen, a poster tests the learner, a concept map hides its labels', async ({ page }) => {
+  await page.goto('/#/settings/ai');
+  await page.getByRole('button', { name: 'Local server' }).click();
+  await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
+  await page.getByRole('button', { name: 'Load list' }).click();
+  await page.getByRole('checkbox', { name: 'mock-design', exact: true }).check();
+  await page.getByRole('button', { name: 'Make mock-design the default' }).click();
+
+  await page.goto('/#/ask');
+  await page.getByLabel('Message').fill('Make me slides, a poster and a concept map on cells');
+  await page.getByRole('button', { name: 'Send' }).click();
+
+  // The deck: step through, then present and leave with Escape.
+  const deck = page.getByRole('figure', { name: 'Slides · Photosynthesis' });
+  await expect(deck.getByRole('group', { name: 'Slide 1 of 4: Photosynthesis' })).toBeVisible();
+  await deck.getByRole('button', { name: 'Next slide' }).click();
+  await expect(deck.getByText('Calvin cycle fixes CO₂')).toBeVisible();
+  await deck.getByRole('button', { name: 'Present' }).click();
+  const show = page.getByRole('dialog', { name: 'Presenting Photosynthesis' });
+  await expect(show).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(show.getByRole('group', { name: 'Slide 3 of 4: Rate vs light' })).toBeVisible();
+  await expect(show.getByRole('img', { name: /Rate/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(show).toBeHidden();
+  await expect(deck.getByRole('group', { name: 'Slide 3 of 4: Rate vs light' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible(); // Escape didn't close the chat
+
+  // The poster: cover the points, uncover one.
+  const poster = page.getByRole('figure', { name: 'Poster · Cell organelles' });
+  await poster.getByRole('button', { name: 'Cover the points and test me' }).click();
+  await expect(poster.getByText('Holds DNA')).toBeHidden();
+  await poster.getByRole('button', { name: /What’s under “Nucleus”/ }).click();
+  await expect(poster.getByText('Holds DNA')).toBeVisible();
+
+  // The concept map: drag an idea, hide the labels, find one.
+  const map = page.getByRole('figure', { name: 'Concept map · Cell' });
+  const dna = map.getByRole('button', { name: /^DNA, from Nucleus/ });
+  const box = (await dna.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 30, { steps: 5 });
+  await page.mouse.up();
+  const moved = (await dna.boundingBox())!;
+  expect(Math.abs(moved.x - box.x)).toBeGreaterThan(20);
+  await map.getByRole('button', { name: 'Hide the labels and test me' }).click();
+  await expect(map.getByRole('button', { name: /^Hidden idea/ })).toHaveCount(8);
+  await map.getByRole('button', { name: /^Hidden idea under Ribosome/ }).click();
+  await expect(map.getByText('7 still hidden. Say each one, then tap it to check.')).toBeVisible();
+  await expect(page.getByText(/Couldn’t draw/)).toHaveCount(0);
 });

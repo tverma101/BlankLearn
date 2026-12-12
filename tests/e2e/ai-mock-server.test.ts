@@ -32,6 +32,7 @@ describe('the local mock AI server', () => {
       'mock-chatux',
       'mock-chatux-slow',
       'mock-delay',
+      'mock-design',
       'mock-malformed',
       'mock-memory',
       'mock-pack',

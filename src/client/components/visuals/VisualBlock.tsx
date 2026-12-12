@@ -20,7 +20,8 @@ const loadGroup: Record<ArtifactGroup, () => Promise<{ default: ComponentType<Ar
   physics: () => import('./artifacts/physics'),
   chemistry: () => import('./artifacts/chemistry'),
   life: () => import('./artifacts/life'),
-  code: () => import('./artifacts/code')
+  code: () => import('./artifacts/code'),
+  design: () => import('./artifacts/design')
 };
 const groupViews = Object.fromEntries(Object.entries(loadGroup).map(([group, load]) => [group, lazy(load)])) as Record<ArtifactGroup, LazyExoticComponent<ComponentType<ArtifactProps>>>;
 
@@ -66,8 +67,8 @@ type Parsed =
 /** The title an artifact's JSON gives itself. */
 function artifactTitle(source: string): string | null {
   const data = source.trimStart().startsWith('{') ? parseLoose(source) : null;
-  const { title, name } = (data ?? {}) as { title?: unknown; name?: unknown };
-  const text = [title, name].find((t): t is string => typeof t === 'string' && t.trim() !== '');
+  const { title, name, center } = (data ?? {}) as { title?: unknown; name?: unknown; center?: unknown };
+  const text = [title, name, center].find((t): t is string => typeof t === 'string' && t.trim() !== '');
   return text ? text.replace(/[*_`$\\]/g, '').trim().slice(0, 120) : null;
 }
 
