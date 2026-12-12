@@ -201,8 +201,8 @@ self.addEventListener('fetch', function (event) {
         try {
           var fresh = await fetch(request);
           if (cacheable(fresh)) {
-            await cache.put(SHELL_URL, fresh.clone());
-            await cache.put(BASE_URL, fresh.clone());
+            await cache.put(SHELL_URL, withoutRedirect(fresh.clone()));
+            await cache.put(BASE_URL, withoutRedirect(fresh.clone()));
           }
           return fresh;
         } catch (error) {
