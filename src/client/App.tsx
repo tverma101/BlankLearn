@@ -29,7 +29,7 @@ import type { AskRequest } from './components/Assistant';
 import { summarizeActivity } from './activity';
 import { APPEARANCE_KEY, loadAppearance, loadSettings, saveAppearance, saveSettings, SETTINGS_KEY, type Appearance, type Settings as SettingsValue } from './settings';
 import type { ReviewSet } from './components/Review';
-import { cardsForAnswers, dueCount, quizzesDueCount, recordOutcomes, today } from './progress';
+import { cardsForAnswers, dueCount, msUntilNextDay, quizzesDueCount, recordOutcomes, today } from './progress';
 import { childFolders, createFolder, createFolderPath, folderPath, folderStore } from './folders';
 import { examSettingsForSet, validExamCapacity, validExamDate } from './exam';
 import { restoreMediaAssets } from './media';
@@ -220,6 +220,37 @@ function restoredSetId(saved: NonNullable<ReturnType<typeof loadSession>>, recen
   if (!saved.generationInput) return null;
   if (saved.setId) return canonicalSetId(recent, saved.setId);
   return idForSource(recent, saved.generationInput.sourceMarkdown);
+}
+
+/**
+ * The local day number, refreshed when midnight passes while the tab stays
+ * open: a timer to the next midnight, plus a check on refocus (timers are
+ * throttled in hidden tabs). Without it, Today, the streak and due counts
+ * keep showing yesterday until the learner next interacts.
+ */
+function useTodayNumber(): number {
+  const [day, setDay] = useState(today);
+  useEffect(() => {
+    let timer: number | undefined;
+    const check = () => {
+      window.clearTimeout(timer);
+      const next = today();
+      setDay((prev) => (prev === next ? prev : next));
+      timer = window.setTimeout(check, msUntilNextDay() + 1000);
+    };
+    const onWake = () => {
+      if (document.visibilityState === 'visible') check();
+    };
+    timer = window.setTimeout(check, msUntilNextDay() + 1000);
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onWake);
+    };
+  }, []);
+  return day;
 }
 
 export default function App() {
@@ -1295,7 +1326,7 @@ export default function App() {
       ? []
       : [{ id: SAMPLE_ID, title: titleFromMarkdown(SAMPLE_MARKDOWN), sourceMarkdown: SAMPLE_MARKDOWN }])
   ];
-  const day = today();
+  const day = useTodayNumber();
   const quizDue = quizzesDueCount(quizzes, day);
   const totalDue = reviewSets.reduce((n, set) => n + dueCount(loadProgress(set.id), day), 0) + quizDue;
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { dayNumber } from '../../src/core/review';
-import { cardsForAnswers, dueCount, formatDay, quizDueCount, quizzesDueCount, reconcileProgressCards, recordOutcomes, summarize, today } from '../../src/client/progress';
+import { cardsForAnswers, dueCount, formatDay, msUntilNextDay, quizDueCount, quizzesDueCount, reconcileProgressCards, recordOutcomes, summarize, today } from '../../src/client/progress';
 import { nextQuizDueDay, type Quiz } from '../../src/client/quizzes';
 import { progressFrom, type SetProgress } from '../../src/client/studyStore';
 import { addCards, editCard, undoDelete } from '../../src/client/cardIO';
@@ -243,5 +243,18 @@ describe('mode drafts in stored progress', () => {
     expect(p.testDraft ?? null).toBeNull();
     expect(p.recallDraft ?? null).toBeNull();
     expect(p.flashcardOrder ?? null).toBeNull();
+  });
+});
+
+describe('msUntilNextDay', () => {
+  it('lands exactly on the next local midnight, across months and years', () => {
+    const cases: Array<[Date, Date]> = [
+      [new Date(2026, 0, 10, 23, 0, 0), new Date(2026, 0, 11, 0, 0, 0)],
+      [new Date(2026, 11, 31, 23, 59, 30), new Date(2027, 0, 1, 0, 0, 0)],
+      [new Date(2026, 5, 15, 0, 0, 0), new Date(2026, 5, 16, 0, 0, 0)]
+    ];
+    for (const [now, expected] of cases) {
+      expect(now.getTime() + msUntilNextDay(now)).toBe(expected.getTime());
+    }
   });
 });

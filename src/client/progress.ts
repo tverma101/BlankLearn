@@ -134,6 +134,12 @@ export function cardsForAnswers(cards: readonly StudyCard[], expected: readonly 
   });
 }
 
+/** Milliseconds from `now` to the next local midnight (DST-correct via the Date constructor). */
+export function msUntilNextDay(now = new Date()): number {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return Math.max(0, next.getTime() - now.getTime());
+}
+
 export function formatDay(day: number, todayNumber: number): string {
   const diff = day - todayNumber;
   if (diff <= 0) return 'today';
