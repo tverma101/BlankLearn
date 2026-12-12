@@ -1,0 +1,223 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { STATE_LABEL, type ActionRecord } from '../ai/actions';
+import type { EditorSet } from './CardEditor';
+import ActionCard, { type Decision, type PendingWrite } from './ActionCard';
+import { useTickWhenVisible } from './useVisibleInterval';
+
+/** A duration as the work log shows it: "8s", "1m 4s", "under a second". */
+export function formatWorkMs(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 1000) return 'under a second';
+  const total = Math.round(ms / 1000);
+  if (total < 60) return `${total}s`;
+  return `${Math.floor(total / 60)}m ${total % 60}s`;
+}
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/**
+ * The one line a finished turn folds to: how long it took, whether it
+ * thought, and how many tools it used (with failures called out).
+ */
+export function summarizeWork(input: {
+  ms?: number;
+  thinkingMs?: number;
+  hasThinking?: boolean;
+  actions?: readonly ActionRecord[];
+}): string {
+  const actions = input.actions ?? [];
+  const tools = actions.length;
+  const failed = actions.filter((a) => a.state === 'failed').length;
+  const stepMs = actions.reduce((sum, a) => sum + (a.ms ?? 0), 0);
+  const total = input.ms ?? input.thinkingMs ?? (stepMs > 0 ? stepMs : undefined);
+  const lead = total !== undefined ? `Worked for ${formatWorkMs(total)}` : input.hasThinking ? 'Thought first' : 'Worked';
+  const parts: string[] = [];
+  if (input.hasThinking || input.thinkingMs !== undefined) parts.push('thought');
+  if (tools) parts.push(`used ${plural(tools, 'tool')}`);
+  if (failed) parts.push(`${failed} failed`);
+  return parts.length ? `${lead} · ${parts.join(', ')}` : lead;
+}
+
+type Props = {
+  /** The turn is still running: the log stays open and the header ticks. */
+  live?: boolean;
+  /** When the turn started (ms epoch), for the live clock. */
+  startedAt?: number;
+  thinkingText?: string;
+  thinkingMs?: number;
+  /** Reasoning is still arriving. */
+  thinkingLive?: boolean;
+  /** Whole-turn duration once finished. */
+  workMs?: number;
+  actions?: readonly ActionRecord[];
+  pending?: ReadonlyMap<string, PendingWrite>;
+  undos?: ReadonlyMap<string, { until: number }>;
+  onUndo?: (id: string) => void;
+  onOpen?: (href: string) => void;
+  onDecide?: (id: string, decision: Decision) => void;
+  sets?: readonly EditorSet[];
+};
+
+const statusGlyph = (a: ActionRecord): string => {
+  if (a.undone) return '↩';
+  if (a.state === 'done') return '✓';
+  if (a.state === 'failed') return '✕';
+  if (a.state === 'proposed') return '●';
+  if (a.state === 'cancelled') return '–';
+  return '';
+};
+
+/**
+ * One AI turn's work log: the reasoning and every tool call, in order.
+ * Live it is an open timeline; finished it folds to one summary line that
+ * expands on click or Enter. Screen readers hear only step changes (a new
+ * call, or one settling), never each streamed token.
+ */
+export default function WorkLog({
+  live = false,
+  startedAt,
+  thinkingText,
+  thinkingMs,
+  thinkingLive = false,
+  workMs,
+  actions = [],
+  pending,
+  undos,
+  onUndo,
+  onOpen,
+  onDecide,
+  sets = []
+}: Props) {
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const [thinkingOpen, setThinkingOpen] = useState(false);
+  const [, setTick] = useState(0);
+  const [announce, setAnnounce] = useState('');
+  const prevSteps = useRef('');
+  const bodyId = useId();
+  const thinkingId = `${bodyId}-thinking`;
+
+  useTickWhenVisible(live, 1000, () => setTick((t) => t + 1));
+
+  // Announce only step changes: a call starting, settling or failing.
+  const steps = actions.map((a) => `${a.id}:${a.state}:${a.undone ? 'u' : ''}`).join('|');
+  const mounted = useRef(false);
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      prevSteps.current = steps;
+      return;
+    }
+    if (steps === prevSteps.current) return;
+    prevSteps.current = steps;
+    if (!actions.length) return;
+    const last = actions[actions.length - 1];
+    if (!last) return;
+    if (last.state === 'failed') setAnnounce(`${last.summary} failed`);
+    else if (last.state === 'done') setAnnounce(last.summary);
+    else if (last.state === 'proposed') setAnnounce(`${last.summary} — waiting for you`);
+    else if (last.state === 'running') setAnnounce(last.summary);
+  }, [steps, actions]);
+
+  const hasThinking = Boolean(thinkingText) || thinkingLive;
+  if (!live && !hasThinking && !actions.length) return null;
+
+  const expanded = choice ?? live;
+  const elapsed = live && startedAt ? Date.now() - startedAt : undefined;
+  const header = live
+    ? `Working${elapsed !== undefined ? `… ${formatWorkMs(elapsed)}` : '…'}${actions.length ? ` · ${plural(actions.length, 'tool')}` : ''}`
+    : summarizeWork({ ms: workMs, thinkingMs, hasThinking, actions });
+  return (
+    <section className="worklog" aria-label="Work log">
+      <p className="sr-only" role="status" aria-live="polite">
+        {announce}
+      </p>
+      <button
+        type="button"
+        className="worklog-toggle"
+        aria-expanded={expanded}
+        aria-controls={bodyId}
+        onClick={() => setChoice(!expanded)}
+      >
+        <span className={`worklog-glyph${live ? ' is-live' : ''}`} aria-hidden="true" />
+        <span className="worklog-title">{header}</span>
+        <span className="worklog-chevron" aria-hidden="true">
+          {expanded ? '▾' : '▸'}
+        </span>
+      </button>
+      {expanded && (
+        <div className="worklog-body" id={bodyId}>
+          {hasThinking && (
+            <div className="worklog-thinking">
+              <button
+                type="button"
+                className="worklog-thinking-toggle"
+                aria-expanded={thinkingOpen}
+                aria-controls={thinkingId}
+                onClick={() => setThinkingOpen((v) => !v)}
+              >
+                {thinkingLive
+                  ? `Thinking…${startedAt ? ` ${formatWorkMs(Date.now() - startedAt)}` : ''}`
+                  : thinkingMs !== undefined
+                    ? `Thought for ${formatWorkMs(thinkingMs)}`
+                    : 'Thought'}
+              </button>
+              {thinkingOpen && (
+                <p className="worklog-thinking-text" id={thinkingId}>
+                  {thinkingText}
+                </p>
+              )}
+            </div>
+          )}
+          <ol className="worklog-steps">
+            {actions.map((a) => {
+              const waiting = pending?.get(a.id);
+              const undo = undos?.get(a.id);
+              const duration =
+                a.ms !== undefined
+                  ? formatWorkMs(a.ms)
+                  : a.state === 'running' && a.startedAt
+                    ? formatWorkMs(Date.now() - a.startedAt)
+                    : null;
+              return (
+                <li key={a.id} className={`worklog-step is-${a.undone ? 'undone' : a.state}`}>
+                  <span className="worklog-step-row">
+                    <span className={`worklog-step-glyph${a.state === 'running' && !a.undone ? ' is-running' : ''}`} aria-hidden="true">
+                      {statusGlyph(a)}
+                    </span>
+                    <span className="worklog-step-main">
+                      <span className="worklog-step-summary">{a.summary}</span>
+                      {a.detail && <span className="worklog-step-detail">{a.detail}</span>}
+                    </span>
+                    <span className="sr-only">{a.undone ? 'Undone' : STATE_LABEL[a.state]}</span>
+                    {duration && <span className="worklog-step-ms">{duration}</span>}
+                    {a.href &&
+                      (onOpen ? (
+                        <button
+                          type="button"
+                          className="btn btn-link worklog-open"
+                          onClick={() => onOpen(a.href as string)}
+                        >
+                          Open
+                        </button>
+                      ) : (
+                        <a className="btn btn-link worklog-open" href={a.href}>
+                          Open
+                        </a>
+                      ))}
+                    {a.state === 'done' && !a.undone && undo && onUndo && (
+                      <button type="button" className="btn btn-link worklog-undo" onClick={() => onUndo(a.id)}>
+                        Undo
+                      </button>
+                    )}
+                  </span>
+                  {waiting && onDecide && (
+                    <ActionCard action={a} pending={waiting} sets={sets} onDecide={(d) => onDecide(a.id, d)} />
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
+    </section>
+  );
+}

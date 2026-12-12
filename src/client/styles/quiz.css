@@ -93,3 +93,23 @@
   .quiz-prompt { font-size: 18px; }
   .quiz-keys { display: none; }
 }
+
+/* A quiz played inline in the chat. */
+.quiz-inline { margin: 10px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2, transparent); }
+.quiz-inline-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 8px; }
+.quiz-inline-title { margin: 0; font-weight: 600; }
+.quiz-inline-progress { margin: 0; }
+.quiz-inline-prompt { margin-bottom: 10px; }
+.quiz-inline-choices { display: grid; gap: 6px; }
+.quiz-inline-choice { display: block; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.quiz-inline-choice:hover:not(:disabled) { border-color: var(--fg-2); }
+.quiz-inline-choice.is-picked { border-color: var(--accent, var(--fg)); font-weight: 600; }
+.quiz-inline-choice.is-right { border-color: var(--ok, var(--line)); background: var(--ok-bg, transparent); }
+.quiz-inline-choice.is-wrong { border-color: var(--bad, var(--line)); background: var(--bad-bg, transparent); }
+.quiz-inline-choice:disabled { cursor: default; }
+.quiz-inline-type { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.quiz-inline-type input { flex: 1 1 160px; min-width: 0; }
+.quiz-inline-feedback { margin-top: 10px; }
+.quiz-inline-why { margin-top: 4px; color: var(--fg-2); }
+.quiz-inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.quiz-inline-done .quiz-score { margin: 4px 0 0; }
