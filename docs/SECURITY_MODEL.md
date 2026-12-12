@@ -132,8 +132,9 @@ side panel while studying). It never touches the cloze engine, grading or answer
   authorization header goes with the request. These services see the learner's
   IP address, and free models may keep prompts or train on them; the
   connection's note says so.
-- **What is sent:** the request or conversation (Ask AI sends the last 20
-  turns) and the notes, sets or files the learner picks or attaches. Memory
+- **What is sent:** the request or conversation (once an Ask AI chat is long,
+  the same model summarizes the older messages, and later requests send that
+  summary plus the newer messages) and the notes, sets or files the learner picks or attaches. Memory
   tricks also send the terms and definitions of the set's most-missed cards.
   Ask AI also sends the titles and ids of up to 40 of the learner's sets, so
   answers can link to them; a model that supports tools can look up notes,
@@ -141,7 +142,10 @@ side panel while studying). It never touches the cloze engine, grading or answer
   presses a button or Enter.
 - **What is kept:** Ask AI's conversations (`blanklearn:chat:v2`) and recent
   creations (`blanklearn:create:v2`) are saved in this browser, like notes, and
-  are in backups. Provider error text is shown with any copy of the key
+  are in backups. That includes the chat's summary and the first 6,000
+  characters of a reply's thinking, which is shown to the learner and not sent
+  back with later questions. (DeepSeek's API needs it back while the same reply
+  is still using tools.) Provider error text is shown with any copy of the key
   replaced by `[your key]`, and errors are not saved.
 - **Recall accuracy check (AI-14, #168).** The deterministic check stays the
   default. Only when the learner presses **Check with AI** and then **Send to

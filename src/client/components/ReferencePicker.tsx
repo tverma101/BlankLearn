@@ -117,9 +117,11 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
           {label}
           {value.length > 0 ? ` (${value.length})` : ''}
         </button>
-        <span className="meta">
-          {formatReferenceBytes(total)} / {formatReferenceBytes(MAX_REFERENCE_BYTES)}
-        </span>
+        {(open || value.length > 0) && (
+          <span className="meta">
+            {formatReferenceBytes(total)} / {formatReferenceBytes(MAX_REFERENCE_BYTES)}
+          </span>
+        )}
       </div>
 
       {value.length > 0 && (

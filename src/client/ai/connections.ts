@@ -100,7 +100,7 @@ export function newConnection(type: ProviderId, existing: readonly AiConnection[
     type,
     name: count ? `${SHORT_NAMES[type]} ${count + 1}` : SHORT_NAMES[type],
     baseUrl: type === 'custom' ? DEFAULT_BASE_URL : '',
-    picked: [info.defaultModel],
+    picked: [info.defaultModel, ...(info.alsoOffer ?? [])],
     defaultModel: info.defaultModel,
     models: [],
     fetchedAt: null,

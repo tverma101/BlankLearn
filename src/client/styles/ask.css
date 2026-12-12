@@ -140,3 +140,22 @@
   .as-bar { flex-wrap: wrap; }
   .as-starter { width: 100%; text-align: left; }
 }
+
+/* What the model thought, folded to one line once it answers. */
+.thinking { margin: 0 0 8px; font-size: 13px; color: var(--fg-2); }
+.thinking-head { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0; border: 0; background: transparent; color: var(--fg-2); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.thinking-head:hover { color: var(--fg); }
+.thinking-mark { width: 5px; height: 5px; margin: 0 3px 0 1px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+.thinking-head[aria-expanded='true'] .thinking-mark { transform: translateY(-2px) rotate(45deg); }
+.thinking-text { max-height: 180px; margin: 2px 0 0 4px; padding: 2px 0 2px 12px; overflow-y: auto; border-left: 1px solid var(--line); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; }
+.chat-waiting { font-variant-numeric: tabular-nums; }
+.chat-waiting-hint { display: block; margin-top: 4px; }
+.chat-cut { margin: 10px 0 0; font-size: 13px; color: var(--fg-2); }
+.chat-model { margin-left: auto; min-width: 0; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.chat-reword { display: block; margin: 2px 0 0 auto; }
+.chat-msg.is-rewording, .chat-msg.is-rewording ~ * { opacity: 0.5; }
+.chat-summary { font-size: 13px; color: var(--fg-2); }
+.chat-summary > summary { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.chat-summary > summary::before, .chat-summary > summary::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+.chat-summary > .chat-md { margin-top: 8px; color: var(--fg-2); }
+@media (pointer: coarse) { .thinking-head { min-height: 44px; } }

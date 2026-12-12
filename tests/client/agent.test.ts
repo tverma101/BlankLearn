@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LIMIT_NOTE, MAX_TOOL_RESULT_CHARS, MAX_TOOL_STEPS, parseArguments, runAgent, toolResultText } from '../../src/client/ai/agent';
+import { LIMIT_NOTE, MAX_TOOL_HISTORY_CHARS, MAX_TOOL_RESULT_CHARS, MAX_TOOL_STEPS, parseArguments, runAgent, shortenOldResults, toolResultText } from '../../src/client/ai/agent';
 import { newConnection, toolSupport } from '../../src/client/ai/connections';
 import {
   AiError,
@@ -147,6 +147,41 @@ describe('tool calls in streamed replies (AI-4)', () => {
   });
 });
 
+describe('thinking in streamed replies', () => {
+  const thought = (list: StreamEvent[]) => list.flatMap((e) => (e.type === 'reasoning' ? [e.text] : [])).join('');
+  const delta = (d: unknown) => data({ choices: [{ index: 0, delta: d }] });
+
+  it('reads every OpenAI-style field once, and marks the one that must go back', async () => {
+    const kilo = await events(req('kilo'), sse([delta({ reasoning: 'Cells ', reasoning_details: [{ text: 'Cells ' }] }), delta({ reasoning_details: [{ summary: 'first.' }] }), delta({ content: 'Hi' })]));
+    expect([thought(kilo), text(kilo)]).toEqual(['Cells first.', 'Hi']);
+    const deepseek = await events(req('deepseek'), sse([delta({ reasoning_content: 'Hmm.', content: null }), delta({ content: 'Hi' })]));
+    expect(deepseek).toContainEqual({ type: 'reasoning', text: 'Hmm.', returned: true });
+  });
+
+  it('takes a leading <think> block out of the reply however it is cut, and leaves later tags alone', async () => {
+    const whole = '\n<think>\nIs 1 < 2? Yes.</think>\n\nYes. Write `<think>` yourself.';
+    for (const size of [1, 3, 7, whole.length]) {
+      const chunks = whole.match(new RegExp(`[\\s\\S]{1,${size}}`, 'g'))!.map((c) => delta({ content: c }));
+      const list = await events(req('openai'), sse(chunks));
+      expect([thought(list).trim(), text(list)]).toEqual(['Is 1 < 2? Yes.', 'Yes. Write `<think>` yourself.']);
+    }
+  });
+
+  it('keeps a reply that only looks like a tag, and thinking that never closes', async () => {
+    const short = await events(req('openai'), sse([delta({ content: '<th' })]));
+    expect(text(short)).toBe('<th');
+    const open = await events(req('openai'), sse([delta({ content: '<think>still going</thi' })]));
+    expect([thought(open), text(open)]).toEqual(['still going</thi', '']);
+  });
+
+  it('reads Anthropic thinking and Gemini thoughts', async () => {
+    const claude = await events(req('anthropic'), sse([data({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Plan.' } }), data({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Hi' } })]));
+    expect([thought(claude), text(claude)]).toEqual(['Plan.', 'Hi']);
+    const gemini = await events(req('gemini'), sse([data({ candidates: [{ content: { parts: [{ text: 'Plan.', thought: true }, { text: 'Hi' }] } }] })]));
+    expect([thought(gemini), text(gemini)]).toEqual(['Plan.', 'Hi']);
+  });
+});
+
 describe('tool requests on the wire (AI-4)', () => {
   const history: AgentTurn[] = [
     { role: 'user', content: 'What sets do I have?' },
@@ -278,6 +313,30 @@ describe('the tool loop (AI-4)', () => {
     expect(results[0].error).toMatch(/^The arguments for get_set were not valid JSON/);
     expect(results[1]).toEqual({ error: 'No set with id zz.' });
     expect(result.stopped).toBe('done');
+  });
+
+  it('reports thinking across steps and sends reasoning_content back with the tool results', async () => {
+    const think = (t: string) => data({ choices: [{ delta: { reasoning_content: t } }] });
+    const p = provider([[think('Look '), think('it up.'), ...call('c1', 'list_sets', '{}')], [think('One set.'), ...say('You have one.')]]);
+    const seen: string[] = [];
+    await runAgent(req('deepseek'), async () => [], new AbortController().signal, { onReasoning: (t) => seen.push(t) }, p.fetchImpl);
+    expect(seen.at(-1)).toBe('Look it up.\n\nOne set.');
+    expect(p.bodies[1].messages.at(-2)).toMatchObject({ role: 'assistant', reasoning_content: 'Look it up.' });
+  });
+
+  it('says when an answer ran out of room, and fails when thinking used all of it', async () => {
+    const full = data({ choices: [{ delta: {}, finish_reason: 'length' }] });
+    const cut = provider([[data({ choices: [{ delta: { content: 'The cell is' } }] }), full]]);
+    expect((await runAgent(req('openai'), async () => [], new AbortController().signal, {}, cut.fetchImpl)).stopped).toBe('cut');
+    const empty = provider([[data({ choices: [{ delta: { reasoning: 'Hmm' } }] }), full]]);
+    await expect(runAgent(req('openai'), async () => [], new AbortController().signal, {}, empty.fetchImpl)).rejects.toThrow(/whole reply on thinking/);
+  });
+
+  it('shortens only the oldest tool results once a run holds a lot of them', () => {
+    const turns: AgentTurn[] = ['a', 'b', 'c'].map((id) => ({ role: 'tool', callId: id, name: 'get_set', content: id.repeat(MAX_TOOL_HISTORY_CHARS / 2) }));
+    const sent = shortenOldResults(turns).map((t) => t.content);
+    expect(sent[0]).toMatch(/^a{400}…\(shortened to save space; call get_set again/);
+    expect(sent.slice(1)).toEqual(turns.slice(1).map((t) => t.content));
   });
 
   it(`stops after ${MAX_TOOL_STEPS} tool steps and says why`, async () => {

@@ -5,7 +5,8 @@
  * v2 write succeeds. Pure apart from load/save; no network here.
  */
 
-import { parseChat, MAX_MESSAGES, type ChatMessage } from './chat';
+import { parseChat, parseReplyExtras, MAX_MESSAGES, type ChatMessage } from './chat';
+import { parseSummary, type ChatSummary } from './compaction';
 import { clientStorage } from '../clientStorage';
 import type { AiChoice } from './connections';
 import { ID_PATTERN } from '../collection';
@@ -29,6 +30,8 @@ export type Conversation = {
   /** The model picked for this conversation; Settings keeps the default. */
   model?: AiChoice;
   messages: ChatMessage[];
+  /** What the AI gets in place of the oldest messages once the chat is long. */
+  summary?: ChatSummary;
 };
 
 export type SaveResult = { ok: true; bytes: number } | { ok: false; bytes: number; error: string };
@@ -90,9 +93,14 @@ function parseConversation(value: unknown): Conversation | null {
             typeof (m as ChatMessage).content === 'string' &&
             isTime((m as ChatMessage).at)
         )
-        .map((m) => ({ ...m, content: m.content.slice(0, 40_000) }))
+        .map(({ thinking, model, cut, ...m }) => ({
+          ...m,
+          content: m.content.slice(0, 40_000),
+          ...parseReplyExtras({ thinking, model, cut })
+        }))
         .slice(-MAX_MESSAGES)
     : [];
+  const summary = parseSummary(v.summary);
   return {
     id: v.id,
     title: v.title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE_CHARS) || conversationTitle(messages),
@@ -100,6 +108,7 @@ function parseConversation(value: unknown): Conversation | null {
     updatedAt: v.updatedAt,
     ...(typeof v.setId === 'string' && ID_PATTERN.test(v.setId) ? { setId: v.setId } : {}),
     ...(isChoice(v.model) ? { model: v.model } : {}),
+    ...(summary ? { summary } : {}),
     messages
   };
 }
