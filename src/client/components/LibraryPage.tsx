@@ -7,6 +7,7 @@ import { clientStorage, flushClientStorage } from '../clientStorage';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { CardPair, SetBackup } from '../cardIO';
 import { LIBRARY_SORT_KEY, LIBRARY_SORTS, readLibrarySort, sortLibrary, type LibrarySort } from '../librarySort';
+import { LIBRARY_FILTER_KEY, readLibraryFilter, type LibraryFilter } from '../libraryFilter';
 import {
   childFolders,
   colorFolder,
@@ -77,7 +78,7 @@ export type LibraryPageProps = {
 };
 
 type Kind = 'set' | 'note' | 'quiz' | 'deck';
-type Tab = 'all' | Kind;
+type Tab = LibraryFilter;
 type Item = {
   kind: Kind;
   id: string;
@@ -174,7 +175,17 @@ export default function LibraryPage(props: LibraryPageProps) {
 
   const [search, setSearch] = useState('');
   const [sort, setSortState] = useState<LibrarySort>(readLibrarySort);
-  const [tab, setTab] = useState<Tab>('all');
+  const [tab, setTabState] = useState<Tab>(readLibraryFilter);
+  // The filter is a view preference like the sort: remembered on this device,
+  // and only ever a word like "note" (see libraryFilter.ts).
+  const setTab = (next: Tab) => {
+    setTabState(next);
+    try {
+      clientStorage.setItem(LIBRARY_FILTER_KEY, next);
+    } catch {
+      // A full or blocked store keeps the choice for this visit only.
+    }
+  };
   const [selected, setSelected] = useState<string[]>([]);
   // Ticks belong to the list on screen: changing folder, search or tab clears
   // them, so the bulk bar and drags never act on sets the learner cannot see.
@@ -274,6 +285,9 @@ export default function LibraryPage(props: LibraryPageProps) {
     : childFolders(folders, currentId);
 
   const presentKinds = (['note', 'set', 'quiz', 'deck'] as Kind[]).filter((k) => scoped.some((i) => i.kind === k));
+  // Each chip carries how many of its kind this folder (or search) holds.
+  const kindCounts = new Map<Kind, number>();
+  for (const item of scoped) kindCounts.set(item.kind, (kindCounts.get(item.kind) ?? 0) + 1);
   // A filter chosen elsewhere (another folder, a search) may name a type that
   // is not here; fall back to everything instead of hiding what there is.
   const effTab: Tab = tab === 'all' || presentKinds.includes(tab) ? tab : 'all';
@@ -1058,7 +1072,7 @@ export default function LibraryPage(props: LibraryPageProps) {
       {presentKinds.length > 1 && (
         <div className="lib-tabs" role="group" aria-label="Filter by type">
           <button type="button" className={`lib-tab${effTab === 'all' ? ' is-on' : ''}`} aria-pressed={effTab === 'all'} onClick={() => setTab('all')}>
-            All
+            All <span className="lib-tab-count">{scoped.length}</span>
           </button>
           {presentKinds.map((kind) => (
             <button
@@ -1068,7 +1082,8 @@ export default function LibraryPage(props: LibraryPageProps) {
               aria-pressed={effTab === kind}
               onClick={() => setTab(kind)}
             >
-              {kind === 'note' ? 'Notes' : kind === 'set' ? 'Sets' : kind === 'quiz' ? 'Quizzes' : 'Presentations'}
+              {kind === 'note' ? 'Notes' : kind === 'set' ? 'Study sets' : kind === 'quiz' ? 'Quizzes' : 'Presentations'}{' '}
+              <span className="lib-tab-count">{kindCounts.get(kind) ?? 0}</span>
             </button>
           ))}
         </div>

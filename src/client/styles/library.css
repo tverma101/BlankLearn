@@ -155,6 +155,11 @@
   color: var(--on-paper);
   box-shadow: none;
 }
+.lib-tab-count {
+  margin-left: 2px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
 .lib-no-match {
   margin-top: 12px;
 }
