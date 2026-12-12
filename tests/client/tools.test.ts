@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { LIMITS, prepareCall, runTool, toolDefinitions, TOOLS, type ToolContext } from '../../src/client/ai/tools';
+import { TOOLS_PROMPT } from '../../src/client/ai/chat';
 import { recentIdFor, titleFromMarkdown, type RecentQuiz } from '../../src/client/recent';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import type { Folder } from '../../src/client/folders';
@@ -78,6 +79,15 @@ function context(overrides: Partial<ToolContext> = {}) {
     offerChoices: vi.fn(() => true),
     setExamSettings: vi.fn(() => true),
     setDifficulty: vi.fn(() => true),
+    appendQuizQuestions: vi.fn((quizId: string, questions: QuizQuestion[]) => ({
+      quizId,
+      title: 'Cells quiz',
+      added: questions.length,
+      total: 1 + questions.length,
+      appended: questions.map((q) => ({ ...q, choices: [...q.choices] }))
+    })),
+    undoAppendQuizQuestions: vi.fn(() => true),
+    setDailyGoal: vi.fn(() => true),
     linkNoteToSet: vi.fn(),
     ...overrides
   };
@@ -134,7 +144,14 @@ const EXAMPLES: Record<string, { valid: unknown; invalid: unknown; error: RegExp
   list_cards: { valid: { setId: SAMPLE.id }, invalid: { setId: '../etc' }, error: /setId: / },
   read_quiz: { valid: { quizId: 'quiz00001' }, invalid: { quizId: '../etc' }, error: /quizId: / },
   list_due: { valid: {}, invalid: 'nope', error: /arguments: / },
+  get_weak_spots: { valid: {}, invalid: { limit: 0 }, error: /limit: / },
   create_set_from_note: { valid: { noteId: 'note00001' }, invalid: { noteId: '../etc' }, error: /noteId: / },
+  create_set_from_quiz: { valid: { quizId: 'quiz00001' }, invalid: { quizId: '../etc' }, error: /quizId: / },
+  add_quiz_questions: {
+    valid: { quizId: 'quiz00001', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0 }] },
+    invalid: { quizId: 'quiz00001', questions: [{ prompt: 'Q?', choices: ['only one'], answer: 0 }] },
+    error: /questions/
+  },
   open_screen: { valid: { destination: '#/review' }, invalid: { destination: 'https://evil.example' }, error: /destination: / },
   offer_choices: {
     valid: { choices: [{ label: 'Quiz me' }, { label: 'Make flashcards', send: 'Make 10 flashcards' }] },
@@ -144,6 +161,7 @@ const EXAMPLES: Record<string, { valid: unknown; invalid: unknown; error: RegExp
   star_cards: { valid: { setId: SAMPLE.id, cardIds: [SAMPLE_CARDS[0]!.id], starred: true }, invalid: { setId: SAMPLE.id, cardIds: ['nope'], starred: true }, error: /cardIds\.0: / },
   set_exam_plan: { valid: { kind: 'set', id: SAMPLE.id, examDate: '2027-01-15' }, invalid: { kind: 'set', id: SAMPLE.id, examCapacity: 0 }, error: /examCapacity: / },
   set_difficulty: { valid: { setId: SAMPLE.id, level: 'expert' }, invalid: { setId: SAMPLE.id, level: 'hard' }, error: /level: / },
+  set_daily_goal: { valid: { goal: 30 }, invalid: { goal: 0 }, error: /goal: / },
   merge_sets: { valid: { setIds: [SAMPLE.id, LONG.id] }, invalid: { setIds: [SAMPLE.id] }, error: /setIds: / },
   duplicate_item: { valid: { kind: 'quiz', id: 'quiz00001' }, invalid: { kind: 'folder', id: 'quiz00001' }, error: /kind: / },
   memory: { valid: { action: 'add', target: 'user', content: 'Exam on 12 June' }, invalid: { action: 'add', target: 'user' }, error: /content/ },
@@ -525,5 +543,135 @@ describe('study tools (screen parity)', () => {
     const copyMarkdown = (ctx.createNotesSet as any).mock.calls.at(-1)[0] as string;
     expect(copyMarkdown).toContain('(copy)');
     expect(copyMarkdown).not.toBe(SAMPLE.sourceMarkdown);
+  });
+});
+
+describe('more AI tools', () => {
+  const weakQuiz = (): Quiz => ({
+    id: 'quiz00003',
+    title: 'Hard quiz',
+    folderId: 'folder001',
+    questions: [
+      { prompt: 'Hardest question?', choices: ['a', 'b'], answer: 1, why: 'because' },
+      { prompt: 'Easy question?', choices: ['a', 'b'], answer: 0, why: '' }
+    ],
+    createdAt: AT,
+    updatedAt: AT,
+    best: { correct: 1, total: 2, at: AT },
+    last: { correct: 0, total: 2, at: AT },
+    review: {
+      '0': { box: 1, due: DAY, seen: 4, misses: 4, fsrs: { stability: 0.4, difficulty: 6, due: DAY, lastReview: DAY - 1, reviews: 4, lapses: 4 } }
+    }
+  });
+
+  it('get_weak_spots ranks missed cards and quiz questions, hardest first, with no answer key', async () => {
+    const out = (await runTool('get_weak_spots', {}, context({ quizzes: () => [weakQuiz()] }))) as Record<string, any>;
+    // Quiz question (4 review misses) outranks the card (1 review miss + 2 sitting misses).
+    expect(out.total).toBe(2);
+    expect(out.quizQuestions).toHaveLength(1);
+    expect(out.quizQuestions[0]).toMatchObject({
+      quizId: 'quiz00003',
+      questionIndex: 0,
+      prompt: 'Hardest question?',
+      misses: 4,
+      lapses: 4,
+      stability: 0.4,
+      quizBest: { correct: 1, total: 2 },
+      quizLast: { correct: 0, total: 2 }
+    });
+    expect(out.quizQuestions[0]).not.toHaveProperty('answer');
+    expect(out.quizQuestions[0]).not.toHaveProperty('choices');
+    expect(out.cards).toEqual([
+      expect.objectContaining({ cardId: SAMPLE_CARDS[0]!.id, term: SAMPLE_CARDS[0]!.term, misses: 3, box: 1, dueInDays: 0 })
+    ]);
+
+    const limited = (await runTool('get_weak_spots', { limit: 1 }, context({ quizzes: () => [weakQuiz()] }))) as Record<string, any>;
+    expect(limited.total).toBe(1);
+    expect(limited.quizQuestions).toHaveLength(1);
+    expect(limited.cards).toEqual([]);
+  });
+
+  it('get_weak_spots narrows by setId or quizId and refuses unknown ids', async () => {
+    const bySet = (await runTool('get_weak_spots', { setId: SAMPLE.id }, context({ quizzes: () => [weakQuiz()] }))) as Record<string, any>;
+    expect(bySet.quizQuestions).toEqual([]);
+    expect(bySet.cards).toHaveLength(1);
+    const byQuiz = (await runTool('get_weak_spots', { quizId: 'quiz00003' }, context({ quizzes: () => [weakQuiz()] }))) as Record<string, any>;
+    expect(byQuiz.cards).toEqual([]);
+    expect(byQuiz.quizQuestions).toHaveLength(1);
+    expect(await runTool('get_weak_spots', { setId: 'ffffffff' }, context())).toMatchObject({ error: expect.stringContaining('No saved set has the id ffffffff') });
+    expect(await runTool('get_weak_spots', { quizId: 'quiz99999' }, context())).toMatchObject({ error: expect.stringContaining('No saved quiz has the id quiz99999') });
+  });
+
+  it('add_quiz_questions validates like create_quiz, respects the 100 cap and reports the count', async () => {
+    const ctx = context();
+    const added = (await runTool(
+      'add_quiz_questions',
+      { quizId: 'quiz00001', questions: [{ prompt: 'New?', choices: ['a', 'b'], answer: 1 }] },
+      ctx
+    )) as Record<string, any>;
+    expect(added).toEqual({ quizId: 'quiz00001', title: 'Cells quiz', added: 1, total: 2 });
+    expect(ctx.appendQuizQuestions).toHaveBeenCalledWith('quiz00001', [{ prompt: 'New?', choices: ['a', 'b'], answer: 1, why: '' }]);
+
+    expect(await runTool('add_quiz_questions', { quizId: 'quiz99999', questions: [{ prompt: 'New?', choices: ['a', 'b'], answer: 0 }] }, ctx)).toMatchObject({
+      error: expect.stringContaining('No saved quiz has the id quiz99999')
+    });
+    expect(await runTool('add_quiz_questions', { quizId: 'quiz00001', questions: [{ prompt: 'New?', choices: ['a', 'b'], answer: 5 }] }, ctx)).toMatchObject({
+      error: expect.stringContaining('is not one of its 2 choices')
+    });
+    expect(ctx.appendQuizQuestions).toHaveBeenCalledTimes(1);
+
+    const full: Quiz = {
+      ...weakQuiz(),
+      id: 'quiz00001',
+      questions: Array.from({ length: 99 }, (_, i) => ({ prompt: `Q${i}?`, choices: ['a', 'b'], answer: 0, why: '' })),
+      review: {}
+    };
+    const ctx2 = context({ quizzes: () => [full] });
+    expect(
+      await runTool(
+        'add_quiz_questions',
+        { quizId: 'quiz00001', questions: [{ prompt: 'One?', choices: ['a', 'b'], answer: 0 }, { prompt: 'Two?', choices: ['a', 'b'], answer: 0 }] },
+        ctx2
+      )
+    ).toMatchObject({ error: expect.stringContaining('can take 1 more') });
+    expect(ctx2.appendQuizQuestions).not.toHaveBeenCalled();
+  });
+
+  it('create_set_from_quiz turns prompts into terms and correct choices (plus why) into definitions', async () => {
+    const ctx = context();
+    const out = (await runTool('create_set_from_quiz', { quizId: 'quiz00001' }, ctx)) as Record<string, any>;
+    expect(out).toEqual({ setId: 'n3w5e7', title: 'Cells quiz', cards: 1, folderId: null, quizId: 'quiz00001' });
+    expect(ctx.createSet).toHaveBeenCalledWith([{ term: 'What makes ATP?', definition: 'Mitochondria' }], 'Cells quiz', null);
+
+    const withWhy = weakQuiz();
+    const ctx2 = context({ quizzes: () => [withWhy] });
+    const out2 = (await runTool('create_set_from_quiz', { quizId: 'quiz00003', title: 'Hard cards', folderId: 'folder001' }, ctx2)) as Record<string, any>;
+    expect(out2).toMatchObject({ title: 'Hard cards', cards: 2, folderId: 'folder001' });
+    expect(ctx2.createSet).toHaveBeenCalledWith(
+      [
+        { term: 'Hardest question?', definition: 'b\n\nbecause' },
+        { term: 'Easy question?', definition: 'a' }
+      ],
+      'Hard cards',
+      'folder001'
+    );
+
+    expect(await runTool('create_set_from_quiz', { quizId: 'quiz99999' }, ctx)).toMatchObject({ error: expect.stringContaining('No saved quiz') });
+    expect(await runTool('create_set_from_quiz', { quizId: 'quiz00001', folderId: 'folder999' }, ctx)).toMatchObject({
+      error: expect.stringContaining('No folder has the id folder999')
+    });
+  });
+
+  it('set_daily_goal passes the goal through and reports the previous one', async () => {
+    const ctx = context();
+    expect(await runTool('set_daily_goal', { goal: 30 }, ctx)).toEqual({ dailyGoal: 30, previousDailyGoal: 25 });
+    expect(ctx.setDailyGoal).toHaveBeenCalledWith(30);
+    const noGoal = context({ setDailyGoal: undefined });
+    expect(await runTool('set_daily_goal', { goal: 30 }, noGoal)).toMatchObject({ error: expect.stringContaining('not available here') });
+  });
+
+  it('TOOLS_PROMPT names the new tools and stays short', () => {
+    for (const name of ['get_weak_spots', 'add_quiz_questions', 'create_set_from_quiz', 'set_daily_goal']) expect(TOOLS_PROMPT).toContain(name);
+    expect(TOOLS_PROMPT.length).toBeLessThan(2_200);
   });
 });

@@ -974,6 +974,19 @@ export default function Assistant({
         if (before !== undefined) addUndo(() => (app.applyRecent?.((list) => list.map((row) => (row.id === setId ? { ...row, difficulty: before } : row))), true));
         return true;
       },
+      appendQuizQuestions: (quizId, questions) => {
+        if (!app.appendQuizQuestions || !app.undoAppendQuizQuestions) return null;
+        const made = app.appendQuizQuestions(quizId, questions);
+        if (made?.added) addUndo(() => app.undoAppendQuizQuestions!(quizId, made.appended));
+        return made;
+      },
+      setDailyGoal: (goal) => {
+        if (!app.setDailyGoal) return false;
+        const before = app.dailyGoal();
+        const done = app.setDailyGoal(goal);
+        if (done) addUndo(() => app.setDailyGoal!(before));
+        return done;
+      },
       openRoute: (href) => {
         const previous = typeof window !== 'undefined' && window.location.hash.startsWith('#/') ? window.location.hash : '#/ask';
         pendingNavRef.current = href;

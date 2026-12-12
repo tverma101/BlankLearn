@@ -8,11 +8,21 @@
 
 import { folderStore, createFolder as makeFolder } from '../folders';
 import { noteStore, createNote as makeNote } from '../notes';
-import { quizStore, createQuiz as makeQuiz } from '../quizzes';
+import { MAX_QUESTIONS, parseQuestions, quizStore, createQuiz as makeQuiz, type QuizQuestion } from '../quizzes';
 import { loadRecent } from '../recent';
 import type { AppTools } from './actions';
 
-export const libraryTools: Pick<AppTools, 'folders' | 'notes' | 'quizzes' | 'createFolder' | 'createNote' | 'createQuiz' | 'moveItem' | 'undoItem'> = {
+const sameQuestion = (a: QuizQuestion, b: QuizQuestion): boolean =>
+  a.prompt === b.prompt &&
+  a.answer === b.answer &&
+  (a.why ?? '') === (b.why ?? '') &&
+  a.choices.length === b.choices.length &&
+  a.choices.every((choice, i) => choice === b.choices[i]);
+
+export const libraryTools: Pick<
+  AppTools,
+  'folders' | 'notes' | 'quizzes' | 'createFolder' | 'createNote' | 'createQuiz' | 'moveItem' | 'undoItem' | 'appendQuizQuestions' | 'undoAppendQuizQuestions'
+> = {
   folders: () => folderStore.all(),
   notes: () => noteStore.all(),
   quizzes: () => quizStore.all(),
@@ -23,6 +33,35 @@ export const libraryTools: Pick<AppTools, 'folders' | 'notes' | 'quizzes' | 'cre
   },
   createNote: (input) => makeNote({ title: input.title, body: input.markdown, folderId: input.folderId ?? null }),
   createQuiz: (input) => makeQuiz({ title: input.title, questions: input.questions, folderId: input.folderId ?? null }),
+  appendQuizQuestions: (quizId, questions) => {
+    const quiz = quizStore.get(quizId);
+    if (!quiz) return null;
+    const fresh = parseQuestions(questions);
+    if (!fresh.length || quiz.questions.length + fresh.length > MAX_QUESTIONS) return null;
+    quizStore.change(quizId, (q) => ({ ...q, questions: [...q.questions, ...fresh], updatedAt: Date.now() }));
+    const saved = quizStore.get(quizId);
+    if (!saved) return null;
+    return { quizId, title: saved.title, added: fresh.length, total: saved.questions.length, appended: saved.questions.slice(-fresh.length) };
+  },
+  undoAppendQuizQuestions: (quizId, appended) => {
+    if (!appended.length) return false;
+    const quiz = quizStore.get(quizId);
+    if (!quiz || quiz.questions.length < appended.length) return false;
+    const keep = quiz.questions.length - appended.length;
+    // Undo may only take back the tail this call added, and only while the
+    // quiz still ends with exactly those questions; anything after them (or
+    // a changed tail) means the learner has moved on, so say it can't.
+    if (keep < 1) return false;
+    const tail = quiz.questions.slice(keep);
+    if (!tail.every((q, i) => sameQuestion(q, appended[i]!))) return false;
+    quizStore.change(quizId, (q) => ({
+      ...q,
+      questions: q.questions.slice(0, keep),
+      review: Object.fromEntries(Object.entries(q.review ?? {}).filter(([key]) => Number(key) < keep)),
+      updatedAt: Date.now()
+    }));
+    return true;
+  },
   moveItem: (kind, id, folderId) => {
     if (kind === 'note') {
       if (!noteStore.get(id)) return false;

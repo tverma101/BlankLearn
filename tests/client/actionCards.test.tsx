@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import { notesFromCards } from '../../src/client/cardIO';
-import { actionNotes, parseActions, resultDetail, type AppTools } from '../../src/client/ai/actions';
+import { actionNotes, parseActions, resultDetail, resultHref, type AppTools } from '../../src/client/ai/actions';
 import { historyTurns } from '../../src/client/ai/chat';
 import { CONVERSATIONS_KEY } from '../../src/client/ai/conversations';
 import { newConnection, type AiSettings } from '../../src/client/ai/connections';
@@ -75,6 +75,15 @@ function fakeTools(over: Partial<AppTools> = {}): AppTools {
     createQuiz: vi.fn(() => null),
     moveItem: vi.fn(() => true),
     undoItem: vi.fn(() => true),
+    appendQuizQuestions: vi.fn((quizId: string, questions: QuizQuestion[]) => ({
+      quizId,
+      title: 'Cells quiz',
+      added: questions.length,
+      total: 1 + questions.length,
+      appended: questions.map((quest) => ({ ...quest, choices: [...quest.choices] }))
+    })),
+    undoAppendQuizQuestions: vi.fn(() => true),
+    setDailyGoal: vi.fn(() => true),
     undoCreate: vi.fn(() => true),
     undoAdd: vi.fn(() => true),
     ...over
@@ -405,6 +414,39 @@ describe('assistant action cards (AI-6)', () => {
     expect(within(card(/^Done: Add 2 cards/)).getByText("Couldn't undo: it has changed since.")).toBeTruthy();
   });
 
+  it('add_quiz_questions appends to the named quiz and Undo takes only the added tail back', async () => {
+    const quizRow = { id: 'quiz00001', title: 'Cells quiz', folderId: null, questions: [{ prompt: 'Old?', choices: ['a', 'b'], answer: 0, why: '' }], createdAt: 1, updatedAt: 1, best: null, last: null };
+    const tools = fakeTools({ quizzes: () => [quizRow] });
+    installAi([
+      () => call('q1', 'add_quiz_questions', { quizId: 'quiz00001', questions: [{ prompt: 'New?', choices: ['a', 'b'], answer: 1 }] }),
+      () => say('Added the question.')
+    ]);
+    render(<Assistant {...props(tools, false)} />);
+    await ask('Add a question to my cells quiz');
+    await screen.findByText('Added the question.');
+    expect(tools.appendQuizQuestions).toHaveBeenCalledWith('quiz00001', [{ prompt: 'New?', choices: ['a', 'b'], answer: 1, why: '' }]);
+    const done = card(/^Done: Add 1 question to “Cells quiz”/);
+    expect(within(done).getByText('Added 1 question.')).toBeTruthy();
+    expect(within(done).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/quiz/quiz00001');
+    fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
+    expect(tools.undoAppendQuizQuestions).toHaveBeenCalledWith('quiz00001', [{ prompt: 'New?', choices: ['a', 'b'], answer: 1, why: '' }]);
+    expect(card(/^Undone: Add 1 question/).className).toContain('is-undone');
+  });
+
+  it('add_quiz_questions Undo says it cannot when the quiz no longer ends with the added tail', async () => {
+    const quizRow = { id: 'quiz00001', title: 'Cells quiz', folderId: null, questions: [{ prompt: 'Old?', choices: ['a', 'b'], answer: 0, why: '' }], createdAt: 1, updatedAt: 1, best: null, last: null };
+    const tools = fakeTools({ quizzes: () => [quizRow], undoAppendQuizQuestions: vi.fn(() => false) });
+    installAi([
+      () => call('q1', 'add_quiz_questions', { quizId: 'quiz00001', questions: [{ prompt: 'New?', choices: ['a', 'b'], answer: 1 }] }),
+      () => say('Added the question.')
+    ]);
+    render(<Assistant {...props(tools, false)} />);
+    await ask('Add a question to my cells quiz');
+    await screen.findByText('Added the question.');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(within(card(/^Done: Add 1 question/)).getByText("Couldn't undo: it has changed since.")).toBeTruthy();
+  });
+
   it('keeps the transcript, draft and card states when the panel closes and reopens', async () => {
     const tools = fakeTools();
     installAi([() => call('c1', 'create_set', { title: 'Organelles', cards: CARDS })]);
@@ -477,6 +519,12 @@ describe('assistant action cards (AI-6)', () => {
     expect(resultDetail('create_study_packs', { created: { folders: 1, notes: 1, sets: 1, quizzes: 0 }, errors: [{ pack: 1, part: 'quiz', error: 'bad' }] })).toBe(
       'Saved 1 folder, 1 note and 1 set; 1 part failed.'
     );
+    expect(resultDetail('add_quiz_questions', { added: 2 })).toBe('Added 2 questions.');
+    expect(resultDetail('create_set_from_quiz', {})).toBe('Saved as a set.');
+    expect(resultDetail('set_daily_goal', { dailyGoal: 30 })).toBe('Daily goal set to 30 answers a day.');
+    expect(resultHref('add_quiz_questions', { quizId: 'quiz00001' })).toBe('#/quiz/quiz00001');
+    expect(resultHref('create_set_from_quiz', { setId: 'ab12cd34' })).toBe('#/set/ab12cd34');
+    expect(resultHref('set_daily_goal', {})).toBe('#/dashboard');
   });
 
   it('keeps the cards of a long reply through a save and reload', () => {

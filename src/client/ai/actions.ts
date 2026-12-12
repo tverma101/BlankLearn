@@ -56,7 +56,7 @@ export const AUTO_APPROVE_LABELS: Record<AutoApproveTool, string> = {
 };
 
 /** Every save: runs at once by default, behind a card only when confirmSaves is on. */
-export const SAVE_TOOLS = ['create_set', 'add_cards', 'create_notes_set', 'create_note', 'create_quiz', 'create_folder', 'create_study_packs', 'move_to_folder', 'create_set_from_note', 'merge_sets', 'duplicate_item', 'star_cards', 'set_exam_plan', 'set_difficulty', 'open_screen', 'memory'] as const;
+export const SAVE_TOOLS = ['create_set', 'add_cards', 'create_notes_set', 'create_note', 'create_quiz', 'add_quiz_questions', 'create_folder', 'create_study_packs', 'move_to_folder', 'create_set_from_note', 'create_set_from_quiz', 'merge_sets', 'duplicate_item', 'star_cards', 'set_exam_plan', 'set_difficulty', 'set_daily_goal', 'open_screen', 'memory'] as const;
 export type SaveTool = (typeof SAVE_TOOLS)[number];
 
 /** What a note, quiz or folder save reports back, enough to link and undo it. */
@@ -210,6 +210,9 @@ export function resultDetail(tool: string, result: unknown): string | undefined 
   if (tool === 'create_quiz') return 'Saved as a quiz.';
   if (tool === 'create_folder') return 'Saved as a folder.';
   if (tool === 'move_to_folder') return 'Moved.';
+  if (tool === 'add_quiz_questions') return typeof r.added === 'number' ? `Added ${count(r.added, 'question')}.` : 'Questions added.';
+  if (tool === 'create_set_from_quiz') return 'Saved as a set.';
+  if (tool === 'set_daily_goal') return typeof r.dailyGoal === 'number' ? `Daily goal set to ${r.dailyGoal} answers a day.` : 'Daily goal updated.';
   if (tool === 'create_set_from_note') return r.existing ? 'That set already existed.' : 'Made a blanks set from the note.';
   if (tool === 'merge_sets') return r.existing ? 'That merged set already existed.' : 'Saved the merged set.';
   if (tool === 'duplicate_item') return 'Saved a copy.';
@@ -243,7 +246,9 @@ export function resultHref(tool: string, result: unknown, input?: unknown): stri
     }
     return packs.length ? '#/library' : undefined;
   }
-  if (tool === 'create_set' || tool === 'create_notes_set') return id(r.setId) ? `#/set/${r.setId}` : undefined;
+  if (tool === 'create_set' || tool === 'create_notes_set' || tool === 'create_set_from_quiz') return id(r.setId) ? `#/set/${r.setId}` : undefined;
+  if (tool === 'add_quiz_questions') return id(r.quizId) ? `#/quiz/${r.quizId}` : id(inp.quizId) ? `#/quiz/${inp.quizId}` : undefined;
+  if (tool === 'set_daily_goal') return '#/dashboard';
   if (tool === 'add_cards') return id(r.setId) ? `#/set/${r.setId}` : id(inp.setId) ? `#/set/${inp.setId}` : undefined;
   if (tool === 'create_note') return id(r.id) ? `#/note/${r.id}` : undefined;
   if (tool === 'create_quiz') return id(r.id) ? `#/quiz/${r.id}` : undefined;
@@ -289,7 +294,7 @@ export function createdItems(tool: string, result: unknown, input?: unknown): Cr
   };
   const one = (kind: CreatedRef['kind'], itemId: string | undefined, ...titles: unknown[]): CreatedRef[] =>
     itemId ? [{ kind, id: itemId, title: title(...titles) }] : [];
-  if (tool === 'create_set' || tool === 'create_notes_set') return one('set', id(r.setId), r.title, inp.title);
+  if (tool === 'create_set' || tool === 'create_notes_set' || tool === 'create_set_from_quiz') return one('set', id(r.setId), r.title, inp.title);
   if (tool === 'create_note') return one('note', id(r.id), r.title, inp.title);
   if (tool === 'create_quiz') return one('quiz', id(r.id), r.title, inp.title);
   if (tool === 'create_folder') return one('folder', id(r.id), r.name, inp.name);
