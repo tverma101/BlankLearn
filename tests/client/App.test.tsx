@@ -738,6 +738,22 @@ describe('links to deleted sets', () => {
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
   });
 
+  it('rewrites an old mode address in place when the set opens from it', async () => {
+    installFetch();
+    saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: '# Cells\n\nThe mitochondria makes glucose energy.', difficulty: 45, blankCount: 2 }, Date.now()));
+    const id = loadRecent()[0]!.id;
+    history.replaceState(null, '', '/#/library');
+    render(<App />);
+    await waitFor(() => expect(document.title).toBe('Library · BlankLearn'));
+    history.pushState(null, '', `/#/set/${id}/notes`);
+    const entries = history.length;
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    await waitFor(() => expect(window.location.hash).toBe(`#/set/${id}/blanks`));
+    // Canonicalized by replacement: opening the set added no extra entry.
+    expect(history.length).toBe(entries);
+  });
+
   it('rewrites the old #/chat address in place when Back lands on it', async () => {
     installFetch();
     history.replaceState(null, '', '/');

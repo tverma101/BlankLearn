@@ -1383,7 +1383,16 @@ export default function App() {
       canonicalize('#/library');
       return;
     }
-    void startQuiz(saved.sourceMarkdown, saved.difficulty, saved.overrides, route.mode, savedRow?.id);
+    // An old mode spelling ('#/set/<id>/notes') is rewritten in place, as when
+    // the set was already showing above; otherwise the route sync pushes the
+    // canonical address when the set opens, leaving a duplicate entry behind.
+    // A saved set's id is known now; the sample fallback's is settled below.
+    if (savedRow) canonicalize(routeHash({ view: 'set', setId: savedRow.id, mode: route.mode }));
+    void startQuiz(saved.sourceMarkdown, saved.difficulty, saved.overrides, route.mode, savedRow?.id).then((opened) => {
+      if (opened && activeSetIdRef.current) {
+        canonicalize(routeHash({ view: 'set', setId: activeSetIdRef.current, mode: route.mode }));
+      }
+    });
   };
   const openRouteRef = useRef(openRoute);
   openRouteRef.current = openRoute;
