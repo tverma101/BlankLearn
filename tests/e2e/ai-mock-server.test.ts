@@ -29,6 +29,8 @@ describe('the local mock AI server', () => {
     expect(models.map((m) => m.id)).toEqual([
       'mock-401',
       'mock-429',
+      'mock-chatux',
+      'mock-chatux-slow',
       'mock-delay',
       'mock-malformed',
       'mock-memory',

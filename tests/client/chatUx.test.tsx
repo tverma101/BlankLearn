@@ -87,8 +87,10 @@ describe('WorkLog', () => {
         onUndo={onUndo}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: /Worked for/ }));
-    expect(screen.getByText('No saved set has that id.')).toBeTruthy();
+    // A failure (and a live Undo) keeps the log open instead of folding.
+    const toggle = screen.getByRole('button', { name: /Worked for/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getAllByText('No saved set has that id.').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(onUndo).toHaveBeenCalledWith('a1');
   });

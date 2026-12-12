@@ -217,6 +217,8 @@ type MessageRowProps = {
   showSaveQuiz: boolean;
   /** A later learner message exists, so this reply's choices are spent. */
   choicesDone: boolean;
+  /** Finished this session (its work log stays open when it wrote things). */
+  fresh: boolean;
   dimmed: boolean;
   editorSetId: string | null;
   editorTitle: string;
@@ -271,6 +273,7 @@ const MessageRow = memo(
           thinkingText={m.thinking?.text}
           thinkingMs={m.thinking?.ms}
           workMs={m.workMs}
+          fresh={props.fresh}
           actions={m.actions ?? []}
           pending={new Map(Object.entries(props.pending))}
           undos={props.undos}
@@ -348,6 +351,7 @@ const MessageRow = memo(
     prev.showSaveNote === next.showSaveNote &&
     prev.showSaveQuiz === next.showSaveQuiz &&
     prev.choicesDone === next.choicesDone &&
+    prev.fresh === next.fresh &&
     prev.dimmed === next.dimmed &&
     prev.editorSetId === next.editorSetId &&
     prev.editorTitle === next.editorTitle &&
@@ -439,6 +443,8 @@ export default function Assistant({
   const pendingNavRef = useRef<string | null>(null);
   /** Choices offer_choices showed during the turn being written. */
   const offeredRef = useRef<ChoiceOption[] | undefined>(undefined);
+  /** `at` timestamps of assistant replies finished in this session. */
+  const freshAtRef = useRef(new Set<number>());
   /** Thinking in the reply being written, and when that reply was asked for. */
   const [thinking, setThinking] = useState('');
   const [since, setSince] = useState(0);
@@ -696,6 +702,7 @@ export default function Assistant({
         return;
       }
       const stopped: ChatMessage = { role: 'assistant', content: `${replyRef.current}\n\n*(stopped)*`.trim(), at: Date.now(), ...(actions.length ? { actions } : {}) };
+      freshAtRef.current.add(stopped.at);
       const conversations = loadConversations();
       const id = activeIdRef.current;
       const current = conversations.find((c) => c.id === id);
@@ -1075,12 +1082,14 @@ export default function Assistant({
       if (!body && !actions.length) return;
       const offered = offeredRef.current;
       offeredRef.current = undefined;
+      const at = Date.now();
+      freshAtRef.current.add(at);
       setMessages((list) => [
         ...list,
         {
           role: 'assistant',
           content: body,
-          at: Date.now(),
+          at,
           model: resolved.model,
           workMs: Math.max(0, Date.now() - started),
           ...(offered?.length ? { choices: offered } : {}),
@@ -1674,6 +1683,7 @@ export default function Assistant({
           showSaveNote={!!onSaveNote}
           showSaveQuiz={!!onSaveQuiz}
           choicesDone={messages.slice(i + 1).some((m) => m.role === 'user')}
+          fresh={freshAtRef.current.has(m.at)}
           dimmed={rewording !== null && i >= rewording}
           editorSetId={attached?.id ?? null}
           editorTitle={attached ? `${attached.title} (AI cards)` : 'AI cards'}

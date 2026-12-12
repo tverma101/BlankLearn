@@ -48,6 +48,8 @@ type Props = {
   thinkingLive?: boolean;
   /** Whole-turn duration once finished. */
   workMs?: number;
+  /** Finished this session (not loaded history): write turns stay open. */
+  fresh?: boolean;
   actions?: readonly ActionRecord[];
   pending?: ReadonlyMap<string, PendingWrite>;
   undos?: ReadonlyMap<string, { until: number }>;
@@ -79,6 +81,7 @@ export default function WorkLog({
   thinkingMs,
   thinkingLive = false,
   workMs,
+  fresh = false,
   actions = [],
   pending,
   undos,
@@ -120,7 +123,20 @@ export default function WorkLog({
   const hasThinking = Boolean(thinkingText) || thinkingLive;
   if (!live && !hasThinking && !actions.length) return null;
 
-  const expanded = choice ?? live;
+  // Stay open while anything needs the learner: a save waiting for their
+  // OK, a failure to notice, or a fresh done write whose Undo window is
+  // still open. Everything else folds to the one summary line.
+  const needsAttention =
+    !live &&
+    actions.some(
+      (a) =>
+        pending?.has(a.id) ||
+        a.state === 'failed' ||
+        a.undone ||
+        a.detail?.startsWith('Couldn\u2019t undo') ||
+        (fresh && a.write)
+    );
+  const expanded = choice ?? (live || needsAttention);
   const elapsed = live && startedAt ? Date.now() - startedAt : undefined;
   const header = live
     ? `Working${elapsed !== undefined ? `… ${formatWorkMs(elapsed)}` : '…'}${actions.length ? ` · ${plural(actions.length, 'tool')}` : ''}`
@@ -177,6 +193,26 @@ export default function WorkLog({
                   : a.state === 'running' && a.startedAt
                     ? formatWorkMs(Date.now() - a.startedAt)
                     : null;
+              // Writes keep their full card (confirm controls, Open, Undo);
+              // reads are one compact row each.
+              if (a.write) {
+                return (
+                  <li key={a.id} className={`worklog-step is-${a.undone ? 'undone' : a.state}`}>
+                    <span className="worklog-step-write">
+                      <span className="worklog-step-card">
+                        <ActionCard
+                          action={a}
+                          pending={waiting}
+                          sets={sets}
+                          onDecide={onDecide ? (d) => onDecide(a.id, d) : undefined}
+                          onUndo={a.state === 'done' && !a.undone && undo && onUndo ? () => onUndo(a.id) : undefined}
+                        />
+                      </span>
+                      {duration && <span className="worklog-step-ms">{duration}</span>}
+                    </span>
+                  </li>
+                );
+              }
               return (
                 <li key={a.id} className={`worklog-step is-${a.undone ? 'undone' : a.state}`}>
                   <span className="worklog-step-row">
@@ -203,15 +239,7 @@ export default function WorkLog({
                           Open
                         </a>
                       ))}
-                    {a.state === 'done' && !a.undone && undo && onUndo && (
-                      <button type="button" className="btn btn-link worklog-undo" onClick={() => onUndo(a.id)}>
-                        Undo
-                      </button>
-                    )}
                   </span>
-                  {waiting && onDecide && (
-                    <ActionCard action={a} pending={waiting} sets={sets} onDecide={(d) => onDecide(a.id, d)} />
-                  )}
                 </li>
               );
             })}

@@ -205,3 +205,6 @@
 .choice-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .choice-btn { max-width: 100%; }
 .choice-btn[aria-disabled='true'] { opacity: 0.55; pointer-events: none; }
+.worklog-step-write { display: flex; align-items: flex-start; gap: 8px; }
+.worklog-step-card { flex: 1; min-width: 0; }
+.worklog-step-card .action-card { margin: 0; }
