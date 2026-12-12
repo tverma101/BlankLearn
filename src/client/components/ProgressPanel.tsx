@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { StudyCard } from '../../core/facts';
 import { planExam } from '../../core/exam-plan';
 import type { FsrsState } from '../../core/fsrs';
@@ -35,6 +36,12 @@ export default function ProgressPanel({ progress, cards, day, onReview, exam, on
         lapses: 0
       }
   );
+  // While the capacity field is being edited it shows the typed text, not the
+  // saved value: clearing it drops this set's own capacity (so the folder's
+  // applies), and snapping straight back to that number would append the next
+  // keystroke to it instead of starting a new number.
+  const [capacityEditing, setCapacityEditing] = useState(false);
+  const [capacityText, setCapacityText] = useState('');
   const plan = targetDay === null ? null : planExam(states, { today: day, examDay: targetDay, dailyCapacity: examCapacity });
   const average = plan ? Math.ceil(plan.averageReviewsPerDay * 10) / 10 : 0;
 
@@ -104,8 +111,14 @@ export default function ProgressPanel({ progress, cards, day, onReview, exam, on
                 type="number"
                 min={1}
                 max={MAX_EXAM_CAPACITY}
-                value={examCapacity}
+                value={capacityEditing ? capacityText : examCapacity}
+                onFocus={() => {
+                  setCapacityEditing(true);
+                  setCapacityText(String(examCapacity));
+                }}
+                onBlur={() => setCapacityEditing(false)}
                 onChange={(event) => {
+                  setCapacityText(event.target.value);
                   // Emptying the field drops this set's own capacity so the folder's applies again.
                   if (event.target.value === '') return onExamChange({ examCapacity: null });
                   const capacity = Number(event.target.value);

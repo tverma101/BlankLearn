@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import App from '../../src/client/App';
+import ProgressPanel from '../../src/client/components/ProgressPanel';
 import Flashcards from '../../src/client/components/Flashcards';
 import Recall from '../../src/client/components/Recall';
 import Match from '../../src/client/components/Match';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
+import { today } from '../../src/client/progress';
 import { loadRecent, saveRecent, upsertRecent } from '../../src/client/recent';
 import { clearSavedSession } from '../../src/client/storage';
 import { resetSaveHealth } from '../../src/client/saveHealth';
@@ -1047,5 +1050,40 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     // Round 2 of the second Summary: Gamma recalled, only Delta left to write.
     expect(await screen.findByText(/Round 2 · 1 of 2 recalled/)).toBeTruthy();
     expect(screen.getByText('Write the 1 you left out')).toBeTruthy();
+  });
+
+  it('lets the learner replace reviews/day by clearing the field first', () => {
+    const seen: Array<number | null> = [];
+    function Wrap() {
+      const [own, setOwn] = useState<number | null>(20);
+      return (
+        <ProgressPanel
+          progress={loadProgress('none')}
+          cards={CARDS}
+          day={today()}
+          exam={own === null ? {} : { examCapacity: own }}
+          onExamChange={(c) => {
+            seen.push(c.examCapacity ?? null);
+            if ('examCapacity' in c) setOwn(c.examCapacity);
+          }}
+        />
+      );
+    }
+    render(<Wrap />);
+    const input = screen.getByLabelText('Reviews/day') as HTMLInputElement;
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '' } });
+    // The field stays empty while editing, so the next keystroke starts a new number.
+    expect(input.value).toBe('');
+    fireEvent.change(input, { target: { value: '5' } });
+    expect(seen[seen.length - 1]).toBe(5);
+    expect(input.value).toBe('5');
+    fireEvent.blur(input);
+    expect(input.value).toBe('5');
+    // Clearing and leaving drops back to the default, as before.
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+    expect(input.value).toBe('20');
   });
 });
