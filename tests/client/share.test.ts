@@ -157,6 +157,19 @@ describe('share links', () => {
     expect(encodeShareItem(bad, '').ok).toBe(false);
   });
 
+  it('shares a deck mid-edit: an empty new slide and empty bullets are dropped, as on reload', () => {
+    const blank = { layout: 'points', title: '', subtitle: '', points: [''], body: '', quote: '', by: '', big: '', visual: '', notes: '' } as const;
+    const first = DECK.slides[1]!;
+    const editing: SharedDeck = { ...DECK, slides: [...DECK.slides.slice(0, 1), { ...first, points: [...first.points, '  '] }, { ...blank, points: [''] }] };
+    const made = encodeShareItem(editing, 'https://example.test/');
+    expect(made.ok).toBe(true);
+    if (!made.ok) return;
+    const opened = decodeSharePayload(made.payload);
+    expect(opened.ok && opened.item.kind === 'deck' && opened.item.slides).toEqual(DECK.slides);
+    // Only empty slides: nothing to share.
+    expect(validateSharedItem({ v: 1, kind: 'deck', title: 't', theme: DECK.theme, slides: [blank] })).toBeNull();
+  });
+
   it('spots device pictures a link cannot carry', () => {
     expect(sharedItemHasMedia({ kind: 'note', title: 't', body: '![alt](media:abc12345)' })).toBe(true);
     expect(sharedItemHasMedia(NOTE)).toBe(false);

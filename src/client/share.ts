@@ -125,15 +125,16 @@ function validSlides(value: unknown): Slide[] | null {
     if (!Array.isArray(raw.points) || raw.points.length > DECK_MAX_POINTS) return null;
     const points: string[] = [];
     for (const point of raw.points) {
-      const text = strWithin(point, caps.point)?.trim() ?? '';
-      if (!text) return null;
-      points.push(text);
+      const text = strWithin(point, caps.point);
+      if (text === null) return null;
+      // An empty bullet (the editor makes one on Return) is dropped, as the deck store does on load.
+      if (text.trim()) points.push(text.trim());
     }
+    // A slide that shows nothing (just added, not yet typed on) is dropped, as the deck store does on load.
     const slide = parseDeckSlide({ layout: raw.layout, title, subtitle, points, body, quote, by, big, visual, notes });
-    if (!slide) return null;
-    out.push(slide);
+    if (slide) out.push(slide);
   }
-  return out;
+  return out.length ? out : null;
 }
 
 /** One decoded payload object, strictly checked, or null. Shared by encode (our own items) and decode (anyone's). */
