@@ -13,6 +13,7 @@
  *   mock-delay    a slow text stream that notices disconnects
  *   mock-malformed a truncated tool-call argument stream
  *   mock-visuals  a slow stream with a diagram, a chart, a graph and a progress view
+ *   mock-design   a slide deck (one slide with a graph), a poster and a concept map
  *   mock-create   complete-set notes (-repair: bad then good, -bad: always bad,
  *                 -fenced: good notes wrapped in a ```markdown fence)
  *   mock-401      401 with the request's key in the message
@@ -52,6 +53,7 @@ const MODELS = [
   { id: 'mock-delay', object: 'model', owned_by: 'blanklearn-tests', tools: false },
   { id: 'mock-malformed', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-visuals', object: 'model', owned_by: 'blanklearn-tests', tools: false },
+  { id: 'mock-design', object: 'model', owned_by: 'blanklearn-tests', tools: false },
   { id: 'mock-recall', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-recall-bad', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-401', object: 'model', owned_by: 'blanklearn-tests' },
@@ -115,6 +117,47 @@ function textChunksFor(text: string): string[] {
 }
 
 /** A reply with every kind of visual, for the chat's fenced-block renderers. */
+const DESIGN_DECK = {
+  title: 'Photosynthesis',
+  theme: 'forest',
+  slides: [
+    { title: 'Photosynthesis', subtitle: 'How plants store sunlight' },
+    { title: 'Two stages', points: ['Light reactions make ATP', 'Calvin cycle fixes CO₂'], notes: 'Ask who has seen a leaf under a microscope.' },
+    { title: 'Rate vs light', points: ['Rises, then levels off'], visual: { kind: 'plot', title: 'Rate', fns: ['10x/(2+x)'], x: [0, 10] } },
+    { big: '~1%', subtitle: 'of sunlight becomes sugar' }
+  ]
+};
+const DESIGN_POSTER = {
+  title: 'Cell organelles',
+  subtitle: 'What each part does',
+  theme: 'ocean',
+  stats: [{ value: '~37 trillion', label: 'cells in a human body' }],
+  sections: [
+    { heading: 'Nucleus', points: ['Holds DNA', 'Controls the cell'] },
+    { heading: 'Mitochondria', points: ['Aerobic respiration', 'Makes ATP'] },
+    { heading: 'Ribosomes', points: ['Build proteins'] }
+  ],
+  callout: 'Plant cells add a cell wall, chloroplasts and a large vacuole.'
+};
+const DESIGN_MAP = {
+  center: 'Cell',
+  branches: [
+    { label: 'Nucleus', link: 'contains', children: ['DNA', 'Nucleolus'] },
+    { label: 'Ribosome', link: 'has', children: ['Makes proteins'] },
+    { label: 'Membrane', children: ['Controls entry', 'Phospholipids'] }
+  ],
+  links: [{ from: 'DNA', to: 'Ribosome', label: 'codes for' }]
+};
+export const DESIGN_REPLY = [
+  'Here is a short deck, a revision poster and a concept map.',
+  '',
+  ...[
+    ['slides', DESIGN_DECK],
+    ['poster', DESIGN_POSTER],
+    ['map', DESIGN_MAP]
+  ].flatMap(([kind, body]) => ['```' + kind, JSON.stringify(body), '```', ''])
+].join('\n');
+
 export const VISUALS_REPLY = [
   'The light reactions make ATP and NADPH; the Calvin cycle spends them to fix CO₂.',
   '',
@@ -323,6 +366,11 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
       if (model === 'mock-visuals') {
         sseHead(res);
         sendChunks(res, streamed(VISUALS_REPLY), 15);
+        return;
+      }
+      if (model === 'mock-design') {
+        sseHead(res);
+        sendChunks(res, streamed(DESIGN_REPLY), 5);
         return;
       }
       if (model === 'mock-malformed') {

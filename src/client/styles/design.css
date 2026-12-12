@@ -1,0 +1,151 @@
+/* Design artifacts: slide decks, posters and concept maps.
+   Presenting and printing happen in portals on document.body, so rules
+   hang off dz-* names alone, never off the chat card. */
+
+.vis.is-g-design { --vis-mark: var(--rose); }
+
+/* --- themes ------------------------------------------------------------------------- */
+/* Each theme sets ink, paper, a muted ink and two accents, all at AA contrast. */
+.dz-theme { --dz-bg: var(--card-strong); --dz-fg: var(--fg); --dz-muted: var(--fg-2); --dz-accent: var(--accent); --dz-accent-2: var(--lime); --dz-line: var(--line-strong); }
+.dz-theme-paper { --dz-bg: #fbfaf7; --dz-fg: #1b1b1f; --dz-muted: #55555e; --dz-accent: #2f5fd0; --dz-accent-2: #b5421f; --dz-line: #d9d6cf; }
+.dz-theme-night { --dz-bg: #0d1020; --dz-fg: #eef0ff; --dz-muted: #a6abc8; --dz-accent: #8ea8ff; --dz-accent-2: #ffcf5c; --dz-line: #2a3050; }
+.dz-theme-ocean { --dz-bg: #062a3a; --dz-fg: #e8f7fb; --dz-muted: #9fc9d6; --dz-accent: #4fd1e8; --dz-accent-2: #ffd36e; --dz-line: #154a5f; }
+.dz-theme-sunset { --dz-bg: #2b1020; --dz-fg: #fff1ea; --dz-muted: #e2b7b0; --dz-accent: #ff8a5c; --dz-accent-2: #ffd166; --dz-line: #5a2a3c; }
+.dz-theme-forest { --dz-bg: #0f2318; --dz-fg: #ecf7ee; --dz-muted: #a7c9b0; --dz-accent: #7ddc8f; --dz-accent-2: #e8d27a; --dz-line: #24452f; }
+.dz-theme-mono { --dz-bg: #ffffff; --dz-fg: #111111; --dz-muted: #555555; --dz-accent: #111111; --dz-accent-2: #777777; --dz-line: #d0d0d0; }
+
+/* --- a slide -------------------------------------------------------------------------- */
+/* Rules are two classes deep so chat and note heading styles can't shrink them.
+   The slide's width sets every size (cqi), so it reads the same in the card,
+   full screen and on paper. aspect-ratio lets a crowded slide grow taller on
+   a phone rather than clip its text. */
+.dz-stage { container-type: inline-size; aspect-ratio: 16 / 9; width: 100%; background: var(--dz-bg); color: var(--dz-fg); position: relative; outline-offset: 3px; }
+.dz-slide { display: flex; flex-direction: column; min-height: 100%; padding: 6cqi 7cqi 7cqi; gap: 2.4cqi; box-sizing: border-box; font-family: var(--font-sans); line-height: 1.3; }
+.dz-slide .katex { font-size: 1em; }
+.dz-center { margin: auto 0; display: flex; flex-direction: column; gap: 2cqi; }
+.dz-slide.is-title, .dz-slide.is-section { justify-content: center; }
+.dz-slide.is-title { box-shadow: inset 1.2cqi 0 0 var(--dz-accent); }
+.dz-slide.is-section .dz-h1 { font-size: clamp(20px, 6cqi, 72px); }
+.dz-theme .dz-h1 { margin: 0; font-size: clamp(22px, 7cqi, 96px); line-height: 1.05; font-weight: 700; letter-spacing: -0.02em; color: var(--dz-fg); text-wrap: balance; }
+.dz-theme .dz-h2 { margin: 0; font-size: clamp(17px, 4.4cqi, 60px); line-height: 1.12; font-weight: 700; letter-spacing: -0.01em; color: var(--dz-fg); text-wrap: balance; }
+.dz-h2::after { content: ''; display: block; width: 7cqi; height: 0.5cqi; min-height: 3px; margin-top: 1.6cqi; background: var(--dz-accent); }
+.dz-center .dz-h2::after { display: none; }
+.dz-theme .dz-sub { margin: 0; font-size: clamp(14px, 2.7cqi, 36px); color: var(--dz-muted); text-wrap: pretty; }
+.dz-sub.is-under { margin-top: -1cqi; }
+.dz-cols { flex: 1; display: grid; gap: 4cqi; align-items: center; min-height: 0; }
+.dz-cols.is-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+.dz-text { font-size: clamp(14px, 2.9cqi, 40px); min-width: 0; }
+.dz-text p { margin: 0 0 1.2cqi; }
+.dz-theme .dz-points { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 1.8cqi; font-size: clamp(14px, 2.9cqi, 40px); }
+.dz-points li { position: relative; padding-left: 3.4cqi; text-wrap: pretty; }
+.dz-points li::before { content: ''; position: absolute; left: 0; top: 0.5em; width: 1.3cqi; height: 1.3cqi; min-width: 6px; min-height: 6px; background: var(--dz-accent); }
+.dz-center .dz-points { font-size: clamp(13px, 2.3cqi, 30px); color: var(--dz-muted); }
+.dz-theme .dz-big { margin: 0; font-size: clamp(40px, 17cqi, 220px); line-height: 0.95; font-weight: 800; letter-spacing: -0.04em; color: var(--dz-accent); }
+.dz-theme .dz-quote { margin: 0; font-size: clamp(18px, 4.6cqi, 60px); line-height: 1.2; font-weight: 600; text-wrap: balance; border-left: 1cqi solid var(--dz-accent-2); padding-left: 3cqi; }
+.dz-quote cite { display: block; margin-top: 2cqi; font-size: 0.5em; font-style: normal; font-weight: 400; color: var(--dz-muted); }
+.dz-num { position: absolute; right: 2.6cqi; bottom: 2cqi; font-size: clamp(10px, 1.5cqi, 18px); color: var(--dz-muted); font-variant-numeric: tabular-nums; }
+/* A chart inside a slide: no card chrome, just the drawing. */
+.dz-visual { min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
+.dz-visual .vis { margin: 0; border: 0; background: transparent; box-shadow: none; }
+.dz-visual .vis-head, .dz-visual .vis-foot { display: none; }
+.dz-visual .vis-body { padding: 0; }
+
+/* --- the deck in a card --------------------------------------------------------------- */
+.dz-frame { border: 1px solid var(--dz-line); }
+.dz-nav { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.dz-count { font-size: 13px; color: var(--fg-2); font-variant-numeric: tabular-nums; min-width: 5.5em; text-align: center; }
+.dz-nav-gap { flex: 1; }
+.dz-notes { margin-top: 10px; padding: 10px 12px; background: var(--inset); border-left: 3px solid var(--rose); font-size: 14px; }
+.dz-notes p:last-child { margin-bottom: 0; }
+.dz-muted { color: var(--fg-2); font-size: 13px; margin: 8px 0 0; }
+.dz-outline { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; }
+.dz-outline button { width: 100%; display: flex; gap: 8px; align-items: baseline; text-align: left; padding: 8px 10px; border: 1px solid var(--line-strong); background: var(--card); color: var(--fg); font: inherit; font-size: 13px; cursor: pointer; }
+.dz-outline button:hover { border-color: var(--fg-2); }
+.dz-outline button[aria-current='true'] { border-color: var(--rose); box-shadow: inset 3px 0 0 var(--rose); }
+.dz-outline-n { color: var(--fg-2); font-variant-numeric: tabular-nums; min-width: 1.4em; }
+
+/* --- presenting ---------------------------------------------------------------------- */
+.dz-present { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: #000; color: #fff; outline: none; }
+.dz-present-stage { flex: 1; min-height: 0; display: flex; align-items: safe center; justify-content: center; overflow: auto; padding: 2vh 2vw; cursor: pointer; }
+/* As large as fits at 16:9; a slide too full for a phone held upright grows and scrolls rather than clip. */
+.dz-present-stage .dz-stage { flex: none; width: min(100%, calc((100vh - 9vh - 64px) * 16 / 9)); cursor: default; }
+.dz-present-notes { max-height: 22vh; overflow: auto; margin: 0 auto; width: min(960px, 96vw); padding: 10px 14px; background: #161616; color: #e6e6e6; font-size: 16px; }
+.dz-present-bar { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 10px; opacity: 0.55; transition: opacity 0.2s; }
+.dz-present-bar:hover, .dz-present-bar:focus-within { opacity: 1; }
+.dz-present .dz-count { color: #ddd; }
+.dz-bar-btn { min-width: 44px; min-height: 40px; padding: 0 14px; border: 1px solid #555; background: #111; color: #fff; font: inherit; font-size: 15px; cursor: pointer; }
+.dz-bar-btn:hover:not(:disabled) { border-color: #aaa; }
+.dz-bar-btn:disabled { opacity: 0.35; cursor: default; }
+.dz-bar-btn[aria-pressed='true'] { border-color: var(--rose); color: var(--rose); }
+.dz-present:fullscreen { background: #000; }
+
+/* --- poster -------------------------------------------------------------------------- */
+.dz-poster { background: var(--dz-bg); color: var(--dz-fg); padding: 22px; border: 1px solid var(--dz-line); font-family: var(--font-sans); }
+.dz-poster .dz-h1 { font-size: clamp(24px, 4vw, 40px); }
+.dz-poster .dz-sub { font-size: 15px; margin-top: 6px; }
+.dz-poster-head { padding-bottom: 14px; margin-bottom: 16px; border-bottom: 3px solid var(--dz-accent); }
+.dz-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 0 0 16px; }
+.dz-stat { display: flex; flex-direction: column-reverse; gap: 2px; padding: 12px; border: 1px solid var(--dz-line); border-top: 4px solid var(--dz-tone, var(--dz-accent)); }
+.dz-stat dd { margin: 0; font-size: 28px; font-weight: 800; line-height: 1.05; letter-spacing: -0.02em; }
+.dz-stat dt { font-size: 13px; color: var(--dz-muted); }
+.dz-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.dz-section { padding: 12px 14px; border: 1px solid var(--dz-line); box-shadow: inset 4px 0 0 var(--dz-tone, var(--dz-accent)); }
+.dz-section h4 { margin: 0 0 8px; font-size: 16px; font-weight: 700; }
+.dz-section p { margin: 8px 0 0; font-size: 14px; }
+.dz-section .dz-points { font-size: 14px; gap: 6px; }
+.dz-section .dz-points li { padding-left: 16px; }
+.dz-section .dz-points li::before { width: 6px; height: 6px; top: 0.55em; background: var(--dz-tone, var(--dz-accent)); }
+.dz-cover { width: 100%; min-height: 64px; padding: 10px; border: 1px dashed var(--dz-line); background: transparent; color: var(--dz-muted); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.dz-cover:hover { border-color: var(--dz-muted); color: var(--dz-fg); }
+.dz-callout { margin: 16px 0 0; padding: 12px 14px; background: color-mix(in srgb, var(--dz-accent-2) 16%, transparent); border-left: 4px solid var(--dz-accent-2); font-weight: 600; }
+.dz-footer { margin: 12px 0 0; font-size: 12px; color: var(--dz-muted); }
+
+/* --- concept map --------------------------------------------------------------------- */
+/* Narrow screens scroll the map sideways inside the card, never the page. */
+.dz-map-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.dz-map { position: relative; aspect-ratio: 1000 / 640; min-width: 560px; background: var(--inset); border: 1px solid var(--line); touch-action: none; user-select: none; }
+.dz-map.is-big { min-width: 720px; }
+.dz-map-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.dz-map-lines path { fill: none; stroke-width: 2; opacity: 0.8; }
+.dz-map-lines path.is-cross { stroke: var(--fg-2); stroke-dasharray: 5 5; }
+.dz-map-link { position: absolute; z-index: 2; transform: translate(-50%, -50%); padding: 1px 6px; font-size: 11px; color: var(--fg-2); background: var(--card); border: 1px solid var(--line); white-space: nowrap; pointer-events: none; }
+.dz-map-link.is-cross { font-style: italic; }
+.dz-node { position: absolute; transform: translate(-50%, -50%); max-width: 150px; padding: 6px 10px; border: 2px solid var(--dz-tone); background: var(--card); color: var(--fg); font: inherit; font-size: 13px; line-height: 1.2; text-align: center; cursor: grab; touch-action: none; }
+.dz-node:active { cursor: grabbing; }
+.dz-node.is-d0 { max-width: 180px; padding: 10px 14px; font-size: 16px; font-weight: 700; background: var(--fg); color: var(--card); border-color: var(--fg); }
+.dz-node.is-d1 { font-weight: 600; background: color-mix(in srgb, var(--dz-tone) 18%, var(--card)); }
+.dz-node.is-d2 { font-size: 12px; border-width: 1px; }
+.dz-node.is-covered { min-width: 44px; border-style: dashed; color: var(--fg-2); background: var(--card); cursor: pointer; font-weight: 700; }
+.dz-node:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; z-index: 3; }
+
+/* A narrow slide stacks its text above its picture. */
+@container (max-width: 520px) {
+  .dz-cols.is-split { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 560px) {
+  .dz-poster { padding: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dz-present-bar { transition: none; }
+}
+
+/* --- printing ------------------------------------------------------------------------ */
+/* Off screen while charts draw (they need a real width), then the only thing printed. */
+.print-area.dz-print { display: block; position: fixed; left: -20000px; top: 0; width: 1040px; }
+.dz-print-poster .dz-poster { border: 0; }
+
+@page dz-slide {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
+@media print {
+  .print-area.dz-print { position: static; left: auto; width: auto; }
+  .dz-print-page { page: dz-slide; break-after: page; break-inside: avoid; }
+  .dz-print-page:last-child { break-after: auto; }
+  .dz-print-page .dz-stage { border: 1px solid #ccc; }
+  .dz-print-notes { margin: 4mm 0 0; font-size: 10pt; color: #333; white-space: pre-wrap; }
+  .dz-print .dz-theme { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
