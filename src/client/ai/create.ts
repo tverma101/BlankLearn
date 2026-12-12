@@ -269,6 +269,40 @@ function parsePartial(text: string): unknown {
   return parseLoose(closeOpenJson(text.replace(/([,{])\s*"(?:[^"\\]|\\.)*"?\s*:?\s*$/, (_all, open: string) => (open === '{' ? '{' : ''))));
 }
 
+/** Whether the last card row is unproven: the source JSON neither closed the cards array nor the last card object (brackets inside strings do not count). */
+function lastCardCut(text: string): boolean {
+  const key = text.indexOf('"cards"');
+  if (key < 0) return false;
+  const open = text.indexOf('[', key);
+  if (open < 0) return false;
+  let depth = 0;
+  let inString = false;
+  let objectOpen = false;
+  let lastObjectClosed = true;
+  for (let i = open; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (inString) {
+      if (ch === '\\') i += 1;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === '[' || ch === '{') {
+      if (ch === '{' && depth === 1) {
+        objectOpen = true;
+        lastObjectClosed = false;
+      }
+      depth += 1;
+    } else if (ch === ']' || ch === '}') {
+      depth -= 1;
+      if (depth === 1 && ch === '}') {
+        lastObjectClosed = true;
+        objectOpen = false;
+      }
+      if (depth === 0) return false;
+    }
+  }
+  return objectOpen && !lastObjectClosed;
+}
+
 /** A provider-schema reply, whole or still streaming, as the same parts the Markdown reader returns. */
 function structuredMake(text: string, streaming: boolean, parts?: readonly MakePart[]): MakeParts | null {
   // Models that are only asked for JSON often wrap it in one ```json fence.
@@ -299,9 +333,10 @@ function structuredMake(text: string, streaming: boolean, parts?: readonly MakeP
   const wanted = (part: MakePart) => !parts || parts.includes(part);
   const rows = wanted('cards') && Array.isArray(value.cards) ? value.cards : [];
   const cards = rows.flatMap((row, index): CardPair[] => {
-    // A streaming repair closes the last object early. Keep it hidden until
-    // another row (or the exact final JSON) proves its fields were complete.
-    if (streaming && !complete && index === rows.length - 1) return [];
+    // A repair closes the last object early. Keep the row hidden until the
+    // cards array has closed in the source, which proves its fields were
+    // complete — a reply that stopped mid-array is cut in half there too.
+    if (index === rows.length - 1 && lastCardCut(trimmed)) return [];
     if (!isObject(row)) return [];
     const rawTerm = row.term ?? row.front ?? row.question;
     const rawDefinition = row.definition ?? row.back ?? row.answer;
