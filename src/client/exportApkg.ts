@@ -433,9 +433,17 @@ export async function buildApkg(
       for (const match of `${front}\n${back}`.matchAll(/<img src="([^"]+)"/g)) referenced.add(match[1] as string);
     }
     const keptMedia = [...mediaBytes].filter(([name]) => referenced.has(name));
-    const media = new TextEncoder().encode(JSON.stringify(Object.fromEntries(keptMedia.map(([name]) => [name, name]))));
+    // Anki's layout: zip entries are named "0", "1", … and the media file
+    // maps each number to the filename the card HTML references.
+    const media = new TextEncoder().encode(
+      JSON.stringify(Object.fromEntries(keptMedia.map(([name], at) => [String(at), name])))
+    );
     return zipSync(
-      { 'collection.anki2': collection, media, ...Object.fromEntries(keptMedia) },
+      {
+        'collection.anki2': collection,
+        media,
+        ...Object.fromEntries(keptMedia.map(([name, bytes], at) => [String(at), bytes]))
+      },
       { level: 6, mtime: new Date(nowMs) }
     );
   } finally {

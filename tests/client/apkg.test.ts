@@ -176,9 +176,11 @@ describe('buildApkg', () => {
     const bytes = await buildApkg(withPictures, opts);
     expect(Buffer.from(bytes).equals(Buffer.from(await buildApkg(withPictures, opts)))).toBe(true);
     const files = unzipSync(bytes);
-    expect(Object.keys(files).sort()).toEqual(['0.png', 'collection.anki2', 'media']);
-    expect(files['0.png']).toEqual(png);
-    expect(JSON.parse(new TextDecoder().decode(files['media']))).toEqual({ '0.png': '0.png' });
+    // Anki's own layout: zip entries are named by number ("0") and the media
+    // file maps that number to the filename the card HTML references.
+    expect(Object.keys(files).sort()).toEqual(['0', 'collection.anki2', 'media']);
+    expect(files['0']).toEqual(png);
+    expect(JSON.parse(new TextDecoder().decode(files['media']))).toEqual({ '0': '0.png' });
     const db = new SQL.Database(files['collection.anki2']);
     try {
       const notes = rowsOf(db, 'select flds from notes order by id');
