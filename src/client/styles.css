@@ -1728,8 +1728,10 @@ textarea.text-input { resize: vertical; }
 .settings { display: flex; flex-direction: column; gap: 8px; }
 .settings-num { width: 96px; }
 .settings .stale-note { margin-top: 12px; }
-.btn-danger-fill { background: var(--bad); color: var(--white); }
+/* White on the dark theme's light red is only 3.1:1; near-black ink passes on it, so only light theme keeps white below. */
+.btn-danger-fill { background: var(--bad); color: var(--on-mode); }
 .btn-danger-fill:not(:disabled):hover { background: var(--bad-ink); }
+:root[data-theme='light'] .btn-danger-fill { color: var(--white); }
 
 /* ── AI: connections, model picker, create, ask ───────────────────── */
 
