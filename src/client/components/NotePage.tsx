@@ -138,11 +138,15 @@ export default function NotePage(props: NotePageProps) {
     const end = el?.selectionEnd ?? start;
     const lineStart = body.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
     const picked = body.slice(lineStart, end);
-    const next = `${body.slice(0, lineStart)}${picked.split('\n').map((line) => `${prefix}${line}`).join('\n')}${body.slice(end)}`;
+    // A selection ending at a line start covers whole lines only: marking the
+    // empty segment after its last newline would mark the next line too.
+    const lines = picked.split('\n');
+    const marked = picked.endsWith('\n') ? lines.length - 1 : lines.length;
+    const next = `${body.slice(0, lineStart)}${lines.map((line, i) => (i < marked ? `${prefix}${line}` : line)).join('\n')}${body.slice(end)}`;
     write({ body: next });
     afterFrame(() => {
       area.current?.focus();
-      area.current?.setSelectionRange(lineStart + prefix.length, end + picked.split('\n').length * prefix.length);
+      area.current?.setSelectionRange(lineStart + prefix.length, end + marked * prefix.length);
     });
   };
 
