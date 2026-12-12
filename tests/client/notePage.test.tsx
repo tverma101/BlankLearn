@@ -5,7 +5,7 @@ import NotePage, { type NotePageProps } from '../../src/client/components/NotePa
 import FolderPicker from '../../src/client/components/FolderPicker';
 import { createFolder, folderStore } from '../../src/client/folders';
 import { createNote, editNote, noteStore, type Note } from '../../src/client/notes';
-import { resetSaveHealth } from '../../src/client/saveHealth';
+import { persist, resetSaveHealth } from '../../src/client/saveHealth';
 
 type Mocks = { [K in keyof NotePageProps]?: NotePageProps[K] };
 
@@ -32,6 +32,18 @@ afterEach(() => {
 });
 
 describe('note page', () => {
+  it('says Not saved while the browser refuses writes', () => {
+    const note = createNote({ title: 'Cells', body: 'The nucleus.' });
+    setup(note.id);
+    expect(screen.getByRole('status').textContent).toBe('Saved');
+    act(() => {
+      persist('blanklearn:test', () => 'x', undefined, null);
+    });
+    expect(screen.getByRole('status').textContent).toBe('Not saved');
+    act(() => resetSaveHealth());
+    expect(screen.getByRole('status').textContent).toBe('Saved');
+  });
+
   it('opens on the stored text and autosaves typing without leaving the field', () => {
     const note = createNote({ title: 'Cells', body: 'The nucleus.' });
     setup(note.id);

@@ -80,6 +80,28 @@ const DROPPED_LABELS: Record<string, string> = {
   'blanklearn:chat-model:v1': 'the Ask AI model choice'
 };
 
+/** What a backup holds, as "3 sets, 1 note"; empty when it has no sets, notes, quizzes or folders. */
+export function backupContents(backup: Pick<FullBackup, 'entries'>): string {
+  const count = (key: string): number => {
+    try {
+      const list: unknown = JSON.parse(backup.entries[key] ?? '[]');
+      return Array.isArray(list) ? list.length : 0;
+    } catch {
+      return 0;
+    }
+  };
+  const parts: Array<[number, string, string]> = [
+    [count('blanklearn:recent:v1'), 'set', 'sets'],
+    [count('blanklearn:notes:v1'), 'note', 'notes'],
+    [count('blanklearn:quizzes:v1'), 'quiz', 'quizzes'],
+    [count('blanklearn:folders:v1'), 'folder', 'folders']
+  ];
+  return parts
+    .filter(([n]) => n > 0)
+    .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
+    .join(', ');
+}
+
 /** Plain-language names for backup entries a restore will leave out, grouped where a file could hold many. */
 export function droppedEntryLabels(dropped: readonly string[]): string[] {
   const labels: string[] = [];

@@ -142,7 +142,15 @@ describe('visuals in AI replies', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Expand diagram' }));
     const dialog = screen.getByRole('dialog', { name: 'Diagram · mind map' });
     expect(await within(dialog).findByText('Diagram · mind map (big)')).toBeTruthy();
-    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Close' }));
+    const close = within(dialog).getByRole('button', { name: 'Close' });
+    expect(document.activeElement).toBe(close);
+    // Tab goes round the dialog, never to the page behind it.
+    const stops = within(dialog).getAllByRole('button');
+    stops[stops.length - 1]!.focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+    expect(document.activeElement).toBe(stops[0]);
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(stops[stops.length - 1]);
     act(() => {
       fireEvent.keyDown(document, { key: 'Escape' });
     });

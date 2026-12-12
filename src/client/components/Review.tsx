@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isStudyShortcutTarget } from '../studyKeys';
 import type { StudyCard } from '../../core/facts';
 import { recallsDefinition } from '../../core/card-text';
 import { isDue, scheduleReview, type ReviewItem } from '../../core/review';
@@ -158,6 +159,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   const inputRef = useRef<HTMLInputElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
   const quizPromptRef = useRef<HTMLParagraphElement>(null);
+  const regionRef = useRef<HTMLElement>(null);
   /** One shuffle seed per sitting, so quiz choices are re-dealt each round but stable within it. */
   const quizSeed = useRef(0);
   const setsRef = useRef(sets);
@@ -309,6 +311,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
     if (!item || item.kind !== 'quiz') return;
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!isStudyShortcutTarget(event.target, regionRef.current)) return;
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
@@ -472,7 +475,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
   const current = item as Item;
   const pct = (index / queue.length) * 100;
   return (
-    <section className="learn review" aria-label="Review">
+    <section className="learn review" aria-label="Review" ref={regionRef}>
       {partial}
       <div className="meter" role="progressbar" aria-label="Review progress" aria-valuemin={0} aria-valuemax={queue.length} aria-valuenow={index}>
         <div className="meter-fill" style={{ width: `${pct}%` }} />

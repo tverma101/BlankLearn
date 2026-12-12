@@ -95,6 +95,15 @@ describe('thinking', () => {
     expect(JSON.stringify(sent[1])).not.toContain('asks about energy');
   });
 
+  it('closing before any answer leaves the question as Stop does', async () => {
+    const reply = stream();
+    installAi([() => reply.response]);
+    open();
+    await ask('What is ATP?');
+    cleanup();
+    expect(saved().messages.map((m) => m.role)).toEqual(['user']);
+  });
+
   it('is kept when the learner stops before an answer', async () => {
     const reply = stream();
     installAi([() => reply.response]);
@@ -150,6 +159,7 @@ describe('long chats', () => {
     await screen.findByText('Fine.');
     expect(sent[1].messages.length).toBeLessThan(25);
     expect(saved().summary).toBeUndefined();
+    expect(screen.getByText("Couldn't summarize the earlier messages, so this reply only saw the latest ones.")).toBeTruthy();
   });
 
   it('shortens and tries again when the provider says the chat is too long', async () => {

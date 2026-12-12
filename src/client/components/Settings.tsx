@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { version } from '../../../package.json';
 import {
+  backupContents,
   buildFullBackup,
   deleteAllData,
   droppedEntryLabels,
@@ -88,6 +89,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
   const [pending, setPending] = useState<ReturnType<typeof parseFullBackup>>(null);
   /** The learner has seen which backup parts a restore will leave out. */
   const [restoreAck, setRestoreAck] = useState(false);
+  const pendingContents = pending ? backupContents(pending) : '';
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [goalText, setGoalText] = useState(String(settings.dailyGoal));
   const fileInput = useRef<HTMLInputElement>(null);
@@ -287,10 +289,19 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 <div className="stale-note" role="alertdialog" aria-label="Restore backup">
                   <p>
                     Replace everything in this browser with the backup
-                    {pending.exportedAt ? ` from ${new Date(pending.exportedAt).toLocaleString()}` : ''} (
-                    {Object.keys(pending.entries).filter((k) => k.startsWith('blanklearn:set:')).length} sets)?
+                    {pending.exportedAt ? ` from ${new Date(pending.exportedAt).toLocaleString()}` : ''}
+                    {pendingContents ? ` (${pendingContents})` : ''}?
                   </p>
-                  {pending.dropped.length > 0 && (
+                  {!pendingContents && (
+                    <>
+                      <p>This backup has no sets, notes, quizzes or folders. Restoring it leaves your library empty.</p>
+                      <label className="restore-ack">
+                        <input type="checkbox" checked={restoreAck} onChange={(e) => setRestoreAck(e.target.checked)} />I understand —
+                        empty my library
+                      </label>
+                    </>
+                  )}
+                  {pendingContents && pending.dropped.length > 0 && (
                     <>
                       <p>
                         These parts won’t be restored: {droppedEntryLabels(pending.dropped).join('; ')}. They are too large, or
@@ -306,7 +317,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                     <button
                       type="button"
                       className="btn btn-primary"
-                      disabled={pending.dropped.length > 0 && !restoreAck}
+                      disabled={(!pendingContents || pending.dropped.length > 0) && !restoreAck}
                       onClick={() => {
                         setConfirm(null);
                         setPending(null);

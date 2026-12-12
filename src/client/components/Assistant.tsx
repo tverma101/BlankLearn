@@ -54,6 +54,9 @@ import ReferencePicker from './ReferencePicker';
 import { VisualHostContext, type VisualHost } from './visuals/context';
 import type { QuizQuestion } from '../quizzes';
 
+/** Under a reply sent without the older messages because summarizing them failed. */
+const UNSUMMARIZED_NOTE = "Couldn't summarize the earlier messages, so this reply only saw the latest ones.";
+
 export type AskRequest = { id: number; text: string; setId: string | null; context?: AskContext };
 
 type Props = {
@@ -271,6 +274,11 @@ export default function Assistant({
       if (replyRef.current === null) return;
       abort.current?.abort();
       const actions = settle(liveRef.current, 'Stopped: Ask AI was closed before this finished.');
+      // Like Stop: with nothing written or done yet, the question stands alone.
+      if (!replyRef.current && !actions.length) {
+        replyRef.current = null;
+        return;
+      }
       const stopped: ChatMessage = { role: 'assistant', content: `${replyRef.current}\n\n*(stopped)*`.trim(), at: Date.now(), ...(actions.length ? { actions } : {}) };
       const conversations = loadConversations();
       const id = activeIdRef.current;
@@ -302,7 +310,20 @@ export default function Assistant({
     const timer = setTimeout(() => setTick((n) => n + 1), next - now + 50);
     return () => clearTimeout(timer);
   });
-  useEffect(() => inputRef.current?.focus(), []);
+  const dockRef = useRef<HTMLElement>(null);
+  const historyButtonRef = useRef<HTMLButtonElement>(null);
+  const pageSideRef = useRef<HTMLDivElement>(null);
+  // Opening moves focus in (to the panel itself when there is no box yet, so
+  // Esc works before any AI is connected); closing the dock gives it back.
+  useEffect(() => {
+    const dock = dockRef.current;
+    const returnTo = document.activeElement instanceof HTMLElement && !dock?.contains(document.activeElement) ? document.activeElement : null;
+    (inputRef.current ?? dock)?.focus();
+    return () => {
+      const at = document.activeElement;
+      if (dock && returnTo?.isConnected && (!at || at === document.body || !at.isConnected)) returnTo.focus();
+    };
+  }, []);
   useEffect(() => {
     if (contextSetId) setAttachedId(contextSetId);
   }, [contextSetId]);
@@ -555,6 +576,7 @@ export default function Assistant({
     let covered = usableSummary(history, active.summary);
     if (!covered && active.summary) setSummary(null);
     let recent = messagesAfter(next, covered);
+    let unsummarized = false;
     /** Replace the oldest messages with a summary so what's sent fits `budget`. False when there is nothing to shorten. */
     const compact = async (budget: number): Promise<boolean> => {
       const at = compactionCut(recent, budget);
@@ -565,7 +587,9 @@ export default function Assistant({
         setSummary(covered);
       } catch (err) {
         if (controller.signal.aborted) throw err;
-        // No summary: carry on with the newest messages rather than fail the question.
+        // No summary: carry on with the newest messages rather than fail the
+        // question, and say so under the reply.
+        unsummarized = true;
       } finally {
         setCompacting(false);
       }
@@ -612,7 +636,11 @@ export default function Assistant({
         result = await ask();
       }
       cut = result.stopped === 'cut';
-      const body = joinText([joinText(done), result.stopped === 'limit' ? `*${LIMIT_NOTE}*` : '']);
+      const body = joinText([
+        joinText(done),
+        result.stopped === 'limit' ? `*${LIMIT_NOTE}*` : '',
+        unsummarized ? `*${UNSUMMARIZED_NOTE}*` : ''
+      ]);
       finish(body || (liveRef.current.length ? '' : '(empty reply)'), liveRef.current);
     } catch (err) {
       const actions = settle(liveRef.current, 'Stopped before this finished.');
@@ -1130,7 +1158,7 @@ export default function Assistant({
           <div className="alert alert-error" role="alert">
             <span>{error}</span>
             <div className="alert-actions">
-              {lastUser && (
+              {lastUser && askAgain && (
                 <button
                   type="button"
                   className="btn btn-paper"
@@ -1323,8 +1351,17 @@ export default function Assistant({
 
   if (page) {
     return (
-      <aside className={`assistant is-page${historyOpen ? ' is-history-open' : ''}`} aria-labelledby="ask-heading">
-        <div className="as-page-side">
+      <aside
+        className={`assistant is-page${historyOpen ? ' is-history-open' : ''}`}
+        aria-labelledby="ask-heading"
+        onKeyDown={(event) => {
+          // The phone drawer closes with Esc, like the dock, and hands focus back to its button.
+          if (event.key !== 'Escape' || !historyOpen) return;
+          setHistoryOpen(false);
+          historyButtonRef.current?.focus();
+        }}
+      >
+        <div className="as-page-side" ref={pageSideRef}>
           <div className="as-head">
             <button type="button" className="btn btn-primary btn-sm" onClick={startNew}>
               New chat
@@ -1337,9 +1374,14 @@ export default function Assistant({
           <header className="as-head">
             <button
               type="button"
+              ref={historyButtonRef}
               className="btn btn-link as-page-history-btn"
               aria-expanded={historyOpen}
-              onClick={() => setHistoryOpen((open) => !open)}
+              onClick={() => {
+                setHistoryOpen(!historyOpen);
+                // This button shows only on narrow screens, where the list slides in over the chat.
+                if (!historyOpen) requestAnimationFrame(() => pageSideRef.current?.querySelector<HTMLElement>('button, input')?.focus());
+              }}
             >
               History
             </button>
@@ -1355,7 +1397,7 @@ export default function Assistant({
   }
 
   return (
-    <aside className="assistant is-dock" aria-labelledby="assistant-heading" onKeyDown={(event) => event.key === 'Escape' && onClose()}>
+    <aside ref={dockRef} tabIndex={-1} className="assistant is-dock" aria-labelledby="assistant-heading" onKeyDown={(event) => event.key === 'Escape' && onClose()}>
       <header className="as-head">
         <h2 id="assistant-heading" className="as-title">
           Ask AI

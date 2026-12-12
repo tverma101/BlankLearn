@@ -396,8 +396,14 @@ export default function LibraryPage(props: LibraryPageProps) {
   };
 
   const createNewFolder = () => {
+    const existing = new Set(folderStore.all().map((f) => f.id));
     const folder = createFolder(newFolderName, currentId);
     if (!folder) return;
+    // createFolder hands back a same-named sibling instead of a new folder.
+    if (existing.has(folder.id)) {
+      showToast({ text: `There is already a folder called ${folder.name} here.` });
+      return;
+    }
     closeNewFolder();
     setNewFolderName('');
     showToast({ text: `Created folder ${folder.name}.` });
@@ -429,9 +435,13 @@ export default function LibraryPage(props: LibraryPageProps) {
     const parentName = folderPath(folders, folder.parentId)[0] ? folderName(inFolder(folder.parentId)) : '';
     const metaText = searching && parentName ? `${parentName} · ${countText}` : countText;
     const menuOpen = folderMenuId === folder.id;
-    const hidden = new Set([folder.id, ...descendants(folder.id)]);
+    const inside = descendants(folder.id);
+    const hidden = new Set([folder.id, ...inside]);
+    // A folder that holds folders brings them along, so it can only go where
+    // they still fit within MAX_FOLDER_DEPTH (in practice: the top level).
+    const levels = inside.size ? 2 : 1;
     const moveOptions = folderOptions(folders).filter(
-      (o) => !hidden.has(o.id) && folderPath(folders, o.id).length < MAX_FOLDER_DEPTH
+      (o) => !hidden.has(o.id) && folderPath(folders, o.id).length + levels <= MAX_FOLDER_DEPTH
     );
     return (
       <li key={folder.id} className="lib-folder-li">
@@ -459,7 +469,10 @@ export default function LibraryPage(props: LibraryPageProps) {
                 aria-label={`More actions for ${folder.name}`}
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
-                onClick={() => setFolderMenuId(menuOpen ? null : folder.id)}
+                onClick={() => {
+                  setFolderMenuId(menuOpen ? null : folder.id);
+                  if (!menuOpen) focusMenuFirst(`[data-folder-menu="${folder.id}"] [role="menuitem"]`);
+                }}
                 onKeyDown={(event) => {
                   if (event.key === 'ArrowDown' && !menuOpen) {
                     event.preventDefault();
@@ -699,7 +712,11 @@ export default function LibraryPage(props: LibraryPageProps) {
               className="btn btn-primary lib-new-button"
               aria-haspopup="menu"
               aria-expanded={newOpen}
-              onClick={() => setNewOpen((open) => !open)}
+              onClick={() => {
+                // A menu button opens onto its first item, from Enter and Space as from a click.
+                setNewOpen(!newOpen);
+                if (!newOpen) focusMenuFirst('[data-new-menu] [role="menuitem"]');
+              }}
               onKeyDown={(event) => {
                 if (event.key === 'ArrowDown' && !newOpen) {
                   event.preventDefault();

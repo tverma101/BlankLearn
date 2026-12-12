@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { isStudyShortcutTarget } from '../studyKeys';
 import { WHY_WRONG, missContext, type AskContext } from '../ai/ask';
 import { quizDueCount, today } from '../progress';
 import { fileStem } from '../cardIO';
@@ -58,6 +59,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
   const promptRef = useRef<HTMLHeadingElement>(null);
   const resultsRef = useRef<HTMLHeadingElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
+  const regionRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     setScreen('start');
@@ -151,6 +153,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
     if (screen !== 'play') return;
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!isStudyShortcutTarget(event.target, regionRef.current)) return;
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
@@ -276,7 +279,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
 
   return (
     <VisualHostContext.Provider value={host}>
-    <section className="quiz-page" aria-label={quiz.title}>
+    <section className="quiz-page" aria-label={quiz.title} ref={regionRef}>
       <button type="button" className="btn btn-link quiz-back" onClick={onBack}>
         ← Back
       </button>

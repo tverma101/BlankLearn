@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isStudyShortcutTarget } from '../studyKeys';
 import type { StudyCard } from '../../core/facts';
 import { recallsDefinition } from '../../core/card-text';
 import { answersMatch } from '../../core/normalize';
@@ -59,6 +60,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   const [typed, setTyped] = useState('');
   const [spellResult, setSpellResult] = useState<{ correct: boolean; overridden?: boolean } | null>(null);
   const spellInputRef = useRef<HTMLInputElement>(null);
+  const regionRef = useRef<HTMLElement>(null);
 
   const updatePrefs = useCallback((patch: Partial<SpeechPrefs>) => {
     setPrefs((prev) => {
@@ -137,6 +139,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!isStudyShortcutTarget(event.target, regionRef.current)) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input, textarea, select')) return;
       if (mode === 'spell') {
@@ -246,7 +249,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   );
 
   return (
-    <section className="flash" aria-label="Flashcards">
+    <section className="flash" aria-label="Flashcards" ref={regionRef}>
       <div className="page-tools">
         <button
           type="button"

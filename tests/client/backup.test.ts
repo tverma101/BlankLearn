@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildFullBackup, deleteAllData, droppedEntryLabels, formatBytes, ownKeys, parseFullBackup, restoreFullBackup, usedBytes } from '../../src/client/backup';
+import { backupContents, buildFullBackup, deleteAllData, droppedEntryLabels, formatBytes, ownKeys, parseFullBackup, restoreFullBackup, usedBytes } from '../../src/client/backup';
 import { currentSaveProblem, resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
 import { DEFAULT_GOAL, parseSettings, saveSettings, SETTINGS_KEY } from '../../src/client/settings';
 import { createQuiz, quizStore, recordQuizOutcomes } from '../../src/client/quizzes';
@@ -117,6 +117,19 @@ describe('full backup', () => {
     expect(ownKeys()).toEqual([]);
     expect(localStorage.getItem('other-app')).toBe('x');
     expect(formatBytes(2048)).toBe('2 KB');
+  });
+});
+
+describe('backup contents', () => {
+  it('counts sets, notes, quizzes and folders, and is empty for an empty backup', () => {
+    const entries = {
+      'blanklearn:recent:v1': JSON.stringify([{ id: 'a' }, { id: 'b' }, { id: 'c' }]),
+      'blanklearn:set:v1:abc123': '{}',
+      'blanklearn:notes:v1': JSON.stringify([{ id: 'n' }]),
+      'blanklearn:folders:v1': 'not json'
+    };
+    expect(backupContents({ entries })).toBe('3 sets, 1 note');
+    expect(backupContents({ entries: {} })).toBe('');
   });
 });
 
