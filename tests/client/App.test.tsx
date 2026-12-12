@@ -182,6 +182,13 @@ describe('BlankLearn App flow', () => {
     expect(screen.getByRole('heading', { name: /^(Home|What are you studying\?)$/ })).toBeTruthy();
   });
 
+  it('does not autofocus the notes box on first load, so the skip link stays the first stop', async () => {
+    installFetch();
+    render(<App />);
+    expect(screen.getByLabelText('Your notes')).not.toBe(document.activeElement);
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('runs paste → difficulty → generate → type → check → retry incorrect → perfect score', async () => {
     const { calls } = installFetch();
     const writeText = vi.fn(async (_text: string) => undefined);

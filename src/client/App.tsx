@@ -2363,7 +2363,6 @@ export default function App() {
                 }
               }}
               busy={isGenerating}
-              autoFocus={!COARSE_POINTER}
               modKey={MOD_KEY}
               touch={COARSE_POINTER}
               welcome={

@@ -20,7 +20,6 @@ type Props = {
   draft: string;
   onDraft: (text: string) => void;
   busy: boolean;
-  autoFocus: boolean;
   modKey: string;
   touch: boolean;
   /** Due cards, streak and today's goal. */
@@ -136,7 +135,6 @@ export default function Home(props: Props) {
           className="home-input"
           dir="auto"
           value={draft}
-          autoFocus={props.autoFocus}
           onChange={(event) => props.onDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || !draft.trim()) return;
