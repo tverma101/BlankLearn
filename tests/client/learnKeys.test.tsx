@@ -118,6 +118,28 @@ describe('learn shortcuts (#214)', () => {
     throw new Error('no choice question followed a Continue in six rounds');
   });
 
+  it('makes the choice radios one tab stop with arrow-key movement that does not answer', async () => {
+    const calls = installLearnFetch();
+    await renderLearn();
+    const radios = screen.getAllByRole('radio');
+    expect(radios.map((r) => r.tabIndex)).toEqual([0, ...radios.slice(1).map(() => -1)]);
+    radios[0]!.focus();
+    await act(async () => {
+      fireEvent.keyDown(radios[0], { key: 'ArrowDown' });
+    });
+    expect(document.activeElement).toBe(radios[1]);
+    expect(answers(calls)).toBe(0);
+    await act(async () => {
+      fireEvent.keyDown(radios[1], { key: 'ArrowUp' });
+    });
+    expect(document.activeElement).toBe(radios[0]);
+    await act(async () => {
+      fireEvent.keyDown(radios[0], { key: 'End' });
+    });
+    expect(document.activeElement).toBe(radios.at(-1));
+    expect(radios.at(-1)!.tabIndex).toBe(0);
+  });
+
   it('still picks a choice with focus on the question', async () => {
     const calls = installLearnFetch();
     await renderLearn();

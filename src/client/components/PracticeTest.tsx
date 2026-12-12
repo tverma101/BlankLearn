@@ -390,6 +390,24 @@ function Question({ q, number, answer, result, onAnswer, onAsk }: QuestionProps)
   const graded = Boolean(result);
   const headId = `${q.id}-text`;
   const ask = q.answerSide === 'term' ? 'term' : 'definition';
+  // Radiogroup arrows, as on a native radio group: move focus and pick.
+  // The picked option (or the first) is the group's one tab stop.
+  const radioValues: TestAnswer[] =
+    q.type === 'true-false' ? [true, false] : q.type === 'choice' ? q.options.map((_, i) => i) : [];
+  const moveRadio = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (graded) return;
+    const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+    const at = radios.indexOf(document.activeElement as HTMLElement);
+    const step: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+    let next: number | null = null;
+    if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = radios.length - 1;
+    else if (at >= 0 && step[event.key]) next = (at + step[event.key] + radios.length) % radios.length;
+    if (next === null || radioValues[next] === undefined) return;
+    event.preventDefault();
+    radios[next]?.focus();
+    onAnswer(radioValues[next]);
+  };
   return (
     <div className={`q${result ? (result.correct ? ' is-correct' : ' is-incorrect') : ''}`} data-qid={q.id}>
       <div className="q-head">
@@ -416,7 +434,7 @@ function Question({ q, number, answer, result, onAnswer, onAsk }: QuestionProps)
       )}
 
       {(q.type === 'choice' || q.type === 'true-false') && (
-        <div className="q-body opts" role="radiogroup" aria-labelledby={headId}>
+        <div className="q-body opts" role="radiogroup" aria-labelledby={headId} onKeyDown={moveRadio}>
           {q.type === 'true-false' && (
             <p className="q-shown">
               <span className="meta">{ask}:</span> <Md>{q.shown}</Md>
@@ -426,7 +444,7 @@ function Question({ q, number, answer, result, onAnswer, onAsk }: QuestionProps)
             const value: TestAnswer = q.type === 'choice' ? i : i === 0;
             const picked = answer === value;
             return (
-              <button key={i} type="button" role="radio" aria-checked={picked} disabled={graded} className={`opt${picked ? ' is-picked' : ''}`} onClick={() => onAnswer(value)}>
+              <button key={i} type="button" role="radio" aria-checked={picked} disabled={graded} tabIndex={picked || (answer === undefined && i === 0) ? 0 : -1} className={`opt${picked ? ' is-picked' : ''}`} onClick={() => onAnswer(value)}>
                 <b>{q.type === 'choice' ? LETTERS[i] : i === 0 ? 't' : 'f'}</b>
                 <Md>{option}</Md>
               </button>

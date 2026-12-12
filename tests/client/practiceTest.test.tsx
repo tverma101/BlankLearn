@@ -97,6 +97,21 @@ describe('practice test submit', () => {
     expect(onGraded).toHaveBeenCalledTimes(1);
   });
 
+  it('makes a question radios one tab stop; arrows move and pick', async () => {
+    installFetch();
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    const first = (await screen.findAllByRole('radio'))[0]!;
+    const group = first.closest('[role="radiogroup"]')!;
+    const radios = [...group.querySelectorAll('[role="radio"]')];
+    expect(radios.map((r) => (r as HTMLElement).tabIndex)).toEqual([0, ...radios.slice(1).map(() => -1)]);
+    (radios[0] as HTMLElement).focus();
+    fireEvent.keyDown(radios[0]!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(radios[1]);
+    expect(radios[1]!.getAttribute('aria-checked')).toBe('true');
+    expect((radios[1] as HTMLElement).tabIndex).toBe(0);
+  });
+
   it('moves focus to the paper on start and back to the setup heading on discard', async () => {
     installFetch();
     render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);

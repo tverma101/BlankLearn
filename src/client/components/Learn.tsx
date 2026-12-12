@@ -42,6 +42,24 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
   const continueRef = useRef<HTMLButtonElement>(null);
   const promptRef = useRef<HTMLParagraphElement>(null);
   const regionRef = useRef<HTMLElement>(null);
+  // Radiogroup roving tabindex: one option is the tab stop; arrows move
+  // focus between options without answering (picking here grades at once).
+  const [rove, setRove] = useState(0);
+  const moveRadio = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (check || busy) return;
+    const nextByKey: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+    const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+    if (radios.length === 0) return;
+    const at = radios.indexOf(document.activeElement as HTMLElement);
+    let next: number | null = null;
+    if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = radios.length - 1;
+    else if (at >= 0 && nextByKey[event.key]) next = (at + nextByKey[event.key] + radios.length) % radios.length;
+    if (next === null) return;
+    event.preventDefault();
+    setRove(next);
+    radios[next]?.focus();
+  };
   const masteryRef = useRef(mastery);
   masteryRef.current = mastery;
   const reviewRef = useRef(review);
@@ -235,7 +253,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
           </p>
 
           {question.type === 'choice' ? (
-            <div className="opts" role="radiogroup" aria-labelledby="learn-prompt">
+            <div className="opts" role="radiogroup" aria-labelledby="learn-prompt" onKeyDown={moveRadio}>
               {question.options.map((option, i) => {
                 const picked = check?.response === option;
                 const right = check && option === check.expected;
@@ -246,6 +264,8 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
                     role="radio"
                     aria-checked={picked}
                     disabled={Boolean(check) || busy}
+                    tabIndex={i === Math.min(rove, question.options.length - 1) ? 0 : -1}
+                    onFocus={() => setRove(i)}
                     className={`opt${right ? ' is-right' : picked ? ' is-wrong' : ''}`}
                     onClick={() => void answer(option)}
                   >
