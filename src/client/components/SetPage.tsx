@@ -216,19 +216,18 @@ export default function SetPage(props: SetPageProps) {
                     {editingSource ? 'Hide notes' : 'Edit notes'}
                   </button>
                   {openSaved && <FolderPicker value={openSaved.folderId ?? null} onChange={(id) => moveSets([openSaved.id], id)} label="Folder" />}
+                  {/* Always offered: without a connection the form shows how to connect one. */}
+                  <button type="button" className="btn btn-link" onClick={() => openCreate({ setId: openSetId, folderId: openSaved?.folderId ?? null })}>
+                    Make more with AI
+                  </button>
                   {hasAi && (
-                    <>
-                      <button type="button" className="btn btn-link" onClick={() => openCreate({ setId: openSetId, folderId: openSaved?.folderId ?? null })}>
-                        Make more with AI
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-link"
-                        onClick={() => askAi('Explain the main ideas of these notes simply, then tell me which flashcards mode or test to try first and link to it.', openSetId)}
-                      >
-                        Ask AI
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      className="btn btn-link"
+                      onClick={() => askAi('Explain the main ideas of these notes simply, then tell me which flashcards mode or test to try first and link to it.', openSetId)}
+                    >
+                      Ask AI
+                    </button>
                   )}
                 </div>
                 {editingSource && (

@@ -836,11 +836,16 @@ describe('Make with AI (bring your own key)', () => {
     expect(noteStore.all()[0]?.body).toContain('**Osmosis** is water');
     await waitFor(() => expect(loadRecent()).toHaveLength(1));
     expect(calls.filter((c) => c.url.startsWith('https://api.openai.com/v1/chat'))).toHaveLength(1);
-    await waitFor(() => expect(location.hash).toBe('#/library'));
+    // The learner stays on the result, with a link to everything that was saved.
+    await waitFor(() => expect(location.hash).toBe('#/create'));
+    expect(screen.getByRole('link', { name: 'Open notes' }).getAttribute('href')).toMatch(/^#\/note\//);
+    expect(screen.getByRole('link', { name: 'Open flashcards' }).getAttribute('href')).toMatch(/^#\/set\//);
+    expect(screen.getByRole('link', { name: 'Open quiz' }).getAttribute('href')).toMatch(/^#\/quiz\//);
+    expect(screen.getByRole('link', { name: 'Fill in blanks' }).getAttribute('href')).toMatch(/^#\/set\/[a-z0-9]+\/blanks$/);
     keyNowhereButMemory(calls);
   });
 
-  it('keeps the result if you leave, and opens a single saved set', async () => {
+  it('keeps the result if you leave, and links to a single saved set', async () => {
     installFetch();
     history.replaceState(null, '', '/#/create');
     render(<App />);
@@ -853,7 +858,8 @@ describe('Make with AI (bring your own key)', () => {
     // The save button renders before the passive effect that stores the turns (#123).
     await waitFor(() => expect(JSON.parse(localStorage.getItem('blanklearn:create:v2') ?? '[]')[0].state.turns).toHaveLength(2));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(location.hash).toMatch(/^#\/set\/[a-z0-9]{6,24}$/));
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Open flashcards' }).getAttribute('href')).toMatch(/^#\/set\/[a-z0-9]{6,24}$/));
+    expect(location.hash).toBe('#/create');
   });
 
   it('keeps references out of the saved conversation while sending them once, with no topic needed (#219)', async () => {

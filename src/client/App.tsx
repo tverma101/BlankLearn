@@ -163,7 +163,7 @@ export default function App() {
     const initialSetId = initialOpen.setId;
   const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current set';
   const modeLabel = labelForMode(mode);
-  const { view, setView, itemId, settingsSection, createFrom, reviewReturn, goTo, openRoute, openSettings, openCreate, openSet, openFolder, newNote, newDeck, startEditingDeckId, newFolder, newSet, makeSetFromNote, saveMade, openReview, closeReview, openMode, replaceRoute, buildCommands } = useNavigation({ recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise: Boolean(initialOpen.session?.exercise), paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance });
+  const { view, setView, itemId, settingsSection, createFrom, reviewReturn, goTo, openRoute, openSettings, openCreate, openSet, openFolder, newNote, newDeck, startEditingDeckId, newFolder, newSet, makeSetFromNote, saveMade, openReview, closeReview, openMode, replaceRoute, buildCommands } = useNavigation({ recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise: Boolean(initialOpen.session?.exercise), paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance });
   const reviewOpen = view === 'review';
   const hasExercise = Boolean(exercise);
   const showSet = view === 'set' && hasExercise;
@@ -346,10 +346,12 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
 
             {view === 'create' && (
               <Create
-                key={`${createFrom.setId ?? ''}/${createFrom.noteId ?? ''}/${createFrom.folderId ?? ''}`}
+                key={`${createFrom.setId ?? ''}/${createFrom.noteId ?? ''}/${createFrom.quizId ?? ''}/${createFrom.deckId ?? ''}/${createFrom.folderId ?? ''}`}
                 sets={recent}
                 startSetId={createFrom.setId ?? null}
                 startNoteId={createFrom.noteId ?? null}
+                startQuizId={createFrom.quizId ?? null}
+                startDeckId={createFrom.deckId ?? null}
                 startFolderId={createFrom.folderId ?? null}
                 ai={settings.ai}
                 onAiChange={(ai) => updateSettings({ ...settings, ai })}
@@ -389,6 +391,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 onBack={() => openFolder(deckStore.get(itemId)?.folderId ?? null)}
                 onDeleted={(deck) => openFolder(deck.folderId)}
                 onAsk={hasAi ? (text, context) => askAi(text, null, context) : undefined}
+                onMakeWithAi={(deck) => openCreate({ deckId: deck.id, folderId: deck.folderId })}
                 showToast={showToast}
                 startEditing={startEditingDeckId === itemId}
               />
@@ -404,6 +407,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                   showToast({ text: `Deleted ${quiz.title}.`, undo: () => quizStore.put(quiz) });
                 }}
                 onAsk={hasAi ? (text, context) => askAi(text, null, context) : undefined}
+                onMakeWithAi={(quiz) => openCreate({ quizId: quiz.id, folderId: quiz.folderId })}
                 showToast={showToast}
               />
             )}

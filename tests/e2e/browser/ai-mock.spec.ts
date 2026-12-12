@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { expectNoHorizontalScroll } from './helpers';
 
-const MOCK = 'http://127.0.0.1:4319/v1';
+const MOCK = process.env.MOCK_AI_BASE_URL ?? 'http://127.0.0.1:4319/v1';
 
 test('the app uses a local OpenAI-compatible server for discovery, text, tools, 401 and 429', async ({ page, request }) => {
   const openAsk = () => page.goto('/#/ask');
@@ -10,7 +10,7 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
   await page.getByRole('button', { name: 'Local server' }).click();
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
   await page.getByRole('button', { name: 'Load list' }).click();
-  await expect(page.getByText('15 models found.')).toBeVisible();
+  await expect(page.getByText('16 models found.')).toBeVisible();
 
   // Text creation.
   await page.getByRole('checkbox', { name: 'mock-text' }).check();
@@ -30,7 +30,7 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('Mock reply.', { exact: true }).first()).toBeVisible();
 
-  const seen = (await (await request.get('http://127.0.0.1:4319/__requests')).json()) as Array<{
+  const seen = (await (await request.get(`${new URL(MOCK).origin}/__requests`)).json()) as Array<{
     url: string;
     body?: { messages?: Array<{ role?: string }> };
   }>;
@@ -96,7 +96,7 @@ test('Ask AI draws a streamed diagram, chart, graph and progress view without lo
 
 test('Ask AI memory: a save shows its card with Undo, the next chat sends the snapshot, and this-chat off omits it', async ({ page, request }) => {
   const requests = async () =>
-    (await (await request.get('http://127.0.0.1:4319/__requests')).json()) as Array<{
+    (await (await request.get(`${new URL(MOCK).origin}/__requests`)).json()) as Array<{
       url: string;
       body?: { messages?: Array<{ role?: string; content?: unknown }>; tools?: Array<{ function?: { name?: string } }> };
     }>;

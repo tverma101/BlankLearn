@@ -37,7 +37,7 @@ all the pairs in as few moves as you can; arrow keys move between tiles.
 | ![Library with progress rings and a hover card](docs/screenshots/library-hover-card.png) | ![Dashboard with goal, streak, calendar and each set's progress](docs/screenshots/dashboard.png) |
 | **Library**: a ring per set shows how much is memorized. Rest the pointer on a set for its stats and a shortcut into each mode. | **Dashboard**: today against your goal, streak, a four-week calendar, what to study next and every set's standing. |
 | ![Deleting a set shows a toast with Undo](docs/screenshots/undo-toast.png) | ![Make with AI: a topic, what to make, and which folder](docs/screenshots/create-with-ai.png) |
-| **Undo, not "are you sure?"**: deletes happen at once and a toast offers Undo, progress included. Tick several sets to merge, download or delete them together. | **Make with AI** (optional): notes, flashcards and a quiz from one request, saved together. |
+| **Undo, not "are you sure?"**: deletes happen at once and a toast offers Undo, progress included. Tick several sets to merge, download or delete them together. | **Make with AI** (optional): notes, flashcards, a quiz and a presentation from one request, saved together. |
 
 ![Recall: type over your notes like a typing tutor, then write them from memory](docs/screenshots/recall-typing.png)
 
@@ -155,10 +155,15 @@ sidebar, or pick System in Settings to follow your device.
 
   Free tiers change, and some keep or train on what you send. Each connection
   says so.
-  - **Make with AI** (`#/create`): notes, flashcards, a quiz and memory tricks
-    in one go, from a topic, pasted text, files, or a note or set you have.
-    Keep the parts you want, choose a folder and save. Ask for changes
-    ("shorter definitions") without starting over.
+  - **Make with AI** (`#/create`): notes, flashcards, a quiz, a presentation
+    and memory tricks in one go, from a topic, pasted text, files, or a note,
+    set, quiz or presentation you have. Pick a preset ("Everything") or tick
+    the parts yourself, keep the parts you want, choose a folder and save;
+    the result links to everything saved and to every way to study the set,
+    with Undo. Ask for changes ("shorter definitions") without starting over.
+    The same button on a note, set, quiz or presentation page opens the form
+    already filled from that item; without a connection it shows how to
+    connect one.
   - **Ask AI** (`#/ask`, or `⌘J` / `Ctrl+J` beside what you're studying):
     answers can link straight to a set's flashcards, a test or review, and can
     draw: diagrams (Mermaid), charts (Vega-Lite), graphs of functions, charts
