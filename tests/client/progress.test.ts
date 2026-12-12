@@ -113,6 +113,14 @@ describe('progress summary (PRD-4)', () => {
     expect(cardsForAnswers(cards, [term.toUpperCase(), 'not a card'])).toEqual([a.id, null]);
   });
 
+  it('maps repeated answers for a shared term to each card in turn', () => {
+    const dupCards = [a, { ...b, term: a.term }];
+    const term = a.term.replace(/\*\*/g, '');
+    expect(cardsForAnswers(dupCards, [term])).toEqual([a.id]);
+    expect(cardsForAnswers(dupCards, [term, term])).toEqual([a.id, b.id]);
+    expect(cardsForAnswers(dupCards, [term, term, term])).toEqual([a.id, b.id, null]);
+  });
+
   it('labels a due date across a daylight-saving change with that day\'s own date', () => {
     const saved = process.env.TZ;
     process.env.TZ = 'America/New_York';
