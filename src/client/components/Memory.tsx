@@ -14,8 +14,14 @@ import '../styles/memory.css';
 
 /** How long a wrong pair stays face up before it flips back. */
 const FLIP_BACK_MS = 900;
-/** Tiles per grid row, so ArrowUp and ArrowDown step one row. */
+/** Tiles per grid row when the layout can't be read (tests): ArrowUp and ArrowDown step one row. */
 const COLS = 4;
+/** The grid's columns as laid out (three on a phone, four wider). */
+const columnsOf = (grid: HTMLElement): number => {
+  // A laid-out grid reports one pixel width per column ("120px 120px 120px").
+  const tracks = typeof getComputedStyle === 'function' ? (getComputedStyle(grid).gridTemplateColumns.match(/[\d.]+px/g) ?? []) : [];
+  return tracks.length || COLS;
+};
 
 const formatTenths = (tenths: number) => `${(tenths / 10).toFixed(1)}s`;
 /** Card text as an accessible name, without Markdown markers (as Arcade names its options). */
@@ -141,11 +147,12 @@ export default function Memory({ cards, best, onFinish, random = Math.random }: 
   const onGridKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const count = tiles.length;
     if (!count) return;
+    const cols = columnsOf(event.currentTarget);
     let next: number;
     if (event.key === 'ArrowRight') next = (active + 1) % count;
     else if (event.key === 'ArrowLeft') next = ((active - 1) % count + count) % count;
-    else if (event.key === 'ArrowDown') next = (active + COLS) % count;
-    else if (event.key === 'ArrowUp') next = (((active - COLS) % count) + count) % count;
+    else if (event.key === 'ArrowDown') next = (active + cols) % count;
+    else if (event.key === 'ArrowUp') next = (((active - cols) % count) + count) % count;
     else return;
     event.preventDefault();
     setActive(next);

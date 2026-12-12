@@ -101,6 +101,8 @@
 }
 
 @media (max-width: 640px) {
+  /* Three across keeps a long word like “Chlorophyll” whole on a phone. */
+  .memory-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .memory-tile { height: 106px; }
   .memory-face { padding: 8px; }
   .memory-text { font-size: 12px; }

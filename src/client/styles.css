@@ -988,8 +988,8 @@ kbd + kbd { margin-left: 2px; }
 .set-count { margin-left: auto; white-space: nowrap; }
 .mode-grid {
   display: grid;
-  /* Nine modes fill two rows of four, plus one. */
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* Nine modes fill three rows of three, so no empty cell shows the line colour. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
   margin: 8px 0 0;
   padding: 1px;
