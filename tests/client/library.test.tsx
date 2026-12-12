@@ -163,6 +163,19 @@ describe('library page', () => {
     void quiz;
   });
 
+  it('counts search matches against the type on the tab', () => {
+    const rivers = makeSet('Rivers');
+    createNote({ title: 'River notes', body: 'about rivers flowing' });
+    createNote({ title: 'Other one', body: 'unrelated text' });
+    createNote({ title: 'Other two', body: 'more text' });
+    createNote({ title: 'Other three', body: 'even more text' });
+    setup({ sets: [rivers] });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'river' } });
+    expect(screen.getByText('2 of 5')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+    expect(screen.getByText('1 of 4')).toBeTruthy();
+  });
+
   it('finds accented titles and notes without the accents, across line breaks', () => {
     createNote({ title: 'Café notes', body: 'The Żubr\nsurvey results' });
     createFolder('Café');

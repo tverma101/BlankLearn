@@ -225,6 +225,10 @@ export default function LibraryPage(props: LibraryPageProps) {
   // A filter chosen elsewhere (another folder, a search) may name a type that
   // is not here; fall back to everything instead of hiding what there is.
   const effTab: Tab = tab === 'all' || presentKinds.includes(tab) ? tab : 'all';
+  // The search count's total is everything the tab searches: every kind (and
+  // folders) on All, just that kind on its tab, where folders are not shown.
+  const searchTotal =
+    effTab === 'all' ? allItems.length + folders.length : effTab === 'set' ? sets.length : effTab === 'note' ? notes.length : quizzes.length;
   const visible = effTab === 'all' ? scoped : scoped.filter((i) => i.kind === effTab);
   const scopedSets = scoped.filter((i) => i.kind === 'set').map((i) => i.set!);
   const orderedSets = sortLibrary(scopedSets, sort, day);
@@ -860,7 +864,7 @@ export default function LibraryPage(props: LibraryPageProps) {
               />
               {searching && (
                 <span className="meta">
-                  {shown.length + shownFoldersVisible.length} of {allItems.length + folders.length}
+                  {shown.length + shownFoldersVisible.length} of {searchTotal}
                 </span>
               )}
             </>
