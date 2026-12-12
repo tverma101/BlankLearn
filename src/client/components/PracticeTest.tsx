@@ -199,6 +199,22 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
     if (result) resultRef.current?.focus();
   }, [result]);
 
+  // Starting replaces the Start button (and discarding the Discard button),
+  // which would drop keyboard focus on the page body; land on the paper, or
+  // back on the setup heading. Only when focus was actually stranded.
+  const optionsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const hadPaperRef = useRef(false);
+  useEffect(() => {
+    const hadPaper = hadPaperRef.current;
+    hadPaperRef.current = Boolean(paper);
+    if (!paper && hadPaper) {
+      optionsHeadingRef.current?.focus({ preventScroll: false });
+      return;
+    }
+    const stranded = !document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected;
+    if (paper && !result && stranded) paperRef.current?.focus({ preventScroll: false });
+  }, [paper, result]);
+
   // Once every question is answered the question is settled; clearing one later must not re-raise it.
   const allAnswered = paper !== null && answered === paper.questions.length;
   useEffect(() => {
@@ -208,7 +224,7 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
   if (!paper) {
     return (
       <section className="card sheet test-options" aria-labelledby="test-options-heading">
-        <h3 id="test-options-heading" className="card-title">
+        <h3 id="test-options-heading" className="card-title" ref={optionsHeadingRef} tabIndex={-1}>
           Practice test
         </h3>
         <div className="opt-row" role="group" aria-label="Questions">
@@ -297,7 +313,7 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
           ))}
         </div>
       )}
-      <section className="card sheet test-paper" aria-label="Practice test" ref={paperRef}>
+      <section className="card sheet test-paper" aria-label="Practice test" ref={paperRef} tabIndex={-1}>
         {paper.questions.map((q, index) => (
           <Question key={q.id} q={q} number={index + 1} answer={answers[q.id]} result={byId.get(q.id)} onAnswer={(v) => set(q.id, v)} onAsk={onAsk} />
         ))}

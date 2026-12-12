@@ -189,6 +189,24 @@ describe('BlankLearn App flow', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it('moves focus to the main panel when a mode card opens a mode', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Fill in blanks/ }));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    expect(document.activeElement).toBe(document.getElementById('document-panel'));
+  });
+
+  it('moves focus to the main panel when New opens a note', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Write something down/ }));
+    await waitFor(() => expect(screen.getByLabelText('Note title')).toBeTruthy());
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById('document-panel')));
+  });
+
   it('runs paste → difficulty → generate → type → check → retry incorrect → perfect score', async () => {
     const { calls } = installFetch();
     const writeText = vi.fn(async (_text: string) => undefined);

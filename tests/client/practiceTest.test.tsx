@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PracticeTest from '../../src/client/components/PracticeTest';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
@@ -95,6 +95,16 @@ describe('practice test submit', () => {
     });
     expect(await screen.findByLabelText('Test result')).toBeTruthy();
     expect(onGraded).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves focus to the paper on start and back to the setup heading on discard', async () => {
+    installFetch();
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    await screen.findByRole('region', { name: 'Practice test' });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Practice test' })));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard test' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Practice test' })));
   });
 
   it('moves focus to the result when the paper is graded', async () => {

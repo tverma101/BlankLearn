@@ -1607,6 +1607,18 @@ export default function App() {
   const answeredPct = blanks.length ? (answeredCount / blanks.length) * 100 : 0;
   const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current set';
   const modeLabel = labelForMode(mode);
+  // A new screen (or study mode) usually unmounts the button that opened it;
+  // when that strands focus on <body>, land on the main panel instead. A
+  // screen that focuses its own first control wins: those effects run first.
+  const screenRef = useRef({ view, itemId, mode });
+  useEffect(() => {
+    const prev = screenRef.current;
+    screenRef.current = { view, itemId, mode };
+    if (prev.view === view && prev.itemId === itemId && prev.mode === mode) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    document.getElementById('document-panel')?.focus({ preventScroll: false });
+  }, [view, itemId, mode]);
   // The tab names the screen (and the folder, note, quiz or set on it), so
   // several open tabs can be told apart.
   useEffect(() => {
