@@ -32,6 +32,29 @@ describe('extractCards', () => {
     ]);
   });
 
+  it('reads plain "Term: definition" lines, together or a blank line apart', () => {
+    const expected = [
+      ['Mitochondria', 'makes ATP', 1],
+      ['Ribosome', 'builds proteins', 2],
+    ];
+    const cardsOf = (notes: string) => extractCards(notes).map((c) => [c.term, c.definition, c.line]);
+    expect(cardsOf('Mitochondria: makes ATP\nRibosome: builds proteins')).toEqual(expected);
+    expect(cardsOf('Mitochondria: makes ATP\r\nRibosome: builds proteins')).toEqual(expected);
+    expect(cardsOf('Mitochondria: makes ATP\n\nRibosome: builds proteins')).toEqual([expected[0], ['Ribosome', 'builds proteins', 3]]);
+  });
+
+  it('keeps colons in ordinary writing, scripts and labels out of cards', () => {
+    for (const notes of [
+      'Mitochondria: makes ATP',
+      'There is one rule: never mix acids.\n\nThen we left.',
+      'We packed two things, as the list says: gloves.\nThen we left.',
+      'Romeo: thy word\nJuliet: what man\nRomeo: by a name',
+      'Date: Monday\nPlace: room four',
+    ]) {
+      expect(extractCards(notes), notes).toEqual([]);
+    }
+  });
+
   it('keeps a singular -s noun inside a multi-word subject', () => {
     const notes = [
       'The Golgi apparatus modifies and packages proteins for secretion.',
