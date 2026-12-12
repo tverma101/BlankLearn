@@ -112,7 +112,8 @@ test('Ask AI memory: a save shows its card with Undo, the next chat sends the sn
   // The model saves a memory: the card shows the entry with Undo.
   await page.getByLabel('Message').fill('____memory_add____ Please remember my exam');
   await page.getByRole('button', { name: 'Send' }).click();
-  await expect(page.getByText(/Remembered:/)).toBeVisible();
+  // Scoped to the card: the work log's screen-reader status briefly says the same words.
+  await expect(page.getByRole('group', { name: /^Done: Remembered:/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Undo' }).first()).toBeVisible();
   await expect(page.getByText('Saved to memory.', { exact: true }).first()).toBeVisible();
   const firstChat = chats(await requests());
