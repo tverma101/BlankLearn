@@ -85,6 +85,13 @@ describe('AI providers (bring your own key)', () => {
     expect(redact(`x ${KEY} y`, KEY)).toBe('x [your key] y');
   });
 
+  it('redacts a short key echoed as its own word, without mangling longer words', () => {
+    expect(redact('bad key: local.', 'local')).toBe('bad key: [your key].');
+    expect(redact('the locally hosted model', 'local')).toBe('the locally hosted model');
+    expect(redact('xlocal', 'local')).toBe('xlocal');
+    expect(redact('no key here', '')).toBe('no key here');
+  });
+
   it('refuses to call a hosted provider without a key, and a custom one without an address', async () => {
     await expect(collect({ ...base, apiKey: '' }, sseResponse([]))).rejects.toThrow(/Add your OpenAI key/);
     await expect(collect({ ...base, provider: 'custom', apiKey: '', baseUrl: '' }, sseResponse([]))).rejects.toThrow(/server address/);

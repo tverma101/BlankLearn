@@ -879,9 +879,14 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
 
 const missingAddress = (info: ProviderInfo): string => (info.id === 'cloudflare' ? 'Add your relay address and account ID' : 'Set the server address');
 
-/** Remove the key from any text that might be shown or kept. */
+/** Remove the key from any text that might be shown or kept. A short key (a
+ * learner's own word for a local server, say) is only removed where it stands
+ * alone, so ordinary words containing it survive. */
 export function redact(text: string, apiKey: string): string {
-  return apiKey && apiKey.length >= 6 ? text.split(apiKey).join('[your key]') : text;
+  if (!apiKey) return text;
+  if (apiKey.length >= 6) return text.split(apiKey).join('[your key]');
+  const escaped = apiKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replace(new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-])`, 'g'), '[your key]');
 }
 
 function failureLead(label: string, keyless: boolean, status: number): string {
