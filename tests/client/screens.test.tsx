@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import Combobox from '../../src/client/components/Combobox';
 import CommandPalette from '../../src/client/components/CommandPalette';
+import { when } from '../../src/client/components/Home';
 import { buildFullBackup } from '../../src/client/backup';
 import { forgetAllKeys } from '../../src/client/ai/keyStore';
 import { dayOf } from '../../src/client/activity';
@@ -427,6 +428,26 @@ describe('combobox', () => {
     expect(onChange).not.toHaveBeenCalled();
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: false }));
     expect(onChange).toHaveBeenCalledWith('a');
+  });
+});
+
+describe('home recent day labels', () => {
+  it('labels Today and Yesterday by calendar day across a DST change', () => {
+    const previousTz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      // Spring forward: Mar 8 2026 is a 23-hour day in New York. A fixed 24h
+      // subtraction from Mar 9 lands at Mar 7 23:00, calling that evening
+      // "Yesterday" when it is two calendar days ago.
+      const now = new Date(2026, 2, 9, 12, 0).getTime();
+      expect(when(new Date(2026, 2, 9, 0, 30).getTime(), now)).toBe('Today');
+      expect(when(new Date(2026, 2, 8, 0, 30).getTime(), now)).toBe('Yesterday');
+      expect(when(new Date(2026, 2, 7, 23, 30).getTime(), now)).not.toBe('Yesterday');
+      expect(when(new Date(2026, 2, 10, 0, 30).getTime(), now)).not.toBe('Today');
+    } finally {
+      if (previousTz === undefined) delete process.env.TZ;
+      else process.env.TZ = previousTz;
+    }
   });
 });
 
