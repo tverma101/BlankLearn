@@ -235,4 +235,34 @@ describe('saving from the chat', () => {
     });
     expect(screen.queryByText(/```quiz/)).toBeNull();
   });
+
+  it('does not offer Save quiz or Save to a set when the same reply already saved them by tool', async () => {
+    const tools = fakeTools();
+    const reply = [
+      'Saved your quiz and cards.',
+      '',
+      '```quiz',
+      JSON.stringify({ title: 'Cells quiz', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0, why: 'Fuel.' }] }),
+      '```',
+      '',
+      '```cards',
+      'ATP | energy',
+      'DNA | code',
+      '```'
+    ].join('\n');
+    installAi([
+      calls([
+        ['c1', 'create_quiz', { title: 'Cells quiz', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0 }] }],
+        ['c2', 'create_set', { title: 'Cells cards', cards: [{ term: 'ATP', definition: 'energy' }] }]
+      ]),
+      say(reply)
+    ]);
+    render(<Assistant {...props({ layout: 'page', tools, onSaveQuiz: () => {}, onSaveNote: () => {} })} />);
+    await ask('Make a quiz and flashcards about cells and save them');
+    await screen.findByText('Saved your quiz and cards.');
+    expect(screen.getByRole('group', { name: /^Done: Create quiz/ })).toBeTruthy();
+    expect(screen.getByRole('group', { name: /^Done: Create a set|Done: Create set/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save quiz' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save to a set' })).toBeNull();
+  });
 });
