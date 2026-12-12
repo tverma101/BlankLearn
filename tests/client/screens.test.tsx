@@ -345,6 +345,20 @@ describe('keyboard shortcuts with an IME', () => {
 });
 
 describe('combobox', () => {
+  it('marks the highlighted option selected for screen readers, not the saved value', () => {
+    render(
+      <Combobox id="model" label="Model" options={[{ value: '', label: 'Personal…' }, { value: 'AI', label: 'AI' }]} value="AI" onChange={() => undefined} />
+    );
+    const input = screen.getByLabelText('Model');
+    fireEvent.focus(input);
+    // Highlight moves to Personal… while the saved value is still AI.
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    const activeId = input.getAttribute('aria-activedescendant');
+    expect(screen.getByRole('option', { name: 'Personal…' }).id).toBe(activeId);
+    expect(screen.getByRole('option', { name: 'Personal…' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('option', { name: 'AI' }).getAttribute('aria-selected')).toBe('false');
+  });
+
   it('does not pick on Enter while composing text with an IME', () => {
     const onChange = vi.fn();
     render(
