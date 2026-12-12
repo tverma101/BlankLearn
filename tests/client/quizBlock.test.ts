@@ -33,6 +33,14 @@ describe('quizFromReply', () => {
     expect(fenced?.title).toBe('Cells');
   });
 
+  it('keeps a true/false question whose answer is a boolean', () => {
+    const text = '```quiz\n{"title":"T","questions":[{"prompt":"The sky is blue.","choices":["True","False"],"answer":true,"why":"It is."},{"prompt":"Water boils at 50 C.","choices":["True","False"],"answer":false,"why":"It boils at 100 C."}]}\n```';
+    const quiz = quizFromReply(text);
+    expect(quiz?.questions).toHaveLength(2);
+    expect(quiz?.questions[0]?.answer).toBe(0);
+    expect(quiz?.questions[1]?.answer).toBe(1);
+  });
+
   it('tolerates trailing commas', () => {
     const text = '```quiz\n{"title":"Cells","questions":[{"prompt":"Q?","choices":["a","b",],"answer":0,"why":"w",},]}\n```';
     expect(quizFromReply(text)?.questions[0]?.prompt).toBe('Q?');
