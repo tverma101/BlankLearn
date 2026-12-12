@@ -1333,10 +1333,18 @@ export default function App() {
   }, [inMode, paletteOpen, askOpen]);
 
   /** Show what a URL names: a screen, or a saved set (regenerated from its notes). */
-  const openRoute = (route: Route) => {
+  const openRoute = (route: Route, fromUrl = false) => {
+    // Arriving from the address (Back, Forward, a pasted link), the entry being
+    // shown may name a gone set or an old spelling of this screen. Rewrite it to
+    // the canonical address in place: when the screen was already showing, the
+    // route-sync effect below sees no change and would leave the stale address.
+    const canonicalize = (hash: string) => {
+      if (fromUrl && typeof window !== 'undefined' && location.hash !== hash) history.replaceState(null, '', hash);
+    };
     if (route.view !== 'set') {
       if (route.view === 'settings') setSettingsSection(route.section ?? 'general');
       goTo(route.view, routeItem(route));
+      if (route.view === 'settings') canonicalize(routeHash(route));
       return;
     }
     const routeSetId = canonicalSetId(recentRef.current, route.setId);
@@ -1344,6 +1352,7 @@ export default function App() {
       goTo('set');
       setMode(route.mode);
       setEditingBlanks(false);
+      canonicalize(routeHash({ view: 'set', setId: routeSetId, mode: route.mode }));
       return;
     }
     const sampleRow = route.setId === SAMPLE_ID ? recentRef.current.find((item) => item.sourceMarkdown === SAMPLE_MARKDOWN) : undefined;
@@ -1354,6 +1363,7 @@ export default function App() {
     if (!saved) {
       goTo('library');
       setNotice("That set isn't saved in this browser.");
+      canonicalize('#/library');
       return;
     }
     void startQuiz(saved.sourceMarkdown, saved.difficulty, saved.overrides, route.mode, savedRow?.id);
@@ -1484,7 +1494,7 @@ export default function App() {
 
   // Back and Forward (and edits to the address) move between screens.
   useEffect(() => {
-    const onPop = () => openRouteRef.current(currentRoute());
+    const onPop = () => openRouteRef.current(currentRoute(), true);
     window.addEventListener('popstate', onPop);
     // Hash-only navigation can happen while the asynchronous storage cache is
     // still loading; listening for both keeps an early address from being lost.

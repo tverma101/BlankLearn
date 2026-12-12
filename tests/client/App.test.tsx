@@ -659,6 +659,33 @@ describe('page title', () => {
   });
 });
 
+describe('links to deleted sets', () => {
+  it('fixes the address when the linked set is gone, even from the library', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/library');
+    render(<App />);
+    await waitFor(() => expect(document.title).toBe('Library · BlankLearn'));
+    history.pushState(null, '', '/#/set/zzzz9999');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(await screen.findByText(/isn't saved in this browser/)).toBeTruthy();
+    await waitFor(() => expect(window.location.hash).toBe('#/library'));
+  });
+
+  it('rewrites an old mode address to the canonical one', async () => {
+    installFetch();
+    saveRecent(upsertRecent(loadRecent(), { sourceMarkdown: '# Cells\n\nThe mitochondria makes glucose energy.', difficulty: 45, blankCount: 2 }, Date.now()));
+    const id = loadRecent()[0]!.id;
+    history.replaceState(null, '', `/#/set/${id}/blanks`);
+    render(<App />);
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+    // The pre-rename address for blanks, opened while blanks is already showing.
+    history.pushState(null, '', `/#/set/${id}/notes`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await waitFor(() => expect(window.location.hash).toBe(`#/set/${id}/blanks`));
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+  });
+});
+
 describe('paste-first entry', () => {
   const pasteInto = (el: Element, text: string) =>
     fireEvent.paste(el, { clipboardData: { getData: () => text } });
