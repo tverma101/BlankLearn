@@ -53,6 +53,15 @@ const pickMime = (): string | undefined => {
   return ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find((t) => Recorder.isTypeSupported(t));
 };
 
+/** An icon for the composer's buttons. Decorative: the button carries the name. */
+export function BarIcon({ d }: { d: string }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d={d} />
+    </svg>
+  );
+}
+
 /**
  * Record from the microphone. Stops by itself at the clip limit; the clip
  * then goes through the same checks and encoding as an uploaded file.
@@ -183,12 +192,13 @@ export function ChatRecorder({
   return (
     <button
       type="button"
-      className="btn btn-outline btn-sm"
+      className="as-plus-btn as-icon-btn icon-btn"
       disabled={disabled}
       aria-label="Record audio"
+      title="Record audio"
       onClick={() => void start()}
     >
-      Record
+      <BarIcon d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" />
     </button>
   );
 }

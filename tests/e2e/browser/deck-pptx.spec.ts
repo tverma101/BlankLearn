@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { unzipSync } from 'fflate';
+import { strFromU8, unzipSync } from 'fflate';
 import { readFileSync } from 'node:fs';
 import { expectNoHorizontalScroll } from './helpers';
 
@@ -81,31 +81,24 @@ test('makes a presentation from a note and downloads its PowerPoint file', async
   await page.waitForURL(/#\/deck\//);
   await expect(page.getByLabel('Presentation title')).toHaveValue('Photosynthesis');
   await expect(page.getByText(/3 slides/)).toBeVisible();
-  await page.screenshot({ path: '/tmp/blanklearn-deck-page.png' });
 
   // Downloading PowerPoint yields a real .pptx package with the slide text in it.
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download PowerPoint' }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('photosynthesis.pptx');
-  const filePath = await download.path();
-  expect(filePath).toBeTruthy();
-  const savedPath = '/tmp/blanklearn-e2e.pptx';
-  await download.saveAs(savedPath);
-
-  const parts = unzipSync(readFileSync(savedPath));
-  const slideXml = new TextDecoder().decode(parts['ppt/slides/slide2.xml'] ?? new Uint8Array());
+  const parts = unzipSync(readFileSync(await download.path()));
+  const slideXml = strFromU8(parts['ppt/slides/slide2.xml'] ?? new Uint8Array());
   expect(slideXml).toContain('How it works');
   expect(slideXml).toContain('Chlorophyll absorbs sunlight');
-  expect(slideXml).toContain('not in PowerPoint');
-  expect(parts['ppt/presentation.xml']).toBeTruthy();
-  expect(parts['[Content_Types].xml']).toBeTruthy();
-
-  // The learner is told a visual became a text box.
-  await expect(page.getByText(/shown as labelled text boxes/)).toBeVisible();
+  expect(strFromU8(parts['ppt/slides/slide3.xml'] ?? new Uint8Array())).toContain('→');
+  // The diagram is drawn as a picture: a PNG with something in it.
+  const picture = Object.entries(parts).find(([path]) => path.startsWith('ppt/media/'));
+  expect([...(picture?.[1].slice(0, 4) ?? [])]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+  expect(picture![1].length).toBeGreaterThan(2000);
+  await expect(page.getByText('Downloaded “photosynthesis.pptx”.')).toBeVisible();
 
   // The deck page still fits a phone-width screen.
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoHorizontalScroll(page, 'deck page at 390px');
-  await page.screenshot({ path: '/tmp/blanklearn-deck-page-390.png' });
 });

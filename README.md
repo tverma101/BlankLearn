@@ -65,9 +65,9 @@ goes, every change can be undone together, and it can't delete anything.
 **Presentations** live in the Library next to notes, sets and quizzes. Rename
 one, move it to a folder, change its colours, present it full screen, print it
 or save it as a PDF, download it as a PowerPoint file, or ask the AI to improve
-it or quiz you on it. A saved note can also become one with **Make a
-presentation** on the note page — headings become slides, on this device and
-with no AI.
+it or quiz you on it. In PowerPoint the text, tables and simple charts stay
+editable; diagrams and graphs become pictures. **Make a presentation** on a
+note's page turns its headings into slides, on this device and with no AI.
 
 On phones the destinations move to a bottom bar and the study buttons float
 above it, within thumb reach. The app starts light; switch to dark from the

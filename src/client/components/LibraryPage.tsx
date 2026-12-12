@@ -57,6 +57,8 @@ export type LibraryPageProps = {
   onOpenQuiz: (id: string) => void;
   onOpenDeck: (id: string) => void;
   onNewNote: (folderId: string | null) => void;
+  /** Start a blank presentation; absent where the screen does not offer it. */
+  onNewDeck?: (folderId: string | null) => void;
   onNewSet: (folderId: string | null) => void;
   onMakeWithAi: (folderId: string | null) => void;
   onReview: () => void;
@@ -552,6 +554,7 @@ export default function LibraryPage(props: LibraryPageProps) {
 
   const newItems: Array<[string, () => void]> = [
     ['Note', () => props.onNewNote(currentId)],
+    ...(props.onNewDeck ? [['Presentation', () => props.onNewDeck!(currentId)] as [string, () => void]] : []),
     ['Study set', () => props.onNewSet(currentId)],
     [
       'Folder',
@@ -1100,6 +1103,11 @@ export default function LibraryPage(props: LibraryPageProps) {
               <button type="button" className="btn btn-outline" onClick={() => props.onNewNote(null)}>
                 New note
               </button>
+              {props.onNewDeck && (
+                <button type="button" className="btn btn-outline" onClick={() => props.onNewDeck!(null)}>
+                  New presentation
+                </button>
+              )}
               <button type="button" className="btn btn-outline" onClick={props.onTrySample}>
                 Try the sample
               </button>
@@ -1121,6 +1129,11 @@ export default function LibraryPage(props: LibraryPageProps) {
               <button type="button" className="btn btn-outline" onClick={() => props.onNewSet(currentId)}>
                 New set
               </button>
+              {props.onNewDeck && (
+                <button type="button" className="btn btn-outline" onClick={() => props.onNewDeck!(currentId)}>
+                  New presentation
+                </button>
+              )}
             </>
           }
         >

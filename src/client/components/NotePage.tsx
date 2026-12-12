@@ -7,6 +7,7 @@ import { editNote, noteMarkdown, noteStore, noteTitle, type Note } from '../note
 import { capTextGrowth } from '../capText';
 import { fileStem } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
+import { createDeck } from '../decks';
 import { printViaBrowser, whenInPrintArea } from '../print';
 import { useSaveProblem } from '../saveHealth';
 import EmptyState from './EmptyState';
@@ -29,7 +30,7 @@ export type NotePageProps = {
   onAsk?: (note: Note) => void;
   onMakeWithAi?: (note: Note) => void;
   onDeleted: (note: Note) => void;
-  showToast?: (t: ToastValue) => void;
+  showToast: (t: ToastValue) => void;
 };
 
 /** Run after this render, so selection lands on the text just changed. */
@@ -54,7 +55,6 @@ export default function NotePage(props: NotePageProps) {
   const [body, setBody] = useState(() => noteStore.get(noteId)?.body ?? '');
   const [view, setView] = useState<'write' | 'read'>('write');
   const [printing, setPrinting] = useState(false);
-  const [deckMsg, setDeckMsg] = useState<string | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const synced = useRef({ title: '', body: '' });
@@ -190,38 +190,19 @@ export default function NotePage(props: NotePageProps) {
     downloadTextFile(`${fileStem(noteTitle(current()))}.md`, `${noteMarkdown(current())}\n`);
   };
 
-  /** Build a presentation from this note on this device (no AI), and open it. The note is never changed. */
-  const makePresentation = () => {
-    setDeckMsg(null);
-    void (async () => {
-      const say = (text: string) => {
-        if (showToast) showToast({ text });
-        else setDeckMsg(text);
-      };
-      try {
-        const { noteToDeck } = await import('../noteToDeck');
-        const result = noteToDeck(current());
-        if (!result.spec) {
-          say('This note is empty — write something first, then make a presentation.');
-          return;
-        }
-        const { createDeck } = await import('../decks');
-        const deck = createDeck({ spec: result.spec, folderId: note.folderId });
-        if (!deck) {
-          say('Could not make a presentation from this note. Storage may be full.');
-          return;
-        }
-        if (result.omittedSlides > 0) {
-          const first = result.omittedHeadings[0] ? `, starting with “${result.omittedHeadings[0]}”` : '';
-          say(
-            `Made a presentation with ${deck.slides.length} slides. The note runs to more than 30 slides, so ${result.omittedSlides} ${result.omittedSlides === 1 ? 'slide was' : 'slides were'} left out${first}.`
-          );
-        }
-        window.location.hash = `#/deck/${deck.id}`;
-      } catch {
-        say('Could not make a presentation from this note.');
-      }
-    })();
+  /** Slides from this note, made on this device (no AI), saved in its folder and opened. The note is never changed. */
+  const makePresentation = async () => {
+    try {
+      const { noteToDeck } = await import('../noteToDeck');
+      const { spec, omittedSlides, omittedHeadings } = noteToDeck(current());
+      if (!spec) return showToast({ text: 'This note is empty. Write something first, then make a presentation.' });
+      const deck = createDeck({ spec, folderId: note.folderId });
+      if (!deck) return showToast({ text: 'Couldn’t save the presentation. Storage may be full.' });
+      if (omittedSlides > 0) showToast({ text: `This note is longer than a presentation can hold. The last ${omittedSlides === 1 ? 'slide was' : `${omittedSlides} slides were`} left out, from “${omittedHeadings[0]}” on.` });
+      window.location.hash = `#/deck/${deck.id}`;
+    } catch {
+      showToast({ text: 'Couldn’t make a presentation from this note.' });
+    }
   };
 
   const printNote = () => {
@@ -386,7 +367,7 @@ export default function NotePage(props: NotePageProps) {
             Make with AI
           </button>
         )}
-        <button type="button" className="btn btn-outline" onClick={makePresentation}>
+        <button type="button" className="btn btn-outline" onClick={() => void makePresentation()}>
           Make a presentation
         </button>
         <span className="grow" />
@@ -400,11 +381,6 @@ export default function NotePage(props: NotePageProps) {
           Delete
         </button>
       </div>
-      {deckMsg && (
-        <p className="meta" role="status">
-          {deckMsg}
-        </p>
-      )}
       {printing && (
         <PrintArea>
           <NotePrintSheet markdown={noteMarkdown(current())} />

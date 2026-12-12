@@ -52,8 +52,8 @@ function Points({ items }: { items: string[] }) {
   ) : null;
 }
 
-/** One slide, laid out for its content. Sizes follow the slide's width, so it reads the same in the card, full screen and on paper. */
-function SlideFace({ slide, n, total }: { slide: Slide; n: number; total: number }) {
+/** One slide, laid out for its content. Sizes follow the slide's width, so it reads the same in the card, full screen and on paper. Exported for the deck editor's thumbnails. */
+export function SlideFace({ slide, n, total }: { slide: Slide; n: number; total: number }) {
   const { layout } = slide;
   let face: ReactNode;
   if (layout === 'title' || layout === 'section') {
@@ -148,7 +148,7 @@ function stepFor(e: { key: string; target: EventTarget | null }, at: number, tot
 }
 
 /** Full screen (or a full-window overlay where full screen isn't allowed), in a portal so no scroll box can clip it. */
-function Presenter({ spec, at, go, onClose }: { spec: SlidesSpec; at: number; go: (n: number) => void; onClose: () => void }) {
+export function Presenter({ spec, at, go, onClose }: { spec: SlidesSpec; at: number; go: (n: number) => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [notes, setNotes] = useState(false);
   const titleId = useId();

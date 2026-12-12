@@ -186,7 +186,7 @@ test('chat work log, a tapped choice and an inline quiz play through one convers
   await page.getByRole('button', { name: 'Make 10 flashcards' }).click();
   await expect(page.locator('.chat-msg.is-user', { hasText: 'Make 10 flashcards' })).toBeVisible();
   await expect(page.getByText('Here are your flashcards — ten cells cards, saved as a set.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Make 10 flashcards' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Make 10 flashcards', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Quiz me again' })).toBeDisabled();
 });
 

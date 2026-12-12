@@ -1,6 +1,8 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { noteToDeck } from '../../src/client/noteToDeck';
-import { MAX_DECK_SLIDES } from '../../src/client/decks';
+import { createDeck, MAX_DECK_SLIDES } from '../../src/client/decks';
+import { parseSlides } from '../../src/client/visuals/artifacts/design';
 
 const slidesOf = (note: { title: string; body: string }) => {
   const result = noteToDeck(note);
@@ -54,17 +56,33 @@ describe('noteToDeck', () => {
     expect(spec.slides[1]?.points).toContain('They carry sediment');
   });
 
-  it('keeps code, math and table blocks whole as visuals', () => {
+  it('shows code, formulas and tables as slide text, and charts and diagrams as visuals', () => {
     const code = '```js\nconst x = $y + 1;\n// **keep** the marks\n```';
     const table = '| A | B |\n|---|---|\n| 1 | 2 |';
+    const diagram = '```mermaid\ngraph TD\nA-->B\n```';
     const spec = slidesOf({
       title: 'Mixed',
-      body: `## Code\n\n${code}\n\n## Maths\n\n$$x^2 + y^2 = z^2$$\n\n## Data\n\n${table}`
+      body: `## Code\n\n${code}\n\n## Maths\n\n$$x^2 + y^2 = z^2$$\n\n## Data\n\n${table}\n\n## Path\n\nIt grows.\n\n${diagram}\n\n## Only\n\n${diagram}`
     });
     const byTitle = Object.fromEntries(spec.slides.map((s) => [s.title, s]));
-    expect(byTitle.Code?.visual).toBe(code);
-    expect(byTitle.Maths?.visual).toBe('$$x^2 + y^2 = z^2$$');
-    expect(byTitle.Data?.visual).toBe(table);
+    expect(byTitle.Code).toMatchObject({ body: code, visual: '' });
+    expect(byTitle.Maths).toMatchObject({ body: '$$\nx^2 + y^2 = z^2\n$$', visual: '' });
+    expect(byTitle.Data).toMatchObject({ body: table, visual: '' });
+    expect(byTitle.Path).toMatchObject({ layout: 'split', points: ['It grows.'], visual: diagram });
+    expect(byTitle.Only).toMatchObject({ layout: 'visual', visual: diagram });
+  });
+
+  it('closes and reopens long code, and repeats a long table’s header', () => {
+    const code = `\`\`\`py\n${Array.from({ length: 60 }, (_, i) => `line_${i} = ${i}`).join('\n')}\n\`\`\``;
+    const rows = Array.from({ length: 60 }, (_, i) => `| row ${i} | value ${i} |`);
+    const spec = slidesOf({ title: 'Long', body: `## Code\n\n${code}\n\n## Data\n\n| Key | Value |\n|---|---|\n${rows.join('\n')}` });
+    const of = (title: string) => spec.slides.filter((s) => s.title.startsWith(title)).map((s) => s.body);
+    expect(of('Code').length).toBeGreaterThan(1);
+    for (const body of of('Code')) expect(body).toMatch(/^```py\n[^`]+\n```$/);
+    expect(of('Code').join('\n').match(/line_\d+ =/g)).toHaveLength(60);
+    for (const body of of('Data')) expect(body.startsWith('| Key | Value |\n|---|---|\n| row')).toBe(true);
+    expect(of('Data').join('\n').match(/\| row /g)).toHaveLength(60);
+    expect(parseSlides(JSON.stringify(spec))).toEqual({ ok: true, value: spec });
   });
 
   it('never splits a code or math span when a long paragraph is split', () => {
@@ -113,7 +131,7 @@ describe('noteToDeck', () => {
   });
 
   it('makes nothing for an empty note', () => {
-    expect(noteToDeck({ title: 'T', body: '' })).toEqual({ spec: null, empty: true, omittedSlides: 0, omittedHeadings: [] });
+    expect(noteToDeck({ title: 'T', body: '' })).toEqual({ spec: null, omittedSlides: 0, omittedHeadings: [] });
     expect(noteToDeck({ title: 'T', body: '  \n\n  ' }).spec).toBeNull();
     expect(noteToDeck({ title: '', body: '<!-- only a comment -->' }).spec).toBeNull();
   });
@@ -123,16 +141,41 @@ describe('noteToDeck', () => {
     expect(noteToDeck(note)).toEqual(noteToDeck(note));
   });
 
-  it('turns lists into points with order and nesting kept readable', () => {
+  it('keeps numbers, nesting and ticks, which points cannot show', () => {
     const spec = slidesOf({
       title: 'Steps',
-      body: '## Method\n\n1. First step\n2. Second step\n\n## Outer\n\n- Top\n  - Nested item'
+      body: '## Method\n\n1. First step\n2. Second step\n\n## Outer\n\n- Top\n  - Nested item\n\n## To do\n\n- [x] Done\n- [ ] Not yet'
     });
-    const method = spec.slides.find((s) => s.title === 'Method')!;
-    expect(method.points).toContain('1. First step');
-    expect(method.points).toContain('2. Second step');
-    const outer = spec.slides.find((s) => s.title === 'Outer')!;
-    expect(outer.points).toContain('Top');
-    expect(outer.points.some((p) => p.includes('Nested item'))).toBe(true);
+    const body = (title: string) => spec.slides.find((s) => s.title === title)?.body;
+    expect(body('Method')).toBe('1. First step\n2. Second step');
+    expect(body('Outer')).toBe('- Top\n  - Nested item');
+    expect(body('To do')).toBe('- [x] Done\n- [ ] Not yet');
+  });
+
+  it('gives a quote its own slide and keeps the order around it', () => {
+    const spec = slidesOf({ title: 'T', body: '## Said\n\nBefore.\n\n> Know thyself.\n\nAfter.' });
+    expect(spec.slides.slice(1).map((s) => [s.title, s.layout, s.points[0] ?? s.quote])).toEqual([
+      ['Said', 'points', 'Before.'],
+      ['Said (2)', 'quote', 'Know thyself.'],
+      ['Said (3)', 'points', 'After.']
+    ]);
+  });
+
+  it('is saved exactly as made: emoji, caps and all', () => {
+    const { spec } = noteToDeck({ title: '🌱'.repeat(100), body: `## ${'🌿'.repeat(90)}\n\n${'🍃'.repeat(900)}\n\n- ${'a🍂'.repeat(79)}\n- b` });
+    const saved = createDeck({ spec: spec! })!;
+    expect(saved.slides).toEqual(spec!.slides);
+    expect(JSON.stringify(spec)).not.toMatch(/\\ud[89a-f]/);
+  });
+
+  it('never throws on odd Markdown, and keeps every slide inside the limits', () => {
+    const odd = ['---\ntitle: x\n---\n# Hi', '```', '$$', '> > > deep', '| a |\n|---|', `| ${'h'.repeat(700)} |\n|---|\n| x |`, '- \n- ', '1. ', '[^1]: note', '<div>hi</div>', `\`\`\`\n${'x'.repeat(3000)}\n\`\`\``, `- ${'long '.repeat(400)}\n  1. ${'deep '.repeat(300)}`, `$$\n${'x+'.repeat(700)}\n$$`];
+    for (const body of odd) {
+      const { spec } = noteToDeck({ title: 'Odd', body });
+      for (const s of spec?.slides ?? []) {
+        expect(s.body.length).toBeLessThanOrEqual(600);
+        for (const p of s.points) expect(p.length).toBeLessThanOrEqual(240);
+      }
+    }
   });
 });

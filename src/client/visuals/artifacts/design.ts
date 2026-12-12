@@ -84,7 +84,8 @@ function layoutFor(s: Omit<Slide, 'layout'>, asked: string, first: boolean): Lay
   return first ? 'title' : 'section';
 }
 
-function readSlide(v: unknown, first: boolean): Slide | null {
+/** One slide as the reader shows it: caps, the layout its content can fill, and only a visual that can be drawn. */
+export function readSlide(v: unknown, first: boolean): Slide | null {
   if (typeof v === 'string') v = { title: v };
   if (!isRaw(v)) return null;
   const s: Raw = v;

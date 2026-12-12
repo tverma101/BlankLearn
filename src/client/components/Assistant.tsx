@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import MessageJump, { type JumpEntry } from './MessageJump';
 import { clearRequestedChat, onChatRequest, publishChats, requestedChat } from '../ai/chatIndex';
 import { capTextGrowth } from '../capText';
 import { CANCELLED_RESULT, createdItems, resultDetail, resultHref, UNDO_MS, type ActionRecord, type AppTools } from '../ai/actions';
@@ -81,7 +82,7 @@ import {
   putChatAudio
 } from '../ai/chatImages';
 import { audioIdsToSend, audioRoomProblem, isAudioFile, MAX_MESSAGE_AUDIO_SECONDS, prepareChatAudio, supportsAudio } from '../ai/chatAudio';
-import ChatAudioClip, { ChatRecorder } from './ChatAudio';
+import ChatAudioClip, { BarIcon, ChatRecorder } from './ChatAudio';
 import { clipLength, MAX_AUDIO_PER_MESSAGE, MAX_IMAGES_PER_MESSAGE, type ChatAudioRef, type ChatImageRef } from '../ai/chat';
 import type { ChatImagePart } from '../ai/providers';
 import type { QuizQuestion } from '../quizzes';
@@ -1846,6 +1847,40 @@ export default function Assistant({
     </div>
   );
 
+  /** Your messages, for the strip beside the chat that jumps back to them. */
+  const jumpEntries = useMemo<JumpEntry[]>(
+    () =>
+      messages.flatMap((m, i) => {
+        if (m.role !== 'user') return [];
+        const next = messages[i + 1];
+        const text = m.content.trim() || (m.images?.length ? 'A picture' : m.audio?.length ? 'An audio clip' : '(empty)');
+        return [{ key: `${m.at}-${i}`, text, reply: next?.role === 'assistant' ? next.content : '' }];
+      }),
+    [messages]
+  );
+  const jumpRaf = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(jumpRaf.current), []);
+  /** Scroll to one of your messages. Rows far away are not drawn yet and heights above are guesses, so keep correcting until it holds still. */
+  const jumpTo = useCallback((key: string) => {
+    const log = logBoxRef.current;
+    if (!log) return;
+    cancelAnimationFrame(jumpRaf.current);
+    following.current = false;
+    let frames = 0;
+    let still = 0;
+    let last = -1;
+    const step = () => {
+      const row = log.querySelector<HTMLElement>(`[data-rowkey="${key}"]`);
+      const top = row ? log.scrollTop + row.getBoundingClientRect().top - log.getBoundingClientRect().top - 16 : offsetsByKeyRef.current.get(key);
+      if (top === undefined) return;
+      if (Math.abs(log.scrollTop - top) > 1) log.scrollTop = top;
+      still = row && Math.abs(log.scrollTop - last) <= 1 ? still + 1 : 0;
+      last = log.scrollTop;
+      if (still < 3 && ++frames < 40) jumpRaf.current = requestAnimationFrame(step);
+    };
+    step();
+  }, []);
+
   const log = (
     <VisualHostContext.Provider value={visualHost}>
       <div
@@ -2213,12 +2248,13 @@ export default function Assistant({
         )}
         <button
           type="button"
-          className="btn btn-outline btn-sm"
+          className="as-plus-btn as-icon-btn icon-btn"
           disabled={!ready}
           aria-label="Attach a picture or audio clip"
+          title="Attach a picture or audio clip"
           onClick={() => imageInputRef.current?.click()}
         >
-          Attach
+          <BarIcon d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />
         </button>
         <ChatRecorder
           disabled={!ready || readingAudio || pendingAudio.length >= MAX_AUDIO_PER_MESSAGE}
@@ -2324,6 +2360,7 @@ export default function Assistant({
           {storageAlert}
           {windowNote}
           {log}
+          {resolved && <MessageJump entries={jumpEntries} logRef={logBoxRef} offsetsRef={offsetsByKeyRef} onJump={jumpTo} />}
           {resolved && <div className="as-composer-wrap">{composer}</div>}
         </div>
       </aside>

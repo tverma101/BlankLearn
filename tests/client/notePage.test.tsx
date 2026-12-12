@@ -18,6 +18,7 @@ function setup(noteId: string, extra: Mocks = {}) {
     onMakeSet: vi.fn(),
     onOpenSet: vi.fn(),
     onDeleted: vi.fn(),
+    showToast: vi.fn(),
     ...extra
   };
   return { props, view: render(<NotePage {...props} />) };
@@ -48,10 +49,9 @@ describe('note page', () => {
 
   it('says the note is empty and makes nothing', async () => {
     const note = createNote({ title: 'Empty', body: '' });
-    setup(note.id);
+    const { props } = setup(note.id);
     fireEvent.click(screen.getByRole('button', { name: 'Make a presentation' }));
-    const status = await screen.findByText(/This note is empty/);
-    expect(status.textContent).toContain('empty');
+    await vi.waitFor(() => expect(props.showToast).toHaveBeenCalledWith({ text: expect.stringContaining('This note is empty') }));
     expect(deckStore.all()).toHaveLength(0);
   });
 

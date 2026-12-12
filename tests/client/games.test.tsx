@@ -461,7 +461,7 @@ describe('study mode wiring', () => {
       return <StudyMode mode="arcade" title="Test" difficulty={1} study={study} />;
     }
     render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start round' }));
     const firstAsked = askedCard(cards);
     clickOption(cards.find((c) => c.id !== firstAsked.id)!);
     // The miss went through answered → recordOutcomes(..., 'missed', today()).
@@ -477,7 +477,7 @@ describe('study mode wiring', () => {
     expect(Object.keys(store.current.review)).toEqual([firstAsked.id]);
   }, 20_000);
 
-  it('a blocks miss reaches review through StudyMode too', () => {
+  it('a blocks miss reaches review through StudyMode too', async () => {
     const cards = makeCards(4);
     const store = { current: progressFrom({}) };
     function Harness() {
@@ -498,7 +498,7 @@ describe('study mode wiring', () => {
       return <StudyMode mode="blocks" title="Test" difficulty={1} study={study} />;
     }
     render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start game' }));
     const asked = askedCard(cards);
     clickOption(cards.find((c) => c.id !== asked.id)!);
     expect(store.current.review[asked.id]).toMatchObject({ box: 1, misses: 1, seen: 1 });
