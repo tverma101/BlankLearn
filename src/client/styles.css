@@ -2233,7 +2233,11 @@ select.text-input { appearance: auto; cursor: pointer; }
 .settings-sub { margin: 18px 0 0; font-size: 14px; }
 
 @media (max-width: 900px) {
-  .focus-timer, .rail-foot .api-status { display: none; }
+  /* Small screens keep both: the icon rail shrinks the status to its dot and
+     the timer to its start icon, so neither needs hiding (and Settings tells
+     learners to start the timer from the sidebar, which phones use too). */
+  .rail-foot .api-status { display: flex; min-width: 0; }
+  .focus-timer { display: flex; }
   .rail-foot { flex-direction: row; }
   .nav-item-foot { flex: none; }
   .dash-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
