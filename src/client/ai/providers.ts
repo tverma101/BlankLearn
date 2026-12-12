@@ -586,11 +586,26 @@ export function parseSse(buffer: string): { events: SseEvent[]; rest: string } {
       else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
     }
     if (data.length) events.push({ event, data: data.join('\n') });
+    else {
+      // A server that replies with one whole JSON body, ignoring the stream
+      // request, has no `data:` lines; its body is the event.
+      const bare = block.trim();
+      if (bare.startsWith('{') || bare.startsWith('[')) events.push({ data: bare });
+    }
   }
   return { events, rest };
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+/** Reply words in a content field: a string, or text/refusal parts some servers send instead. */
+function contentText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (!Array.isArray(value)) return '';
+  return value
+    .map((part) => (isRecord(part) ? (typeof part.text === 'string' ? part.text : typeof part.refusal === 'string' ? part.refusal : '') : ''))
+    .join('');
+}
 
 /** Text (or an error) carried by one streamed event. */
 export function readDelta(provider: ProviderId, event: SseEvent): { text?: string; error?: string; done?: boolean } {
@@ -621,8 +636,9 @@ export function readDelta(provider: ProviderId, event: SseEvent): { text?: strin
     return text ? { text } : {};
   }
   const choice = Array.isArray(value.choices) ? value.choices[0] : undefined;
-  const content = isRecord(choice) && isRecord(choice.delta) ? choice.delta.content : undefined;
-  return typeof content === 'string' && content ? { text: content } : {};
+  const delta = isRecord(choice) ? (isRecord(choice.delta) ? choice.delta : isRecord(choice.message) ? choice.message : null) : null;
+  const text = delta ? contentText(delta.content) || contentText(delta.refusal) : '';
+  return text ? { text } : {};
 }
 
 /** What a streamed reply carries, the same for every provider. */
@@ -714,6 +730,7 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
   let lastIndex: number | null = null;
   let geminiCount = 0;
   let finished = false;
+  let sawReplyText = false;
   const think = createThinkSplitter();
   const end = (key: number): StreamEvent[] => {
     const call = open.get(key);
@@ -805,7 +822,11 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
     if (!isRecord(choice)) return out;
     const delta = isRecord(choice.delta) ? choice.delta : isRecord(choice.message) ? choice.message : {};
     out.push(...reasoningOf(delta));
-    if (typeof delta.content === 'string' && delta.content) out.push(...think.push(delta.content));
+    const replyText = contentText(delta.content) || contentText(delta.refusal);
+    if (replyText) {
+      sawReplyText = true;
+      out.push(...think.push(replyText));
+    }
     const calls = Array.isArray(delta.tool_calls) ? delta.tool_calls : [];
     calls.forEach((raw: unknown, position: number) => {
       if (!isRecord(raw)) return;
@@ -845,7 +866,11 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
       }
     });
     if (typeof choice.finish_reason === 'string' && choice.finish_reason) {
-      out.push(...think.flush(), ...endAll(), { type: 'finish', reason: choice.finish_reason });
+      if (choice.finish_reason === 'content_filter' && !sawReplyText) {
+        out.push(...think.flush(), ...endAll(), { type: 'error', message: 'Request blocked by content filters' });
+      } else {
+        out.push(...think.flush(), ...endAll(), { type: 'finish', reason: choice.finish_reason });
+      }
     }
     return out;
   };

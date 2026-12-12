@@ -148,6 +148,33 @@ describe('recorded provider streams', () => {
     expect((err as AiError).message).toMatch(/Google Gemini: .*blocked/i);
   });
 
+  it('reads OpenAI content sent as text parts, streamed or whole', async () => {
+    const streamed = await events('openai', [
+      `data: ${JSON.stringify({ choices: [{ delta: { content: [{ type: 'text', text: 'Hello ' }, { type: 'output_text', text: 'world' }] } }] })}\n\n`,
+      `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`
+    ]);
+    expect(textOf(streamed)).toBe('Hello world');
+    const whole = await events('openai', [
+      JSON.stringify({ choices: [{ message: { content: [{ type: 'text', text: 'Hi there' }] }, finish_reason: 'stop' }] })
+    ]);
+    expect(textOf(whole)).toBe('Hi there');
+  });
+
+  it('shows an OpenAI refusal instead of an empty reply', async () => {
+    const out = await events('openai', [
+      `data: ${JSON.stringify({ choices: [{ delta: { refusal: 'I cannot help with that.' }, finish_reason: 'stop' }] })}\n\n`
+    ]);
+    expect(textOf(out)).toBe('I cannot help with that.');
+  });
+
+  it('explains an OpenAI content-filter stop with no text', async () => {
+    const err = await events('openai', [
+      `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'content_filter' }] })}\n\n`
+    ]).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AiError);
+    expect((err as AiError).message).toMatch(/content filter/i);
+  });
+
   it('reports 401 and 429 response bodies without echoing the key', async () => {
     for (const [name, pattern] of [
       ['openai-401', /OpenAI rejected the key \(401\)/],
