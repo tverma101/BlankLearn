@@ -15,6 +15,52 @@ export const DEFAULT_GOAL = 20;
 /** Dark, light, or follow the device (the default). Saved apart from Settings under blanklearn:appearance. */
 export type Appearance = 'system' | 'dark' | 'light';
 
+export const APPEARANCE_KEY = 'blanklearn:appearance';
+/** Before "system" existed every visit saved its theme here, so only an explicit "light" carries over. */
+const LEGACY_THEME_KEY = 'blanklearn:theme';
+
+/** Mirror the choice to localStorage: the pre-paint script in index.html reads only there, synchronously, while the library lives in IndexedDB. The choice is not secret. */
+function mirrorAppearance(value: Appearance): void {
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(APPEARANCE_KEY) !== value) {
+      localStorage.setItem(APPEARANCE_KEY, value);
+    }
+  } catch {
+    // Storage can be unavailable (private mode); the choice still applies for this visit.
+  }
+}
+
+export function loadAppearance(): Appearance {
+  try {
+    const saved = clientStorage.getItem(APPEARANCE_KEY);
+    if (saved === 'dark' || saved === 'light' || saved === 'system') {
+      mirrorAppearance(saved);
+      return saved;
+    }
+    const legacy = clientStorage.getItem(LEGACY_THEME_KEY);
+    if (legacy !== null && legacy !== undefined) {
+      clientStorage.removeItem(LEGACY_THEME_KEY);
+      if (legacy === 'light') {
+        clientStorage.setItem(APPEARANCE_KEY, 'light');
+        mirrorAppearance('light');
+        return 'light';
+      }
+    }
+  } catch {
+    // Storage can be unavailable (private mode); use the default.
+  }
+  return 'light';
+}
+
+export function saveAppearance(next: Appearance): void {
+  try {
+    clientStorage.setItem(APPEARANCE_KEY, next);
+  } catch {
+    // Storage can be unavailable (private mode); the choice still applies for this visit.
+  }
+  mirrorAppearance(next);
+}
+
 /** The sidebar: labels on wide screens and icons below 1440px (auto), or always one or the other. */
 export type NavStyle = 'auto' | 'labels' | 'icons';
 export const NAV_STYLES: readonly NavStyle[] = ['auto', 'labels', 'icons'];

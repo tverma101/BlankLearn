@@ -26,7 +26,7 @@ import ProgressRing from './components/ProgressRing';
 import Toast, { useToast } from './components/Toast';
 import type { AskRequest } from './components/Assistant';
 import { summarizeActivity } from './activity';
-import { loadSettings, saveSettings, type Appearance, type Settings as SettingsValue } from './settings';
+import { APPEARANCE_KEY, loadAppearance, loadSettings, saveAppearance, saveSettings, type Appearance, type Settings as SettingsValue } from './settings';
 import type { ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, quizzesDueCount, recordOutcomes, today } from './progress';
 import { childFolders, createFolder, createFolderPath, folderPath, folderStore } from './folders';
@@ -127,33 +127,11 @@ const routeItem = (route: Route): string | null =>
 const hasHash = () => typeof location !== 'undefined' && location.hash.length > 1;
 
 type Theme = Exclude<Appearance, 'system'>;
-const APPEARANCE_KEY = 'blanklearn:appearance';
-/** Before "system" existed every visit saved its theme here, so only an explicit "light" carries over. */
-const LEGACY_THEME_KEY = 'blanklearn:theme';
 const THEME_COLOR: Record<Theme, string> = { dark: '#0a0e0c', light: '#ffffff' };
-
-function readAppearance(): Appearance {
-  try {
-    const store = clientStorage;
-    const saved = store?.getItem(APPEARANCE_KEY);
-    if (saved === 'dark' || saved === 'light' || saved === 'system') return saved;
-    const legacy = store?.getItem(LEGACY_THEME_KEY);
-    if (legacy !== null && legacy !== undefined) {
-      store?.removeItem(LEGACY_THEME_KEY);
-      if (legacy === 'light') {
-        store?.setItem(APPEARANCE_KEY, 'light');
-        return 'light';
-      }
-    }
-  } catch {
-    // Storage can be unavailable (private mode); use the default.
-  }
-  return 'light';
-}
 
 /** The chosen appearance (system, dark or light), the theme it resolves to now, and setters. */
 function useTheme(): { appearance: Appearance; theme: Theme; setAppearance: (next: Appearance) => void; toggle: () => void } {
-  const [appearance, setAppearanceState] = useState<Appearance>(readAppearance);
+  const [appearance, setAppearanceState] = useState<Appearance>(loadAppearance);
   const systemLight = useMediaQuery('(prefers-color-scheme: light)');
   const theme: Theme = appearance === 'system' ? (systemLight ? 'light' : 'dark') : appearance;
   useEffect(() => {
@@ -161,13 +139,17 @@ function useTheme(): { appearance: Appearance; theme: Theme; setAppearance: (nex
     document.documentElement.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[theme]);
   }, [theme]);
+  // Another tab's theme choice arrives as a storage event (native in localStorage mode, replayed by clientStorage in IndexedDB mode).
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === APPEARANCE_KEY || event.key === null) setAppearanceState(loadAppearance());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
   const setAppearance = useCallback((next: Appearance) => {
     setAppearanceState(next);
-    try {
-      clientStorage.setItem(APPEARANCE_KEY, next);
-    } catch {
-      // Storage can be unavailable (private mode); the choice still applies for this visit.
-    }
+    saveAppearance(next);
   }, []);
   const toggle = useCallback(() => setAppearance(theme === 'dark' ? 'light' : 'dark'), [setAppearance, theme]);
   return { appearance, theme, setAppearance, toggle };

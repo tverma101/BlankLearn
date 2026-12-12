@@ -380,6 +380,17 @@ describe('settings', () => {
     expect((await screen.findByText('Today', { selector: 'dt' })).nextElementSibling?.textContent).toBe('0 / 35');
   });
 
+  it('follows another tab’s theme choice without a reload', async () => {
+    installFetch();
+    localStorage.setItem('blanklearn:appearance', 'dark');
+    render(<App />);
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'));
+    // Another tab saved light; its storage event reaches this tab.
+    localStorage.setItem('blanklearn:appearance', 'light');
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'blanklearn:appearance' })));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('light'));
+  });
+
   it('opens a section from its address, and registers connections with models from the provider', async () => {
     const calls = installFetch();
     history.replaceState(null, '', '/#/settings/ai');
