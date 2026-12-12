@@ -259,4 +259,50 @@ describe('buildApkg', () => {
       db.close();
     }
   });
+
+  it('keeps referential integrity against the Anki collection schema', async () => {
+    // Read back with sql.js the way Anki's schema-11 importer trusts it:
+    // one col row whose models/decks JSON names the ids the notes and cards
+    // actually use, unique guids, and cards pointing at real notes and decks.
+    const bytes = await buildApkg(cards, { deckName: 'Integrity', nowMs: NOW });
+    const files = unzipSync(bytes);
+    const db = new SQL.Database(files['collection.anki2']);
+    try {
+      const col = rowsOf(db, 'select ver, models, decks, dconf, conf, tags from col');
+      expect(col).toHaveLength(1);
+      const [ver, modelsRaw, decksRaw, dconfRaw, confRaw, tagsRaw] = col[0] ?? [];
+      expect(ver).toBe(11);
+      const models = JSON.parse(String(modelsRaw)) as Record<string, { id: number; flds: { ord: number }[]; tmpls: { ord: number }[] }>;
+      const modelIds = Object.keys(models).map(Number);
+      expect(modelIds).toEqual([BASIC_MODEL_ID]);
+      expect(models[String(BASIC_MODEL_ID)]?.flds.map((f) => f.ord)).toEqual([0, 1]);
+      expect(models[String(BASIC_MODEL_ID)]?.tmpls.map((t) => t.ord)).toEqual([0]);
+      const decks = JSON.parse(String(decksRaw)) as Record<string, { id: number; name: string }>;
+      const deckIds = Object.values(decks).map((d) => d.id);
+      expect(deckIds).toContain(deckIdFor('Integrity'));
+      expect(JSON.parse(String(dconfRaw))).toHaveProperty('1');
+      expect(JSON.parse(String(confRaw))).toEqual({});
+      expect(JSON.parse(String(tagsRaw))).toEqual({});
+
+      const notes = rowsOf(db, 'select id, guid, mid, flds, sfld, csum from notes');
+      const noteIds = new Set(notes.map((n) => n[0]));
+      const guids = notes.map((n) => n[1]);
+      expect(new Set(guids).size).toBe(guids.length);
+      for (const note of notes) {
+        expect(modelIds).toContain(note[2]);
+        expect(String(note[3]).split('\u001f')).toHaveLength(2);
+        expect(note[5]).toBe(ankiCsum(String(note[4])));
+      }
+      const cardRows = rowsOf(db, 'select nid, did, ord, due from cards');
+      expect(cardRows).toHaveLength(notes.length);
+      for (const card of cardRows) {
+        expect(noteIds.has(card[0])).toBe(true);
+        expect(deckIds).toContain(card[1]);
+        expect(card[2]).toBe(0);
+      }
+      expect(cardRows.map((c) => c[3]).sort((a, b) => Number(a) - Number(b))).toEqual(notes.map((_, i) => i + 1));
+    } finally {
+      db.close();
+    }
+  });
 });
