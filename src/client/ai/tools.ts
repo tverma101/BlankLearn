@@ -17,7 +17,7 @@ import type { CardPair } from '../cardIO';
 import { summarize } from '../progress';
 import type { Folder } from '../folders';
 import { noteMarkdown, noteTitle, type Note } from '../notes';
-import { allDifferent, MAX_CHOICE, MAX_PROMPT, MAX_WHY, type Quiz, type QuizQuestion } from '../quizzes';
+import { allDifferent, MAX_CHOICE, MAX_PROMPT, MAX_QUESTIONS, MAX_WHY, type Quiz, type QuizQuestion } from '../quizzes';
 import type { RecentQuiz } from '../recent';
 import type { SetProgress } from '../studyStore';
 import { STUDY_TOOLS } from './studyTools';
@@ -25,6 +25,9 @@ import { MEMORY_TOOLS } from './memoryTools';
 import type { MemoryOp, PastChatHit } from './memory';
 
 export type ToolPermission = 'read' | 'write';
+
+/** What appending questions to a saved quiz added, kept so Undo can remove exactly those. */
+export type AppendQuizResult = { quizId: string; title: string; added: number; total: number; appended: QuizQuestion[] };
 
 /** What a tool may touch: the same data and callbacks the screens use. */
 export type ToolContext = {
@@ -58,6 +61,12 @@ export type ToolContext = {
   openRoute?: (href: string) => boolean;
   setExamSettings?: (kind: 'set' | 'folder', id: string, change: { examDate?: string | null; examCapacity?: number | null }) => boolean;
   setDifficulty?: (setId: string, level: number) => boolean;
+  /** Append questions to a saved quiz (libraryTools); existing questions never change. */
+  appendQuizQuestions?: (quizId: string, questions: QuizQuestion[]) => AppendQuizResult | null;
+  /** Remove questions a call appended, only while they are still the quiz's last questions. */
+  undoAppendQuizQuestions?: (quizId: string, appended: readonly QuizQuestion[]) => boolean;
+  /** Change the daily goal setting (App); Undo restores the earlier goal. */
+  setDailyGoal?: (goal: number) => boolean;
   linkNoteToSet?: (noteId: string, setId: string) => void;
   /** Show tappable choices under the reply (offer_choices). */
   offerChoices?: (choices: import('./choices').ChoiceOption[]) => boolean;
@@ -535,6 +544,53 @@ const createQuizTool: RegisteredTool<{ title: string; questions: Array<Omit<Quiz
   }
 };
 
+const addQuizQuestionsTool: RegisteredTool<{ quizId: string; questions: Array<Omit<QuizQuestion, 'why'> & { why?: string }> }> = {
+  name: 'add_quiz_questions',
+  description:
+    'Append questions to a saved quiz, validated exactly like create_quiz: each needs 2 to 6 different choices and answer as the 0-based index of the right one. A quiz holds at most 100 questions, and existing questions never change. Prompts, choices and whys are Markdown. Only use answers you are confident in.',
+  schema: {
+    type: 'object',
+    properties: {
+      quizId: { type: 'string', description: 'A quiz id from list_library or search.' },
+      questions: {
+        type: 'array',
+        minItems: 1,
+        maxItems: MAX_QUESTIONS,
+        items: {
+          type: 'object',
+          properties: {
+            prompt: { type: 'string', maxLength: 6000, description: 'Markdown.' },
+            choices: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'string', maxLength: 1000 } },
+            answer: { type: 'number', minimum: 0, description: '0-based index of the right choice.' },
+            why: { type: 'string', maxLength: 2000 }
+          },
+          required: ['prompt', 'choices', 'answer']
+        }
+      }
+    },
+    required: ['quizId', 'questions']
+  },
+  validate: z.object({ quizId: itemIdSchema, questions: z.array(questionSchema).min(1).max(MAX_QUESTIONS) }),
+  permission: 'write',
+  summary: ({ quizId, questions }, context) => {
+    const quiz = context?.quizzes().find((q) => q.id === quizId);
+    return `Add ${plural(questions.length, 'question')} to ${quiz ? quote(quiz.title) : 'a quiz'}`;
+  },
+  handler: async ({ quizId, questions }, context) => {
+    const quiz = context.quizzes().find((q) => q.id === quizId);
+    if (!quiz) throw new Error(`No saved quiz has the id ${quizId}. Call list_library for ids.`);
+    checkQuizQuestions(questions);
+    const room = MAX_QUESTIONS - quiz.questions.length;
+    if (questions.length > room) {
+      throw new Error(`That quiz already has ${quiz.questions.length} of ${MAX_QUESTIONS} questions, so it can take ${room} more. Add fewer, or make a new quiz.`);
+    }
+    if (!context.appendQuizQuestions) throw new Error('Adding questions to a quiz is not available here.');
+    const made = context.appendQuizQuestions(quizId, questions.map((q) => ({ ...q, why: q.why ?? '' })));
+    if (!made) throw new Error('Those questions could not be added. Check the quiz still exists.');
+    return { quizId: made.quizId, title: made.title, added: made.added, total: made.total };
+  }
+};
+
 
 type PackQuizQuestion = Omit<QuizQuestion, 'why'> & { why?: string };
 type StudyPack = {
@@ -808,6 +864,7 @@ export const TOOLS: readonly RegisteredTool<any>[] = [
   createFolderTool,
   createNoteTool,
   createQuizTool,
+  addQuizQuestionsTool,
   createStudyPacks,
   moveToFolder,
   ...STUDY_TOOLS,

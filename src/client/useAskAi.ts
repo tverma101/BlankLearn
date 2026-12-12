@@ -84,6 +84,8 @@ export function useAskAi(deps: UseAskAiDeps) {
   openSetIdRef.current = openSetId;
   const goalRef = useRef(settings.dailyGoal);
   goalRef.current = settings.dailyGoal;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   // A reply can run for a while: its tools always call the latest app functions, which see sets made since it started.
   const latest = useRef({ saveSet, saveCards, moveSets, addCardsToSet, goTo, deleteSets, showToast });
   latest.current = { saveSet, saveCards, moveSets, addCardsToSet, goTo, deleteSets, showToast };
@@ -96,6 +98,10 @@ export function useAskAi(deps: UseAskAiDeps) {
       cards: async (set, progress) => (await fetchCards({ sourceMarkdown: set.sourceMarkdown, edits: progress.edits })).cards,
       today,
       dailyGoal: () => goalRef.current,
+      setDailyGoal: (goal) => {
+        updateSettings({ ...settingsRef.current, dailyGoal: goal });
+        return true;
+      },
       moveSet: (id, folderId) => {
         if (!exists(id)) return false;
         latest.current.moveSets([id], folderId);

@@ -420,3 +420,37 @@ describe('AI undo of a folder', () => {
     expect(folderStore.get(folder.id)).toBeUndefined();
   });
 });
+
+describe('AI append quiz questions', () => {
+  const q = (prompt: string) => ({ prompt, choices: ['a', 'b'], answer: 0, why: '' });
+
+  it('appends to the end, and undo removes only that tail', () => {
+    const quiz = createQuiz({ title: 'Append me', questions: [q('First?')] })!;
+    const made = libraryTools.appendQuizQuestions!(quiz.id, [q('Second?'), q('Third?')])!;
+    expect(made).toMatchObject({ quizId: quiz.id, added: 2, total: 3 });
+    expect(quizStore.get(quiz.id)?.questions.map((x) => x.prompt)).toEqual(['First?', 'Second?', 'Third?']);
+    expect(libraryTools.undoAppendQuizQuestions!(quiz.id, made.appended)).toBe(true);
+    expect(quizStore.get(quiz.id)?.questions.map((x) => x.prompt)).toEqual(['First?']);
+  });
+
+  it('undo refuses when the quiz grew after, or its tail changed', () => {
+    const quiz = createQuiz({ title: 'Append me', questions: [q('First?')] })!;
+    const made = libraryTools.appendQuizQuestions!(quiz.id, [q('Second?')])!;
+    libraryTools.appendQuizQuestions!(quiz.id, [q('Later?')]);
+    expect(libraryTools.undoAppendQuizQuestions!(quiz.id, made.appended)).toBe(false);
+    expect(quizStore.get(quiz.id)?.questions).toHaveLength(3);
+
+    const quiz2 = createQuiz({ title: 'Append me 2', questions: [q('First?')] })!;
+    const made2 = libraryTools.appendQuizQuestions!(quiz2.id, [q('Second?')])!;
+    quizStore.change(quiz2.id, (old) => ({ ...old, questions: old.questions.map((x, i) => (i === 1 ? { ...x, prompt: 'Edited?' } : x)) }));
+    expect(libraryTools.undoAppendQuizQuestions!(quiz2.id, made2.appended)).toBe(false);
+    expect(quizStore.get(quiz2.id)?.questions.map((x) => x.prompt)).toEqual(['First?', 'Edited?']);
+  });
+
+  it('append refuses past 100 questions, and undoing nothing refuses', () => {
+    const quiz = createQuiz({ title: 'Full', questions: Array.from({ length: 100 }, (_, i) => q(`Q${i}?`)) })!;
+    expect(libraryTools.appendQuizQuestions!(quiz.id, [q('One more?')])).toBeNull();
+    expect(libraryTools.undoAppendQuizQuestions!(quiz.id, [])).toBe(false);
+    expect(quizStore.get(quiz.id)?.questions).toHaveLength(100);
+  });
+});

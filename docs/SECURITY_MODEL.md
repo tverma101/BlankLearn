@@ -245,10 +245,13 @@ side panel while studying). It never touches the cloze engine, grading or answer
   add, change or remove as settings (each with Undo, each editable in
   Settings → AI → Memory), never notes, sets, quizzes or cards. The study tools (`src/client/ai/studyTools.ts`, registered from
   `tools.ts`) keep the same rule: they read a saved quiz's questions and a
-  set's cards by id, list what is due, make an engine blanks set from a saved
-  note, merge sets into a new set, duplicate an item as a new copy, star
-  cards, set exam-plan and difficulty settings, and open a screen the learner
-  sees. Star, exam-plan and difficulty changes are settings, restored by Undo
+  set's cards by id, list what is due, report the hardest cards and quiz
+  questions, make an engine blanks set from a saved note, merge sets into a
+  new set, duplicate an item as a new copy, append questions to a saved quiz
+  (Undo removes only the new questions, and only while they are still the
+  quiz's last ones), make flashcards from a saved quiz, star cards, set
+  exam-plan, difficulty and daily-goal settings, and open a screen the learner
+  sees. Star, exam-plan, difficulty and daily-goal changes are settings, restored by Undo
   from the values they replaced; they never change notes or card text. Undo
   removes only an item this chat made that is still exactly as it was made,
   and restores a set's card edits only while they are exactly what the add
