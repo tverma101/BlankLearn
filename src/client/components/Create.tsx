@@ -259,6 +259,9 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
         if (current() && reply) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
       } else if (current()) {
         setError(err instanceof AiError ? err.message : 'The request failed. Please try again.');
+        // Keep the partial reply: the error above says it is unfinished, and
+        // the learner can refine it or save the complete parts.
+        if (reply) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
       }
     } finally {
       if (abort.current === controller) abort.current = null;

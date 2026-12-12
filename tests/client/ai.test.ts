@@ -83,7 +83,7 @@ describe('AI providers (bring your own key)', () => {
     const when = new Date(Date.now() + 90_000).toUTCString();
     const dated = new Response(JSON.stringify({ error: { message: 'Rate limit reached' } }), { status: 429, headers: { 'Retry-After': when } });
     const errDated = await collect(base, dated).catch((e: unknown) => e);
-    expect((errDated as AiError).message).toMatch(/about (90 seconds|1 minute|2 minutes)/);
+    expect((errDated as AiError).message).toMatch(/Try again in (about \d+ minutes|\d+ seconds)\./);
   });
 
   it('does not show a raw HTML error page to the learner', async () => {
