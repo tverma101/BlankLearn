@@ -370,6 +370,11 @@ export function ModeGrid({ study, blanks, onOpen, onReview, exam, onExamChange }
 /** The study screen for one card-based mode. */
 export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMode, overrides }: ModeProps) {
   const { cards, cardsError, progress, updateProgress, source } = study;
+  /** Recall's "study them as flashcards": the cards left out, for this flashcards visit only. */
+  const [flashFocus, setFlashFocus] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (mode !== 'flashcards') setFlashFocus(null);
+  }, [mode]);
   const toggleStar = useCallback((id: string) => updateProgress((p) => ({ ...p, starred: toggle(p.starred, id) })), [updateProgress]);
   /** Record an answer. With `before` (Learn's “I was right” override), replace from it instead of stacking on the first answer. */
   const answered = useCallback(
@@ -483,6 +488,8 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
         onAsk={onAsk}
         order={progress.flashcardOrder ?? null}
         onOrderChange={(order) => updateProgress((p) => ({ ...p, flashcardOrder: order }))}
+        focus={flashFocus}
+        onClearFocus={() => setFlashFocus(null)}
       />
     );
   }
@@ -541,8 +548,12 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
             })
           }
           onStudyMissed={(ids) => {
-            // A new flashcards pass with only the missed cards left to sort: the recalled ones count as known.
-            updateProgress((p) => ({ ...p, known: cards.map((c) => c.id).filter((id) => !ids.includes(id)), learning: [] }));
+            // A flashcards pass over only the cards left out: they go back to
+            // unsorted, and every other card's pile stays as it was (marking
+            // them known would credit cards from parts never recalled).
+            const left = new Set(ids);
+            updateProgress((p) => ({ ...p, known: p.known.filter((id) => !left.has(id)), learning: p.learning.filter((id) => !left.has(id)) }));
+            setFlashFocus(ids);
             onOpenMode?.('flashcards');
           }}
         />

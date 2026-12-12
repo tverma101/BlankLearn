@@ -33,6 +33,10 @@ type Props = {
   /** Shuffle ranks saved with the set, restored on open (#222); null for note order. */
   order?: Record<string, number> | null;
   onOrderChange?: (order: Record<string, number> | null) => void;
+  /** Only these cards, for this visit (Recall's "study what you left out"); null for the whole set. */
+  focus?: readonly string[] | null;
+  /** Go back to the whole set. */
+  onClearFocus?: () => void;
 };
 
 /** Card Markdown as it is read aloud: emphasis marks dropped, a blank spoken as "blank". */
@@ -43,7 +47,7 @@ const spoken = spokenText;
  * S stars, Z undoes. A pass goes through every unsorted card; a new pass keeps
  * only the Again/Hard cards in its learning pile.
  */
-export default function Flashcards({ cards, starred, known, learning, onSort, onToggleStar, onRestart, onAsk, order: savedOrder, onOrderChange }: Props) {
+export default function Flashcards({ cards, starred, known, learning, onSort, onToggleStar, onRestart, onAsk, order: savedOrder, onOrderChange, focus = null, onClearFocus }: Props) {
   const [termFirst, setTermFirst] = useState(true);
   const [starredOnly, setStarredOnly] = useState(false);
   const [flipped, setFlipped] = useState(false);
@@ -79,9 +83,9 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   );
 
   const deck = useMemo(() => {
-    const chosen = cards.filter((c) => !starredOnly || starred.includes(c.id));
+    const chosen = cards.filter((c) => (!focus || focus.includes(c.id)) && (!starredOnly || starred.includes(c.id)));
     return order ? [...chosen].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)) : chosen;
-  }, [cards, starred, starredOnly, order]);
+  }, [cards, starred, starredOnly, order, focus]);
   // Computed outside the state updater: React may invoke updaters twice
   // (StrictMode), which would fire the parent save twice with different orders.
   const toggleShuffle = () => {
@@ -288,6 +292,11 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
         >
           {starredOnly ? 'Starred only' : 'All cards'}
         </button>
+        {focus && onClearFocus && (
+          <button type="button" className="btn btn-link" onClick={onClearFocus} aria-pressed="true">
+            Left out of Recall ({focus.length})
+          </button>
+        )}
         <button
           type="button"
           className="btn btn-link"
