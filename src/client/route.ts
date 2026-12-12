@@ -19,6 +19,9 @@
  *   #/set/<id>/<mode>       one mode: blanks, flashcards, learn, test, match, arcade, blocks or recall
  *                           (#/set/<id>/notes, the old address of blanks, lands there;
  *                           an unknown mode lands on the set's home)
+ *   #/<anything else>       "Page not found", with a way Home; the address is
+ *                           left as typed. A hash without the "/" (an in-page
+ *                           anchor) still lands on the first screen.
  *
  * Hash routing needs no server rewrite rules, and the set id is a random
  * identifier, never the notes or answers themselves.
@@ -29,6 +32,7 @@ import { ID_PATTERN } from './collection';
 
 export type Route =
   | { view: 'home' }
+  | { view: 'notfound' }
   | { view: 'library' }
   | { view: 'review' }
   | { view: 'dashboard' }
@@ -73,12 +77,16 @@ export function parseRoute(hash: string): Route {
     // An address with an unknown mode still names the set, so open its home.
     return { view: 'set', setId: parts[1], mode: SET_MODES.includes(mode) ? mode : 'overview' };
   }
-  return { view: 'home' };
+  return hash.startsWith('#/') && parts.length ? { view: 'notfound' } : { view: 'home' };
 }
 
 export function routeHash(route: Route): string {
   switch (route.view) {
     case 'home':
+      return '#/';
+    case 'notfound':
+      // Not an address of its own (the screen keeps whatever was typed), so
+      // the only link it can stand for is the way out.
       return '#/';
     case 'library':
     case 'review':

@@ -659,6 +659,31 @@ describe('page title', () => {
   });
 });
 
+describe('an unknown address', () => {
+  it('says the page was not found, keeps the address, and goes Home from there', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/nope/not-here');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeTruthy();
+    expect(location.hash).toBe('#/nope/not-here');
+    expect(document.title).toBe('Page not found · BlankLearn');
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Home' }));
+    await waitFor(() => expect(location.hash).toBe('#/'));
+    expect(screen.queryByRole('heading', { name: 'Page not found' })).toBeNull();
+  });
+
+  it('shows the same page when the address changes to one later', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/library');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Library' });
+    history.pushState(null, '', '/#/sett1ngs');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeTruthy();
+    expect(location.hash).toBe('#/sett1ngs');
+  });
+});
+
 describe('making a set from a note', () => {
   it('reuses an identical set where it is, instead of moving it into the note\'s folder', async () => {
     installFetch();

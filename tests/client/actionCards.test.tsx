@@ -423,6 +423,41 @@ describe('assistant action cards (AI-6)', () => {
     expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('half a thought');
   });
 
+  it('a reload mid-reply stops it and keeps the partial answer', async () => {
+    const tools = fakeTools();
+    // A reply that has written some words and is still streaming when the page goes.
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    installAi([
+      () =>
+        new Response(
+          new ReadableStream({
+            start: (c) => {
+              stream = c;
+              c.enqueue(new TextEncoder().encode(data({ choices: [{ index: 0, delta: { content: 'Mitochondria make ATP' } }] })));
+            }
+          }),
+          { status: 200 }
+        )
+    ]);
+    const view = render(<Assistant {...props(tools)} />);
+    await ask('What do mitochondria do?');
+    await screen.findByText('Mitochondria make ATP');
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    // What an aborted fetch does to its body in a browser.
+    stream.error(new DOMException('Stopped', 'AbortError'));
+    const saved = () => JSON.parse(localStorage.getItem(CONVERSATIONS_KEY)!)[0].messages;
+    expect(saved().map((m: { role: string; content: string }) => [m.role, m.content])).toEqual([
+      ['user', 'What do mitochondria do?'],
+      ['assistant', 'Mitochondria make ATP\n\n*(stopped)*']
+    ]);
+    // The stopped stream settles into the same single message, not a second copy.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
+    view.unmount();
+    expect(saved()).toHaveLength(2);
+  });
+
   it('records parse defensively and tell the model what happened', () => {
     expect(parseActions([{ id: 'a', tool: 'create_set', summary: 'Create set', state: 'running', write: true }, { id: 'b' }, 'x'])).toEqual([
       { id: 'a', tool: 'create_set', summary: 'Create set', write: true, state: 'cancelled', detail: 'Interrupted: the chat was closed before this finished.' }

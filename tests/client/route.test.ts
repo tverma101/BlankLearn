@@ -37,9 +37,15 @@ describe('hash routes', () => {
     }
   });
 
-  it('sends anything unknown or malformed to the first screen', () => {
-    for (const hash of ['', '#', '#/', '#/nope', '#/library/extra', '#/set', '#/set/BE613332', '#/set/123', '#/set/be613332/learn/x']) {
-      expect(parseRoute(hash)).toEqual({ view: 'home' });
+  it('opens the first screen for an empty address or an in-page anchor', () => {
+    for (const hash of ['', '#', '#/', '#//', '#document-panel', '#user-content-fn-1']) {
+      expect(parseRoute(hash), hash).toEqual({ view: 'home' });
+    }
+  });
+
+  it('says "not found" for any other unknown or malformed address', () => {
+    for (const hash of ['#/nope', '#/library/extra', '#/set', '#/set/BE613332', '#/set/123', '#/set/be613332/learn/x', '#/note/../x']) {
+      expect(parseRoute(hash), hash).toEqual({ view: 'notfound' });
     }
   });
 });
