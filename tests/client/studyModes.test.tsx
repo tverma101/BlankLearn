@@ -342,6 +342,19 @@ describe('study set page', () => {
 });
 
 describe('match game', () => {
+  it('tells screen readers which side each tile shows', () => {
+    const cards = CARDS.slice(0, 2);
+    render(<Match cards={cards} best={null} onFinish={vi.fn()} random={() => 0.5} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+    const [a] = cards as [(typeof cards)[0]];
+    const side = (text: string) => {
+      const tile = screen.getAllByRole('button').find((b) => b.textContent?.startsWith(text.slice(0, 8)))!;
+      return document.getElementById(tile.getAttribute('aria-describedby') ?? '')?.textContent?.trim();
+    };
+    expect(side(a.term)).toBe('Term');
+    expect(side(a.definition)).toBe('Definition');
+  });
+
   it('clears right pairs, adds a second for a wrong pair, and reports the time', () => {
     const cards = CARDS.slice(0, 2);
     const onFinish = vi.fn();

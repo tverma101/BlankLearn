@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { StudyCard } from '../../core/facts';
 import Md from './Md';
 
@@ -66,6 +66,7 @@ export default function Match({ cards, best, onFinish, random = Math.random }: P
   const [final, setFinal] = useState<{ tenths: number; record: boolean } | null>(null);
   const startedAt = useRef(0);
   const grid = useRef<HTMLDivElement>(null);
+  const sideId = useId();
 
   const start = useCallback(() => {
     setTiles(deal(cards, random));
@@ -196,6 +197,13 @@ export default function Match({ cards, best, onFinish, random = Math.random }: P
       <p className="sr-only" aria-live="polite">
         {cue}
       </p>
+      {/* Sighted players tell the sides apart by weight; screen readers hear it. */}
+      <span id={`${sideId}-term`} hidden>
+        Term
+      </span>
+      <span id={`${sideId}-definition`} hidden>
+        Definition
+      </span>
       <div className="match-grid" ref={grid} onKeyDown={onGridKey}>
         {tiles.map((tile) => {
           const gone = cleared.has(tile.cardId);
@@ -205,6 +213,7 @@ export default function Match({ cards, best, onFinish, random = Math.random }: P
               type="button"
               className={`match-tile${selected === tile.key ? ' is-selected' : ''}${wrong.includes(tile.key) ? ' is-wrong' : ''}${gone ? ' is-gone' : ''} is-${tile.side}`}
               aria-pressed={selected === tile.key}
+              aria-describedby={`${sideId}-${tile.side}`}
               disabled={gone}
               aria-hidden={gone || undefined}
               onClick={() => pick(tile)}
