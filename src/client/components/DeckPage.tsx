@@ -52,6 +52,7 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, showToast, 
   const titleDirty = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editing, setEditing] = useState(startEditing);
+  const [exporting, setExporting] = useState(false);
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const host = useMemo<VisualHost>(() => (onAsk ? { onAsk: (text) => onAsk(text) } : {}), [onAsk]);
   const source = useMemo(() => (deck ? deckSource(deck) : ''), [deck]);
@@ -103,6 +104,23 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, showToast, 
   };
 
   const words = deckText(deck).split(/\s+/).filter(Boolean).length;
+
+  const downloadPptx = () => {
+    setExporting(true);
+    void import('../exportPptx')
+      .then(({ downloadDeckPptx }) => downloadDeckPptx(deck))
+      .then(({ ok, undrawn, fileName }) =>
+        showToast({
+          text: !ok
+            ? 'The browser blocked the download. Try again.'
+            : undrawn
+              ? `Downloaded “${fileName}”. ${undrawn === 1 ? 'One picture' : `${undrawn} pictures`} couldn’t be drawn, so the slide names it and its text is in the speaker notes.`
+              : `Downloaded “${fileName}”.`
+        })
+      )
+      .catch(() => showToast({ text: 'Could not make the PowerPoint file.' }))
+      .finally(() => setExporting(false));
+  };
 
   return (
     <VisualHostContext.Provider value={host}>
@@ -188,6 +206,9 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, showToast, 
             <div className="deck-actions">
               <button ref={editButtonRef} type="button" className="btn btn-primary" onClick={() => setEditing(true)}>
                 Edit slides
+              </button>
+              <button type="button" className="btn btn-outline" disabled={exporting} onClick={downloadPptx}>
+                {exporting ? 'Making PowerPoint…' : 'Download PowerPoint'}
               </button>
               {onAsk && (
                 <>

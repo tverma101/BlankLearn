@@ -10,8 +10,6 @@ import type { ExamSettings } from '../exam';
 import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
 import { addAttempt, loadProgress, updateStoredProgress, type SetProgress } from '../studyStore';
 import { testOutcomes } from '../testOutcomes';
-import Arcade from './Arcade';
-import Blocks from './Blocks';
 import Flashcards from './Flashcards';
 import Learn from './Learn';
 import Match, { formatTenths } from './Match';
@@ -26,9 +24,11 @@ const Recall = lazy(() => import('./Recall'));
 // Practice test is a whole screen of its own; loading it lazily like Recall
 // keeps it out of the initial bundle (the budget has ~600 B of headroom).
 const PracticeTest = lazy(() => import('./PracticeTest'));
-// Memory is a board of its own; lazily loaded like Recall and Practice test
-// so the deal and the board stay out of the initial bundle.
+// These games are boards of their own; lazily loaded like Recall and Practice
+// test so they stay out of the initial bundle.
 const Memory = lazy(() => import('./Memory'));
+const Arcade = lazy(() => import('./Arcade'));
+const Blocks = lazy(() => import('./Blocks'));
 
 /** A set's home (overview) or one of its study modes, each on its own page. */
 export type Mode = 'overview' | 'blanks' | 'flashcards' | 'learn' | 'test' | 'match' | 'memory' | 'arcade' | 'blocks' | 'recall';
@@ -578,24 +578,28 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
   }
   if (mode === 'arcade') {
     return (
-      <Arcade
-        cards={cards}
-        best={progress.arcadeBest ?? null}
-        onAnswered={(id, outcome) => answered(id, outcome)}
-        onFinish={(score) => updateProgress((p) => ({ ...p, arcadeBest: Math.max(p.arcadeBest ?? 0, score) }))}
-        onRoundDone={(round) => updateProgress((p) => addAttempt(p, { at: Date.now(), mode: 'arcade', ...round }))}
-      />
+      <Suspense fallback={<CardsLoading />}>
+        <Arcade
+          cards={cards}
+          best={progress.arcadeBest ?? null}
+          onAnswered={(id, outcome) => answered(id, outcome)}
+          onFinish={(score) => updateProgress((p) => ({ ...p, arcadeBest: Math.max(p.arcadeBest ?? 0, score) }))}
+          onRoundDone={(round) => updateProgress((p) => addAttempt(p, { at: Date.now(), mode: 'arcade', ...round }))}
+        />
+      </Suspense>
     );
   }
   if (mode === 'blocks') {
     return (
-      <Blocks
-        cards={cards}
-        best={progress.blocksBest ?? null}
-        onAnswered={(id, outcome) => answered(id, outcome)}
-        onFinish={(score) => updateProgress((p) => ({ ...p, blocksBest: Math.max(p.blocksBest ?? 0, score) }))}
-        onRoundDone={(round) => updateProgress((p) => addAttempt(p, { at: Date.now(), mode: 'blocks', ...round }))}
-      />
+      <Suspense fallback={<CardsLoading />}>
+        <Blocks
+          cards={cards}
+          best={progress.blocksBest ?? null}
+          onAnswered={(id, outcome) => answered(id, outcome)}
+          onFinish={(score) => updateProgress((p) => ({ ...p, blocksBest: Math.max(p.blocksBest ?? 0, score) }))}
+          onRoundDone={(round) => updateProgress((p) => addAttempt(p, { at: Date.now(), mode: 'blocks', ...round }))}
+        />
+      </Suspense>
     );
   }
   if (mode === 'memory') {

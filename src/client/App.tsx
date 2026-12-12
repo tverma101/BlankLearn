@@ -378,6 +378,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                   openFolder(note.folderId);
                   showToast({ text: `Deleted ${noteTitle(note)}.`, undo: () => noteStore.put(note) });
                 }}
+                showToast={showToast}
               />
             )}
 

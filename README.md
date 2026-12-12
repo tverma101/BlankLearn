@@ -64,7 +64,10 @@ goes, every change can be undone together, and it can't delete anything.
 
 **Presentations** live in the Library next to notes, sets and quizzes. Rename
 one, move it to a folder, change its colours, present it full screen, print it
-or save it as a PDF, or ask the AI to improve it or quiz you on it.
+or save it as a PDF, download it as a PowerPoint file, or ask the AI to improve
+it or quiz you on it. In PowerPoint the text, tables and simple charts stay
+editable; diagrams and graphs become pictures. **Make a presentation** on a
+note's page turns its headings into slides, on this device and with no AI.
 
 On phones the destinations move to a bottom bar and the study buttons float
 above it, within thumb reach. The app starts light; switch to dark from the
@@ -118,7 +121,8 @@ sidebar, or pick System in Settings to follow your device.
 - Multiple-choice quizzes you can take, retake and edit.
 - Presentations: save slides from Ask AI (or have it make them) into the
   Library, in folders like everything else. Present full screen, see speaker
-  notes, print or save as PDF, and change their colours.
+  notes, print or save as PDF, download as PowerPoint, change their colours —
+  or make one from a saved note, with no AI needed.
 - A library with honest progress (due today, memorized, recent
   scores, most-missed cards), a progress ring per set, and a hover card with
   each set's stats and modes.

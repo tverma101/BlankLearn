@@ -5,6 +5,7 @@ import NotePage, { type NotePageProps } from '../../src/client/components/NotePa
 import FolderPicker from '../../src/client/components/FolderPicker';
 import { createFolder, folderStore } from '../../src/client/folders';
 import { createNote, editNote, noteStore, type Note } from '../../src/client/notes';
+import { deckStore } from '../../src/client/decks';
 import { persist, resetSaveHealth } from '../../src/client/saveHealth';
 
 type Mocks = { [K in keyof NotePageProps]?: NotePageProps[K] };
@@ -17,6 +18,7 @@ function setup(noteId: string, extra: Mocks = {}) {
     onMakeSet: vi.fn(),
     onOpenSet: vi.fn(),
     onDeleted: vi.fn(),
+    showToast: vi.fn(),
     ...extra
   };
   return { props, view: render(<NotePage {...props} />) };
@@ -32,6 +34,27 @@ afterEach(() => {
 });
 
 describe('note page', () => {
+  it('makes a presentation from the note, in its folder, and opens it', async () => {
+    const folder = createFolder('Biology')!;
+    const note = createNote({ title: 'Cells', body: '## Parts\n\n- Nucleus holds DNA', folderId: folder.id });
+    setup(note.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Make a presentation' }));
+    await vi.waitFor(() => expect(window.location.hash).toContain('#/deck/'));
+    const deck = deckStore.get(window.location.hash.replace('#/deck/', ''));
+    expect(deck?.folderId).toBe(folder.id);
+    expect(deck?.slides.map((s) => s.title)).toEqual(['Cells', 'Parts']);
+    // Making a presentation never changes the note.
+    expect(noteStore.get(note.id)?.body).toBe(note.body);
+  });
+
+  it('says the note is empty and makes nothing', async () => {
+    const note = createNote({ title: 'Empty', body: '' });
+    const { props } = setup(note.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Make a presentation' }));
+    await vi.waitFor(() => expect(props.showToast).toHaveBeenCalledWith({ text: expect.stringContaining('This note is empty') }));
+    expect(deckStore.all()).toHaveLength(0);
+  });
+
   it('caps a giant paste into the note body instead of storing it all', () => {
     const note = createNote({ title: 'Big', body: 'The nucleus.' });
     setup(note.id);

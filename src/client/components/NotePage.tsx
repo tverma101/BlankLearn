@@ -7,10 +7,12 @@ import { editNote, noteMarkdown, noteStore, noteTitle, type Note } from '../note
 import { capTextGrowth } from '../capText';
 import { fileStem } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
+import { createDeck } from '../decks';
 import { printViaBrowser, whenInPrintArea } from '../print';
 import { useSaveProblem } from '../saveHealth';
 import EmptyState from './EmptyState';
 import FolderPicker from './FolderPicker';
+import type { ToastValue } from './Toast';
 import Markdown from './Markdown';
 import { NotePrintSheet, PrintArea } from './PrintSheets';
 import '../styles/library.css';
@@ -28,6 +30,7 @@ export type NotePageProps = {
   onAsk?: (note: Note) => void;
   onMakeWithAi?: (note: Note) => void;
   onDeleted: (note: Note) => void;
+  showToast: (t: ToastValue) => void;
 };
 
 /** Run after this render, so selection lands on the text just changed. */
@@ -42,7 +45,7 @@ const wordCount = (text: string): number => {
 };
 
 export default function NotePage(props: NotePageProps) {
-  const { noteId, sets, onBack, onMakeSet, onOpenSet, onAsk, onMakeWithAi, onDeleted } = props;
+  const { noteId, sets, onBack, onMakeSet, onOpenSet, onAsk, onMakeWithAi, onDeleted, showToast } = props;
   const notes = noteStore.useAll();
   const note = notes.find((n) => n.id === noteId);
   // Local text mirrors the store while typing. It starts from the store (never
@@ -185,6 +188,21 @@ export default function NotePage(props: NotePageProps) {
 
   const exportMd = () => {
     downloadTextFile(`${fileStem(noteTitle(current()))}.md`, `${noteMarkdown(current())}\n`);
+  };
+
+  /** Slides from this note, made on this device (no AI), saved in its folder and opened. The note is never changed. */
+  const makePresentation = async () => {
+    try {
+      const { noteToDeck } = await import('../noteToDeck');
+      const { spec, omittedSlides, omittedHeadings } = noteToDeck(current());
+      if (!spec) return showToast({ text: 'This note is empty. Write something first, then make a presentation.' });
+      const deck = createDeck({ spec, folderId: note.folderId });
+      if (!deck) return showToast({ text: 'Couldn’t save the presentation. Storage may be full.' });
+      if (omittedSlides > 0) showToast({ text: `This note is longer than a presentation can hold. The last ${omittedSlides === 1 ? 'slide was' : `${omittedSlides} slides were`} left out, from “${omittedHeadings[0]}” on.` });
+      window.location.hash = `#/deck/${deck.id}`;
+    } catch {
+      showToast({ text: 'Couldn’t make a presentation from this note.' });
+    }
   };
 
   const printNote = () => {
@@ -349,6 +367,9 @@ export default function NotePage(props: NotePageProps) {
             Make with AI
           </button>
         )}
+        <button type="button" className="btn btn-outline" onClick={() => void makePresentation()}>
+          Make a presentation
+        </button>
         <span className="grow" />
         <button type="button" className="btn btn-link" onClick={printNote}>
           Print
