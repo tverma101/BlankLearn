@@ -76,6 +76,11 @@ describe('AI providers (bring your own key)', () => {
     expect(JSON.parse(String(init.body)).model).toBe('gpt-5-mini');
   });
 
+  it('surfaces a streamed error sent as a plain string', async () => {
+    await expect(collect(base, sseResponse(['data: {"error":"provider exploded"}\n\n']))).rejects.toThrow(/provider exploded/);
+    expect(readDelta('openai', { data: '{"error":"provider exploded"}' })).toEqual({ error: 'provider exploded' });
+  });
+
   it('reads a whole Anthropic message when the stream request was ignored', async () => {
     const body = JSON.stringify({
       id: 'msg_1',

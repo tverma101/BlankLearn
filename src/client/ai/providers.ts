@@ -607,6 +607,10 @@ function contentText(value: unknown): string {
     .join('');
 }
 
+/** A streamed error message: an object with a message, or a plain string (some compatible servers send the latter). */
+const streamError = (value: Record<string, unknown>): string | undefined =>
+  isRecord(value.error) && typeof value.error.message === 'string' ? value.error.message : typeof value.error === 'string' && value.error ? value.error : undefined;
+
 /** Text (or an error) carried by one streamed event. */
 export function readDelta(provider: ProviderId, event: SseEvent): { text?: string; error?: string; done?: boolean } {
   if (event.data === '[DONE]') return { done: true };
@@ -617,7 +621,7 @@ export function readDelta(provider: ProviderId, event: SseEvent): { text?: strin
     return {};
   }
   if (!isRecord(value)) return {};
-  const error = isRecord(value.error) && typeof value.error.message === 'string' ? value.error.message : undefined;
+  const error = streamError(value);
   if (error) return { error };
   const wire = providerInfo(provider).wire;
   if (wire === 'anthropic') {
@@ -759,7 +763,7 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
       return [];
     }
     if (!isRecord(value)) return [];
-    const error = isRecord(value.error) && typeof value.error.message === 'string' ? value.error.message : undefined;
+    const error = streamError(value);
     if (error) return [{ type: 'error', message: error }];
     const out: StreamEvent[] = [];
     const wire = providerInfo(provider).wire;
