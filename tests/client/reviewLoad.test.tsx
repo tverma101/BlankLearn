@@ -259,6 +259,33 @@ describe('review quiz questions (#281)', () => {
     expect(onAsk).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ text: expect.stringContaining('Which organelle makes ATP?') }));
   });
 
+  it('renders quiz Markdown in review, as the quiz page does', async () => {
+    const day = today();
+    const quiz = createQuiz({
+      title: 'Rich quiz',
+      questions: [
+        {
+          prompt: 'Which organelle makes `ATP`?',
+          choices: ['**Nucleus**', '**Mitochondria**'],
+          answer: 1,
+          why: '**Mitochondria** make ATP.'
+        }
+      ]
+    })!;
+    recordQuizOutcomes(quiz.id, [{ question: 0, correct: false }], day - 1, 100);
+    installCardsFetch(new Set());
+    renderReview([SET_A], { quizzes: quizStore.all() });
+    const prompt = await screen.findByText(/Which organelle makes/);
+    expect(prompt.textContent).toBe('Which organelle makes ATP?');
+    fireEvent.click(screen.getByRole('button', { name: /Nucleus/ }));
+    expect(screen.getByText(/was the right answer/)).toBeTruthy();
+    expect(document.querySelector('.quiz-choice.is-right .quiz-choice-text')?.textContent).toBe('Mitochondria');
+    expect(document.querySelector('.learn-feedback')?.textContent).not.toContain('**');
+    fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+    expect(await screen.findByText('Review done: 0 of 1 right.')).toBeTruthy();
+    expect(screen.getByText(/Right answer:/).textContent).not.toContain('**');
+  });
+
   it('interleaves due quiz questions with due cards in one sitting', async () => {
     const day = today();
     const quiz = makeDueQuiz(day - 1);

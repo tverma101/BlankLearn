@@ -9,6 +9,7 @@ import { dueQuizQuestions, nextQuizDueDay, quizStore, recordQuizOutcomes, type Q
 import { permFor } from '../quizShuffle';
 import { addAttempt, loadProgress, updateStoredProgress } from '../studyStore';
 import Md from './Md';
+import RichText from './RichText';
 import EmptyState from './EmptyState';
 import { EXPLAIN_MISSES, missContext, missesContext, WHY_WRONG, type AskContext, type OnAsk } from '../ai/ask';
 import '../styles/quiz.css';
@@ -447,8 +448,12 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
                 </li>
               ) : (
                 <li key={itemKey(it)} className="lead card-row is-plain">
-                  <span className="lead-title">{it.question.prompt}</span>
-                  <span className="card-def">Right answer: {it.question.choices[it.question.answer]}</span>
+                  <span className="lead-title">
+                    <RichText inline>{it.question.prompt}</RichText>
+                  </span>
+                  <span className="card-def">
+                    Right answer: <RichText inline>{it.question.choices[it.question.answer] as string}</RichText>
+                  </span>
                 </li>
               )
             )}
@@ -502,7 +507,7 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
               )}
             </p>
             <p className="learn-prompt" id="review-prompt" tabIndex={-1} ref={quizPromptRef}>
-              {current.question.prompt}
+              <RichText inline>{current.question.prompt}</RichText>
             </p>
             <ol className="quiz-choices">
               {quizPerm.map((choiceIndex, displayPos) => {
@@ -520,7 +525,9 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
                       <span className="quiz-choice-key" aria-hidden="true">
                         {LETTERS[displayPos]}
                       </span>
-                      <span className="quiz-choice-text">{choice}</span>
+                      <span className="quiz-choice-text">
+                        <RichText inline>{choice}</RichText>
+                      </span>
                       {check && isRight && (
                         <span className="quiz-choice-mark" aria-hidden="true">
                           ✓
@@ -549,12 +556,25 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
                   {check.correct ? (
                     <p>
                       <strong>{check.overridden ? 'Marked right.' : 'Right.'}</strong>
-                      {current.question.why ? ` ${current.question.why}` : ''}
+                      {current.question.why ? (
+                        <>
+                          {' '}
+                          <RichText inline>{current.question.why}</RichText>
+                        </>
+                      ) : null}
                     </p>
                   ) : (
                     <p>
-                      <strong>{check.expected}</strong> was the right answer.
-                      {current.question.why ? ` ${current.question.why}` : ''}
+                      <strong>
+                        <RichText inline>{check.expected}</RichText>
+                      </strong>{' '}
+                      was the right answer.
+                      {current.question.why ? (
+                        <>
+                          {' '}
+                          <RichText inline>{current.question.why}</RichText>
+                        </>
+                      ) : null}
                     </p>
                   )}
                 </div>
