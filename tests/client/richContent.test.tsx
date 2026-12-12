@@ -6,6 +6,7 @@ import { addedCardId, applyCardEdits } from '../../src/core/facts';
 import { quizFromReply } from '../../src/client/ai/quizBlock';
 import { withExtras } from '../../src/client/ai/quizExtras';
 import { cleanCardField } from '../../src/client/cardIO';
+import CodeBlock from '../../src/client/components/CodeBlock';
 import Markdown from '../../src/client/components/Markdown';
 import Md from '../../src/client/components/Md';
 import QuizPage from '../../src/client/components/QuizPage';
@@ -75,6 +76,21 @@ describe('code', () => {
     expect(addedCardId('Loop', text)).toBe(addedCardId('Loop', text.replace(/\s+/g, ' ')));
     const { container } = render(<Md>{want}</Md>);
     await vi.waitFor(() => expect(container.querySelector('.md-code')?.textContent).toBe(CODE));
+  });
+
+  it('copies code without throwing when the Clipboard API is unavailable', async () => {
+    Object.defineProperty(window.navigator, 'clipboard', { value: undefined, configurable: true });
+    const execCommand = vi.fn(() => true);
+    Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true });
+    render(<CodeBlock code="print(1)" lang="py" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+    await vi.waitFor(() => expect(execCommand).toHaveBeenCalledWith('copy'));
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Copy code' }).textContent).toContain('Copied'));
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(window.navigator, 'clipboard', { value: { writeText }, configurable: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('print(1)'));
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Copy code' }).textContent).toContain('Copied'));
   });
 
   it('still collapses everything else', () => {
