@@ -110,15 +110,16 @@ const MAKE_JSON_PART_SCHEMA: Record<MakePart, Record<string, unknown>> = {
       title: { type: 'string' },
       theme: { type: 'string', enum: [...DECK_THEMES] },
       slides: {
+        // No maxItems: strict structured-output modes on some providers reject it.
+        // The reader clamps to the deck store's caps instead.
         type: 'array',
-        maxItems: MAX_DECK_SLIDES,
         items: {
           type: 'object',
           additionalProperties: false,
           properties: {
             title: { type: 'string' },
             subtitle: { type: 'string' },
-            points: { type: 'array', maxItems: DECK_MAX_POINTS, items: { type: 'string' } },
+            points: { type: 'array', items: { type: 'string' } },
             body: { type: 'string' },
             quote: { type: 'string' },
             by: { type: 'string' },
