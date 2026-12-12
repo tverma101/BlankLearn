@@ -51,6 +51,7 @@ describe('AI providers (bring your own key)', () => {
     expect(buildRequest({ ...base, provider: 'custom', baseUrl: 'http://localhost:11434/v1/' }).url).toBe('http://localhost:11434/v1/chat/completions');
     expect(buildRequest({ ...base, provider: 'anthropic' }).init.headers['anthropic-dangerous-direct-browser-access']).toBe('true');
     expect(buildRequest({ ...base, provider: 'gemini', model: 'gemini-x' }).url).toContain('/models/gemini-x:streamGenerateContent?alt=sse');
+    expect(buildRequest({ ...base, provider: 'gemini', model: 'models/gemini-x' }).url).toContain('/models/gemini-x:streamGenerateContent?alt=sse');
     // A custom server without a key gets no Authorization header.
     expect(buildRequest({ ...base, provider: 'custom', apiKey: '', baseUrl: 'http://x/v1' }).init.headers.authorization).toBeUndefined();
   });

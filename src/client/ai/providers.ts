@@ -525,7 +525,7 @@ export function buildRequest(req: ChatRequest): { url: string; init: { method: '
       };
     case 'gemini':
       return {
-        url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
+        url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.replace(/^models\//, ''))}:streamGenerateContent?alt=sse`,
         init: {
           method: 'POST',
           headers: { ...json, 'x-goog-api-key': req.apiKey },
