@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { MAX_CARDS, type StudyCard } from '../../core/facts';
 import { addProblem, editProblem, plainTerm as plainKey, type CardPair } from '../cardIO';
 import { printViaBrowser } from '../print';
-import { saveMedia } from '../media';
+import { saveMedia, sweepOrphanMedia } from '../media';
 import ImportPanel from './ImportPanel';
 import OcclusionMaker from './OcclusionMaker';
 import Md from './Md';
@@ -324,7 +324,11 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
             onAdd(pairs);
             setOccluding(false);
           }}
-          onCancel={() => setOccluding(false)}
+          onCancel={() => {
+            setOccluding(false);
+            // A picture picked for boxes that were never added is unreferenced.
+            sweepOrphanMedia();
+          }}
         />
       )}
       {importing && (
@@ -378,7 +382,10 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
                     onEdit(card, next);
                     setEditing(null);
                   },
-                  () => setEditing(null),
+                  () => {
+                    setEditing(null);
+                    sweepOrphanMedia();
+                  },
                   card
                 )}
               </li>
@@ -420,7 +427,10 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
                 onAdd([next]);
                 setDraft({ term: '', definition: '' });
               },
-              () => setAdding(false)
+              () => {
+                setAdding(false);
+                sweepOrphanMedia();
+              }
             )}
           </li>
         )}

@@ -6,7 +6,7 @@
 
 import { clientStorage } from './clientStorage';
 import { newId } from './collection';
-import { persist } from './saveHealth';
+import { persist, unsavedEntries } from './saveHealth';
 
 export const MEDIA_PREFIX = 'blanklearn:media:v1:';
 export const MEDIA_KEY_PATTERN = /^blanklearn:media:v1:[a-z0-9]{6,24}$/;
@@ -19,6 +19,8 @@ type StoredMedia = {
   v: 1;
   mime: string;
   data: string;
+  /** When the image was stored; the orphan sweep spares fresh images (see below). */
+  at?: number;
 };
 
 export type MediaReference = {
@@ -79,7 +81,7 @@ export async function saveMedia(blob: Blob, name = 'image'): Promise<{ id: strin
   const data = await base64For(out);
   if (data.length > MAX_STORED_BASE64_CHARS) throw new Error('That image stays too large after resizing. Crop or compress it first.');
   const id = newId();
-  const stored: StoredMedia = { v: 1, mime: out.type || 'image/png', data };
+  const stored: StoredMedia = { v: 1, mime: out.type || 'image/png', data, at: Date.now() };
   // Through the same save path as every collection: a refused write (full
   // storage) stays pending for the "Not saved" banner and its retry, instead
   // of throwing the browser's raw quota error into the card editor.
@@ -165,6 +167,62 @@ export function mediaAssetsForMarkdown(texts: readonly string[]): Record<string,
 /** True when a backup row is exactly the stored payload for the media id in its key. */
 export function validMediaSnapshot(key: string, value: unknown): boolean {
   return typeof value === 'string' && MEDIA_KEY_PATTERN.test(key) && value.length <= 1_000_000 && parseMediaAsset(value) !== null;
+}
+
+/** How long a just-stored image is spared the orphan sweep: the maker may still be labelling it, and another tab may be about to reference it. */
+const ORPHAN_GRACE_MS = 15 * 60_000;
+
+/**
+ * Delete stored images that nothing references any more, and return how many
+ * went. Deleting a set or card used to strand its pictures forever, filling
+ * the quota and riding along in every backup. A reference counts anywhere
+ * it can live: stored values, writes still pending in the save banner, and
+ * other tabs' write journals. Fresh images are spared (see the grace above);
+ * callers that offer Undo snapshot the payloads first and restore them.
+ */
+export function sweepOrphanMedia(): number {
+  const referenced = new Set<string>();
+  const scan = (text: string | null) => {
+    if (!text) return;
+    for (const match of text.matchAll(/media:([a-z0-9]{6,24})/g)) referenced.add(match[1] as string);
+  };
+  const mediaKeys: string[] = [];
+  for (let i = 0; i < clientStorage.length; i += 1) {
+    const key = clientStorage.key(i);
+    if (!key) continue;
+    if (MEDIA_KEY_PATTERN.test(key)) mediaKeys.push(key);
+    else scan(clientStorage.getItem(key));
+  }
+  for (const value of Object.values(unsavedEntries())) scan(value);
+  try {
+    const local = globalThis.localStorage;
+    for (let i = 0; i < local.length; i += 1) {
+      const key = local.key(i);
+      if (key?.startsWith('blanklearn-journal:v1:')) scan(local.getItem(key));
+    }
+  } catch {
+    // Journals are a bonus source of references, never required.
+  }
+  let removed = 0;
+  for (const key of mediaKeys) {
+    const id = key.slice(MEDIA_PREFIX.length);
+    if (referenced.has(id)) continue;
+    let fresh = false;
+    try {
+      const entry = JSON.parse(clientStorage.getItem(key) ?? '') as Partial<StoredMedia>;
+      fresh = typeof entry.at === 'number' && Date.now() - entry.at < ORPHAN_GRACE_MS;
+    } catch {
+      // An unreadable entry is not protected by its age either way.
+    }
+    if (fresh) continue;
+    try {
+      clientStorage.removeItem(key);
+      removed += 1;
+    } catch {
+      // A refused removal leaves the orphan for the next sweep.
+    }
+  }
+  return removed;
 }
 
 /** Restore media rows from a set backup. Unknown or malformed rows are ignored. */

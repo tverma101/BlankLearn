@@ -33,7 +33,7 @@ import type { ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, msUntilNextDay, quizzesDueCount, recordOutcomes, today } from './progress';
 import { childFolders, createFolder, createFolderPath, folderPath, folderStore } from './folders';
 import { examSettingsForSet, validExamCapacity, validExamDate } from './exam';
-import { restoreMediaAssets } from './media';
+import { mediaAssetsForMarkdown, restoreMediaAssets, sweepOrphanMedia } from './media';
 import type { ImportedCardGroup } from './importFiles';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { createQuiz, quizStore, type QuizQuestion } from './quizzes';
@@ -627,7 +627,18 @@ export default function App() {
     (ids: readonly string[]) => {
       const progress = new Map<string, SetProgress>(ids.map((id) => [id, loadProgress(id)]));
       const before = recent;
+      // Card images belonging to these sets, kept so Undo can put them back
+      // after the delete sweep below has removed unreferenced pictures.
+      const texts: string[] = [];
+      for (const row of before) {
+        if (!ids.includes(row.id)) continue;
+        texts.push(row.sourceMarkdown);
+        const edits = progress.get(row.id)?.edits;
+        for (const pair of [...(edits?.added ?? []), ...Object.values(edits?.changed ?? {})]) texts.push(pair.term, pair.definition);
+      }
+      const media = mediaAssetsForMarkdown(texts);
       return () => {
+        restoreMediaAssets(media);
         progress.forEach((p, id) => saveProgress(id, p));
         // Put the sets back where they were, keeping any made since.
         updateRecent((list) => {
@@ -662,6 +673,9 @@ export default function App() {
     setPickUpHidden([]);
     setAnswersBySet({});
     answersBySetRef.current = {};
+    // No Undo here (Settings confirms first), so pictures only these sets
+    // used go with them instead of filling the quota forever.
+    sweepOrphanMedia();
     // The open set was one of them: close it so it isn't restored or studied into new progress. The draft stays.
     if (activeSetId && ids.includes(activeSetId)) {
       resetExercise();
@@ -725,6 +739,9 @@ export default function App() {
         return next;
       });
       updateRecent((list) => list.filter((item) => !ids.includes(item.id)));
+      // Pictures only the deleted sets used go now; Undo restores them from
+      // the snapshot snapshotSets kept (see there).
+      sweepOrphanMedia();
       if (closesOpen) {
         resetExercise();
         setSource('');

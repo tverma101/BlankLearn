@@ -3,10 +3,11 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildFullBackup } from '../../src/client/backup';
 import MdBody from '../../src/client/components/MdBody';
-import { mediaAssetsForMarkdown, mediaDataUrl, mediaKey, occlusionMarkdown, parseMediaReference, restoreMediaAssets, saveMedia } from '../../src/client/media';
+import { mediaAssetsForMarkdown, mediaDataUrl, mediaKey, occlusionMarkdown, parseMediaReference, restoreMediaAssets, saveMedia, sweepOrphanMedia } from '../../src/client/media';
 import { buildBackup, parseBackup } from '../../src/client/cardIO';
 import { applyCardEdits } from '../../src/core/facts';
-import { resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
+import { persist, resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
+import { clientStorage } from '../../src/client/clientStorage';
 
 const imageFile = () => new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'cell diagram.png', { type: 'image/png' });
 
@@ -45,6 +46,42 @@ describe('card media (#286)', () => {
     expect(await retryUnsaved()).toBe(true);
     expect(mediaDataUrl(saved!.id)).toMatch(/^data:image\/png;base64,/);
     resetSaveHealth();
+  });
+
+  it('sweeps images no card references and keeps the ones still referenced', async () => {
+    const kept = await saveMedia(imageFile(), 'kept.png');
+    const orphaned = await saveMedia(imageFile(), 'orphaned.png');
+    // Backdate both past the grace window so only references decide.
+    for (const id of [kept.id, orphaned.id]) {
+      const entry = JSON.parse(clientStorage.getItem(mediaKey(id))!) as { at?: number };
+      clientStorage.setItem(mediaKey(id), JSON.stringify({ ...entry, at: 0 }));
+    }
+    clientStorage.setItem('blanklearn:set:v1:abc12345', JSON.stringify({ edits: { added: [{ term: kept.markdown, definition: 'Kept' }] } }));
+
+    expect(sweepOrphanMedia()).toBe(1);
+    expect(mediaDataUrl(kept.id)).toMatch(/^data:image\/png;base64,/);
+    expect(mediaDataUrl(orphaned.id)).toBeNull();
+
+    // A reference that exists only in a not-yet-saved write still protects its image.
+    const pending = await saveMedia(imageFile(), 'pending.png');
+    const entry = JSON.parse(clientStorage.getItem(mediaKey(pending.id))!) as { at?: number };
+    clientStorage.setItem(mediaKey(pending.id), JSON.stringify({ ...entry, at: 0 }));
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    });
+    try {
+      expect(persist('blanklearn:set:v1:def67890', () => JSON.stringify({ term: pending.markdown }))).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(sweepOrphanMedia()).toBe(0);
+    expect(mediaDataUrl(pending.id)).toMatch(/^data:image\/png;base64,/);
+  });
+
+  it('keeps a just-saved image the sweep cannot yet tell apart from one still being labelled', async () => {
+    const fresh = await saveMedia(imageFile(), 'fresh.png');
+    expect(sweepOrphanMedia()).toBe(0);
+    expect(mediaDataUrl(fresh.id)).toMatch(/^data:image\/png;base64,/);
   });
 
   it('keeps code and math delimiters in a filename out of the alt text', async () => {
