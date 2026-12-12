@@ -150,6 +150,35 @@ describe('speech utility', () => {
     expect(spokenText('Mitochondria ![diagram](media:abcdef12)')).toBe('Mitochondria');
   });
 
+  it('reads a long text in short chunks, in order, ending once', () => {
+    const { synth, spoken } = installSpeech();
+    const sentence = 'The cell makes energy in its mitochondria every day.';
+    const long = Array.from({ length: 6 }, () => sentence).join(' ');
+    const end = vi.fn();
+    expect(speakText(long, { onEnd: end }, synth, (t) => new FakeUtterance(t))).toBe(true);
+    expect(spoken).toHaveLength(1);
+    let guard = 0;
+    while (end.mock.calls.length === 0 && guard < 10) {
+      spoken[spoken.length - 1]!.onend?.();
+      guard += 1;
+    }
+    expect(end).toHaveBeenCalledTimes(1);
+    expect(spoken.length).toBeGreaterThan(1);
+    for (const u of spoken) expect(u.text.length).toBeLessThanOrEqual(180);
+    expect(spoken.map((u) => u.text).join(' ')).toBe(long);
+  });
+
+  it('stopping speech does not start the next chunk', () => {
+    const { synth, spoken } = installSpeech();
+    const end = vi.fn();
+    const long = Array.from({ length: 6 }, () => 'The cell makes energy in its mitochondria every day.').join(' ');
+    speakText(long, { onEnd: end }, synth, (t) => new FakeUtterance(t));
+    cancelSpeech(synth);
+    spoken[0]!.onend?.();
+    expect(spoken).toHaveLength(1);
+    expect(end).not.toHaveBeenCalled();
+  });
+
   it('controls show until voices settle empty, then hide; identical with no engine', () => {
     expect(showSpeechControls({ supported: true, voices: [], loaded: false })).toBe(true);
     expect(showSpeechControls({ supported: true, voices: [], loaded: true })).toBe(false);
