@@ -1,0 +1,108 @@
+/* Memory game: a face-down concentration board. Colours come from
+   styles.css variables, so the dark and light themes keep the same
+   contrast; matched and wrong states also carry text, never colour alone. */
+
+.memory-intro { display: flex; flex-direction: column; gap: 12px; }
+.memory-pairs { margin: 0; padding: 0; border: 0; }
+.memory-pairs legend {
+  margin: 0 0 6px;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--fg-2);
+}
+.memory-pairs label { display: inline-flex; align-items: center; gap: 7px; margin-right: 18px; font-size: 14px; cursor: pointer; }
+.memory-pairs input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
+
+.memory-game { display: flex; flex-direction: column; gap: 12px; }
+.memory-bar { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.memory-time { font-variant-numeric: tabular-nums; font-size: 34px; }
+.memory-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.memory-tile {
+  display: block;
+  height: 122px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+  perspective: 600px;
+}
+.memory-tile.is-matched { cursor: default; }
+.memory-inner {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 350ms ease;
+}
+.memory-tile.is-flipped .memory-inner { transform: rotateY(180deg); }
+.memory-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.memory-back {
+  background-color: var(--card-strong);
+  background-image:
+    radial-gradient(circle at 1px 1px, var(--dot) 0.5px, transparent 0.85px),
+    radial-gradient(circle at 6px 6px, var(--dot) 0.5px, transparent 0.85px);
+  background-size: 10px 10px;
+}
+.memory-tile:not(.is-flipped):hover .memory-back { box-shadow: inset 0 0 0 1px var(--fg-2); }
+.memory-back-mark { font: 600 26px/1 var(--font-mono); color: var(--fg-3); }
+.memory-front { transform: rotateY(180deg); }
+.memory-tile.is-flipped:not(.is-matched):not(.is-wrong) .memory-front { box-shadow: inset 0 0 0 2px var(--blue); }
+.memory-tile.is-matched .memory-front { background: var(--ok-bg); box-shadow: inset 0 0 0 2px var(--ok); }
+.memory-tile.is-wrong .memory-front { background: var(--bad-bg); box-shadow: inset 0 0 0 2px var(--bad); }
+.memory-side {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.memory-text {
+  display: -webkit-box;
+  max-width: 100%;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: center;
+  font: 500 13px/1.4 var(--font-body);
+  color: var(--fg);
+}
+.memory-front.is-term .memory-text { font-weight: 600; font-size: 14px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .memory-inner { transition: none; }
+}
+
+@media (max-width: 640px) {
+  .memory-tile { height: 106px; }
+  .memory-face { padding: 8px; }
+  .memory-text { font-size: 12px; }
+  .memory-front.is-term .memory-text { font-size: 13px; }
+}

@@ -26,9 +26,12 @@ const Recall = lazy(() => import('./Recall'));
 // Practice test is a whole screen of its own; loading it lazily like Recall
 // keeps it out of the initial bundle (the budget has ~600 B of headroom).
 const PracticeTest = lazy(() => import('./PracticeTest'));
+// Memory is a board of its own; lazily loaded like Recall and Practice test
+// so the deal and the board stay out of the initial bundle.
+const Memory = lazy(() => import('./Memory'));
 
 /** A set's home (overview) or one of its study modes, each on its own page. */
-export type Mode = 'overview' | 'blanks' | 'flashcards' | 'learn' | 'test' | 'match' | 'arcade' | 'blocks' | 'recall';
+export type Mode = 'overview' | 'blanks' | 'flashcards' | 'learn' | 'test' | 'match' | 'memory' | 'arcade' | 'blocks' | 'recall';
 export type StudyModeId = Exclude<Mode, 'overview'>;
 /**
  * The study modes, each named with the learning method it uses. Spaced review
@@ -40,6 +43,7 @@ export const MODES: ReadonlyArray<{ id: StudyModeId; label: string; blurb: strin
   { id: 'learn', label: 'Learn', blurb: 'Short rounds until every card is mastered.', method: 'Mastery learning', why: 'Cards move from multiple choice to typed answers, and missed ones come back until you get them.' },
   { id: 'test', label: 'Test', blurb: 'A practice test, graded at the end.', method: 'Retrieval practice', why: 'Mixed question types under test conditions show what you actually know.' },
   { id: 'match', label: 'Match', blurb: 'Pair terms and definitions against the clock.', method: 'Speed drill', why: 'Fast pairing builds quick, automatic links between a term and its meaning.' },
+  { id: 'memory', label: 'Memory', blurb: 'Flip face-down tiles to find each pair.', method: 'Concentration', why: 'Hunting for a pair you cannot see yet makes you hold term and meaning together in mind.' },
   { id: 'arcade', label: 'Arcade', blurb: 'Pick the right answer before it lands.', method: 'Timed drill', why: 'Answering under a gentle clock turns slow recognition into quick recall.' },
   { id: 'blocks', label: 'Blocks', blurb: 'Right answers earn pieces. Clear lines to score.', method: 'Block puzzle', why: 'Earning each piece keeps you answering, and placing it well keeps the pressure on.' },
   { id: 'recall', label: 'Recall', blurb: 'Write all you remember, then see what you left out.', method: 'Free recall', why: 'Pulling everything from memory with no cues is the hardest and most durable kind of practice.' }
@@ -51,6 +55,7 @@ export const MODE_COLOR: Record<StudyModeId, string> = {
   learn: 'c-violet',
   test: 'c-mint',
   match: 'c-amber',
+  memory: 'c-sky',
   arcade: 'c-rose',
   blocks: 'c-teal',
   recall: 'c-coral'
@@ -320,6 +325,8 @@ function modeStat(id: StudyModeId, study: StudySetState, blanks: { answered: num
       return progress.testBest === null ? 'not taken yet' : `best ${progress.testBest}%`;
     case 'match':
       return progress.matchBest === null ? 'not played yet' : `best ${formatTenths(progress.matchBest)}`;
+    case 'memory':
+      return progress.memoryBest == null ? 'not played yet' : `best ${formatTenths(progress.memoryBest)}`;
     case 'arcade':
       return progress.arcadeBest == null ? 'not played yet' : `best ${progress.arcadeBest}`;
     case 'blocks':
@@ -589,6 +596,17 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
         onFinish={(score) => updateProgress((p) => ({ ...p, blocksBest: Math.max(p.blocksBest ?? 0, score) }))}
         onRoundDone={(round) => updateProgress((p) => addAttempt(p, { at: Date.now(), mode: 'blocks', ...round }))}
       />
+    );
+  }
+  if (mode === 'memory') {
+    return (
+      <Suspense fallback={<CardsLoading />}>
+        <Memory
+          cards={cards}
+          best={progress.memoryBest ?? null}
+          onFinish={(tenths) => updateProgress((p) => ({ ...p, memoryBest: p.memoryBest == null ? tenths : Math.min(p.memoryBest, tenths) }))}
+        />
+      </Suspense>
     );
   }
   return (

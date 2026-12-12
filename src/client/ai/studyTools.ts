@@ -386,7 +386,7 @@ const createSetFromQuiz: RegisteredTool<{ quizId: string; title?: string; folder
 };
 
 const HREF_PATTERN =
-  /^#\/(?:library|review|dashboard|ask|create|settings(?:\/(?:general|study|data|ai|about))?|folder\/[a-z0-9]{1,40}|note\/[a-z0-9]{1,40}|quiz\/[a-z0-9]{1,40}|set\/[0-9a-z]{1,40}(?:\/(?:blanks|flashcards|learn|test|match|arcade|blocks|recall))?)?$/;
+  /^#\/(?:library|review|dashboard|ask|create|settings(?:\/(?:general|study|data|ai|about))?|folder\/[a-z0-9]{1,40}|note\/[a-z0-9]{1,40}|quiz\/[a-z0-9]{1,40}|set\/[0-9a-z]{1,40}(?:\/(?:blanks|flashcards|learn|test|match|memory|arcade|blocks|recall))?)?$/;
 
 const openScreen: RegisteredTool<{ destination: string }> = {
   name: 'open_screen',

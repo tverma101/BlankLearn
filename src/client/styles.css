@@ -17,6 +17,7 @@
   --coral: #ff6b4a;
   --rose: #ff5c8a;
   --teal: #2dd4bf;
+  --sky: #4cc3ff;
   --lime-soft: #222b05;
   --cobalt-soft: #0c1b3f;
   --violet-soft: #230f40;
@@ -25,6 +26,7 @@
   --coral-soft: #2e100a;
   --rose-soft: #2e0a16;
   --teal-soft: #04231e;
+  --sky-soft: #072a3d;
   --on-mode: #0a0e0c;
 
   --blue: #5b8cff;
@@ -93,6 +95,7 @@
   --coral-soft: #fff1ed;
   --rose-soft: #fff0f4;
   --teal-soft: #e6faf6;
+  --sky-soft: #e3f5ff;
   /* Link/meter text: #2f6fff is only 4.3:1 on light surfaces; this passes AA as text here. */
   --blue: #1d4ed8;
   --blue-hover: #1546c2;
@@ -140,6 +143,7 @@
 .c-coral { --c: var(--coral); --soft: var(--coral-soft); }
 .c-rose { --c: var(--rose); --soft: var(--rose-soft); }
 .c-teal { --c: var(--teal); --soft: var(--teal-soft); }
+.c-sky { --c: var(--sky); --soft: var(--sky-soft); }
 .c-ink { --c: var(--line-strong); --soft: var(--card); }
 
 * { box-sizing: border-box; }
@@ -984,7 +988,7 @@ kbd + kbd { margin-left: 2px; }
 .set-count { margin-left: auto; white-space: nowrap; }
 .mode-grid {
   display: grid;
-  /* Eight modes fill two rows of four. */
+  /* Nine modes fill two rows of four, plus one. */
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px;
   margin: 8px 0 0;

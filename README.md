@@ -71,10 +71,11 @@ sidebar, or pick System in Settings to follow your device.
 - Edit blanks: remove a blank or blank any word or phrase; answers you typed are kept.
 - Open .md, .txt, .pdf or .docx files; PDF and Word text is read in the browser.
 - Study sets: cards are extracted from your notes (definitions, `Term: definition`
-  lists, tables and bold key terms) and studied in eight modes, each built on a
+  lists, tables and bold key terms) and studied in nine modes, each built on a
   well-tested learning method: notes (cloze deletion), flashcards (active
   recall), learn (mastery learning), practice test (retrieval practice), a
-  timed match game (speed drill), an arcade round and a block puzzle where
+  timed match game (speed drill), a face-down memory game (flip tiles to find
+  each pair), an arcade round and a block puzzle where
   right answers earn the pieces (misses in both games feed Review), and recall (free recall: pick a part of your notes,
   read it, type over it like a typing tutor, then hide it and write what
   you remember; re-read only what you left out and rewrite until nothing is

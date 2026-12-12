@@ -167,7 +167,8 @@ export default function SetPage(props: SetPageProps) {
     cardCount === null ? null : `${cardCount} ${cardCount === 1 ? 'card' : 'cards'}`,
     cardCount ? `${masteredCount} mastered` : null,
     study.progress.testBest === null ? null : `test best ${study.progress.testBest}%`,
-    study.progress.matchBest === null ? null : `match best ${formatTenths(study.progress.matchBest)}`
+    study.progress.matchBest === null ? null : `match best ${formatTenths(study.progress.matchBest)}`,
+    study.progress.memoryBest == null ? null : `memory best ${formatTenths(study.progress.memoryBest)}`
   ]
     .filter(Boolean)
     .join(' · ');
