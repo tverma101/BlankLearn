@@ -341,7 +341,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
           <FolderPicker
             label="Folder"
             value={quiz.folderId}
-            onChange={(id) => quizStore.change(quiz.id, (q) => ({ ...q, folderId: id, updatedAt: Date.now() }))}
+            onChange={(id) => quizStore.change(quiz.id, (q) => ({ ...q, folderId: id }))}
           />
           <div className="quiz-controls">
             <label className="quiz-check">

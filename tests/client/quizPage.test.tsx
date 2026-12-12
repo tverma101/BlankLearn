@@ -325,6 +325,15 @@ describe('QuizPage editing and deleting', () => {
     expect(is(quiz.id)?.questions[0]?.prompt).toBe('What makes ATP?');
   });
 
+  it('moving a quiz to a folder does not make it look freshly edited', () => {
+    const quiz = seedQuiz();
+    quizStore.put({ ...quiz, updatedAt: 1000 });
+    renderPage(quiz.id);
+    fireEvent.change(screen.getByLabelText('Folder'), { target: { value: 'folder1' } });
+    expect(is(quiz.id)?.folderId).toBe('folder1');
+    expect(is(quiz.id)?.updatedAt).toBe(1000);
+  });
+
   it('does not revert a rename made elsewhere when the title field blurs untouched', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
