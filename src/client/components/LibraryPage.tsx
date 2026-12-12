@@ -293,7 +293,10 @@ export default function LibraryPage(props: LibraryPageProps) {
     applyMove(item, folderId);
     showToast({
       text: folderId ? `Moved ${item.title} to ${folderName(folderId)}.` : `Moved ${item.title} to Library.`,
-      undo: () => applyMove(item, before)
+      // Undo only if the item is still where this move put it.
+      undo: () => {
+        if (freshFolderOf(item.kind, item.id) === folderId) applyMove(item, before);
+      }
     });
   };
 
@@ -371,7 +374,10 @@ export default function LibraryPage(props: LibraryPageProps) {
     folderStore.change(folder.id, (f) => ({ ...f, parentId }));
     showToast({
       text: parentId ? `Moved folder ${folder.name} to ${folderName(parentId)}.` : `Moved folder ${folder.name} to Library.`,
-      undo: () => folderStore.change(folder.id, (f) => ({ ...f, parentId: before }))
+      undo: () => {
+        const cur = folderStore.get(folder.id);
+        if (cur && normFolder(cur.parentId) === parentId) folderStore.change(folder.id, (f) => ({ ...f, parentId: before }));
+      }
     });
   };
 
@@ -416,7 +422,10 @@ export default function LibraryPage(props: LibraryPageProps) {
       props.onMoveSets(moving.map((s) => s.id), folderId);
       showToast({
         text: folderId ? `Moved ${moving.length} sets to ${folderName(folderId)}.` : `Moved ${moving.length} sets to Library.`,
-        undo: () => before.forEach((b) => props.onMoveSets([b.id], b.folderId))
+        undo: () =>
+          before.forEach((b) => {
+            if (freshFolderOf('set', b.id) === folderId) props.onMoveSets([b.id], b.folderId);
+          })
       });
       return;
     }
@@ -1176,7 +1185,10 @@ export default function LibraryPage(props: LibraryPageProps) {
                   setSelected([]);
                   showToast({
                     text: folderId ? `Moved ${ids.length} sets to ${folderName(folderId)}.` : `Moved ${ids.length} sets to Library.`,
-                    undo: () => before.forEach((b) => props.onMoveSets([b.id], b.folderId))
+                    undo: () =>
+                      before.forEach((b) => {
+                        if (freshFolderOf('set', b.id) === folderId) props.onMoveSets([b.id], b.folderId);
+                      })
                   });
                 }}
               />

@@ -71,6 +71,17 @@ const pressUndo = (props: LibraryPageProps) =>
     toastOf(props).undo?.();
   });
 
+/** A moveSets that persists like App's, so fresh folder reads see the move. */
+const persistingMoveSets = () => (ids: readonly string[], folderId: string | null) => {
+  saveRecent(
+    loadRecent().map((s) => {
+      if (!ids.includes(s.id)) return s;
+      const { folderId: _gone, ...rest } = s;
+      return folderId ? { ...rest, folderId } : rest;
+    })
+  );
+};
+
 beforeEach(() => {
   localStorage.clear();
   resetSaveHealth();
@@ -634,6 +645,37 @@ describe('moving and deleting rows', () => {
     expect(quizStore.get(quiz.id)?.title).toBe('Cell quiz');
   });
 
+  it('a move Undo does not clobber a later move of the same note', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    const note = createNote({ title: 'Sunlight notes', body: 'plants' });
+    const { props } = setup({ sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Move Sunlight notes to folder' }));
+    fireEvent.change(screen.getByLabelText('Folder for Sunlight notes'), { target: { value: biology.id } });
+    expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
+    // The learner then files it into Chemistry instead.
+    act(() => noteStore.change(note.id, (n) => ({ ...n, folderId: chemistry.id })));
+
+    pressUndo(props);
+    expect(noteStore.get(note.id)?.folderId).toBe(chemistry.id);
+  });
+
+  it('a folder move Undo does not clobber a later move of that folder', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    const unit = createFolder('Unit 1', biology.id)!;
+    const { props } = setup({ folderId: biology.id, sets: [makeSet('Rivers')] });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Unit 1' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to…' }));
+    fireEvent.change(screen.getByLabelText('Move Unit 1 to folder'), { target: { value: '' } });
+    expect(folderStore.get(unit.id)?.parentId).toBeNull();
+    // The learner then puts Unit 1 under Chemistry instead.
+    act(() => folderStore.change(unit.id, (f) => ({ ...f, parentId: chemistry.id })));
+
+    pressUndo(props);
+    expect(folderStore.get(unit.id)?.parentId).toBe(chemistry.id);
+  });
+
   it('deletes a set through the lead, keeping its name', () => {
     const rivers = makeSet('Rivers');
     const { props } = setup({ sets: [rivers] });
@@ -691,6 +733,46 @@ describe('bulk actions', () => {
     fireEvent.click(bar().getByRole('button', { name: 'Delete' }));
     expect(props.onDeleteSets).toHaveBeenCalledWith([rivers.id]);
     expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+  });
+
+  it('a bulk move Undo does not clobber a later move of one set', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    saveRecent([makeSet('Rivers'), makeSet('Atoms')]);
+    const [rivers, atoms] = loadRecent();
+    const { props } = setup({ sets: [rivers!, atoms!], onMoveSets: persistingMoveSets() });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Atoms' }));
+    const bar = within(screen.getByRole('toolbar', { name: 'Selected sets' }));
+    fireEvent.click(bar.getByRole('button', { name: 'Move to…' }));
+    fireEvent.change(screen.getByLabelText('Move selected sets to folder'), { target: { value: biology.id } });
+    expect(loadRecent().every((s) => s.folderId === biology.id)).toBe(true);
+    // The learner then files Atoms into Chemistry.
+    act(() => saveRecent(loadRecent().map((s) => (s.id === atoms!.id ? { ...s, folderId: chemistry.id } : s))));
+
+    pressUndo(props);
+    expect(loadRecent().find((s) => s.id === rivers!.id)?.folderId).toBeUndefined();
+    expect(loadRecent().find((s) => s.id === atoms!.id)?.folderId).toBe(chemistry.id);
+  });
+
+  it('a drag move Undo does not clobber a later move of one ticked set', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    saveRecent([makeSet('Rivers'), makeSet('Atoms')]);
+    const [rivers, atoms] = loadRecent();
+    const { props } = setup({ sets: [rivers!, atoms!], onMoveSets: persistingMoveSets() });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Atoms' }));
+    const row = screen.getByText('Rivers').closest('li')!;
+    fireEvent.dragStart(row, { dataTransfer: { setData: vi.fn(), getData: vi.fn(() => '') } });
+    const card = screen.getByRole('button', { name: 'Biology' }).closest('.lib-folder')!;
+    fireEvent.drop(card, { dataTransfer: { getData: vi.fn(() => ''), setData: vi.fn() } });
+    expect(loadRecent().every((s) => s.folderId === biology.id)).toBe(true);
+    act(() => saveRecent(loadRecent().map((s) => (s.id === atoms!.id ? { ...s, folderId: chemistry.id } : s))));
+
+    pressUndo(props);
+    expect(loadRecent().find((s) => s.id === rivers!.id)?.folderId).toBeUndefined();
+    expect(loadRecent().find((s) => s.id === atoms!.id)?.folderId).toBe(chemistry.id);
   });
 });
 
