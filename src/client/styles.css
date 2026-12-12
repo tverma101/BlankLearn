@@ -1656,7 +1656,8 @@ textarea.text-input { resize: vertical; }
 }
 .blank-chip-x:hover, .blank-chip-x:focus-visible { background: var(--bad-bg); color: var(--bad-ink); }
 .cloze-document.is-editing { user-select: text; }
-.cloze-document.is-editing ::selection { background: var(--accent); color: var(--white); }
+.cloze-document.is-editing ::selection { background: var(--accent); color: var(--on-mode); }
+:root[data-theme='light'] .cloze-document.is-editing ::selection { color: var(--white); }
 
 @media (max-width: 640px) {
   .card-edit { grid-template-columns: minmax(0, 1fr); }
@@ -2030,7 +2031,9 @@ select.text-input { appearance: auto; cursor: pointer; }
   font-weight: 600;
   text-decoration: none;
 }
-.chat-md .app-link:hover { background: var(--accent); color: var(--white); }
+/* White on the dark theme's lighter accent is under AA; dark ink passes there, light theme keeps white. */
+.chat-md .app-link:hover { background: var(--accent); color: var(--on-mode); }
+:root[data-theme='light'] .chat-md .app-link:hover { color: var(--white); }
 .chat-actions { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
 .action-read { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--fg-3); font-size: 13px; }
 .action-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; transform: translateY(-1px); }
