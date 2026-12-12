@@ -313,6 +313,20 @@
     break-inside: avoid;
   }
 
+  /* The screen stylesheet sets white-space: pre on the <code> itself, which
+     beats the inherited wrap above: a long code line would run off the page
+     and lose its tail. Wrap the code element on paper. */
+  .print-notes .chat-md pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .print-area .md-code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-x: visible;
+  }
+
   .print-notes .chat-md table {
     display: table;
     width: 100%;

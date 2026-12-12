@@ -195,6 +195,18 @@ describe('print stylesheet', () => {
     expect(cellBlock).not.toContain('overflow: hidden');
   });
 
+  it('wraps long code lines on paper instead of clipping them at the edge', () => {
+    // Headless Chromium: the <code> inside a printed note's <pre> kept
+    // white-space: pre from the screen stylesheet (overriding the inherited
+    // pre-wrap), so a long code line ran off the page and its tail was lost.
+    const css = readFileSync(join(process.cwd(), 'src/client/styles/print.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const noteCode = css.match(/\.print-notes \.chat-md pre code\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(noteCode).toContain('white-space: pre-wrap');
+    const cardCode = css.match(/\.print-area \.md-code\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(cardCode).toContain('white-space: pre-wrap');
+    expect(cardCode).toContain('overflow-x: visible');
+  });
+
   it('keeps every card row the same height however long a card is', () => {
     // Headless Chromium: with flexible rows a 480-character definition
     // stretched its track, pushing the backs below it off the sheet (and
