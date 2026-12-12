@@ -250,8 +250,8 @@ export function useNavigation(deps: UseNavigationDeps) {
   }, []);
   // Each screen gets its own history entry. A set gets its address once its notes are known.
   const routeKey =
-    // "Not found" leaves the address as typed, so it can be checked or fixed.
-    view === 'notfound'
+    // "Not found" and a shared link leave the address as typed, so it can be checked or fixed.
+    view === 'notfound' || view === 'shared'
       ? null
       : view === 'set'
         ? openSetId
@@ -321,6 +321,7 @@ export function useNavigation(deps: UseNavigationDeps) {
     else if (view === 'set' && openSetId) title = `${mode === 'overview' ? quizTitle : `${modeLabel} · ${quizTitle}`} · BlankLearn`;
     else if (view === 'review') title = 'Review · BlankLearn';
     else if (view === 'notfound') title = 'Page not found · BlankLearn';
+    else if (view === 'shared') title = 'Shared link · BlankLearn';
     else if (view === 'dashboard') title = 'Dashboard · BlankLearn';
     else if (view === 'ask') title = 'Ask AI · BlankLearn';
     else if (view === 'create') title = 'Make with AI · BlankLearn';

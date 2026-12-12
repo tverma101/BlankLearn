@@ -51,7 +51,7 @@ export function focusFirstRetry(retryIds: readonly string[]) {
 }
 
 export type View = Route['view'];
-/** The folder, note, quiz or deck a route names. */
+/** The folder, note, quiz or deck a route names; a shared route carries its payload here. */
 export const routeItem = (route: Route): string | null =>
   route.view === 'folder'
     ? route.folderId
@@ -61,7 +61,9 @@ export const routeItem = (route: Route): string | null =>
         ? route.quizId
         : route.view === 'deck'
           ? route.deckId
-          : null;
+          : route.view === 'shared'
+            ? route.payload
+            : null;
 export const hasHash = () => typeof location !== 'undefined' && location.hash.length > 1;
 
 export type Theme = Exclude<Appearance, 'system'>;

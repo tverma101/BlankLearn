@@ -1,0 +1,61 @@
+/* Share by link: the copy-link panel and the shared-item preview page. */
+
+.share-panel {
+  margin: 12px 0;
+  padding: 14px 16px;
+}
+
+.share-panel h3 {
+  margin: 0 0 8px;
+}
+
+.share-panel p {
+  margin: 0 0 10px;
+}
+
+.share-link-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.share-link-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+}
+
+.share-copied {
+  margin: 8px 0 0;
+}
+
+.share-too-long {
+  margin: 0 0 10px;
+}
+
+.shared-page .shared-body {
+  margin-top: 14px;
+}
+
+.shared-page .shared-questions {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.shared-page .shared-questions li {
+  margin-bottom: 16px;
+}
+
+.shared-page .shared-choices {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+
+.shared-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  align-items: center;
+}

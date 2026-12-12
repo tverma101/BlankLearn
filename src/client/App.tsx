@@ -33,7 +33,8 @@ import { downloadTextFile } from './exportAnki';
 import { SAMPLE_MARKDOWN } from './sample';
 import { loadSession } from './storage';
 import { retryUnsaved, unsavedEntries, useSaveProblem } from './saveHealth';
-import { canonicalSetId, loadRecent, titleFromMarkdown, type RecentQuiz } from './recent';
+import { canonicalSetId, loadRecent, newSetId, titleFromMarkdown, type RecentQuiz } from './recent';
+import type { SharedSet } from './share';
 import './styles/app.css';
 
 // Screens most visits never open load on demand, keeping the first screen's download small.
@@ -47,6 +48,7 @@ const LibraryPage = lazy(() => import('./components/LibraryPage'));
 const NotePage = lazy(() => import('./components/NotePage'));
 const QuizPage = lazy(() => import('./components/QuizPage'));
 const DeckPage = lazy(() => import('./components/DeckPage'));
+const SharedPage = lazy(() => import('./components/SharedPage'));
 const Review = lazy(() => import('./components/Review'));
 const Settings = lazy(() => import('./components/Settings'));
 
@@ -171,6 +173,34 @@ export default function App() {
 
   sessionRef.current = sessionApi;
   navRef.current = { openRoute, setView };
+
+  /** Save a shared set as a new copy under a fresh id; the link never overwrites a saved set. */
+  const saveSharedSet = useCallback(
+    (item: SharedSet): string => {
+      let id = newSetId();
+      while (recentRef.current.some((row) => row.id === id || row.legacyId === id)) id = newSetId();
+      const row: RecentQuiz = {
+        id,
+        title: titleFromMarkdown(item.sourceMarkdown),
+        sourceMarkdown: item.sourceMarkdown,
+        difficulty: item.difficulty,
+        blankCount: 0,
+        updatedAt: Date.now(),
+        score: null,
+        ...(item.overrides && (item.overrides.include?.length || item.overrides.exclude?.length) ? { overrides: item.overrides } : {})
+      };
+      updateRecent((list) => [row, ...list]);
+      return id;
+    },
+    [updateRecent, recentRef]
+  );
+  const openSharedItem = useCallback(
+    (kind: SharedSet['kind'] | 'note' | 'quiz' | 'deck', id: string) => {
+      if (kind === 'set') openRoute({ view: 'set', setId: id, mode: 'overview' });
+      else goTo(kind, id);
+    },
+    [openRoute, goTo]
+  );
 
   // --- render ---------------------------------------------------------------
 const isGenerating = busy === 'generating';
@@ -392,6 +422,10 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 showToast={showToast}
                 startEditing={startEditingDeckId === itemId}
               />
+            )}
+
+            {view === 'shared' && (
+              <SharedPage payload={itemId ?? ''} onSaveSet={saveSharedSet} onOpenItem={openSharedItem} onHome={() => goTo('home')} />
             )}
 
             {view === 'quiz' && itemId && (

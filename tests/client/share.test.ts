@@ -1,0 +1,183 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it } from 'vitest';
+import { deflateSync, strToU8 } from 'fflate';
+import {
+  decodeSharePayload,
+  encodeShareItem,
+  MAX_SHARE_PAYLOAD_CHARS,
+  saveSharedItem,
+  sharedItemHasMedia,
+  validateSharedItem,
+  type SharedDeck,
+  type SharedItem,
+  type SharedNote,
+  type SharedQuiz,
+  type SharedSet
+} from '../../src/client/share';
+import { noteStore } from '../../src/client/notes';
+import { quizStore } from '../../src/client/quizzes';
+import { deckStore } from '../../src/client/decks';
+
+const SET: SharedSet = {
+  kind: 'set',
+  sourceMarkdown: '# Café 🧪\n\n- **Chlorophyll**: absorbs sunlight\n- Math: $$E = mc^2$$\n- Code: `print("héllo")`\n\n```ts\nconst x = 1;\n```',
+  difficulty: 45,
+  overrides: { include: [{ range: { start: 10, end: 20 } }] }
+};
+
+const NOTE: SharedNote = {
+  kind: 'note',
+  title: 'Révision — 日本語',
+  body: 'Résumé with **bold**, a [link](https://example.com) and <script>alert(1)</script> as plain text.\n\n$$\\frac{1}{2}$$'
+};
+
+const QUIZ: SharedQuiz = {
+  kind: 'quiz',
+  title: 'Check 🧠',
+  questions: [
+    { prompt: 'What is $$2+2$$?\n\n```\ncode\n```', choices: ['3', '4', '5'], answer: 1, why: 'It just is.' },
+    { prompt: 'Sky colour?', choices: ['Blue', 'Green'], answer: 0, why: '' }
+  ]
+};
+
+const DECK: SharedDeck = {
+  kind: 'deck',
+  title: 'Cells',
+  theme: 'forest',
+  slides: [
+    { layout: 'title', title: 'Cells', subtitle: 'The basics', points: [], body: '', quote: '', by: '', big: '', visual: '', notes: '' },
+    { layout: 'points', title: 'Parts', subtitle: '', points: ['Nucleus holds DNA 🧬'], body: '', quote: '', by: '', big: '', visual: '', notes: 'Point at it.' }
+  ]
+};
+
+/** Test-local copy of the wire envelope, for payloads encodeShareItem would refuse to make. */
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let k = 0; k < 8; k += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function craft(payloadObject: unknown): string {
+  const bytes = strToU8(JSON.stringify(payloadObject));
+  const deflated = deflateSync(bytes, { level: 9 });
+  const envelope = new Uint8Array(4 + deflated.length);
+  const check = crc32(bytes);
+  envelope.set([(check >>> 24) & 0xff, (check >>> 16) & 0xff, (check >>> 8) & 0xff, check & 0xff]);
+  envelope.set(deflated, 4);
+  let binary = '';
+  for (const byte of envelope) binary += String.fromCharCode(byte);
+  const body = btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  return `v1.${body}`;
+}
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe('share links', () => {
+  it('round-trips every kind, emoji, math and code included', () => {
+    for (const item of [SET, NOTE, QUIZ, DECK]) {
+      const encoded = encodeShareItem(item, 'http://localhost:5173');
+      expect(encoded.ok, item.kind).toBe(true);
+      if (!encoded.ok) continue;
+      expect(encoded.payload).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+      expect(encoded.url).toBe(`http://localhost:5173#/shared/${encoded.payload}`);
+      expect(decodeSharePayload(encoded.payload)).toEqual({ ok: true, item });
+    }
+  });
+
+  it('keeps raw HTML as inert text', () => {
+    const encoded = encodeShareItem(NOTE, '');
+    expect(encoded.ok).toBe(true);
+    const decoded = encoded.ok ? decodeSharePayload(encoded.payload) : null;
+    expect(decoded?.ok && decoded.item.kind === 'note' ? decoded.item.body : '').toContain('<script>alert(1)</script>');
+  });
+
+  it('refuses a tampered or truncated payload', () => {
+    const encoded = encodeShareItem(SET, '');
+    if (!encoded.ok) throw new Error('encode failed');
+    const at = Math.floor(encoded.payload.length / 2);
+    const flipped = `${encoded.payload.slice(0, at)}${encoded.payload[at] === 'A' ? 'B' : 'A'}${encoded.payload.slice(at + 1)}`;
+    expect(decodeSharePayload(flipped).ok).toBe(false);
+    expect(decodeSharePayload(encoded.payload.slice(0, -6)).ok).toBe(false);
+    expect(decodeSharePayload('v1.not-base64!!').ok).toBe(false);
+    expect(decodeSharePayload('').ok).toBe(false);
+  });
+
+  it('refuses unknown versions with a friendly message', () => {
+    const encoded = encodeShareItem(NOTE, '');
+    if (!encoded.ok) throw new Error('encode failed');
+    const future = decodeSharePayload(encoded.payload.replace(/^v1\./, 'v2.'));
+    expect(future).toEqual({
+      ok: false,
+      problem: 'invalid-version',
+      message: expect.stringContaining('different version')
+    });
+    expect(decodeSharePayload('v99.abc').ok).toBe(false);
+  });
+
+  it('refuses oversize payloads both ways', () => {
+    // Varied pseudo-random words: repetitive text would compress under the limit.
+    let seed = 123456789;
+    const word = () => {
+      let out = '';
+      for (let i = 0; i < 8; i += 1) {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        out += String.fromCharCode(97 + (seed % 26));
+      }
+      return out;
+    };
+    const big: SharedItem = { kind: 'note', title: 'Big', body: Array.from({ length: 6000 }, word).join(' ') };
+    const encoded = encodeShareItem(big, '');
+    expect(encoded.ok).toBe(false);
+    expect(!encoded.ok && encoded.problem).toBe('too-long');
+    expect(decodeSharePayload(`v1.${'A'.repeat(MAX_SHARE_PAYLOAD_CHARS)}`)).toMatchObject({ ok: false, problem: 'too-long' });
+  });
+
+  it('validates content strictly, with the stores’ own limits', () => {
+    // A well-formed envelope carrying invalid content is refused on open.
+    expect(decodeSharePayload(craft({ v: 1, kind: 'quiz', title: 'x', questions: [{ prompt: 'q', choices: ['a', 'b'], answer: 5, why: '' }] }))).toMatchObject({
+      ok: false,
+      problem: 'invalid-content'
+    });
+    expect(decodeSharePayload(craft({ v: 1, kind: 'note', title: 'x', body: 'y', progress: { secret: true } }))).toMatchObject({
+      ok: false,
+      problem: 'invalid-content'
+    });
+    expect(validateSharedItem({ v: 1, kind: 'set', sourceMarkdown: '  ', difficulty: 45 })).toBeNull();
+    expect(validateSharedItem({ v: 1, kind: 'set', sourceMarkdown: 'text', difficulty: 450 })).toBeNull();
+    expect(validateSharedItem({ v: 1, kind: 'set', sourceMarkdown: 'text', difficulty: 45, overrides: { include: [{ range: { start: 3, end: 99 } }] } })).toBeNull();
+    expect(validateSharedItem({ v: 1, kind: 'quiz', title: 't', questions: Array.from({ length: 101 }, () => ({ prompt: 'q', choices: ['a', 'b'], answer: 0, why: '' })) })).toBeNull();
+    expect(validateSharedItem({ v: 1, kind: 'deck', title: 't', theme: 'nope', slides: DECK.slides })).toBeNull();
+    expect(validateSharedItem({ v: 1, kind: 'note', title: 'x'.repeat(121), body: 'y' })).toBeNull();
+    // Encode refuses the same shapes instead of minting an unopenable link.
+    const bad = { ...QUIZ, questions: [{ prompt: 'q', choices: ['only'], answer: 0, why: '' }] } as SharedItem;
+    expect(encodeShareItem(bad, '').ok).toBe(false);
+  });
+
+  it('spots device pictures a link cannot carry', () => {
+    expect(sharedItemHasMedia({ kind: 'note', title: 't', body: '![alt](media:abc12345)' })).toBe(true);
+    expect(sharedItemHasMedia(NOTE)).toBe(false);
+    expect(sharedItemHasMedia({ ...QUIZ, questions: [{ prompt: '![a](media:zz9999zz)', choices: ['a', 'b'], answer: 0, why: '' }] })).toBe(true);
+  });
+
+  it('saves shared notes, quizzes and decks as new copies with fresh ids', () => {
+    const first = saveSharedItem(NOTE);
+    const second = saveSharedItem(NOTE);
+    expect(first?.kind).toBe('note');
+    expect(second?.id).not.toBe(first?.id);
+    expect(noteStore.get(first!.id)).toMatchObject({ title: NOTE.title, body: NOTE.body, folderId: null });
+
+    const savedQuiz = saveSharedItem(QUIZ);
+    expect(savedQuiz?.kind).toBe('quiz');
+    expect(quizStore.get(savedQuiz!.id)).toMatchObject({ title: 'Check 🧠', folderId: null, best: null, last: null });
+    expect(quizStore.get(savedQuiz!.id)?.questions).toEqual(QUIZ.questions);
+
+    const savedDeck = saveSharedItem(DECK);
+    expect(savedDeck?.kind).toBe('deck');
+    expect(deckStore.get(savedDeck!.id)).toMatchObject({ title: 'Cells', theme: 'forest', folderId: null });
+    expect(deckStore.get(savedDeck!.id)?.slides).toHaveLength(2);
+  });
+});
