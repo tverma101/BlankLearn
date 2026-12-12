@@ -2,7 +2,7 @@
  * One note as a page: a big title, Markdown you write with the text saved as
  * you type, and a Read view. A set is only made when you press its button.
  */
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { editNote, noteMarkdown, noteStore, noteTitle, type Note } from '../notes';
 import { capTextGrowth } from '../capText';
 import { fileStem } from '../cardIO';
@@ -20,6 +20,9 @@ import { scriptFromMarkdown } from '../ai/audioOverview';
 import { showSpeechControls, useSpeechVoices } from '../speech';
 import AudioOverviewPlayer from './AudioOverviewPlayer';
 import '../styles/library.css';
+
+/** The share panel (and its compressor) loads only when Share link is pressed. */
+const ShareLinkDialog = lazy(() => import('./ShareLink'));
 
 /** Paste guard for the body box; a saved longer note can still be edited down. */
 const MAX_NOTE_BODY_CHARS = 1_000_000;
@@ -60,6 +63,7 @@ export default function NotePage(props: NotePageProps) {
   const [title, setTitle] = useState(() => noteStore.get(noteId)?.title ?? '');
   const [body, setBody] = useState(() => noteStore.get(noteId)?.body ?? '');
   const [view, setView] = useState<'write' | 'read'>('write');
+  const [shareOpen, setShareOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
@@ -456,6 +460,9 @@ export default function NotePage(props: NotePageProps) {
           Make a presentation
         </button>
         <span className="grow" />
+        <button type="button" className="btn btn-outline" onClick={() => setShareOpen((open) => !open)} aria-expanded={shareOpen} aria-controls="share-link-panel">
+          Share link
+        </button>
         <button type="button" className="btn btn-link" onClick={printNote}>
           Print
         </button>
@@ -466,6 +473,11 @@ export default function NotePage(props: NotePageProps) {
           Delete
         </button>
       </div>
+      {shareOpen && (
+        <Suspense fallback={null}>
+          <ShareLinkDialog item={{ kind: 'note', title: current().title, body: current().body }} onClose={() => setShareOpen(false)} />
+        </Suspense>
+      )}
       {audioOn && speechVisible && (
         <AudioOverviewPlayer script={scriptFromMarkdown(noteMarkdown(current()), noteTitle(current()))} />
       )}

@@ -1,17 +1,20 @@
 /**
  * Make with AI: what the learner can make in one request (notes, flashcards,
- * a quiz, memory tricks), the prompt for it, and the last creations (kept so
- * leaving the screen doesn't lose them). Pure apart from load/save.
+ * a quiz, a presentation, memory tricks), the prompt for it, and the last
+ * creations (kept so leaving the screen doesn't lose them). Pure apart from
+ * load/save.
  */
 
 import { clientStorage } from '../clientStorage';
 import type { CardPair } from '../cardIO';
+import { DECK_MAX_POINTS, DECK_SLIDE_CAPS, DECK_THEMES, MAX_DECK_SLIDES } from '../decks';
 import { folderIdOf } from '../folders';
 import { cardsFromReply, cardsSoFar } from './chat';
 import type { ChatTurn } from './providers';
 import type { SaveResult } from './conversations';
 import { quizFromReply, QUIZ_FORMAT, splitAtQuiz, closeOpenJson, type ParsedQuiz } from './quizBlock';
 import { parseLoose } from '../visuals/json';
+import { parseSlides, type SlidesSpec } from '../visuals/artifacts/design';
 import type { AiReference } from './references';
 
 export const CREATE_KEY = 'blanklearn:create:v1';
@@ -32,16 +35,33 @@ export const KINDS: ReadonlyArray<{ id: CreateKind; label: string; hint: string;
 ];
 
 /** One thing a Make request produces. */
-export type MakePart = 'notes' | 'cards' | 'quiz' | 'tricks';
+export type MakePart = 'notes' | 'cards' | 'quiz' | 'slides' | 'tricks';
 
-export const MAKE_PARTS: readonly MakePart[] = ['notes', 'cards', 'quiz', 'tricks'];
+export const MAKE_PARTS: readonly MakePart[] = ['notes', 'cards', 'quiz', 'slides', 'tricks'];
 
 export const PART_LABELS: Record<MakePart, string> = {
   notes: 'Notes',
   cards: 'Flashcards',
   quiz: 'Quiz',
+  slides: 'Presentation',
   tricks: 'Memory tricks'
 };
+
+/** One-click choices in the form: tick a set of parts at once. */
+export const MAKE_PRESETS: ReadonlyArray<{ id: string; label: string; parts: readonly MakePart[] }> = [
+  { id: 'everything', label: 'Everything', parts: MAKE_PARTS },
+  { id: 'cards', label: 'Just cards', parts: ['cards'] },
+  { id: 'notes', label: 'Just notes', parts: ['notes'] },
+  { id: 'quiz', label: 'Just a quiz', parts: ['quiz'] },
+  { id: 'slides', label: 'Just slides', parts: ['slides'] }
+];
+
+/** The preset the ticked parts match exactly, or null for a hand-picked mix. */
+export function presetForParts(parts: readonly MakePart[]): string | null {
+  const wanted = [...new Set(parts.filter((p) => MAKE_PARTS.includes(p)))];
+  const preset = MAKE_PRESETS.find((p) => p.parts.length === wanted.length && p.parts.every((part) => wanted.includes(part)));
+  return preset?.id ?? null;
+}
 
 export const MAKE_SCHEMA_NAME = 'blanklearn_make';
 
@@ -78,6 +98,40 @@ const MAKE_JSON_PART_SCHEMA: Record<MakePart, Record<string, unknown>> = {
       }
     },
     required: ['title', 'questions']
+  },
+  // Strict providers require every property of an object to be listed as required,
+  // so a slide carries an empty string or array for each field it does not use.
+  // "visual" is a fence string (or empty): the formats the app can draw, and
+  // nothing else, because the reader refuses anything else anyway.
+  slides: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      title: { type: 'string' },
+      theme: { type: 'string', enum: [...DECK_THEMES] },
+      slides: {
+        // No maxItems: strict structured-output modes on some providers reject it.
+        // The reader clamps to the deck store's caps instead.
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            title: { type: 'string' },
+            subtitle: { type: 'string' },
+            points: { type: 'array', items: { type: 'string' } },
+            body: { type: 'string' },
+            quote: { type: 'string' },
+            by: { type: 'string' },
+            big: { type: 'string' },
+            visual: { type: 'string' },
+            notes: { type: 'string' }
+          },
+          required: ['title', 'subtitle', 'points', 'body', 'quote', 'by', 'big', 'visual', 'notes']
+        }
+      }
+    },
+    required: ['title', 'theme', 'slides']
   }
 };
 
@@ -124,6 +178,10 @@ export type CreateInput = {
   notesTitle?: string | null;
   /** The attached note's title, when a note is the source. */
   noteTitle?: string | null;
+  /** The attached quiz's title, when a quiz is the source. */
+  quizTitle?: string | null;
+  /** The attached presentation's title, when a presentation is the source. */
+  deckTitle?: string | null;
   /** What to make; older callers may pass a kind instead. */
   parts?: readonly MakePart[];
   kind?: CreateKind;
@@ -133,9 +191,17 @@ export type CreateInput = {
   references?: readonly AiReference[];
 };
 
-function source({ topic, notesTitle, noteTitle, references }: CreateInput): string {
+function source({ topic, notesTitle, noteTitle, quizTitle, deckTitle, references }: CreateInput): string {
   const focus = topic.trim();
-  const fromNotes = notesTitle ? `my notes "${notesTitle}"` : noteTitle ? `my note "${noteTitle}"` : null;
+  const fromNotes = notesTitle
+    ? `my notes "${notesTitle}"`
+    : noteTitle
+      ? `my note "${noteTitle}"`
+      : quizTitle
+        ? `my quiz "${quizTitle}"`
+        : deckTitle
+          ? `my presentation "${deckTitle}"`
+          : null;
   if (references?.length) {
     const from = fromNotes ? `from ${fromNotes} and the attached references` : 'from the attached references';
     return focus ? `${from}, focusing on: ${focus}` : from;
@@ -191,6 +257,15 @@ export function createPrompt(input: CreateInput, format: 'markdown' | 'json' = '
         : `Then the quiz. ${QUIZ_FORMAT} Write ${input.count} questions.`
     );
   }
+  if (wanted.includes('slides')) {
+    const slideAsk =
+      'a short presentation of about 6 to 10 slides: the first slide is the title slide, each later slide has a short title and up to 5 short points (or a short body, a quote with by, or one big number in big with what it means in subtitle). Keep every field short. When a chart or diagram would help, put it in "visual" as a fence the app can draw (```plot with JSON like {"title": "...", "fns": ["x^2"], "x": [0, 3]}, ```mermaid with diagram code, or ```vega-lite with its JSON), or "" when there is none. "notes" is what the presenter says, not shown on the slide; use "" when there is none.';
+    bits.push(
+      json
+        ? `In the "slides" object (title, theme and slides), write ${slideAsk}`
+        : `Then a \`\`\`slides block holding one JSON object: {"title": ..., "theme": ..., "slides": [...]}, where the slides are ${slideAsk}`
+    );
+  }
   if (wanted.includes('tricks') && (json || !wanted.includes('notes'))) {
     const ask = tricksAsk(input, from);
     bits.push(json ? `In the "tricks" string, ${ask} Use Markdown with a ## heading per idea.` : `Then ${ask} Use Markdown with a ## heading per idea.`);
@@ -238,13 +313,207 @@ export function notesFromReply(reply: string): string {
   return inside ? text.trim() : inner.join('\n').trim();
 }
 
-/** The reply's notes, cards, quiz and standalone memory tricks, each read on its own. */
+/** Cut to `max` UTF-16 units without splitting a surrogate pair: an emoji at the cut stays whole or goes. */
+function sliceSafe(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let cut = text.slice(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1);
+  return cut;
+}
+
+const clampText = (v: unknown, max: number): string => (typeof v === 'string' ? sliceSafe(v, max) : '');
+
+/** One slide, clamped field by field to the deck store's caps (the same caps the editor uses). */
+function clampSlide(value: unknown): Record<string, unknown> | null {
+  if (typeof value === 'string') return value.trim() ? { title: clampText(value, DECK_SLIDE_CAPS.title) } : null;
+  if (!isObject(value)) return null;
+  const slide: Record<string, unknown> = {};
+  const put = (key: string, raw: unknown, max: number) => {
+    const text = clampText(raw, max);
+    if (text) slide[key] = text;
+  };
+  put('layout', value.layout ?? value.type, 20);
+  put('title', value.title ?? value.heading ?? value.h, DECK_SLIDE_CAPS.title);
+  put('subtitle', value.subtitle ?? value.sub ?? value.caption ?? value.label, DECK_SLIDE_CAPS.subtitle);
+  const points = Array.isArray(value.points ?? value.bullets ?? value.items) ? ((value.points ?? value.bullets ?? value.items) as unknown[]) : [];
+  const keptPoints = points.map((p) => (typeof p === 'string' ? sliceSafe(p.trim(), DECK_SLIDE_CAPS.point) : '')).filter(Boolean).slice(0, DECK_MAX_POINTS);
+  if (keptPoints.length) slide.points = keptPoints;
+  put('body', value.body ?? value.text ?? value.content, DECK_SLIDE_CAPS.body);
+  put('quote', value.quote, DECK_SLIDE_CAPS.quote);
+  put('by', value.by ?? value.author ?? value.source, DECK_SLIDE_CAPS.by);
+  put('big', value.big ?? value.stat ?? value.number, DECK_SLIDE_CAPS.big);
+  put('notes', value.notes ?? value.speaker ?? value.say, DECK_SLIDE_CAPS.notes);
+  const visual = value.visual ?? value.chart ?? value.diagram ?? value.figure;
+  if (typeof visual === 'string') {
+    const text = sliceSafe(visual, DECK_SLIDE_CAPS.visual);
+    if (text.trim()) slide.visual = text;
+  } else if (isObject(visual)) {
+    // An object visual is checked by the slide reader (kind, size, drawability);
+    // past the store's cap it could never be saved whole, so drop it here.
+    try {
+      if (JSON.stringify(visual).length <= DECK_SLIDE_CAPS.visual) slide.visual = visual;
+    } catch {
+      // Circular or unstringifiable: no visual.
+    }
+  }
+  return Object.keys(slide).length ? slide : null;
+}
+
+/** The slides value as a clamped {title, theme, slides} object, or null when there is nothing deck-shaped in it. */
+function clampSlidesValue(value: unknown): Record<string, unknown> | null {
+  let v: unknown = value;
+  if (typeof v === 'string') {
+    const text = v.replace(/^\s*(`{3,}|~{3,})[^\n]*\n/, '').replace(/\n(`{3,}|~{3,})\s*$/, '');
+    v = parseLoose(text) ?? parseLoose(closeOpenJson(text));
+    if (v === undefined) return null;
+  }
+  if (Array.isArray(v)) v = { slides: v };
+  if (!isObject(v)) return null;
+  const slides = (Array.isArray(v.slides ?? v.pages) ? ((v.slides ?? v.pages) as unknown[]) : [])
+    .slice(0, MAX_DECK_SLIDES)
+    .map(clampSlide)
+    .filter((s): s is Record<string, unknown> => s !== null);
+  if (!slides.length) return null;
+  const out: Record<string, unknown> = { slides };
+  const title = clampText(v.title, DECK_SLIDE_CAPS.title).trim();
+  if (title) out.title = title;
+  const theme = clampText(v.theme, 20).trim().toLowerCase();
+  if (theme) out.theme = theme;
+  return out;
+}
+
+/**
+ * A Make reply's slides as a saved deck's spec, or null. The value is clamped
+ * to the deck store's caps (slide count, points and every field, emoji-safe)
+ * and then read by the same slide parser a ```slides block uses, so layouts
+ * are derived from content and a visual survives only when the app can draw
+ * it. Math and code text passes through untouched apart from the cut.
+ */
+export function slidesSpecFromMake(value: unknown): SlidesSpec | null {
+  const clamped = clampSlidesValue(value);
+  if (!clamped) return null;
+  const read = parseSlides(JSON.stringify(clamped));
+  return read.ok && read.value.slides.length ? read.value : null;
+}
+
+/** Whether every bracket outside a string closes by the end: the JSON is whole, not cut off. */
+function bracketsBalanced(text: string): boolean {
+  let depth = 0;
+  let inString = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (inString) {
+      if (ch === '\\') i += 1;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === '[' || ch === '{') depth += 1;
+    else if (ch === ']' || ch === '}') depth -= 1;
+  }
+  return !inString && depth === 0;
+}
+
+/** Whether the array after `"key"` never closes in the source text: its last item may be cut in half. */
+function arrayUnclosedAfter(text: string, key: string): boolean {
+  const at = text.indexOf(`"${key}"`);
+  if (at < 0) return false;
+  const open = text.indexOf('[', at);
+  if (open < 0) return false;
+  let depth = 0;
+  let inString = false;
+  for (let i = open; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (inString) {
+      if (ch === '\\') i += 1;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === '[' || ch === '{') depth += 1;
+    else if (ch === ']' || ch === '}') {
+      depth -= 1;
+      if (depth === 0) return false;
+    }
+  }
+  return true;
+}
+
+/** Drop the last slide: the one a cut-off reply may have left half-written. Null when none remain. */
+function dropLastSlide(spec: SlidesSpec | null): SlidesSpec | null {
+  if (!spec || spec.slides.length <= 1) return null;
+  return { ...spec, slides: spec.slides.slice(0, -1) };
+}
+
+/**
+ * The slides in a cut-off block whose JSON would not repair as it stands:
+ * trim the text back to an earlier closing bracket, close what is open, and
+ * read that. The longest prefix that parses wins, so the slides before the
+ * cut survive and the half-written one does not appear at all.
+ */
+function rescuedSlides(body: string): SlidesSpec | null {
+  let tries = 0;
+  for (let end = body.length - 1; end > 0 && tries < 40; end -= 1) {
+    const ch = body[end]!;
+    if (ch !== '}' && ch !== ']' && ch !== ',') continue;
+    tries += 1;
+    const candidate = closeOpenJson(body.slice(0, end + 1).replace(/,$/, ''));
+    const spec = slidesSpecFromMake(candidate);
+    if (spec) return spec;
+  }
+  return null;
+}
+
+/** The deck in a Markdown reply's ```slides block, or null. An unclosed block whose JSON is whole still counts. */
+export function slidesFromReplyText(text: string): SlidesSpec | null {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  let open = -1;
+  let fence = '';
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = FENCE.exec(lines[i] ?? '');
+    if (m && (m[2] ?? '').trim().toLowerCase() === 'slides') {
+      open = i;
+      fence = m[1] ?? '';
+      break;
+    }
+  }
+  if (open < 0) return null;
+  let close = -1;
+  for (let i = open + 1; i < lines.length; i += 1) {
+    const m = FENCE.exec(lines[i] ?? '');
+    if (m && m[1]?.[0] === fence[0] && (m[1]?.length ?? 0) >= fence.length && !(m[2] ?? '').trim()) {
+      close = i;
+      break;
+    }
+  }
+  const body = lines.slice(open + 1, close < 0 ? lines.length : close).join('\n');
+  const spec = slidesSpecFromMake(body) ?? (close < 0 ? rescuedSlides(body) : null);
+  if (!spec) return null;
+  // A block still arriving (or cut off) may end mid-slide: the repaired JSON
+  // would invent the rest of that slide, so it stays out until it closes.
+  if (close < 0 && !bracketsBalanced(body)) return dropLastSlide(spec);
+  return spec;
+}
+
+function stripSlidesBlocks(text: string): string {
+  return text.replace(/\n?[ \t]{0,3}(?:```|~~~)[^\n]*\bslides\b[^\n]*\n[\s\S]*?(?:```|~~~|$)/gi, '\n');
+}
+
+/** The reply's notes, cards, quiz, slides and standalone memory tricks, each read on its own. */
 export type MakeParts = {
   notes: string;
   cards: CardPair[];
   quiz: ParsedQuiz | null;
+  /** The presentation, as a deck the store can save, or null when there is none. */
+  slides: SlidesSpec | null;
   /** Memory tricks outside the notes; empty when they are a section inside the notes. */
   tricks: string;
+};
+
+/** What Make with AI saved, and how to take it back (only items still exactly as saved). */
+export type MadeSaved = {
+  noteId: string | null;
+  setId: string | null;
+  quizId: string | null;
+  deckId: string | null;
+  undo: () => boolean;
 };
 
 function stripCardsBlocks(text: string): string {
@@ -325,11 +594,11 @@ function structuredMake(text: string, streaming: boolean, parts?: readonly MakeP
   // a LaTeX command. Only a broken/partial reply needs the loose reader.
   const value = exact === undefined ? parsePartial(trimmed) : restoreControlEscapes(exact);
   if (!isObject(value)) return null;
-  if (!['notes', 'tricks', 'cards', 'quiz'].some((key) => own(value, key))) return null;
+  if (!['notes', 'tricks', 'cards', 'quiz', 'slides'].some((key) => own(value, key))) return null;
   // A fenced object with any other key is a JSON example inside Markdown notes,
   // which the Markdown reader keeps whole. Missing parts are fine: the reply may
   // still be streaming, or stopped, or the learner may have ticked another part.
-  if (fenced && Object.keys(value).some((key) => !['notes', 'tricks', 'cards', 'quiz'].includes(key))) return null;
+  if (fenced && Object.keys(value).some((key) => !['notes', 'tricks', 'cards', 'quiz', 'slides'].includes(key))) return null;
   const wanted = (part: MakePart) => !parts || parts.includes(part);
   const rows = wanted('cards') && Array.isArray(value.cards) ? value.cards : [];
   const cards = rows.flatMap((row, index): CardPair[] => {
@@ -346,36 +615,46 @@ function structuredMake(text: string, streaming: boolean, parts?: readonly MakeP
     return term && definition ? [{ term, definition }] : [];
   });
   const quiz = wanted('quiz') && value.quiz !== undefined ? quizFromReply(JSON.stringify(value.quiz)) : null;
+  let slides = wanted('slides') ? slidesSpecFromMake(value.slides) : null;
+  // A reply cut inside the slides array leaves its last slide half-written
+  // (the repair invents the closing brackets): like the last cut card, it
+  // waits until the array closes. A whole reply keeps every slide.
+  if (slides && exact === undefined && arrayUnclosedAfter(trimmed, 'slides')) slides = dropLastSlide(slides);
   return {
     notes: wanted('notes') && typeof value.notes === 'string' ? value.notes.trim() : '',
     cards,
     quiz,
+    slides,
     tricks: wanted('tricks') && typeof value.tricks === 'string' ? value.tricks.trim() : ''
   };
 }
 
 /**
  * Split a Make reply into its parts. Notes are whatever prose remains once the
- * cards and quiz blocks are lifted out; memory tricks asked for without notes
- * are the prose after the quiz block (or the whole prose of an old tricks reply).
+ * cards, quiz and slides blocks are lifted out; memory tricks asked for
+ * without notes are the prose after the quiz block (or the whole prose of an
+ * old tricks reply).
  */
 export function parseMakeReply(text: string, streaming = false, parts?: readonly MakePart[]): MakeParts {
   const structured = structuredMake(text, streaming, parts);
   if (structured) return structured;
   const cards = streaming ? cardsSoFar(text) : cardsFromReply(text);
   const quiz = quizFromReply(text);
+  const wantSlides = parts?.includes('slides') ?? false;
+  const slides = wantSlides ? slidesFromReplyText(text) : null;
   const { before, after } = splitAtQuiz(text);
-  let notes = notesFromReply(stripCardsBlocks(before));
+  const clean = (part: string) => (wantSlides ? stripSlidesBlocks(part) : part);
+  let notes = notesFromReply(clean(stripCardsBlocks(before)));
   const wantNotes = !parts || parts.includes('notes');
   const wantTricks = parts?.includes('tricks') ?? false;
   let tricks = '';
   if (wantTricks && !wantNotes) {
-    tricks = (quiz ? after : notes).trim();
+    tricks = clean(quiz ? after : notes).trim();
     notes = '';
   } else if (!wantNotes) {
     notes = '';
   }
-  return { notes, cards, quiz, tricks };
+  return { notes, cards, quiz, slides, tricks };
 }
 
 export type CreateState = {
@@ -386,6 +665,10 @@ export type CreateState = {
   setId: string | null;
   /** The note this creation starts from, if any. */
   noteId?: string | null;
+  /** The quiz this creation starts from, if any. */
+  quizId?: string | null;
+  /** The presentation this creation starts from, if any. */
+  deckId?: string | null;
   /** What was asked for; absent in older saves, where the kind says it. */
   parts?: MakePart[];
   folderId?: string | null;
@@ -407,7 +690,9 @@ export const EMPTY_CREATE: CreateState = {
   topic: '',
   setId: null,
   noteId: null,
-  parts: ['notes', 'cards', 'quiz'],
+  quizId: null,
+  deckId: null,
+  parts: ['notes', 'cards', 'quiz', 'slides'],
   folderId: null,
   title: '',
   turns: []
@@ -440,6 +725,8 @@ export function parseCreate(raw: string | null): CreateState {
       topic: typeof r.topic === 'string' ? r.topic.slice(0, 20_000) : '',
       setId: folderIdOf(r.setId),
       noteId: folderIdOf(r.noteId),
+      quizId: folderIdOf(r.quizId),
+      deckId: folderIdOf(r.deckId),
       parts: savedParts.length ? savedParts : partsForKind(kind),
       folderId: folderIdOf(r.folderId),
       title: typeof r.title === 'string' ? r.title.slice(0, 120) : '',

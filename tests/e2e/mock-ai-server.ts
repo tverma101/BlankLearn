@@ -17,6 +17,8 @@
  *   mock-omni     hears audio: replies with the clips the last message carried
  *   mock-create   complete-set notes (-repair: bad then good, -bad: always bad,
  *                 -fenced: good notes wrapped in a ```markdown fence)
+ *   mock-create-everything structured JSON with every Make part (notes, cards,
+ *                 quiz, slides with a plot, tricks) in one reply
  *   mock-401      401 with the request's key in the message
  *   mock-429      429 rate limit
  *   mock-memory a memory add tool call, then text
@@ -64,7 +66,8 @@ const MODELS = [
   { id: 'mock-429', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-memory', object: 'model', owned_by: 'blanklearn-tests', tools: true },
   { id: 'mock-citations', object: 'model', owned_by: 'blanklearn-tests', tools: false },
-  { id: 'mock-rubric', object: 'model', owned_by: 'blanklearn-tests' }
+  { id: 'mock-rubric', object: 'model', owned_by: 'blanklearn-tests' },
+  { id: 'mock-create-everything', object: 'model', owned_by: 'blanklearn-tests', tools: false, structured: true }
 ];
 
 function cors(res: ServerResponse) {
@@ -111,6 +114,46 @@ function sendChunks(res: ServerResponse, chunks: readonly string[], delay = 0) {
 const textChunks = () => ['data: {"choices":[{"index":0,"delta":{"content":"Mock "}}]}\n\n', 'data: {"choices":[{"index":0,"delta":{"content":"reply."}}]}\n\ndata: [DONE]\n\n'];
 
 const CREATE_NOTES = '# Cells\n\n- **Mitochondria**: makes ATP\n- **Ribosome**: makes proteins\n- **Nucleus**: holds DNA\n';
+
+/** One structured Make reply with every part, for the browser test that opens the result in every study mode. */
+const EVERYTHING_REPLY = {
+  notes: '# Energy basics\n\n**Kinetic energy** is the energy of a moving object. It grows with the **square of the speed**.\n\n**Potential energy** is stored energy from position.\n',
+  cards: [
+    { term: 'Kinetic energy', definition: 'Energy of a moving object' },
+    { term: 'Potential energy', definition: 'Stored energy from position' },
+    { term: 'Friction', definition: 'A force that slows moving things' },
+    { term: 'Speed', definition: 'Distance travelled in a given time' },
+    { term: 'Mass', definition: 'The amount of matter in an object' },
+    { term: 'Gravity', definition: 'A force that pulls objects together' }
+  ],
+  quiz: {
+    title: 'Energy basics quiz',
+    questions: [
+      { prompt: 'What does kinetic energy depend on?', choices: ['Mass and speed', 'Colour and size', 'Temperature only'], answer: 0, why: 'Kinetic energy grows with mass and with the square of speed.' },
+      { prompt: 'What is potential energy?', choices: ['Energy of a moving object', 'Stored energy from position', 'Energy lost as heat'], answer: 1, why: 'Potential energy is stored because of position.' }
+    ]
+  },
+  slides: {
+    title: 'Energy basics',
+    theme: 'ocean',
+    slides: [
+      { title: 'Energy basics', subtitle: 'How moving things carry energy', points: [], body: '', quote: '', by: '', big: '', visual: '', notes: 'Welcome to energy basics.' },
+      {
+        title: 'Kinetic energy',
+        subtitle: '',
+        points: ['Depends on mass', 'Grows with speed squared'],
+        body: '',
+        quote: '',
+        by: '',
+        big: '',
+        visual: '```plot\n' + JSON.stringify({ title: 'Kinetic energy vs speed', fns: ['x^2/2'], x: [0, 3] }) + '\n```',
+        notes: 'Double the speed, quadruple the energy.'
+      },
+      { title: '', subtitle: 'the kinetic energy formula', points: [], body: '', quote: '', by: '', big: '½ mv²', visual: '', notes: 'Sir, memorize this one.' }
+    ]
+  },
+  tricks: 'Picture a bowling ball rolling faster and faster: mass is the heavy ball, speed squared is how fast it rolls.'
+};
 const EMPTY_NOTES = '# Empty\n\nThis page has no facts yet.\n';
 
 /** Stream one text reply as OpenAI-compatible SSE chunks. */
@@ -349,6 +392,11 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
           ),
           2
         );
+        return;
+      }
+      if (model === 'mock-create-everything') {
+        sseHead(res);
+        sendChunks(res, textChunksFor(JSON.stringify(EVERYTHING_REPLY)), 2);
         return;
       }
       if (model === 'mock-empty') {

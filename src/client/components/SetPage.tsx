@@ -1,4 +1,4 @@
-import { lazy, Suspense, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { lazy, Suspense, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import type { BlankMetadata, GenerateResponse, GenerationInput, GradeResponse, ManualOverrides } from '../../core/types';
 import { hasOverrides, removeBlank } from '../blankEdits';
 import { capTextGrowth } from '../capText';
@@ -18,6 +18,8 @@ import { MODE_COLOR, ModeGrid, SetCardList, StudyMode, type Mode, type StudySetS
 
 // Lazy, as it was in App: the cloze renderer stays out of the first screen's download.
 const ClozeDocument = lazy(() => import('./ClozeDocument'));
+/** The share panel (and its compressor) loads only when Share link is pressed. */
+const ShareLinkDialog = lazy(() => import('./ShareLink'));
 
 function Chip({ children }: { children: ReactNode }) {
   return <span className="chip">{children}</span>;
@@ -173,6 +175,7 @@ export default function SetPage(props: SetPageProps) {
     .filter(Boolean)
     .join(' · ');
   const answeredPct = blanks.length ? (answeredCount / blanks.length) * 100 : 0;
+  const [shareOpen, setShareOpen] = useState(false);
   const handleEditorText = (text: string) => {
     const capped = capTextGrowth(text, source, MAX_SOURCE_CHARS);
     setSource(capped);
@@ -216,21 +219,36 @@ export default function SetPage(props: SetPageProps) {
                     {editingSource ? 'Hide notes' : 'Edit notes'}
                   </button>
                   {openSaved && <FolderPicker value={openSaved.folderId ?? null} onChange={(id) => moveSets([openSaved.id], id)} label="Folder" />}
+                  <button type="button" className="btn btn-link" onClick={() => setShareOpen((open) => !open)} aria-expanded={shareOpen} aria-controls="share-link-panel">
+                    Share link
+                  </button>
+                  {/* Always offered: without a connection the form shows how to connect one. */}
+                  <button type="button" className="btn btn-link" onClick={() => openCreate({ setId: openSetId, folderId: openSaved?.folderId ?? null })}>
+                    Make more with AI
+                  </button>
                   {hasAi && (
-                    <>
-                      <button type="button" className="btn btn-link" onClick={() => openCreate({ setId: openSetId, folderId: openSaved?.folderId ?? null })}>
-                        Make more with AI
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-link"
-                        onClick={() => askAi('Explain the main ideas of these notes simply, then tell me which flashcards mode or test to try first and link to it.', openSetId)}
-                      >
-                        Ask AI
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      className="btn btn-link"
+                      onClick={() => askAi('Explain the main ideas of these notes simply, then tell me which flashcards mode or test to try first and link to it.', openSetId)}
+                    >
+                      Ask AI
+                    </button>
                   )}
                 </div>
+                {shareOpen && (
+                  <Suspense fallback={null}>
+                    <ShareLinkDialog
+                      item={{
+                        kind: 'set',
+                        sourceMarkdown: generationInput.sourceMarkdown,
+                        difficulty: generationInput.difficulty,
+                        ...(generationInput.overrides ? { overrides: generationInput.overrides } : {})
+                      }}
+                      onClose={() => setShareOpen(false)}
+                    />
+                  </Suspense>
+                )}
                 {editingSource && (
 <NotesEditor source={source} words={words} feedbackEdited={feedbackEdited} isGenerating={isGenerating} onRegenerate={regenerateOpenSet} onChangeText={handleEditorText} />
 )}

@@ -1,0 +1,76 @@
+/**
+ * "Share link" panel: makes the link, shows it for copying, and says plainly
+ * what it does. Loaded on demand by every item page, so the compressor only
+ * downloads with the panel.
+ */
+import { useMemo, useRef, useState } from 'react';
+import { encodeShareItem, SHARE_KIND_LABEL, sharedItemHasMedia, type ShareableItem } from '../share';
+import '../styles/share.css';
+
+const EXPORT_HINT: Record<ShareableItem['kind'], string> = {
+  set: 'Download a file instead: use “Download notes” in the Library, or copy the notes text.',
+  note: 'Download a file instead: use “Export .md” on the note page.',
+  quiz: 'Download a file instead: use “Download .csv” on the quiz page.',
+  deck: 'Download a file instead: use “Download PowerPoint” on the presentation page.'
+};
+
+export default function ShareLink({ item, onClose }: { item: ShareableItem; onClose: () => void }) {
+  const result = useMemo(() => encodeShareItem(item), [item]);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [copied, setCopied] = useState(false);
+  const kind = SHARE_KIND_LABEL[item.kind];
+  const hasMedia = sharedItemHasMedia(item);
+
+  const copy = async () => {
+    if (!result.ok) return;
+    try {
+      await navigator.clipboard.writeText(result.url);
+    } catch {
+      const input = inputRef.current;
+      if (!input) return;
+      input.select();
+      try {
+        document.execCommand('copy');
+      } catch {
+        return;
+      }
+    }
+    setCopied(true);
+  };
+
+  return (
+    <section className="card share-panel" id="share-link-panel" aria-labelledby="share-link-heading">
+      <h3 id="share-link-heading">Share link</h3>
+      {result.ok ? (
+        <>
+          <p>
+            Anyone with this link can see this {kind}. It isn’t stored anywhere: the {kind} travels inside the link itself, and
+            opening it needs no account.
+          </p>
+          {hasMedia && <p className="meta">Pictures stored on this device aren’t included in the link.</p>}
+          <div className="share-link-row">
+            <input ref={inputRef} type="text" readOnly value={result.url} aria-label="Share link" onFocus={(event) => event.currentTarget.select()} />
+            <button type="button" className="btn btn-primary" onClick={() => void copy()}>
+              Copy link
+            </button>
+          </div>
+          {copied && (
+            <p className="meta share-copied" role="status">
+              Copied. Send it to whoever should get this {kind}.
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="share-too-long">{result.message}</p>
+          <p className="meta">{EXPORT_HINT[item.kind]}</p>
+        </>
+      )}
+      <div className="btn-row">
+        <button type="button" className="btn btn-link" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </section>
+  );
+}
