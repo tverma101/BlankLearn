@@ -342,7 +342,15 @@ export function supportsJsonSchema(provider: ProviderId, model = '', info?: Mode
 /** One image carried by a user turn, as base64 for the provider's wire format (built at send time, never stored). */
 export type ChatImagePart = { mime: string; data: string };
 
-export type ChatTurn = { role: 'user' | 'assistant'; content: string; images?: readonly ChatImagePart[] };
+/**
+ * A user turn's pictures and audio clips (WAV), as base64 parts. Audio goes
+ * only to models chatAudio.ts says can hear it; Anthropic never gets audio.
+ */
+export type ChatTurn = { role: 'user' | 'assistant'; content: string; images?: readonly ChatImagePart[]; audio?: readonly ChatImagePart[] };
+
+const hasMedia = (t: AgentTurn): t is ChatTurn => t.role === 'user' && Boolean(t.images?.length || t.audio?.length);
+/** OpenAI-style audio format name for a clip ("wav", "mp3"). */
+const audioFormat = (mime: string) => (mime === 'audio/mpeg' || mime === 'audio/mp3' ? 'mp3' : 'wav');
 
 /** A tool the model may call, described once and mapped to each provider's wire format. */
 export type AssistantTool = {
@@ -430,12 +438,13 @@ function openAiMessages(system: string, turns: readonly AgentTurn[]): unknown[] 
         ...('reasoningContent' in t && t.reasoningContent ? { reasoning_content: t.reasoningContent } : {}),
         tool_calls: callsOf(t).map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments || '{}' } }))
       });
-    else if (t.role === 'user' && t.images?.length)
+    else if (hasMedia(t))
       out.push({
         role: 'user',
         content: [
           { type: 'text', text: t.content },
-          ...t.images.map((img) => ({ type: 'image_url', image_url: { url: `data:${img.mime};base64,${img.data}` } }))
+          ...(t.images ?? []).map((img) => ({ type: 'image_url', image_url: { url: `data:${img.mime};base64,${img.data}` } })),
+          ...(t.audio ?? []).map((clip) => ({ type: 'input_audio', input_audio: { data: clip.data, format: audioFormat(clip.mime) } }))
         ]
       });
     else out.push({ role: t.role, content: t.content });
@@ -463,7 +472,8 @@ function anthropicMessages(turns: readonly AgentTurn[]): AnthropicMessage[] {
         ...(t.content ? [{ type: 'text', text: t.content }] : []),
         ...callsOf(t).map((c) => ({ type: 'tool_use', id: c.id, name: c.name, input: argsObject(c.arguments) }))
       ]);
-    else if (t.role === 'user' && t.images?.length)
+    else if (hasMedia(t) && t.images?.length)
+      // Claude has no audio input; a clip reaching here stays out (chatAudio.ts blocks it before sending).
       add('user', [
         ...(t.content ? [{ type: 'text', text: t.content }] : []),
         ...t.images.map((img) => ({ type: 'image', source: { type: 'base64', media_type: img.mime, data: img.data } }))
@@ -496,10 +506,10 @@ function geminiContents(turns: readonly AgentTurn[]): GeminiContent[] {
           ...(c.signature ? { thoughtSignature: c.signature } : {})
         }))
       ]);
-    else if (t.role === 'user' && t.images?.length)
+    else if (hasMedia(t))
       add('user', [
         ...(t.content ? [{ text: t.content }] : []),
-        ...t.images.map((img) => ({ inlineData: { mimeType: img.mime, data: img.data } }))
+        ...[...(t.images ?? []), ...(t.audio ?? [])].map((part) => ({ inlineData: { mimeType: part.mime, data: part.data } }))
       ]);
     else add(t.role === 'assistant' ? 'model' : 'user', [{ text: t.content }]);
   }
@@ -1130,6 +1140,8 @@ export type ModelInfo = { id: string; context?: number; tools?: boolean; structu
 export const MAX_MODELS = 500;
 
 /** Not chat models: provider lists also hold speech, image and embedding models. */
+/** Chat models that hear audio despite "audio" in their name (gpt-audio, gpt-4o-audio-preview…). Realtime ones stay out. */
+const AUDIO_CHAT = /^(gpt-audio|gpt-4o(-mini)?-audio)(?!.*realtime)/i;
 const NOT_CHAT = /(embed|whisper|tts|dall-e|moderation|davinci|babbage|transcribe|image|realtime|audio|search-preview|sora|computer-use|video|imagine|voice)/i;
 
 const num = (v: unknown): number | undefined => {
@@ -1153,7 +1165,7 @@ export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[]
     const list = isRecord(body) && Array.isArray(body.data) ? body.data : [];
     for (const m of list) {
       if (!isRecord(m) || typeof m.id !== 'string' || !m.id.trim() || m.id.length > 200) continue;
-      if (desc.filterNonChat && NOT_CHAT.test(m.id)) continue;
+      if (desc.filterNonChat && NOT_CHAT.test(m.id) && !AUDIO_CHAT.test(m.id)) continue;
       const info: ModelInfo = { id: m.id };
       // Some OpenAI-compatible servers state whether a model accepts tools;
       // OpenAI's own list does not, so this stays optional.

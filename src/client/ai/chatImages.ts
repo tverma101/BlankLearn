@@ -7,7 +7,7 @@
  * time — never in the conversation JSON, localStorage or a backup.
  */
 
-import { CHAT_IMAGE_ID, type ChatImageRef, type ChatMessage } from './chat';
+import { CHAT_IMAGE_ID, type ChatAudioRef, type ChatImageRef, type ChatMessage } from './chat';
 import { newId } from '../collection';
 import type { ChatImagePart, ProviderId } from './providers';
 
@@ -220,7 +220,12 @@ export function imageIdsToSend(recent: readonly ChatMessage[], all: readonly Cha
 
 // --- blob store: one IndexedDB database, in-memory fallback off-browser ---
 
-export type StoredChatImage = ChatImageRef & { conversationId: string; createdAt: number; blob: Blob };
+/** One stored attachment. Audio clips (chatAudio.ts) share this store and its cleanup. */
+export type StoredChatImage = (ChatImageRef | (ChatAudioRef & { width?: undefined; height?: undefined })) & {
+  conversationId: string;
+  createdAt: number;
+  blob: Blob;
+};
 
 const DB_NAME = 'blanklearn-chat-images';
 const STORE = 'images';
@@ -288,18 +293,34 @@ export async function putChatImage(
     width: prepared.width,
     height: prepared.height
   };
-  const record: StoredChatImage = { ...ref, conversationId: meta.conversationId, createdAt: Date.now(), blob: prepared.blob };
+  await putRecord(
+    { ...ref, conversationId: meta.conversationId, createdAt: Date.now(), blob: prepared.blob },
+    'That picture could not be saved in this browser (storage may be full). Nothing was attached.'
+  );
+  return ref;
+}
+
+/** Store one encoded audio clip (chatAudio.ts) under a fresh id; same rules as pictures. */
+export async function putChatAudio(meta: { conversationId: string; name: string }, prepared: { blob: Blob; seconds: number }): Promise<ChatAudioRef> {
+  const ref: ChatAudioRef = { id: newId(), name: meta.name || 'audio', mime: 'audio/wav', bytes: prepared.blob.size, seconds: prepared.seconds };
+  await putRecord(
+    { ...ref, conversationId: meta.conversationId, createdAt: Date.now(), blob: prepared.blob },
+    'That clip could not be saved in this browser (storage may be full). Nothing was attached.'
+  );
+  return ref;
+}
+
+async function putRecord(record: StoredChatImage, failure: string): Promise<void> {
   const db = await openDb();
   if (!db) {
-    memory.set(id, record);
-    return ref;
+    memory.set(record.id, record);
+    return;
   }
   try {
     await tx(db, 'readwrite', (store) => store.put(record));
   } catch {
-    throw new Error('That picture could not be saved in this browser (storage may be full). Nothing was attached.');
+    throw new Error(failure);
   }
-  return ref;
 }
 
 /** One stored picture, or null when its bytes are gone. */
@@ -325,9 +346,18 @@ export async function getChatImagePart(imageId: string): Promise<ChatImagePart |
 }
 
 /** Picture bytes in use, per chat and overall, for the budget checks. */
-export async function chatImageUsage(conversationId?: string): Promise<{ chatBytes: number; totalBytes: number; count: number }> {
+export function chatImageUsage(conversationId?: string): Promise<{ chatBytes: number; totalBytes: number; count: number }> {
+  return usage(conversationId, 'image/');
+}
+
+/** Audio bytes in use, per chat and overall (audio has its own budget). */
+export function chatAudioUsage(conversationId?: string): Promise<{ chatBytes: number; totalBytes: number; count: number }> {
+  return usage(conversationId, 'audio/');
+}
+
+async function usage(conversationId: string | undefined, kind: 'image/' | 'audio/'): Promise<{ chatBytes: number; totalBytes: number; count: number }> {
   const db = await openDb();
-  const all = db ? await allFromDb(db).catch(() => [...memory.values()]) : [...memory.values()];
+  const all = (db ? await allFromDb(db).catch(() => [...memory.values()]) : [...memory.values()]).filter((r) => r.mime.startsWith(kind));
   let chatBytes = 0;
   let totalBytes = 0;
   for (const img of all) {

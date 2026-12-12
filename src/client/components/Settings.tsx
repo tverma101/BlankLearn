@@ -353,8 +353,8 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   )}
                   {pendingContents && !!pending.chatImagesOmitted && (
                     <p>
-                      Chat pictures aren’t included in backups ({pending.chatImagesOmitted} left out), so restored chats keep their words and
-                      picture names, but the pictures themselves are gone.
+                      Chat pictures and audio clips aren’t included in backups ({pending.chatImagesOmitted} left out), so restored chats keep
+                      their words and attachment names, but the files themselves are gone.
                     </p>
                   )}
                   {pendingContents && pending.dropped.length > 0 && (

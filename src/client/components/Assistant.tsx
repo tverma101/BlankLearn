@@ -74,9 +74,13 @@ import {
   imageRoomProblem,
   putChatImage,
   prepareChatImage,
-  supportsImages
+  supportsImages,
+  chatAudioUsage,
+  putChatAudio
 } from '../ai/chatImages';
-import { MAX_IMAGES_PER_MESSAGE, type ChatImageRef } from '../ai/chat';
+import { audioIdsToSend, audioRoomProblem, isAudioFile, MAX_MESSAGE_AUDIO_SECONDS, prepareChatAudio, supportsAudio } from '../ai/chatAudio';
+import ChatAudioClip, { ChatRecorder } from './ChatAudio';
+import { clipLength, MAX_AUDIO_PER_MESSAGE, MAX_IMAGES_PER_MESSAGE, type ChatAudioRef, type ChatImageRef } from '../ai/chat';
 import type { ChatImagePart } from '../ai/providers';
 import type { QuizQuestion } from '../quizzes';
 
@@ -157,6 +161,7 @@ const kept: {
   references: AiReference[];
   attachedNoteId: string;
   pendingImages?: { conversationId: string; refs: ChatImageRef[] };
+  pendingAudio?: { conversationId: string; refs: ChatAudioRef[] };
 } = {
   draft: '',
   context: null,
@@ -186,7 +191,7 @@ export function estimateRowHeight(message: ChatMessage): number {
     message.role === 'user'
       ? 54 + lines * 23 + (chars / 70) * 10
       : 92 + lines * 21 + (chars / 62) * 19;
-  const extras = (message.images?.length ?? 0) * 176 + (message.actions?.length ?? 0) * 46 + 12;
+  const extras = (message.images?.length ?? 0) * 176 + (message.audio?.length ?? 0) * 64 + (message.actions?.length ?? 0) * 46 + 12;
   return Math.max(52, Math.min(2600, Math.round(base + extras)));
 }
 
@@ -243,6 +248,7 @@ const MessageRow = memo(
       return (
         <article className={`chat-msg is-user${props.dimmed ? ' is-rewording' : ''}`} aria-label="You">
           {m.images?.map((img) => <ChatImageThumb key={img.id} image={img} />)}
+          {m.audio?.map((clip) => <ChatAudioClip key={clip.id} clip={clip} />)}
           {m.content && <p className="chat-user-text">{m.content}</p>}
           {props.showReword && (
             <button type="button" className="btn btn-link btn-sm chat-reword" onClick={() => h.reword()}>
@@ -478,13 +484,26 @@ export default function Assistant({
   );
   const pendingImagesRef = useRef(pendingImages);
   pendingImagesRef.current = pendingImages;
+  /** Audio clips attached to the next message, stored by id in the same store. */
+  const [pendingAudio, setPendingAudio] = useState<ChatAudioRef[]>(() =>
+    kept.pendingAudio && kept.pendingAudio.conversationId === activeId ? kept.pendingAudio.refs : []
+  );
+  const pendingAudioRef = useRef(pendingAudio);
+  pendingAudioRef.current = pendingAudio;
+  /** A clip is being decoded and stored. */
+  const [readingAudio, setReadingAudio] = useState(false);
   const [imageError, setImageError] = useState('');
-  const [imageBlocked, setImageBlocked] = useState(false);
+  /** What the chosen model can't take of the attachments, after a send was stopped for it. */
+  const [mediaBlocked, setMediaBlocked] = useState<{ images: boolean; audio: boolean } | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (pendingImages.length) kept.pendingImages = { conversationId: activeId, refs: pendingImages };
     else if (kept.pendingImages?.conversationId === activeId) kept.pendingImages = undefined;
   }, [pendingImages, activeId]);
+  useEffect(() => {
+    if (pendingAudio.length) kept.pendingAudio = { conversationId: activeId, refs: pendingAudio };
+    else if (kept.pendingAudio?.conversationId === activeId) kept.pendingAudio = undefined;
+  }, [pendingAudio, activeId]);
   /** Long threads mount only nearby rows; "show all" turns this off (screen readers, find-in-page). */
   const [showAll, setShowAll] = useState(false);
   const [measuredHeights, setMeasuredHeights] = useState<Record<string, number>>({});
@@ -1020,11 +1039,17 @@ export default function Assistant({
     }
   };
 
-  const send = async (text: string, history: ChatMessage[] = messages, notes = attachedNotes, images: ChatImageRef[] = []) => {
+  const send = async (
+    text: string,
+    history: ChatMessage[] = messages,
+    notes = attachedNotes,
+    images: ChatImageRef[] = [],
+    audio: ChatAudioRef[] = []
+  ) => {
     const content = text.trim();
-    if ((!content && !images.length) || streaming !== null || !resolved) return;
+    if ((!content && !images.length && !audio.length) || streaming !== null || !resolved) return;
     // "stop explainer" / "explainer on": settled here, in one line, never sent to the model.
-    const phrase = images.length ? null : explainerPhrase(content);
+    const phrase = images.length || audio.length ? null : explainerPhrase(content);
     if (phrase) {
       const off = phrase === 'off';
       const now = Date.now();
@@ -1037,8 +1062,12 @@ export default function Assistant({
       setDraft('');
       return;
     }
-    const next: ChatMessage[] = [...history, { role: 'user', content, at: Date.now(), ...(images.length ? { images } : {}) }];
+    const next: ChatMessage[] = [
+      ...history,
+      { role: 'user', content, at: Date.now(), ...(images.length ? { images } : {}), ...(audio.length ? { audio } : {}) }
+    ];
     if (images.length) setPendingImages([]);
+    if (audio.length) setPendingAudio([]);
     setMessages(next);
     setDraft('');
     setRewording(null);
@@ -1151,11 +1180,14 @@ export default function Assistant({
       return true;
     };
     const canSeeImages = supportsImages(resolved.connection.type, resolved.model);
-    /** Bytes for the pictures this request carries (recent turns; see chatImages.ts). Empty for text-only models. */
+    const canHear = supportsAudio(resolved.connection.type, resolved.model);
+    /**
+     * Bytes for the pictures and clips this request carries (recent turns;
+     * see chatImages.ts and chatAudio.ts). Only what the model can take.
+     */
     const loadImageData = async (): Promise<Map<string, ChatImagePart>> => {
       const data = new Map<string, ChatImagePart>();
-      if (!canSeeImages) return data;
-      const ids = imageIdsToSend(recent, next, content);
+      const ids = new Set([...(canSeeImages ? imageIdsToSend(recent, next, content) : []), ...(canHear ? audioIdsToSend(recent) : [])]);
       await Promise.all(
         [...ids].map(async (id) => {
           try {
@@ -1259,19 +1291,61 @@ export default function Assistant({
     inputRef.current?.focus();
   }, [request, sets]);
 
-  const canSend = ready && streaming === null && (draft.trim() !== '' || context !== null || pendingImages.length > 0) && !estimate?.over;
-  /** Drop every not-yet-sent picture and free its stored bytes. */
-  const detachAllPending = () => {
-    const refs = pendingImagesRef.current;
-    setPendingImages([]);
+  const canSend =
+    ready && streaming === null && !readingAudio && (draft.trim() !== '' || context !== null || pendingImages.length > 0 || pendingAudio.length > 0) && !estimate?.over;
+  /** Drop not-yet-sent pictures and/or clips and free their stored bytes. */
+  const detachAllPending = (kinds: { images: boolean; audio: boolean } = { images: true, audio: true }) => {
+    const refs = [...(kinds.images ? pendingImagesRef.current : []), ...(kinds.audio ? pendingAudioRef.current : [])];
+    if (kinds.images) setPendingImages([]);
+    if (kinds.audio) setPendingAudio([]);
     for (const ref of refs) void deleteChatImage(ref.id).catch(() => undefined);
   };
-  /** Compact and store attached pictures (paste, drop or picker), within the chat's picture budget. */
+  /** Decode, check and store audio clips (picker, drop, paste or the recorder), within the chat's audio budget. */
+  const attachAudio = async (clips: readonly { blob: Blob; name: string; seconds?: number }[]) => {
+    if (!clips.length) return;
+    setImageError('');
+    setMediaBlocked(null);
+    if (pendingAudioRef.current.length + clips.length > MAX_AUDIO_PER_MESSAGE) {
+      setImageError(`At most ${MAX_AUDIO_PER_MESSAGE} audio clips can go with one message.`);
+      return;
+    }
+    setReadingAudio(true);
+    try {
+      let usage = await chatAudioUsage(activeIdRef.current);
+      let seconds = pendingAudioRef.current.reduce((n, r) => n + r.seconds, 0);
+      for (const clip of clips) {
+        try {
+          const prepared = await prepareChatAudio(clip.blob, clip.name, clip.seconds !== undefined ? { seconds: clip.seconds } : {});
+          if (seconds + prepared.seconds > MAX_MESSAGE_AUDIO_SECONDS + 1) {
+            setImageError(`One message can carry at most ${clipLength(MAX_MESSAGE_AUDIO_SECONDS)} of audio. Send this one first, then attach the next.`);
+            break;
+          }
+          const problem = audioRoomProblem(usage.chatBytes, usage.totalBytes, prepared.blob.size);
+          if (problem) {
+            setImageError(problem);
+            break;
+          }
+          const ref = await putChatAudio({ conversationId: activeIdRef.current, name: clip.name }, prepared);
+          usage = { chatBytes: usage.chatBytes + ref.bytes, totalBytes: usage.totalBytes + ref.bytes, count: usage.count + 1 };
+          seconds += ref.seconds;
+          setPendingAudio((prev) => [...prev, ref]);
+        } catch (err) {
+          setImageError(err instanceof Error ? err.message : 'That clip could not be attached.');
+          break;
+        }
+      }
+    } finally {
+      setReadingAudio(false);
+    }
+  };
+  /** Compact and store attached pictures (paste, drop or picker), within the chat's picture budget. Audio files go to attachAudio. */
   const attachFiles = async (files: readonly File[]) => {
+    const sounds = files.filter((f) => isAudioFile(f));
+    if (sounds.length) await attachAudio(sounds.map((f) => ({ blob: f, name: f.name || 'audio' })));
     const images = files.filter((f) => f.type.startsWith('image/'));
     if (!images.length) return;
-    setImageError('');
-    setImageBlocked(false);
+    if (!sounds.length) setImageError('');
+    setMediaBlocked(null);
     if (pendingImagesRef.current.length + images.length > MAX_IMAGES_PER_MESSAGE) {
       setImageError(`At most ${MAX_IMAGES_PER_MESSAGE} pictures can go with one message.`);
       return;
@@ -1296,6 +1370,10 @@ export default function Assistant({
   };
   const detachImage = (ref: ChatImageRef) => {
     setPendingImages((prev) => prev.filter((r) => r.id !== ref.id));
+    void deleteChatImage(ref.id).catch(() => undefined);
+  };
+  const detachAudio = (ref: ChatAudioRef) => {
+    setPendingAudio((prev) => prev.filter((r) => r.id !== ref.id));
     void deleteChatImage(ref.id).catch(() => undefined);
   };
   /**
@@ -1326,14 +1404,19 @@ export default function Assistant({
   const submit = () => {
     if (!canSend) return;
     const refs = pendingImagesRef.current;
-    if (refs.length && resolved && !supportsImages(resolved.connection.type, resolved.model)) {
-      setImageBlocked(true);
+    const clips = pendingAudioRef.current;
+    const blocked = {
+      images: refs.length > 0 && resolved !== null && !supportsImages(resolved.connection.type, resolved.model),
+      audio: clips.length > 0 && resolved !== null && !supportsAudio(resolved.connection.type, resolved.model)
+    };
+    if (blocked.images || blocked.audio) {
+      setMediaBlocked(blocked);
       return;
     }
-    setImageBlocked(false);
+    setMediaBlocked(null);
     const text = withContext(draft, context);
     setContext(null);
-    void send(text, threadSoFar, undefined, refs);
+    void send(text, threadSoFar, undefined, refs, clips);
   };
 
   const lastUserAt = messages.map((m) => m.role).lastIndexOf('user');
@@ -1457,7 +1540,8 @@ export default function Assistant({
     if (id === activeId) abort.current?.abort();
     if (id === activeId) detachAllPending();
     if (kept.pendingImages?.conversationId === id) kept.pendingImages = undefined;
-    // Deleting a chat frees its pictures.
+    if (kept.pendingAudio?.conversationId === id) kept.pendingAudio = undefined;
+    // Deleting a chat frees its pictures and clips.
     void deleteChatImages(id).catch(() => undefined);
     const rest = threads.filter((c) => c.id !== id);
     const made = rest.length ? null : newConversation({ setId: attachedId || null, model: choice });
@@ -1626,7 +1710,8 @@ export default function Assistant({
     setEditing: (index) => setEditing(index),
     reword: () => reword(),
     sendAgain: () => {
-      void send(messages[lastUserAt]!.content, messages.slice(0, lastUserAt), undefined, messages[lastUserAt]!.images ?? []);
+      const last = messages[lastUserAt]!;
+      void send(last.content, messages.slice(0, lastUserAt), undefined, last.images ?? [], last.audio ?? []);
     },
     continueReply: () => {
       void send(CONTINUE);
@@ -1858,7 +1943,7 @@ export default function Assistant({
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         const files = [...event.dataTransfer.files];
-        if (files.some((f) => f.type.startsWith('image/'))) {
+        if (files.some((f) => f.type.startsWith('image/') || isAudioFile(f))) {
           event.preventDefault();
           void attachFiles(files);
         }
@@ -1945,30 +2030,62 @@ export default function Assistant({
           ))}
         </ul>
       )}
+      {(pendingAudio.length > 0 || readingAudio) && (
+        <ul className="as-chips" aria-label="Audio attached">
+          {pendingAudio.map((ref) => (
+            <li key={ref.id} className="as-chip as-audio-chip">
+              <ChatAudioClip clip={ref} compact />
+              <button type="button" className="as-chip-x" aria-label={`Remove ${ref.name}`} onClick={() => detachAudio(ref)}>
+                ×
+              </button>
+            </li>
+          ))}
+          {readingAudio && (
+            <li className="as-chip" role="status">
+              <span className="as-chip-text">Reading the clip…</span>
+            </li>
+          )}
+        </ul>
+      )}
       {imageError && (
         <p className="alert alert-error" role="alert">
           {imageError}
         </p>
       )}
-      {imageBlocked && (
+      {mediaBlocked && (
         <div className="alert as-img-blocked" role="alert">
-          <p>This model can’t see pictures, so nothing was sent.</p>
+          <p>
+            {mediaBlocked.images && mediaBlocked.audio
+              ? 'This model can’t see pictures or hear audio, so nothing was sent.'
+              : mediaBlocked.images
+                ? 'This model can’t see pictures, so nothing was sent.'
+                : 'This model can’t hear audio, so nothing was sent. Gemini, OpenAI’s gpt-audio and Mistral’s Voxtral models can.'}
+          </p>
           <div className="as-img-blocked-actions">
             <button
               type="button"
               className="btn btn-primary btn-sm"
+              // With no words and nothing the model can take, there is nothing left to send.
+              disabled={
+                withContext(draft, context).trim() === '' &&
+                (mediaBlocked.images || pendingImages.length === 0) &&
+                (mediaBlocked.audio || pendingAudio.length === 0)
+              }
               onClick={() => {
-                detachAllPending();
-                setImageBlocked(false);
+                const kinds = mediaBlocked;
+                const images = kinds.images ? [] : pendingImagesRef.current;
+                const clips = kinds.audio ? [] : pendingAudioRef.current;
+                detachAllPending(kinds);
+                setMediaBlocked(null);
                 const text = withContext(draft, context);
                 setContext(null);
-                void send(text, threadSoFar);
+                void send(text, threadSoFar, undefined, images, clips);
               }}
             >
-              Send without pictures
+              {mediaBlocked.images && mediaBlocked.audio ? 'Send without them' : mediaBlocked.images ? 'Send without pictures' : 'Send without audio'}
             </button>
-            <button type="button" className="btn btn-outline btn-sm" onClick={() => setImageBlocked(false)}>
-              Keep pictures attached
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setMediaBlocked(null)}>
+              {mediaBlocked.images && mediaBlocked.audio ? 'Keep them attached' : mediaBlocked.images ? 'Keep pictures attached' : 'Keep audio attached'}
             </button>
           </div>
         </div>
@@ -1991,7 +2108,7 @@ export default function Assistant({
         aria-activedescendant={slashOpen && slashItems.length ? `${slashId}-${slashAt}` : undefined}
         onPaste={(event) => {
           const files = [...event.clipboardData.files];
-          if (files.some((f) => f.type.startsWith('image/'))) {
+          if (files.some((f) => f.type.startsWith('image/') || isAudioFile(f))) {
             event.preventDefault();
             void attachFiles(files);
           }
@@ -2061,15 +2178,22 @@ export default function Assistant({
           type="button"
           className="btn btn-outline btn-sm"
           disabled={!ready}
-          aria-label="Attach a picture"
+          aria-label="Attach a picture or audio clip"
           onClick={() => imageInputRef.current?.click()}
         >
-          Image
+          Attach
         </button>
+        <ChatRecorder
+          disabled={!ready || readingAudio || pendingAudio.length >= MAX_AUDIO_PER_MESSAGE}
+          onClip={(blob, seconds) =>
+            void attachAudio([{ blob, name: `Recording ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`, seconds }])
+          }
+          onError={setImageError}
+        />
         <input
           ref={imageInputRef}
           type="file"
-          accept="image/*"
+          accept="image/*,audio/*"
           multiple
           hidden
           aria-hidden="true"

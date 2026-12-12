@@ -54,10 +54,46 @@ export function parseImageRefs(value: unknown): ChatImageRef[] | undefined {
   return out.length ? out : undefined;
 }
 
-export type ChatMessage = Omit<ChatTurn, 'images'> & {
+/** A recorded or uploaded clip, stored as 16 kHz mono WAV in the chat media store. */
+export type ChatAudioRef = { id: string; name: string; mime: 'audio/wav'; bytes: number; seconds: number };
+
+export const MAX_AUDIO_PER_MESSAGE = 3;
+
+/** Saved audio references, checked one by one; malformed rows are dropped. */
+export function parseAudioRefs(value: unknown): ChatAudioRef[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<string>();
+  const out: ChatAudioRef[] = [];
+  for (const raw of value.slice(0, MAX_AUDIO_PER_MESSAGE)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const r = raw as Record<string, unknown>;
+    const id = typeof r.id === 'string' && CHAT_IMAGE_ID.test(r.id) ? r.id : null;
+    if (!id || r.mime !== 'audio/wav' || seen.has(id)) continue;
+    seen.add(id);
+    const num = (v: unknown, max: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(max, v) : 0);
+    out.push({
+      id,
+      name: typeof r.name === 'string' && r.name.trim() ? r.name.replace(/\s+/g, ' ').trim().slice(0, 120) : 'audio',
+      mime: 'audio/wav',
+      bytes: Math.round(num(r.bytes, 1e9)),
+      seconds: Math.round(num(r.seconds, 3600) * 10) / 10
+    });
+  }
+  return out.length ? out : undefined;
+}
+
+/** "1:05" for 65 seconds. */
+export const clipLength = (seconds: number): string => {
+  const s = Math.max(0, Math.round(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+export type ChatMessage = Omit<ChatTurn, 'images' | 'audio'> & {
   at: number;
   /** Pictures the learner attached to this message (user messages only). Bytes are stored separately by id. */
   images?: ChatImageRef[];
+  /** Audio clips the learner attached (user messages only). Bytes are stored separately by id. */
+  audio?: ChatAudioRef[];
   /** What the AI did or proposed while writing this reply (assistant messages only). */
   actions?: ActionRecord[];
   /** Tappable choices the reply offered (offer_choices), shown under it. */
@@ -139,24 +175,33 @@ export const TOOLS_PROMPT = [
 
 /**
  * The conversation as turns for the provider: what each reply did is noted
- * after its text. Attached pictures travel only when their bytes were loaded
- * for this request (`imageData`, recent turns only — see chatImages.ts);
- * otherwise the turn names the picture so the learner can still refer to it.
+ * after its text. Attached pictures and audio travel only when their bytes
+ * were loaded for this request (`media`, keyed by id, recent turns only —
+ * see chatImages.ts and chatAudio.ts); otherwise the turn names the
+ * attachment so the learner can still refer to it.
  */
-export function historyTurns(messages: readonly ChatMessage[], imageData?: ReadonlyMap<string, ChatImagePart>): ChatTurn[] {
-  return messages.map(({ role, content, actions, images }) => {
+export function historyTurns(messages: readonly ChatMessage[], media?: ReadonlyMap<string, ChatImagePart>): ChatTurn[] {
+  return messages.map(({ role, content, actions, images, audio }) => {
     const notes = role === 'assistant' ? actionNotes(actions) : '';
     let text = notes ? `${content}\n\n${notes}`.trim() : content;
-    if (role !== 'user' || !images?.length) return { role, content: text };
+    if (role !== 'user' || (!images?.length && !audio?.length)) return { role, content: text };
     const parts: ChatImagePart[] = [];
-    const missing: string[] = [];
-    for (const ref of images) {
-      const data = imageData?.get(ref.id);
+    const clips: ChatImagePart[] = [];
+    const named: string[] = [];
+    for (const ref of images ?? []) {
+      const data = media?.get(ref.id);
       if (data) parts.push(data);
-      else missing.push(`[Image attached earlier: ${ref.name} (id ${ref.id}) — mentioned here so it can be referred to; its bytes are not re-sent]`);
+      else named.push(`[Image attached earlier: ${ref.name} (id ${ref.id}) — mentioned here so it can be referred to; its bytes are not re-sent]`);
     }
-    if (missing.length) text = text ? `${text}\n${missing.join('\n')}` : missing.join('\n');
-    return parts.length ? { role, content: text, images: parts } : { role, content: text };
+    for (const ref of audio ?? []) {
+      const data = media?.get(ref.id);
+      if (data) {
+        clips.push(data);
+        named.push(`[Audio clip attached: ${ref.name}, ${clipLength(ref.seconds)} — listen to it and answer what the learner asks about it]`);
+      } else named.push(`[Audio clip attached earlier: ${ref.name}, ${clipLength(ref.seconds)} (id ${ref.id}) — its sound is not re-sent; rely on what was said about it]`);
+    }
+    if (named.length) text = text ? `${text}\n${named.join('\n')}` : named.join('\n');
+    return { role, content: text, ...(parts.length ? { images: parts } : {}), ...(clips.length ? { audio: clips } : {}) };
   });
 }
 

@@ -5,7 +5,7 @@
  * v2 write succeeds. Pure apart from load/save; no network here.
  */
 
-import { parseChat, parseImageRefs, parseReplyExtras, MAX_MESSAGES, type ChatMessage } from './chat';
+import { clipLength, parseAudioRefs, parseChat, parseImageRefs, parseReplyExtras, MAX_MESSAGES, type ChatMessage } from './chat';
 import { parseActions } from './actions';
 import { parseSummary, type ChatSummary } from './compaction';
 import { clientStorage } from '../clientStorage';
@@ -100,11 +100,11 @@ function parseConversation(value: unknown): Conversation | null {
             typeof (m as ChatMessage).content === 'string' &&
             isTime((m as ChatMessage).at)
         )
-        .map(({ thinking, model, cut, choices, workMs, quizPlay, actions, images, ...m }) => ({
+        .map(({ thinking, model, cut, choices, workMs, quizPlay, actions, images, audio, ...m }) => ({
           ...m,
           content: m.content.slice(0, 40_000),
           ...(m.role === 'assistant' ? { actions: parseActions(actions) } : {}),
-          ...(m.role === 'user' ? { images: parseImageRefs(images) } : {}),
+          ...(m.role === 'user' ? { images: parseImageRefs(images), audio: parseAudioRefs(audio) } : {}),
           ...parseReplyExtras({ thinking, model, cut, choices, workMs, quizPlay })
         }))
         .slice(-MAX_MESSAGES)
@@ -232,6 +232,7 @@ export function conversationToMarkdown(conversation: Conversation, now = new Dat
     lines.push(message.role === 'user' ? '## You' : '## AI', '', message.content.trim(), '');
     // Chat picture bytes are not in exports or backups (see docs/SECURITY_MODEL.md); the name travels.
     for (const image of message.images ?? []) lines.push(`[Image attached: ${image.name}]`, '');
+    for (const clip of message.audio ?? []) lines.push(`[Audio attached: ${clip.name}, ${clipLength(clip.seconds)}]`, '');
   }
   return `${lines.join('\n').trim()}\n`;
 }
