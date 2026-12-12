@@ -8,6 +8,8 @@
 /** Largest .pdf or .docx accepted; the extracted text still has to fit the notes limit. */
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 export const MAX_PDF_PAGES = 300;
+/** Extraction stops past this many characters (the notes limit is 100 KB of bytes, always at most 100k chars). */
+const MAX_PDF_TEXT_CHARS = 150_000;
 const MAX_XML_BYTES = 20 * 1024 * 1024;
 
 export class FileTextError extends Error {}
@@ -107,6 +109,7 @@ export async function readPdfText(bytes: Uint8Array): Promise<string> {
     }
     if (doc.numPages > MAX_PDF_PAGES) throw new FileTextError(`has ${doc.numPages} pages; the limit is ${MAX_PDF_PAGES}`);
     const pages: PdfItem[][] = [];
+    let extractedChars = 0;
     for (let n = 1; n <= doc.numPages; n += 1) {
       const page = await doc.getPage(n);
       const content = await page.getTextContent();
@@ -115,8 +118,14 @@ export async function readPdfText(bytes: Uint8Array): Promise<string> {
         if (!('transform' in item)) continue;
         items.push({ str: item.str, hasEOL: item.hasEOL, y: item.transform[5] as number, height: Math.abs(item.height || (item.transform[3] as number)) });
       }
-      pages.push(items);
+      // A small file can inflate to megabytes of text across its pages; stop
+      // as soon as the total is far past what notes could ever accept.
+      extractedChars += items.reduce((sum, item) => sum + item.str.length, 0);
       page.cleanup();
+      if (extractedChars > MAX_PDF_TEXT_CHARS) {
+        throw new FileTextError('extracts to too much text. Split the PDF, or paste part of it instead.');
+      }
+      pages.push(items);
     }
     return pdfPagesToMarkdown(pages);
   } finally {

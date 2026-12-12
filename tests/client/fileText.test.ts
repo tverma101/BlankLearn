@@ -1,5 +1,28 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// A fake pdf.js whose every page extracts to 50 KB of text, so a 300-page
+// document would build ~15 MB of strings if extraction ran to the end.
+const pdfStub = vi.hoisted(() => ({ pagesRead: 0 }));
+vi.mock('pdfjs-dist', () => ({
+  GlobalWorkerOptions: {},
+  getDocument: () => ({
+    promise: Promise.resolve({
+      numPages: 300,
+      getPage: async () => {
+        pdfStub.pagesRead += 1;
+        return {
+          getTextContent: async () => ({
+            items: [{ str: 'x'.repeat(50_000), hasEOL: true, height: 10, transform: [1, 0, 0, 10, 0, 100] }]
+          }),
+          cleanup: () => undefined
+        };
+      }
+    }),
+    destroy: () => undefined
+  })
+}));
+vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({ default: 'worker.js' }));
 import { docxXmlToMarkdown, FileTextError, pdfPagesToMarkdown, readDocxText, readPdfText, readZipEntry, type PdfItem } from '../../src/client/fileText';
 import { readNotesFile } from '../../src/client/App';
 import { withFileTitle } from '../../src/client/readNotes';
@@ -146,6 +169,12 @@ describe('PDF text (PRD-1 phase 2)', () => {
     await expect(readPdfText(enc.encode('hello'))).rejects.toThrow("isn't a PDF");
     const result = await readNotesFile(new File(['hello'], 'lecture.pdf'));
     expect(result).toEqual({ error: "lecture.pdf isn't a PDF." });
+  });
+
+  it('stops extracting once the text is far past the notes limit, instead of reading every page', async () => {
+    pdfStub.pagesRead = 0;
+    await expect(readPdfText(enc.encode('%PDF-1.4 fake'))).rejects.toThrow(/too much text|split/i);
+    expect(pdfStub.pagesRead).toBeLessThan(300);
   });
 
   it('rejects oversized documents by size before reading them', async () => {
