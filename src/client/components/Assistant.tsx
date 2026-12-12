@@ -1135,7 +1135,14 @@ export default function Assistant({
       finish(body, liveRef.current);
       const nav = pendingNavRef.current;
       pendingNavRef.current = null;
-      if (nav) window.location.hash = nav;
+      // Let the finished reply render and save before the route change unmounts
+      // this page; navigating in the same tick can drop the reply (and its
+      // action cards) before the save effect runs.
+      if (nav)
+        setTimeout(() => {
+          flushSave();
+          window.location.hash = nav;
+        }, 0);
     } catch (err) {
       pendingNavRef.current = null;
       const actions = settle(liveRef.current, 'Stopped before this finished.');
