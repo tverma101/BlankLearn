@@ -61,6 +61,11 @@ export function buildAnkiTsv(
   return `${front}\t${back}\tBlankLearn`;
 }
 
+/** Revoke after the click has had time to start the download; revoking in the same task cancels it in some browsers. */
+function releaseSoon(url: string): void {
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function downloadTextFile(filename: string, text: string): boolean {
   if (typeof document === 'undefined' || typeof URL === 'undefined') return false;
   try {
@@ -72,7 +77,7 @@ export function downloadTextFile(filename: string, text: string): boolean {
     document.body.appendChild(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
+    releaseSoon(url);
     return true;
   } catch {
     return false;
@@ -91,7 +96,7 @@ export function downloadBytesFile(filename: string, bytes: Uint8Array, mime = 'a
     document.body.appendChild(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
+    releaseSoon(url);
     return true;
   } catch {
     return false;
