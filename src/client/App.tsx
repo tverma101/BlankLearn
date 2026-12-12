@@ -1,40 +1,17 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type {
-  BlankMetadata,
-  DifficultyLevel,
-  GenerateResponse,
-  GenerationInput,
-  GradeResponse,
-  ManualOverrides
-} from '../core/types';
-import { ALGORITHM_VERSION } from '../core/constants';
-import { resolveDifficulty } from '../core/difficulty';
-import { ApiError, fetchCards, generateCloze, gradeAnswers } from './api';
-import { addBlank, carryAnswers, findInSource, hasOverrides, removeBlank } from './blankEdits';
-import { notesFromCards, type CardPair } from './cardIO';
-import type { AppTools } from './ai/actions';
-import FocusTimer from './components/FocusTimer';
-import NavIcon, { type IconName } from './components/NavIcon';
-import BlankLevel, { DEFAULT_DIFFICULTY } from './components/BlankLevel';
-import FolderPicker from './components/FolderPicker';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { DEFAULT_DIFFICULTY } from './components/BlankLevel';
 import Home from './components/Home';
 import EmptyState from './components/EmptyState';
-import NewMenu from './components/NewMenu';
-import type { Command } from './components/CommandPalette';
-import ProgressRing from './components/ProgressRing';
 import Toast, { useToast } from './components/Toast';
 import ChunkBoundary from './components/ChunkBoundary';
 import type { AskRequest } from './components/Assistant';
 import { summarizeActivity } from './activity';
 import { loadSettings, saveSettings, SETTINGS_KEY, type Settings as SettingsValue } from './settings';
-import type { ReviewSet } from './components/Review';
-import { cardsForAnswers, dueCount, quizzesDueCount, recordOutcomes, today } from './progress';
-import { childFolders, createFolder, folderPath, folderStore } from './folders';
-import { examSettingsForSet, validExamCapacity, validExamDate } from './exam';
-import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
-import { createQuiz, quizStore, type QuizQuestion } from './quizzes';
-import { libraryTools } from './ai/libraryTools';
-import { byteLength, MAX_SOURCE_BYTES, readNotesFile, withFileTitle } from './readNotes';
+import { dueCount, quizzesDueCount, today } from './progress';
+import { folderPath, folderStore } from './folders';
+import { noteMarkdown, noteStore, noteTitle, type Note } from './notes';
+import { quizStore } from './quizzes';
+import { readNotesFile } from './readNotes';
 import { capTextGrowth } from './capText';
 import { useLibrary, type LibrarySessionApi } from './useLibrary';
 import { useExerciseSession } from './useExerciseSession';
@@ -42,24 +19,20 @@ import { useGrading } from './useGrading';
 import { useNavigation } from './useNavigation';
 import { useAskAi } from './useAskAi';
 import SetPage, { useSetExam } from './components/SetPage';
-import { COARSE_POINTER, MOD_KEY, MAX_SOURCE_CHARS, NEXT_BLANK_LEVEL, PASTE_CUT_NOTICE, SAMPLE_ID, focusBlankById, focusFirstRetry, hasHash, idForSource, restoredSetId, routeItem, useApiOnline, useMediaQuery, useRailOpen, useTheme, useTodayNumber, wordCount, type KeepAnswers, type View } from './appShared';
+import Sidebar, { CrumbRow, StatusAlerts } from './components/Sidebar';
+import { COARSE_POINTER, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, idForSource, restoredSetId, useApiOnline, useMediaQuery, useRailOpen, useTheme, useTodayNumber, type View } from './appShared';
 
 // Kept as an App export for existing callers and tests.
 export { readNotesFile };
-import ScorePanel from './components/ScorePanel';
-import { formatTenths } from './components/Match';
-import { DROPPED_EDITS_NOTICE, MODES, MODE_COLOR, ModeGrid, SetCardList, StudyMode, modeLabel as labelForMode, useStudySet, type Mode, type StudySetState } from './components/StudySet';
+import { modeLabel as labelForMode } from './components/StudySet';
 import PrivacyNote from './components/PrivacyNote';
-import { enabledConnections } from './ai/connections';
-import type { AskContext } from './ai/ask';
-import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
-import { addAttempt, loadProgress, updateStoredProgress } from './studyStore';
-import { TOP_BOX, type ReviewOutcome } from '../core/review';
-import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
+import { currentRoute, type Route } from './route';
+import { loadProgress } from './studyStore';
+import { downloadTextFile } from './exportAnki';
 import { SAMPLE_MARKDOWN } from './sample';
-import { loadSession, saveSession, type StoredSetAnswers } from './storage';
+import { loadSession } from './storage';
 import { retryUnsaved, unsavedEntries, useSaveProblem } from './saveHealth';
-import { canonicalSetId, loadRecent, recordRecentScore, titleFromMarkdown, upsertRecent, type RecentQuiz } from './recent';
+import { canonicalSetId, loadRecent, titleFromMarkdown, type RecentQuiz } from './recent';
 import './styles/app.css';
 
 // Screens most visits never open load on demand, keeping the first screen's download small.
@@ -229,28 +202,6 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
   // Icons only below 1440px unless the learner chose otherwise, and always in the phone top bar.
   // Labels stay as accessible names and tooltips.
   const iconRail = phoneScreen || settings.nav === 'icons' || (settings.nav === 'auto' && !wideScreen);
-  const navButton = (
-    target: View,
-    icon: IconName,
-    label: ReactNode,
-    tip: string,
-    extra: ReactNode = null,
-    active = view === target,
-    onClick = () => goTo(target)
-  ) => (
-    <button
-      type="button"
-      className={`nav-item${active ? ' is-active' : ''}`}
-      aria-current={active ? 'page' : undefined}
-      onClick={onClick}
-      title={iconRail ? tip : undefined}
-    >
-      <NavIcon name={icon} />
-      <span className="nav-label">{label}</span>
-      {extra}
-    </button>
-  );
-
   return (
     <div className="frame">
       <a
@@ -267,242 +218,32 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
       </a>
       <div className={`stage${railOpen ? '' : ' is-rail-closed'}${iconRail ? ' is-icon-rail' : ''}${askOpen && view !== 'ask' ? ' has-dock' : ''}`}>
         {/* ── Rail: brand and navigation only ─────────────────────────── */}
-        <aside className="rail" id="rail" aria-label="Navigation" hidden={!railOpen}>
-          <div className="rail-top">
-            <div className="wordmark">
-              <svg className="wordmark-logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false">
-                <rect width="32" height="32" rx="6" fill="#546bf3" />
-                <g fill="none" stroke="#fff" strokeLinecap="round">
-                  <path d="M8.5 10h15M8.5 22h10M8.5 16h2.5" strokeWidth="2.6" />
-                  <rect x="14.5" y="13" width="9" height="6" rx="1.5" strokeWidth="1.8" />
-                </g>
-              </svg>
-              <h1 className="wordmark-name">
-                <span>Blank</span>
-                <span>Learn</span>
-              </h1>
-              <button
-                type="button"
-                ref={closeRailButton}
-                className="rail-toggle"
-                onClick={() => setRailOpen(false)}
-                aria-label="Close sidebar"
-                aria-controls="rail"
-                aria-expanded="true"
-                title="Close sidebar"
-              >
-                <span aria-hidden="true">«</span>
-              </button>
-            </div>
-            <NewMenu onNote={() => newNote(view === 'folder' ? itemId : null)} onSet={newSet} onAi={() => openCreate({ folderId: view === 'folder' ? itemId : null })} onFolder={(name) => newFolder(name, view === 'folder' ? itemId : null)} />
-            <button
-              type="button"
-              className="rail-search"
-              onClick={() => setPaletteOpen(true)}
-              aria-haspopup="dialog"
-              title={`Go to (${MOD_KEY}K)`}
-            >
-              <NavIcon name="search" />
-              <span className="nav-label">Go to…</span>
-              <span className="meta nav-kbd" aria-hidden="true">
-                {MOD_KEY}K
-              </span>
-            </button>
-          </div>
-
-          <nav className="rail-nav" aria-label="Main">
-            {navButton('home', 'home', 'Home', 'Home', null, homeActive)}
-            {navButton(
-              'library',
-              'library',
-              'Library',
-              'Library',
-              recent.length + notes.length + quizzes.length > 0 && <span className="meta nav-count">{recent.length + notes.length + quizzes.length}</span>,
-              view === 'library' || view === 'note' || view === 'quiz' || (view === 'folder' && (iconRail || folders.find((f) => f.id === itemId)?.parentId !== null))
-            )}
-            {!iconRail &&
-              childFolders(folders, null).map((f) => (
-                <button key={f.id} type="button" className={`nav-item nav-folder c-${f.color}${view === 'folder' && itemId === f.id ? ' is-active' : ''}`} onClick={() => openFolder(f.id)} aria-current={view === 'folder' && itemId === f.id ? 'page' : undefined}>
-                  <span className="nav-folder-dot" aria-hidden="true" />
-                  <span className="nav-label">{f.name}</span>
-                </button>
-              ))}
-            {navButton('ask', 'ask', 'Ask AI', 'Ask AI')}
-            {navButton('create', 'create', 'Make with AI', 'Make with AI', null, view === 'create', () => openCreate())}
-            {navButton(
-              'review',
-              'review',
-              'Review',
-              totalDue > 0 ? `Review (${totalDue} due)` : 'Review',
-              totalDue > 0 && (
-                <span className="meta nav-due">
-                  {totalDue}
-                  <span className="nav-due-word"> due</span>
-                </span>
-              ),
-              reviewOpen,
-              openReview
-            )}
-            {navButton('dashboard', 'dashboard', 'Progress', 'Progress')}
-            {generationInput && (
-              <>
-                <p className="rail-label" aria-hidden="true">
-                  Studying
-                </p>
-                <button
-                  type="button"
-                  className={`nav-item nav-item-set${showSet ? ' is-active' : ''}`}
-                  aria-current={showSet ? 'page' : undefined}
-                  // Already in the set: back to its home. Elsewhere: back where the learner was in it.
-                  onClick={() => (showSet ? openMode('overview') : goTo('set'))}
-                  title={iconRail ? quizTitle : undefined}
-                >
-                  <NavIcon name="set" />
-                  <span className="nav-label nav-item-title">{quizTitle}</span>
-                  {blanks.length > 0 && (
-                    <span className="meta nav-count">
-                      {answeredCount}/{blanks.length}
-                    </span>
-                  )}
-                </button>
-              </>
-            )}
-          </nav>
-
-          <div className="rail-foot">
-            {apiOnline === false && (
-              <p className="api-status is-offline" role="status" title="Offline: studying still works locally; AI features need a connection">
-                <span className="api-dot" aria-hidden="true" />
-                <span className="api-text">Offline: studying still works locally; AI features need a connection</span>
-              </p>
-            )}
-            <FocusTimer />
-            <div className="rail-foot-row">
-            <button
-              type="button"
-              className={`nav-item nav-item-foot${view === 'settings' ? ' is-active' : ''}`}
-              aria-current={view === 'settings' ? 'page' : undefined}
-              onClick={() => openSettings('general')}
-              title="Settings"
-            >
-              <NavIcon name="settings" />
-              <span className="nav-label">Settings</span>
-            </button>
-            <button
-              type="button"
-              className="theme-toggle"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
-            >
-              <NavIcon name={theme === 'dark' ? 'sun' : 'moon'} />
-            </button>
-            </div>
-          </div>
-        </aside>
+        <Sidebar railOpen={railOpen} setRailOpen={setRailOpen} closeRailButtonRef={closeRailButton} view={view} homeActive={homeActive} iconRail={iconRail} folders={folders} itemId={itemId} recent={recent} totalDue={totalDue} reviewOpen={reviewOpen} generationInput={generationInput} quizTitle={quizTitle} showSet={showSet} blanksLength={blanks.length} answeredCount={answeredCount} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} newNote={newNote} newSet={newSet} openCreate={openCreate} newFolder={newFolder} notes={notes} quizzes={quizzes} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openReview={openReview} openFolder={openFolder} openMode={openMode} />
 
         {/* ── Main: one centred column ─────────────────────────────────── */}
         <main className={view === 'ask' ? 'main is-chat' : 'main'} id="document-panel" tabIndex={-1}>
           {!railOpen && <h1 className="sr-only">BlankLearn</h1>}
-          <div className="crumb-row">
-            {!railOpen && (
-              <button
-                type="button"
-                ref={openRailButton}
-                className="rail-toggle"
-                onClick={() => setRailOpen(true)}
-                aria-label="Open sidebar"
-                aria-controls="rail"
-                aria-expanded="false"
-                title="Open sidebar"
-              >
-                <span aria-hidden="true">»</span>
-              </button>
-            )}
-            {crumbs.length > 0 && (
-              <nav className="crumb" aria-label="Breadcrumb">
-                <ol>
-                  {crumbs.map((c, i) => (
-                    <li key={`${i}-${c.label}`}>
-                      {c.onClick ? (
-                        <button type="button" className="crumb-link" onClick={c.onClick}>
-                          {c.label}
-                        </button>
-                      ) : (
-                        <span aria-current={i === crumbs.length - 1 ? 'page' : undefined}>{c.label}</span>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              </nav>
-            )}
-          </div>
+          <CrumbRow crumbs={crumbs} railOpen={railOpen} openRailButtonRef={openRailButton} onOpenRail={() => setRailOpen(true)} />
 
-          <div ref={saveStatusRef} className="save-status" tabIndex={-1}>
-            {saveProblem && (
-              <div className="alert alert-error" role="alert">
-                <div>
-                  <strong>Not saved:</strong>{' '}
-                  {saveProblem === 'quota' ? 'browser storage is full.' : 'the browser blocked storage.'}
-                  {retryFailed && <span> Still not saved.</span>}
-                </div>
-                <div className="alert-actions">
-                  <button type="button" className="btn btn-paper" onClick={exportUnsavedBackup}>
-                    Export backup
-                  </button>
-                  <button type="button" className="btn btn-outline" onClick={() => goTo('library')}>
-                    Manage Library
-                  </button>
-                  <button type="button" className="btn btn-outline" onClick={retrySaving}>
-                    Retry
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {error && (
-            <div className="alert alert-error" role="alert">
-              <div>
-                <strong>Something went wrong.</strong>
-                <span> {error}</span>
-              </div>
-              <div className="alert-actions">
-                {errorOperation !== 'upload' && (
-                  <button
-                    type="button"
-                    className="btn btn-paper"
-                    onClick={() => void retryFailedOperation()}
-                    disabled={busy !== null}
-                  >
-                    Try again
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={() => {
-                    setError(null);
-                    setErrorOperation(null);
-                  }}
-                  aria-label="Dismiss error"
-                >
-                  Dismiss
-                </button>
-              </div>
-            </div>
-          )}
-
-          {notice && !error && (
-            <p className="notice" role="status">
-              <span>{notice}</span>
-              {showRestored && notice.startsWith('Restored') && (
-                <button type="button" className="notice-dismiss" onClick={() => setNotice(null)} aria-label="Dismiss restored message">
-                  ×
-                </button>
-              )}
-            </p>
-          )}
+          <StatusAlerts
+            saveProblem={saveProblem}
+            retryFailed={retryFailed}
+            exportUnsavedBackup={exportUnsavedBackup}
+            retrySaving={retrySaving}
+            onManageLibrary={() => goTo('library')}
+            saveStatusRef={saveStatusRef}
+            error={error}
+            errorOperation={errorOperation}
+            retryFailedOperation={retryFailedOperation}
+            onDismissError={() => {
+              setError(null);
+              setErrorOperation(null);
+            }}
+            busyActive={busy !== null}
+            notice={notice}
+            showRestored={showRestored}
+            onDismissNotice={() => setNotice(null)}
+          />
 
           <ChunkBoundary>
             <Suspense
