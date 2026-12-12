@@ -148,7 +148,7 @@ export function createQuiz(input: { title: string; questions: readonly unknown[]
 // copy in cardIO.ts.
 const csvField = (s: string) => {
   const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
-  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
 /**

@@ -65,6 +65,11 @@ describe('quiz CSV', () => {
     expect(rows[2]?.[8]).toBe('H2O');
   });
 
+  it('quotes a field holding a carriage return so the row survives a spreadsheet', () => {
+    const csv = quizToCsv({ questions: [{ prompt: 'first\rsecond?', choices: ['a', 'b'], answer: 0, why: '' }] });
+    expect(csv).toContain('"first\rsecond?"');
+  });
+
   it('shields formula-leading cells from spreadsheets with a leading apostrophe', () => {
     const rows = parseCsv(
       quizToCsv({
