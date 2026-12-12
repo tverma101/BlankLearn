@@ -66,9 +66,16 @@ test('a cited answer links to the passage, and a fabricated citation is marked u
   // Following the verified citation lands on the note with the passage marked.
   await source.click();
   await expect(page).toHaveURL(new RegExp(`#/note/${SEED.noteId}`));
-  const mark = page.locator('mark.cite-highlight');
-  await expect(mark).toBeVisible();
-  await expect(mark).toContainText('absorbs sunlight');
+  // Painted with the CSS Custom Highlight API: the note's DOM is left alone.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const h = (CSS as unknown as { highlights?: Map<string, Iterable<Range>> }).highlights?.get('blanklearn-cite');
+        return h ? [...h].map((r) => r.toString()).join(' ') : '';
+      })
+    )
+    .toContain('absorbs sunlight');
+  await expect(page.locator('.note-read mark')).toHaveCount(0);
   await expect(page.getByText(/Highlighted from Ask AI/)).toBeVisible();
   await expect(libraryRegion(page)).toHaveCount(0);
 });

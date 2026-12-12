@@ -68,6 +68,12 @@ describe('splitting a reply at citations', () => {
     expect(parts).toEqual([{ type: 'text', text: 'Half a citation [[cite:still arriving' }]);
   });
 
+  it('never verifies a quote too short to prove anything', () => {
+    expect(quoteInSource('the', 'the cell and the nucleus')).toBe(false);
+    expect(quoteInSource('the cell', 'the cell and the nucleus')).toBe(false);
+    expect(quoteInSource('cell and the', 'the cell and the nucleus')).toBe(true);
+  });
+
   it('keeps an empty citation as a citation, so it can be marked unverified', () => {
     const parts = citeParts('Claim. [[cite:  ]]', prepareCiteSources([NOTE]));
     expect(parts[1]).toMatchObject({ type: 'cite', quote: '', verified: false });
@@ -75,22 +81,23 @@ describe('splitting a reply at citations', () => {
 });
 
 describe('highlighting the passage in a note', () => {
-  it('wraps the passage even when inline marks split it', () => {
+  it('finds the passage even when inline marks split it, without changing the DOM', () => {
     const div = document.createElement('div');
     div.innerHTML = '<p>The <strong>mitochondria</strong> makes ATP every day.</p>';
     document.body.appendChild(div);
-    expect(highlightQuote(div, 'mitochondria makes ATP')).toBe(true);
-    const mark = div.querySelector('mark.cite-highlight');
-    expect(mark?.textContent).toBe('mitochondria makes ATP');
+    const before = div.innerHTML;
+    const range = highlightQuote(div, 'mitochondria makes ATP');
+    expect(range?.toString()).toBe('mitochondria makes ATP');
+    // React owns this DOM: nothing is wrapped or moved.
+    expect(div.innerHTML).toBe(before);
     div.remove();
   });
 
-  it('finds nothing and marks nothing when the passage is gone', () => {
+  it('finds nothing when the passage is gone', () => {
     const div = document.createElement('div');
     div.innerHTML = '<p>Edited beyond recognition.</p>';
     document.body.appendChild(div);
-    expect(highlightQuote(div, 'mitochondria makes ATP')).toBe(false);
-    expect(div.querySelector('mark')).toBeNull();
+    expect(highlightQuote(div, 'mitochondria makes ATP')).toBeNull();
     div.remove();
   });
 });

@@ -25,8 +25,10 @@ export type CitePart =
 
 const MARKER = '[[cite:';
 const MAX_QUOTE_CHARS = 500;
-/** A quote shorter than this proves nothing, so it never verifies. */
-const MIN_QUOTE_CHARS = 3;
+/** A quote shorter than this (or of fewer than MIN_QUOTE_WORDS words) proves nothing, so it never verifies: "the" occurs in every note. */
+const MIN_QUOTE_CHARS = 12;
+const MIN_QUOTE_WORDS = 3;
+const tooShort = (needle: string): boolean => needle.length < MIN_QUOTE_CHARS || needle.split(' ').length < MIN_QUOTE_WORDS;
 /** How much of one source a check reads; attached material is capped far below this. */
 const MAX_SOURCE_CHARS = 300_000;
 
@@ -53,7 +55,7 @@ export function prepareCiteSources(sources: readonly CiteSource[]): PreparedSour
 /** The first prepared source whose plain text contains the quote, or null. */
 export function findCiteSource(prepared: readonly PreparedSource[], quote: string): CiteSource | null {
   const needle = plainCiteText(quote.slice(0, MAX_QUOTE_CHARS));
-  if (needle.length < MIN_QUOTE_CHARS) return null;
+  if (tooShort(needle)) return null;
   for (const entry of prepared) {
     if (entry.plain.includes(needle)) return entry.source;
   }
@@ -63,7 +65,7 @@ export function findCiteSource(prepared: readonly PreparedSource[], quote: strin
 /** True when the quote really occurs in this one source text. */
 export function quoteInSource(quote: string, sourceText: string): boolean {
   const needle = plainCiteText(quote.slice(0, MAX_QUOTE_CHARS));
-  if (needle.length < MIN_QUOTE_CHARS) return false;
+  if (tooShort(needle)) return false;
   return plainCiteText(sourceText.slice(0, MAX_SOURCE_CHARS)).includes(needle);
 }
 
@@ -159,15 +161,31 @@ export function clearPendingCitation(): void {
   }
 }
 
+/** The CSS highlight name for a cited passage (styled with `::highlight(blanklearn-cite)`). */
+export const CITE_HIGHLIGHT = 'blanklearn-cite';
+
+type HighlightRegistry = { set: (name: string, value: unknown) => void; delete: (name: string) => void };
+type HighlightCtor = new (...ranges: Range[]) => unknown;
+
+function highlightApi(win: (Window & typeof globalThis) | null): { registry: HighlightRegistry; Highlight: HighlightCtor } | null {
+  const css = (win as unknown as { CSS?: { highlights?: HighlightRegistry } } | null)?.CSS;
+  const Highlight = (win as unknown as { Highlight?: HighlightCtor } | null)?.Highlight;
+  return css?.highlights && typeof Highlight === 'function' ? { registry: css.highlights, Highlight } : null;
+}
+
 /**
- * Wrap the first occurrence of `quote` in `container` in a `<mark>`,
- * comparing the rendered words (whitespace collapsed, case folded), so a
- * passage split across bold or link runs still matches. Returns false when
- * the passage is not on the page any more (the note was edited).
+ * Find the first occurrence of `quote` in `container` and mark it, comparing
+ * the rendered words (whitespace collapsed, case folded), so a passage split
+ * across bold or link runs still matches. The page's DOM is never changed:
+ * React owns it, and moving its text nodes into a wrapper would break the
+ * next render. The passage is painted with the CSS Custom Highlight API, or
+ * selected where that API is missing, and scrolled into view. Returns the
+ * range, or null when the passage is not on the page any more (the note was
+ * edited).
  */
-export function highlightQuote(container: HTMLElement, quote: string): boolean {
+export function highlightQuote(container: HTMLElement, quote: string): Range | null {
   const needle = plainCiteText(quote.slice(0, MAX_QUOTE_CHARS));
-  if (needle.length < MIN_QUOTE_CHARS) return false;
+  if (tooShort(needle)) return null;
   const doc = container.ownerDocument;
   const walker = doc.createTreeWalker(container, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
@@ -198,18 +216,27 @@ export function highlightQuote(container: HTMLElement, quote: string): boolean {
     }
   }
   const at = plain.indexOf(needle);
-  if (at < 0) return false;
+  if (at < 0) return null;
   const start = where[at] as { node: Text; offset: number };
-  const lastAt = at + needle.length - 1;
-  const last = where[lastAt] as { node: Text; offset: number };
+  const last = where[at + needle.length - 1] as { node: Text; offset: number };
 
-  const mark = doc.createElement('mark');
-  mark.className = 'cite-highlight';
   const range = doc.createRange();
   range.setStart(start.node, start.offset);
   range.setEnd(last.node, last.offset + 1);
-  mark.appendChild(range.extractContents());
-  range.insertNode(mark);
-  mark.scrollIntoView?.({ block: 'center' });
-  return true;
+  const win = doc.defaultView;
+  const api = highlightApi(win);
+  if (api) {
+    api.registry.set(CITE_HIGHLIGHT, new api.Highlight(range));
+  } else {
+    const selection = win?.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+  start.node.parentElement?.scrollIntoView?.({ block: 'center' });
+  return range;
+}
+
+/** Take the passage highlight away (leaving the note, or editing it). */
+export function clearQuoteHighlight(doc: Document = document): void {
+  highlightApi(doc.defaultView)?.registry.delete(CITE_HIGHLIGHT);
 }

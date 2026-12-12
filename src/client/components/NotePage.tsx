@@ -15,7 +15,7 @@ import FolderPicker from './FolderPicker';
 import type { ToastValue } from './Toast';
 import Markdown from './Markdown';
 import { NotePrintSheet, PrintArea } from './PrintSheets';
-import { CITE_EVENT, clearPendingCitation, highlightQuote, pendingCitation } from '../ai/citations';
+import { CITE_EVENT, clearPendingCitation, clearQuoteHighlight, highlightQuote, pendingCitation } from '../ai/citations';
 import { scriptFromMarkdown } from '../ai/audioOverview';
 import { showSpeechControls, useSpeechVoices } from '../speech';
 import AudioOverviewPlayer from './AudioOverviewPlayer';
@@ -132,7 +132,7 @@ export default function NotePage(props: NotePageProps) {
     const quote = citeQuote;
     const run = () => {
       const el = readRef.current;
-      const found = el ? highlightQuote(el, quote) : false;
+      const found = el ? highlightQuote(el, quote) !== null : false;
       setCiteNotice({ quote, found });
       setCiteQuote(null);
       if (found) clearPendingCitation();
@@ -140,6 +140,12 @@ export default function NotePage(props: NotePageProps) {
     const raf = requestAnimationFrame(run);
     return () => cancelAnimationFrame(raf);
   }, [citeQuote, view]);
+
+  // The passage highlight belongs to this note's Read view: gone on Write or on leaving.
+  useEffect(() => {
+    if (view !== 'read') clearQuoteHighlight();
+  }, [view]);
+  useEffect(() => () => clearQuoteHighlight(), [noteId]);
 
   // Counting a 200KB body allocates a word array per keystroke (~0.8ms);
   // the count is display-only, so let React defer it off the typing path.

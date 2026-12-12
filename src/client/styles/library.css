@@ -519,12 +519,10 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 }
 
 /* A citation passage highlighted from Ask AI (#295). */
-mark.cite-highlight {
-  background: var(--paper);
+::highlight(blanklearn-cite) {
+  background-color: var(--paper);
   color: inherit;
-  outline: 2px solid var(--focus);
-  border-radius: 3px;
-  padding: 0 1px;
+  text-decoration: underline 2px var(--focus);
 }
 .cite-notice {
   display: flex;
