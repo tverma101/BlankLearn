@@ -1,4 +1,4 @@
-import { clientStorage } from './clientStorage';
+import { clientStorage, flushClientStorage } from './clientStorage';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   BlankMetadata,
@@ -1225,6 +1225,9 @@ export default function App() {
         if (await saveCards(group.cards, group.title, folderId)) saved += 1;
       }
       setImportOpen(false);
+      // Each deck rewrote the whole sets list; confirm only once those
+      // queued writes have committed, as the notes-zip import does.
+      await flushClientStorage().catch(() => undefined);
       showToast({
         text:
           saved === groups.length
