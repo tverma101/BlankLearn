@@ -230,6 +230,11 @@ describe('Anki .apkg import (issue #283)', () => {
   it('turns field HTML into card text', () => {
     expect(ankiHtmlToText('One<br>two &amp; <b>three</b> &#39;four&#39;')).toBe("One two & three 'four'");
     expect(ankiHtmlToText('<img src="media/pic 1.jpg">after')).toBe('[image: pic 1.jpg] after');
+    // Anki writes MathJax delimiters; BlankLearn cards render $…$, so the
+    // backslash forms must convert instead of showing literally — except
+    // inside code, where they are just characters.
+    expect(ankiHtmlToText('Energy \\(x^{2}\\) and display \\[y=1\\] done')).toBe('Energy $x^{2}$ and display $$y=1$$ done');
+    expect(ankiHtmlToText('<code>\\(not math\\)</code>')).toBe('\\(not math\\)');
   });
 
   it('fails safely on malformed files', async () => {

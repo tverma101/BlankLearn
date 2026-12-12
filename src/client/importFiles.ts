@@ -355,7 +355,14 @@ const decodeEntities = (text: string): string =>
 
 /** Anki field HTML → card text: breaks become spaces, images stay named, other tags go. */
 export function ankiHtmlToText(html: string): string {
-  const withImages = html.replace(/<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/gi, (_m, a, b, c) => {
+  // Code spans keep their exact characters: everything below (tag stripping,
+  // MathJax conversion) must leave \(…\) inside <code> alone.
+  const codeSpans: string[] = [];
+  const stashed = html.replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_m, inner: string) => {
+    codeSpans.push(inner);
+    return `\u0000${codeSpans.length - 1}\u0000`;
+  });
+  const withImages = stashed.replace(/<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/gi, (_m, a, b, c) => {
     const src = decodeEntities(String(a ?? b ?? c ?? '')).split('/').pop() ?? '';
     return src ? ` [image: ${src}] ` : ' ';
   });
@@ -363,7 +370,14 @@ export function ankiHtmlToText(html: string): string {
     .replace(/<br\b[^>]*>/gi, ' ')
     .replace(/<\/(?:p|div|li|tr|h[1-6])>/gi, ' ')
     .replace(/<[^>]*>/g, '');
-  return cleanCardField(decodeEntities(text));
+  // Anki MathJax uses \(…\) and \[…\]; cards render $…$ and $$…$$.
+  const math = decodeEntities(text)
+    .replace(/\\\[([\s\S]*?)\\\]/g, (_m, body: string) => `$$${body}$$`)
+    .replace(/\\\(([\s\S]*?)\\\)/g, (_m, body: string) => `$${body}$`);
+  const restored = math.replace(/\u0000(\d+)\u0000/g, (_m, at: string) =>
+    decodeEntities((codeSpans[Number(at)] ?? '').replace(/<[^>]*>/g, ''))
+  );
+  return cleanCardField(restored);
 }
 
 const clozePattern = () => /\{\{c(\d+)::([\s\S]*?)\}\}/g;
