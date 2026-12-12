@@ -123,6 +123,14 @@ describe('images and occlusion (#286)', () => {
     expect((field('Definition') as unknown as HTMLTextAreaElement).value).toMatch(/^!\[diagram\]\(media:[a-z0-9]{6,24}\)$/);
   });
 
+  it('inserts an image pasted into the one-line Term field', async () => {
+    render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={() => {}} onUndoDelete={null} onExport={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add card' }));
+    expect(field('Term').tagName).toBe('INPUT');
+    fireEvent.paste(field('Term'), { clipboardData: { files: [pngFile()], getData: () => '' } });
+    await waitFor(() => expect(field('Term').value).toMatch(/^!\[diagram\]\(media:[a-z0-9]{6,24}\)$/));
+  });
+
   it('turns drawn, labelled occlusion boxes into cards', async () => {
     const onAdd = vi.fn();
     const { container } = render(<SetCards cards={cards} starred={[]} onToggleStar={() => {}} onEdit={() => {}} onAdd={onAdd} onUndoDelete={null} onExport={() => {}} />);

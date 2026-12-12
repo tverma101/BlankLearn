@@ -114,11 +114,12 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
     }
   };
 
-  const pasteImage = (event: React.ClipboardEvent, side: 'term' | 'definition') => {
-    const file = [...event.clipboardData.files].find((item) => item.type.startsWith('image/'));
-    if (!file) return;
+  const pasteImage = (event: React.ClipboardEvent, side: 'term' | 'definition'): boolean => {
+    const file = [...(event.clipboardData.files ?? [])].find((item) => item.type.startsWith('image/'));
+    if (!file) return false;
     event.preventDefault();
     void addImage(file, side);
+    return true;
   };
 
   const dropImage = (event: React.DragEvent, side: 'term' | 'definition') => {
@@ -180,6 +181,9 @@ export default function SetCards({ cards, starred, mastery, onToggleStar, onEdit
             {...imageDropProps('term')}
             onChange={(e) => changeDraft({ term: e.target.value })}
             onPaste={(e) => {
+              // This handler replaces the image paste from imageDropProps, so
+              // take a pasted image ourselves first.
+              if (pasteImage(e, 'term')) return;
               // A one-line field drops pasted line breaks, so take a multi-line
               // paste ourselves; the field then becomes a text box. Enter still saves.
               const pasted = e.clipboardData.getData('text');
