@@ -735,6 +735,21 @@ describe('bulk actions', () => {
     expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
   });
 
+  it('moves ticked sets back to the Library from the bulk picker', () => {
+    const biology = createFolder('Biology')!;
+    const rivers = makeSet('Rivers', biology.id);
+    const { props } = setup({ folderId: biology.id, sets: [rivers] });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    const bar = within(screen.getByRole('toolbar', { name: 'Selected sets' }));
+    fireEvent.click(bar.getByRole('button', { name: 'Move to…' }));
+    const picker = screen.getByLabelText('Move selected sets to folder') as HTMLSelectElement;
+    // The picker starts on a placeholder, not on "No folder", so choosing the
+    // top level is a real change the select can report.
+    expect(picker.value).not.toBe('');
+    fireEvent.change(picker, { target: { value: '' } });
+    expect(props.onMoveSets).toHaveBeenCalledWith([rivers.id], null);
+  });
+
   it('a bulk move Undo does not clobber a later move of one set', () => {
     const biology = createFolder('Biology')!;
     const chemistry = createFolder('Chemistry')!;

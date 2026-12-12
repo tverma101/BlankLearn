@@ -1177,12 +1177,15 @@ export default function LibraryPage(props: LibraryPageProps) {
                 id="bulk-move-folder"
                 label="Move selected sets to folder"
                 value={null}
+                placeholder="Choose a folder…"
                 onChange={(folderId) => {
-                  const ids = selectedSets.map((s) => s.id);
-                  const before = selectedSets.map((s) => ({ id: s.id, folderId: inFolder(s.folderId) }));
-                  props.onMoveSets(ids, folderId);
+                  const moving = selectedSets.filter((s) => inFolder(s.folderId) !== folderId);
                   setBulkMoveOpen(false);
                   setSelected([]);
+                  if (!moving.length) return;
+                  const ids = moving.map((s) => s.id);
+                  const before = moving.map((s) => ({ id: s.id, folderId: inFolder(s.folderId) }));
+                  props.onMoveSets(ids, folderId);
                   showToast({
                     text: folderId ? `Moved ${ids.length} sets to ${folderName(folderId)}.` : `Moved ${ids.length} sets to Library.`,
                     undo: () =>
