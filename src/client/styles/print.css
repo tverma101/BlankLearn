@@ -327,6 +327,11 @@
     overflow-x: visible;
   }
 
+  /* Screen controls have no place on paper. */
+  .print-area .code-head button {
+    display: none;
+  }
+
   .print-notes .chat-md table {
     display: table;
     width: 100%;

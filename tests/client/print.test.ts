@@ -207,6 +207,14 @@ describe('print stylesheet', () => {
     expect(cardCode).toContain('overflow-x: visible');
   });
 
+  it('leaves screen-only controls off the paper', () => {
+    // The code block header's Copy button reached the printed note as a
+    // stray "Copy" label above every code block.
+    const css = readFileSync(join(process.cwd(), 'src/client/styles/print.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const copyButton = css.match(/\.print-area \.code-head button\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(copyButton).toContain('display: none');
+  });
+
   it('keeps every card row the same height however long a card is', () => {
     // Headless Chromium: with flexible rows a 480-character definition
     // stretched its track, pushing the backs below it off the sheet (and
