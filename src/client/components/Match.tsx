@@ -29,8 +29,20 @@ function shuffle<T>(items: readonly T[], random: () => number): T[] {
   return out;
 }
 
+/** Cards usable as pairs: no two share a term or a definition, so every tile text is unique on its side. */
+function distinctPairs(cards: readonly StudyCard[]): StudyCard[] {
+  const terms = new Set<string>();
+  const definitions = new Set<string>();
+  return cards.filter((card) => {
+    if (terms.has(card.term) || definitions.has(card.definition)) return false;
+    terms.add(card.term);
+    definitions.add(card.definition);
+    return true;
+  });
+}
+
 function deal(cards: readonly StudyCard[], random: () => number): Tile[] {
-  const picked = shuffle(cards, random).slice(0, MATCH_PAIRS);
+  const picked = distinctPairs(shuffle(cards, random)).slice(0, MATCH_PAIRS);
   const tiles = picked.flatMap((card): Tile[] => [
     { key: `${card.id}:t`, cardId: card.id, side: 'term', text: card.term },
     { key: `${card.id}:d`, cardId: card.id, side: 'definition', text: card.definition }
@@ -131,10 +143,10 @@ export default function Match({ cards, best, onFinish, random = Math.random }: P
     }
   };
 
-  if (cards.length < 2) {
+  if (distinctPairs(cards).length < 2) {
     return (
       <section className="card sheet" aria-label="Match">
-        <p className="meta">Match needs at least two cards.</p>
+        <p className="meta">Match needs at least two cards with different terms and definitions.</p>
       </section>
     );
   }
