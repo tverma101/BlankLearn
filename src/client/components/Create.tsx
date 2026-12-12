@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { capTextGrowth } from '../capText';
+
+/** Paste guard for the topic box; the full notes path is the reference picker. */
+const MAX_TOPIC_CHARS = 100_000;
 import { fetchCards } from '../api';
 import { systemPrompt } from '../ai/chat';
 import { modelInfo, resolveChoice, type AiChoice, type AiSettings } from '../ai/connections';
@@ -468,7 +472,7 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
               rows={3}
               value={state.topic}
               placeholder={hasSource ? 'Focus (optional), like “only chapter 2”…' : 'A topic, like “the Krebs cycle”, or paste text to work from'}
-              onChange={(event) => update({ topic: event.target.value })}
+              onChange={(event) => update({ topic: capTextGrowth(event.target.value, state.topic, MAX_TOPIC_CHARS) })}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                   event.preventDefault();

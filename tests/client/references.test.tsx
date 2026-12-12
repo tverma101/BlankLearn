@@ -136,6 +136,38 @@ describe('AI references', () => {
     expect(JSON.stringify(calls[0]!.body)).not.toContain(KEY);
   });
 
+  it('caps a giant paste into the pasted-reference box', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'References' }));
+    const area = screen.getByLabelText('Pasted reference text') as HTMLTextAreaElement;
+    fireEvent.change(area, { target: { value: 'word '.repeat(100_000) } });
+    expect(area.value.length).toBe(MAX_REFERENCE_BYTES);
+  });
+
+  it('caps a giant paste into the Ask AI message box at the stored message limit', () => {
+    setApiKey('openai', KEY);
+    const conn = newConnection('openai', []);
+    const ai: AiSettings = { connections: [conn], active: { connectionId: conn.id, model: conn.defaultModel } };
+    render(
+      <Assistant
+        sets={SETS}
+        contextSetId={null}
+        ai={ai}
+        onAiChange={() => {}}
+        onManage={() => {}}
+        onPrivacy={() => {}}
+        onCreate={() => {}}
+        onCreateSet={() => {}}
+        onAddCards={() => {}}
+        onClose={() => {}}
+        request={null}
+      />
+    );
+    const area = screen.getByLabelText('Message') as HTMLTextAreaElement;
+    fireEvent.change(area, { target: { value: 'hello '.repeat(20_000) } });
+    expect(area.value.length).toBe(40_000);
+  });
+
   it('adds pasted text and keeps a valid file when another file fails', async () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'References' }));

@@ -1,4 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { capTextGrowth } from '../capText';
+
+/** Matches the stored-message cap in ai/chat; pasting more is cut instead of held and saved whole. */
+const MAX_DRAFT_CHARS = 40_000;
 import { CANCELLED_RESULT, resultDetail, resultHref, UNDO_MS, type ActionRecord, type AppTools } from '../ai/actions';
 import { runAgent, stopNote, type ToolRunner } from '../ai/agent';
 import { withContext, type AskContext } from '../ai/ask';
@@ -1276,7 +1280,7 @@ export default function Assistant({
         aria-controls={slashOpen ? slashId : undefined}
         aria-activedescendant={slashOpen && slashItems.length ? `${slashId}-${slashAt}` : undefined}
         onChange={(event) => {
-          setDraft(event.target.value);
+          setDraft(capTextGrowth(event.target.value, draft, MAX_DRAFT_CHARS));
           setSlashActive(0);
         }}
         onKeyDown={(event) => {

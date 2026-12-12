@@ -13,6 +13,7 @@ import {
   type AiReference
 } from '../ai/references';
 import { readNotesFile } from '../readNotes';
+import { capTextGrowth } from '../capText';
 
 type SetLike = { id: string; title: string; sourceMarkdown: string };
 
@@ -219,7 +220,7 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
               rows={3}
               placeholder="Paste notes or another passage"
               value={pasteText}
-              onChange={(event) => setPasteText(event.target.value)}
+              onChange={(event) => setPasteText(capTextGrowth(event.target.value, pasteText, MAX_REFERENCE_BYTES))}
             />
             <button type="button" className="btn btn-outline btn-sm" disabled={!pasteText.trim()} onClick={addPaste}>
               Add text
