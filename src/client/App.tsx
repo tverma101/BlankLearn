@@ -487,38 +487,47 @@ export default function App() {
   // "offline" here only means network-dependent features are unavailable.
   useEffect(() => {
     let cancelled = false;
-    let serverDown = false;
     const probe = () => {
       fetchHealth()
         .then(() => {
-          if (cancelled) return;
-          serverDown = false;
-          setApiOnline(true);
+          if (!cancelled) setApiOnline(true);
         })
         .catch(() => {
-          if (cancelled) return;
-          serverDown = true;
-          setApiOnline(false);
+          if (!cancelled) setApiOnline(false);
         });
     };
     probe();
     const onOnline = () => probe();
-    const onOffline = () => {
-      serverDown = true;
-      setApiOnline(false);
-    };
+    const onOffline = () => setApiOnline(false);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
-    const retry = window.setInterval(() => {
-      if (serverDown) probe();
-    }, 20000);
     return () => {
       cancelled = true;
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
-      window.clearInterval(retry);
     };
   }, []);
+
+  // While the server looks down, re-probe slowly — but only when there is
+  // a retry to run: no interval at all while it is up, and none firing in
+  // a hidden tab (becoming visible again re-probes at once). The probe on
+  // load and on 'online' above covers the healthy path.
+  useEffect(() => {
+    if (apiOnline !== false) return;
+    const probe = () => {
+      if (document.visibilityState === 'hidden') return;
+      fetchHealth()
+        .then(() => setApiOnline(true))
+        .catch(() => undefined);
+    };
+    const retry = window.setInterval(probe, 20000);
+    const onVisible = () => probe();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(retry);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [apiOnline]);
 
   useEffect(() => {
     return () => {
