@@ -543,7 +543,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                 <p>
                   Your browser talks to the provider you connected directly, and that provider bills your account. It receives what you send:
                   your message or request, the notes you attach or it looks up for you, and, in Ask AI, the titles and ids of your folders, notes, sets and quizzes so answers can link to them.
-                  It can save new notes, sets, quizzes and folders for you, each with Undo; it can never delete or overwrite your work.
+                  It can save new notes, sets, quizzes and folders for you, move them, and change study settings like stars, exam dates and difficulty, each with Undo; it can never delete or overwrite your work.
                 </p>
                 <h4 className="settings-sub">Credits</h4>
                 <p>
