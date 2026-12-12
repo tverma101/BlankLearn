@@ -11,6 +11,7 @@ import { printViaBrowser, whenInPrintArea } from '../print';
 import { useSaveProblem } from '../saveHealth';
 import EmptyState from './EmptyState';
 import FolderPicker from './FolderPicker';
+import type { ToastValue } from './Toast';
 import Markdown from './Markdown';
 import { NotePrintSheet, PrintArea } from './PrintSheets';
 import '../styles/library.css';
@@ -28,6 +29,7 @@ export type NotePageProps = {
   onAsk?: (note: Note) => void;
   onMakeWithAi?: (note: Note) => void;
   onDeleted: (note: Note) => void;
+  showToast?: (t: ToastValue) => void;
 };
 
 /** Run after this render, so selection lands on the text just changed. */
@@ -42,7 +44,7 @@ const wordCount = (text: string): number => {
 };
 
 export default function NotePage(props: NotePageProps) {
-  const { noteId, sets, onBack, onMakeSet, onOpenSet, onAsk, onMakeWithAi, onDeleted } = props;
+  const { noteId, sets, onBack, onMakeSet, onOpenSet, onAsk, onMakeWithAi, onDeleted, showToast } = props;
   const notes = noteStore.useAll();
   const note = notes.find((n) => n.id === noteId);
   // Local text mirrors the store while typing. It starts from the store (never
@@ -52,6 +54,7 @@ export default function NotePage(props: NotePageProps) {
   const [body, setBody] = useState(() => noteStore.get(noteId)?.body ?? '');
   const [view, setView] = useState<'write' | 'read'>('write');
   const [printing, setPrinting] = useState(false);
+  const [deckMsg, setDeckMsg] = useState<string | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const synced = useRef({ title: '', body: '' });
@@ -185,6 +188,40 @@ export default function NotePage(props: NotePageProps) {
 
   const exportMd = () => {
     downloadTextFile(`${fileStem(noteTitle(current()))}.md`, `${noteMarkdown(current())}\n`);
+  };
+
+  /** Build a presentation from this note on this device (no AI), and open it. The note is never changed. */
+  const makePresentation = () => {
+    setDeckMsg(null);
+    void (async () => {
+      const say = (text: string) => {
+        if (showToast) showToast({ text });
+        else setDeckMsg(text);
+      };
+      try {
+        const { noteToDeck } = await import('../noteToDeck');
+        const result = noteToDeck(current());
+        if (!result.spec) {
+          say('This note is empty — write something first, then make a presentation.');
+          return;
+        }
+        const { createDeck } = await import('../decks');
+        const deck = createDeck({ spec: result.spec, folderId: note.folderId });
+        if (!deck) {
+          say('Could not make a presentation from this note. Storage may be full.');
+          return;
+        }
+        if (result.omittedSlides > 0) {
+          const first = result.omittedHeadings[0] ? `, starting with “${result.omittedHeadings[0]}”` : '';
+          say(
+            `Made a presentation with ${deck.slides.length} slides. The note runs to more than 30 slides, so ${result.omittedSlides} ${result.omittedSlides === 1 ? 'slide was' : 'slides were'} left out${first}.`
+          );
+        }
+        window.location.hash = `#/deck/${deck.id}`;
+      } catch {
+        say('Could not make a presentation from this note.');
+      }
+    })();
   };
 
   const printNote = () => {
@@ -349,6 +386,9 @@ export default function NotePage(props: NotePageProps) {
             Make with AI
           </button>
         )}
+        <button type="button" className="btn btn-outline" onClick={makePresentation}>
+          Make a presentation
+        </button>
         <span className="grow" />
         <button type="button" className="btn btn-link" onClick={printNote}>
           Print
@@ -360,6 +400,11 @@ export default function NotePage(props: NotePageProps) {
           Delete
         </button>
       </div>
+      {deckMsg && (
+        <p className="meta" role="status">
+          {deckMsg}
+        </p>
+      )}
       {printing && (
         <PrintArea>
           <NotePrintSheet markdown={noteMarkdown(current())} />

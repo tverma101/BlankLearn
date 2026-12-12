@@ -92,6 +92,21 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, showToast }
 
   const words = deckText(deck).split(/\s+/).filter(Boolean).length;
 
+  const downloadPptx = () => {
+    void import('../exportPptx')
+      .then(({ downloadDeckPptx }) => {
+        const { ok, visuals, fileName } = downloadDeckPptx(deck);
+        showToast({
+          text: ok
+            ? visuals
+              ? `Downloaded “${fileName}”. ${visuals} ${visuals === 1 ? 'visual is' : 'visuals are'} shown as labelled text boxes — the pictures can't be copied into PowerPoint.`
+              : `Downloaded “${fileName}”.`
+            : 'The browser blocked the download. Try again.'
+        });
+      })
+      .catch(() => showToast({ text: 'Could not make the PowerPoint file.' }));
+  };
+
   return (
     <VisualHostContext.Provider value={host}>
       <section className="deck-page" aria-label={deck.title}>
@@ -152,6 +167,12 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, showToast }
 
         <div className="deck-stage">
           <VisualBlock kind="slides" source={source} writing={false} />
+        </div>
+
+        <div className="deck-actions">
+          <button type="button" className="btn btn-outline" onClick={downloadPptx}>
+            Download PowerPoint
+          </button>
         </div>
 
         {onAsk && (

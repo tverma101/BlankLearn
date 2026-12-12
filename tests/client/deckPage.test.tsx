@@ -2,12 +2,17 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeckPage from '../../src/client/components/DeckPage';
+import { downloadDeckPptx } from '../../src/client/exportPptx';
 import Markdown from '../../src/client/components/Markdown';
 import { resetKept } from '../../src/client/components/visuals/artifacts/kept';
 import { VisualHostContext } from '../../src/client/components/visuals/context';
 import { createDeck, deckStore } from '../../src/client/decks';
 import { parseSlides, type SlidesSpec } from '../../src/client/visuals/artifacts/design';
 import type { ToastValue } from '../../src/client/components/Toast';
+
+vi.mock('../../src/client/exportPptx', () => ({
+  downloadDeckPptx: vi.fn(() => ({ ok: true, visuals: 1, fileName: 'cells.pptx' }))
+}));
 
 vi.mock('../../src/client/components/FolderPicker', async () => {
   const React = await import('react');
@@ -55,11 +60,22 @@ function renderPage(deckId: string, onAsk?: (q: string, c?: unknown) => void) {
 }
 
 describe('DeckPage', () => {
+  it('downloads a PowerPoint and says how many visuals became text boxes', async () => {
+    const deck = createDeck({ spec: specOf(CELLS) })!;
+    const props = renderPage(deck.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Download PowerPoint' }));
+    await vi.waitFor(() => expect(props.showToast).toHaveBeenCalled());
+    expect(downloadDeckPptx).toHaveBeenCalledWith(expect.objectContaining({ title: 'Cells' }));
+    const text = props.showToast.mock.calls[0]?.[0].text ?? '';
+    expect(text).toContain('cells.pptx');
+    expect(text).toContain('1 visual is shown as labelled text boxes');
+  });
+
   it('shows the deck, renames it, changes its theme and folder', async () => {
     const deck = createDeck({ spec: specOf(CELLS) })!;
     renderPage(deck.id);
     expect(screen.getByText(/2 slides/)).toBeTruthy();
-    expect(screen.getByText('Speaker notes')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Speaker notes' })).toBeTruthy();
     expect(await screen.findByRole('group', { name: 'Slide 1 of 2: Cells' })).toBeTruthy();
     // A deck already in the library never offers to save itself again.
     expect(screen.queryByRole('button', { name: 'Save to Library' })).toBeNull();

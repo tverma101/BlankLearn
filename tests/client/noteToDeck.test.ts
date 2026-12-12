@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import { noteToDeck } from '../../src/client/noteToDeck';
+import { MAX_DECK_SLIDES } from '../../src/client/decks';
+
+const slidesOf = (note: { title: string; body: string }) => {
+  const result = noteToDeck(note);
+  if (!result.spec) throw new Error('expected a deck');
+  return result.spec;
+};
+
+describe('noteToDeck', () => {
+  it('makes the note title the title slide and each top heading a slide', () => {
+    const spec = slidesOf({
+      title: 'Photosynthesis',
+      body: '## How it works\nPlants take in sunlight.\n\n## Why it matters\nIt makes oxygen.\n\n- Feeds the plant\n- Releases oxygen'
+    });
+    expect(spec.title).toBe('Photosynthesis');
+    expect(spec.theme).toBe('auto');
+    expect(spec.slides[0]).toMatchObject({ layout: 'title', title: 'Photosynthesis' });
+    expect(spec.slides[1]).toMatchObject({ layout: 'points', title: 'How it works' });
+    expect(spec.slides[2]).toMatchObject({ title: 'Why it matters' });
+    expect(spec.slides[2]?.points).toContain('Feeds the plant');
+    expect(spec.slides[2]?.points).toContain('Releases oxygen');
+  });
+
+  it('treats a leading H1 that repeats the note title as the title slide, not a section', () => {
+    const spec = slidesOf({ title: 'Cells', body: '# Cells\n\n## Parts\n- Nucleus' });
+    expect(spec.slides.map((s) => s.title)).toEqual(['Cells', 'Parts']);
+    expect(spec.slides[0]?.layout).toBe('title');
+  });
+
+  it('uses a leading H1 as the title when the note has none', () => {
+    const spec = slidesOf({ title: '', body: '# Cells\n\n- Nucleus holds DNA' });
+    expect(spec.title).toBe('Cells');
+    expect(spec.slides[0]).toMatchObject({ layout: 'title', title: 'Cells' });
+  });
+
+  it('makes a heading with no content of its own, before a subheading, a section slide', () => {
+    const spec = slidesOf({
+      title: 'Topic',
+      body: '## Part one\n\n### Details\nSome detail here.'
+    });
+    const section = spec.slides.find((s) => s.title === 'Part one')!;
+    expect(section.layout).toBe('section');
+    const detail = spec.slides.find((s) => s.title === 'Details')!;
+    expect(detail.subtitle).toBe('Part one');
+    expect(detail.points.join(' ')).toContain('Some detail here.');
+  });
+
+  it('gives a note with no headings a sensible deck', () => {
+    const spec = slidesOf({ title: 'Rivers', body: 'Rivers flow downhill.\n\n- They carry sediment\n- They shape valleys' });
+    expect(spec.slides[0]).toMatchObject({ layout: 'title', title: 'Rivers' });
+    expect(spec.slides.length).toBeGreaterThanOrEqual(2);
+    expect(spec.slides[1]?.points).toContain('They carry sediment');
+  });
+
+  it('keeps code, math and table blocks whole as visuals', () => {
+    const code = '```js\nconst x = $y + 1;\n// **keep** the marks\n```';
+    const table = '| A | B |\n|---|---|\n| 1 | 2 |';
+    const spec = slidesOf({
+      title: 'Mixed',
+      body: `## Code\n\n${code}\n\n## Maths\n\n$$x^2 + y^2 = z^2$$\n\n## Data\n\n${table}`
+    });
+    const byTitle = Object.fromEntries(spec.slides.map((s) => [s.title, s]));
+    expect(byTitle.Code?.visual).toBe(code);
+    expect(byTitle.Maths?.visual).toBe('$$x^2 + y^2 = z^2$$');
+    expect(byTitle.Data?.visual).toBe(table);
+  });
+
+  it('never splits a code or math span when a long paragraph is split', () => {
+    const span = '`' + 'x'.repeat(80) + ' + $a$b$';
+    const long = `${'word '.repeat(120)}Use ${span} here. ${'more '.repeat(120)}`;
+    const spec = slidesOf({ title: 'Long', body: `## Section\n\n${long}` });
+    const bodies = spec.slides.map((s) => s.body).filter(Boolean);
+    expect(bodies.length).toBeGreaterThan(1);
+    expect(bodies.join('\n')).toContain(span);
+    for (const s of spec.slides) expect(s.body.length).toBeLessThanOrEqual(600);
+  });
+
+  it('splits a long section over several slides with (2) titles', () => {
+    const points = Array.from({ length: 20 }, (_, i) => `- Point number ${i + 1} with some words`).join('\n');
+    const spec = slidesOf({ title: 'T', body: `## Photosynthesis\n\n${points}` });
+    const titles = spec.slides.map((s) => s.title);
+    expect(titles).toContain('Photosynthesis (2)');
+    expect(titles).toContain('Photosynthesis (3)');
+    for (const s of spec.slides) {
+      expect(s.points.length).toBeLessThanOrEqual(8);
+      expect(s.title.length).toBeLessThanOrEqual(140);
+    }
+  });
+
+  it('respects every field cap on hostile long input', () => {
+    const spec = slidesOf({
+      title: 'x'.repeat(500),
+      body: `# ${'H'.repeat(300)}\n\n${'a '.repeat(2000)}\n\n- ${'b'.repeat(300)}`
+    });
+    for (const s of spec.slides) {
+      expect(s.title.length).toBeLessThanOrEqual(140);
+      expect(s.subtitle.length).toBeLessThanOrEqual(240);
+      expect(s.body.length).toBeLessThanOrEqual(600);
+      for (const p of s.points) expect(p.length).toBeLessThanOrEqual(240);
+    }
+    expect(spec.title.length).toBeLessThanOrEqual(140);
+  });
+
+  it('stops at the slide limit and says what was left out', () => {
+    const body = Array.from({ length: 40 }, (_, i) => `## Section ${i + 1}\n\nText for section ${i + 1}.`).join('\n\n');
+    const result = noteToDeck({ title: 'Big', body });
+    expect(result.spec?.slides).toHaveLength(MAX_DECK_SLIDES);
+    expect(result.omittedSlides).toBeGreaterThan(0);
+    expect(result.omittedHeadings.length).toBeGreaterThan(0);
+    expect(result.omittedHeadings.join(' ')).toMatch(/Section/);
+  });
+
+  it('makes nothing for an empty note', () => {
+    expect(noteToDeck({ title: 'T', body: '' })).toEqual({ spec: null, empty: true, omittedSlides: 0, omittedHeadings: [] });
+    expect(noteToDeck({ title: 'T', body: '  \n\n  ' }).spec).toBeNull();
+    expect(noteToDeck({ title: '', body: '<!-- only a comment -->' }).spec).toBeNull();
+  });
+
+  it('is deterministic: the same note gives the same slides', () => {
+    const note = { title: 'Cells', body: '## Parts\n\n- **Nucleus**: holds DNA\n\n```mermaid\ngraph TD\nA-->B\n```' };
+    expect(noteToDeck(note)).toEqual(noteToDeck(note));
+  });
+
+  it('turns lists into points with order and nesting kept readable', () => {
+    const spec = slidesOf({
+      title: 'Steps',
+      body: '## Method\n\n1. First step\n2. Second step\n\n## Outer\n\n- Top\n  - Nested item'
+    });
+    const method = spec.slides.find((s) => s.title === 'Method')!;
+    expect(method.points).toContain('1. First step');
+    expect(method.points).toContain('2. Second step');
+    const outer = spec.slides.find((s) => s.title === 'Outer')!;
+    expect(outer.points).toContain('Top');
+    expect(outer.points.some((p) => p.includes('Nested item'))).toBe(true);
+  });
+});
