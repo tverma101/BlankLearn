@@ -1,0 +1,14 @@
+/* A saved presentation's page (DeckPage.tsx). The slides themselves are styled by design.css. */
+.deck-page { display: flex; flex-direction: column; gap: 14px; max-width: min(1040px, 100%); }
+.deck-back { align-self: flex-start; margin-left: -4px; }
+.deck-kicker { margin: 0; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; color: var(--fg-2); text-transform: uppercase; }
+.deck-title-input {
+  width: 100%; padding: 6px 0; border: 0; border-bottom: 1px solid var(--line-strong);
+  background: transparent; color: var(--fg); font: 600 26px/1.25 var(--font-sans); letter-spacing: -0.02em;
+}
+.deck-title-input:focus { outline: none; border-bottom-color: var(--focus); }
+.deck-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; color: var(--fg-2); font-size: 14px; }
+.deck-settings { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 18px; }
+.deck-stage { min-width: 0; }
+.deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.deck-danger-zone { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }

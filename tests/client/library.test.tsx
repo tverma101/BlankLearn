@@ -41,6 +41,7 @@ function setup(overrides: Partial<LibraryPageProps> = {}) {
     onOpenMode: vi.fn(),
     onOpenNote: vi.fn(),
     onOpenQuiz: vi.fn(),
+    onOpenDeck: vi.fn(),
     onNewNote: vi.fn(),
     onNewSet: vi.fn(),
     onMakeWithAi: vi.fn(),

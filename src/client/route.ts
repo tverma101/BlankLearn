@@ -9,6 +9,7 @@
  *   #/folder/<id>           one folder of the library
  *   #/note/<id>             one note
  *   #/quiz/<id>             one saved quiz
+ *   #/deck/<id>             one saved slide deck (presentation)
  *   #/ask                   Ask AI, as a full page
  *   #/create                make notes, cards and quizzes with the learner's own AI
  *                           (#/chat, its old address, lands here too)
@@ -41,6 +42,7 @@ export type Route =
   | { view: 'folder'; folderId: string }
   | { view: 'note'; noteId: string }
   | { view: 'quiz'; quizId: string }
+  | { view: 'deck'; deckId: string }
   | { view: 'settings'; section?: SettingsSection }
   | { view: 'set'; setId: string; mode: Mode };
 
@@ -70,6 +72,7 @@ export function parseRoute(hash: string): Route {
     if (parts[0] === 'folder') return { view: 'folder', folderId: parts[1] };
     if (parts[0] === 'note') return { view: 'note', noteId: parts[1] };
     if (parts[0] === 'quiz') return { view: 'quiz', quizId: parts[1] };
+    if (parts[0] === 'deck') return { view: 'deck', deckId: parts[1] };
   }
   if (parts[0] === 'set' && parts[1] && ID_PATTERN.test(parts[1]) && parts.length <= 3) {
     if (!parts[2]) return { view: 'set', setId: parts[1], mode: 'overview' };
@@ -100,6 +103,8 @@ export function routeHash(route: Route): string {
       return `#/note/${route.noteId}`;
     case 'quiz':
       return `#/quiz/${route.quizId}`;
+    case 'deck':
+      return `#/deck/${route.deckId}`;
     case 'settings':
       return route.section && route.section !== 'general' ? `#/settings/${route.section}` : '#/settings';
     case 'set':

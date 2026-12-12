@@ -16,7 +16,7 @@ const ALLOWED = [
   /^blanklearn:recent:v1$/,
   /^blanklearn:set:v1:[a-z0-9]{6,24}$/,
   /^blanklearn:media:v1:[a-z0-9]{6,24}$/,
-  /^blanklearn:(?:folders|notes|quizzes):v1$/,
+  /^blanklearn:(?:folders|notes|quizzes|decks):v1$/,
   /^blanklearn:settings:v1$/,
   /^blanklearn:speech:v1$/,
   /^blanklearn:chat:v1$/,
@@ -38,7 +38,7 @@ const MAX_LIBRARY_CHARS = 60_000_000;
 // whole source notes, so it gets the library cap too: dropping it on restore
 // would lose the learner's card edits along with the draft.
 const maxCharsFor = (key: string) =>
-  key === 'blanklearn:recent:v1' || key === 'blanklearn:notes:v1' || key === 'blanklearn:quizzes:v1' || key.startsWith('blanklearn:set:v1:')
+  key === 'blanklearn:recent:v1' || key === 'blanklearn:notes:v1' || key === 'blanklearn:quizzes:v1' || key === 'blanklearn:decks:v1' || key.startsWith('blanklearn:set:v1:')
     ? MAX_LIBRARY_CHARS
     : MAX_VALUE_CHARS;
 

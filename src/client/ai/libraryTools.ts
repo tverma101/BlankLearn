@@ -1,6 +1,6 @@
 /**
  * The library half of AppTools, over the browser stores: folders,
- * notes and quizzes the AI can list, make, move and undo (AI-6). App
+ * notes, quizzes and presentations the AI can list, make, move and undo (AI-6). App
  * spreads this into its tools object; the set paths stay with App.
  * Nothing here deletes anything the learner made before this chat:
  * undoItem only removes an item still exactly as this chat left it.
@@ -9,6 +9,7 @@
 import { folderStore, createFolder as makeFolder } from '../folders';
 import { noteStore, createNote as makeNote } from '../notes';
 import { MAX_QUESTIONS, parseQuestions, quizStore, createQuiz as makeQuiz, type QuizQuestion } from '../quizzes';
+import { deckStore, createDeck as makeDeck } from '../decks';
 import { loadRecent } from '../recent';
 import type { AppTools } from './actions';
 
@@ -21,11 +22,12 @@ const sameQuestion = (a: QuizQuestion, b: QuizQuestion): boolean =>
 
 export const libraryTools: Pick<
   AppTools,
-  'folders' | 'notes' | 'quizzes' | 'createFolder' | 'createNote' | 'createQuiz' | 'moveItem' | 'undoItem' | 'appendQuizQuestions' | 'undoAppendQuizQuestions'
+  'folders' | 'notes' | 'quizzes' | 'decks' | 'createFolder' | 'createNote' | 'createQuiz' | 'createDeck' | 'moveItem' | 'undoItem' | 'appendQuizQuestions' | 'undoAppendQuizQuestions'
 > = {
   folders: () => folderStore.all(),
   notes: () => noteStore.all(),
   quizzes: () => quizStore.all(),
+  decks: () => deckStore.all(),
   createFolder: (name, parentId) => {
     const before = new Set(folderStore.all().map((f) => f.id));
     const folder = makeFolder(name, parentId ?? null);
@@ -62,10 +64,16 @@ export const libraryTools: Pick<
     }));
     return true;
   },
+  createDeck: (input) => makeDeck(input),
   moveItem: (kind, id, folderId) => {
     if (kind === 'note') {
       if (!noteStore.get(id)) return false;
       noteStore.change(id, (n) => ({ ...n, folderId, updatedAt: Date.now() }));
+      return true;
+    }
+    if (kind === 'deck') {
+      if (!deckStore.get(id)) return false;
+      deckStore.change(id, (d) => ({ ...d, folderId, updatedAt: Date.now() }));
       return true;
     }
     if (!quizStore.get(id)) return false;
@@ -77,6 +85,12 @@ export const libraryTools: Pick<
       const note = noteStore.get(id);
       if (!note || note.updatedAt !== at) return false;
       noteStore.remove(id);
+      return true;
+    }
+    if (kind === 'deck') {
+      const deck = deckStore.get(id);
+      if (!deck || deck.updatedAt !== at) return false;
+      deckStore.remove(id);
       return true;
     }
     if (kind === 'quiz') {
@@ -94,6 +108,7 @@ export const libraryTools: Pick<
       folderStore.all().some((f) => f.parentId === id) ||
       noteStore.all().some((n) => n.folderId === id) ||
       quizStore.all().some((q) => q.folderId === id) ||
+      deckStore.all().some((d) => d.folderId === id) ||
       loadRecent().some((s) => s.folderId === id);
     if (holds) return false;
     folderStore.remove(id);

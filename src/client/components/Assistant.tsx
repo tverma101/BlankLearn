@@ -923,6 +923,11 @@ export default function Assistant({
         if (quiz) addUndo(() => app.undoItem('quiz', quiz.id, quiz.updatedAt));
         return quiz;
       },
+      createDeck: (input) => {
+        const deck = app.createDeck(input);
+        if (deck) addUndo(() => app.undoItem('deck', deck.id, deck.updatedAt));
+        return deck;
+      },
       createFolder: (name, parentId) => {
         // Making a folder whose name is taken returns the existing one; undo
         // may only remove a folder this chat actually made.
@@ -941,7 +946,12 @@ export default function Assistant({
         return moved;
       },
       moveItem: (kind, id, folderId) => {
-        const before = (kind === 'note' ? app.notes().find((n) => n.id === id)?.folderId : app.quizzes().find((q) => q.id === id)?.folderId) ?? null;
+        const before =
+          (kind === 'note'
+            ? app.notes().find((n) => n.id === id)?.folderId
+            : kind === 'deck'
+              ? app.decks().find((d) => d.id === id)?.folderId
+              : app.quizzes().find((q) => q.id === id)?.folderId) ?? null;
         const moved = app.moveItem(kind, id, folderId);
         if (moved) addUndo(() => app.moveItem(kind, id, before));
         return moved;

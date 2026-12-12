@@ -386,12 +386,12 @@ const createSetFromQuiz: RegisteredTool<{ quizId: string; title?: string; folder
 };
 
 const HREF_PATTERN =
-  /^#\/(?:library|review|dashboard|ask|create|settings(?:\/(?:general|study|data|ai|about))?|folder\/[a-z0-9]{1,40}|note\/[a-z0-9]{1,40}|quiz\/[a-z0-9]{1,40}|set\/[0-9a-z]{1,40}(?:\/(?:blanks|flashcards|learn|test|match|memory|arcade|blocks|recall))?)?$/;
+  /^#\/(?:library|review|dashboard|ask|create|settings(?:\/(?:general|study|data|ai|about))?|folder\/[a-z0-9]{1,40}|note\/[a-z0-9]{1,40}|quiz\/[a-z0-9]{1,40}|deck\/[a-z0-9]{1,40}|set\/[0-9a-z]{1,40}(?:\/(?:blanks|flashcards|learn|test|match|memory|arcade|blocks|recall))?)?$/;
 
 const openScreen: RegisteredTool<{ destination: string }> = {
   name: 'open_screen',
   description:
-    "Open a screen for the learner, or start a study mode on a set: destination is an in-app address such as #/review, #/library, #/set/<id>/learn, #/set/<id>/flashcards, #/note/<id>, #/quiz/<id> or #/folder/<id>. The learner sees the navigation as an action card; in the full-page chat the screen opens when your reply finishes. Never use it silently instead of answering.",
+    "Open a screen for the learner, or start a study mode on a set: destination is an in-app address such as #/review, #/library, #/set/<id>/learn, #/set/<id>/flashcards, #/note/<id>, #/quiz/<id>, #/deck/<id> or #/folder/<id>. The learner sees the navigation as an action card; in the full-page chat the screen opens when your reply finishes. Never use it silently instead of answering.",
   schema: {
     type: 'object',
     properties: {
@@ -415,7 +415,9 @@ const openScreen: RegisteredTool<{ destination: string }> = {
             ? context.notes().some((n) => n.id === id)
             : head === 'quiz'
               ? context.quizzes().some((q) => q.id === id)
-              : true;
+              : head === 'deck'
+                ? (context.decks?.() ?? []).some((d) => d.id === id)
+                : true;
     if (!known) throw new Error(`Nothing saved has the id ${id}. Call list_library or list_sets for ids.`);
     if (!context.openRoute) throw new Error('Opening screens is not available here. Give the learner the link instead.');
     if (!context.openRoute(href)) throw new Error('That screen could not be opened. Give the learner the link instead.');
@@ -487,7 +489,9 @@ const offerChoicesTool: RegisteredTool<OfferChoicesInput> = {
               ? context.notes().some((n) => n.id === id)
               : head === 'quiz'
                 ? context.quizzes().some((q) => q.id === id)
-                : true;
+                : head === 'deck'
+                  ? (context.decks?.() ?? []).some((d) => d.id === id)
+                  : true;
       if (!known) throw new Error(`Choice ${quote(choice.label)} points at nothing saved (id ${id}). Call list_library or list_sets for ids.`);
     }
     if (!context.offerChoices) throw new Error('Tappable choices are not available here. Ask in words instead.');

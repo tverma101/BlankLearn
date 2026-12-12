@@ -27,7 +27,8 @@ const PATHS = {
   memory: 'M5 3.5h14v17H5zM9.6 9.2a2.4 2.4 0 1 1 3.2 2.2c-.8.3-1.3.9-1.3 2M12 17.4h.01',
   arrow: 'M5 12h14M12 5l7 7-7 7',
   sun: 'M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41',
-  moon: 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z'
+  moon: 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z',
+  slides: 'M3 4.5h18v11H3zM12 15.5V20M8.5 20h7M7 8.5h6M7 11.5h9'
 } as const;
 
 export type IconName = keyof typeof PATHS;
