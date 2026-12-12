@@ -228,7 +228,8 @@ describe('Anki .apkg import (issue #283)', () => {
   });
 
   it('turns field HTML into card text', () => {
-    expect(ankiHtmlToText('One<br>two &amp; <b>three</b> &#39;four&#39;')).toBe("One two & three 'four'");
+    expect(ankiHtmlToText('One<br>two &amp; <b>three</b> &#39;four&#39;')).toBe("One two & **three** 'four'");
+    expect(ankiHtmlToText('<strong>Strong</strong> and <em>emphasis</em> and <i>italics</i>')).toBe('**Strong** and *emphasis* and *italics*');
     expect(ankiHtmlToText('<img src="media/pic 1.jpg">after')).toBe('[image: pic 1.jpg] after');
     // Anki writes MathJax delimiters; BlankLearn cards render $…$, so the
     // backslash forms must convert instead of showing literally — except

@@ -369,6 +369,10 @@ export function ankiHtmlToText(html: string): string {
   const text = withImages
     .replace(/<br\b[^>]*>/gi, ' ')
     .replace(/<\/(?:p|div|li|tr|h[1-6])>/gi, ' ')
+    // Keep the emphasis a learner saw in Anki, as Markdown the card renderer
+    // understands; the generic tag strip below would drop it silently.
+    .replace(/<(?:b|strong)\b[^>]*>([\s\S]*?)<\/(?:b|strong)>/gi, (_m, inner: string) => `**${inner}**`)
+    .replace(/<(?:i|em)\b[^>]*>([\s\S]*?)<\/(?:i|em)>/gi, (_m, inner: string) => `*${inner}*`)
     .replace(/<[^>]*>/g, '');
   // Anki MathJax uses \(…\) and \[…\]; cards render $…$ and $$…$$.
   const math = decodeEntities(text)
