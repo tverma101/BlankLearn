@@ -76,6 +76,19 @@ describe('AI providers (bring your own key)', () => {
     expect(JSON.parse(String(init.body)).model).toBe('gpt-5-mini');
   });
 
+  it('fails a reply whose stream stops without finishing, keeping what arrived', async () => {
+    const chunks: string[] = [];
+    const fetchImpl = vi.fn(async () => sseResponse(['data: {"choices":[{"delta":{"content":"Partial answ"}}]}\n\n']));
+    await expect(async () => {
+      for await (const chunk of streamChat(base, undefined, fetchImpl as unknown as typeof fetch)) chunks.push(chunk);
+    }).rejects.toThrow(/stopped sending before the reply finished/);
+    expect(chunks).toEqual(['Partial answ']);
+  });
+
+  it('fails an empty stream instead of returning an empty reply', async () => {
+    await expect(collect(base, sseResponse([]))).rejects.toThrow(/stopped sending before the reply finished/);
+  });
+
   it('explains failures without ever echoing the key', async () => {
     const res = new Response(JSON.stringify({ error: { message: `Incorrect API key provided: ${KEY}` } }), { status: 401 });
     const err = await collect(base, res).catch((e: unknown) => e);

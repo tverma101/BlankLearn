@@ -952,16 +952,29 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
   const reader = createStreamReader(req.provider);
   const decoder = new TextDecoder();
   let buffer = '';
+  let sawFinish = false;
+  let sawDone = false;
   /** Yields the events; true once the reply has said it is done. */
   const handle = function* (events: readonly StreamEvent[]): Generator<StreamEvent, boolean> {
     for (const event of events) {
       if (event.type === 'error') throw new AiError(redact(`${info.label}: ${event.message}`, req.apiKey));
-      if (event.type === 'done') return true;
+      if (event.type === 'finish') sawFinish = true;
+      if (event.type === 'done') {
+        sawDone = true;
+        return true;
+      }
       yield event;
     }
     return false;
   };
   const drain = (sse: readonly SseEvent[]) => sse.flatMap((e) => reader.read(e));
+  // A stream that ends with neither a finish reason nor a done marker was cut
+  // off (dropped connection, provider timeout): what arrived is kept by the
+  // caller, but the reply must not pass as complete. A whole JSON body (the
+  // provider ignored the stream request) is complete by definition.
+  const wholeJson = /application\/json/i.test(res.headers.get('content-type') ?? '');
+  const incomplete = () =>
+    new AiError(`${info.label} stopped sending before the reply finished. What arrived so far is kept; ask again to carry on.`);
 
   if (!res.body) {
     const { events } = parseSse(`${await res.text()}\n\n`);
@@ -987,6 +1000,7 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
       if (yield* handle(drain(events))) return;
       if (done) {
         yield* handle(reader.finish());
+        if (!sawDone && !sawFinish && !wholeJson) throw incomplete();
         return;
       }
     }
