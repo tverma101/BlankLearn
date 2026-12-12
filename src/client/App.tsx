@@ -2657,6 +2657,7 @@ export default function App() {
                           ? (blank) => void applyOverrides(removeBlank(generationInput.overrides, blank.range))
                           : undefined
                       }
+                      removeBlankDisabled={isGenerating}
                     />
                   </Suspense>
                 )}
