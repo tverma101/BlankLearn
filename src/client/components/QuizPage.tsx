@@ -208,6 +208,10 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, showToast }
 
   const saveEdit = () => {
     if (!quiz) return;
+    if (!draft.length) {
+      setEditError('A quiz needs at least one question. Add one back, or cancel.');
+      return;
+    }
     const parsed = draft.map((d) => parseQuestion(d));
     const bad = parsed.filter((q) => q === null).length;
     if (bad) {

@@ -325,6 +325,16 @@ describe('QuizPage editing and deleting', () => {
     expect(is(quiz.id)?.questions[0]?.prompt).toBe('What makes ATP?');
   });
 
+  it('refuses to save after removing every question, keeping the quiz', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    for (let i = 0; i < 3; i += 1) fireEvent.click(screen.getAllByRole('button', { name: 'Remove question' })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Save questions' }));
+    expect(screen.getByRole('alert').textContent).toMatch(/at least one question/);
+    expect(is(quiz.id)?.questions).toHaveLength(3);
+  });
+
   it('deletes in two steps, reports it and can undo', () => {
     const quiz = seedQuiz();
     const { onDeleted, showToast } = renderPage(quiz.id);
