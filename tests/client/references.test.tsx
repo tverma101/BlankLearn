@@ -185,6 +185,35 @@ describe('AI references', () => {
     expect(screen.getByText('Text: Lecture')).toBeTruthy();
   });
 
+  it('reads at most 20 attached files at once and names the rest', async () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'References' }));
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const files = Array.from({ length: 25 }, (_, i) => new File([`alpha ${i}`], `notes${i}.txt`, { type: 'text/plain' }));
+    fireEvent.change(input, { target: { files } });
+    await waitFor(() => expect(screen.getByTestId('count').textContent).toBe('20'));
+    expect(screen.getByRole('alert').textContent).toContain('5 more files');
+  });
+
+  it('does not read a plain-text file that cannot fit the remaining reference budget', async () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'References' }));
+    fireEvent.change(screen.getByLabelText('Pasted reference text'), { target: { value: 'a'.repeat(150_000) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add text' }));
+    await waitFor(() => expect(screen.getByTestId('count').textContent).toBe('1'));
+
+    const read = vi.fn(async () => {
+      throw new Error('must not be read');
+    });
+    const big = new File(['b'.repeat(150_000)], 'big.txt', { type: 'text/plain' });
+    Object.defineProperty(big, 'arrayBuffer', { value: read });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [big] } });
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('big.txt'));
+    expect(read).not.toHaveBeenCalled();
+    expect(screen.getByTestId('count').textContent).toBe('1');
+  });
+
   it('keeps two different pasted references with the same title and byte length', () => {
     const added = addReferences([], [referenceFromPaste('Lecture', 'aaaa'), referenceFromPaste('Lecture', 'bbbb')]);
     expect(added.ok).toBe(true);
