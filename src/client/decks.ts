@@ -93,17 +93,20 @@ export function createDeck(input: { spec: SlidesSpec; folderId?: string | null }
   return deck;
 }
 
+/** A new deck's name until its first slide has a title. */
+export const UNTITLED_DECK = 'Untitled presentation';
+
 /** A new blank presentation: one title slide, ready to edit. */
 export function createBlankDeck(input: { folderId?: string | null } = {}): Deck | null {
   const now = Date.now();
   const deck = parseDeck({
     id: newId(now),
-    title: 'Untitled presentation',
+    title: UNTITLED_DECK,
     folderId: input.folderId ?? null,
     theme: 'auto',
     createdAt: now,
     updatedAt: now,
-    slides: [{ layout: 'title', title: 'Untitled presentation', subtitle: '', points: [], body: '', quote: '', by: '', big: '', visual: '', notes: '' }]
+    slides: [{ layout: 'title', title: UNTITLED_DECK, subtitle: '', points: [], body: '', quote: '', by: '', big: '', visual: '', notes: '' }]
   });
   if (!deck) return null;
   deckStore.put(deck);

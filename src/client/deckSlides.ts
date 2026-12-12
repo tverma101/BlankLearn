@@ -5,30 +5,11 @@
  */
 
 import { DECK_LAYOUTS, DECK_MAX_POINTS, DECK_SLIDE_CAPS, MAX_DECK_SLIDES, parseDeckSlide } from './decks';
-import type { Layout, Slide } from './visuals/artifacts/design';
+import { readSlide, type Layout, type Slide } from './visuals/artifacts/design';
 
-/** Every editable slide field; 'notes' is edited on all layouts and so is in no layout's list. */
-export type SlideField = 'title' | 'subtitle' | 'points' | 'body' | 'visual' | 'quote' | 'by' | 'big' | 'notes';
-
-/**
- * The fields each layout actually draws (see SlideFace in
- * components/visuals/artifacts/design.tsx). The editor shows only these,
- * plus speaker notes on every layout. Text in fields a layout hides stays
- * on the slide, so switching layouts back and forth loses nothing.
- */
-export const SLIDE_LAYOUT_FIELDS: Record<Layout, readonly SlideField[]> = {
-  title: ['title', 'subtitle'],
-  section: ['title', 'subtitle'],
-  points: ['title', 'subtitle', 'points', 'body'],
-  split: ['title', 'subtitle', 'points', 'body', 'visual'],
-  visual: ['title', 'subtitle', 'visual'],
-  quote: ['title', 'quote', 'by', 'subtitle', 'points'],
-  big: ['title', 'big', 'subtitle', 'points']
-};
-
-/** A fresh slide worth keeping: its title is shown text, so it survives a reload. */
-export function blankSlide(): Slide {
-  return { layout: 'points', title: 'New slide', subtitle: '', points: [], body: '', quote: '', by: '', big: '', visual: '', notes: '' };
+/** A fresh slide: empty, so the editor shows its "type here" prompts. */
+export function blankSlide(layout: Layout = 'points'): Slide {
+  return { layout, title: '', subtitle: '', points: [], body: '', quote: '', by: '', big: '', visual: '', notes: '' };
 }
 
 export const cloneSlide = (slide: Slide): Slide => ({ ...slide, points: [...slide.points] });
@@ -56,12 +37,11 @@ export function deleteSlide(slides: readonly Slide[], index: number): Slide[] {
   return slides.filter((_, i) => i !== index);
 }
 
-/** Swap slide `index` with its neighbour in direction `dir` (-1 up, 1 down). Unchanged at either end. */
-export function moveSlide(slides: readonly Slide[], index: number, dir: -1 | 1): Slide[] {
-  const to = index + dir;
-  if (index < 0 || index >= slides.length || to < 0 || to >= slides.length) return [...slides];
+/** Take slide `from` out and put it back as slide `to`. Unchanged when either is out of range. */
+export function moveSlide(slides: readonly Slide[], from: number, to: number): Slide[] {
+  if (!slides[from] || !slides[to]) return [...slides];
   const next = [...slides];
-  const [moved] = next.splice(index, 1);
+  const [moved] = next.splice(from, 1);
   next.splice(to, 0, moved!);
   return next;
 }
@@ -100,9 +80,19 @@ export function normalizeSlide(slide: Slide): Slide {
 
 export const normalizeSlides = (slides: readonly Slide[]): Slide[] => slides.map(normalizeSlide);
 
-/** The name a slide goes by in lists: what it shows first, else its number (as the deck outline does). */
-export function slideLabel(slide: Slide, index: number): string {
-  return slide.title.trim() || slide.big.trim() || slide.quote.trim() || `Slide ${index + 1}`;
+/**
+ * One slide as the finished deck shows it, through the reader's own parser:
+ * a layout its content can't fill, or a visual that can't be drawn, falls back
+ * here exactly as it will there.
+ */
+export function shownSlide(slide: Slide, index: number): Slide {
+  const stored = normalizeSlide(slide);
+  return readSlide(stored, index === 0) ?? { ...stored, visual: '' };
+}
+
+/** The name a slide goes by in lists: what it shows first, or that it is still empty. */
+export function slideLabel(slide: Slide): string {
+  return slide.title.trim() || slide.big.trim() || slide.quote.trim() || slide.points.find((p) => p.trim())?.trim() || 'Empty slide';
 }
 
 export const sameSlides = (a: readonly Slide[], b: readonly Slide[]): boolean => JSON.stringify(a) === JSON.stringify(b);

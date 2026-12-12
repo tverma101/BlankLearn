@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  SLIDE_LAYOUT_FIELDS,
   blankSlide,
   cloneSlide,
   deleteSlide,
@@ -10,6 +9,7 @@ import {
   moveSlide,
   normalizeSlide,
   normalizeSlides,
+  shownSlide,
   slideLabel,
   updateSlide
 } from '../../src/client/deckSlides';
@@ -65,11 +65,12 @@ describe('slide list operations', () => {
     expect(deleteSlide(three(), 7)).toHaveLength(3);
   });
 
-  it('moves a slide up and down, and stays put at either end', () => {
-    expect(moveSlide(three(), 1, -1).map((s) => s.title)).toEqual(['Two', 'One', 'Three']);
-    expect(moveSlide(three(), 1, 1).map((s) => s.title)).toEqual(['One', 'Three', 'Two']);
-    expect(moveSlide(three(), 0, -1).map((s) => s.title)).toEqual(['One', 'Two', 'Three']);
-    expect(moveSlide(three(), 2, 1).map((s) => s.title)).toEqual(['One', 'Two', 'Three']);
+  it('moves a slide to any place, and stays put when there is nowhere to go', () => {
+    const titles = (from: number, to: number) => moveSlide(three(), from, to).map((s) => s.title);
+    expect(titles(1, 0)).toEqual(['Two', 'One', 'Three']);
+    expect(titles(0, 2)).toEqual(['Two', 'Three', 'One']);
+    expect(titles(0, -1)).toEqual(['One', 'Two', 'Three']);
+    expect(titles(2, 3)).toEqual(['One', 'Two', 'Three']);
   });
 
   it('patches one slide and keeps fields its layout hides', () => {
@@ -79,21 +80,18 @@ describe('slide list operations', () => {
     expect(list[0]!.layout).toBe('points');
   });
 
-  it('shows only the fields each layout draws, plus notes on every layout', () => {
-    expect(SLIDE_LAYOUT_FIELDS.title).toEqual(['title', 'subtitle']);
-    expect(SLIDE_LAYOUT_FIELDS.split).toContain('visual');
-    expect(SLIDE_LAYOUT_FIELDS.split).toContain('points');
-    expect(SLIDE_LAYOUT_FIELDS.visual).not.toContain('points');
-    expect(SLIDE_LAYOUT_FIELDS.quote).toContain('quote');
-    expect(SLIDE_LAYOUT_FIELDS.big).toContain('big');
-    for (const fields of Object.values(SLIDE_LAYOUT_FIELDS)) expect(fields).not.toContain('notes');
+  it('names a slide by what it shows first', () => {
+    expect(slideLabel(slide({ title: 'Named' }))).toBe('Named');
+    expect(slideLabel(slide({ title: '', big: '42' }))).toBe('42');
+    expect(slideLabel(slide({ title: '', quote: 'Words' }))).toBe('Words');
+    expect(slideLabel(slide({ title: '', points: ['', 'A point'] }))).toBe('A point');
+    expect(slideLabel(blankSlide())).toBe('Empty slide');
   });
 
-  it('names a slide by what it shows first', () => {
-    expect(slideLabel(slide({ title: 'Named' }), 0)).toBe('Named');
-    expect(slideLabel(slide({ title: '', big: '42' }), 1)).toBe('42');
-    expect(slideLabel(slide({ title: '', quote: 'Words' }), 2)).toBe('Words');
-    expect(slideLabel(slide({ title: '' }), 3)).toBe('Slide 4');
+  it('shows a slide as the reader will: no visual or layout it would drop', () => {
+    const words = slide({ layout: 'visual', points: ['Still here'], visual: 'just words' });
+    expect(shownSlide(words, 1)).toMatchObject({ layout: 'points', visual: '' });
+    expect(shownSlide(slide({ layout: 'visual', title: '', visual: 'just words' }), 1).visual).toBe('');
   });
 });
 
@@ -119,7 +117,7 @@ describe('slide caps', () => {
   });
 
   it('keeps a blank-deck slide and a fresh slide readable after a reload', () => {
-    expect(parseDeckSlide(blankSlide())).not.toBeNull();
+    expect(parseDeckSlide(normalizeSlide(blankSlide()))).not.toBeNull();
     const deck = createBlankDeck();
     expect(deck?.slides).toHaveLength(1);
     expect(deck?.slides[0]).toMatchObject({ layout: 'title', title: 'Untitled presentation' });

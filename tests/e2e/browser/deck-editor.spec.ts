@@ -22,45 +22,65 @@ test('deck editor: create a blank presentation, edit it, and find the edits afte
   await library.locator('.lib-new-button').click();
   await library.getByRole('menuitem', { name: 'Presentation' }).click();
 
-  // A blank presentation opens in edit mode on its one title slide.
-  await expect(page.getByRole('heading', { name: 'Edit slides' })).toBeVisible();
-  await page.waitForURL(/\/deck\//);
+  // A blank presentation opens ready to type, and takes its name from its first slide.
+  const editor = page.getByRole('region', { name: 'Slide editor' });
+  const slides = editor.getByRole('listbox', { name: 'Slides' });
+  const names = () => slides.getByRole('option').evaluateAll((items) => items.map((el) => el.getAttribute('aria-label')));
+  const tool = (name: string) => editor.getByRole('button', { name, exact: true });
+  await expect(page.getByLabel('Title on slide 1', { exact: true })).toBeFocused();
   const deckUrl = page.url();
-  const status = page.locator('.deck-edit-bar').getByRole('status');
+  await page.keyboard.type('Photosynthesis');
+  await expect(page.getByLabel('Presentation title', { exact: true })).toHaveValue('Photosynthesis');
 
-  await page.getByLabel('Title for slide 1', { exact: true }).fill('Photosynthesis basics');
-  await page.getByLabel('Subtitle for slide 1', { exact: true }).fill('How plants make food');
-  await page.getByLabel('Layout for slide 1', { exact: true }).selectOption('points');
-  await page.getByLabel('Points for slide 1', { exact: true }).fill('Chlorophyll absorbs sunlight\nGlucose stores energy');
+  // Bullets: Return makes the next one.
+  await tool('New slide').click();
+  await expect(page.getByLabel('Title on slide 2', { exact: true })).toBeFocused();
+  await page.keyboard.type('Leaves');
+  await page.getByLabel('Point 1 on slide 2').click();
+  await page.keyboard.type('Chlorophyll absorbs sunlight');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Glucose stores energy');
+  await expect(page.getByLabel('Point 2 on slide 2')).toHaveValue('Glucose stores energy');
 
-  // Add a slide after this one, name it, and move it to the front.
-  await page.getByRole('button', { name: 'Add a slide after slide 1' }).click();
-  await page.getByLabel('Title for slide 2', { exact: true }).fill('Leaves');
-  await page.getByRole('button', { name: 'Move slide 2 up' }).click();
-  await expect(page.getByRole('button', { name: 'Slide 1: Leaves' })).toBeVisible();
+  // A chart, edited as a table and drawn on the slide.
+  await tool('New slide with a layout').click();
+  await editor.getByRole('menuitem', { name: 'Points and visual' }).click();
+  await page.getByLabel('Title on slide 3', { exact: true }).fill('Where it happens');
+  await tool('Add a chart').click();
+  await page.getByLabel('Label 1').fill('Leaf');
+  await page.getByLabel('Number 1').fill('90');
+  await expect(editor.locator('.deck-canvas .vis-body :is(svg, canvas)').first()).toBeVisible();
+
+  // Drag the last slide above the second, then undo and redo it.
+  await slides.getByRole('option').nth(2).dragTo(slides.getByRole('option').nth(1), { targetPosition: { x: 60, y: 8 } });
+  const moved = ['Slide 1: Photosynthesis', 'Slide 2: Where it happens', 'Slide 3: Leaves'];
+  await expect.poll(names).toEqual(moved);
+  await tool('Undo').click();
+  await expect.poll(names).toEqual(['Slide 1: Photosynthesis', 'Slide 2: Leaves', 'Slide 3: Where it happens']);
+  await tool('Redo').click();
+  await expect.poll(names).toEqual(moved);
 
   // Delete it and undo from the toast.
-  await page.getByRole('button', { name: 'Delete slide 1' }).click();
+  await tool('Delete slide').click();
   await expect(page.getByText('Slide deleted.')).toBeVisible();
-  await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByRole('button', { name: 'Slide 1: Leaves' })).toBeVisible();
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(names).toEqual(moved);
 
   // The autosave settles, Done returns to the reader.
-  await expect(status).toContainText('Saved');
-  await page.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByRole('button', { name: 'Edit slides' })).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Slide 1 of 2: Leaves' })).toBeVisible();
+  await expect(editor.locator('.deck-status')).toHaveText('Saved');
+  await tool('Done').click();
+  await expect(page.getByRole('group', { name: 'Slide 1 of 3: Photosynthesis' })).toBeVisible();
 
   // After a reload the edits are still there.
   await page.goto(deckUrl);
+  await page.reload();
   await page.getByRole('button', { name: 'Edit slides' }).click();
-  await expect(page.getByLabel('Title for slide 1', { exact: true })).toHaveValue('Leaves');
-  await page.getByRole('button', { name: 'Slide 2: Photosynthesis basics' }).click();
-  await expect(page.getByLabel('Title for slide 2', { exact: true })).toHaveValue('Photosynthesis basics');
-  await expect(page.getByLabel('Points for slide 2', { exact: true })).toHaveValue('Chlorophyll absorbs sunlight\nGlucose stores energy');
+  await expect.poll(names).toEqual(moved);
+  await slides.getByRole('option').nth(2).click();
+  await expect(page.getByLabel('Point 2 on slide 3')).toHaveValue('Glucose stores energy');
 
-  // Phone width: the editor stacks with no sideways page scroll.
+  // Phone width: no sideways page scroll.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole('heading', { name: 'Edit slides' })).toBeVisible();
+  await expect(page.getByLabel('Title on slide 3', { exact: true })).toBeVisible();
   await expectNoHorizontalScroll(page, 'Deck editor at phone width');
 });

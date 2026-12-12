@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { deckSource, deckStore, deckText, DECK_THEMES, type Deck } from '../decks';
 import type { Theme } from '../visuals/artifacts/design';
 import type { AskContext } from '../ai/ask';
@@ -55,6 +55,11 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, showToast, 
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const host = useMemo<VisualHost>(() => (onAsk ? { onAsk: (text) => onAsk(text) } : {}), [onAsk]);
   const source = useMemo(() => (deck ? deckSource(deck) : ''), [deck]);
+  // The editor names a new deck after its first slide, and another tab may rename it.
+  const storedTitle = deck?.title;
+  useEffect(() => {
+    if (storedTitle !== undefined && !titleDirty.current) setTitleDraft(storedTitle);
+  }, [storedTitle]);
 
   if (!deck) {
     return (
