@@ -202,7 +202,7 @@ export async function checkRecallWithAi(input: {
       provider: connection.type,
       model,
       apiKey,
-      ...(connection.type === 'custom' ? { baseUrl: connection.baseUrl } : {}),
+      ...(providerInfo(connection.type).ownEndpoint ? { baseUrl: connection.baseUrl } : {}),
       system: prompt.system,
       messages: [{ role: 'user', content: prompt.user }],
       // A fixed cap truncated the reply mid-JSON on larger sections, so

@@ -17,6 +17,7 @@ export type ProviderId =
   | 'together'
   | 'fireworks'
   | 'cerebras'
+  | 'cloudflare'
   | 'custom';
 
 /** How a provider speaks: native Anthropic/Gemini formats, or OpenAI chat completions. */
@@ -27,15 +28,22 @@ export type ProviderWire = 'openai-compatible' | 'anthropic' | 'gemini';
  * rules, catalogue quirks, which model families take tools) lives here, so
  * request building is driven by the descriptor instead of conditionals.
  * Fixed endpoints are in code, never taken from saved settings: a preset's
- * key can only ever go to that preset's host. Only `custom` (the learner's
- * own server or relay) takes its address from settings.
+ * key can only ever go to that preset's host. Only `ownEndpoint` providers (the
+ * learner's own server, or their own Cloudflare relay) take their address from
+ * settings.
  */
+/** What it costs to start: nothing and no account, a free account's key, a paid key, or the learner's own computer. */
+export type ProviderAccess = 'keyless' | 'free' | 'paid' | 'local';
+
 export type ProviderInfo = {
   id: ProviderId;
   label: string;
   /** Short name for buttons and tiles. */
   short: string;
   wire: ProviderWire;
+  access: ProviderAccess;
+  /** The learner supplies the address: their own server or relay. */
+  ownEndpoint?: boolean;
   defaultModel: string;
   keyRequired: boolean;
   /** Where to create a key. */
@@ -63,16 +71,16 @@ const OPENAI_TOOL_MODELS = /^(gpt-[4-9]|gpt-\d{2}|o\d|chatgpt-)/i;
 const OPENAI_NO_TOOLS = /instruct|audio|realtime|search|image/i;
 
 // Fixed endpoints below are the providers' documented OpenAI-compatible base
-// URLs. Kilo Gateway and Cloudflare Workers AI are deliberately absent: their
-// APIs do not send CORS headers, so a browser fetch cannot read even a failed
-// reply. Those providers remain usable through a learner-controlled custom
-// relay, or their hosted models through OpenRouter.
+// URLs, and each one answers browser (CORS) requests. Cloudflare Workers AI
+// does not, so its connection goes through a relay the learner runs on their own
+// Cloudflare account (cloudflare/ai-relay/). BlankLearn never proxies AI calls.
 export const PROVIDERS: readonly ProviderInfo[] = [
   {
     id: 'openai',
     label: 'OpenAI',
     short: 'OpenAI',
     wire: 'openai-compatible',
+    access: 'paid',
     defaultModel: 'gpt-5-mini',
     keyRequired: true,
     keyUrl: 'https://platform.openai.com/api-keys',
@@ -88,6 +96,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Anthropic (Claude)',
     short: 'Claude',
     wire: 'anthropic',
+    access: 'paid',
     defaultModel: 'claude-sonnet-5-5',
     keyRequired: true,
     keyUrl: 'https://console.anthropic.com/settings/keys',
@@ -98,6 +107,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Google Gemini',
     short: 'Gemini',
     wire: 'gemini',
+    access: 'free',
     defaultModel: 'gemini-2.5-flash',
     keyRequired: true,
     keyUrl: 'https://aistudio.google.com/apikey',
@@ -108,7 +118,8 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'OpenRouter (many models)',
     short: 'OpenRouter',
     wire: 'openai-compatible',
-    defaultModel: 'openrouter/auto',
+    access: 'free',
+    defaultModel: 'openrouter/free',
     keyRequired: true,
     keyUrl: 'https://openrouter.ai/keys',
     keyPlaceholder: 'sk-or-…',
@@ -122,6 +133,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Groq',
     short: 'Groq',
     wire: 'openai-compatible',
+    access: 'free',
     defaultModel: 'openai/gpt-oss-20b',
     keyRequired: true,
     keyUrl: 'https://console.groq.com/keys',
@@ -134,6 +146,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'DeepSeek',
     short: 'DeepSeek',
     wire: 'openai-compatible',
+    access: 'paid',
     defaultModel: 'deepseek-flash',
     keyRequired: true,
     keyUrl: 'https://platform.deepseek.com/api_keys',
@@ -147,6 +160,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'xAI (Grok)',
     short: 'xAI',
     wire: 'openai-compatible',
+    access: 'paid',
     defaultModel: 'grok-4.7',
     keyRequired: true,
     keyUrl: 'https://console.x.ai',
@@ -161,6 +175,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Mistral AI',
     short: 'Mistral',
     wire: 'openai-compatible',
+    access: 'free',
     defaultModel: 'mistral-small-latest',
     keyRequired: true,
     keyUrl: 'https://console.mistral.ai/api-keys',
@@ -175,6 +190,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Together AI',
     short: 'Together',
     wire: 'openai-compatible',
+    access: 'paid',
     defaultModel: 'Qwen/Qwen3.5-9B',
     keyRequired: true,
     keyUrl: 'https://api.together.ai/settings/projects/~current/api-keys',
@@ -187,6 +203,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Fireworks AI',
     short: 'Fireworks',
     wire: 'openai-compatible',
+    access: 'paid',
     defaultModel: 'accounts/fireworks/models/gpt-oss-120b',
     keyRequired: true,
     keyUrl: 'https://app.fireworks.ai/settings/users/api-keys',
@@ -199,6 +216,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Cerebras',
     short: 'Cerebras',
     wire: 'openai-compatible',
+    access: 'free',
     defaultModel: 'qwen-3.8-27b',
     keyRequired: true,
     keyUrl: 'https://cloud.cerebras.ai',
@@ -207,10 +225,25 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     filterNonChat: true
   },
   {
+    id: 'cloudflare',
+    label: 'Cloudflare Workers AI',
+    short: 'Cloudflare',
+    wire: 'openai-compatible',
+    access: 'free',
+    ownEndpoint: true,
+    defaultModel: '@cf/openai/gpt-oss-20b',
+    keyRequired: true,
+    keyUrl: 'https://dash.cloudflare.com/profile/api-tokens',
+    keyPlaceholder: 'API token',
+    filterNonChat: true
+  },
+  {
     id: 'custom',
     label: 'OpenAI-compatible server',
     short: 'Local server',
     wire: 'openai-compatible',
+    access: 'local',
+    ownEndpoint: true,
     defaultModel: 'llama3.2',
     keyRequired: false,
     keyPlaceholder: 'optional',
@@ -261,7 +294,7 @@ export type ChatRequest = {
   model: string;
   apiKey: string;
   /**
-   * Endpoint override, honoured only for `custom`, where the learner owns
+   * Endpoint override, honoured only for `ownEndpoint` providers, where the learner owns
    * the address. Fixed presets ignore it and always use their documented
    * host, so a saved or crafted value can never redirect a preset's key.
    */
@@ -371,11 +404,11 @@ function geminiContents(turns: readonly AgentTurn[]): GeminiContent[] {
 }
 
 /**
- * The OpenAI-compatible base URL for a request: the learner's server for
- * `custom`, else the preset's fixed host.
+ * The OpenAI-compatible base URL for a request: the learner's own address for
+ * `ownEndpoint` providers, else the preset's fixed host.
  */
 function compatBase(req: Pick<ChatRequest, 'provider' | 'baseUrl'>): string {
-  if (req.provider === 'custom') return trimSlash(req.baseUrl ?? '');
+  if (providerInfo(req.provider).ownEndpoint) return trimSlash(req.baseUrl ?? '');
   return trimSlash(providerInfo(req.provider).baseUrl ?? '');
 }
 
@@ -656,6 +689,8 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
   return { read, finish };
 }
 
+const missingAddress = (info: ProviderInfo): string => (info.id === 'cloudflare' ? 'Add your relay address and account ID' : 'Set the server address');
+
 /** Remove the key from any text that might be shown or kept. */
 export function redact(text: string, apiKey: string): string {
   return apiKey && apiKey.length >= 6 ? text.split(apiKey).join('[your key]') : text;
@@ -687,7 +722,9 @@ export async function describeFailure(res: Pick<Response, 'status' | 'text'>, re
       : res.status === 404
         ? `${label} doesn't know that model or address (404).`
         : res.status === 429
-          ? `${label} says you're over your rate limit or credit (429).`
+          ? providerInfo(req.provider).access === 'keyless'
+            ? `${label} is busy: its free limit is shared (429). Wait a minute, or add a free key in Settings.`
+            : `${label} says you're over your rate limit or credit (429).`
           : `${label} returned an error (${res.status}).`;
   return redact(detail ? `${lead} ${detail.slice(0, 300)}` : lead, req.apiKey);
 }
@@ -700,10 +737,10 @@ export async function describeFailure(res: Pick<Response, 'status' | 'text'>, re
 export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetchImpl: typeof fetch = fetch): AsyncGenerator<StreamEvent> {
   const info = providerInfo(req.provider);
   if (info.keyRequired && !req.apiKey.trim()) throw new AiError(`Add your ${info.label} key in Settings first.`);
-  if (req.provider === 'custom' && !/^https?:\/\//.test(req.baseUrl ?? '')) throw new AiError('Set the server address in Settings first.');
+  if (info.ownEndpoint && !/^https?:\/\//.test(req.baseUrl ?? '')) throw new AiError(`${missingAddress(info)} in Settings first.`);
   const { url, init } = buildRequest(req);
   const unreachable =
-    req.provider === 'custom'
+    info.ownEndpoint
       ? `Couldn't reach ${trimSlash(req.baseUrl ?? '')}. Check the server is running and allows requests from this site.`
       : `Couldn't reach ${info.label}. Check your connection, and that the provider allows direct browser requests.`;
   let res: Response;
@@ -911,7 +948,7 @@ export function buildModelsRequest(provider: ProviderId, apiKey: string, baseUrl
         // The catalogue is public; no key needed.
         return { url: `${trimSlash(info.baseUrl ?? '')}/models`, headers: {} };
       }
-      const base = provider === 'custom' ? trimSlash(baseUrl) : trimSlash(info.baseUrl ?? '');
+      const base = info.ownEndpoint ? trimSlash(baseUrl) : trimSlash(info.baseUrl ?? '');
       return { url: `${base}/models`, headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {} };
     }
   }
@@ -921,7 +958,7 @@ export function buildModelsRequest(provider: ProviderId, apiKey: string, baseUrl
 export async function listModels(provider: ProviderId, apiKey: string, baseUrl = '', signal?: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<ModelInfo[]> {
   const info = providerInfo(provider);
   if (info.keyRequired && !info.modelsPublic && !apiKey.trim()) throw new AiError(`Add your ${info.label} key first.`);
-  if (provider === 'custom' && !/^https?:\/\//.test(baseUrl)) throw new AiError('Set the server address first.');
+  if (info.ownEndpoint && !/^https?:\/\//.test(baseUrl)) throw new AiError(`${missingAddress(info)} first.`);
   const { url, headers } = buildModelsRequest(provider, apiKey, baseUrl);
   let res: Response;
   try {
@@ -929,7 +966,7 @@ export async function listModels(provider: ProviderId, apiKey: string, baseUrl =
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
     throw new AiError(
-      provider === 'custom'
+      info.ownEndpoint
         ? `Couldn't reach ${trimSlash(baseUrl)}. Check the server is running and allows requests from this site.`
         : `Couldn't reach ${info.label}. Check your connection, and that the provider allows direct browser requests.`
     );

@@ -47,7 +47,7 @@ describe('model picker', () => {
       'llama3.2',
       'Add or manage models…'
     ]);
-    expect(screen.getByText('Router · OpenRouter (needs key)')).toBeTruthy(); // no key in this tab yet
+    expect(screen.getByText('Router · OpenRouter (not set up)')).toBeTruthy(); // no key in this tab yet
     expect(screen.getByText('Home box · Local server')).toBeTruthy(); // a local server needs none
     const big = list.getAllByRole('option')[0] as HTMLElement;
     // No token counts or prices in the picker: only whether the model can use tools.

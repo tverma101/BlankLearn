@@ -12,8 +12,8 @@ export type AiConnection = {
   type: ProviderId;
   name: string;
   /**
-   * Endpoint details that are not secret: the learner's server for `custom`,
-   * else ''. Fixed presets take their host from providers.ts, never from here.
+   * Endpoint details that are not secret: the learner's server for `custom`, their
+   * own relay for `cloudflare`, else ''. Fixed presets take their host from providers.ts, never from here.
    */
   baseUrl: string;
   /** Models offered in the chat's picker, in order. */
@@ -64,6 +64,28 @@ export function insecureEndpointWarning(pageHref: string, baseUrl: string): stri
   } catch {
     return null;
   }
+}
+
+const CLOUDFLARE_BASE = /^(https?:\/\/[^\s/?#]+)\/([0-9a-f]{32})\/v1$/;
+
+/** The saved address of a Cloudflare relay, or '' until both parts are usable. */
+export function cloudflareBaseUrl(relay: string, accountId: string): string {
+  const account = accountId.trim().toLowerCase();
+  try {
+    const url = new URL(/^https?:\/\//i.test(relay.trim()) ? relay.trim() : `https://${relay.trim()}`);
+    // The key travels to this address, so plain http is only for a relay on this computer.
+    if (url.protocol !== 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(url.hostname)) return '';
+    const base = `${url.origin}/${account}/v1`;
+    return CLOUDFLARE_BASE.test(base) && url.hostname !== 'api.cloudflare.com' ? base : '';
+  } catch {
+    return '';
+  }
+}
+
+/** The relay address and account ID inside a saved Cloudflare address. */
+export function cloudflareParts(baseUrl: string): { relay: string; accountId: string } {
+  const match = CLOUDFLARE_BASE.exec(baseUrl);
+  return { relay: match?.[1] ?? '', accountId: match?.[2] ?? '' };
 }
 
 /** A new connection of a type, with an id no other connection uses. */
@@ -127,7 +149,7 @@ function parseConnection(v: unknown): AiConnection | null {
     id: v.id,
     type,
     name: typeof v.name === 'string' && v.name.trim() ? v.name.trim().slice(0, 60) : SHORT_NAMES[type],
-    baseUrl: type === 'custom' ? (validUrl(v.baseUrl) ? v.baseUrl : DEFAULT_BASE_URL) : '',
+    baseUrl: providerInfo(type).ownEndpoint && validUrl(v.baseUrl) ? v.baseUrl : type === 'custom' ? DEFAULT_BASE_URL : '',
     picked: picked.length ? picked : [fallback],
     defaultModel: modelName(v.defaultModel) ? v.defaultModel.trim() : fallback,
     models: parseModels(v.models),

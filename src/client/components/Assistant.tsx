@@ -1045,7 +1045,7 @@ export default function Assistant({
         rows={2}
         value={draft}
         disabled={!ready}
-        placeholder={ready ? 'Ask, or type / for actions (Shift+Enter for a new line)' : 'Add a key above to start'}
+        placeholder={ready ? 'Ask, or type / for actions (Shift+Enter for a new line)' : 'Finish connecting above to start'}
         role={slashOpen ? 'combobox' : undefined}
         aria-autocomplete={slashOpen ? 'list' : undefined}
         aria-expanded={slashOpen ? true : undefined}

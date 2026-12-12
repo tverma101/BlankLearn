@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SHORT_NAMES, newConnection, parseAiSettings, toolSupport } from '../../src/client/ai/connections';
+import { SHORT_NAMES, cloudflareBaseUrl, cloudflareParts, newConnection, parseAiSettings, toolSupport } from '../../src/client/ai/connections';
 import {
   buildModelsRequest,
   buildRequest,
@@ -156,10 +156,7 @@ describe('preset connections and saved settings', () => {
   });
 
   it('drops connections whose provider is no longer a browser-reachable preset', () => {
-    const retired = [
-      { ...newConnection('groq', []), id: 'kilo', type: 'kilo' },
-      { ...newConnection('groq', []), id: 'cloudflare', type: 'cloudflare' }
-    ];
+    const retired = [{ ...newConnection('groq', []), id: 'kilo', type: 'kilo' }];
     expect(parseAiSettings({ connections: retired }).connections).toEqual([]);
   });
 
@@ -179,5 +176,44 @@ describe('preset connections and saved settings', () => {
     const groq = newConnection('groq', []);
     expect(toolSupport(groq, 'openai/gpt-oss-20b')).toBe(false);
     expect(toolSupport({ ...groq, models: [{ id: 'openai/gpt-oss-20b', tools: true }] }, 'openai/gpt-oss-20b')).toBe(true);
+  });
+});
+
+describe('Cloudflare Workers AI through the learner\'s own relay', () => {
+  const ACCOUNT = '0123456789abcdef0123456789abcdef';
+  const RELAY = 'https://blanklearn-ai.me.workers.dev';
+  const BASE = `${RELAY}/${ACCOUNT}/v1`;
+
+  it('builds the saved address only from a usable relay and account ID', () => {
+    expect(cloudflareBaseUrl(`${RELAY}/`, ` ${ACCOUNT.toUpperCase()} `)).toBe(BASE);
+    expect(cloudflareBaseUrl('blanklearn-ai.me.workers.dev', ACCOUNT)).toBe(BASE);
+    expect(cloudflareBaseUrl('http://localhost:8787', ACCOUNT)).toBe(`http://localhost:8787/${ACCOUNT}/v1`);
+    expect(cloudflareParts(BASE)).toEqual({ relay: RELAY, accountId: ACCOUNT });
+    // The key goes to this address: no plain http elsewhere, no half-typed parts, not the API that blocks browsers.
+    for (const [relay, account] of [
+      ['http://relay.example', ACCOUNT],
+      [RELAY, 'abc'],
+      ['', ACCOUNT],
+      ['https://api.cloudflare.com', ACCOUNT]
+    ] as const) {
+      expect(cloudflareBaseUrl(relay, account), `${relay} ${account}`).toBe('');
+    }
+  });
+
+  it('keeps the relay address across a reload and sends chat and model requests there', () => {
+    const saved = parseAiSettings({ connections: [{ ...newConnection('cloudflare', []), baseUrl: BASE }] }).connections[0];
+    expect(saved?.baseUrl).toBe(BASE);
+    expect(newConnection('cloudflare', []).baseUrl).toBe('');
+    const req = buildRequest({ ...base, provider: 'cloudflare', baseUrl: saved?.baseUrl });
+    expect(req.url).toBe(`${BASE}/chat/completions`);
+    expect(req.init.headers.authorization).toBe(`Bearer ${KEY}`);
+    expect(buildModelsRequest('cloudflare', KEY, BASE).url).toBe(`${BASE}/models`);
+  });
+
+  it('asks for the relay before sending anything', async () => {
+    const fetchImpl = vi.fn();
+    const iter = streamEvents({ ...base, provider: 'cloudflare' }, undefined, fetchImpl as unknown as typeof fetch);
+    await expect(iter.next()).rejects.toThrow(/relay address/);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
