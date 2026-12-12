@@ -321,7 +321,7 @@ const createNotesSet: RegisteredTool<{ markdown: string; folderId?: string }> = 
       .string()
       .trim()
       .min(1)
-      .refine((s) => new TextEncoder().encode(s).length <= LIMITS.notesBytes, 'notes must be under 100 KB'),
+      .refine((s) => new TextEncoder().encode(s).length <= LIMITS.notesBytes, 'under 100 KB'),
     folderId: folderIdSchema.optional()
   }),
   permission: 'write',
@@ -440,7 +440,7 @@ const markdownBounded = (maxChars: number) =>
     .trim()
     .min(1)
     .max(maxChars)
-    .refine((s) => new TextEncoder().encode(s).length <= LIMITS.notesBytes, 'notes must be under 100 KB');
+    .refine((s) => new TextEncoder().encode(s).length <= LIMITS.notesBytes, 'under 100 KB');
 
 const createNoteTool: RegisteredTool<{ title: string; markdown: string; folderId?: string }> = {
   name: 'create_note',
@@ -450,7 +450,7 @@ const createNoteTool: RegisteredTool<{ title: string; markdown: string; folderId
     type: 'object',
     properties: {
       title: { type: 'string', maxLength: 120, description: 'A short title for the note.' },
-      markdown: { type: 'string', maxLength: 100_000, description: 'The note in Markdown (at most about 100 KB).' },
+      markdown: { type: 'string', description: 'Markdown.' },
       folderId: FOLDER_ID_JSON
     },
     required: ['title', 'markdown']

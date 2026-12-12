@@ -609,7 +609,7 @@ function contentText(value: unknown): string {
 
 /** A streamed error message: an object with a message, or a plain string (some compatible servers send the latter). */
 const streamError = (value: Record<string, unknown>): string | undefined =>
-  isRecord(value.error) && typeof value.error.message === 'string' ? value.error.message : typeof value.error === 'string' && value.error ? value.error : undefined;
+  isRecord(value.error) && typeof value.error.message === 'string' ? value.error.message : typeof value.error === 'string' ? value.error : undefined;
 
 /** Text (or an error) carried by one streamed event. */
 export function readDelta(provider: ProviderId, event: SseEvent): { text?: string; error?: string; done?: boolean } {
@@ -660,8 +660,6 @@ export type StreamEvent =
   | { type: 'tool-call-end'; call: ToolCall }
   | { type: 'error'; message: string }
   | { type: 'finish'; reason: string }
-  /** The stream ended with no finish reason and no done marker: cut off midway. */
-  | { type: 'incomplete' }
   | { type: 'done' };
 
 const THINK_OPEN = '<think>';
@@ -771,21 +769,10 @@ export function createStreamReader(provider: ProviderId): { read: (event: SseEve
     const wire = providerInfo(provider).wire;
 
     if (wire === 'anthropic') {
-      // A whole message (the stream request was ignored) carries its blocks at once.
-      if (value.type === 'message' && Array.isArray(value.content)) {
+      // A whole message (the stream request was ignored) carries its text blocks at once.
+      if (Array.isArray(value.content)) {
         for (const block of value.content) {
-          if (!isRecord(block)) continue;
-          if (block.type === 'text' && typeof block.text === 'string' && block.text) out.push({ type: 'text', text: block.text });
-          else if (block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking) out.push({ type: 'reasoning', text: block.thinking });
-          else if (block.type === 'tool_use' && typeof block.name === 'string') {
-            const id = typeof block.id === 'string' && block.id ? block.id : `toolu_${out.length}`;
-            const args = JSON.stringify(isRecord(block.input) ? block.input : {});
-            out.push(
-              { type: 'tool-call-start', id, name: block.name },
-              { type: 'tool-call-arguments', id, delta: args },
-              { type: 'tool-call-end', call: { id, name: block.name, arguments: args } }
-            );
-          }
+          if (isRecord(block) && block.type === 'text' && typeof block.text === 'string') out.push({ type: 'text', text: block.text });
         }
         if (typeof value.stop_reason === 'string') out.push({ type: 'finish', reason: value.stop_reason });
         out.push(...finish(), { type: 'done' });
@@ -931,20 +918,10 @@ function failureLead(label: string, keyless: boolean, status: number): string {
   return `${label} returned an error (${status}).`;
 }
 
-/** "Try again in about N minutes." from a Retry-After header (delay-seconds or HTTP-date), when present. */
+/** "Try again in about N minutes." from a Retry-After delay-seconds header, when present. */
 function retryHint(res: Pick<Response, 'headers'>): string {
-  let raw: string | null = null;
-  try {
-    raw = res.headers?.get?.('retry-after') ?? null;
-  } catch {
-    return '';
-  }
-  if (!raw) return '';
-  const secs = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : Math.round((Date.parse(raw) - Date.now()) / 1000);
-  if (!Number.isFinite(secs) || secs <= 0) return '';
-  const minutes = Math.round(secs / 60);
-  const wait = secs < 90 ? `${secs} second${secs === 1 ? '' : 's'}` : `about ${minutes} minute${minutes === 1 ? '' : 's'}`;
-  return ` Try again in ${wait}.`;
+  const secs = +(res.headers.get('retry-after') ?? '');
+  return secs > 0 ? ` Retry in about ${Math.max(1, Math.ceil(secs / 60))} min.` : '';
 }
 
 /** A readable reason for a failed provider response. */
@@ -974,7 +951,7 @@ export async function describeFailure(
   }
   const { label, access } = providerInfo(req.provider);
   const lead = failureLead(label, access === 'keyless', res.status);
-  const hint = res.status === 429 || res.status === 503 ? retryHint(res) : '';
+  const hint = res.status === 429 ? retryHint(res) : '';
   return redact(detail ? `${lead} ${detail.slice(0, 300)}${hint}` : `${lead}${hint}`, req.apiKey);
 }
 
@@ -1004,29 +981,22 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
   const reader = createStreamReader(req.provider);
   const decoder = new TextDecoder();
   let buffer = '';
-  let sawFinish = false;
-  let sawDone = false;
+  let finished = false;
   /** Yields the events; true once the reply has said it is done. */
   const handle = function* (events: readonly StreamEvent[]): Generator<StreamEvent, boolean> {
     for (const event of events) {
       if (event.type === 'error') throw new AiError(redact(`${info.label}: ${event.message}`, req.apiKey));
-      if (event.type === 'finish') sawFinish = true;
-      if (event.type === 'done') {
-        sawDone = true;
-        return true;
-      }
+      if (event.type === 'finish') finished = true;
+      if (event.type === 'done') return true;
       yield event;
     }
     return false;
   };
   const drain = (sse: readonly SseEvent[]) => sse.flatMap((e) => reader.read(e));
-  // A stream that ends with neither a finish reason nor a done marker was cut
-  // off (dropped connection, provider timeout). That is reported as an
-  // incomplete event rather than thrown here, so low-level readers still
-  // flush what arrived; callers decide (streamChat fails, the agent marks
-  // the reply cut). A whole JSON body (the provider ignored the stream
-  // request) is complete by definition.
-  const wholeJson = /application\/json/i.test(res.headers.get('content-type') ?? '');
+  // A stream that ends with no finish reason (and no done marker, which
+  // returns above) was cut off: everything arrived has been yielded, then
+  // this fails the reply instead of passing the partial text as complete.
+
 
   if (!res.body) {
     const { events } = parseSse(`${await res.text()}\n\n`);
@@ -1052,7 +1022,7 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
       if (yield* handle(drain(events))) return;
       if (done) {
         yield* handle(reader.finish());
-        if (!sawDone && !sawFinish && !wholeJson) yield { type: 'incomplete' } as StreamEvent;
+        if (!finished) throw new AiError(`${info.label} stopped mid-reply.`);
         return;
       }
     }
@@ -1100,7 +1070,6 @@ export async function* streamChat(req: ChatRequest, signal?: AbortSignal, fetchI
     const continuing = continued.length > 0;
     let part = '';
     let finishReason = '';
-    let incompleteStream = false;
     try {
       for await (const event of streamEvents(continuedReq, signal, fetchImpl)) {
         if (event.type === 'text') {
@@ -1109,7 +1078,6 @@ export async function* streamChat(req: ChatRequest, signal?: AbortSignal, fetchI
           // it becomes part of the visible reply.
           if (!continuing) yield event.text;
         } else if (event.type === 'finish') finishReason = event.reason;
-        else if (event.type === 'incomplete') incompleteStream = true;
       }
     } catch (error) {
       // Some compatible models reject a schema parameter they do not know.
@@ -1123,11 +1091,6 @@ export async function* streamChat(req: ChatRequest, signal?: AbortSignal, fetchI
         continue;
       }
       throw error;
-    }
-    if (incompleteStream) {
-      throw new AiError(
-        `${providerInfo(baseReq.provider).label} stopped sending before the reply finished. What arrived so far is kept; ask again to carry on.`
-      );
     }
     const addition = continuing ? continuationAddition(continued, part) : part;
     if (continuing && addition) yield addition;

@@ -115,7 +115,6 @@ export async function runAgent(
   for (let step = 0; ; step += 1) {
     let text = '';
     let finish = '';
-    let incomplete = false;
     let reasoningContent = '';
     let thoughtThisStep = false;
     const calls: ToolCall[] = [];
@@ -130,16 +129,8 @@ export async function runAgent(
         if (event.returned) reasoningContent += event.text;
         progress.onReasoning?.(reasoning);
       } else if (event.type === 'finish') finish = event.reason;
-      else if (event.type === 'incomplete') incomplete = true;
       else if (event.type === 'tool-call-start') progress.onCallStart?.(event.id, event.name);
       else if (event.type === 'tool-call-end') calls.push(event.call);
-    }
-    // A stream that stopped midway: keep the text as a cut reply, and do
-    // not run tool calls whose arguments may have been cut with it.
-    if (incomplete) {
-      turns.push({ role: 'assistant', content: text });
-      report();
-      return { turns, stopped: 'cut' };
     }
     if (!calls.length) {
       const cut = lengthLimited(finish);

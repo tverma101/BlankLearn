@@ -80,11 +80,10 @@ describe('AI providers (bring your own key)', () => {
   it('tells the learner how long to wait when a 429 carries Retry-After', async () => {
     const secs = new Response(JSON.stringify({ error: { message: 'Rate limit reached' } }), { status: 429, headers: { 'Retry-After': '45' } });
     const errSecs = await collect(base, secs).catch((e: unknown) => e);
-    expect((errSecs as AiError).message).toContain('45 seconds');
-    const when = new Date(Date.now() + 90_000).toUTCString();
-    const dated = new Response(JSON.stringify({ error: { message: 'Rate limit reached' } }), { status: 429, headers: { 'Retry-After': when } });
-    const errDated = await collect(base, dated).catch((e: unknown) => e);
-    expect((errDated as AiError).message).toMatch(/Try again in (about \d+ minutes|\d+ seconds)\./);
+    expect((errSecs as AiError).message).toContain('about 1 min');
+    const long = new Response(JSON.stringify({ error: { message: 'Rate limit reached' } }), { status: 429, headers: { 'Retry-After': '180' } });
+    const errLong = await collect(base, long).catch((e: unknown) => e);
+    expect((errLong as AiError).message).toContain('about 3 min.');
   });
 
   it('does not show a raw HTML error page to the learner', async () => {
@@ -123,12 +122,12 @@ describe('AI providers (bring your own key)', () => {
     const fetchImpl = vi.fn(async () => sseResponse(['data: {"choices":[{"delta":{"content":"Partial answ"}}]}\n\n']));
     await expect(async () => {
       for await (const chunk of streamChat(base, undefined, fetchImpl as unknown as typeof fetch)) chunks.push(chunk);
-    }).rejects.toThrow(/stopped sending before the reply finished/);
+    }).rejects.toThrow(/stopped mid-reply/);
     expect(chunks).toEqual(['Partial answ']);
   });
 
   it('fails an empty stream instead of returning an empty reply', async () => {
-    await expect(collect(base, sseResponse([]))).rejects.toThrow(/stopped sending before the reply finished/);
+    await expect(collect(base, sseResponse([]))).rejects.toThrow(/stopped mid-reply/);
   });
 
   it('explains failures without ever echoing the key', async () => {

@@ -152,9 +152,9 @@ describe('thinking in streamed replies', () => {
   const delta = (d: unknown) => data({ choices: [{ index: 0, delta: d }] });
 
   it('reads every OpenAI-style field once, and marks the one that must go back', async () => {
-    const kilo = await events(req('kilo'), sse([delta({ reasoning: 'Cells ', reasoning_details: [{ text: 'Cells ' }] }), delta({ reasoning_details: [{ summary: 'first.' }] }), delta({ content: 'Hi' })]));
+    const kilo = await events(req('kilo'), sse([delta({ reasoning: 'Cells ', reasoning_details: [{ text: 'Cells ' }] }), delta({ reasoning_details: [{ summary: 'first.' }] }), delta({ content: 'Hi' }), 'data: [DONE]\n\n']));
     expect([thought(kilo), text(kilo)]).toEqual(['Cells first.', 'Hi']);
-    const deepseek = await events(req('deepseek'), sse([delta({ reasoning_content: 'Hmm.', content: null }), delta({ content: 'Hi' })]));
+    const deepseek = await events(req('deepseek'), sse([delta({ reasoning_content: 'Hmm.', content: null }), delta({ content: 'Hi' }), 'data: [DONE]\n\n']));
     expect(deepseek).toContainEqual({ type: 'reasoning', text: 'Hmm.', returned: true });
   });
 
@@ -162,22 +162,22 @@ describe('thinking in streamed replies', () => {
     const whole = '\n<think>\nIs 1 < 2? Yes.</think>\n\nYes. Write `<think>` yourself.';
     for (const size of [1, 3, 7, whole.length]) {
       const chunks = whole.match(new RegExp(`[\\s\\S]{1,${size}}`, 'g'))!.map((c) => delta({ content: c }));
-      const list = await events(req('openai'), sse(chunks));
+      const list = await events(req('openai'), sse([...chunks, 'data: [DONE]\n\n']));
       expect([thought(list).trim(), text(list)]).toEqual(['Is 1 < 2? Yes.', 'Yes. Write `<think>` yourself.']);
     }
   });
 
   it('keeps a reply that only looks like a tag, and thinking that never closes', async () => {
-    const short = await events(req('openai'), sse([delta({ content: '<th' })]));
+    const short = await events(req('openai'), sse([delta({ content: '<th' }), 'data: [DONE]\n\n']));
     expect(text(short)).toBe('<th');
-    const open = await events(req('openai'), sse([delta({ content: '<think>still going</thi' })]));
+    const open = await events(req('openai'), sse([delta({ content: '<think>still going</thi' }), 'data: [DONE]\n\n']));
     expect([thought(open), text(open)]).toEqual(['still going</thi', '']);
   });
 
   it('reads Anthropic thinking and Gemini thoughts', async () => {
-    const claude = await events(req('anthropic'), sse([data({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Plan.' } }), data({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Hi' } })]));
+    const claude = await events(req('anthropic'), sse([data({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Plan.' } }), data({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Hi' } }), 'data: [DONE]\n\n']));
     expect([thought(claude), text(claude)]).toEqual(['Plan.', 'Hi']);
-    const gemini = await events(req('gemini'), sse([data({ candidates: [{ content: { parts: [{ text: 'Plan.', thought: true }, { text: 'Hi' }] } }] })]));
+    const gemini = await events(req('gemini'), sse([data({ candidates: [{ content: { parts: [{ text: 'Plan.', thought: true }, { text: 'Hi' }] } }] }), 'data: [DONE]\n\n']));
     expect([thought(gemini), text(gemini)]).toEqual(['Plan.', 'Hi']);
   });
 });
@@ -332,15 +332,12 @@ describe('the tool loop (AI-4)', () => {
     await expect(runAgent(req('openai'), async () => [], new AbortController().signal, {}, empty.fetchImpl)).rejects.toThrow(/whole reply on thinking/);
   });
 
-  it('marks a reply whose stream stopped midway as cut, without running its tool calls', async () => {
-    const stopped = provider([[data({ choices: [{ delta: { content: 'The cell is' } }] })]]);
-    expect((await runAgent(req('openai'), async () => [], new AbortController().signal, {}, stopped.fetchImpl)).stopped).toBe('cut');
+  it('fails a reply whose stream stopped midway, without running its tool calls', async () => {
     const ran = vi.fn(async () => ({}));
     const midCall = provider([
       [data({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'list_sets', arguments: '{}' } }] } }] })]
     ]);
-    const result = await runAgent(req('openai'), ran, new AbortController().signal, {}, midCall.fetchImpl);
-    expect(result.stopped).toBe('cut');
+    await expect(runAgent(req('openai'), ran, new AbortController().signal, {}, midCall.fetchImpl)).rejects.toThrow(/stopped mid-reply/);
     expect(ran).not.toHaveBeenCalled();
   });
 
