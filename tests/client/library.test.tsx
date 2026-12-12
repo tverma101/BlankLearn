@@ -837,6 +837,38 @@ describe('bulk actions', () => {
     expect(screen.queryByLabelText('Move selected sets to folder')).toBeNull();
   });
 
+  it('keeps keyboard focus when the bulk bar or its picker closes', async () => {
+    const biology = createFolder('Biology')!;
+    setup({ sets: [makeSet('Rivers'), makeSet('Lakes')] });
+    const tick = () => fireEvent.click(screen.getByRole('checkbox', { name: 'Select Rivers' }));
+    const bar = () => within(screen.getByRole('toolbar', { name: 'Selected sets' }));
+    const heading = screen.getByRole('heading', { name: /library/i, level: 2 });
+
+    // Cancel returns to the Move button instead of the page body.
+    tick();
+    const moveButton = bar().getByRole('button', { name: 'Move to…' });
+    fireEvent.click(moveButton);
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    cancel.focus();
+    fireEvent.click(cancel);
+    expect(document.activeElement).toBe(moveButton);
+
+    // Choosing a folder clears the ticks, which unmounts the whole bar.
+    fireEvent.click(moveButton);
+    const picker = screen.getByLabelText('Move selected sets to folder');
+    picker.focus();
+    fireEvent.change(picker, { target: { value: biology.id } });
+    expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+
+    // Clearing the selection unmounts it too.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Lakes' }));
+    const clear = bar().getByRole('button', { name: 'Clear selection' });
+    clear.focus();
+    fireEvent.click(clear);
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
   it('moves ticked sets back to the Library from the bulk picker', () => {
     const biology = createFolder('Biology')!;
     const rivers = makeSet('Rivers', biology.id);

@@ -1265,7 +1265,15 @@ export default function LibraryPage(props: LibraryPageProps) {
             >
               Delete
             </button>
-            <button type="button" className="toast-x" aria-label="Clear selection" onClick={() => setSelected([])}>
+            <button
+              type="button"
+              className="toast-x"
+              aria-label="Clear selection"
+              onClick={() => {
+                setSelected([]);
+                focusHeadingIfStranded();
+              }}
+            >
               ×
             </button>
           </div>
@@ -1293,7 +1301,9 @@ export default function LibraryPage(props: LibraryPageProps) {
                 onChange={(folderId) => {
                   const moving = selectedSets.filter((s) => inFolder(s.folderId) !== folderId);
                   setBulkMoveOpen(false);
+                  // Clearing the ticks unmounts the bulk bar and this picker.
                   setSelected([]);
+                  focusHeadingIfStranded();
                   if (!moving.length) return;
                   const ids = moving.map((s) => s.id);
                   const before = moving.map((s) => ({ id: s.id, folderId: inFolder(s.folderId) }));
@@ -1307,7 +1317,14 @@ export default function LibraryPage(props: LibraryPageProps) {
                   });
                 }}
               />
-              <button type="button" className="btn btn-link" onClick={() => setBulkMoveOpen(false)}>
+              <button
+                type="button"
+                className="btn btn-link"
+                onClick={() => {
+                  setBulkMoveOpen(false);
+                  bulkMoveButtonRef.current?.focus();
+                }}
+              >
                 Cancel
               </button>
             </div>
