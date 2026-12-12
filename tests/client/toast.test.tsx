@@ -32,6 +32,43 @@ describe('toast focus', () => {
     expect(document.activeElement).toBe(outside);
   });
 
+  it('falls back to the main panel on Undo when the control that had focus was deleted', () => {
+    const undo = vi.fn();
+    const onDismiss = vi.fn();
+    const { rerender } = render(
+      <>
+        <button type="button">Delete button</button>
+        <main id="document-panel" tabIndex={-1}>
+          Library
+        </main>
+        <Toast toast={null} onDismiss={onDismiss} />
+      </>
+    );
+    screen.getByRole('button', { name: 'Delete button' }).focus();
+    // The row holding that button is deleted while the toast shows.
+    rerender(
+      <>
+        <main id="document-panel" tabIndex={-1}>
+          Library
+        </main>
+        <Toast toast={{ text: 'Deleted a set.', undo }} onDismiss={onDismiss} />
+      </>
+    );
+    const undoButton = screen.getByRole('button', { name: 'Undo' });
+    undoButton.focus();
+    fireEvent.click(undoButton);
+    // The app clears the toast, unmounting the button that had focus.
+    rerender(
+      <>
+        <main id="document-panel" tabIndex={-1}>
+          Library
+        </main>
+        <Toast toast={null} onDismiss={onDismiss} />
+      </>
+    );
+    expect(document.activeElement).toBe(document.getElementById('document-panel'));
+  });
+
   it('returns focus when the toast is dismissed from its close button', () => {
     const { onDismiss, outside, toast } = renderToast();
     const { rerender } = render(<Toast toast={toast} onDismiss={onDismiss} />);

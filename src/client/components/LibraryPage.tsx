@@ -326,6 +326,16 @@ export default function LibraryPage(props: LibraryPageProps) {
     });
   };
 
+  /** A delete unmounts the button that had focus; land on the heading instead of <body>. */
+  const focusHeadingIfStranded = () => {
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body || !active.isConnected) {
+        document.getElementById('library-heading')?.focus({ preventScroll: false });
+      }
+    });
+  };
+
   const deleteNote = (note: Note) => {
     noteStore.remove(note.id);
     const title = noteTitle(note);
@@ -334,6 +344,7 @@ export default function LibraryPage(props: LibraryPageProps) {
       undo: () => noteStore.put(note),
       group: { key: 'delete-notes', count: 1, label: (n) => `Deleted ${n} notes.` }
     });
+    focusHeadingIfStranded();
   };
   const deleteQuiz = (quiz: Quiz) => {
     quizStore.remove(quiz.id);
@@ -342,6 +353,7 @@ export default function LibraryPage(props: LibraryPageProps) {
       undo: () => quizStore.put(quiz),
       group: { key: 'delete-quizzes', count: 1, label: (n) => `Deleted ${n} quizzes.` }
     });
+    focusHeadingIfStranded();
   };
 
   /** Deleting a folder moves everything in it to its parent; Undo puts it all back. */
@@ -382,6 +394,7 @@ export default function LibraryPage(props: LibraryPageProps) {
         });
       }
     });
+    focusHeadingIfStranded();
   };
 
   /** A refused name (already taken beside it) says why and keeps the field open to fix. */
@@ -771,7 +784,7 @@ export default function LibraryPage(props: LibraryPageProps) {
         </nav>
       )}
       <div className="page-head-row">
-        <h2 id="library-heading" className="page-title">
+        <h2 id="library-heading" className="page-title" tabIndex={-1}>
           {currentFolder?.name ?? 'Library'}
         </h2>
         <div className="page-tools lib-tools">
@@ -1146,6 +1159,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                         if (item.kind === 'set') {
                           props.onDeleteSets([item.id]);
                           setSelected((list) => list.filter((id) => id !== item.id));
+                          focusHeadingIfStranded();
                         } else if (item.kind === 'note' && item.note) deleteNote(item.note);
                         else if (item.kind === 'quiz' && item.quiz) deleteQuiz(item.quiz);
                       }}
@@ -1246,6 +1260,7 @@ export default function LibraryPage(props: LibraryPageProps) {
               onClick={() => {
                 props.onDeleteSets(selectedSets.map((s) => s.id));
                 setSelected([]);
+                focusHeadingIfStranded();
               }}
             >
               Delete

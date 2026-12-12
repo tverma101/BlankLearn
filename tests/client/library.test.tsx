@@ -752,6 +752,17 @@ describe('moving and deleting rows', () => {
     expect(folderStore.get(unit.id)?.parentId).toBe(chemistry.id);
   });
 
+  it('puts focus on the library heading when a row delete removes the focused button', async () => {
+    const rivers = makeSet('Rivers');
+    const { props, view } = setup({ sets: [rivers] });
+    const deleteButton = screen.getByRole('button', { name: 'Delete Rivers' });
+    deleteButton.focus();
+    fireEvent.click(deleteButton);
+    // The app removes the row; LibraryPage alone receives the shorter list.
+    view.rerender(<LibraryPage {...props} sets={[]} />);
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById('library-heading')));
+  });
+
   it('deletes a set through the lead, keeping its name', () => {
     const rivers = makeSet('Rivers');
     const { props } = setup({ sets: [rivers] });
