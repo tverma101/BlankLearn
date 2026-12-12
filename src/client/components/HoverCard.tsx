@@ -77,6 +77,7 @@ const PEEK_MODES: ReadonlyArray<[Mode, string]> = [
   ['learn', 'Learn'],
   ['test', 'Test'],
   ['match', 'Match'],
+  ['memory', 'Memory'],
   ['arcade', 'Arcade'],
   ['blocks', 'Blocks'],
   ['recall', 'Recall']

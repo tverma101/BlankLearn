@@ -1,10 +1,12 @@
 /**
- * Pure logic for the two card games (Arcade and Blocks): question dealing,
- * arcade scoring and the block board. Keeping this free of React and clocks
- * lets tests inject a seeded `random` and check exact outcomes, the same way
- * Match deals its tiles. Both games show a card's term and ask for its
- * definition side, so the pairs are on the client by design (SEC-1: game
- * modes, like Match) and no test/learn answer key is involved.
+ * Pure logic for the card games (Arcade, Blocks and Memory): question
+ * dealing, arcade scoring, the block board and the memory deal. Keeping
+ * this free of React and clocks lets tests inject a seeded `random` and
+ * check exact outcomes, the same way Match deals its tiles. Arcade and
+ * Blocks show a card's term and ask for its definition side, and Memory
+ * deals each card's two sides as tiles, so the pairs are on the client by
+ * design (SEC-1: game modes, like Match) and no test/learn answer key is
+ * involved.
  */
 
 import type { StudyCard } from '../core/facts';
@@ -93,6 +95,59 @@ export function arcadePoints(correct: boolean, remainingMs: number, timeMs: numb
   if (!correct || timeMs <= 0) return 0;
   const fraction = Math.min(1, Math.max(0, remainingMs / timeMs));
   return 100 + Math.round(100 * fraction);
+}
+
+/* ── Memory (face-down concentration) ─────────────────────────────── */
+
+/** Fewest pairs a Memory deal needs. */
+export const MEMORY_MIN_PAIRS = 3;
+/** Pairs in a default Memory deal. */
+export const MEMORY_DEFAULT_PAIRS = 6;
+/** Pairs in a large Memory deal, offered when the set has enough usable cards. */
+export const MEMORY_MAX_PAIRS = 8;
+
+/** One tile of a Memory board: a card's term side or its definition side. */
+export type MemoryTile = { key: string; cardId: string; side: 'term' | 'definition'; text: string };
+
+/**
+ * Cards usable as Memory pairs: no two share a term or a definition, so
+ * every tile text is unique on its side (the same rule Match deals by).
+ * Which cards survive a shared term or definition depends on order, as in
+ * Match; the deal shuffles first, so tests seed the random.
+ */
+export function distinctMemoryCards(cards: readonly StudyCard[]): StudyCard[] {
+  const terms = new Set<string>();
+  const definitions = new Set<string>();
+  return cards.filter((card) => {
+    if (terms.has(card.term) || definitions.has(card.definition)) return false;
+    terms.add(card.term);
+    definitions.add(card.definition);
+    return true;
+  });
+}
+
+/** Whether these cards can field a Memory deal: at least MEMORY_MIN_PAIRS usable pairs. */
+export function memoryEligible(cards: readonly StudyCard[]): boolean {
+  return distinctMemoryCards(cards).length >= MEMORY_MIN_PAIRS;
+}
+
+/**
+ * Deal a board of `pairs` pairs (fewer when the set has fewer usable
+ * cards): shuffle the cards, keep the distinct pairs, then deal each
+ * card's term and definition tiles in a shuffled order.
+ */
+export function dealMemory(cards: readonly StudyCard[], random: () => number, pairs: number = MEMORY_DEFAULT_PAIRS): MemoryTile[] {
+  const picked = distinctMemoryCards(shuffle(cards, random)).slice(0, Math.max(0, pairs));
+  const tiles = picked.flatMap((card): MemoryTile[] => [
+    { key: `${card.id}:t`, cardId: card.id, side: 'term', text: card.term },
+    { key: `${card.id}:d`, cardId: card.id, side: 'definition', text: card.definition }
+  ]);
+  return shuffle(tiles, random);
+}
+
+/** Two different tiles belong to the same card. */
+export function isMemoryMatch(a: MemoryTile, b: MemoryTile): boolean {
+  return a.key !== b.key && a.cardId === b.cardId;
 }
 
 /* ── Blocks board ────────────────────────────────────────────────────── */

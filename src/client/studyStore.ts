@@ -44,6 +44,8 @@ export type SetProgress = {
   arcadeBest?: number | null;
   /** Best blocks score. */
   blocksBest?: number | null;
+  /** Best memory game time, in tenths of a second. Optional so older stored progress keeps its exact shape. */
+  memoryBest?: number | null;
   /** Number of cards when last opened, for the library's progress line. */
   cardCount: number | null;
   /** The learner's own card edits (PRD-10). Text the learner typed, like the notes. */
@@ -265,6 +267,8 @@ export function progressFrom(value: unknown): SetProgress {
   if (arcadeBest !== null) progress.arcadeBest = arcadeBest;
   const blocksBest = num(value.blocksBest);
   if (blocksBest !== null) progress.blocksBest = blocksBest;
+  const memoryBest = num(value.memoryBest);
+  if (memoryBest !== null) progress.memoryBest = memoryBest;
   // Draft fields stay absent (not null) when there is nothing saved, so older
   // stored progress and backups keep their exact shape.
   const testDraft = testDraftOf(value.testDraft);
@@ -342,6 +346,12 @@ export function mergeProgress(current: SetProgress, restored: SetProgress): SetP
   };
   // A match best is a time, so the smaller value wins there; game bests are scores where bigger wins.
   const fastest = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.min(a, b));
+  const memoryBests = (cur: SetProgress, res: SetProgress): Pick<SetProgress, 'memoryBest'> => {
+    const out: Pick<SetProgress, 'memoryBest'> = {};
+    const memory = fastest(cur.memoryBest ?? null, res.memoryBest ?? null);
+    if (memory !== null) out.memoryBest = memory;
+    return out;
+  };
   const union = (a: string[], b: string[]) => [...new Set([...a, ...b])];
   // The backup's pile wins: a card sorted differently on each side ends in one pile only.
   const known = union(current.known, restored.known).filter((id) => !restored.learning.includes(id));
@@ -359,6 +369,7 @@ export function mergeProgress(current: SetProgress, restored: SetProgress): SetP
     testBest: best(current.testBest, restored.testBest),
     matchBest: fastest(current.matchBest, restored.matchBest),
     ...gameBests(current, restored),
+    ...memoryBests(current, restored),
     cardCount: best(current.cardCount, restored.cardCount),
     review: { ...current.review, ...restored.review },
     attempts: [...current.attempts, ...fresh].sort((a, b) => a.at - b.at).slice(-MAX_ATTEMPTS),

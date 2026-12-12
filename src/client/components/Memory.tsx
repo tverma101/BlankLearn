@@ -1,0 +1,288 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import type { StudyCard } from '../../core/facts';
+import {
+  MEMORY_DEFAULT_PAIRS,
+  MEMORY_MAX_PAIRS,
+  MEMORY_MIN_PAIRS,
+  dealMemory,
+  distinctMemoryCards,
+  isMemoryMatch,
+  type MemoryTile
+} from '../games';
+import Md from './Md';
+import '../styles/memory.css';
+
+/** How long a wrong pair stays face up before it flips back. */
+const FLIP_BACK_MS = 900;
+/** Tiles per grid row when the layout can't be read (tests): ArrowUp and ArrowDown step one row. */
+const COLS = 4;
+/** The grid's columns as laid out (three on a phone, four wider). */
+const columnsOf = (grid: HTMLElement): number => {
+  // A laid-out grid reports one pixel width per column ("120px 120px 120px").
+  const tracks = typeof getComputedStyle === 'function' ? (getComputedStyle(grid).gridTemplateColumns.match(/[\d.]+px/g) ?? []) : [];
+  return tracks.length || COLS;
+};
+
+const formatTenths = (tenths: number) => `${(tenths / 10).toFixed(1)}s`;
+/** Card text as an accessible name, without Markdown markers (as Arcade names its options). */
+const plainText = (text: string) => text.replace(/[*_`$]/g, '').replace(/\s+/g, ' ').trim();
+
+type Props = {
+  cards: readonly StudyCard[];
+  /** Best time for this set, in tenths of a second. */
+  best: number | null;
+  onFinish: (tenths: number) => void;
+  /** Injected for tests; defaults to Math.random. */
+  random?: () => number;
+};
+
+/**
+ * Memory: a face-down concentration board. Flip two tiles; a card's term
+ * and its definition stay face up as a pair, anything else flips back.
+ * Pairs are on the client by design (SEC-1: game mode, like Match), but a
+ * face-down tile's name never reveals its text.
+ */
+export default function Memory({ cards, best, onFinish, random = Math.random }: Props) {
+  const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
+  const [pairChoice, setPairChoice] = useState(MEMORY_DEFAULT_PAIRS);
+  const [tiles, setTiles] = useState<MemoryTile[]>([]);
+  const [matched, setMatched] = useState<Set<string>>(new Set());
+  const [flipped, setFlipped] = useState<string[]>([]);
+  const [checking, setChecking] = useState(false);
+  const [moves, setMoves] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
+  const [cue, setCue] = useState('');
+  const [active, setActive] = useState(0);
+  const [final, setFinal] = useState<{ tenths: number; moves: number; record: boolean } | null>(null);
+  const startedAt = useRef(0);
+  const finished = useRef(false);
+  const flipTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const usable = useMemo(() => distinctMemoryCards(cards), [cards]);
+  const canLarge = usable.length >= MEMORY_MAX_PAIRS;
+  const pairs = tiles.length / 2;
+
+  const dismiss = useCallback(() => {
+    if (flipTimer.current) clearTimeout(flipTimer.current);
+    flipTimer.current = undefined;
+    setFlipped([]);
+    setChecking(false);
+  }, []);
+
+  useEffect(() => () => {
+    if (flipTimer.current) clearTimeout(flipTimer.current);
+  }, []);
+
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - startedAt.current) / 100)), 100);
+    return () => clearInterval(timer);
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase === 'playing') tileRefs.current[0]?.focus();
+  }, [phase]);
+
+  const finish = (movesDone: number) => {
+    if (finished.current) return;
+    finished.current = true;
+    const tenths = Math.floor((Date.now() - startedAt.current) / 100);
+    setFinal({ tenths, moves: movesDone, record: best === null || tenths < best });
+    setPhase('done');
+    onFinish(tenths);
+  };
+
+  const flip = (tile: MemoryTile) => {
+    if (phase !== 'playing') return;
+    // During the flip-back pause any click only ends the pause; it never
+    // flips a third tile, and the next click starts the next move.
+    if (checking) {
+      dismiss();
+      return;
+    }
+    if (matched.has(tile.cardId)) return;
+    if (flipped.length === 0) {
+      setFlipped([tile.key]);
+      return;
+    }
+    // Clicking the one face-up tile again leaves it up.
+    if (flipped[0] === tile.key) return;
+    const first = tiles.find((t) => t.key === flipped[0]);
+    if (!first) return;
+    const nextMoves = moves + 1;
+    setMoves(nextMoves);
+    if (isMemoryMatch(first, tile)) {
+      const nextMatched = new Set(matched).add(tile.cardId);
+      setMatched(nextMatched);
+      setFlipped([]);
+      setCue('Match!');
+      if (nextMatched.size === pairs) finish(nextMoves);
+      return;
+    }
+    setFlipped([first.key, tile.key]);
+    setChecking(true);
+    setCue('Not a match');
+    flipTimer.current = setTimeout(dismiss, FLIP_BACK_MS);
+  };
+
+  const start = () => {
+    if (flipTimer.current) clearTimeout(flipTimer.current);
+    flipTimer.current = undefined;
+    tileRefs.current = [];
+    setTiles(dealMemory(cards, random, pairChoice));
+    setMatched(new Set());
+    setFlipped([]);
+    setChecking(false);
+    setMoves(0);
+    setElapsed(0);
+    setCue('');
+    setActive(0);
+    setFinal(null);
+    finished.current = false;
+    startedAt.current = Date.now();
+    setPhase('playing');
+  };
+
+  const onGridKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const count = tiles.length;
+    if (!count) return;
+    const cols = columnsOf(event.currentTarget);
+    let next: number;
+    if (event.key === 'ArrowRight') next = (active + 1) % count;
+    else if (event.key === 'ArrowLeft') next = ((active - 1) % count + count) % count;
+    else if (event.key === 'ArrowDown') next = (active + cols) % count;
+    else if (event.key === 'ArrowUp') next = (((active - cols) % count) + count) % count;
+    else return;
+    event.preventDefault();
+    setActive(next);
+    tileRefs.current[next]?.focus();
+  };
+
+  if (usable.length < MEMORY_MIN_PAIRS) {
+    return (
+      <section className="card sheet" aria-label="Memory">
+        <p className="meta">Memory needs at least three cards with different terms and definitions.</p>
+      </section>
+    );
+  }
+
+  if (phase === 'ready' || phase === 'done') {
+    return (
+      <section className="memory-intro card sheet" aria-labelledby="memory-heading">
+        {final ? (
+          <>
+            <p className="display-num" role="status">
+              {formatTenths(final.tenths)}
+            </p>
+            <h3 id="memory-heading" className="card-title">
+              {final.record ? 'New best time.' : `Best: ${formatTenths(best ?? final.tenths)}`}
+            </h3>
+            <p className="meta">
+              {final.moves} {final.moves === 1 ? 'move' : 'moves'} · {pairs} pairs
+            </p>
+          </>
+        ) : (
+          <>
+            <h3 id="memory-heading" className="card-title">
+              Memory
+            </h3>
+            <p className="meta">
+              Flip two tiles at a time and find each term its definition. Tiles that do not match flip back.
+              {best !== null && <> Best: {formatTenths(best)}.</>}
+            </p>
+          </>
+        )}
+        {canLarge && (
+          <fieldset className="memory-pairs">
+            <legend>Pairs</legend>
+            {[MEMORY_DEFAULT_PAIRS, MEMORY_MAX_PAIRS].map((count) => (
+              <label key={count}>
+                <input
+                  type="radio"
+                  name="memory-pairs"
+                  value={count}
+                  checked={pairChoice === count}
+                  onChange={() => setPairChoice(count)}
+                />
+                {count} pairs
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <div className="card-foot">
+          <button type="button" className="btn btn-primary" onClick={start} autoFocus={Boolean(final)}>
+            {final ? 'Play again' : 'Start game'}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="memory-game" aria-label="Memory">
+      <div className="memory-bar">
+        <span className="display-num memory-time" aria-hidden="true">
+          {formatTenths(elapsed)}
+        </span>
+        <span className="meta">
+          {matched.size} / {pairs} pairs · {moves} {moves === 1 ? 'move' : 'moves'}
+        </span>
+      </div>
+      <p className="sr-only" aria-live="polite">
+        {cue}
+      </p>
+      <div className="memory-grid" onKeyDown={onGridKey}>
+        {tiles.map((tile, i) => {
+          const isMatched = matched.has(tile.cardId);
+          const isUp = flipped.includes(tile.key);
+          const faceUp = isUp || isMatched;
+          const sideLabel = tile.side === 'term' ? 'Term' : 'Definition';
+          const label = !faceUp
+            ? `Card ${i + 1}, face down`
+            : isMatched
+              ? `Card ${i + 1}, ${sideLabel}: ${plainText(tile.text)}, matched`
+              : `Card ${i + 1}, ${sideLabel}: ${plainText(tile.text)}`;
+          const className = [
+            'memory-tile',
+            faceUp ? 'is-flipped' : '',
+            isMatched ? 'is-matched' : '',
+            checking && isUp ? 'is-wrong' : ''
+          ]
+            .filter(Boolean)
+            .join(' ');
+          return (
+            <button
+              key={tile.key}
+              type="button"
+              ref={(el) => {
+                tileRefs.current[i] = el;
+              }}
+              className={className}
+              aria-label={label}
+              aria-disabled={isMatched || undefined}
+              tabIndex={i === active ? 0 : -1}
+              data-card-id={tile.cardId}
+              data-side={tile.side}
+              data-index={i}
+              onClick={() => flip(tile)}
+              onFocus={() => setActive(i)}
+            >
+              <span className="memory-inner">
+                <span className="memory-face memory-back" aria-hidden="true">
+                  <span className="memory-back-mark">?</span>
+                </span>
+                <span className={`memory-face memory-front is-${tile.side}`} aria-hidden="true">
+                  <span className="memory-side">{sideLabel}</span>
+                  <span className="memory-text">
+                    <Md>{tile.text}</Md>
+                  </span>
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

@@ -54,6 +54,7 @@
         --coral: #ff6b4a; --coral-soft: #fff1ed;
         --rose: #ff5c8a; --rose-soft: #fff0f4;
         --teal: #2dd4bf; --teal-soft: #e6faf6;
+        --sky: #4cc3ff; --sky-soft: #e3f5ff;
 
         --sans: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
         --mono: 'Geist Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
@@ -88,6 +89,7 @@
         --mint-soft: #06291f;
         --amber-soft: #2b2106;
         --coral-soft: #2e100a;
+        --sky-soft: #072a3d;
       }
 
       * { box-sizing: border-box; }
@@ -252,6 +254,7 @@
       .c-coral { --c: var(--coral); --soft: var(--coral-soft); }
       .c-rose { --c: var(--rose); --soft: var(--rose-soft); }
       .c-teal { --c: var(--teal); --soft: var(--teal-soft); }
+      .c-sky { --c: var(--sky); --soft: var(--sky-soft); }
       .c-ink { --c: var(--line-strong); --soft: var(--card); }
 
       /* features */
@@ -340,6 +343,7 @@
       <symbol id="i-timer" viewBox="0 0 24 24"><path d="M10 2h4" /><path d="m12 14 3-3" /><circle cx="12" cy="14" r="8" /></symbol>
       <symbol id="i-arcade" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2" /></symbol>
       <symbol id="i-blocks" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></symbol>
+      <symbol id="i-memory" viewBox="0 0 24 24"><path d="M5 3.5h14v17H5zM9.6 9.2a2.4 2.4 0 1 1 3.2 2.2c-.8.3-1.3.9-1.3 2M12 17.4h.01" /></symbol>
       <symbol id="i-calendar" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M16 2v4" /><path d="M8 2v4" /><path d="M3 10h18" /><path d="m9 16 2 2 4-4" /></symbol>
       <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 18a6 6 0 0 0 0-12v12z" /></symbol>
       <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M20 7h-9" /><path d="M14 17H5" /><circle cx="17" cy="17" r="3" /><circle cx="7" cy="7" r="3" /></symbol>
@@ -480,26 +484,32 @@
               <span class="method">Speed drill</span>
               <p>A timed game pairing terms with their definitions.</p>
             </li>
+            <li class="c-sky">
+              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-memory" /></svg></span><span class="meta">06</span></div>
+              <h3>Memory</h3>
+              <span class="method">Concentration</span>
+              <p>Flip face-down tiles and find each term's pair from memory.</p>
+            </li>
             <li class="c-rose">
-              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-arcade" /></svg></span><span class="meta">06</span></div>
+              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-arcade" /></svg></span><span class="meta">07</span></div>
               <h3>Arcade</h3>
               <span class="method">Timed drill</span>
               <p>Pick the right definition before the term lands. Misses feed Review.</p>
             </li>
             <li class="c-teal">
-              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-blocks" /></svg></span><span class="meta">07</span></div>
+              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-blocks" /></svg></span><span class="meta">08</span></div>
               <h3>Blocks</h3>
               <span class="method">Block puzzle</span>
               <p>Right answers earn pieces. Drop them, clear lines, beat your best score.</p>
             </li>
             <li class="c-coral">
-              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-bulb" /></svg></span><span class="meta">08</span></div>
+              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-bulb" /></svg></span><span class="meta">09</span></div>
               <h3>Recall</h3>
               <span class="method">Free recall</span>
               <p>Read a part of your notes, type over it like a typing tutor, then hide it and write what you remember. Re-read only what you left out and go again. Checked in your browser.</p>
             </li>
             <li class="c-ink">
-              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-calendar" /></svg></span><span class="meta">09</span></div>
+              <div class="head"><span class="block"><svg class="icon" aria-hidden="true"><use href="#i-calendar" /></svg></span><span class="meta">10</span></div>
               <h3>Review</h3>
               <span class="method">Spaced, interleaved repetition</span>
               <p>Every set's due cards, mixed together, at 1, 2, 4, 8 and 16 days.</p>

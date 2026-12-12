@@ -41,6 +41,7 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | Learn (adaptive rounds) | Quizlet, Knowt | Have |
 | Practice test (written, choice, true/false, matching) | Quizlet, Knowt | Have |
 | Match | Quizlet | Have |
+| Memory (face-down pairs) | Quizlet | Have |
 | Fill in the blanks from your own notes | Anki (by hand) | Have, automatic |
 | Write it from memory (free recall) | none of these | Have |
 | Spaced review across every set | Anki, RemNote | Have; FSRS and exam dates: [#284](https://github.com/tverma101/BlankLearn/issues/284) |
