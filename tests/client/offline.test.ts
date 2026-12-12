@@ -568,6 +568,23 @@ describe('service worker', () => {
     expect(await response.text()).toContain('BlankLearn shell');
   });
 
+  it('never caches a redirected shell, which browsers refuse for navigations', async () => {
+    // Cloudflare static assets answers /index.html with a redirect to /.
+    const fetchImpl: SwFetch = async (input) => {
+      const path = new URL(typeof input === 'string' ? input : (input as { url: string }).url, ORIGIN).pathname;
+      if (path === '/precache.json') return Response.json(['/index.html']);
+      const response = new Response(shell, { headers: { 'content-type': 'text/html' } });
+      Object.defineProperty(response, 'redirected', { value: true });
+      return response;
+    };
+    const sw = loadServiceWorker(fetchImpl);
+    await sw.dispatch('install');
+    const stored = sw.stores.get('blanklearn-static-v1')?.get('/index.html')?.response;
+    expect(stored?.redirected).toBe(false);
+    expect(stored?.headers.get('content-type')).toBe('text/html');
+    expect(await stored?.text()).toContain('BlankLearn shell');
+  });
+
   it('never intercepts /api requests, so API data is never cached', async () => {
     const fetchImpl: SwFetch = async () => new Response('network');
     const sw = loadServiceWorker(fetchImpl);

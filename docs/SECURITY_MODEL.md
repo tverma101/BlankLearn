@@ -72,10 +72,10 @@ browser reports offline) the client sends the same request to a dedicated
 Web Worker (`src/client/offline/`) that runs the server route table
 (`src/server/routes.ts`) over `src/core/` in the browser. HTTP error
 responses never fall back, and `/api/health` never does either on a server
-deployment (it is the connectivity probe). The GitHub Pages build has no
-API server, so it sets `VITE_STATIC_ENGINE` and uses the same worker and
-route table as the primary study engine rather than adding a hosted
-service. The exposure rules above hold unchanged: generate, test and learn
+deployment (it is the connectivity probe). The GitHub Pages and Cloudflare
+(`npm run build:cloudflare`) builds have no API server, so they set
+`VITE_STATIC_ENGINE` and use the same worker and route table as the primary
+study engine rather than adding a hosted service. The exposure rules above hold unchanged: generate, test and learn
 replies are stripped of answer keys by the same builders the server uses,
 grading replays inside the worker, and only grading results carry expected
 answers back — as over HTTP. The worker is stateless and stores nothing:

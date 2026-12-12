@@ -1,0 +1,16 @@
+// Optional: host the API as a Worker (`npx wrangler@4 deploy --config
+// wrangler.worker.jsonc`). Building cards takes more CPU than the Workers Free
+// plan's 10 ms per request, so use a paid plan here, or wrangler.jsonc to run
+// everything in the browser for free. Build first (npm run build), which
+// writes the client to dist/ and the Worker bundle to dist-worker/.
+// Freebuff Sites rejects Wrangler vars and non-ASSETS asset bindings, so keep
+// this file free of both.
+{
+  "name": "blanklearn",
+  "main": "dist-worker/worker.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS"
+  }
+}

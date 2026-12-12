@@ -36,6 +36,7 @@ jobs:
       # build runs typecheck before both bundles, so the duplicate step is omitted.
       - run: npm run build
       - run: npm run bundle:check
+      - run: npm run build:cloudflare
 
   ai-e2e:
     runs-on: ubuntu-latest
