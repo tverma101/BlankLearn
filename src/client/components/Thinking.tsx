@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useTickWhenVisible } from './useVisibleInterval';
 
 /** "8s", "1m 5s". */
 export function elapsed(ms: number): string {
@@ -6,13 +7,10 @@ export function elapsed(ms: number): string {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-/** Seconds that count up while something is running. */
+/** Seconds that count up while something is running. Pauses in a hidden tab. */
 function Clock({ since }: { since: number }) {
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  useTickWhenVisible(true, 1000, () => setNow(Date.now()));
   const ms = now - since;
   return ms >= 2000 ? <span aria-hidden="true"> {elapsed(ms)}</span> : null;
 }
