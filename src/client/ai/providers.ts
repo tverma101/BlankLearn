@@ -430,6 +430,14 @@ function openAiMessages(system: string, turns: readonly AgentTurn[]): unknown[] 
         ...('reasoningContent' in t && t.reasoningContent ? { reasoning_content: t.reasoningContent } : {}),
         tool_calls: callsOf(t).map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments || '{}' } }))
       });
+    else if (t.role === 'user' && t.images?.length)
+      out.push({
+        role: 'user',
+        content: [
+          { type: 'text', text: t.content },
+          ...t.images.map((img) => ({ type: 'image_url', image_url: { url: `data:${img.mime};base64,${img.data}` } }))
+        ]
+      });
     else out.push({ role: t.role, content: t.content });
   }
   return out;
@@ -454,6 +462,11 @@ function anthropicMessages(turns: readonly AgentTurn[]): AnthropicMessage[] {
       add('assistant', [
         ...(t.content ? [{ type: 'text', text: t.content }] : []),
         ...callsOf(t).map((c) => ({ type: 'tool_use', id: c.id, name: c.name, input: argsObject(c.arguments) }))
+      ]);
+    else if (t.role === 'user' && t.images?.length)
+      add('user', [
+        ...(t.content ? [{ type: 'text', text: t.content }] : []),
+        ...t.images.map((img) => ({ type: 'image', source: { type: 'base64', media_type: img.mime, data: img.data } }))
       ]);
     else if (out[out.length - 1]?.role === t.role) add(t.role, [{ type: 'text', text: t.content }]);
     else out.push({ role: t.role, content: t.content });
@@ -482,6 +495,11 @@ function geminiContents(turns: readonly AgentTurn[]): GeminiContent[] {
           functionCall: { ...(c.id.startsWith(GEMINI_LOCAL_ID) ? {} : { id: c.id }), name: c.name, args: argsObject(c.arguments) },
           ...(c.signature ? { thoughtSignature: c.signature } : {})
         }))
+      ]);
+    else if (t.role === 'user' && t.images?.length)
+      add('user', [
+        ...(t.content ? [{ text: t.content }] : []),
+        ...t.images.map((img) => ({ inlineData: { mimeType: img.mime, data: img.data } }))
       ]);
     else add(t.role === 'assistant' ? 'model' : 'user', [{ text: t.content }]);
   }
