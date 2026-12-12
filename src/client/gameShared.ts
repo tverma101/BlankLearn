@@ -26,7 +26,10 @@ export function moveFocus(event: KeyboardEvent<HTMLElement>, container: HTMLElem
   if (!step || !container) return;
   const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('button:not([disabled])'));
   const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-  const next = buttons[(index + step + buttons.length) % buttons.length];
+  // Focus outside the group (index -1, e.g. on the game bar): step in at the
+  // near end instead of wrapping from a phantom position before the first.
+  const nextIndex = index < 0 ? (step > 0 ? 0 : buttons.length - 1) : (index + step + buttons.length) % buttons.length;
+  const next = buttons[nextIndex];
   if (next) {
     event.preventDefault();
     next.focus();

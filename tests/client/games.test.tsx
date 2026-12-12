@@ -383,6 +383,15 @@ describe('blocks game', () => {
     expect(await screen.findByText(/a piece is yours/)).toBeTruthy();
   });
 
+  it('ArrowLeft from the game bar lands on the last answer, not the second-to-last', () => {
+    render(<Blocks cards={CARDS} best={null} random={mulberry32(21)} feedbackMs={20} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+    const pause = screen.getByRole('button', { name: 'Pause' });
+    pause.focus();
+    fireEvent.keyDown(pause, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(optionButtons().at(-1));
+  });
+
   it('pause stops play until resumed', () => {
     render(<Blocks cards={CARDS} best={null} random={mulberry32(21)} feedbackMs={20} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
