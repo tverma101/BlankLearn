@@ -27,7 +27,7 @@ export default function Choices({
           return (
             <a
               key={`${choice.label}-${i}`}
-              className="btn choice-btn"
+              className="btn btn-outline choice-btn"
               href={route}
               aria-disabled={disabled || undefined}
               onClick={(e) => {
@@ -49,7 +49,7 @@ export default function Choices({
           <button
             key={`${choice.label}-${i}`}
             type="button"
-            className="btn choice-btn"
+            className="btn btn-outline choice-btn"
             disabled={disabled}
             onClick={() => onPick(choice.send ?? choice.label)}
           >

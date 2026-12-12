@@ -130,6 +130,7 @@ export default function InlineQuiz({ quiz, onSave }: { quiz: ParsedQuiz; onSave?
               </label>
               <input
                 id={`quiz-type-${index}`}
+                className="text-input"
                 type="text"
                 value={typed}
                 onChange={(e) => {

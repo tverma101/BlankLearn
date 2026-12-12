@@ -203,7 +203,7 @@
 
 /* Tappable choices offered under a reply. */
 .choice-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.choice-btn { max-width: 100%; }
+.choice-btn { max-width: 100%; white-space: normal; text-align: left; }
 .choice-btn[aria-disabled='true'] { opacity: 0.55; pointer-events: none; }
 .worklog-step-write { display: flex; align-items: flex-start; gap: 8px; }
 .worklog-step-card { flex: 1; min-width: 0; }
