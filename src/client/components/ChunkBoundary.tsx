@@ -4,15 +4,13 @@ import { Component, type ReactNode } from 'react';
 const LOAD_FAILED = /dynamically imported module|importing a module script failed|failed to fetch|unable to preload|error loading dynamically/i;
 
 const RELOAD_KEY = 'blanklearn:chunk-reload-at';
-/** A reload that still fails this soon after shouldn't loop: show the fallback instead. */
-const RELOAD_GUARD_MS = 30_000;
 
 /**
  * Guards the lazy-loaded screens. After a deploy, a tab left open in an older
  * version can fail to import a screen chunk the new service worker has pruned
  * ("Failed to fetch dynamically imported module"): without a boundary that
  * unmounts the whole app. A chunk failure reloads once (the fresh shell names
- * the new chunks); anything else shows the fallback without reloading.
+ * the new chunks, guarded against loops for 30s); other errors just show the fallback.
  */
 export default class ChunkBoundary extends Component<
   { children: ReactNode; reload?: () => void; compact?: boolean },
@@ -20,55 +18,36 @@ export default class ChunkBoundary extends Component<
 > {
   state = { failed: false };
 
-  private guardTimer: number | undefined;
-
   static getDerivedStateFromError() {
     return { failed: true };
   }
 
-  componentDidMount() {
-    // A healthy page that stays up clears the reload guard, so a later deploy
-    // can reload again; a page that fails at once keeps it and stops looping.
-    this.guardTimer = window.setTimeout(() => {
-      try {
-        sessionStorage.removeItem(RELOAD_KEY);
-      } catch {
-        // Storage unavailable: the guard simply never reloads twice in a row today.
-      }
-    }, 10_000);
-  }
-
-  componentWillUnmount() {
-    window.clearTimeout(this.guardTimer);
-  }
+  private reloadPage = () => {
+    (this.props.reload ?? (() => window.location.reload()))();
+  };
 
   componentDidCatch(error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (!LOAD_FAILED.test(message)) return;
-    const reload = this.props.reload ?? (() => window.location.reload());
+    if (!LOAD_FAILED.test(String(error))) return;
+    let last = 0;
     try {
-      const last = Number(sessionStorage.getItem(RELOAD_KEY) ?? 0);
-      if (Number.isFinite(last) && Date.now() - last < RELOAD_GUARD_MS) return;
+      last = Number(sessionStorage.getItem(RELOAD_KEY)) || 0;
+      if (Date.now() - last < 30_000) return;
       sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
     } catch {
-      // No storage to guard with: fall through and reload once.
+      // No storage to guard with: reload anyway, once per failure.
     }
-    reload();
+    this.reloadPage();
   }
 
   render() {
     if (!this.state.failed) return this.props.children;
     if (this.props.compact) return null;
-    const reload = this.props.reload ?? (() => window.location.reload());
     return (
-      <section className="card sheet" aria-label="Page could not be loaded">
+      <section className="card sheet">
         <h2 className="page-title">This page could not be loaded</h2>
-        <p className="meta">
-          The app was updated since this tab was opened, and part of it is no longer available here. Reloading fetches the
-          current version; your work is saved in this browser and stays.
-        </p>
+        <p className="meta">Reload to load the current version. Your saved work stays in this browser.</p>
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" onClick={reload}>
+          <button type="button" className="btn btn-primary" onClick={this.reloadPage}>
             Reload page
           </button>
         </div>

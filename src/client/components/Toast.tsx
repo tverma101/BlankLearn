@@ -41,20 +41,22 @@ export default function Toast({ toast, onDismiss }: { toast: ToastValue | null; 
   const toastRef = useRef<HTMLDivElement>(null);
   /** Where focus was when this toast appeared: Undo/Dismiss hand it back, or dismissing drops focus to the page top. */
   const returnTo = useRef<Element | null>(null);
-  const wasShowing = useRef(false);
   useEffect(() => {
-    if (toast && !wasShowing.current) {
-      const active = document.activeElement;
-      returnTo.current = active && !toastRef.current?.contains(active) ? active : null;
+    if (!toast) {
+      returnTo.current = null;
+      return;
     }
-    wasShowing.current = Boolean(toast);
-    if (!toast) returnTo.current = null;
+    if (returnTo.current) return;
+    const active = document.activeElement;
+    if (active && !toastRef.current?.contains(active)) returnTo.current = active;
   }, [toast]);
-  const restoreFocus = () => {
+  const dismiss = () => {
     const target = returnTo.current;
     if (target instanceof HTMLElement && target.isConnected && toastRef.current?.contains(document.activeElement)) {
       target.focus();
     }
+    setHeld(false);
+    onDismiss();
   };
   useEffect(() => {
     if (!toast || held) return;
@@ -80,9 +82,7 @@ export default function Toast({ toast, onDismiss }: { toast: ToastValue | null; 
               className="btn btn-link toast-undo"
               onClick={() => {
                 toast.undo?.();
-                restoreFocus();
-                setHeld(false);
-                onDismiss();
+                dismiss();
               }}
             >
               Undo
@@ -92,11 +92,7 @@ export default function Toast({ toast, onDismiss }: { toast: ToastValue | null; 
             type="button"
             className="toast-x"
             aria-label="Dismiss"
-            onClick={() => {
-              restoreFocus();
-              setHeld(false);
-              onDismiss();
-            }}
+            onClick={dismiss}
           >
             ×
           </button>

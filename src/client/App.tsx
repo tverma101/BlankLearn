@@ -235,20 +235,15 @@ function useTodayNumber(): number {
     let timer: number | undefined;
     const check = () => {
       window.clearTimeout(timer);
-      const next = today();
-      setDay((prev) => (prev === next ? prev : next));
+      setDay(today());
       timer = window.setTimeout(check, msUntilNextDay() + 1000);
     };
-    const onWake = () => {
-      if (document.visibilityState === 'visible') check();
-    };
+    const onWake = () => check();
     timer = window.setTimeout(check, msUntilNextDay() + 1000);
     document.addEventListener('visibilitychange', onWake);
-    window.addEventListener('focus', onWake);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', onWake);
-      window.removeEventListener('focus', onWake);
     };
   }, []);
   return day;
@@ -1418,13 +1413,8 @@ export default function App() {
     // An old mode spelling ('#/set/<id>/notes') is rewritten in place, as when
     // the set was already showing above; otherwise the route sync pushes the
     // canonical address when the set opens, leaving a duplicate entry behind.
-    // A saved set's id is known now; the sample fallback's is settled below.
     if (savedRow) canonicalize(routeHash({ view: 'set', setId: savedRow.id, mode: route.mode }));
-    void startQuiz(saved.sourceMarkdown, saved.difficulty, saved.overrides, route.mode, savedRow?.id).then((opened) => {
-      if (opened && activeSetIdRef.current) {
-        canonicalize(routeHash({ view: 'set', setId: activeSetIdRef.current, mode: route.mode }));
-      }
-    });
+    void startQuiz(saved.sourceMarkdown, saved.difficulty, saved.overrides, route.mode, savedRow?.id);
   };
   const openRouteRef = useRef(openRoute);
   openRouteRef.current = openRoute;
