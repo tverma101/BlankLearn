@@ -196,10 +196,28 @@ side panel while studying). It never touches the cloze engine, grading or answer
   and Undo on a batch reverses every item that call made, newest first.
   Settings → "When AI saves something" → **Ask me** makes every write wait on
   that card instead. No tool can delete or overwrite anything, in either
-  setting. Undo removes only an item this chat made that is still exactly as
-  it was made, and restores a set's card edits only while they are exactly
-  what the add left; otherwise it says it can't. A card still waiting when Ask
-  AI closes or the page reloads comes back as cancelled.
+  setting. The study tools (`src/client/ai/studyTools.ts`, registered from
+  `tools.ts`) keep the same rule: they read a saved quiz's questions and a
+  set's cards by id, list what is due, make an engine blanks set from a saved
+  note, merge sets into a new set, duplicate an item as a new copy, star
+  cards, set exam-plan and difficulty settings, and open a screen the learner
+  sees. Star, exam-plan and difficulty changes are settings, restored by Undo
+  from the values they replaced; they never change notes or card text. Undo
+  removes only an item this chat made that is still exactly as it was made,
+  and restores a set's card edits only while they are exactly what the add
+  left; otherwise it says it can't. A card still waiting when Ask AI closes or
+  the page reloads comes back as cancelled.
+- **Explainer style (Ask AI explanations only).** When a learner asks a
+  question in Ask AI and the Explainer setting is on (Settings → AI, on by
+  default; "stop explainer" / "explainer on" switch it for one conversation),
+  the prompt adds a neutral answer-style adaptation of an open-source skill
+  (MIT; vendored for provenance in `src/client/ai/skills/i-have-adhd/`, with
+  the licence in the app's served `third-party-licenses.txt`). It shapes only
+  that reply's prose: answer first, numbered steps, one next study action.
+  It is never sent for a make/add/move turn, never shapes created cards,
+  notes, quizzes or packs, and never goes to Make with AI, recall feedback,
+  compaction or error text. Its safety rules outrank its brevity rules, and
+  it never mentions or assumes any condition about the learner.
 - **Prompt injection is not authority.** Notes, card text, provider errors and
   AI replies are untrusted input, and text inside a note could talk the model
   into a tool call. The worst that can do is add or move something the learner

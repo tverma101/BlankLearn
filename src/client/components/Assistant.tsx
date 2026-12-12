@@ -38,6 +38,7 @@ import { referenceBlock, type AiReference } from '../ai/references';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, providerInfo, type AgentTurn } from '../ai/providers';
 import { prepareCall, toolDefinitions, type ToolContext } from '../ai/tools';
+import { explainerPhrase, looksLikeExplanation } from '../ai/skills/explainer';
 import { fileStem, notesFromCards, type CardPair } from '../cardIO';
 import { copyText, downloadTextFile } from '../exportAnki';
 import { AddConnection, isReady, KeyForm } from './AiConnections';
@@ -258,7 +259,7 @@ export default function Assistant({
   /** What can't be summarized away: the prompt, attachments, tools and the question itself. */
   const estimate: ContextEstimate | null = resolved
     ? estimateContext({
-        system: `${systemPrompt(attachedNotes, sets, useTools, true)}${referenceContext}${summaryBlock(summary)}`,
+        system: `${systemPrompt(attachedNotes, sets, useTools, true, ai.explainerEnabled !== false && active.explainerOff !== true && looksLikeExplanation(asked))}${referenceContext}${summaryBlock(summary)}`,
         messages: asked ? [{ role: 'user', content: asked }] : [],
         tools: useTools ? toolDefinitions() : undefined,
         maxOutputTokens: MAX_REPLY_TOKENS,
@@ -575,6 +576,20 @@ export default function Assistant({
   const send = async (text: string, history: ChatMessage[] = messages, notes = attachedNotes) => {
     const content = text.trim();
     if (!content || streaming !== null || !resolved) return;
+    // "stop explainer" / "explainer on": settled here, in one line, never sent to the model.
+    const phrase = explainerPhrase(content);
+    if (phrase) {
+      const off = phrase === 'off';
+      const now = Date.now();
+      setThreads((list) => list.map((c) => (c.id === activeId ? { ...c, explainerOff: off, updatedAt: now } : c)));
+      setMessages((list) => [
+        ...list,
+        { role: 'user', content, at: now },
+        { role: 'assistant', content: off ? 'Explainer off for this chat.' : 'Explainer on for this chat.', at: now }
+      ]);
+      setDraft('');
+      return;
+    }
     const next: ChatMessage[] = [...history, { role: 'user', content, at: Date.now() }];
     setMessages(next);
     setDraft('');
@@ -629,7 +644,8 @@ export default function Assistant({
       baseUrl: resolved.connection.baseUrl
     };
     const toolsNow = useToolsNow ? toolDefinitions() : undefined;
-    const system = `${systemPrompt(notesNow, sets, useToolsNow, true)}${referenceContext}`;
+    const explainerNow = ai.explainerEnabled !== false && active.explainerOff !== true && looksLikeExplanation(content);
+    const system = `${systemPrompt(notesNow, sets, useToolsNow, true, explainerNow)}${referenceContext}`;
     let covered = usableSummary(history, active.summary);
     if (!covered && active.summary) setSummary(null);
     let recent = messagesAfter(next, covered);

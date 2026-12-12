@@ -33,6 +33,8 @@ export type Conversation = {
   messages: ChatMessage[];
   /** What the AI gets in place of the oldest messages once the chat is long. */
   summary?: ChatSummary;
+  /** Explainer style turned off for this conversation ("stop explainer"); absent follows the setting. */
+  explainerOff?: boolean;
 };
 
 export type SaveResult = { ok: true; bytes: number } | { ok: false; bytes: number; error: string };
@@ -111,6 +113,7 @@ function parseConversation(value: unknown): Conversation | null {
     ...(typeof v.setId === 'string' && ID_PATTERN.test(v.setId) ? { setId: v.setId } : {}),
     ...(isChoice(v.model) ? { model: v.model } : {}),
     ...(summary ? { summary } : {}),
+    ...(v.explainerOff === true || v.explainerOff === false ? { explainerOff: v.explainerOff } : {}),
     messages
   };
 }
