@@ -106,8 +106,17 @@ export function cleanCardField(s: string): string {
 export function parseImport(text: string, options: ImportOptions): { cards: CardPair[]; skipped: number } {
   const termSep = options.term === 'tab' ? '\t' : options.term === 'comma' ? ',' : options.customTerm || '\t';
   let rows: string[][];
-  if (options.card === 'newline' && (options.term === 'comma' || options.term === 'tab')) {
+  if (options.card === 'newline' && options.term === 'comma') {
     rows = parseCsv(text, termSep);
+  } else if (options.card === 'newline' && options.term === 'tab') {
+    // Tab-separated text (a spreadsheet copy, a Quizlet export) never quotes
+    // its fields, so a quotation mark is an ordinary character there. The
+    // CSV reader treated a quote-leading definition as an opening quote and
+    // swallowed every card after it into that field.
+    rows = text
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map((line) => line.split('\t'));
   } else {
     const cardSep = options.card === 'newline' ? '\n' : options.card === 'semicolon' ? ';' : options.customCard || '\n';
     rows = text

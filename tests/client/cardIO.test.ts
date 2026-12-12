@@ -83,6 +83,23 @@ describe('parseImport', () => {
     expect(parseImport(toTsv(pairs), { term: 'tab', card: 'newline' }).cards).toEqual(pairs);
   });
 
+  it('treats quotes as ordinary characters in tab-separated text', () => {
+    // Spreadsheet and Quizlet TSV never quote fields: a definition that
+    // starts with a quotation mark is literal text. Reading it as CSV
+    // quoting swallowed every following card into the open quote.
+    const text = 'A\t"starts with a quote\nB\tsecond def\nC\t"quoted" third def';
+    expect(parseImport(text, { term: 'tab', card: 'newline' })).toEqual({
+      cards: [
+        { term: 'A', definition: '"starts with a quote' },
+        { term: 'B', definition: 'second def' },
+        { term: 'C', definition: '"quoted" third def' }
+      ],
+      skipped: 0
+    });
+    const pairs = [{ term: 'ATP', definition: '"Energy" currency of the cell' }];
+    expect(parseImport(toTsv(pairs), { term: 'tab', card: 'newline' }).cards).toEqual(pairs);
+  });
+
   it('shields formula-leading cells from spreadsheets with a leading apostrophe', () => {
     const csv = toCsv([
       { term: '+2 charge', definition: 'a cation' },
