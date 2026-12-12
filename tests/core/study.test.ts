@@ -342,6 +342,9 @@ describe('typed answers', () => {
     expect(matchTypedAnswer('NAD+ / NADH', 'nadh').correct).toBe(true);
     expect(matchTypedAnswer('(aerobic) respiration', 'respiration').correct).toBe(true);
     expect(matchTypedAnswer('photosynthesis', 'photosynthesys')).toEqual({ correct: true, close: true });
+    // An accent slip counts like a typo, even on a short word, but never as another card's answer.
+    expect(matchTypedAnswer('Café', 'cafe')).toEqual({ correct: true, close: true });
+    expect(matchTypedAnswer('sí', 'si', 'term', ['si'])).toEqual({ correct: false, close: false });
   });
 
   it('ignores Markdown image attachments when matching the typeable text', () => {

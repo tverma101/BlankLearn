@@ -382,6 +382,8 @@ function variantsOf(expected: string, alternatives = true): string[] {
   );
 }
 
+const withoutAccents = (s: string) => s.normalize('NFD').replace(/\p{Mn}/gu, '').normalize('NFC');
+
 function typoMatch(expected: string, submitted: string): boolean {
   const e = expected.split(' ');
   const s = submitted.split(' ');
@@ -465,7 +467,9 @@ export function matchTypedAnswer(
   if (conflicts.has(given)) return { correct: false, close: false };
   const variants = variantsOf(expected, side === 'term');
   if (variants.includes(given)) return { correct: true, close: false };
-  if (variants.some((v) => typoMatch(v, given))) return { correct: true, close: true };
+  // A missing or wrong accent (`cafe` for `café`) is a spelling slip like a
+  // typo, however short the word; typoMatch alone needs five letters.
+  if (variants.some((v) => withoutAccents(v) === withoutAccents(given) || typoMatch(v, given))) return { correct: true, close: true };
   if (side === 'definition') {
     const want = contentWords(variants[0] as string);
     const have = new Set(contentWords(given));
