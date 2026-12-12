@@ -127,6 +127,7 @@ export default function Home(props: Props) {
         <textarea
           id="feedback-input"
           className="home-input"
+          dir="auto"
           value={draft}
           autoFocus={props.autoFocus}
           onChange={(event) => props.onDraft(event.target.value)}

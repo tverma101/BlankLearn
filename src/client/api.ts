@@ -38,7 +38,7 @@ function validationIssues(details: ProblemDetails): string | undefined {
 }
 
 function friendlyMessage(details: ProblemDetails | null): string {
-  if (!details) return 'The study service could not be reached. Is `npm run dev` running?';
+  if (!details) return 'The study service could not be reached. Check your connection, then try again.';
   if (details.code === 'VALIDATION_ERROR' || details.code === 'VALIDATION' || details.status === 400) {
     // Schema failures carry only a generic summary in `detail`; the
     // actionable per-field messages live in `errors`.

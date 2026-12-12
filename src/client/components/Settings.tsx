@@ -457,15 +457,15 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               <div className="settings-prose">
                 <h4 className="settings-sub">Your work</h4>
                 <p>
-                  No account. Your notes, sets, progress, chats and settings are saved in this browser's local storage (not cookies, not a
-                  server) until you delete them or clear this site's data. BlankLearn's server only turns notes into blanks and checks
-                  answers; it keeps nothing. Backups are files you download and keep.
+                  No account. Your notes, sets, progress, chats and settings are saved only in this browser (not in cookies, not on a
+                  server) until you delete them or clear this site's data. Notes are turned into blanks and answers are checked in this browser or
+                  by this site's own server, depending on where it is hosted; either way, no copy is kept. Backups are files you download and keep.
                 </p>
                 <h4 className="settings-sub">AI keys</h4>
                 <p>
                   A key you add is remembered on this device, encrypted, until you press Forget key. Untick "Remember on this device" on a
                   shared computer and closing or reloading the tab forgets it. Keys go only to the provider they belong to: never to
-                  BlankLearn's server, and never into a backup (restoring one forgets them, so you add them again). Anyone using this browser profile can use a remembered key. Connection names, server addresses and model choices are
+                  this site's server, and never into a backup (restoring one forgets them, so you add them again). Anyone using this browser profile can use a remembered key. Connection names, server addresses and model choices are
                   saved (they aren't secret).
                 </p>
                 <h4 className="settings-sub">What the AI sees</h4>

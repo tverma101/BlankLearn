@@ -32,10 +32,13 @@ describe('hash routes', () => {
     expect(routeHash({ view: 'set', setId: 'be613332', mode: 'blanks' })).toBe('#/set/be613332/blanks');
     expect(routeHash({ view: 'set', setId: 'be613332', mode: 'test' })).toBe('#/set/be613332/test');
     expect(parseRoute('#/set/be613332/notes')).toEqual({ view: 'set', setId: 'be613332', mode: 'blanks' });
+    for (const mode of ['quiz', 'overview']) {
+      expect(parseRoute(`#/set/be613332/${mode}`), mode).toEqual({ view: 'set', setId: 'be613332', mode: 'overview' });
+    }
   });
 
   it('sends anything unknown or malformed to the first screen', () => {
-    for (const hash of ['', '#', '#/', '#/nope', '#/library/extra', '#/set', '#/set/BE613332', '#/set/123', '#/set/be613332/quiz', '#/set/be613332/overview', '#/set/be613332/learn/x']) {
+    for (const hash of ['', '#', '#/', '#/nope', '#/library/extra', '#/set', '#/set/BE613332', '#/set/123', '#/set/be613332/learn/x']) {
       expect(parseRoute(hash)).toEqual({ view: 'home' });
     }
   });

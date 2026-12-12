@@ -1585,8 +1585,9 @@ export default function App() {
   );
   const cardCount = study.cards?.length ?? null;
   const masteredCount = study.cards ? study.cards.filter((c) => study.progress.mastery[c.id] === 3).length : 0;
+  const setWords = wordCount(generationInput?.sourceMarkdown ?? '');
   const setMeta = [
-    `${wordCount(generationInput?.sourceMarkdown ?? '')} words`,
+    `${setWords} ${setWords === 1 ? 'word' : 'words'}`,
     cardCount === null ? null : `${cardCount} ${cardCount === 1 ? 'card' : 'cards'}`,
     cardCount ? `${masteredCount} mastered` : null,
     study.progress.testBest === null ? null : `test best ${study.progress.testBest}%`,

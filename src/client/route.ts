@@ -17,7 +17,8 @@
  *                           older address, lands on about; unknown sections on general)
  *   #/set/<id>              a set's home: its study modes, progress and cards
  *   #/set/<id>/<mode>       one mode: blanks, flashcards, learn, test, match, arcade, blocks or recall
- *                           (#/set/<id>/notes, the old address of blanks, lands there)
+ *                           (#/set/<id>/notes, the old address of blanks, lands there;
+ *                           an unknown mode lands on the set's home)
  *
  * Hash routing needs no server rewrite rules, and the set id is a random
  * identifier, never the notes or answers themselves.
@@ -69,7 +70,8 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === 'set' && parts[1] && ID_PATTERN.test(parts[1]) && parts.length <= 3) {
     if (!parts[2]) return { view: 'set', setId: parts[1], mode: 'overview' };
     const mode = (parts[2] === 'notes' ? 'blanks' : parts[2]) as Mode;
-    if (SET_MODES.includes(mode)) return { view: 'set', setId: parts[1], mode };
+    // An address with an unknown mode still names the set, so open its home.
+    return { view: 'set', setId: parts[1], mode: SET_MODES.includes(mode) ? mode : 'overview' };
   }
   return { view: 'home' };
 }

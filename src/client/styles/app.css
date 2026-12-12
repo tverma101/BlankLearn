@@ -30,6 +30,7 @@
 .home-box.is-dragging { border-style: dashed; }
 .home-input { display: block; width: 100%; min-height: 96px; padding: 2px; border: 0; background: transparent; color: var(--fg); font: 400 16px/1.6 var(--font-sans); resize: vertical; }
 .home-input:focus { outline: none; }
+.home-box:has(.home-input:focus-visible) { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
 .home-input::placeholder { color: var(--fg-3); }
 .home-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .home-count { margin-left: auto; font-size: 12px; }
