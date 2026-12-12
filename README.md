@@ -1,9 +1,9 @@
 # BlankLearn
 
-Keep your notes, flashcards and quizzes in folders, and study them. BlankLearn
-turns Markdown/LaTeX notes into fill-in-the-blank practice, flashcards, learn
-rounds, practice tests, a match game and spaced review, all in the browser with
-no account.
+Keep your notes, flashcards, quizzes and presentations in folders, and study
+them. BlankLearn turns Markdown/LaTeX notes into fill-in-the-blank practice,
+flashcards, learn rounds, practice tests, match and memory games and spaced
+review, all in the browser with no account.
 
 Generic cloze tools treat input as plain text. BlankLearn keeps headings,
 tables, code and math intact and picks blanks with deterministic rules, so the
@@ -22,9 +22,15 @@ an action.
 
 ![A set's home: its study modes, each named for the learning method behind it, and the set's progress](docs/screenshots/set-home.png)
 
-Each set has a home with its eight study modes, each named for the learning
+Each set has a home with its nine study modes, each named for the learning
 method behind it, and honest progress: due today, memorized, recent scores and
 the cards you miss most.
+
+![Memory: two pairs found, and a wrong pair about to flip back](docs/screenshots/memory-game.png)
+
+**Memory** (concentration): every card is a face-down pair, a term tile and a
+definition tile, each labelled so you know which side you turned over. Find
+all the pairs in as few moves as you can; arrow keys move between tiles.
 
 | | |
 |---|---|
@@ -40,12 +46,25 @@ like a typing tutor (each letter turns solid, or red when it's wrong), then
 hide it and write what you remember. Only what you left out comes back for the
 next round.
 
-![Ask AI after making a note and a quiz, each with Open and Undo](docs/screenshots/ask-ai-actions.png)
+![Ask AI: its work log, then a quiz to answer right in the chat, with recent chats in the sidebar](docs/screenshots/ask-ai-chat.png)
 
-**Ask AI** (optional, your own key) is a full page that can make notes,
-flashcards, quizzes and folders for you, including multi-chapter jobs in one
-batch. It saves as it goes, every change can be undone together, and it can't
-delete anything.
+**Ask AI** (optional, your own key) is a full page with your recent chats in
+the sidebar. It shows what it's doing as it works (thinking, then each tool it
+used) and can quiz you right in the chat, or offer choices you tap so it makes
+the thing you picked. It can make notes, flashcards, quizzes, presentations
+and folders for you, including multi-chapter jobs in one batch. It saves as it
+goes, every change can be undone together, and it can't delete anything.
+
+| | |
+|---|---|
+| ![Ask AI after making a note and a quiz, each with Open and Undo](docs/screenshots/ask-ai-actions.png) | ![Slides drawn in the chat, with Present, Print or PDF and Save to Library](docs/screenshots/ask-ai-slides.png) |
+| **Every change has Open and Undo**, so nothing the AI makes is a surprise. | **Slides, posters and concept maps** drawn in the chat. Present full screen, print, or save a deck to your Library. |
+
+![A saved presentation: rename it, file it in a folder, pick its colours, present or print it](docs/screenshots/presentation.png)
+
+**Presentations** live in the Library next to notes, sets and quizzes. Rename
+one, move it to a folder, change its colours, present it full screen, print it
+or save it as a PDF, or ask the AI to improve it or quiz you on it.
 
 On phones the destinations move to a bottom bar and the study buttons float
 above it, within thumb reach. The app starts light; switch to dark from the
@@ -97,6 +116,9 @@ sidebar, or pick System in Settings to follow your device.
 - Folders (and folders inside them) for notes, sets and quizzes. Write a plain
   note without making a set, or turn it into one later.
 - Multiple-choice quizzes you can take, retake and edit.
+- Presentations: save slides from Ask AI (or have it make them) into the
+  Library, in folders like everything else. Present full screen, see speaker
+  notes, print or save as PDF, and change their colours.
 - A library with honest progress (due today, memorized, recent
   scores, most-missed cards), a progress ring per set, and a hover card with
   each set's stats and modes.
@@ -141,10 +163,21 @@ sidebar, or pick System in Settings to follow your device.
     and a periodic table, geometry, matrices and probability, genetics, code
     traced line by line, logic tables, and worked steps, timelines and quick
     checks for any subject. Quizzes and cards can hold them too, along with
-    code and math. With a provider
-    that supports tools it can search your library, make notes, sets, quizzes
-    and folders, and move things; each change can be undone. Prefer to approve
-    each one? Settings → "When AI saves something" → Ask me.
+    code and math. It can also design slides, posters and concept maps. With
+    a provider that supports tools it can search your library, read your cards
+    and quizzes, find your weak spots, make notes, sets, quizzes,
+    presentations and folders, add questions to a quiz, turn a quiz into
+    flashcards, and move things; it can star cards and set your exam date,
+    difficulty or daily goal, each with Undo. Prefer to approve each one?
+    Settings → "When AI saves something" → Ask me.
+  - In the chat: a work log (thinking, then each step), quizzes you answer in
+    place and can save, choices you tap, and pictures or audio clips to attach
+    or record for models that can see or hear them. Long chats are compacted
+    so they stay fast, and your recent chats are listed in the sidebar.
+  - **Memory** (Settings → AI → Memory): the AI can keep short notes about you
+    and your studying across chats, and search past chats. Every entry can be
+    edited or removed there, each AI change has Undo, and memory can be turned
+    off for a single chat.
   - Your key is remembered on this device, encrypted (untick to forget it on
     reload), and the browser calls the provider directly; see
     [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md#bring-your-own-key-ai).
