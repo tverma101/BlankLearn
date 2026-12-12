@@ -80,6 +80,14 @@ describe('ankiHtml', () => {
     expect(ankiHtml('[wiki](https://en.wikipedia.org/wiki/A_(b))')).toBe('<a href="https://en.wikipedia.org/wiki/A_(b)">wiki</a>');
   });
 
+  it('turns stored images into img fields and other pictures into their alt text', () => {
+    const files = new Map([['abc123xy', '0.png']]);
+    expect(ankiHtml('![the cell](media:abc123xy)', files)).toBe('<img src="0.png" alt="the cell">');
+    expect(ankiHtml('![Hidden label](media:abc123xy#0,0,0.5,0.5)', files)).toBe('<img src="0.png" alt="Hidden label">');
+    expect(ankiHtml('![the cell](media:abc123xy)')).toBe('the cell');
+    expect(ankiHtml('![the cell](https://example.com/a.png)')).toBe('the cell');
+  });
+
   it('turns line breaks into <br> and cloze gaps into blanks', () => {
     expect(ankiHtml('one\ntwo')).toBe('one<br>two');
     expect(ankiHtml('The \\_\\_\\_\\_ gap')).toBe('The ____ gap');
@@ -155,6 +163,36 @@ describe('buildApkg', () => {
     expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
     const later = await buildApkg(cards, { deckName: 'Cell biology', nowMs: NOW + 60_000 });
     expect(Buffer.from(a).equals(Buffer.from(later))).toBe(false);
+  });
+
+  it('embeds card images in the package and names them in the media map', async () => {
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10]);
+    const dataUrl = `data:image/png;base64,${Buffer.from(png).toString('base64')}`;
+    const withPictures = [
+      { term: '![the cell](media:abc123xy)', definition: 'Makes energy.' },
+      { term: 'Plain', definition: '![diagram](media:abc123xy) again, plus ![missing](media:zzz999zz)' }
+    ];
+    const opts = { deckName: 'Cells', nowMs: NOW, media: (id: string) => (id === 'abc123xy' ? dataUrl : null) };
+    const bytes = await buildApkg(withPictures, opts);
+    expect(Buffer.from(bytes).equals(Buffer.from(await buildApkg(withPictures, opts)))).toBe(true);
+    const files = unzipSync(bytes);
+    expect(Object.keys(files).sort()).toEqual(['0.png', 'collection.anki2', 'media']);
+    expect(files['0.png']).toEqual(png);
+    expect(JSON.parse(new TextDecoder().decode(files['media']))).toEqual({ '0.png': '0.png' });
+    const db = new SQL.Database(files['collection.anki2']);
+    try {
+      const notes = rowsOf(db, 'select flds from notes order by id');
+      const [front0, back0] = String(notes[0]?.[0]).split('\u001f');
+      const [front1, back1] = String(notes[1]?.[0]).split('\u001f');
+      expect(front0).toBe('<img src="0.png" alt="the cell">');
+      expect(front1).toBe('Plain');
+      expect(back0).toBe('Makes energy.');
+      expect(back1).toContain('<img src="0.png" alt="diagram">');
+      expect(back1).toContain('missing');
+      expect(back1).not.toContain('media:');
+    } finally {
+      db.close();
+    }
   });
 
   it('refuses an empty deck', async () => {
