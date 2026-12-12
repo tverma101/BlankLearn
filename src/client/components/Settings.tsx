@@ -92,6 +92,11 @@ export default function Settings({ section, onSection, settings, onChange, setCo
   const pendingContents = pending ? backupContents(pending) : '';
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [goalText, setGoalText] = useState(String(settings.dailyGoal));
+  const goalRef = useRef<HTMLInputElement>(null);
+  // Another tab's saved goal shows here too, unless this tab is typing in the field.
+  useEffect(() => {
+    if (document.activeElement !== goalRef.current) setGoalText(String(settings.dailyGoal));
+  }, [settings.dailyGoal]);
   const fileInput = useRef<HTMLInputElement>(null);
   const bytes = usedBytes();
 
@@ -135,6 +140,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
       }}
     >
       <input
+        ref={goalRef}
         id="daily-goal"
         className="text-input settings-num"
         type="number"

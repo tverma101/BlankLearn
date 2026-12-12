@@ -26,7 +26,7 @@ import ProgressRing from './components/ProgressRing';
 import Toast, { useToast } from './components/Toast';
 import type { AskRequest } from './components/Assistant';
 import { summarizeActivity } from './activity';
-import { APPEARANCE_KEY, loadAppearance, loadSettings, saveAppearance, saveSettings, type Appearance, type Settings as SettingsValue } from './settings';
+import { APPEARANCE_KEY, loadAppearance, loadSettings, saveAppearance, saveSettings, SETTINGS_KEY, type Appearance, type Settings as SettingsValue } from './settings';
 import type { ReviewSet } from './components/Review';
 import { cardsForAnswers, dueCount, quizzesDueCount, recordOutcomes, today } from './progress';
 import { childFolders, createFolder, createFolderPath, folderPath, folderStore } from './folders';
@@ -282,6 +282,14 @@ export default function App() {
   const updateSettings = useCallback((next: SettingsValue) => {
     setSettingsState(next);
     saveSettings(next);
+  }, []);
+  // Another tab's settings change arrives as a storage event, like the theme's.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === SETTINGS_KEY || event.key === null) setSettingsState(loadSettings());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
     initialRoute.view === 'settings' ? (initialRoute.section ?? 'general') : 'general'

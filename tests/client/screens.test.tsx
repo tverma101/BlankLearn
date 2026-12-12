@@ -380,6 +380,18 @@ describe('settings', () => {
     expect((await screen.findByText('Today', { selector: 'dt' })).nextElementSibling?.textContent).toBe('0 / 35');
   });
 
+  it('follows another tab’s settings change without a reload', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/study');
+    render(<App />);
+    const input = (await screen.findByLabelText(/Daily goal/)) as HTMLInputElement;
+    expect(input.value).toBe('20');
+    // Another tab saved a new goal; its storage event reaches this tab.
+    localStorage.setItem('blanklearn:settings:v1', JSON.stringify({ dailyGoal: 33 }));
+    act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'blanklearn:settings:v1' })));
+    await waitFor(() => expect(input.value).toBe('33'));
+  });
+
   it('follows another tab’s theme choice without a reload', async () => {
     installFetch();
     localStorage.setItem('blanklearn:appearance', 'dark');
