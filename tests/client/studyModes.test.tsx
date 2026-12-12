@@ -1086,4 +1086,43 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     fireEvent.blur(input);
     expect(input.value).toBe('20');
   });
+
+  it('restarts a flashcards pass showing the front of the card', () => {
+    const cards = (['Alpha', 'Beta', 'Gamma'] as const).map(
+      (term) => ({ id: `card_${term.toLowerCase()}`, kind: 'definition', term, definition: `${term} def`, context: '', line: 1 }) as const
+    );
+    function Wrap() {
+      const [known, setKnown] = useState<string[]>([]);
+      const [learning, setLearning] = useState<string[]>([]);
+      return (
+        <Flashcards
+          cards={cards}
+          starred={[]}
+          known={known}
+          learning={learning}
+          onSort={(id, pile) => {
+            setKnown((k) => (pile === 'known' ? [...k.filter((x) => x !== id), id] : k.filter((x) => x !== id)));
+            setLearning((l) => (pile === 'learning' ? [...l.filter((x) => x !== id), id] : l.filter((x) => x !== id)));
+          }}
+          onToggleStar={() => {}}
+          onRestart={(k, l) => {
+            setKnown(k);
+            setLearning(l);
+          }}
+          order={{ card_beta: 0.1, card_alpha: 0.2, card_gamma: 0.3 }}
+          onOrderChange={() => {}}
+        />
+      );
+    }
+    render(<Wrap />);
+    // Shuffled order puts Beta first; sort it, then return to note order.
+    fireEvent.click(screen.getByRole('button', { name: /Good/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Shuffled' }));
+    // Alpha is first remaining again. Flip it, then Restart: Alpha comes
+    // first again, but a fresh pass must show its front, not its answer.
+    fireEvent.click(screen.getByRole('button', { name: /Flip card/ }));
+    expect(document.querySelector('.flash-tag')?.textContent).toBe('definition');
+    fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
+    expect(document.querySelector('.flash-tag')?.textContent).toBe('term');
+  });
 });
