@@ -1154,16 +1154,21 @@ export default function App() {
   /** Save each imported deck as its own set, in folders from the deck names. Adds only; nothing is overwritten. */
   const importGroups = useCallback(
     async (groups: ImportedCardGroup[], baseFolderId: string | null): Promise<void> => {
+      let saved = 0;
       for (const group of groups) {
         const folderId = group.folderPath.length ? createFolderPath(group.folderPath) : baseFolderId;
-        await saveCards(group.cards, group.title, folderId);
+        if (await saveCards(group.cards, group.title, folderId)) saved += 1;
       }
       setImportOpen(false);
       showToast({
         text:
-          groups.length === 1
-            ? `Imported \u201C${groups[0]?.title}\u201D as a set.`
-            : `Imported ${groups.length} decks as sets.`
+          saved === groups.length
+            ? groups.length === 1
+              ? `Imported \u201C${groups[0]?.title}\u201D as a set.`
+              : `Imported ${groups.length} decks as sets.`
+            : saved === 0
+              ? 'No decks were imported.'
+              : `Imported ${saved} of ${groups.length} decks as sets.`
       });
     },
     [saveCards, showToast]
