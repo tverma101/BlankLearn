@@ -8,7 +8,7 @@ import { LIBRARY_SORT_KEY } from '../../src/client/librarySort';
 import { createNote, noteStore, noteTitle } from '../../src/client/notes';
 import { today } from '../../src/client/progress';
 import { createQuiz, quizStore, recordQuizOutcomes } from '../../src/client/quizzes';
-import { recentIdFor, type RecentQuiz } from '../../src/client/recent';
+import { loadRecent, recentIdFor, saveRecent, type RecentQuiz } from '../../src/client/recent';
 import { resetSaveHealth } from '../../src/client/saveHealth';
 import { updateStoredProgress } from '../../src/client/studyStore';
 import type { ToastValue } from '../../src/client/components/Toast';
@@ -538,6 +538,45 @@ describe('folder cards', () => {
     expect(folderStore.get(unit.id)?.parentId).toBe(biology.id);
     expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
     expect(props.onMoveSets).toHaveBeenLastCalledWith([rivers.id], biology.id);
+  });
+
+  it('folder Undo does not steal back contents moved elsewhere since the delete', () => {
+    const biology = createFolder('Biology')!;
+    const chemistry = createFolder('Chemistry')!;
+    const unit = createFolder('Unit 1', biology.id)!;
+    const note = createNote({ title: 'Sunlight notes', body: 'plants', folderId: biology.id });
+    const rivers = makeSet('Rivers', biology.id);
+    saveRecent([rivers]);
+    // Loading migrates the set's legacy id; drive the page with the stored row.
+    const saved = loadRecent()[0]!;
+    const { props } = setup({
+      sets: [saved],
+      // Persist moves like App does, so the stale-prop guard sees fresh folders.
+      onMoveSets: (ids: readonly string[], folderId: string | null) => {
+        saveRecent(
+          loadRecent().map((s) => {
+            if (!ids.includes(s.id)) return s;
+            const { folderId: _gone, ...rest } = s;
+            return folderId ? { ...rest, folderId } : rest;
+          })
+        );
+      }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Biology' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(noteStore.get(note.id)?.folderId).toBeNull();
+    // Before Undo, the learner files the spilled note, set and sub-folder into Chemistry.
+    act(() => {
+      noteStore.change(note.id, (n) => ({ ...n, folderId: chemistry.id }));
+      folderStore.change(unit.id, (f) => ({ ...f, parentId: chemistry.id }));
+      saveRecent(loadRecent().map((s) => ({ ...s, folderId: chemistry.id })));
+    });
+
+    pressUndo(props);
+    expect(folderStore.get(biology.id)?.name).toBe('Biology');
+    expect(noteStore.get(note.id)?.folderId).toBe(chemistry.id);
+    expect(folderStore.get(unit.id)?.parentId).toBe(chemistry.id);
+    expect(loadRecent().find((s) => s.id === saved.id)?.folderId).toBe(chemistry.id);
   });
 });
 

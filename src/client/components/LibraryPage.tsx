@@ -26,7 +26,7 @@ import type { ImportedCardGroup, ImportedNoteFile } from '../importFiles';
 import { quizStore, type Quiz } from '../quizzes';
 import { activeReviewItems, dueCount, quizDueCount, quizzesDueCount } from '../progress';
 import { DEFAULT_EXAM_CAPACITY, MAX_EXAM_CAPACITY, todayInputValue, validExamCapacity, validExamDate } from '../exam';
-import type { RecentQuiz } from '../recent';
+import { loadRecent, type RecentQuiz } from '../recent';
 import { loadProgress } from '../studyStore';
 import { TOP_BOX } from '../../core/review';
 import EmptyState from './EmptyState';
@@ -272,6 +272,16 @@ export default function LibraryPage(props: LibraryPageProps) {
     }
   };
 
+  /** A folder id that still exists, or null: dangling ids count as the top level. */
+  const normFolder = (folderId: string | null | undefined): string | null =>
+    folderId && folderStore.all().some((f) => f.id === folderId) ? folderId : null;
+  /** Where an item lives right now, read fresh: Undo closures hold render-time props. */
+  const freshFolderOf = (kind: Kind, id: string): string | null => {
+    if (kind === 'set') return normFolder(loadRecent().find((s) => s.id === id)?.folderId);
+    if (kind === 'note') return normFolder(noteStore.get(id)?.folderId);
+    return normFolder(quizStore.get(id)?.folderId);
+  };
+
   const applyMove = (item: Item, folderId: string | null) => {
     if (item.kind === 'set') props.onMoveSets([item.id], folderId);
     else if (item.kind === 'note') noteStore.change(item.id, (n) => ({ ...n, folderId }));
@@ -325,7 +335,22 @@ export default function LibraryPage(props: LibraryPageProps) {
       text: `Deleted folder ${folder.name}.`,
       undo: () => {
         folderStore.put(folder);
-        apply(folder.id);
+        // Only contents still where the delete spilled them come back; anything
+        // filed elsewhere since Undo would steal it out of its new folder.
+        const backSets = childSets.filter((s) => freshFolderOf('set', s.id) === parent).map((s) => s.id);
+        subs.forEach((f) => {
+          const cur = folderStore.get(f.id);
+          if (cur && normFolder(cur.parentId) === parent) {
+            folderStore.change(f.id, (row) => ({ ...row, parentId: folder.id }));
+          }
+        });
+        if (backSets.length) props.onMoveSets(backSets, folder.id);
+        childNotes.forEach((n) => {
+          if (freshFolderOf('note', n.id) === parent) noteStore.change(n.id, (row) => ({ ...row, folderId: folder.id }));
+        });
+        childQuizzes.forEach((q) => {
+          if (freshFolderOf('quiz', q.id) === parent) quizStore.change(q.id, (row) => ({ ...row, folderId: folder.id }));
+        });
       }
     });
   };
