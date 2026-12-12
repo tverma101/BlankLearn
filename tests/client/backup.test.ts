@@ -32,6 +32,13 @@ describe('full backup', () => {
     expect(localStorage.getItem('blanklearn:speech:v1')).toBe(prefs);
   });
 
+  it('drops a backup date that is not a date, instead of showing Invalid Date when restoring', () => {
+    const junk = parseFullBackup(JSON.stringify({ format: 'blanklearn-backup-v1', exportedAt: 'not-a-date', entries: {} }));
+    expect(junk?.exportedAt).toBe('');
+    const dated = parseFullBackup(JSON.stringify({ format: 'blanklearn-backup-v1', exportedAt: '2026-12-07T00:00:00.000Z', entries: {} }));
+    expect(dated?.exportedAt).toBe('2026-12-07T00:00:00.000Z');
+  });
+
   it('refuses a backup whose entries are an array, which would restore as empty', () => {
     expect(parseFullBackup(JSON.stringify({ format: 'blanklearn-backup-v1', entries: [] }))).toBeNull();
   });
