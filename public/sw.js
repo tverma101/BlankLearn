@@ -53,7 +53,8 @@ var FALLBACK_PRECACHE = [
 ];
 
 function isApiPath(url) {
-  return url.pathname === '/api' || url.pathname.indexOf('/api/') === 0;
+  var pathname = appPathname(url.pathname);
+  return pathname === '/api' || pathname.indexOf('/api/') === 0;
 }
 
 function isHashedAsset(url) {
