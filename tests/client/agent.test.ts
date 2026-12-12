@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LIMIT_NOTE, MAX_TOOL_HISTORY_CHARS, MAX_TOOL_RESULT_CHARS, MAX_TOOL_STEPS, parseArguments, runAgent, shortenOldResults, toolResultText } from '../../src/client/ai/agent';
+import { FAILURE_LIMIT, LIMIT_NOTE, MAX_TOOL_HISTORY_CHARS, MAX_TOOL_RESULT_CHARS, MAX_TOOL_STEPS, REPEAT_LIMIT, parseArguments, runAgent, shortenOldResults, stopNote, toolResultText } from '../../src/client/ai/agent';
 import { newConnection, toolSupport } from '../../src/client/ai/connections';
 import {
   AiError,
@@ -340,12 +340,50 @@ describe('the tool loop (AI-4)', () => {
   });
 
   it(`stops after ${MAX_TOOL_STEPS} tool steps and says why`, async () => {
-    const p = provider([call('c', 'list_sets', '{}')]);
-    const result = await runAgent(req('openai'), async () => [], new AbortController().signal, {}, p.fetchImpl);
+    const p = provider(Array.from({ length: MAX_TOOL_STEPS + 1 }, (_, n) => call(`c${n}`, 'get_set', JSON.stringify({ setId: `set${n}` }))));
+    const result = await runAgent(req('openai'), async () => ({ title: 'Cells' }), new AbortController().signal, {}, p.fetchImpl);
     expect(result.stopped).toBe('limit');
     expect(p.urls).toHaveLength(MAX_TOOL_STEPS);
     expect(result.turns.filter((t) => t.role === 'tool')).toHaveLength(MAX_TOOL_STEPS);
     expect(LIMIT_NOTE).toMatch(/Stopped after 24 rounds/);
+    expect(stopNote('limit')).toBe(LIMIT_NOTE);
+    expect(stopNote('done')).toBe('');
+  });
+
+  it(`stops when the model makes the same call ${REPEAT_LIMIT} times in a row, without running it again`, async () => {
+    // The same malformed call, over and over: the arguments never parse, so nothing runs at all.
+    const p = provider([call('c', 'get_set', '{"setId": ')]);
+    const run = vi.fn(async () => ({}));
+    const result = await runAgent(req('openai'), run, new AbortController().signal, {}, p.fetchImpl);
+    expect(result.stopped).toBe('repeat');
+    expect(p.urls).toHaveLength(REPEAT_LIMIT);
+    expect(run).not.toHaveBeenCalled();
+    // Every call still has a result, the last one saying why it didn't run.
+    const results = result.turns.filter((t) => t.role === 'tool').map((t) => JSON.parse((t as { content: string }).content).error);
+    expect(results).toHaveLength(REPEAT_LIMIT);
+    expect(results.at(-1)).toMatch(/^Not run: the same call/);
+    expect(stopNote('repeat')).toMatch(/same tool call 3 times in a row/);
+
+    // A good call repeated is caught too, and only runs twice.
+    const good = provider([call('c', 'list_sets', '{}')]);
+    const ran = vi.fn(async () => []);
+    expect((await runAgent(req('openai'), ran, new AbortController().signal, {}, good.fetchImpl)).stopped).toBe('repeat');
+    expect(ran).toHaveBeenCalledTimes(REPEAT_LIMIT - 1);
+  });
+
+  it(`stops after ${FAILURE_LIMIT} failed calls in a row, and a success resets the count`, async () => {
+    const bad = (n: number) => call(`b${n}`, 'get_set', `{"setId": ${n}`);
+    const p = provider([bad(1), bad(2), bad(3), bad(4), call('ok', 'list_sets', '{}'), bad(5), bad(6), bad(7), bad(8), bad(9), say('never sent')]);
+    const result = await runAgent(req('openai'), async () => [], new AbortController().signal, {}, p.fetchImpl);
+    expect(result.stopped).toBe('failing');
+    expect(p.urls).toHaveLength(4 + 1 + FAILURE_LIMIT);
+    expect(stopNote('failing')).toMatch(/5 tool calls in a row failed/);
+
+    // Results reported as { error } by the runner count as failures too.
+    const errs = provider(Array.from({ length: 8 }, (_, n) => call(`e${n}`, 'get_set', JSON.stringify({ setId: `s${n}` }))));
+    const out = await runAgent(req('openai'), async () => ({ error: 'No such set.' }), new AbortController().signal, {}, errs.fetchImpl);
+    expect(out.stopped).toBe('failing');
+    expect(errs.urls).toHaveLength(FAILURE_LIMIT);
   });
 
   it('aborts the whole loop, including a tool waiting on the learner', async () => {

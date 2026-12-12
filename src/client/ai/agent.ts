@@ -10,6 +10,17 @@ import { AiError, lengthLimited, redact, streamEvents, type AgentTurn, type Chat
 /** Model replies that may call tools before the loop stops and says so. */
 export const MAX_TOOL_STEPS = 24;
 
+/**
+ * The same call (tool and arguments) this many times in a row means the model
+ * is stuck, so the run stops instead of making it again. This is opencode's
+ * "doom loop" rule (three identical calls); opencode asks the user, and here
+ * the run stops and says so.
+ */
+export const REPEAT_LIMIT = 3;
+
+/** This many failed calls in a row (bad arguments, unknown tool, tool error) stops the run. */
+export const FAILURE_LIMIT = 5;
+
 /** A tool result longer than this is cut before it is sent back. */
 export const MAX_TOOL_RESULT_CHARS = 8_000;
 
@@ -32,9 +43,11 @@ export type AgentResult = {
   turns: AgentTurn[];
   /**
    * "done" when the model answered in words; "cut" when that answer ran out of
-   * room; "limit" when it was still calling tools after MAX_TOOL_STEPS.
+   * room; "limit" when it was still calling tools after MAX_TOOL_STEPS;
+   * "repeat" when it made the same call REPEAT_LIMIT times in a row;
+   * "failing" when FAILURE_LIMIT calls in a row failed.
    */
-  stopped: 'done' | 'cut' | 'limit';
+  stopped: 'done' | 'cut' | 'limit' | 'repeat' | 'failing';
 };
 
 /** The result text sent back to the model: JSON, cut to size, with the key removed. */
@@ -78,6 +91,9 @@ export function shortenOldResults(turns: readonly AgentTurn[]): AgentTurn[] {
 
 const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
 
+/** Whether a tool result reports a failure: the shape every failure here takes. */
+const failed = (result: unknown) => typeof result === 'object' && result !== null && typeof (result as { error?: unknown }).error === 'string';
+
 /**
  * Run the loop. Calls in one reply run one at a time, in the order the model
  * sent them, so the same reply always has the same effect. Aborting the
@@ -93,6 +109,9 @@ export async function runAgent(
   const turns: AgentTurn[] = [];
   const report = () => progress.onTurns?.([...turns]);
   let reasoning = '';
+  let lastCall = '';
+  let repeats = 0;
+  let failures = 0;
   for (let step = 0; ; step += 1) {
     let text = '';
     let finish = '';
@@ -122,8 +141,19 @@ export async function runAgent(
     }
     turns.push({ role: 'assistant', content: text, toolCalls: calls, ...(reasoningContent ? { reasoningContent } : {}) });
     report();
-    for (const call of calls) {
+    for (const [i, call] of calls.entries()) {
       if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
+      const key = `${call.name}\u0000${call.arguments.trim()}`;
+      repeats = key === lastCall ? repeats + 1 : 1;
+      lastCall = key;
+      if (repeats >= REPEAT_LIMIT) {
+        // Every call in the reply still gets a result, so the turns stay a valid transcript.
+        for (const skipped of calls.slice(i)) {
+          turns.push({ role: 'tool', callId: skipped.id, name: skipped.name, content: toolResultText({ error: 'Not run: the same call was made too many times in a row.' }, req.apiKey) });
+        }
+        report();
+        return { turns, stopped: 'repeat' };
+      }
       const parsed = parseArguments(call);
       let result: unknown;
       if (!parsed.ok) result = { error: parsed.error };
@@ -137,6 +167,14 @@ export async function runAgent(
       }
       turns.push({ role: 'tool', callId: call.id, name: call.name, content: toolResultText(result, req.apiKey) });
       report();
+      failures = failed(result) ? failures + 1 : 0;
+      if (failures >= FAILURE_LIMIT) {
+        for (const skipped of calls.slice(i + 1)) {
+          turns.push({ role: 'tool', callId: skipped.id, name: skipped.name, content: toolResultText({ error: 'Not run: too many calls in a row failed.' }, req.apiKey) });
+        }
+        report();
+        return { turns, stopped: 'failing' };
+      }
     }
     if (step + 1 >= MAX_TOOL_STEPS) return { turns, stopped: 'limit' };
   }
@@ -144,3 +182,11 @@ export async function runAgent(
 
 /** What the conversation says when the loop hits its step limit. */
 export const LIMIT_NOTE = `Stopped after ${MAX_TOOL_STEPS} rounds of tool use so this request can't run on forever. Ask again to carry on.`;
+
+/** What the conversation says when the loop stops early, if it did. */
+export function stopNote(stopped: AgentResult['stopped']): string {
+  if (stopped === 'limit') return LIMIT_NOTE;
+  if (stopped === 'repeat') return `Stopped: the model made the same tool call ${REPEAT_LIMIT} times in a row, so it looked stuck. Ask again, or try another model.`;
+  if (stopped === 'failing') return `Stopped after ${FAILURE_LIMIT} tool calls in a row failed, so this request couldn't go round in circles. Ask again, or try another model.`;
+  return '';
+}
