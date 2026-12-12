@@ -15,6 +15,7 @@ import {
 import { createNote, editNote, NOTES_KEY, noteStore, parseNote, type Note } from '../../src/client/notes';
 import { createQuiz, dueQuizQuestions, nextQuizDueDay, parseQuestion, parseQuiz, quizStore, recordQuiz, recordQuizOutcomes, replaceQuizQuestions, QUIZZES_KEY } from '../../src/client/quizzes';
 import { resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
+import { libraryTools } from '../../src/client/ai/libraryTools';
 
 beforeEach(() => {
   localStorage.clear();
@@ -366,5 +367,17 @@ describe('folder keys', () => {
   it('stores folders under their own key', () => {
     const folder = createFolder('Geography')!;
     expect(storedIds<Folder>(FOLDERS_KEY)).toEqual([folder.id]);
+  });
+});
+
+describe('AI undo of a folder', () => {
+  it('refuses to remove a folder that now holds things, and removes an empty one', () => {
+    const folder = createFolder('AI folder')!;
+    const note = createNote({ title: 'Inside', body: 'x', folderId: folder.id });
+    expect(libraryTools.undoItem('folder', folder.id, folder.createdAt)).toBe(false);
+    expect(folderStore.get(folder.id)).toBeTruthy();
+    noteStore.remove(note.id);
+    expect(libraryTools.undoItem('folder', folder.id, folder.createdAt)).toBe(true);
+    expect(folderStore.get(folder.id)).toBeUndefined();
   });
 });
