@@ -12,7 +12,7 @@ import {
   renameFolder,
   type Folder
 } from '../../src/client/folders';
-import { createNote, editNote, NOTES_KEY, noteStore, parseNote, type Note } from '../../src/client/notes';
+import { createNote, createNotes, editNote, NOTES_KEY, noteStore, parseNote, type Note } from '../../src/client/notes';
 import { createQuiz, dueQuizQuestions, nextQuizDueDay, parseQuestion, parseQuiz, quizStore, recordQuiz, recordQuizOutcomes, replaceQuizQuestions, QUIZZES_KEY } from '../../src/client/quizzes';
 import { resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
 import { libraryTools } from '../../src/client/ai/libraryTools';
@@ -218,6 +218,45 @@ describe('notes', () => {
     const note = parseNote({ id: newId(), title: 4, body: 'x', folderId: 'no!', setId: 'xyz' });
     expect(note).toMatchObject({ title: '', folderId: null, setId: null });
     expect(parseNote({ id: newId(), body: 'x', setId: 'abcdef12' })?.setId).toBe('abcdef12');
+  });
+
+  it('creates many notes in one storage write, keeping each body exact', () => {
+    const writes: string[] = [];
+    const original = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === NOTES_KEY) writes.push(value);
+      return original.call(this, key, value);
+    });
+    const inputs = Array.from({ length: 50 }, (_unused, i) => ({
+      title: `Note ${i}`,
+      body: `# Note ${i}\n\n\`\`\`js\nconst x${i} = ${i};\n\`\`\`\n\nMath $x_${i} + y$ stays.`
+    }));
+    const notes = createNotes(inputs);
+    vi.restoreAllMocks();
+    expect(notes).toHaveLength(50);
+    expect(new Set(notes.map((n) => n.id)).size).toBe(50);
+    // The heading repeats the given title, so createNote's rule strips it once.
+    expect(notes[3]?.body).toBe('```js\nconst x3 = 3;\n```\n\nMath $x_3 + y$ stays.');
+    expect(writes).toHaveLength(1);
+    expect(JSON.parse(writes[0] ?? '[]')).toHaveLength(50);
+    expect(noteStore.all()).toHaveLength(50);
+    expect(createNotes([])).toEqual([]);
+    expect(writes).toHaveLength(1);
+  });
+
+  it('re-rolls a clashing id so no note in a batch replaces another', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    let calls = 0;
+    // The first two notes draw the same random part; the re-roll draws a new one.
+    vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation(<T extends ArrayBufferView | null>(array: T): T => {
+      calls += 1;
+      if (array instanceof Uint32Array) array[0] = calls <= 2 ? 42 : calls;
+      return array;
+    });
+    const notes = createNotes([{ body: 'one' }, { body: 'two' }]);
+    vi.restoreAllMocks();
+    expect(new Set(notes.map((n) => n.id)).size).toBe(2);
+    expect(noteStore.all().map((n) => n.body).sort()).toEqual(['one', 'two']);
   });
 
   it('keeps a refused note write and retries it', () => {

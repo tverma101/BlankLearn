@@ -41,8 +41,9 @@ export const noteStore = createCollection<Note>(NOTES_KEY, parseNote);
 
 export const noteTitle = (note: Pick<Note, 'title'>) => note.title.trim() || 'Untitled note';
 
-/** Make a note. With no title, a leading "# heading" in the body becomes it. */
-export function createNote(input: { title?: string; body?: string; folderId?: string | null } = {}): Note {
+type NoteInput = { title?: string; body?: string; folderId?: string | null };
+
+function makeNote(input: NoteInput): Note {
   let body = input.body ?? '';
   let title = input.title?.trim() ?? '';
   const heading = /^\s*#\s+(.+?)\s*#*\s*(?:\n|$)/.exec(body);
@@ -51,9 +52,33 @@ export function createNote(input: { title?: string; body?: string; folderId?: st
     body = body.slice(heading[0].length).replace(/^\n+/, '');
   }
   const now = Date.now();
-  const note: Note = { id: newId(now), title: cleanTitle(title), body, folderId: input.folderId ?? null, createdAt: now, updatedAt: now, setId: null };
+  return { id: newId(now), title: cleanTitle(title), body, folderId: input.folderId ?? null, createdAt: now, updatedAt: now, setId: null };
+}
+
+/** Make a note. With no title, a leading "# heading" in the body becomes it. */
+export function createNote(input: NoteInput = {}): Note {
+  const note = makeNote(input);
   noteStore.put(note);
   return note;
+}
+
+/**
+ * Make many notes in one storage write. Importing a zip of hundreds of notes
+ * one by one rewrote the whole notes list (and queued a whole-list IndexedDB
+ * write) per note, so a reload could keep only the prefix that had committed.
+ */
+export function createNotes(inputs: readonly NoteInput[]): Note[] {
+  // Thousands of notes made in one millisecond share the time part of their
+  // ids, so re-roll any random-part clash rather than let one replace another.
+  const seen = new Set<string>();
+  const notes = inputs.map((input) => {
+    const note = makeNote(input);
+    while (seen.has(note.id)) note.id = newId(note.createdAt);
+    seen.add(note.id);
+    return note;
+  });
+  if (notes.length) noteStore.put(...notes);
+  return notes;
 }
 
 export function editNote(id: string, patch: Partial<Pick<Note, 'title' | 'body'>>): void {

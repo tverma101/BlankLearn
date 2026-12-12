@@ -289,6 +289,15 @@ describe('Markdown-export zip import (Obsidian, Notion)', () => {
     expect(noteStore.all()).toHaveLength(notes.length + 1);
   });
 
+  it('imports a vault with more than 1,000 small notes instead of refusing it whole', async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 1001; i += 1) files[`note-${i}.md`] = `# Note ${i}\n\nBody ${i}.`;
+    const { notes, skipped } = await parseMarkdownZip(storedZip(files));
+    expect(notes).toHaveLength(1001);
+    expect(skipped).toEqual([]);
+    expect(notes[1000]?.title).toBe('Note 1000');
+  });
+
   it('folds paths deeper than folders nest, and reuses folders', () => {
     const deep = createFolderPath(['A', 'B', 'C', 'D']);
     expect(folderPath(folderStore.all(), deep).map((f) => f.name)).toEqual(['A', 'B / C / D']);
