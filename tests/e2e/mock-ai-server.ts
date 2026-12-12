@@ -14,6 +14,7 @@
  *                 -fenced: good notes wrapped in a ```markdown fence)
  *   mock-401      401 with the request's key in the message
  *   mock-429      429 rate limit
+ *   mock-memory a memory add tool call, then text
  *
  * Run directly to use it from a browser e2e:
  *   npx tsx tests/e2e/mock-ai-server.ts --port 4319
@@ -49,7 +50,8 @@ const MODELS = [
   { id: 'mock-recall', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-recall-bad', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-401', object: 'model', owned_by: 'blanklearn-tests' },
-  { id: 'mock-429', object: 'model', owned_by: 'blanklearn-tests' }
+  { id: 'mock-429', object: 'model', owned_by: 'blanklearn-tests' },
+  { id: 'mock-memory', object: 'model', owned_by: 'blanklearn-tests', tools: true }
 ];
 
 function cors(res: ServerResponse) {
@@ -331,6 +333,27 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
       if (model === 'mock-recall-bad') {
         sseHead(res);
         sendChunks(res, [`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: '{"verdicts":[]}' } }] })}\n\ndata: [DONE]\n\n`], 2);
+        return;
+      }
+      if (model === 'mock-memory') {
+        sseHead(res);
+        const messages = Array.isArray(body.messages) ? body.messages : [];
+        const lastIsTool = messages.length > 0 && (messages[messages.length - 1] as { role?: unknown })?.role === 'tool';
+        if (!lastIsTool) {
+          sendChunks(
+            res,
+            toolCallChunks([
+              {
+                id: 'call_memory_1',
+                name: 'memory',
+                args: { action: 'add', target: 'user', content: 'Learner is studying cell biology and has an exam on 12 June' }
+              }
+            ]),
+            2
+          );
+          return;
+        }
+        sendChunks(res, textChunksFor('Saved to memory.'), 2);
         return;
       }
       if (model === 'mock-pack') {
