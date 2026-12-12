@@ -134,7 +134,8 @@ export default function WorkLog({
         a.state === 'failed' ||
         a.undone ||
         a.detail?.startsWith('Couldn\u2019t undo') ||
-        (fresh && a.write)
+        (fresh && a.write) ||
+        (a.write && a.state === 'done' && !a.undone && undos?.has(a.id))
     );
   const expanded = choice ?? (live || needsAttention);
   const elapsed = live && startedAt ? Date.now() - startedAt : undefined;
