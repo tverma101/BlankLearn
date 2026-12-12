@@ -12,3 +12,30 @@
 .deck-stage { min-width: 0; }
 .deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .deck-danger-zone { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+
+/* --- slide editor (DeckEditor.tsx, loaded only in edit mode) --------------------------- */
+.deck-editor { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.deck-edit-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.deck-edit-heading { margin: 0; font-size: 18px; }
+.deck-edit-heading:focus { outline: none; }
+.deck-edit-conflict p { margin: 0 0 8px; }
+.deck-edit-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; align-items: start; min-width: 0; }
+.deck-edit-list-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.deck-slide-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.deck-slide-item { width: 100%; display: flex; gap: 8px; align-items: baseline; text-align: left; padding: 8px 10px; border: 1px solid var(--line-strong); background: var(--card); color: var(--fg); font: inherit; font-size: 13px; cursor: pointer; }
+.deck-slide-item:hover { border-color: var(--fg-2); }
+.deck-slide-item[aria-current='true'] { border-color: var(--rose); box-shadow: inset 3px 0 0 var(--rose); }
+.deck-slide-n { color: var(--fg-2); font-variant-numeric: tabular-nums; min-width: 1.4em; flex: none; }
+.deck-slide-name { overflow-wrap: anywhere; }
+.deck-slide-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.deck-edit-form-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.deck-edit-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.deck-edit-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--fg-2); min-width: 0; }
+.deck-edit-field .text-input { color: var(--fg); font-size: 14px; width: 100%; box-sizing: border-box; }
+.deck-edit-hint { margin: 0; font-size: 12px; color: var(--fg-2); }
+.deck-edit-preview { min-width: 0; }
+.deck-edit-preview-title { margin: 0 0 8px; font-size: 13px; color: var(--fg-2); }
+
+@media (max-width: 700px) {
+  .deck-edit-layout { grid-template-columns: minmax(0, 1fr); }
+}

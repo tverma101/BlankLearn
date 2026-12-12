@@ -52,8 +52,8 @@ function Points({ items }: { items: string[] }) {
   ) : null;
 }
 
-/** One slide, laid out for its content. Sizes follow the slide's width, so it reads the same in the card, full screen and on paper. */
-function SlideFace({ slide, n, total }: { slide: Slide; n: number; total: number }) {
+/** One slide, laid out for its content. Sizes follow the slide's width, so it reads the same in the card, full screen and on paper. Exported for the deck editor's preview. */
+export function SlideFace({ slide, n, total }: { slide: Slide; n: number; total: number }) {
   const { layout } = slide;
   let face: ReactNode;
   if (layout === 'title' || layout === 'section') {
