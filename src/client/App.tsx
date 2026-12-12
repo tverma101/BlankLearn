@@ -25,6 +25,7 @@ import NewMenu from './components/NewMenu';
 import type { Command } from './components/CommandPalette';
 import ProgressRing from './components/ProgressRing';
 import Toast, { useToast } from './components/Toast';
+import ChunkBoundary from './components/ChunkBoundary';
 import type { AskRequest } from './components/Assistant';
 import { summarizeActivity } from './activity';
 import { APPEARANCE_KEY, loadAppearance, loadSettings, saveAppearance, saveSettings, SETTINGS_KEY, type Appearance, type Settings as SettingsValue } from './settings';
@@ -2194,9 +2195,10 @@ export default function App() {
             </p>
           )}
 
-          <Suspense
-            fallback={
-              <section className="page-skeleton is-loading" aria-busy="true" aria-label="Loading">
+          <ChunkBoundary>
+            <Suspense
+              fallback={
+                <section className="page-skeleton is-loading" aria-busy="true" aria-label="Loading">
                 <div className="skeleton skeleton-title" />
                 <div className="skeleton" />
                 <div className="skeleton" />
@@ -2353,7 +2355,8 @@ export default function App() {
                 onDataReplaced={() => window.location.reload()}
               />
             )}
-          </Suspense>
+            </Suspense>
+          </ChunkBoundary>
 
           {showHome && (
             <Home
@@ -2686,7 +2689,8 @@ export default function App() {
                     </p>
                   </div>
                 ) : (
-                  <Suspense fallback={<div className="card sheet is-loading" aria-busy="true" aria-label="Loading blanks" />}>
+                  <ChunkBoundary compact>
+                    <Suspense fallback={<div className="card sheet is-loading" aria-busy="true" aria-label="Loading blanks" />}>
                     <ClozeDocument
                       clozeMarkdown={exercise.clozeMarkdown}
                       blanks={blanks}
@@ -2702,7 +2706,8 @@ export default function App() {
                       }
                       removeBlankDisabled={isGenerating}
                     />
-                  </Suspense>
+                    </Suspense>
+                  </ChunkBoundary>
                 )}
 
                 {blanks.length > 0 && (
@@ -2747,16 +2752,20 @@ export default function App() {
         </main>
         <Toast toast={toast} onDismiss={dismissToast} />
         {paletteOpen && (
-          <Suspense fallback={null}>
-            <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />
-          </Suspense>
+          <ChunkBoundary compact>
+            <Suspense fallback={null}>
+              <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />
+            </Suspense>
+          </ChunkBoundary>
         )}
         {askOpen && view !== 'ask' && (
-          <Suspense fallback={null}>
-            <div id="assistant" className="assistant-dock">
-              <Assistant key="dock" {...assistantProps} onClose={() => setAskOpen(false)} onExpand={() => goTo('ask')} />
-            </div>
-          </Suspense>
+          <ChunkBoundary compact>
+            <Suspense fallback={null}>
+              <div id="assistant" className="assistant-dock">
+                <Assistant key="dock" {...assistantProps} onClose={() => setAskOpen(false)} onExpand={() => goTo('ask')} />
+              </div>
+            </Suspense>
+          </ChunkBoundary>
         )}
       </div>
     </div>
