@@ -18,6 +18,10 @@ export type ProviderId =
   | 'fireworks'
   | 'cerebras'
   | 'cloudflare'
+  | 'cohere'
+  | 'requesty'
+  | 'kilo'
+  | 'pollinations'
   | 'custom';
 
 /** How a provider speaks: native Anthropic/Gemini formats, or OpenAI chat completions. */
@@ -56,7 +60,7 @@ export type ProviderInfo = {
   extraHeaders?: Readonly<Record<string, string>>;
   /** The model catalogue is public: no key is sent when listing models. */
   modelsPublic?: boolean;
-  /** The model list carries context_length, pricing and supported_parameters (OpenRouter). */
+  /** The model list carries context size, prices and tool support (OpenRouter, Kilo, Requesty). */
   catalogExtras?: boolean;
   /** Drop non-chat models (embeddings, speech, images…) from the model list. */
   filterNonChat?: boolean;
@@ -108,10 +112,11 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     short: 'Gemini',
     wire: 'gemini',
     access: 'free',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-3.5-flash-lite',
     keyRequired: true,
     keyUrl: 'https://aistudio.google.com/apikey',
-    keyPlaceholder: 'AIza…'
+    keyPlaceholder: 'AIza…',
+    note: 'On the free tier, Google may use what you send to improve its products.'
   },
   {
     id: 'openrouter',
@@ -123,6 +128,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     keyRequired: true,
     keyUrl: 'https://openrouter.ai/keys',
     keyPlaceholder: 'sk-or-…',
+    note: 'Starts on its free models. Some free models keep what you send and may train on it.',
     baseUrl: 'https://openrouter.ai/api/v1',
     extraHeaders: { 'x-title': 'BlankLearn' },
     modelsPublic: true,
@@ -175,7 +181,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Mistral AI',
     short: 'Mistral',
     wire: 'openai-compatible',
-    access: 'free',
+    access: 'paid',
     defaultModel: 'mistral-small-latest',
     keyRequired: true,
     keyUrl: 'https://console.mistral.ai/api-keys',
@@ -216,7 +222,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     label: 'Cerebras',
     short: 'Cerebras',
     wire: 'openai-compatible',
-    access: 'free',
+    access: 'paid',
     defaultModel: 'qwen-3.8-27b',
     keyRequired: true,
     keyUrl: 'https://cloud.cerebras.ai',
@@ -238,6 +244,68 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     filterNonChat: true,
     // Until the model list is loaded, which reports this per model.
     toolModels: /\/gpt-oss-/i
+  },
+  {
+    id: 'cohere',
+    label: 'Cohere',
+    short: 'Cohere',
+    wire: 'openai-compatible',
+    access: 'free',
+    defaultModel: 'command-a-plus-05-2026',
+    keyRequired: true,
+    keyUrl: 'https://dashboard.cohere.com/api-keys',
+    keyPlaceholder: 'Trial key',
+    note: 'A trial key is free: 1,000 requests a month, not for commercial use.',
+    baseUrl: 'https://api.cohere.ai/compatibility/v1',
+    filterNonChat: true,
+    toolModels: /^command-/i
+  },
+  {
+    id: 'requesty',
+    label: 'Requesty (many models)',
+    short: 'Requesty',
+    wire: 'openai-compatible',
+    access: 'free',
+    defaultModel: 'google/gemma-4-31b-it',
+    keyRequired: true,
+    keyUrl: 'https://app.requesty.ai/api-keys',
+    keyPlaceholder: 'API key',
+    note: 'The free plan covers its free models, 200 requests a day. Requesty may train on what free accounts send.',
+    baseUrl: 'https://router.requesty.ai/v1',
+    modelsPublic: true,
+    catalogExtras: true,
+    filterNonChat: true
+  },
+  // The keyless presets are each operator's own documented no-account service.
+  {
+    id: 'kilo',
+    label: 'Kilo (free models)',
+    short: 'Kilo',
+    wire: 'openai-compatible',
+    access: 'keyless',
+    // Kilo's own kilo-auto/free kept choosing a model that thinks for minutes (2026-12-11).
+    defaultModel: 'openrouter/free',
+    keyRequired: false,
+    keyPlaceholder: 'not needed',
+    note: 'Uses whichever free model is available, up to 200 requests an hour. A reply can take a minute to start. Free models may keep what you send and train on it, so leave out anything private.',
+    baseUrl: 'https://ai-gateway.kilo.ai/api/v1',
+    modelsPublic: true,
+    catalogExtras: true,
+    toolModels: /^(openrouter|kilo-auto)\/free$/i
+  },
+  {
+    id: 'pollinations',
+    label: 'Pollinations (short questions)',
+    short: 'Pollinations',
+    wire: 'openai-compatible',
+    access: 'keyless',
+    defaultModel: 'openai-fast',
+    keyRequired: false,
+    keyPlaceholder: 'not needed',
+    // Answers only from a hosted site: it refuses pages on localhost (403).
+    // No toolModels: the tool list alone is over its 16,000-character request limit.
+    note: 'Quick, short answers: one at a time, 45 seconds apart, 100 a day. Too small for long notes, and it can\'t search or change your library. Leave out anything private.',
+    baseUrl: 'https://text.pollinations.ai/openai'
   },
   {
     id: 'custom',
@@ -698,6 +766,17 @@ export function redact(text: string, apiKey: string): string {
   return apiKey && apiKey.length >= 6 ? text.split(apiKey).join('[your key]') : text;
 }
 
+function failureLead(label: string, keyless: boolean, status: number): string {
+  // Pollinations answers 402, not 429, when its free allowance is used up.
+  if (keyless && (status === 402 || status === 429)) return `You've reached ${label}'s free limit (${status}). Wait a minute, or use another AI connection.`;
+  if (keyless && (status === 401 || status === 403)) return `${label} needs an account for that model (${status}). Choose a free model.`;
+  if (status === 401 || status === 403) return `${label} rejected the key (${status}).`;
+  if (status === 404) return `${label} doesn't know that model or address (404).`;
+  if (status === 413) return `This is too long for ${label} (413). Remove an attachment or start a new chat.`;
+  if (status === 429) return `${label} says you're over your rate limit or credit (429).`;
+  return `${label} returned an error (${status}).`;
+}
+
 /** A readable reason for a failed provider response. */
 export async function describeFailure(res: Pick<Response, 'status' | 'text'>, req: Pick<ChatRequest, 'provider' | 'apiKey'>): Promise<string> {
   let detail = '';
@@ -719,17 +798,8 @@ export async function describeFailure(res: Pick<Response, 'status' | 'text'>, re
   } catch {
     detail = '';
   }
-  const label = providerInfo(req.provider).label;
-  const lead =
-    res.status === 401 || res.status === 403
-      ? `${label} rejected the key (${res.status}).`
-      : res.status === 404
-        ? `${label} doesn't know that model or address (404).`
-        : res.status === 429
-          ? providerInfo(req.provider).access === 'keyless'
-            ? `${label} is busy: its free limit is shared (429). Wait a minute, or add a free key in Settings.`
-            : `${label} says you're over your rate limit or credit (429).`
-          : `${label} returned an error (${res.status}).`;
+  const { label, access } = providerInfo(req.provider);
+  const lead = failureLead(label, access === 'keyless', res.status);
   return redact(detail ? `${lead} ${detail.slice(0, 300)}` : lead, req.apiKey);
 }
 
@@ -911,14 +981,15 @@ export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[]
       if (typeof m.tools === 'boolean') info.tools = m.tools;
       if (m.structured === true || m.structured_outputs === true) info.structured = true;
       if (desc.catalogExtras) {
-        info.context = num(m.context_length);
+        info.context = num(m.context_length) ?? num(m.context_window);
+        if (typeof m.supports_tool_calling === 'boolean') info.tools = m.supports_tool_calling;
         if (Array.isArray(m.supported_parameters)) {
           info.tools = m.supported_parameters.includes('tools');
           if (m.supported_parameters.includes('structured_outputs')) info.structured = true;
         }
         const pricing = isRecord(m.pricing) ? m.pricing : {};
-        const pin = num(pricing.prompt);
-        const pout = num(pricing.completion);
+        const pin = num(pricing.prompt) ?? num(m.input_price);
+        const pout = num(pricing.completion) ?? num(m.output_price);
         if (pin !== undefined) info.priceIn = Math.round(pin * 1e6 * 1000) / 1000;
         if (pout !== undefined) info.priceOut = Math.round(pout * 1e6 * 1000) / 1000;
       } else {
@@ -930,10 +1001,13 @@ export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[]
     }
   }
   const seen = new Set<string>();
+  const paid = (m: ModelInfo) => (m.priceIn === 0 && m.priceOut === 0 ? 0 : 1);
   return out
     .filter((m) => (seen.has(m.id) ? false : (seen.add(m.id), true)))
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .slice(0, MAX_MODELS);
+    // A list over the cap keeps its free models: a free key can't use the rest.
+    .sort((a, b) => paid(a) - paid(b) || a.id.localeCompare(b.id))
+    .slice(0, MAX_MODELS)
+    .sort((a, b) => a.id.localeCompare(b.id));
 }
 
 /** The request that lists a connection's models. Keys go in headers, never the URL. */

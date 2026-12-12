@@ -23,7 +23,11 @@ const PRESET_URLS: [ProviderId, string][] = [
   ['mistral', 'https://api.mistral.ai/v1/chat/completions'],
   ['together', 'https://api.together.ai/v1/chat/completions'],
   ['fireworks', 'https://api.fireworks.ai/inference/v1/chat/completions'],
-  ['cerebras', 'https://api.cerebras.ai/v1/chat/completions']
+  ['cerebras', 'https://api.cerebras.ai/v1/chat/completions'],
+  ['cohere', 'https://api.cohere.ai/compatibility/v1/chat/completions'],
+  ['requesty', 'https://router.requesty.ai/v1/chat/completions'],
+  ['kilo', 'https://ai-gateway.kilo.ai/api/v1/chat/completions'],
+  ['pollinations', 'https://text.pollinations.ai/openai/chat/completions']
 ];
 
 function sseResponse(chunks: string[]): Response {
@@ -156,7 +160,7 @@ describe('preset connections and saved settings', () => {
   });
 
   it('drops connections whose provider is no longer a browser-reachable preset', () => {
-    const retired = [{ ...newConnection('groq', []), id: 'kilo', type: 'kilo' }];
+    const retired = [{ ...newConnection('groq', []), id: 'llm7', type: 'llm7' }];
     expect(parseAiSettings({ connections: retired }).connections).toEqual([]);
   });
 
@@ -176,6 +180,51 @@ describe('preset connections and saved settings', () => {
     const groq = newConnection('groq', []);
     expect(toolSupport(groq, 'openai/gpt-oss-20b')).toBe(false);
     expect(toolSupport({ ...groq, models: [{ id: 'openai/gpt-oss-20b', tools: true }] }, 'openai/gpt-oss-20b')).toBe(true);
+  });
+});
+
+describe('presets that need no key', () => {
+  const ask = (provider: ProviderId, res: () => Response) => {
+    const fetchImpl = vi.fn(async () => res());
+    return { fetchImpl, iter: streamEvents({ ...base, provider, apiKey: '' }, undefined, fetchImpl as unknown as typeof fetch) };
+  };
+
+  it('chats with no key and sends no authorization header', async () => {
+    for (const provider of ['kilo', 'pollinations'] as const) {
+      const { events, init } = await collectEvents({ ...base, provider, apiKey: '' }, ['data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n']);
+      expect(events[0], provider).toEqual({ type: 'text', text: 'Hi' });
+      expect(init.headers, provider).not.toHaveProperty('authorization');
+    }
+  });
+
+  it('never blames a key when the free service refuses', async () => {
+    const paid = ask('kilo', () => new Response('{"error":{"message":"You need to sign in to use this model."}}', { status: 401 }));
+    await expect(paid.iter.next()).rejects.toThrow(/needs an account for that model \(401\)\. Choose a free model/);
+    for (const status of [402, 429]) {
+      const busy = ask('pollinations', () => new Response('{}', { status }));
+      await expect(busy.iter.next()).rejects.toThrow(`free limit (${status})`);
+    }
+    const long = ask('pollinations', () => new Response('{}', { status: 413 }));
+    await expect(long.iter.next()).rejects.toThrow(/too long for Pollinations/);
+  });
+
+  it('offers tools on Kilo\'s default model but not on Pollinations, whose request limit is too small for them', () => {
+    expect(toolSupport(newConnection('kilo', []), providerInfo('kilo').defaultModel)).toBe(true);
+    expect(toolSupport(newConnection('pollinations', []), 'openai-fast')).toBe(false);
+  });
+});
+
+describe('Requesty\'s public catalogue', () => {
+  it('reads its context, tool and price fields', () => {
+    const body = { data: [{ id: 'google/gemma-4-31b-it', context_window: 262144, supports_tool_calling: true, input_price: 0, output_price: 0 }] };
+    expect(parseModelList('requesty', body)).toEqual([{ id: 'google/gemma-4-31b-it', context: 262144, tools: true, priceIn: 0, priceOut: 0 }]);
+  });
+
+  it('keeps the free models when the list is longer than the cap', () => {
+    const data = Array.from({ length: 600 }, (_, i) => ({ id: `a/${String(i).padStart(3, '0')}`, input_price: 0.000001, output_price: 0.000001 }));
+    const ids = parseModelList('requesty', { data: [...data, { id: 'z/free', input_price: 0, output_price: 0 }] }).map((m) => m.id);
+    expect(ids).toHaveLength(500);
+    expect(ids).toContain('z/free');
   });
 });
 

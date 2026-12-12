@@ -367,7 +367,8 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
         baseUrl: connection.baseUrl,
         system: 'Reply with the single word OK.',
         messages: [{ role: 'user', content: 'Say OK.' }],
-        maxTokens: 16
+        // Reasoning models think before they answer; a tiny cap would end the reply first.
+        maxTokens: 1024
       })) {
         reply += chunk;
       }
