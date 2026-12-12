@@ -22,6 +22,7 @@ import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import { CLOZE_GAP } from '../core/facts';
 import { fileStem } from './cardIO';
 import { downloadBytesFile } from './exportAnki';
+import { keepMoney } from './mathText';
 
 export type ApkgCard = { term: string; definition: string };
 
@@ -127,29 +128,36 @@ export function deckIdFor(deckName: string): number {
 const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+const fenceBody = (raw: string) => raw.replace(/^(`{3,}|~{3,})[^\n]*\n/, '').replace(/\s*(`{3,}|~{3,})\s*$/, '').replace(/\n$/, '');
+
 /**
  * BlankLearn card text (inline Markdown) as an Anki HTML field: emphasis,
  * code and safe links become HTML, `$math$` becomes Anki's `\(...\)`, and
- * line breaks become `<br>`. Anything else is escaped plain text.
+ * line breaks become `<br>`. Anything else is escaped plain text. Code and
+ * maths are stashed first so formatting never reaches inside them, and
+ * money amounts stay money: `keepMoney` marks them as escaped dollars,
+ * which the maths patterns skip and the end of the pipeline unescapes.
  */
 export function ankiHtml(text: string): string {
-  const math: string[] = [];
-  const stash = (raw: string) => `\u0000${math.push(raw) - 1}\u0000`;
+  const stashed: string[] = [];
+  const stash = (raw: string) => `\u0000${stashed.push(raw) - 1}\u0000`;
   // Anki joins the fields of one note with U+001F, so the character can
   // never survive inside a field: a copied one becomes the space it usually means.
-  let t = text.replace(/\u001f/g, ' ').split(CLOZE_GAP).join('____');
-  t = t.replace(/\$\$([\s\S]+?)\$\$/g, (_m, body: string) => stash(escapeHtml(`\\[${body}\\]`)));
-  t = t.replace(/\$([^$\n]+?)\$/g, (_m, body: string) => stash(escapeHtml(`\\(${body}\\)`)));
+  let t = keepMoney(text.replace(/\u001f/g, ' ').split(CLOZE_GAP).join('____'));
+  t = t.replace(/```[^\n]*\n[\s\S]*?```|~~~[^\n]*\n[\s\S]*?~~~|`[^`\n]+`/g, (raw) =>
+    stash(`<code>${escapeHtml(raw.startsWith('`') && !raw.startsWith('```') && !raw.startsWith('~~~') ? raw.slice(1, -1) : fenceBody(raw)).replace(/\r\n|\r|\n/g, '<br>')}</code>`)
+  );
+  t = t.replace(/(?<!\\)\$\$([\s\S]+?)(?<!\\)\$\$/g, (_m, body: string) => stash(escapeHtml(`\\[${body}\\]`)));
+  t = t.replace(/(?<!\\)\$([^$\n]+?)(?<!\\)\$/g, (_m, body: string) => stash(escapeHtml(`\\(${body}\\)`)));
   t = escapeHtml(t);
   t = t
     .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
     .replace(/__([^_\n]+)__/g, '<b>$1</b>')
     .replace(/~~([^~\n]+)~~/g, '<s>$1</s>')
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>')
-    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-    .replace(/\[([^\]]+)\]\((https?:[^\s)]+)\)/g, '<a href="$2">$1</a>');
-  t = t.replace(/\r\n|\r|\n/g, '<br>');
-  return t.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => math[Number(i)] ?? '');
+    .replace(/(?<![\w*])\*([^*\s][^*]*?[^*\s]|[^\s*])\*(?![\w*])/g, '<i>$1</i>')
+    .replace(/\[([^\]]+)\]\((https?:[^\s(]+(?:\([^)\s]*\)[^\s)]*)*)\)/g, '<a href="$2">$1</a>');
+  t = t.replace(/\\\$/g, '$').replace(/\r\n|\r|\n/g, '<br>');
+  return t.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => stashed[Number(i)] ?? '');
 }
 
 /** The plain-text sort field Anki derives from the first field. */

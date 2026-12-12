@@ -59,6 +59,27 @@ describe('ankiHtml', () => {
     expect(ankiHtml('[x](javascript:alert(1))')).toBe('[x](javascript:alert(1))');
   });
 
+  it('keeps prices as prices and only real maths as maths', () => {
+    expect(ankiHtml('It costs $5 to $10 today')).toBe('It costs $5 to $10 today');
+    expect(ankiHtml('Price $5. Range $5 to $10 end')).toBe('Price $5. Range $5 to $10 end');
+    expect(ankiHtml('Costs $5, energy $e=mc^2$ wins')).toBe('Costs $5, energy ' + String.raw`\(e=mc^2\)` + ' wins');
+  });
+
+  it('does not format inside code spans or fences', () => {
+    expect(ankiHtml('Use `$x$` here')).toBe('Use <code>$x$</code> here');
+    expect(ankiHtml('`**not bold**`')).toBe('<code>**not bold**</code>');
+    expect(ankiHtml('```js\nlet a = $b$;\n```')).toBe('<code>let a = $b$;</code>');
+  });
+
+  it('does not italicise multiplication asterisks', () => {
+    expect(ankiHtml('Multiply 2 * 3 * 4')).toBe('Multiply 2 * 3 * 4');
+    expect(ankiHtml('Text *italic* here')).toBe('Text <i>italic</i> here');
+  });
+
+  it('keeps balanced parentheses in link addresses', () => {
+    expect(ankiHtml('[wiki](https://en.wikipedia.org/wiki/A_(b))')).toBe('<a href="https://en.wikipedia.org/wiki/A_(b)">wiki</a>');
+  });
+
   it('turns line breaks into <br> and cloze gaps into blanks', () => {
     expect(ankiHtml('one\ntwo')).toBe('one<br>two');
     expect(ankiHtml('The \\_\\_\\_\\_ gap')).toBe('The ____ gap');
