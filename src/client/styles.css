@@ -2164,7 +2164,7 @@ select.text-input { appearance: auto; cursor: pointer; }
   .stage.has-dock .main { padding-right: 440px; }
 }
 
-/* ── Icon rail: below 1440px (or when chosen), and the phone top bar ── */
+/* ── Icon rail: below 1100px (or when chosen), and the phone top bar ── */
 
 .stage.is-icon-rail { --rail-w: 60px; }
 .is-icon-rail .rail { align-items: center; gap: 18px; padding: 14px 8px 12px; }
@@ -2425,8 +2425,34 @@ select.text-input { appearance: auto; cursor: pointer; }
   .choice-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+/* The icon rail's one tooltip, fixed beside the hovered or focused button so the scrolling rail cannot clip it. */
+.rail-tip {
+  position: fixed; z-index: 60; transform: translateY(-50%); max-width: 240px; padding: 4px 8px; pointer-events: none;
+  background: var(--ink-bar); color: var(--on-ink); font: 600 12px/1.3 var(--font-sans); white-space: nowrap;
+  box-shadow: 0 0 0 1px var(--line-strong), 0 8px 20px rgb(0 0 0 / 0.35);
+}
+@media (max-width: 900px) { .rail-tip { display: none; } }
+
 /* Phones: destinations move to a bottom bar; study controls float above it as a pill. */
 @media (max-width: 640px) {
+  /* The AI and More sheets float just above the bottom bar. */
+  .phone-sheet-backdrop { position: fixed; inset: 0; z-index: 29; background: rgb(0 0 0 / 0.45); }
+  .phone-sheet {
+    position: fixed; left: 8px; right: 8px; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 31;
+    display: flex; flex-direction: column; gap: 2px; padding: 8px;
+    background: var(--card); box-shadow: 0 0 0 1px var(--line-strong), 0 16px 40px rgb(0 0 0 / 0.4);
+  }
+  .phone-sheet-item {
+    display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px 12px;
+    border: 0; background: transparent; color: var(--fg); font: 600 15px/1.2 var(--font-sans); text-align: left; cursor: pointer;
+  }
+  .phone-sheet-item .nav-icon { flex: none; }
+  .phone-sheet-item:hover, .phone-sheet-item:focus-visible { background: var(--card-strong); }
+  .phone-sheet-close {
+    position: absolute; top: 6px; right: 6px; width: 36px; height: 36px; display: grid; place-items: center;
+    border: 0; background: transparent; color: var(--fg-2); font-size: 18px; cursor: pointer;
+  }
+  .phone-sheet-close:hover, .phone-sheet-close:focus-visible { color: var(--fg); background: var(--card-strong); }
   .stage .rail-nav {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
     gap: 0; padding: 2px 4px calc(2px + env(safe-area-inset-bottom)); overflow: visible; background: var(--stage); border-top: 1px solid var(--line);

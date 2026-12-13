@@ -44,6 +44,15 @@ describe('hash routes', () => {
     }
   });
 
+  it('gives a shared link its own route, payload intact, with old addresses unchanged', () => {
+    const payload = 'v1.sx9UrR2PQW7CMBREr_L1m0Ubp-rkGlyII';
+    expect(routeHash({ view: 'shared', payload })).toBe(`#/shared/${payload}`);
+    expect(parseRoute(`#/shared/${payload}`)).toEqual({ view: 'shared', payload });
+    expect(parseRoute('#/shared/')).toEqual({ view: 'shared', payload: '' });
+    expect(parseRoute('#/shared')).toEqual({ view: 'shared', payload: '' });
+    expect(parseRoute('#/shared/a/b')).toEqual({ view: 'notfound' });
+  });
+
   it('says "not found" for any other unknown or malformed address', () => {
     for (const hash of ['#/nope', '#/library/extra', '#/set', '#/set/BE613332', '#/set/123', '#/set/be613332/learn/x', '#/note/../x']) {
       expect(parseRoute(hash), hash).toEqual({ view: 'notfound' });

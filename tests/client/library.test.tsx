@@ -222,7 +222,7 @@ describe('library page', () => {
     setup({ sets: [rivers] });
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'river' } });
     expect(screen.getByText('2 of 5')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+    fireEvent.click(screen.getByRole('button', { name: /Notes/ }));
     expect(screen.getByText('1 of 4')).toBeTruthy();
   });
 
@@ -258,22 +258,43 @@ describe('library page', () => {
     })!;
     setup({ sets: [makeSet('Rivers')] });
     const tabs = screen.getByRole('group', { name: 'Filter by type' });
-    fireEvent.click(within(tabs).getByRole('button', { name: 'Notes' }));
+    // Each chip carries its count for this folder.
+    expect(within(tabs).getByRole('button', { name: /All 3/ })).toBeTruthy();
+    expect(within(tabs).getByRole('button', { name: /Notes 1/ })).toBeTruthy();
+    expect(within(tabs).getByRole('button', { name: /Study sets 1/ })).toBeTruthy();
+    expect(within(tabs).getByRole('button', { name: /Quizzes 1/ })).toBeTruthy();
+    fireEvent.click(within(tabs).getByRole('button', { name: /Notes/ }));
     expect(screen.getByText('Sunlight notes')).toBeTruthy();
     expect(screen.queryByText('Rivers')).toBeNull();
-    fireEvent.click(within(tabs).getByRole('button', { name: 'Quizzes' }));
+    fireEvent.click(within(tabs).getByRole('button', { name: /Quizzes/ }));
     expect(screen.getByText('Cell quiz')).toBeTruthy();
-    fireEvent.click(within(tabs).getByRole('button', { name: 'All' }));
+    fireEvent.click(within(tabs).getByRole('button', { name: /^All/ }));
     expect(screen.getByText('Rivers')).toBeTruthy();
     void note;
     void quiz;
+  });
+
+  it('remembers the type filter on this device', () => {
+    createNote({ title: 'Sunlight notes', body: 'plants' });
+    const { props, view } = setup({ sets: [makeSet('Rivers')] });
+    const tabs = screen.getByRole('group', { name: 'Filter by type' });
+    fireEvent.click(within(tabs).getByRole('button', { name: /Notes/ }));
+    expect(localStorage.getItem('blanklearn:library-filter')).toBe('note');
+    // A fresh library visit starts on the remembered filter.
+    view.unmount();
+    setup({ sets: [makeSet('Rivers')] });
+    const tabsAgain = screen.getByRole('group', { name: 'Filter by type' });
+    expect(within(tabsAgain).getByRole('button', { name: /Notes/ })).toHaveProperty('ariaPressed', 'true');
+    expect(screen.getByText('Sunlight notes')).toBeTruthy();
+    expect(screen.queryByText('Rivers')).toBeNull();
+    void props;
   });
 
   it('shows a search match of another type instead of saying nothing matches', () => {
     createNote({ title: 'Sunlight notes', body: 'plants' });
     setup({ sets: [makeSet('Rivers'), makeSet('Atoms'), makeSet('Poems'), makeSet('Rocks')] });
     const tabs = screen.getByRole('group', { name: 'Filter by type' });
-    fireEvent.click(within(tabs).getByRole('button', { name: 'Notes' }));
+    fireEvent.click(within(tabs).getByRole('button', { name: /Notes/ }));
     fireEvent.change(screen.getByLabelText('Search library'), { target: { value: 'Rivers' } });
     expect(screen.getByText('Rivers')).toBeTruthy();
     expect(screen.queryByText(/Nothing matches/)).toBeNull();
@@ -287,7 +308,7 @@ describe('library page', () => {
     const atoms = makeSet('Atoms', chemistry.id);
     const { props, view } = setup({ folderId: biology.id, sets: [rivers, atoms] });
     const tabs = screen.getByRole('group', { name: 'Filter by type' });
-    fireEvent.click(within(tabs).getByRole('button', { name: 'Notes' }));
+    fireEvent.click(within(tabs).getByRole('button', { name: /Notes/ }));
     expect(screen.getByText('Sunlight notes')).toBeTruthy();
     view.rerender(<LibraryPage {...props} folderId={chemistry.id} sets={[rivers, atoms]} />);
     expect(screen.getByText('Atoms')).toBeTruthy();
@@ -723,9 +744,9 @@ describe('moving and deleting rows', () => {
     const row = screen.getByText('Cells talk').closest('li')!;
     expect(row.textContent).toContain('2 slides');
     const tabs = screen.getByRole('group', { name: 'Filter by type' });
-    fireEvent.click(within(tabs).getByRole('button', { name: 'Presentations' }));
+    fireEvent.click(within(tabs).getByRole('button', { name: /Presentations/ }));
     expect(screen.queryByText('Rivers')).toBeNull();
-    fireEvent.click(within(tabs).getByRole('button', { name: 'All' }));
+    fireEvent.click(within(tabs).getByRole('button', { name: /^All/ }));
     fireEvent.change(screen.getByLabelText('Search library'), { target: { value: 'membrane' } });
     expect(screen.getByText('Cells talk')).toBeTruthy();
     expect(screen.queryByText('Rivers')).toBeNull();

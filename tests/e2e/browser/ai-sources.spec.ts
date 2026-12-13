@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { connectMock } from './helpers';
+import { MOCK_ORIGIN, connectMock } from './helpers';
 
 /**
  * AI sources (issue #294) against the mock AI server, silently: the suite
@@ -29,10 +29,10 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function mockRequests(page: Page): Promise<Array<{ url: string; body: string }>> {
-  const entries = await page.evaluate(async () => {
-    const response = await fetch('http://127.0.0.1:4319/__requests');
+  const entries = await page.evaluate(async (origin) => {
+    const response = await fetch(`${origin}/__requests`);
     return (await response.json()) as Array<{ url: string; body?: unknown }>;
-  });
+  }, MOCK_ORIGIN);
   return entries.map((entry) => ({
     url: entry.url,
     body: typeof entry.body === 'string' ? entry.body : JSON.stringify(entry.body ?? '')
@@ -45,9 +45,9 @@ async function chatCount(page: Page): Promise<number> {
 
 async function setup(page: Page, modelId: string): Promise<void> {
   await connectMock(page, modelId);
-  await page.evaluate(async () => {
-    await fetch('http://127.0.0.1:4319/__reset', { method: 'POST' });
-  });
+  await page.evaluate(async (origin) => {
+    await fetch(`${origin}/__reset`, { method: 'POST' });
+  }, MOCK_ORIGIN);
   await page.goto('/#/create');
 }
 
@@ -80,7 +80,12 @@ test('photo becomes notes, cards and a quiz in one Make, and saves', async ({ pa
   expect(lastChat?.body).toContain('image_url');
 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText(/1 set in this browser · 1 note · 1 quiz/)).toBeVisible({ timeout: 15_000 });
+  // The Make screen stays put and links to each saved item.
+  const saved = page.getByLabel('Saved items');
+  await expect(saved.getByRole('link', { name: 'Open notes' })).toBeVisible({ timeout: 15_000 });
+  await expect(saved.getByRole('link', { name: 'Open flashcards' })).toBeVisible();
+  await expect(saved.getByRole('link', { name: 'Open quiz' })).toBeVisible();
+  await expect(saved.getByRole('link', { name: 'Open transcript' })).toHaveCount(0);
 });
 
 test('a model that cannot take pictures is refused before anything is sent', async ({ page }) => {
@@ -148,4 +153,11 @@ test('a microphone recording becomes a transcript note plus notes, cards and a q
   await expect(page.getByRole('region', { name: 'Notes' })).toContainText('makes ATP');
   const lastChat = (await mockRequests(page)).filter((r) => r.url === '/v1/chat/completions').at(-1);
   expect(lastChat?.body).toContain('input_audio');
+
+  // The transcript saves as its own note, linked beside the study notes.
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const saved = page.getByLabel('Saved items');
+  await expect(saved.getByRole('link', { name: 'Open notes' })).toBeVisible({ timeout: 15_000 });
+  await saved.getByRole('link', { name: 'Open transcript' }).click();
+  await expect(page.getByText('Ribosomes make proteins').first()).toBeVisible();
 });

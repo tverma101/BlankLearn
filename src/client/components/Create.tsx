@@ -10,16 +10,19 @@ import {
   creationTitle,
   EMPTY_CREATE,
   loadCreations,
+  MAKE_PRESETS,
   makeJsonSchema,
   MAKE_PARTS,
   newCreation,
   parseMakeReply,
   PART_LABELS,
   partsOf,
+  presetForParts,
   saveCreations,
   type CreateKind,
   type CreateState,
   type Creation,
+  type MadeSaved,
   type MakePart
 } from '../ai/create';
 import { referenceBlock, type AiReference } from '../ai/references';
@@ -28,8 +31,10 @@ import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, streamChat, supportsJsonSchema } from '../ai/providers';
 import { copyText } from '../exportAnki';
 import { noteMarkdown, noteStore, noteTitle } from '../notes';
+import { deckStore, type Deck } from '../decks';
 import type { CardPair } from '../cardIO';
-import type { QuizQuestion } from '../quizzes';
+import { quizStore, type Quiz, type QuizQuestion } from '../quizzes';
+import type { SlidesSpec } from '../visuals/artifacts/design';
 import { summarize, today } from '../progress';
 import { loadProgress } from '../studyStore';
 import { AddConnection, isReady, KeyForm } from './AiConnections';
@@ -41,6 +46,7 @@ import ModelPicker from './ModelPicker';
 import PrivacyNote from './PrivacyNote';
 import QuizPreview from './QuizPreview';
 import ReferencePicker from './ReferencePicker';
+import { MODES } from './StudySet';
 import '../styles/make.css';
 
 /** Paste guard for the topic box; the full notes path is the reference picker. */
@@ -54,13 +60,16 @@ export type MadeWithAi = {
   quiz?: QuizQuestion[];
   /** Verbatim transcript of an audio/video source; saved as its own editable note beside the notes. */
   transcript?: string;
+  slides?: SlidesSpec;
 };
 
 type Props = {
   sets: readonly EditorSet[];
-  /** Start from this saved set, or this note. */
+  /** Start from this saved set, this note, this quiz or this presentation. */
   startSetId: string | null;
   startNoteId: string | null;
+  startQuizId?: string | null;
+  startDeckId?: string | null;
   /** Folder chosen when the learner came from one. */
   startFolderId: string | null;
   ai: AiSettings;
@@ -68,11 +77,50 @@ type Props = {
   onManage: () => void;
   onPrivacy: () => void;
   /** Save everything kept, in one go. Parts the learner unticked or that came out empty are absent. */
-  onSave: (made: MadeWithAi) => Promise<void>;
+  onSave: (made: MadeWithAi) => Promise<MadeSaved | null>;
   onAddCards: (setId: string, cards: CardPair[]) => void;
 };
 
-const DEFAULT_KEEP = { notes: true, cards: true, quiz: true, tricks: true, transcript: true };
+const DEFAULT_KEEP = { notes: true, cards: true, quiz: true, slides: true, tricks: true, transcript: true };
+
+/** A quiz as study text for the AI: each question with its choices, the right one named. */
+function quizSourceText(quiz: Quiz): string {
+  const lines = [`# ${quiz.title}`];
+  quiz.questions.forEach((q, i) => {
+    lines.push('', `${i + 1}. ${q.prompt}`);
+    q.choices.forEach((choice, j) => lines.push(`   - ${choice}${j === q.answer ? ' (right answer)' : ''}`));
+    if (q.why) lines.push(`   Why: ${q.why}`);
+  });
+  return lines.join('\n');
+}
+
+/** A presentation as study text for the AI: every slide's words, in order. */
+function deckSourceText(deck: Deck): string {
+  const lines = [`# ${deck.title}`];
+  for (const slide of deck.slides) {
+    lines.push('', `## ${slide.title || slide.layout}`);
+    if (slide.subtitle) lines.push(slide.subtitle);
+    for (const point of slide.points) lines.push(`- ${point}`);
+    if (slide.body) lines.push(slide.body);
+    if (slide.quote) lines.push(`> ${slide.quote}${slide.by ? ` — ${slide.by}` : ''}`);
+    if (slide.big) lines.push(slide.big);
+  }
+  return lines.join('\n');
+}
+
+/** What a slide carries, as one short line for the preview list. */
+function slideSummary(slide: SlidesSpec['slides'][number]): string {
+  const visual = /^```([^\n]*)/.exec(slide.visual ?? '')?.[1]?.trim();
+  const bits = [
+    slide.subtitle,
+    ...slide.points,
+    slide.body,
+    slide.quote ? `“${slide.quote}”${slide.by ? ` — ${slide.by}` : ''}` : '',
+    slide.big,
+    visual ? `Picture: ${visual}` : ''
+  ].filter(Boolean);
+  return bits.join(' · ');
+}
 
 function kindForParts(parts: readonly MakePart[]): CreateKind {
   if (parts.length === 1 && parts[0] === 'notes') return 'notes';
@@ -97,8 +145,10 @@ function KeepHead({ title, checked, onChange }: { title: string; checked: boolea
  * to make, press Make, check what arrived, press Save. One request makes
  * notes, flashcards and a quiz together, in that order.
  */
-export default function Create({ sets, startSetId, startNoteId, startFolderId, ai, onAiChange, onManage, onPrivacy, onSave, onAddCards }: Props) {
+export default function Create({ sets, startSetId, startNoteId, startQuizId = null, startDeckId = null, startFolderId, ai, onAiChange, onManage, onPrivacy, onSave, onAddCards }: Props) {
   const notesAll = noteStore.useAll();
+  const quizzesAll = quizStore.useAll();
+  const decksAll = deckStore.useAll();
   const initial = useRef<Creation[] | null>(null);
   if (initial.current === null) initial.current = loadCreations();
   const [creations, setCreations] = useState<Creation[]>(initial.current);
@@ -106,12 +156,16 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
   const [state, setState] = useState<CreateState>(() => {
     const saved = initial.current?.[0]?.state ?? EMPTY_CREATE;
     const base = { ...saved, parts: partsOf(saved) };
-    if (startSetId && sets.some((s) => s.id === startSetId)) return { ...base, setId: startSetId, noteId: null, folderId: startFolderId ?? saved.folderId ?? null };
-    if (startNoteId && notesAll.some((n) => n.id === startNoteId)) return { ...base, setId: null, noteId: startNoteId, folderId: startFolderId ?? saved.folderId ?? null };
+    if (startSetId && sets.some((s) => s.id === startSetId)) return { ...base, setId: startSetId, noteId: null, quizId: null, deckId: null, folderId: startFolderId ?? saved.folderId ?? null };
+    if (startNoteId && notesAll.some((n) => n.id === startNoteId)) return { ...base, setId: null, noteId: startNoteId, quizId: null, deckId: null, folderId: startFolderId ?? saved.folderId ?? null };
+    if (startQuizId && quizzesAll.some((q) => q.id === startQuizId)) return { ...base, setId: null, noteId: null, quizId: startQuizId, deckId: null, folderId: startFolderId ?? saved.folderId ?? null };
+    if (startDeckId && decksAll.some((d) => d.id === startDeckId)) return { ...base, setId: null, noteId: null, quizId: null, deckId: startDeckId, folderId: startFolderId ?? saved.folderId ?? null };
     return {
       ...base,
       setId: base.setId && sets.some((s) => s.id === base.setId) ? base.setId : null,
       noteId: base.noteId && notesAll.some((n) => n.id === base.noteId) ? base.noteId : null,
+      quizId: base.quizId && quizzesAll.some((q) => q.id === base.quizId) ? base.quizId : null,
+      deckId: base.deckId && decksAll.some((d) => d.id === base.deckId) ? base.deckId : null,
       folderId: startFolderId ?? saved.folderId ?? null
     };
   });
@@ -122,6 +176,7 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
   const [refine, setRefine] = useState('');
   const [copied, setCopied] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [savedLinks, setSavedLinks] = useState<MadeSaved | null>(null);
   const [keep, setKeep] = useState(DEFAULT_KEEP);
   const [chosenCards, setChosenCards] = useState<CardPair[]>([]);
   const [session, setSession] = useState(0);
@@ -142,6 +197,8 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
   const resolvedModelInfo = resolved ? modelInfo(resolved.connection, resolved.model) : undefined;
   const set = sets.find((s) => s.id === state.setId) ?? null;
   const note = notesAll.find((n) => n.id === state.noteId) ?? null;
+  const quiz = quizzesAll.find((q) => q.id === state.quizId) ?? null;
+  const deck = decksAll.find((d) => d.id === state.deckId) ?? null;
   const parts = partsOf(state);
   const partsKey = parts.join(',');
   const structured = Boolean(resolved && supportsJsonSchema(resolved.connection.type, resolved.model, resolvedModelInfo));
@@ -150,7 +207,11 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
     ? { title: set.title, sourceMarkdown: set.sourceMarkdown }
     : note
       ? { title: noteTitle(note), sourceMarkdown: noteMarkdown(note) }
-      : null;
+      : quiz
+        ? { title: quiz.title, sourceMarkdown: quizSourceText(quiz) }
+        : deck
+          ? { title: deck.title, sourceMarkdown: deckSourceText(deck) }
+          : null;
   const result = [...state.turns].reverse().find((t) => t.role === 'assistant')?.content ?? null;
   const shown = streaming ?? result;
   const assistantCount = state.turns.filter((t) => t.role === 'assistant').length;
@@ -181,13 +242,14 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
     lastAssistantCount.current = assistantCount;
     setKeep(DEFAULT_KEEP);
     setSavedMsg(null);
+    setSavedLinks(null);
     setSaveError(null);
   }, [assistantCount]);
 
   useEffect(() => {
     if (creationId) {
       setCreations((list) => list.map((c) => (c.id === creationId ? { ...c, title: creationTitle(state), updatedAt: Date.now(), state } : c)));
-    } else if (state.turns.length || state.topic.trim() || state.setId || state.noteId) {
+    } else if (state.turns.length || state.topic.trim() || state.setId || state.noteId || state.quizId || state.deckId) {
       const made = newCreation(state);
       setCreationId(made.id);
       setCreations((list) => [made, ...list].slice(0, 40));
@@ -199,17 +261,25 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
   }, [creations]);
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(() => {
-    if (startSetId && sets.some((s) => s.id === startSetId)) setState((s) => ({ ...s, setId: startSetId, noteId: null }));
+    if (startSetId && sets.some((s) => s.id === startSetId)) setState((s) => ({ ...s, setId: startSetId, noteId: null, quizId: null, deckId: null }));
   }, [startSetId, sets]);
   useEffect(() => {
-    if (startNoteId && notesAll.some((n) => n.id === startNoteId)) setState((s) => ({ ...s, noteId: startNoteId, setId: null }));
+    if (startNoteId && notesAll.some((n) => n.id === startNoteId)) setState((s) => ({ ...s, noteId: startNoteId, setId: null, quizId: null, deckId: null }));
   }, [startNoteId, notesAll]);
+  useEffect(() => {
+    if (startQuizId && quizzesAll.some((q) => q.id === startQuizId)) setState((s) => ({ ...s, quizId: startQuizId, setId: null, noteId: null, deckId: null }));
+  }, [startQuizId, quizzesAll]);
+  useEffect(() => {
+    if (startDeckId && decksAll.some((d) => d.id === startDeckId)) setState((s) => ({ ...s, deckId: startDeckId, setId: null, noteId: null, quizId: null }));
+  }, [startDeckId, decksAll]);
   useEffect(() => {
     if (startFolderId) setState((s) => (s.folderId === startFolderId ? s : { ...s, folderId: startFolderId }));
   }, [startFolderId]);
 
   const update = (patch: Partial<CreateState>) => setState((s) => ({ ...s, ...patch }));
-  const sentReferences = references.filter((r) => !(set && r.id === `set:${set.id}`) && !(note && r.id === `note:${note.id}`));
+  const sentReferences = references.filter(
+    (r) => !(set && r.id === `set:${set.id}`) && !(note && r.id === `note:${note.id}`) && !(quiz && r.id === `quiz:${quiz.id}`) && !(deck && r.id === `deck:${deck.id}`)
+  );
   const createSystem = `${systemPrompt(attached)}${sentReferences.length ? `\n\n${referenceBlock(sentReferences)}` : ''}`;
   const estimate = resolved
     ? estimateContext({
@@ -217,7 +287,22 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
         // Make always starts afresh with this one message, so the size of an
         // older creation still on screen must not block it.
         messages: [
-          { role: 'user', content: createPrompt({ count: state.count, topic: state.topic, notesTitle: set?.title ?? null, noteTitle: note ? noteTitle(note) : null, parts, references: sentReferences }, replyFormat) }
+          {
+            role: 'user',
+            content: createPrompt(
+              {
+                count: state.count,
+                topic: state.topic,
+                notesTitle: set?.title ?? null,
+                noteTitle: note ? noteTitle(note) : null,
+                quizTitle: quiz?.title ?? null,
+                deckTitle: deck?.title ?? null,
+                parts,
+                references: sentReferences
+              },
+              replyFormat
+            )
+          }
         ],
         maxOutputTokens: MAX_REPLY_TOKENS,
         info: resolvedModelInfo
@@ -235,6 +320,7 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
     setSaveError(null);
     setCopied(false);
     setSavedMsg(null);
+    setSavedLinks(null);
     setStreaming('');
     const controller = new AbortController();
     abort.current = controller;
@@ -330,6 +416,8 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
               topic: state.topic,
               notesTitle: set?.title ?? null,
               noteTitle: note ? noteTitle(note) : null,
+              quizTitle: quiz?.title ?? null,
+              deckTitle: deck?.title ?? null,
               parts,
               missed,
               references: sentReferences
@@ -350,6 +438,7 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
     setChosenCards([]);
     setKeep(DEFAULT_KEEP);
     setSavedMsg(null);
+    setSavedLinks(null);
     setSaveError(null);
   };
 
@@ -370,7 +459,7 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
     activeRun.current = null;
     setStreaming(null);
     setCreationId(null);
-    setState({ ...EMPTY_CREATE, setId: state.setId, noteId: state.noteId, folderId: state.folderId, parts: [...parts] });
+    setState({ ...EMPTY_CREATE, setId: state.setId, noteId: state.noteId, quizId: state.quizId, deckId: state.deckId, folderId: state.folderId, parts: [...parts] });
     setRefine('');
     setError(null);
     setCopied(false);
@@ -385,14 +474,19 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
   };
 
   const hasSource =
-    Boolean(set || note) ||
+    Boolean(set || note || quiz || deck) ||
     references.some((r) => r.text.trim()) ||
     references.some((r) => Boolean(r.images?.length || r.audio?.length || r.videoUrl));
   const canMake = ready && streaming === null && !creating && parts.length > 0 && !estimate?.over && (hasSource || Boolean(state.topic.trim()));
   const defaultTitle =
-    state.topic.trim().split('\n')[0]?.replace(/\s+/g, ' ').slice(0, 60) || set?.title || (note ? noteTitle(note) : '') || 'Untitled';
+    state.topic.trim().split('\n')[0]?.replace(/\s+/g, ' ').slice(0, 60) ||
+    set?.title ||
+    (note ? noteTitle(note) : '') ||
+    quiz?.title ||
+    deck?.title ||
+    'Untitled';
   const titleValue = state.title?.trim() || defaultTitle;
-  const fromValue = note ? `note:${note.id}` : set ? `set:${set.id}` : '';
+  const fromValue = note ? `note:${note.id}` : quiz ? `quiz:${quiz.id}` : deck ? `deck:${deck.id}` : set ? `set:${set.id}` : '';
 
   const save = async () => {
     if (savingRef.current) return;
@@ -405,7 +499,8 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
     const cardsOut = keep.cards && parts.includes('cards') && chosenCards.length ? chosenCards : undefined;
     const quizOut = keep.quiz && parts.includes('quiz') && quizLocal.length ? quizLocal : undefined;
     const transcriptOut = keep.transcript && parsed?.transcript?.trim() ? parsed.transcript : '';
-    if (!notesOut && !cardsOut && !quizOut && !transcriptOut) {
+    const slidesOut = keep.slides && parts.includes('slides') ? parsed?.slides ?? undefined : undefined;
+    if (!notesOut && !cardsOut && !quizOut && !transcriptOut && !slidesOut) {
       setSaveError('Nothing to save yet. Keep at least one part above.');
       return;
     }
@@ -413,15 +508,17 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
     savingRef.current = true;
     setSaving(true);
     try {
-      await onSave({
+      const saved = await onSave({
         title: titleValue,
         folderId: state.folderId ?? null,
         ...(notesOut ? { notes: notesOut } : {}),
         ...(cardsOut ? { cards: cardsOut } : {}),
         ...(quizOut ? { quiz: quizOut } : {}),
-        ...(transcriptOut ? { transcript: transcriptNoteMarkdown(titleValue, transcriptOut) } : {})
+        ...(transcriptOut ? { transcript: transcriptNoteMarkdown(titleValue, transcriptOut) } : {}),
+        ...(slidesOut ? { slides: slidesOut } : {})
       });
       setSavedMsg('Saved.');
+      setSavedLinks(saved);
     } catch {
       setSaveError('Saving did not work. Nothing was saved; try again.');
     } finally {
@@ -430,12 +527,20 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
     }
   };
 
+  const undoSaved = () => {
+    if (!savedLinks) return;
+    const removed = savedLinks.undo();
+    setSavedLinks(null);
+    setSavedMsg(removed ? 'Undone.' : 'Those items have changed since they were saved, so nothing was removed.');
+  };
+
   const showNotes = Boolean(parsed?.notes) || (streaming !== null && parts.includes('notes'));
   const showTricks = Boolean(parsed?.tricks);
   const showTranscript = Boolean(parsed?.transcript);
   const showCards = parts.includes('cards') && (Boolean(parsed?.cards.length) || streaming !== null);
   const showQuiz = parts.includes('quiz') && (quizLocal.length > 0 || Boolean(parsed?.quiz) || streaming !== null);
-  const showAnySection = showNotes || showTricks || showTranscript || showCards || showQuiz;
+  const showSlides = parts.includes('slides') && (Boolean(parsed?.slides) || streaming !== null);
+  const showAnySection = showNotes || showTricks || showTranscript || showCards || showQuiz || showSlides;
 
   return (
     <section className="create make" aria-labelledby="create-heading">
@@ -474,7 +579,7 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
 
       {!resolved ? (
         <div className="create-connect card">
-          <p>Connect your own AI account to make notes, flashcards and quizzes together. Everything else in BlankLearn works without it.</p>
+          <p>Connect your own AI account to make notes, flashcards, a quiz and a presentation together. Everything else in BlankLearn works without it.</p>
           <AddConnection ai={ai} onChange={onAiChange} />
           <p className="meta">
             <PrivacyNote kind="keys" onDetails={onPrivacy} />
@@ -518,13 +623,17 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
               options={[
                 { value: '', label: 'A topic or pasted text' },
                 ...notesAll.map((n) => ({ value: `note:${n.id}`, label: noteTitle(n), group: 'Your notes' })),
-                ...sets.map((s) => ({ value: `set:${s.id}`, label: s.title, group: 'Your sets' }))
+                ...sets.map((s) => ({ value: `set:${s.id}`, label: s.title, group: 'Your sets' })),
+                ...quizzesAll.map((q) => ({ value: `quiz:${q.id}`, label: q.title, group: 'Your quizzes' })),
+                ...decksAll.map((d) => ({ value: `deck:${d.id}`, label: d.title, group: 'Your presentations' }))
               ]}
               value={fromValue}
               onChange={(value) => {
-                if (value.startsWith('note:')) update({ noteId: value.slice(5), setId: null });
-                else if (value.startsWith('set:')) update({ setId: value.slice(4), noteId: null });
-                else update({ setId: null, noteId: null });
+                if (value.startsWith('note:')) update({ noteId: value.slice(5), setId: null, quizId: null, deckId: null });
+                else if (value.startsWith('set:')) update({ setId: value.slice(4), noteId: null, quizId: null, deckId: null });
+                else if (value.startsWith('quiz:')) update({ quizId: value.slice(5), setId: null, noteId: null, deckId: null });
+                else if (value.startsWith('deck:')) update({ deckId: value.slice(5), setId: null, noteId: null, quizId: null });
+                else update({ setId: null, noteId: null, quizId: null, deckId: null });
               }}
             />
           </div>
@@ -535,6 +644,19 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
             label="Attach files"
             guard={resolved ? { provider: resolved.connection.type, model: resolved.model } : undefined}
           />
+          <div className="make-presets" role="group" aria-label="Presets">
+            {MAKE_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="btn btn-outline btn-sm"
+                aria-pressed={presetForParts(parts) === preset.id}
+                onClick={() => update({ parts: [...preset.parts] })}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
           <fieldset className="make-parts">
             <legend className="make-word">Make</legend>
             {MAKE_PARTS.map((part) => (
@@ -701,6 +823,25 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
               />
             </section>
           )}
+          {showSlides && (
+            <section className="make-section" aria-label="Presentation">
+              <KeepHead title="Presentation" checked={keep.slides} onChange={(v) => setKeep((k) => ({ ...k, slides: v }))} />
+              {parsed?.slides ? (
+                <ol className="make-slides">
+                  {parsed.slides.slides.map((slide, i) => (
+                    <li key={i} className="make-slide">
+                      <span className="make-slide-title">
+                        {i + 1}. {slide.title || slide.layout}
+                      </span>
+                      {slideSummary(slide) && <span className="meta make-slide-summary">{slideSummary(slide)}</span>}
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="meta">Writing the presentation…</p>
+              )}
+            </section>
+          )}
           {!showAnySection && shown && <Markdown text={shown} live={streaming !== null} />}
 
           {streaming === null && (
@@ -719,6 +860,50 @@ export default function Create({ sets, startSetId, startNoteId, startFolderId, a
                 <span className="meta" role="status">
                   {savedMsg}
                 </span>
+              )}
+            </div>
+          )}
+          {savedLinks && (
+            <div className="make-saved" aria-label="Saved items">
+              <div className="make-saved-links">
+                {savedLinks.noteId && (
+                  <a className="btn btn-outline btn-sm" href={`#/note/${savedLinks.noteId}`}>
+                    Open notes
+                  </a>
+                )}
+                {savedLinks.transcriptNoteId && (
+                  <a className="btn btn-outline btn-sm" href={`#/note/${savedLinks.transcriptNoteId}`}>
+                    Open transcript
+                  </a>
+                )}
+                {savedLinks.setId && (
+                  <a className="btn btn-outline btn-sm" href={`#/set/${savedLinks.setId}`}>
+                    Open flashcards
+                  </a>
+                )}
+                {savedLinks.quizId && (
+                  <a className="btn btn-outline btn-sm" href={`#/quiz/${savedLinks.quizId}`}>
+                    Open quiz
+                  </a>
+                )}
+                {savedLinks.deckId && (
+                  <a className="btn btn-outline btn-sm" href={`#/deck/${savedLinks.deckId}`}>
+                    Open presentation
+                  </a>
+                )}
+                <button type="button" className="btn btn-link btn-sm" onClick={undoSaved}>
+                  Undo save
+                </button>
+              </div>
+              {savedLinks.setId && (
+                <div className="make-saved-modes">
+                  <span className="meta">Study the set:</span>
+                  {MODES.map((mode) => (
+                    <a key={mode.id} className="btn btn-outline btn-sm" href={`#/set/${savedLinks.setId}/${mode.id}`}>
+                      {mode.label}
+                    </a>
+                  ))}
+                </div>
               )}
             </div>
           )}

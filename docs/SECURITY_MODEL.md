@@ -233,6 +233,32 @@ side panel while studying). It never touches the cloze engine, grading or answer
   chat message the learner could have typed, or follows an `internalRoute`
   address already checked against saved ids. Neither saves anything by
   itself; any resulting save still goes through the checked tools above.
+- **Citations are checked in code, never trusted (#295).** When the learner
+  attaches notes, the model is asked to quote the exact words it relies on
+  as `[[cite: …]]`. The app then verifies, locally, that the quoted text
+  really occurs in the learner's saved notes or sets (whitespace-collapsed
+  and insensitive to Markdown marks and math dollars, so a quote copied
+  without `**` still matches). A verified quote becomes a Source button
+  that opens the note with that passage highlighted; a quote found nowhere
+  is shown as an “Unverified citation”, never as a link. The check reads
+  only this browser's library and sends nothing anywhere.
+- **Rubric marking is advice only, under the #168 rules above (#295).** The
+  panel lists exactly what will be sent (the answer, the rubric, and the
+  attached notes when present) and sends it to the learner's own provider
+  only when they press Mark. Per-criterion verdicts are advisory, must
+  cover exactly the rubric's criteria, and are validated strictly; the
+  result states it changes no score, attempt or schedule, and errors or
+  cancellation record nothing.
+- **Tutor mode** asks instead of telling (#295). Missed-card context (the
+  learner's own card terms and definitions, counted from local progress)
+  reaches the provider only through the learner's Tutor button on a note,
+  the tutor starter they send, or the existing `get_weak_spots` tool —
+  never unasked, and tutor mode records nothing.
+- **Audio overviews** are read aloud by the browser's `speechSynthesis`
+  (#295): no server, no cost, and nothing leaves the device. A script
+  generated in chat rides an ordinary learner-sent message, like any other
+  reply; the on-device script built from a note sends nothing. The controls
+  are hidden where the browser has no speech voice.
 - **Tool calling (AI-4, #46)** runs in the browser (`src/client/ai/agent.ts`).
   Tools go only to models known to support them (`toolSupport` in
   `src/client/ai/connections.ts`; what the model list reports wins, native
@@ -362,6 +388,50 @@ side panel while studying). It never touches the cloze engine, grading or answer
   already sets because the key is the learner's own and stays on their device.
 - Tests: `tests/client/ai.test.ts` and `tests/client/screens.test.tsx` check
   that the key is never in storage, cookies, the address or any `/api/` request.
+
+## Share links (#291, first step)
+
+A set, note, quiz or presentation can be shared by link with the content
+inside the URL fragment (`#/shared/<payload>`), so it never reaches any
+server and needs no account. The dialog says so plainly before the link is
+copied: anyone with the link can see the content, and it isn’t stored
+anywhere.
+
+- **Format (v1, `src/client/share.ts`).** The item’s content as JSON,
+  deflated, checksummed (CRC-32) and base64url-encoded behind a `v1.`
+  prefix. Payloads are capped at 32,000 characters — well under browser
+  URL limits, short enough to survive chat and mail clients that truncate
+  longer links. Anything bigger is refused in the dialog with a pointer
+  to the file exports.
+- **Links are untrusted input.** Opening one inflates and validates the
+  payload strictly against the same limits the library stores use (note
+  and quiz text caps, at most 100 questions, at most 30 slides with their
+  field caps, a set’s 100 KB source limit and blank-override ranges, and
+  the known kinds, layouts and themes only). Unknown versions, tampered
+  or truncated payloads, oversized payloads and invalid content each get
+  a plain refusal and render nothing. Text renders through the same
+  Markdown and slide views as saved items — never raw HTML — so Markdown,
+  code and math spans survive intact and nothing in a link runs.
+- **Saving never overwrites.** “Save to my library” copies the item under
+  a fresh id (sets included) and changes nothing already saved.
+- **What a link carries.** Only the item’s own content: a set’s notes,
+  difficulty and blank picks; a note’s title and body; a quiz’s title and
+  questions; a presentation’s title, theme and slides. A quiz link
+  necessarily includes its answers and explanations, because taking the
+  quiz needs them — it is the owner’s own export, like the quiz CSV, and
+  the preview shows questions without marking any answer right. The
+  server rows above still govern BlankLearn’s own generate responses;
+  this touches none of them.
+- **What a link never carries.** AI keys, chats or memory, progress,
+  scores and card edits, folders, exam plans or any settings. Pictures
+  kept on the sender’s device (`media:` references) are not included:
+  both the dialog and the preview name this, and the preview never
+  fetches them.
+
+Tests: `tests/client/share.test.ts` (round trips, tampering, oversize,
+unknown versions, validation limits, fresh-id saves) and
+`tests/e2e/browser/share-link.spec.ts` (share a set, open it in a fresh
+context, save and study the copy).
 
 ## Saved data and backups
 

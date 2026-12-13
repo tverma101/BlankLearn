@@ -68,7 +68,7 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | Feature | Who has it | BlankLearn |
 |---|---|---|
 | Accounts and sync across devices | all | [#290](https://github.com/tverma101/BlankLearn/issues/290) |
-| Share links, public library | Quizlet, Anki, Knowt | [#291](https://github.com/tverma101/BlankLearn/issues/291) |
+| Share links | Quizlet, Anki, Knowt | Have by URL, no account or server; public library stays [#291](https://github.com/tverma101/BlankLearn/issues/291) |
 | Classes and assignments | Quizlet, Knowt | [#292](https://github.com/tverma101/BlankLearn/issues/292) |
 | Live games | Quizlet Live, Kahoot, Blooket, Gimkit | [#293](https://github.com/tverma101/BlankLearn/issues/293) |
 | Works offline, installs like an app | Quizlet, Anki | Have after one online visit; AI still needs its provider |
@@ -86,8 +86,10 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | 4. Smarter sources | Recordings, YouTube, photos, cited tutor | #294, #295 |
 | 5. Together | Accounts, sharing, classes, live games, phone and extension | #290 to #293, #296 |
 
-Phases 2 and 3 can run side by side once #275 and #276 land. Everything in
-phase 5 waits on #290, which waits for the real website and #276.
+Phases 2 and 3 can run side by side once #275 and #276 land. Everything else
+in phase 5 waits on #290, which waits for the real website and #276.
+Share-by-link (the first step of #291) needs no account and ships ahead of
+it; the public library still waits.
 
 ## Decisions made (2026-12-10)
 

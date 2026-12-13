@@ -2,7 +2,7 @@
  * One note as a page: a big title, Markdown you write with the text saved as
  * you type, and a Read view. A set is only made when you press its button.
  */
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { editNote, noteMarkdown, noteStore, noteTitle, type Note } from '../notes';
 import { capTextGrowth } from '../capText';
 import { fileStem } from '../cardIO';
@@ -15,7 +15,14 @@ import FolderPicker from './FolderPicker';
 import type { ToastValue } from './Toast';
 import Markdown from './Markdown';
 import { NotePrintSheet, PrintArea } from './PrintSheets';
+import { CITE_EVENT, clearPendingCitation, clearQuoteHighlight, highlightQuote, pendingCitation } from '../ai/citations';
+import { scriptFromMarkdown } from '../ai/audioOverview';
+import { showSpeechControls, useSpeechVoices } from '../speech';
+import AudioOverviewPlayer from './AudioOverviewPlayer';
 import '../styles/library.css';
+
+/** The share panel (and its compressor) loads only when Share link is pressed. */
+const ShareLinkDialog = lazy(() => import('./ShareLink'));
 
 /** Paste guard for the body box; a saved longer note can still be edited down. */
 const MAX_NOTE_BODY_CHARS = 1_000_000;
@@ -28,6 +35,8 @@ export type NotePageProps = {
   onMakeSet: (note: Note) => void;
   onOpenSet: (id: string) => void;
   onAsk?: (note: Note) => void;
+  onQuiz?: (note: Note) => void;
+  onTutor?: (note: Note) => void;
   onMakeWithAi?: (note: Note) => void;
   onDeleted: (note: Note) => void;
   showToast: (t: ToastValue) => void;
@@ -45,7 +54,7 @@ const wordCount = (text: string): number => {
 };
 
 export default function NotePage(props: NotePageProps) {
-  const { noteId, sets, onBack, onMakeSet, onOpenSet, onAsk, onMakeWithAi, onDeleted, showToast } = props;
+  const { noteId, sets, onBack, onMakeSet, onOpenSet, onAsk, onQuiz, onTutor, onMakeWithAi, onDeleted, showToast } = props;
   const notes = noteStore.useAll();
   const note = notes.find((n) => n.id === noteId);
   // Local text mirrors the store while typing. It starts from the store (never
@@ -54,10 +63,18 @@ export default function NotePage(props: NotePageProps) {
   const [title, setTitle] = useState(() => noteStore.get(noteId)?.title ?? '');
   const [body, setBody] = useState(() => noteStore.get(noteId)?.body ?? '');
   const [view, setView] = useState<'write' | 'read'>('write');
+  const [shareOpen, setShareOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const synced = useRef({ title: '', body: '' });
+  // A citation from Ask AI (#295): the passage to highlight once in Read view.
+  const [citeQuote, setCiteQuote] = useState<string | null>(null);
+  const [citeNotice, setCiteNotice] = useState<{ quote: string; found: boolean } | null>(null);
+  const [audioOn, setAudioOn] = useState(false);
+  const readRef = useRef<HTMLDivElement>(null);
+  const speechVoices = useSpeechVoices();
+  const speechVisible = showSpeechControls(speechVoices);
   // The app-wide banner explains a refused write and offers Retry; the
   // header must not claim the note is saved meanwhile.
   const saveProblem = useSaveProblem();
@@ -89,6 +106,50 @@ export default function NotePage(props: NotePageProps) {
     // Only ever follow the store into our own fields; local typing writes first.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note]);
+
+  // Arriving on this note from an Ask AI citation: switch to Read and
+  // highlight the passage; the chat may already be open behind us, hence
+  // the event as well as the stored pending citation.
+  useEffect(() => {
+    setCiteNotice(null);
+    const pending = pendingCitation();
+    if (pending?.noteId === noteId) {
+      setCiteQuote(pending.quote);
+      setView('read');
+    }
+    const onCite = (event: Event) => {
+      const detail = (event as CustomEvent<{ noteId?: unknown; quote?: unknown }>).detail;
+      const quote =
+        typeof detail?.quote === 'string' && detail.quote.trim() ? detail.quote : detail?.noteId === noteId ? pendingCitation()?.quote : undefined;
+      if (detail?.noteId === noteId && quote) {
+        setCiteQuote(quote);
+        setCiteNotice(null);
+        setView('read');
+      }
+    };
+    window.addEventListener(CITE_EVENT, onCite);
+    return () => window.removeEventListener(CITE_EVENT, onCite);
+  }, [noteId]);
+
+  useEffect(() => {
+    if (!citeQuote || view !== 'read') return;
+    const quote = citeQuote;
+    const run = () => {
+      const el = readRef.current;
+      const found = el ? highlightQuote(el, quote) !== null : false;
+      setCiteNotice({ quote, found });
+      setCiteQuote(null);
+      if (found) clearPendingCitation();
+    };
+    const raf = requestAnimationFrame(run);
+    return () => cancelAnimationFrame(raf);
+  }, [citeQuote, view]);
+
+  // The passage highlight belongs to this note's Read view: gone on Write or on leaving.
+  useEffect(() => {
+    if (view !== 'read') clearQuoteHighlight();
+  }, [view]);
+  useEffect(() => () => clearQuoteHighlight(), [noteId]);
 
   // Counting a 200KB body allocates a word array per keystroke (~0.8ms);
   // the count is display-only, so let React defer it off the typing path.
@@ -313,6 +374,19 @@ export default function NotePage(props: NotePageProps) {
         />
       </div>
 
+      {citeNotice && (
+        <p className="cite-notice" role="status">
+          <span>
+            {citeNotice.found
+              ? `Highlighted from Ask AI: “${citeNotice.quote.length > 80 ? `${citeNotice.quote.slice(0, 79)}…` : citeNotice.quote}”`
+              : 'That passage is no longer in this note. It may have been edited since the answer was given.'}
+          </span>
+          <button type="button" className="btn btn-link btn-sm" onClick={() => setCiteNotice(null)}>
+            Dismiss
+          </button>
+        </p>
+      )}
+
       {view === 'write' ? (
         <textarea
           ref={area}
@@ -335,7 +409,7 @@ export default function NotePage(props: NotePageProps) {
           }}
         />
       ) : body.trim() ? (
-        <div className="note-read">
+        <div className="note-read" ref={readRef}>
           <Markdown text={noteMarkdown({ title, body })} images />
         </div>
       ) : (
@@ -362,6 +436,21 @@ export default function NotePage(props: NotePageProps) {
             Ask AI
           </button>
         )}
+        {onQuiz && (
+          <button type="button" className="btn btn-outline" onClick={() => onQuiz(current())}>
+            Quiz me
+          </button>
+        )}
+        {onTutor && (
+          <button type="button" className="btn btn-outline" onClick={() => onTutor(current())}>
+            Tutor me
+          </button>
+        )}
+        {speechVisible && (
+          <button type="button" className="btn btn-outline" aria-pressed={audioOn} onClick={() => setAudioOn((on) => !on)}>
+            Audio overview
+          </button>
+        )}
         {onMakeWithAi && (
           <button type="button" className="btn btn-outline" onClick={() => onMakeWithAi(current())}>
             Make with AI
@@ -371,6 +460,9 @@ export default function NotePage(props: NotePageProps) {
           Make a presentation
         </button>
         <span className="grow" />
+        <button type="button" className="btn btn-outline" onClick={() => setShareOpen((open) => !open)} aria-expanded={shareOpen} aria-controls="share-link-panel">
+          Share link
+        </button>
         <button type="button" className="btn btn-link" onClick={printNote}>
           Print
         </button>
@@ -381,6 +473,14 @@ export default function NotePage(props: NotePageProps) {
           Delete
         </button>
       </div>
+      {shareOpen && (
+        <Suspense fallback={null}>
+          <ShareLinkDialog item={{ kind: 'note', title: current().title, body: current().body }} onClose={() => setShareOpen(false)} />
+        </Suspense>
+      )}
+      {audioOn && speechVisible && (
+        <AudioOverviewPlayer script={scriptFromMarkdown(noteMarkdown(current()), noteTitle(current()))} />
+      )}
       {printing && (
         <PrintArea>
           <NotePrintSheet markdown={noteMarkdown(current())} />

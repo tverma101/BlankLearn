@@ -6,8 +6,11 @@ import { MODES, type Mode, type StudySetState } from './components/StudySet';
 import { useToast } from './components/Toast';
 import { createFolder, type Folder } from './folders';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
-import { createQuiz, type Quiz, type QuizQuestion } from './quizzes';
-import { createBlankDeck, deckStore } from './decks';
+import { createQuiz, quizStore, type Quiz, type QuizQuestion } from './quizzes';
+import { createBlankDeck, createDeck, deckStore } from './decks';
+import type { MadeSaved } from './ai/create';
+import type { SlidesSpec } from './visuals/artifacts/design';
+import { clearProgress } from './studyStore';
 import { canonicalSetId, type RecentQuiz } from './recent';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
 import { SAMPLE_MARKDOWN } from './sample';
@@ -30,6 +33,7 @@ interface UseNavigationDeps {
   setPickUpHidden: (ids: string[]) => void;
   startQuiz: (text: string, level?: number, overrides?: import('../core/types').ManualOverrides, openMode?: Mode, targetSetId?: string) => Promise<boolean>;
   moveSets: (ids: readonly string[], folderId: string | null) => void;
+  updateRecent: (change: (list: RecentQuiz[]) => RecentQuiz[]) => void;
   saveCards: (pairs: CardPair[], title: string, folderId?: string | null) => Promise<string | null>;
   showToast: ShowToast;
   setImportOpen: (open: boolean) => void;
@@ -59,7 +63,7 @@ interface UseNavigationDeps {
  * mode lives in the exercise session; this hook drives it through deps.
  */
 export function useNavigation(deps: UseNavigationDeps) {
-  const { recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise, paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance } = deps;
+  const { recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise, paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance } = deps;
 
   // Where the learner is. The open set stays in memory while they visit other
   // screens, so Back (or the set in the sidebar) returns to it with answers intact.
@@ -72,8 +76,8 @@ export function useNavigation(deps: UseNavigationDeps) {
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(
     initialRoute.view === 'settings' ? (initialRoute.section ?? 'general') : 'general'
   );
-  /** What Make with AI starts from, when opened from a set, a note or a folder. */
-  const [createFrom, setCreateFrom] = useState<{ setId?: string | null; noteId?: string; folderId?: string | null }>({});
+  /** What Make with AI starts from, when opened from a set, note, quiz, presentation or folder. */
+  const [createFrom, setCreateFrom] = useState<{ setId?: string | null; noteId?: string; quizId?: string; deckId?: string; folderId?: string | null }>({});
   /** Where review's exit goes: the screen it was opened from. */
   const [reviewReturn, setReviewReturn] = useState<View>('home');
   const goTo = useCallback(
@@ -206,7 +210,13 @@ export function useNavigation(deps: UseNavigationDeps) {
     if (!old && isNew) moveSets([setId], note.folderId);
     noteStore.change(note.id, (n) => ({ ...n, setId }));
   };
-  /** Save what Make with AI made, then show it. */
+  /**
+   * Save what Make with AI made, in the chosen folder, and say what was saved
+   * (the Make screen links to each item and to every study mode for the set).
+   * The caller stays on screen; Undo takes the new items back out, but only
+   * while they are still exactly as saved, and a set that already existed
+   * keeps the cards this save added to it.
+   */
   const saveMade = async (made: {
     title: string;
     folderId: string | null;
@@ -214,8 +224,10 @@ export function useNavigation(deps: UseNavigationDeps) {
     cards?: CardPair[];
     quiz?: QuizQuestion[];
     transcript?: string;
-  }) => {
+    slides?: SlidesSpec;
+  }): Promise<MadeSaved | null> => {
     const { title, folderId } = made;
+    const setsBefore = new Set(recentRef.current.map((row) => row.id));
     const setId = made.cards?.length ? await saveCards(made.cards, title, folderId) : null;
     // saveCards already said why on screen; failing here keeps the result open to try again.
     if (made.cards?.length && !setId) throw new Error('The flashcards could not be saved.');
@@ -223,15 +235,41 @@ export function useNavigation(deps: UseNavigationDeps) {
     // An audio/video transcript saves as its own editable note, never folded into the study notes.
     const transcriptNote = made.transcript?.trim() ? createNote({ title: `${title} — transcript`, body: made.transcript, folderId }) : null;
     const quiz = made.quiz?.length ? createQuiz({ title, questions: made.quiz, folderId }) : null;
-    const saved = [note && 'notes', transcriptNote && 'transcript', setId && 'flashcards', quiz && 'quiz'].filter(Boolean);
-    if (!saved.length) return;
+    const deck = made.slides ? createDeck({ spec: { ...made.slides, title: title || made.slides.title }, folderId }) : null;
+    const saved = [note && 'notes', transcriptNote && 'transcript', setId && 'flashcards', quiz && 'quiz', deck && 'presentation'].filter(Boolean);
+    if (!saved.length) return null;
+    const setWasNew = Boolean(setId && !setsBefore.has(setId));
+    let undone = false;
+    const undo = (): boolean => {
+      if (undone) return false;
+      undone = true;
+      let removed = false;
+      if (note && noteStore.get(note.id)?.updatedAt === note.updatedAt) {
+        noteStore.remove(note.id);
+        removed = true;
+      }
+      if (transcriptNote && noteStore.get(transcriptNote.id)?.updatedAt === transcriptNote.updatedAt) {
+        noteStore.remove(transcriptNote.id);
+        removed = true;
+      }
+      if (quiz && quizStore.get(quiz.id)?.updatedAt === quiz.updatedAt) {
+        quizStore.remove(quiz.id);
+        removed = true;
+      }
+      if (deck && deckStore.get(deck.id)?.updatedAt === deck.updatedAt) {
+        deckStore.remove(deck.id);
+        removed = true;
+      }
+      if (setId && setWasNew) {
+        updateRecent((list) => list.filter((row) => row.id !== setId));
+        clearProgress(setId);
+        removed = true;
+      }
+      return removed;
+    };
     const folder = folders.find((f) => f.id === folderId)?.name ?? 'your library';
-    showToast({ text: `Saved ${saved.join(', ').replace(/, ([^,]*)$/, ' and $1')} to ${folder}.` });
-    if (saved.length > 1) openFolder(folderId);
-    else if (note) goTo('note', note.id);
-    else if (transcriptNote) goTo('note', transcriptNote.id);
-    else if (quiz) goTo('quiz', quiz.id);
-    else if (setId) openRouteRef.current({ view: 'set', setId, mode: 'overview' });
+    showToast({ text: `Saved ${saved.join(', ').replace(/, ([^,]*)$/, ' and $1')} to ${folder}.`, undo });
+    return { noteId: note?.id ?? null, transcriptNoteId: transcriptNote?.id ?? null, setId, quizId: quiz?.id ?? null, deckId: deck?.id ?? null, undo };
   };
   // What Ask AI's tools may read and write (AI-5, AI-6): the same data and paths the screens use.
   // Opening something again brings it back to Recent after Clear history, whichever way it was opened.
@@ -260,8 +298,8 @@ export function useNavigation(deps: UseNavigationDeps) {
   }, []);
   // Each screen gets its own history entry. A set gets its address once its notes are known.
   const routeKey =
-    // "Not found" leaves the address as typed, so it can be checked or fixed.
-    view === 'notfound'
+    // "Not found" and a shared link leave the address as typed, so it can be checked or fixed.
+    view === 'notfound' || view === 'shared'
       ? null
       : view === 'set'
         ? openSetId
@@ -331,6 +369,7 @@ export function useNavigation(deps: UseNavigationDeps) {
     else if (view === 'set' && openSetId) title = `${mode === 'overview' ? quizTitle : `${modeLabel} · ${quizTitle}`} · BlankLearn`;
     else if (view === 'review') title = 'Review · BlankLearn';
     else if (view === 'notfound') title = 'Page not found · BlankLearn';
+    else if (view === 'shared') title = 'Shared link · BlankLearn';
     else if (view === 'dashboard') title = 'Dashboard · BlankLearn';
     else if (view === 'ask') title = 'Ask AI · BlankLearn';
     else if (view === 'create') title = 'Make with AI · BlankLearn';

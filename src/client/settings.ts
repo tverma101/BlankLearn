@@ -61,7 +61,7 @@ export function saveAppearance(next: Appearance): void {
   mirrorAppearance(next);
 }
 
-/** The sidebar: labels on wide screens and icons below 1440px (auto), or always one or the other. */
+/** The sidebar: labels from 1100px up and icons below that (auto), or always one or the other. */
 export type NavStyle = 'auto' | 'labels' | 'icons';
 export const NAV_STYLES: readonly NavStyle[] = ['auto', 'labels', 'icons'];
 

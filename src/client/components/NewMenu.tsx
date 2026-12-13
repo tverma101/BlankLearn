@@ -78,7 +78,7 @@ export default function NewMenu({ onNote, onSet, onAi, onFolder, onPresentation 
 
   return (
     <>
-      <button ref={button} type="button" className="new-button" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={toggle} title="New">
+      <button ref={button} type="button" className="new-button" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label="New" data-tip="New" onClick={toggle}>
         <NavIcon name="new" />
         <span className="nav-label">New</span>
       </button>

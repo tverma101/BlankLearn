@@ -46,6 +46,9 @@ import { prepareCall, TOOLS, toolDefinitions, type ToolContext } from '../ai/too
 import { formatMemoryError, memorySuccess, visibleTools } from '../ai/memoryTools';
 import { applyMemoryOp, buildMemoryPromptFromSnapshot, buildSnapshot, loadMemoryState, restoreMemoryState, saveMemoryState, searchPastChats, useMemoryState } from '../ai/memory';
 import { explainerPhrase, looksLikeExplanation } from '../ai/skills/explainer';
+import { citeParts, hasCitations, openCitation, prepareCiteSources, type CiteSource } from '../ai/citations';
+import { parseAudioScript, splitAtAudio } from '../ai/audioOverview';
+import { TUTOR_PROMPT } from '../ai/tutor';
 import { updateStoredProgress } from '../studyStore';
 import { folderStore } from '../folders';
 import { fileStem, notesFromCards, type CardPair } from '../cardIO';
@@ -60,6 +63,8 @@ import QuizPreview from './QuizPreview';
 import InlineQuiz from './InlineQuiz';
 import WorkLog from './WorkLog';
 import Choices from './Choices';
+import AudioOverviewPlayer from './AudioOverviewPlayer';
+import RubricPanel from './RubricPanel';
 import '../styles/ask.css';
 import { useScrollFade } from './useScrollFade';
 import PrivacyNote from './PrivacyNote';
@@ -94,7 +99,18 @@ const MAX_DRAFT_CHARS = 40_000;
 /** Under a reply sent without the older messages because summarizing them failed. */
 const UNSUMMARIZED_NOTE = "Couldn't summarize the earlier messages, so this reply only saw the latest ones.";
 
-export type AskRequest = { id: number; text: string; setId: string | null; context?: AskContext };
+export type AskRequest = {
+  id: number;
+  text: string;
+  setId: string | null;
+  context?: AskContext;
+  /** Send at once instead of filling the box (a note page button the learner pressed). */
+  auto?: boolean;
+  /** Switch tutor mode on for this chat. */
+  tutor?: boolean;
+  /** Attach this saved note (and send its text) with the request. */
+  noteId?: string;
+};
 
 type Props = {
   layout?: 'dock' | 'page';
@@ -164,13 +180,15 @@ const kept: {
   context: AskContext | null;
   references: AiReference[];
   attachedNoteId: string;
+  tutorOn: boolean;
   pendingImages?: { conversationId: string; refs: ChatImageRef[] };
   pendingAudio?: { conversationId: string; refs: ChatAudioRef[] };
 } = {
   draft: '',
   context: null,
   references: [],
-  attachedNoteId: ''
+  attachedNoteId: '',
+  tutorOn: false
 };
 const undos = new Map<string, { until: number; run: () => boolean | Promise<boolean> }>();
 /** The conversation the panel was on when it closed, so reopening resumes it. */
@@ -240,6 +258,57 @@ type MessageRowProps = {
 };
 
 /**
+ * Reply text with its citations checked (#295): a [[cite: ...]] whose quote
+ * really occurs in a saved note or set becomes a Source button to that
+ * passage; one that occurs nowhere is shown as unverified, never as a link.
+ * The check runs here, in code, against the library in this browser.
+ */
+function CitedMarkdown({ text, sets, live = false }: { text: string; sets: readonly EditorSet[]; live?: boolean }) {
+  const prepared = useMemo(() => {
+    if (!hasCitations(text)) return [];
+    const sources: CiteSource[] = [
+      ...noteStore.all().map((n) => ({ id: n.id, kind: 'note' as const, title: noteTitle(n), text: noteMarkdown(n) })),
+      ...sets
+        .map((s) => ({ id: s.id, kind: 'set' as const, title: s.title, text: (s as { sourceMarkdown?: string }).sourceMarkdown ?? '' }))
+        .filter((s) => s.text)
+    ];
+    return prepareCiteSources(sources);
+    // Sets arrive as a new array when the library changes; notes are read fresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, sets]);
+  if (!prepared.length) return <Markdown text={text} live={live} />;
+  return (
+    <>
+      {citeParts(text, prepared).map((part, i) => {
+        if (part.type === 'text') return part.text ? <Markdown key={i} text={part.text} live={live} /> : null;
+        if (!part.verified || !part.source) {
+          return (
+            <span key={i} className="chat-cite-unverified" title={part.quote}>
+              Unverified citation “{part.quote}”
+            </span>
+          );
+        }
+        const source = part.source;
+        return (
+          <button
+            key={i}
+            type="button"
+            className="chat-cite"
+            title={part.quote}
+            onClick={() => {
+              if (source.kind === 'note') openCitation(source.id, part.quote);
+              else window.location.hash = `#/set/${source.id}`;
+            }}
+          >
+            Source: {source.title}
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+/**
  * One finished message. Memoized on the message object plus the few flags
  * that change its rendering, so a streamed chunk re-renders only the
  * streaming reply, never finished rows.
@@ -274,6 +343,8 @@ const MessageRow = memo(
       made.has('set') || (!made.size && done.some((a) => a.tool === 'create_set' || a.tool === 'create_notes_set' || a.tool === 'create_study_packs'));
     const preChoices = splitAtChoices(qs.before);
     const postChoices = splitAtChoices(qs.after);
+    const audioSplit = splitAtAudio(postChoices.after);
+    const audioScript = parseAudioScript(postChoices.after);
     const before = splitAtCards(preChoices.after);
     const blockChoices = choicesFromReply(m.content);
     const choices: ChoiceOption[] = blockChoices.length ? blockChoices : (m.choices ?? []);
@@ -293,8 +364,8 @@ const MessageRow = memo(
           onDecide={(id, d) => h.decideAction(id, d)}
           sets={props.sets}
         />
-        {preChoices.before && <Markdown text={preChoices.before} />}
-        {before.before && <Markdown text={before.before} />}
+        {preChoices.before && <CitedMarkdown text={preChoices.before} sets={props.sets} />}
+        {before.before && <CitedMarkdown text={before.before} sets={props.sets} />}
         {cards.length >= 2 &&
           (props.editing ? (
             <CardEditor
@@ -314,7 +385,7 @@ const MessageRow = memo(
           ) : (
             <CardsPreview cards={cards} {...(setSavedByTool ? {} : { onSave: () => h.setEditing(i) })} />
           ))}
-        {before.after && <Markdown text={before.after} />}
+        {before.after && <CitedMarkdown text={before.after} sets={props.sets} />}
         {quiz && (
           <InlineQuiz
             key={`${m.at}-${i}-quiz`}
@@ -324,8 +395,10 @@ const MessageRow = memo(
             {...(props.showSaveQuiz && !quizSavedByTool ? { onSave: () => h.saveQuiz(quiz) } : {})}
           />
         )}
-        {postChoices.before && <Markdown text={postChoices.before} />}
-        {postChoices.after && <Markdown text={postChoices.after} />}
+        {postChoices.before && <CitedMarkdown text={postChoices.before} sets={props.sets} />}
+        {audioSplit.before && <CitedMarkdown text={audioSplit.before} sets={props.sets} />}
+        {audioScript && <AudioOverviewPlayer script={audioScript} />}
+        {audioSplit.after && <CitedMarkdown text={audioSplit.after} sets={props.sets} />}
         {choices.length > 0 && (
           <Choices choices={choices} disabled={props.choicesDone} onPick={(text) => h.sendChoice(text)} />
         )}
@@ -392,6 +465,7 @@ const STARTERS: Array<{ label: string; action: Exclude<ChatActionId, 'notes'> | 
   { label: 'Write notes', action: 'writenotes' },
   { label: 'Make flashcards', action: 'flashcards' },
   { label: 'Quiz me', action: 'quiz' },
+  { label: 'Tutor me', action: 'tutor' },
   { label: 'Explain something', action: 'explain' },
   { label: 'Plan my studying', action: 'plan' }
 ];
@@ -439,6 +513,16 @@ export default function Assistant({
   const [error, setError] = useState<string | null>(null);
   const [attachedId, setAttachedId] = useState<string>(active.setId ?? contextSetId ?? '');
   const [attachedNoteId, setAttachedNoteId] = useState(kept.attachedNoteId);
+  /** Tutor mode: the AI asks instead of telling while this is on (tutor.ts). */
+  const [tutorOn, setTutorOnState] = useState(kept.tutorOn);
+  const tutorRef = useRef(kept.tutorOn);
+  const setTutor = useCallback((value: boolean) => {
+    tutorRef.current = value;
+    kept.tutorOn = value;
+    setTutorOnState(value);
+  }, []);
+  /** The rubric marking panel (#295), opened from the + menu and / actions. */
+  const [rubricOpen, setRubricOpen] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [choice, setChoice] = useState<AiChoice | null>(active.model ?? loadChatChoice());
@@ -645,7 +729,7 @@ export default function Assistant({
   /** What can't be summarized away: the prompt, attachments, tools and the question itself. */
   const estimate: ContextEstimate | null = resolved
     ? estimateContext({
-        system: `${systemPrompt(attachedNotes, sets, useTools, true, ai.explainerEnabled !== false && active.explainerOff !== true && looksLikeExplanation(asked))}${referenceContext}${memoryPromptNow ? `\n\n${memoryPromptNow}` : ''}${summaryBlock(summary)}`,
+        system: `${systemPrompt(attachedNotes, sets, useTools, true, ai.explainerEnabled !== false && active.explainerOff !== true && looksLikeExplanation(asked))}${referenceContext}${tutorOn ? `\n\n${TUTOR_PROMPT}` : ''}${memoryPromptNow ? `\n\n${memoryPromptNow}` : ''}${summaryBlock(summary)}`,
         messages: asked ? [{ role: 'user', content: asked }] : [],
         tools: useTools ? toolDefinitions(visibleTools(TOOLS, { memory: memoryWriteOn, search: memorySearchOn })) : undefined,
         maxOutputTokens: MAX_REPLY_TOKENS,
@@ -1183,7 +1267,7 @@ export default function Assistant({
       if (active.memorySnapshot === undefined)
         setThreads((list) => list.map((c) => (c.id === activeId ? { ...c, memorySnapshot: memorySnapshotNow, updatedAt: Date.now() } : c)));
     }
-    const system = `${systemPrompt(notesNow, sets, useToolsNow, true, explainerNow)}${referenceContext}${memoryOn ? `\n\n${buildMemoryPromptFromSnapshot(memorySnapshotNow, memoryWriteOn)}` : ''}`;
+    const system = `${systemPrompt(notesNow, sets, useToolsNow, true, explainerNow)}${referenceContext}${tutorRef.current ? `\n\n${TUTOR_PROMPT}` : ''}${memoryOn ? `\n\n${buildMemoryPromptFromSnapshot(memorySnapshotNow, memoryWriteOn)}` : ''}`;
     let covered = usableSummary(history, active.summary);
     if (!covered && active.summary) setSummary(null);
     let recent = messagesAfter(next, covered);
@@ -1313,15 +1397,32 @@ export default function Assistant({
   sendRef.current = send;
 
   // A question from elsewhere: put it in the box with its set and context as chips. Nothing is sent until the learner sends.
+  // A request marked auto (a note page Quiz me / Tutor / Audio overview button the
+  // learner just pressed) sends at once instead; the click is the go-ahead, and
+  // the note rides along as the attachment either way.
   const handled = useRef(0);
   useEffect(() => {
     if (!request || request.id === handled.current) return;
     handled.current = request.id;
     const notes = request.setId ? (sets.find((s) => s.id === request.setId) ?? null) : null;
     if (notes) setAttachedId(notes.id);
+    if (request.noteId) setAttachedNoteId(request.noteId);
+    if (request.tutor) setTutor(true);
     setDraft(request.text);
     setContext(request.context ?? null);
     inputRef.current?.focus();
+    if (request.auto) {
+      const note = request.noteId ? noteStore.get(request.noteId) : null;
+      const sendNotes = note
+        ? { title: noteTitle(note), sourceMarkdown: noteMarkdown(note) }
+        : notes
+          ? { title: notes.title, sourceMarkdown: notes.sourceMarkdown }
+          : undefined;
+      const text = withContext(request.text, request.context ?? null);
+      // Next frame: the attachment and tutor state above have settled into send's closure.
+      requestAnimationFrame(() => void sendRef.current(text, undefined, sendNotes));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request, sets]);
 
   const canSend =
@@ -1501,12 +1602,23 @@ export default function Assistant({
       setThreads((list) => list.map((c) => (c.id === activeId ? { ...c, memoryOff: c.memoryOff === true ? false : true, updatedAt: Date.now() } : c)));
       return;
     }
+    if ((id as string) === '__tutor') {
+      setPlus('closed');
+      setTutor(!tutorRef.current);
+      inputRef.current?.focus();
+      return;
+    }
     if (id === 'notes') {
       setDraft('');
       setPlus('notes');
       return;
     }
     setPlus('closed');
+    if (id === 'rubric') {
+      setRubricOpen(true);
+      return;
+    }
+    if (id === 'tutor') setTutor(true);
     fillComposer(actionPrompt(id, Boolean(attached || attachedNote)));
   };
 
@@ -1520,6 +1632,11 @@ export default function Assistant({
         : [{ key: '', label: 'No sets or notes yet', hint: 'Create one first' }]
       : [
           ...CHAT_ACTIONS.map((a) => ({ key: a.id, label: a.label, hint: a.hint })),
+          {
+            key: '__tutor',
+            label: tutorOn ? 'Tutor mode on: turn it off' : 'Tutor mode: ask, do not tell',
+            hint: tutorOn ? 'Questions instead of answers in this chat' : 'Turn on questions-instead-of-answers here'
+          },
           {
             key: '__memory',
             label: active.memoryOff ? 'Use memory in this chat' : "Don't use memory in this chat",
@@ -1960,7 +2077,14 @@ export default function Assistant({
             <ul className="as-starter-list">
               {STARTERS.map((s) => (
                 <li key={s.label}>
-                  <button type="button" className="as-starter" onClick={() => fillComposer(starterPrompt(s.action))}>
+                  <button
+                    type="button"
+                    className="as-starter"
+                    onClick={() => {
+                      if (s.action === 'tutor') setTutor(true);
+                      fillComposer(starterPrompt(s.action));
+                    }}
+                  >
                     {s.label}
                   </button>
                 </li>
@@ -1981,7 +2105,7 @@ export default function Assistant({
               <article className="chat-msg is-assistant" aria-label="AI">
                 {liveWorkLog}
                 {split.before ? (
-                  <Markdown text={split.before} live />
+                  <CitedMarkdown text={split.before} sets={sets} live />
                 ) : (
                   sofar.length < 2 &&
                   !quiz &&
@@ -1995,9 +2119,9 @@ export default function Assistant({
                   )
                 )}
                 {sofar.length >= 2 && <CardsPreview cards={sofar} streaming />}
-                {split.after && <Markdown text={split.after} live />}
+                {split.after && <CitedMarkdown text={split.after} sets={sets} live />}
                 {quiz && <QuizPreview quiz={quiz} streaming />}
-                {replyMarkdown(qs.after) && <Markdown text={replyMarkdown(qs.after)} live />}
+                {replyMarkdown(qs.after) && <CitedMarkdown text={replyMarkdown(qs.after)} sets={sets} live />}
               </article>
             );
           })()}
@@ -2066,12 +2190,20 @@ export default function Assistant({
         label="Attach materials"
         guard={resolved ? { provider: resolved.connection.type, model: resolved.model } : undefined}
       />
+      {rubricOpen && (
+        <RubricPanel
+          ai={ai}
+          notesText={attachedNotes?.sourceMarkdown ?? null}
+          notesTitle={attachedNotes?.title ?? null}
+          onClose={() => setRubricOpen(false)}
+        />
+      )}
       {estimate?.over && (
         <p className="alert alert-error" role="alert">
           {overageMessage(estimate)}
         </p>
       )}
-      {(attached || attachedNote || context || rewording !== null) && (
+      {(attached || attachedNote || context || tutorOn || rewording !== null) && (
         <ul className="as-chips" aria-label="Sent with your message">
           {rewording !== null && (
             <li className="as-chip">
@@ -2085,6 +2217,14 @@ export default function Assistant({
                   setDraft('');
                 }}
               >
+                ×
+              </button>
+            </li>
+          )}
+          {tutorOn && (
+            <li className="as-chip">
+              <span className="as-chip-text">Tutor mode: questions, not answers</span>
+              <button type="button" className="as-chip-x" aria-label="Turn tutor mode off" onClick={() => setTutor(false)}>
                 ×
               </button>
             </li>

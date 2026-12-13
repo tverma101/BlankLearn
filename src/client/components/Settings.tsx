@@ -245,7 +245,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   onChange={onAppearance}
                 />
               </Row>
-              <Row label="Sidebar" hint="Auto shows icons only on screens narrower than 1440px.">
+              <Row label="Sidebar" hint="Auto shows icons only on screens narrower than 1100px.">
                 <Choice<NavStyle>
                   name="nav"
                   label="Sidebar"
