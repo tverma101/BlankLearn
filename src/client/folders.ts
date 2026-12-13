@@ -1,6 +1,6 @@
 /** Folders (a class, a unit, anything): optional homes for notes, sets and quizzes. Nothing has to be in one. */
 
-import { createCollection, ID_PATTERN, newId } from './collection';
+import { createCollection, ID_PATTERN, newId, type Collection } from './collection';
 import { validExamCapacity, validExamDate } from './exam';
 
 export const FOLDERS_KEY = 'blanklearn:folders:v1';
@@ -50,7 +50,19 @@ export function parseFolder(value: unknown): Folder | null {
   };
 }
 
-export const folderStore = createCollection<Folder>(FOLDERS_KEY, parseFolder);
+const folderRows = createCollection<Folder>(FOLDERS_KEY, parseFolder);
+/**
+ * The folder list. Every change (rename, colour, move, exam plan, an AI move)
+ * stamps `updatedAt` here, so no caller can forget it (#275, for future sync).
+ */
+export const folderStore: Collection<Folder> = {
+  ...folderRows,
+  change: (id, change) =>
+    folderRows.change(id, (folder) => {
+      const next = change(folder);
+      return next === folder ? folder : { ...next, updatedAt: Date.now() };
+    })
+};
 
 const byName = (a: Folder, b: Folder) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
 
@@ -131,10 +143,10 @@ export function renameFolder(id: string, name: string): boolean {
   if (!folder) return false;
   const parent = folder.parentId && folders.some((f) => f.id === folder.parentId) ? folder.parentId : null;
   if (childFolders(folders, parent).some((f) => f.id !== id && f.name.toLowerCase() === clean.toLowerCase())) return false;
-  folderStore.change(id, (f) => ({ ...f, name: clean, updatedAt: Date.now() }));
+  folderStore.change(id, (f) => ({ ...f, name: clean }));
   return true;
 }
 
 export function colorFolder(id: string, color: FolderColor): void {
-  folderStore.change(id, (f) => ({ ...f, color, updatedAt: Date.now() }));
+  folderStore.change(id, (f) => ({ ...f, color }));
 }

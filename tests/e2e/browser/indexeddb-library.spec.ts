@@ -120,9 +120,14 @@ test('two pages editing different notes keep both edits', async ({ page }) => {
   await expect
     .poll(() => storedNoteTitles(page), { timeout: 10_000 })
     .toEqual(expect.arrayContaining(['Alpha note', 'Beta note', SEED.noteTitle, SEED.extraNoteTitle]));
-  const rows = await readLibraryEntries(page);
-  const notes = JSON.parse(rows.find((row) => row.key === 'blanklearn:notes:v1')?.value ?? '[]') as Array<{ id: string; body: string }>;
-  const byId = new Map(notes.map((note) => [note.id, note.body]));
-  expect(byId.get(SEED.noteId)).toContain('edited in page one');
-  expect(byId.get('notee2e0002')).toContain('edited in page two');
+  // Note edits save after a short pause, so wait for both bodies too; a lost update never arrives.
+  const storedBodies = async () => {
+    const rows = await readLibraryEntries(page);
+    const notes = JSON.parse(rows.find((row) => row.key === 'blanklearn:notes:v1')?.value ?? '[]') as Array<{ id: string; body: string }>;
+    const byId = new Map(notes.map((note) => [note.id, note.body]));
+    return [byId.get(SEED.noteId) ?? '', byId.get('notee2e0002') ?? ''];
+  };
+  await expect
+    .poll(storedBodies, { timeout: 10_000 })
+    .toEqual([expect.stringContaining('edited in page one'), expect.stringContaining('edited in page two')]);
 });

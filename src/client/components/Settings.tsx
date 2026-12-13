@@ -283,7 +283,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               >
                 <span className="meta settings-usage">
                   {setCount} {setCount === 1 ? 'set' : 'sets'} · {formatBytes(bytes)} in{' '}
-                  {clientStorageKind() === 'indexeddb' ? 'IndexedDB' : 'browser storage (IndexedDB unavailable, so the small-store fallback is in use)'}
+                  {clientStorageKind() === 'indexeddb' ? 'IndexedDB' : 'this browser’s small store (about 5 MB), because it can’t use the larger one'}
                 </span>
               </Row>
               <Row

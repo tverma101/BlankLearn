@@ -189,6 +189,17 @@ describe('folders', () => {
     expect(parseFolder({ id: newId(), name: 'Old', createdAt: 42 })?.updatedAt).toBe(42);
   });
 
+  it('stamps updatedAt on every folder change, moves included, and not on a no-op', () => {
+    const folder: Folder = { id: newId(), name: 'Moved', color: 'mint', parentId: null, createdAt: 5, updatedAt: 5 };
+    folderStore.put(folder);
+    folderStore.change(folder.id, (f) => f);
+    expect(folderStore.get(folder.id)?.updatedAt).toBe(5);
+    const parent = createFolder('Parent')!;
+    folderStore.change(folder.id, (f) => ({ ...f, parentId: parent.id }));
+    expect(folderStore.get(folder.id)?.parentId).toBe(parent.id);
+    expect(folderStore.get(folder.id)?.updatedAt).toBeGreaterThan(5);
+  });
+
   it('rejects junk folders and defaults a bad colour', () => {
     expect(parseFolder(null)).toBeNull();
     expect(parseFolder('Biology')).toBeNull();
