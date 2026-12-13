@@ -524,8 +524,8 @@ describe('Bond Lab elements (F3 regression)', () => {
     }
     expect(isPlainFormula('WO3')).toBe(true);
     expect(formulaTokens('WO3')).toEqual([
-      { kind: 'element', symbol: 'W', subscript: '3' },
-      { kind: 'element', symbol: 'O' }
+      { kind: 'element', symbol: 'W' },
+      { kind: 'element', symbol: 'O', subscript: '3' }
     ]);
     expect(firstElementSymbol('WO3')).toBe('W');
   });
@@ -594,7 +594,7 @@ describe('Bond Lab heat science (F5 regression)', () => {
 
   it('names the four non-covalent rungs in the intro legend', () => {
     render(<Bonds cards={threeCards} best={null} random={mulberry32(3)} now={now} />);
-    const legend = screen.getByLabelText('Bond strength legend').textContent?.toLowerCase() ?? '';
+    const legend = screen.getByLabelText('Interaction strength legend').textContent?.toLowerCase() ?? '';
     for (const label of ['hydrogen bond', 'hydrophobic contact', 'salt bridge', 'disulfide bridge']) {
       expect(legend, label).toContain(label);
     }
