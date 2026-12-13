@@ -21,6 +21,19 @@ describe('extractCards', () => {
     expect(extractCardFacts(SAMPLE_MARKDOWN).totalCards).toBe(extractCards(SAMPLE_MARKDOWN).length);
   });
 
+  it('counts a glossary block past MAX_CARDS the same as before the cap', () => {
+    // Past the cap a glossary block keeps no records; it must still not fall
+    // through to sentence cards the uncapped notes never produce.
+    const glossaryBlock = [
+      'Alpha: the first letter of the greek alphabet',
+      'Beta: the second letter of the greek alphabet',
+      'Plants use **sunlight** to make food in their leaves every day.'
+    ].join('\n');
+    const own = extractCards(glossaryBlock).length;
+    const pad = Array.from({ length: MAX_CARDS }, (_v, i) => `- **Topic${i}**: explanation number ${i} for lesson ${i}.`);
+    expect(extractCardFacts([...pad, '', glossaryBlock].join('\n')).totalCards).toBe(MAX_CARDS + own);
+  });
+
   it('turns "**Term** means X" into a definition card', () => {
     const cards = extractCards('- **Exergonic** means energy is released.\n- **Endergonic** means energy enters the process.');
     expect(cards.map((c) => [c.kind, c.term, c.definition])).toEqual([

@@ -184,7 +184,9 @@ function extractCardRecords(
         const whole = mappedRange(block);
         const lines = glossary.get(block);
         if (lines) {
-          const before = records.length;
+          // Counted, not kept: past the card cap no record is added, and the
+          // block must still not fall through to cards it never yields.
+          const before = totalCards;
           for (const def of lines) {
             const termRange = mappedRange(block, def.termIndex, def.termIndex + def.term.length);
             const definitionRange = mappedRange(block, def.definitionIndex, def.definitionIndex + def.definition.length);
@@ -194,7 +196,7 @@ function extractCardRecords(
               add('definition', def.term, def.definition, context, block.line + sourceLines(block).slice(0, def.termIndex).split('\n').length - 1, termRange);
             }
           }
-          if (records.length > before) return;
+          if (totalCards > before) return;
         }
         if (block.list) {
           const explicitDef = definitionFrom(block.text);

@@ -208,6 +208,16 @@ describe('maskClue', () => {
     expect(maskClue('**cell** wall', cell)).toBe('**___** wall');
   });
 
+  it('masks -ies, -is→-es and irregular plurals, whole word only', () => {
+    expect(maskClue('Analyses compare samples', candidateOf('analysis'))).toBe('___ compare samples');
+    expect(maskClue('Children grow', candidateOf('child'))).toBe('___ grow');
+    expect(maskClue('Feet and a foot', candidateOf('foot'))).toBe('___ and a ___');
+    expect(maskClue('Bacteria divide; bacterial walls', candidateOf('bacterium'))).toBe('___ divide; bacterial walls');
+    expect(maskClue('Cities grow', candidateOf('city'))).toBe('___ grow');
+    expect(maskClue('Days pass', candidateOf('day'))).toBe('___ pass');
+    expect(maskClue('Childish games', candidateOf('child'))).toBe('Childish games');
+  });
+
   it('masks accent-insensitively', () => {
     expect(maskClue('A cafe in Paris', candidateOf('café'))).toBe('A ___ in Paris');
     expect(maskClue('A café in Paris', usableCandidates([card('x', 'cafe', 'd')]).candidates[0]!)).toBe('A ___ in Paris');

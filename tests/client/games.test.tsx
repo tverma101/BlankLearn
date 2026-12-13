@@ -546,6 +546,17 @@ describe('per-mode minimums (modeShortfall)', () => {
   const three = [...two, pair('Fish', 'swims')];
   const four = [...three, pair('Bird', 'flies')];
 
+  it('agrees with the screens on case twins and on terms that cannot cross', () => {
+    // True or false also needs four cards once case twins fold together.
+    const twins = [pair('Atom', 'unit one'), pair('atom', 'unit two'), pair('Cell', 'unit three'), pair('cell', 'unit four')];
+    expect(modeShortfall('truefalse', twins)).toBe('True or false needs 4 cards with different terms and definitions; this set has 2');
+    // Match deals raw-distinct pairs, so case twins still make a board.
+    expect(modeShortfall('match', [pair('Atom', 'unit one'), pair('atom', 'unit two')])).toBeNull();
+    // Crossword: three usable terms that share no letters never form a grid.
+    expect(modeShortfall('crossword', [pair('abc', 'first'), pair('def', 'second'), pair('ghi', 'third')])).toMatch(/share letters/);
+    expect(modeShortfall('crossword', [pair('stone', 'rock'), pair('notes', 'jottings'), pair('tones', 'sounds')])).toBeNull();
+  });
+
   it('match needs 2 distinct pairs and memory and bonds need 3', () => {
     expect(modeShortfall('match', [pair('Cat', 'a pet')])).toBe('Match needs 2 pairs with different terms and definitions; this set has 1');
     expect(modeShortfall('match', two)).toBeNull();

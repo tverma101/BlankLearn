@@ -11,7 +11,7 @@
 
 import type { StudyCard } from '../core/facts';
 import { usableAssembleCards, ASSEMBLE_MIN_CARDS } from './assemble';
-import { usableCandidates, CROSSWORD_MIN_TERMS } from './crossword';
+import { buildCrossword, usableCandidates, CROSSWORD_MIN_TERMS } from './crossword';
 import { foldCardKey } from './foldKey';
 import { helixUsableCards, HELIX_MIN_CARDS } from './helix';
 import type { StudyModeId } from './modes';
@@ -178,7 +178,15 @@ export function modeShortfall(mode: StudyModeId, cards: readonly ModeCard[]): st
   const study = list as unknown as StudyCard[];
   switch (mode) {
     case 'match': {
-      const usable = distinctMemoryCards(study).length;
+      // Match deals raw-distinct pairs (Match.tsx distinctPairs), not folded ones.
+      const terms = new Set<string>();
+      const definitions = new Set<string>();
+      const usable = list.filter((card) => {
+        if (terms.has(card.term) || definitions.has(card.definition)) return false;
+        terms.add(card.term);
+        definitions.add(card.definition);
+        return true;
+      }).length;
       return usable >= 2 ? null : `${label} needs 2 pairs with different terms and definitions; this set has ${usable}`;
     }
     case 'memory':
@@ -189,6 +197,12 @@ export function modeShortfall(mode: StudyModeId, cards: readonly ModeCard[]): st
     case 'arcade':
     case 'blocks':
     case 'truefalse': {
+      if (mode === 'truefalse' && gameEligible(study)) {
+        // The screen also wants that many cards once case twins are folded
+        // together (TRUEFALSE_MIN_CARDS is GAME_MIN_CARDS; truefalse.ts imports this file).
+        const folded = distinctMemoryCards(study).length;
+        return folded >= GAME_MIN_CARDS ? null : `${label} needs ${GAME_MIN_CARDS} cards with different terms and definitions; this set has ${folded}`;
+      }
       if (gameEligible(study)) return null;
       const usable = Math.min(
         new Set(list.map((c) => c.id)).size,
@@ -210,14 +224,37 @@ export function modeShortfall(mode: StudyModeId, cards: readonly ModeCard[]): st
       return usable >= ASSEMBLE_MIN_CARDS ? null : `${label} needs ${ASSEMBLE_MIN_CARDS} different cards; this set has ${usable}`;
     }
     case 'crossword': {
-      const usable = usableCandidates(study).candidates.length;
-      return usable >= CROSSWORD_MIN_TERMS
-        ? null
-        : `Crossword needs ${CROSSWORD_MIN_TERMS} terms of 2-15 letters (letters only; spaces, hyphens and apostrophes are removed); this set has ${usable}`;
+      const candidates = usableCandidates(study).candidates;
+      const usable = candidates.length;
+      if (usable < CROSSWORD_MIN_TERMS) {
+        return `Crossword needs ${CROSSWORD_MIN_TERMS} terms of 2-15 letters (letters only; spaces, hyphens and apostrophes are removed); this set has ${usable}`;
+      }
+      // The screen refuses a grid that places too few terms; terms that share
+      // no letters never cross, whatever the deal. A few fixed seeds stand in
+      // for the screen's retries.
+      for (const seed of CROSSWORD_PROBE_SEEDS) {
+        const built = buildCrossword(candidates, seededRandom(seed));
+        if (built && built.entries.length >= CROSSWORD_MIN_TERMS) return null;
+      }
+      return `Crossword needs ${CROSSWORD_MIN_TERMS} terms that share letters so they can cross; these terms do not`;
     }
     default:
       return null;
   }
+}
+
+const CROSSWORD_PROBE_SEEDS = [1, 2, 3, 4, 5];
+
+/** A small deterministic generator (mulberry32) for the crossword readiness probe. */
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 /** The gated game modes these cards can already field, in mode order. */

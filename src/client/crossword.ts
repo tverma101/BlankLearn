@@ -159,6 +159,52 @@ export function crosswordEligible(cards: readonly StudyCard[]): boolean {
 
 const WORD_TOKEN = /[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*/gu;
 
+/** Irregular plurals a study clue is likely to use (school and college STEM included). */
+const IRREGULAR_PLURALS: Readonly<Record<string, readonly string[]>> = {
+  child: ['children'],
+  foot: ['feet'],
+  tooth: ['teeth'],
+  goose: ['geese'],
+  mouse: ['mice'],
+  louse: ['lice'],
+  man: ['men'],
+  woman: ['women'],
+  person: ['people'],
+  ox: ['oxen'],
+  datum: ['data'],
+  medium: ['media'],
+  bacterium: ['bacteria'],
+  criterion: ['criteria'],
+  phenomenon: ['phenomena'],
+  mitochondrion: ['mitochondria'],
+  nucleus: ['nuclei'],
+  fungus: ['fungi'],
+  cactus: ['cacti'],
+  stimulus: ['stimuli'],
+  radius: ['radii'],
+  alga: ['algae'],
+  larva: ['larvae'],
+  vertebra: ['vertebrae'],
+  formula: ['formulae'],
+  index: ['indices'],
+  matrix: ['matrices'],
+  vertex: ['vertices'],
+  appendix: ['appendices'],
+  leaf: ['leaves'],
+  life: ['lives'],
+  half: ['halves'],
+  wolf: ['wolves'],
+  knife: ['knives']
+};
+
+/** Regular-but-not-+s plurals and listed irregular ones of a folded word (city→cities, analysis→analyses). */
+function plurals(base: string): string[] {
+  const out = [...(IRREGULAR_PLURALS[base] ?? [])];
+  if (/[^aeiou]y$/.test(base)) out.push(`${base.slice(0, -1)}ies`);
+  if (base.endsWith('is') && base.length > 3) out.push(`${base.slice(0, -2)}es`);
+  return out;
+}
+
 /**
  * The definition with the answer masked as "___" wherever it appears as a
  * whole word or phrase — including its plural and possessive forms
@@ -172,7 +218,10 @@ export function maskClue(definition: string, candidate: CrosswordCandidate): str
   // The answer itself, or the answer plus s/es (a possessive's 's folds
   // to the same trailing s once apostrophes are dropped).
   const isAnswerForm = (folded: string, base: string): boolean =>
-    folded === base || folded === `${base}s` || folded === `${base}es`;
+    folded === base ||
+    folded === `${base}s` ||
+    folded === `${base}es` ||
+    plurals(base).some((plural) => folded === plural || folded === `${plural}s`);
   const termWords = candidate.term
     .split(/[\s\-‐‑–—]+/u)
     .filter(Boolean)
