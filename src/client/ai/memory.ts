@@ -76,6 +76,14 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /\bgh[pousr]_[A-Za-z0-9]{12,}/,
   /\bgithub_pat_\S+/,
   /\bAKIA[0-9A-Z]{16}\b/,
+  // Provider key shapes: Gemini, Groq, xAI, Cerebras, Fireworks, Hugging Face, Replicate, Perplexity, NVIDIA.
+  /\bAIza[0-9A-Za-z_-]{30,}/,
+  /\b(?:gsk|fw|hf|r8)_[A-Za-z0-9]{16,}/,
+  /\b(?:xai|csk|pplx|nvapi)-[A-Za-z0-9_-]{16,}/,
+  // A bare random token (Mistral and others): 32+ characters mixing upper case, lower case and digits.
+  /(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])/,
+  // A bare hex key: 32+ hex digits with both letters and digits.
+  /(?<![A-Za-z0-9])(?=[0-9a-fA-F]*[0-9])(?=[0-9a-fA-F]*[a-fA-F])[0-9a-fA-F]{32,}(?![A-Za-z0-9])/,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /\bBearer\s+\S{12,}/,
   /\b(password|passwd|api[_ -]?key|secret|access[_ -]?token)\s*[:=]\s*\S{3,}/i

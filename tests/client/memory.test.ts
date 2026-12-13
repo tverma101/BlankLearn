@@ -100,8 +100,21 @@ describe('memory store', () => {
       const result = applyMemoryOp(s, { action: 'add', target: 'memory', content });
       expect(result.ok, content).toBe(false);
     }
-    // Ordinary words about keys are fine.
+    // Other providers' key shapes (made-up values), bare or in a sentence.
+    const fakeKeys = [
+      'AIza' + 'FakeKeyForTests0000000000000000000',
+      'my groq key gsk_' + 'FAKE0000000000000000test',
+      'xai-' + 'FAKE0000000000000000test',
+      'csk-' + 'fake0000000000000000test',
+      'fw_' + 'FAKE0000000000000000',
+      'Mistral: ' + 'aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI',
+      'key ' + '0123456789abcdef0123456789abcdef'
+    ];
+    for (const content of fakeKeys) expect(applyMemoryOp(s, { action: 'add', target: 'memory', content }).ok, content).toBe(false);
+    // Ordinary words about keys are fine, and so are long ordinary words.
     expect(applyMemoryOp(s, { action: 'add', target: 'memory', content: 'Key rotation happens monthly' }).ok).toBe(true);
+    expect(applyMemoryOp(s, { action: 'add', target: 'memory', content: 'Learning pneumonoultramicroscopicsilicovolcanoconiosis' }).ok).toBe(true);
+    expect(applyMemoryOp(s, { action: 'add', target: 'memory', content: 'Uses the Henderson-Hasselbalch equation in BIOCHEM-2401' }).ok).toBe(true);
   });
 
   it('round-trips through storage, backups and delete-everything', async () => {

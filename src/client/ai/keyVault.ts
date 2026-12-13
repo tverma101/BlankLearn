@@ -89,8 +89,9 @@ export async function rememberedKeys(): Promise<Map<string, string>> {
   if (!wrap) return keys;
   for (const [i, name] of names.entries()) {
     if (typeof name !== 'string' || !name.startsWith('key:')) continue;
-    const { iv, data } = values[i] as Sealed;
     try {
+      // A malformed entry (not an object) is skipped like an unreadable one, not fatal for the rest.
+      const { iv, data } = values[i] as Sealed;
       keys.set(name.slice(4), new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, wrap, data)));
     } catch {
       // Not readable here; the learner adds it again.
