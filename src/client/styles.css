@@ -1527,8 +1527,11 @@ kbd + kbd { margin-left: 2px; }
 }
 
 @media (max-width: 640px) {
-  .match-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .match-tile { min-height: 96px; padding: 8px; font-size: 12px; }
+  /* Two across on a phone: three across squeezed definition-length tiles
+     into 190px-plus towers that split words mid-word. Wider tiles wrap at
+     word boundaries and stay far shorter. */
+  .match-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .match-tile { min-height: 72px; padding: 8px; font-size: 13px; }
   .game-options { grid-template-columns: minmax(0, 1fr); }
   .arcade-zone { height: 136px; }
   .game.is-calm .arcade-zone { height: 64px; }
