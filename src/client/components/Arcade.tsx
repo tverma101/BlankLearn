@@ -73,6 +73,10 @@ export default function Arcade({
   const segmentStartRef = useRef(0);
   const bestRef = useRef(best);
   bestRef.current = best;
+  const pausedRef = useRef(false);
+  pausedRef.current = paused;
+  /** The current pause came from the tab being hidden, so showing the tab again resumes it. */
+  const autoPausedRef = useRef(false);
   const optionsRef = useRef<HTMLDivElement>(null);
 
   const question = questions[index];
@@ -144,12 +148,14 @@ export default function Arcade({
     setFinal(null);
     setResolved(null);
     setPaused(false);
+    autoPausedRef.current = false;
     setPhase('playing');
   }, [cards, random, now]);
 
   const exit = () => {
     resolvedRef.current = false;
     setResolved(null);
+    autoPausedRef.current = false;
     setPaused(false);
     setFinal(null);
     setPhase('ready');
@@ -159,6 +165,8 @@ export default function Arcade({
     if (resolved) return;
     if (!paused) elapsedRef.current += now() - segmentStartRef.current;
     else segmentStartRef.current = now();
+    // A manual resume takes over from any hidden-tab pause.
+    autoPausedRef.current = false;
     setPaused((p) => !p);
   };
 
@@ -194,6 +202,33 @@ export default function Arcade({
       cancelFrame(raf);
     };
   }, [phase, paused, resolved, index, now, timeMs]);
+
+  /*
+   * A hidden tab runs no animation frames, so the wall clock keeps the time
+   * but the learner sees none of it: fold the elapsed time and pause when
+   * the tab hides, and resume from that moment when it is shown again (a
+   * manual pause is left alone). Without this, the first frame back would
+   * time the question out instantly and record a miss never seen.
+   */
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const onVisibility = () => {
+      const hidden = document.hidden === true || document.visibilityState === 'hidden';
+      if (hidden) {
+        if (pausedRef.current || resolvedRef.current || autoPausedRef.current) return;
+        elapsedRef.current += now() - segmentStartRef.current;
+        segmentStartRef.current = now();
+        autoPausedRef.current = true;
+        setPaused(true);
+      } else if (autoPausedRef.current) {
+        autoPausedRef.current = false;
+        segmentStartRef.current = now();
+        setPaused(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [phase, now]);
 
   /* Brief feedback, then the next question. */
   useEffect(() => {

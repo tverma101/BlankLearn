@@ -261,6 +261,36 @@ describe('arcade game', () => {
     expect(await screen.findByText(/Right\./)).toBeTruthy();
   });
 
+  it('a hidden-tab gap does not time the question out; showing the tab resumes it', async () => {
+    const frames = fakeFrames();
+    const onAnswered = vi.fn();
+    const setVisibility = (state: string) =>
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    const originalVisibility = document.visibilityState;
+    render(<Arcade cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} feedbackMs={20} onAnswered={onAnswered} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    frames.set(400);
+    frames.pump();
+    // Tab hidden for far longer than the limit: no frames run while away.
+    setVisibility('hidden');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    frames.set(99_999);
+    frames.pump();
+    expect(onAnswered).not.toHaveBeenCalled();
+    // Back on the tab: the clock resumes from the gap, and the question is live.
+    setVisibility('visible');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    frames.pump();
+    expect(onAnswered).not.toHaveBeenCalled();
+    clickOption(askedCard());
+    expect(await screen.findByText(/Right\./)).toBeTruthy();
+    setVisibility(originalVisibility);
+  });
+
   it('keys 1-4 answer and P pauses', async () => {
     const onAnswered = vi.fn();
     render(<Arcade cards={CARDS} best={null} random={mulberry32(9)} timeMs={60_000} feedbackMs={20} onAnswered={onAnswered} />);
