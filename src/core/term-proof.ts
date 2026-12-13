@@ -362,19 +362,13 @@ function isProperNamePhrase(
   to: number,
 ): boolean {
   if (!isProperNameAtom(toks[from])) return false;
-  for (let i = from; i <= to; i += 1) {
-    const tok = toks[i] as TermToken;
-    if (isProperNameAtom(tok)) continue;
-    if (tok.normalized === 'of' && i > from && i < to) continue;
-    if (
-      DETERMINERS.has(tok.normalized) &&
-      i > from &&
-      (toks[i - 1] as TermToken).normalized === 'of'
-    ) {
-      continue;
-    }
-    return false;
-  }
+  // The span loop accepts atoms, interior `of`, and a determiner after `of`.
+  // An `of` at either edge is already excluded by the atom checks on `from`
+  // and `to`, so the loop passes exactly when no token in [from, to] is
+  // outside those three classes — a prefix-count query instead of a rescan
+  // per span (a long capitalized run made every span scan quadratic).
+  const badPrefix = properNameBadPrefix(toks);
+  if ((badPrefix[to + 1] as number) - (badPrefix[from] as number) > 0) return false;
   if (!isProperNameAtom(toks[to])) return false;
   const predicate = toks[to + 1];
   return (
@@ -385,14 +379,135 @@ function isProperNamePhrase(
   );
 }
 
+/**
+ * Per-token-array name indexes. The backward scans in `startsInsideName` and
+ * `isNameCompoundSubject` walk to the start of a name run, which is the whole
+ * token array on a long unpunctuated capitalized run; calling them per token
+ * is quadratic. Both scans are one-step recursions over the previous index,
+ * so one forward pass per array computes every start in linear time. Span
+ * and run-start verdicts are likewise pure per (array, index) and memoized.
+ */
+type NameRunCache = {
+  starts: Int32Array | null;
+  compoundStarts: Int32Array | null;
+  spans: Map<number, NameSpan | null>;
+  runStarts: Map<number, boolean>;
+  properNameBadPrefix: Int32Array | null;
+};
+const nameRunCache = new WeakMap<readonly TermToken[], NameRunCache>();
+
+function nameRunCacheFor(toks: readonly TermToken[]): NameRunCache {
+  let cache = nameRunCache.get(toks);
+  if (cache === undefined) {
+    cache = {
+      starts: null,
+      compoundStarts: null,
+      spans: new Map(),
+      runStarts: new Map(),
+      properNameBadPrefix: null,
+    };
+    nameRunCache.set(toks, cache);
+  }
+  return cache;
+}
+
+/** Prefix counts of tokens that can appear in no proper-name span: not an
+ * atom, not `of`, and not a determiner following `of`. */
+function properNameBadPrefix(toks: readonly TermToken[]): Int32Array {
+  const cache = nameRunCacheFor(toks);
+  if (cache.properNameBadPrefix !== null) return cache.properNameBadPrefix;
+  const prefix = new Int32Array(toks.length + 1);
+  for (let i = 0; i < toks.length; i += 1) {
+    const tok = toks[i] as TermToken;
+    const ok =
+      isProperNameAtom(tok) ||
+      tok.normalized === 'of' ||
+      (DETERMINERS.has(tok.normalized) &&
+        i > 0 &&
+        (toks[i - 1] as TermToken).normalized === 'of');
+    prefix[i + 1] = prefix[i] + (ok ? 0 : 1);
+  }
+  cache.properNameBadPrefix = prefix;
+  return prefix;
+}
+
+/** `startsInsideName` scan results: the start reached by walking back from
+ * each index over name words/particles (no gap condition) and coordinated
+ * `and` name pairs. */
+function nameStarts(toks: readonly TermToken[]): Int32Array {
+  const cache = nameRunCacheFor(toks);
+  if (cache.starts !== null) return cache.starts;
+  const starts = new Int32Array(toks.length);
+  for (let i = 1; i < toks.length; i += 1) {
+    const prev = toks[i - 1] as TermToken;
+    if (isNameWord(prev) || isNameParticle(prev)) {
+      starts[i] = starts[i - 1];
+    } else if (
+      i >= 2 &&
+      isWord(prev) &&
+      prev.normalized === 'and' &&
+      isNameWord(toks[i - 2]) &&
+      gapIsWhitespace(prev.node, prev, toks[i] as TermToken)
+    ) {
+      starts[i] = starts[i - 2];
+    } else {
+      starts[i] = i;
+    }
+  }
+  cache.starts = starts;
+  return starts;
+}
+
+/** `isNameCompoundSubject` scan results: the same walk, but every step also
+ * requires a whitespace gap. */
+function nameCompoundStarts(toks: readonly TermToken[]): Int32Array {
+  const cache = nameRunCacheFor(toks);
+  if (cache.compoundStarts !== null) return cache.compoundStarts;
+  const starts = new Int32Array(toks.length);
+  for (let i = 1; i < toks.length; i += 1) {
+    const prev = toks[i - 1] as TermToken;
+    const gap = (): boolean => gapIsWhitespace(prev.node, prev, toks[i] as TermToken);
+    if ((isNameWord(prev) || isNameParticle(prev)) && gap()) {
+      starts[i] = starts[i - 1];
+    } else if (
+      i >= 2 &&
+      isWord(prev) &&
+      prev.normalized === 'and' &&
+      isNameWord(toks[i - 2]) &&
+      gap()
+    ) {
+      starts[i] = starts[i - 2];
+    } else {
+      starts[i] = i;
+    }
+  }
+  cache.compoundStarts = starts;
+  return starts;
+}
+
 /** A name run starts on a name word, or on a leading lowercase particle such
  * as `van` in `van der Waals` (the particle must lead to a name word). */
 function isNameRunStart(toks: readonly TermToken[], index: number): boolean {
-  if (isNameWord(toks[index])) return true;
-  if (!isNameParticle(toks[index])) return false;
-  let cursor = index + 1;
-  while (isNameParticle(toks[cursor])) cursor += 1;
-  return isNameWord(toks[cursor]);
+  const cache = nameRunCacheFor(toks);
+  const hit = cache.runStarts.get(index);
+  if (hit !== undefined) return hit;
+  let result: boolean;
+  if (isNameWord(toks[index])) {
+    result = true;
+  } else if (!isNameParticle(toks[index])) {
+    result = false;
+  } else {
+    // Every particle in this run shares the verdict of the first token
+    // after it, so memoize the whole run in one walk.
+    let cursor = index + 1;
+    while (isNameParticle(toks[cursor])) cursor += 1;
+    const known = cache.runStarts.get(cursor);
+    result = known !== undefined ? known : isNameWord(toks[cursor]);
+    for (let i = index; i < cursor; i += 1) cache.runStarts.set(i, result);
+    cache.runStarts.set(cursor, result);
+  }
+  cache.runStarts.set(index, result);
+  return result;
 }
 
 /** A span must not start in the middle of a multiword name: `Weinberg`
@@ -404,25 +519,7 @@ function isNameRunStart(toks: readonly TermToken[], index: number): boolean {
  * standalone terms. */
 function startsInsideName(toks: readonly TermToken[], index: number): boolean {
   if (index <= 0) return false;
-  let start = index;
-  while (start > 0) {
-    const prev = toks[start - 1];
-    if (isNameWord(prev) || isNameParticle(prev)) {
-      start -= 1;
-      continue;
-    }
-    if (
-      start >= 2 &&
-      isWord(prev) &&
-      prev.normalized === 'and' &&
-      isNameWord(toks[start - 2]) &&
-      gapIsWhitespace(prev.node, prev, toks[start] as TermToken)
-    ) {
-      start -= 2;
-      continue;
-    }
-    break;
-  }
+  const start = nameStarts(toks)[index] as number;
   if (!isNameRunStart(toks, start)) return false;
   const span = nameSpanAt(toks, start);
   return span !== null && index > start && index <= span.head;
@@ -496,6 +593,18 @@ type NameSpan = { head: number; predicate: number | null };
  * proper sub-span of `Van der Waals interactions` is a fragment, even though
  * the plural head is not a singular name subject. */
 function nameSpanAt(
+  toks: readonly TermToken[],
+  start: number,
+): NameSpan | null {
+  const cache = nameRunCacheFor(toks);
+  const hit = cache.spans.get(start);
+  if (hit !== undefined) return hit;
+  const result = computeNameSpanAt(toks, start);
+  cache.spans.set(start, result);
+  return result;
+}
+
+function computeNameSpanAt(
   toks: readonly TermToken[],
   start: number,
 ): NameSpan | null {
@@ -660,31 +769,11 @@ function isStandaloneNameWord(tok: TermToken | undefined): boolean {
 function isNameCompoundSubject(toks: readonly TermToken[], index: number): boolean {
   const head = index - 1;
   if (!isWord(toks[head])) return false;
-  let start = head - 1;
-  if (start < 0 || (!isNameWord(toks[start]) && !isNameParticle(toks[start]))) return false;
-  while (start > 0) {
-    const prev = toks[start - 1];
-    if (
-      (isNameWord(prev) || isNameParticle(prev)) &&
-      gapIsWhitespace(prev.node, prev, toks[start] as TermToken)
-    ) {
-      start -= 1;
-      continue;
-    }
-    // Include the first half of a coordinated name (`Watson` in `Watson and
-    // Crick`) so the backward scan reaches the real start of the run.
-    if (
-      start >= 2 &&
-      isWord(prev) &&
-      prev.normalized === 'and' &&
-      isNameWord(toks[start - 2]) &&
-      gapIsWhitespace(prev.node, prev, toks[start] as TermToken)
-    ) {
-      start -= 2;
-      continue;
-    }
-    break;
-  }
+  const start0 = head - 1;
+  if (start0 < 0 || (!isNameWord(toks[start0]) && !isNameParticle(toks[start0]))) return false;
+  // The precomputed walk also includes the first half of a coordinated name
+  // (`Watson` in `Watson and Crick`) so it reaches the real start of the run.
+  const start = nameCompoundStarts(toks)[start0] as number;
   const compound = nameCompoundAt(toks, start);
   if (
     compound !== null &&
@@ -2011,14 +2100,57 @@ function isImperativeShape(toks: readonly TermToken[], index: number): boolean {
 /** True when a predicate appears earlier in the same sentence. A coordinated
  * third-person form then continues the predicate (`consumes ... and
  * produces ...`), rather than starting a new noun phrase. */
-function hasPredicateBefore(toks: readonly TermToken[], index: number): boolean {
-  for (let i = index - 1; i >= 0; i -= 1) {
+type PredicateBeforeIndex = {
+  prevSentenceStart: Int32Array;
+  predicatePrefix: Int32Array;
+  complete: boolean;
+};
+const predicateBeforeCache = new WeakMap<readonly TermToken[], PredicateBeforeIndex>();
+
+/** For each index: the nearest sentence-start token before it, and the count
+ * of predicate-shaped tokens strictly before it. A backward scan for an
+ * earlier predicate stops at the sentence start, so on one long
+ * unpunctuated sentence every query rescans the sentence prefix; the prefix
+ * counts answer the same question in O(1) after one O(n) pass. The entry is
+ * published before filling with `complete: false`: the finite-verb proof the
+ * fill calls must never re-enter the index build, and a re-entrant query
+ * falls back to the direct scan instead of reading partial counts. */
+function predicateBeforeIndexFor(toks: readonly TermToken[]): PredicateBeforeIndex {
+  let cached = predicateBeforeCache.get(toks);
+  if (cached !== undefined) return cached;
+  cached = {
+    prevSentenceStart: new Int32Array(toks.length),
+    predicatePrefix: new Int32Array(toks.length + 1),
+    complete: false,
+  };
+  predicateBeforeCache.set(toks, cached);
+  let sentenceStart = -1;
+  for (let i = 0; i < toks.length; i += 1) {
+    cached.prevSentenceStart[i] = sentenceStart;
     const tok = toks[i] as TermToken;
-    if (tok.sentenceStart) break;
-    if (isProvablyFiniteVerbAt(toks, i)) return true;
-    if (isVerbForm(tok) && !isAdjectiveToken(tok)) return true;
+    const predicate =
+      isProvablyFiniteVerbAt(toks, i) || (isVerbForm(tok) && !isAdjectiveToken(tok));
+    cached.predicatePrefix[i + 1] = (cached.predicatePrefix[i] as number) + (predicate ? 1 : 0);
+    if (tok.sentenceStart) sentenceStart = i;
   }
-  return false;
+  cached.complete = true;
+  return cached;
+}
+
+function hasPredicateBefore(toks: readonly TermToken[], index: number): boolean {
+  if (index <= 0) return false;
+  const cached = predicateBeforeIndexFor(toks);
+  if (!cached.complete) {
+    for (let i = index - 1; i >= 0; i -= 1) {
+      const tok = toks[i] as TermToken;
+      if (tok.sentenceStart) break;
+      if (isProvablyFiniteVerbAt(toks, i)) return true;
+      if (isVerbForm(tok) && !isAdjectiveToken(tok)) return true;
+    }
+    return false;
+  }
+  const bound = (cached.prevSentenceStart[index] as number) + 1;
+  return (cached.predicatePrefix[index] as number) - (cached.predicatePrefix[bound] as number) > 0;
 }
 
 function hasNounSupport(toks: readonly TermToken[], index: number): boolean {
@@ -2519,11 +2651,11 @@ function proveNounPhrase(
   // before a noun (`regulates blood sugar`) is not proof of a subject, and its
   // object stays blankable.
   if (isWord(first) && isNounShapedPredicateAt(toks, from)) return false;
-  // A span containing a finite predicate in any position is a clause, never
-  // a term (`ATP synthase produces ATP`, `sensor detects`).
-  for (let i = from; i <= to; i += 1) {
-    if (isProvablyFiniteVerbAt(toks, i)) return false;
-  }
+  // The remaining fall-through checks are a conjunction of pure predicates,
+  // so their order cannot change the verdict. The span-wide scans run last:
+  // `rightEdgeAllows` and `canStartAt` decide from the edge tokens, and the
+  // grammar below usually rejects at its second token, while the
+  // finite-predicate scan touches every token in the span.
   if (!canStartAt(node, toks, from)) return false;
   if (!rightEdgeAllows(node, toks, to)) return false;
   // An imperative verb opening the sentence followed by its object and a
@@ -2642,6 +2774,11 @@ function proveNounPhrase(
       continue;
     }
     return false;
+  }
+  // A span containing a finite predicate in any position is a clause, never
+  // a term (`ATP synthase produces ATP`, `sensor detects`).
+  for (let i = from; i <= to; i += 1) {
+    if (isProvablyFiniteVerbAt(toks, i)) return false;
   }
   if (
     enforceThirdPersonDisambiguation &&
@@ -2788,6 +2925,19 @@ export function enumerateNominalAmbiguityRuns(
   toks: readonly TermToken[],
 ): PhraseWindow[] {
   const out: PhraseWindow[] = [];
+  // Run starts for the backward scan below, computed in one forward pass:
+  // the scan from `to` steps to each previous token while that token is a
+  // whitespace-joined eligible word/formula that is not a determiner.
+  const runStart = new Int32Array(toks.length);
+  for (let i = 1; i < toks.length; i += 1) {
+    const prev = toks[i - 1] as TermToken;
+    const extendsRun =
+      gapIsWhitespace(node, prev, toks[i] as TermToken) &&
+      (isWord(prev) || isChemistryToken(prev)) &&
+      (eligibleWordTok(prev) || /^\p{Lu}$/u.test(prev.text)) &&
+      !isSupportingDeterminer(toks, i - 1);
+    runStart[i] = extendsRun ? (runStart[i - 1] as number) : i;
+  }
   for (let to = 1; to < toks.length; to += 1) {
     const tok = toks[to] as TermToken;
     if (!isThirdPersonLike(tok)) continue;
@@ -2805,16 +2955,7 @@ export function enumerateNominalAmbiguityRuns(
     ) {
       continue;
     }
-    let from = to;
-    while (from > 0) {
-      const prev = toks[from - 1] as TermToken;
-      const curr = toks[from] as TermToken;
-      if (!gapIsWhitespace(node, prev, curr)) break;
-      if (!isWord(prev) && !isChemistryToken(prev)) break;
-      if (!eligibleWordTok(prev) && !/^\p{Lu}$/u.test(prev.text)) break;
-      if (isSupportingDeterminer(toks, from - 1)) break;
-      from -= 1;
-    }
+    const from = runStart[to] as number;
     if (from === to) continue;
     // A full window that the disambiguation proof accepts (`Tight junctions`:
     // adjectival penultimate slot) is blankable as a whole and needs no
@@ -3021,6 +3162,10 @@ export function enumerateAmbiguousTermWindows(
       if (isChemistryToken(tok) || eligibleWordTok(tok)) content += 1;
       if (
         content >= 2 &&
+        // `requiresThirdPersonDisambiguation` is false for every window whose
+        // last token is not third-person-like, so check that first: on a long
+        // unpunctuated run it spares a full phrase proof per window.
+        isThirdPersonLike(tok) &&
         isProvenNounPhrase(node.text, node, toks, from, to, false) &&
         requiresThirdPersonDisambiguation(node, toks, from, to)
       ) {

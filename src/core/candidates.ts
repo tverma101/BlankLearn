@@ -632,6 +632,33 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
   // whether it is the head, tail, interior, or an atomic head such as H3.
   const shadowedTokenRanges = new Set<string>();
   const shadowedPhraseRanges = new Set<string>();
+  // Materializing every sub-span of a long run is quadratic in the run
+  // length: one long unpunctuated line is a single run of ~20k tokens.
+  // Short runs keep the exact set entries; a long run is recorded as one
+  // interval meaning "every token-aligned sub-range inside it", which is
+  // exactly the set of ranges the materialized loop would add. The only
+  // membership queries are token-aligned candidate ranges, so interval
+  // containment answers identically.
+  const shadowedPhraseIntervals: { start: number; end: number }[] = [];
+  const addShadowedSubSpans = (toks: Tok[], from: number, to: number): void => {
+    if (to - from + 1 <= 64) {
+      for (let start = from; start <= to; start += 1) {
+        for (let end = start; end <= to; end += 1) {
+          const first = toks[start] as Tok;
+          const last = toks[end] as Tok;
+          shadowedPhraseRanges.add(rangeKeyOf({ start: first.start, end: last.end }));
+        }
+      }
+      return;
+    }
+    shadowedPhraseIntervals.push({
+      start: (toks[from] as Tok).start,
+      end: (toks[to] as Tok).end,
+    });
+  };
+  const isShadowedPhraseRange = (start: number, end: number): boolean =>
+    shadowedPhraseRanges.has(rangeKeyOf({ start, end })) ||
+    shadowedPhraseIntervals.some((interval) => interval.start <= start && end <= interval.end);
   const shadowPhraseMax = Math.max(TERM_SHADOW_MAX_WORDS, phraseMax);
   for (const node of parsed.textNodes) {
     const toks = nodeToks.get(node) ?? [];
@@ -670,7 +697,8 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
       // must still run and keep the object blankable.
       return run.head - run.start > 1 || run.predicate !== null;
     };
-    for (const w of enumeratePhrases(node, toks, shadowPhraseMax)) {
+    const shadowWindows = enumeratePhrases(node, toks, shadowPhraseMax);
+    for (const w of shadowWindows) {
       if (!isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
       // A cue-containing window is not a term, so it cannot shadow the
       // concept that remains beside the cue (`Oxidation` in `Oxidation means`).
@@ -689,21 +717,16 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
       }
     }
 
-    // A proven phrase that is only the prefix of a longer content run ending
-    // at an ambiguous 3sg-shaped head is a truncation of that run. The full
-    // run cannot prove (`sodium dependent glucose transporters`), so shadow the
-    // run and every sub-span; otherwise `sodium dependent glucose` would be
-    // blankable as if it were the whole term. A determiner-led run is exempt:
-    // `The ...` can make the full phrase nominal.
-    for (const w of enumeratePhrases(node, toks, shadowPhraseMax)) {
-      if (!isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
-      if (hasDefinitionCue(toks, w.from, w.to)) continue;
-      // A proven name subject followed by an ambiguous predicate is a
-      // complete subject, not the prefix of a nominal run. Without this,
-      // `Zeta potential measures surface charge` shadows `Zeta potential`
-      // and the whole definitional sentence yields no blank.
-      if (isProvenNameSubject(toks, w.from, w.to)) continue;
-      let runTo = w.to;
+    // Extending a proven prefix to the end of its ambiguous head run depends
+    // only on the starting end index, and every index the walk passes shares
+    // the same end, so memoize per visited index: one walk per node instead
+    // of one walk per proven window.
+    const runExtensionCache = new Map<number, number>();
+    const extendToRunEnd = (to: number): number => {
+      const cached = runExtensionCache.get(to);
+      if (cached !== undefined) return cached;
+      const visited: number[] = [to];
+      let runTo = to;
       while (runTo + 1 < toks.length) {
         // If the current end is already the ambiguous 3sg-looking head of a
         // clause (`transporters require ...`), stop here. Extending through
@@ -717,12 +740,29 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         if (!content || !gapIsWhitespace(node, toks[runTo] as Tok, next)) break;
         // Include an ambiguous head even when the predicate that follows it is
         // a content word (`require`, `rely`), then stop the run at that head.
-        if (isThirdPersonLike(next) && hasBarePredicateWithObject(toks, runTo + 1)) {
-          runTo += 1;
-          break;
-        }
         runTo += 1;
+        visited.push(runTo);
+        if (isThirdPersonLike(next) && hasBarePredicateWithObject(toks, runTo)) break;
       }
+      for (const index of visited) runExtensionCache.set(index, runTo);
+      return runTo;
+    };
+
+    // A proven phrase that is only the prefix of a longer content run ending
+    // at an ambiguous 3sg-shaped head is a truncation of that run. The full
+    // run cannot prove (`sodium dependent glucose transporters`), so shadow the
+    // run and every sub-span; otherwise `sodium dependent glucose` would be
+    // blankable as if it were the whole term. A determiner-led run is exempt:
+    // `The ...` can make the full phrase nominal.
+    for (const w of shadowWindows) {
+      if (!isProvenNounPhrase(source, node, toks, w.from, w.to)) continue;
+      if (hasDefinitionCue(toks, w.from, w.to)) continue;
+      // A proven name subject followed by an ambiguous predicate is a
+      // complete subject, not the prefix of a nominal run. Without this,
+      // `Zeta potential measures surface charge` shadows `Zeta potential`
+      // and the whole definitional sentence yields no blank.
+      if (isProvenNameSubject(toks, w.from, w.to)) continue;
+      const runTo = extendToRunEnd(w.to);
       if (runTo <= w.to) continue;
       const last = toks[runTo] as Tok;
       if (!isThirdPersonLike(last)) continue;
@@ -741,13 +781,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         const tok = toks[i] as Tok;
         shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
       }
-      for (let start = w.from; start <= runTo; start += 1) {
-        for (let end = start; end <= runTo; end += 1) {
-          const first = toks[start] as Tok;
-          const last = toks[end] as Tok;
-          shadowedPhraseRanges.add(rangeKeyOf({ start: first.start, end: last.end }));
-        }
-      }
+      addShadowedSubSpans(toks, w.from, runTo);
     }
 
     // A recognized name run that the phrase proof rejects (object-first
@@ -762,13 +796,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         const tok = toks[i] as Tok;
         shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
       }
-      for (let start = run.start; start <= run.head; start += 1) {
-        for (let end = start; end <= run.head; end += 1) {
-          const first = toks[start] as Tok;
-          const last = toks[end] as Tok;
-          shadowedPhraseRanges.add(rangeKeyOf({ start: first.start, end: last.end }));
-        }
-      }
+      addShadowedSubSpans(toks, run.start, run.head);
     }
 
     // A span rejected only because its trailing `-s` word could be a predicate
@@ -785,14 +813,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         const tok = toks[i] as Tok;
         shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
       }
-      for (let start = w.from; start <= w.to; start += 1) {
-        for (let end = start; end <= w.to; end += 1) {
-          const first = toks[start] as Tok;
-          const last = toks[end] as Tok;
-          const key = rangeKeyOf({ start: first.start, end: last.end });
-          shadowedPhraseRanges.add(key);
-        }
-      }
+      addShadowedSubSpans(toks, w.from, w.to);
     }
 
     // A nominal run longer than the phrase cap can never be blanked whole.
@@ -815,13 +836,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
           const tok = toks[i] as Tok;
           shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
         }
-        for (let start = w.from; start <= w.to; start += 1) {
-          for (let end = start; end <= w.to; end += 1) {
-            const first = toks[start] as Tok;
-            const last = toks[end] as Tok;
-            shadowedPhraseRanges.add(rangeKeyOf({ start: first.start, end: last.end }));
-          }
-        }
+        addShadowedSubSpans(toks, w.from, w.to);
         continue;
       }
       for (let end = w.from; end < w.to && end - w.from + 1 <= phraseMax; end += 1) {
@@ -885,14 +900,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         const tok = toks[i] as Tok;
         shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
       }
-      for (let start = w.from; start <= w.to; start += 1) {
-        for (let end = start; end <= w.to; end += 1) {
-          const first = toks[start] as Tok;
-          const last = toks[end] as Tok;
-          const key = rangeKeyOf({ start: first.start, end: last.end });
-          shadowedPhraseRanges.add(key);
-        }
-      }
+      addShadowedSubSpans(toks, w.from, w.to);
     }
 
     // The whole nominal window around an uncertain third-person word must be
@@ -914,14 +922,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         const tok = toks[i] as Tok;
         shadowedTokenRanges.add(rangeKeyOf({ start: tok.start, end: tok.end }));
       }
-      for (let start = w.from; start <= w.to; start += 1) {
-        for (let end = start; end <= w.to; end += 1) {
-          const first = toks[start] as Tok;
-          const last = toks[end] as Tok;
-          const key = rangeKeyOf({ start: first.start, end: last.end });
-          shadowedPhraseRanges.add(key);
-        }
-      }
+      addShadowedSubSpans(toks, w.from, w.to);
     }
   }
 
@@ -1222,11 +1223,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         if (w.from > 0 && toks[w.from - 1]?.normalized === 'not') {
           ineligibleReasons.push('predicate-clause');
         }
-        if (
-          shadowedPhraseRanges.has(
-            rangeKeyOf({ start: first.start, end: lastTok.end }),
-          )
-        ) {
+        if (isShadowedPhraseRange(first.start, lastTok.end)) {
           ineligibleReasons.push('phrase-shadow');
         }
         const determinerLed =
