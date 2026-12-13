@@ -36,7 +36,7 @@ function sseResponse(chunks: string[], status = 200): Response {
 async function collect(req: ChatRequest, response: Response): Promise<{ text: string; url: string; init: RequestInit }> {
   const fetchImpl = vi.fn(async () => response);
   let text = '';
-  for await (const chunk of streamChat(req, undefined, fetchImpl as unknown as typeof fetch)) text += chunk;
+  for await (const chunk of streamChat(req, undefined, fetchImpl as unknown as typeof fetch, async () => {})) text += chunk;
   const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
   return { text, url, init };
 }
@@ -85,6 +85,93 @@ describe('AI providers (bring your own key)', () => {
     const long = new Response(JSON.stringify({ error: { message: 'Rate limit reached' } }), { status: 429, headers: { 'Retry-After': '180' } });
     const errLong = await collect(base, long).catch((e: unknown) => e);
     expect((errLong as AiError).message).toContain('about 3 min.');
+  });
+
+  it('retries a 429 before anything arrives, honouring Retry-After up to the cap', async () => {
+    const waits: number[] = [];
+    const sleep = async (ms: number) => {
+      waits.push(ms);
+    };
+    const limited = () => new Response(JSON.stringify({ error: { message: 'Rate limit reached' } }), { status: 429, headers: { 'Retry-After': '45' } });
+    const ok = () => sseResponse(['data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n']);
+    const replies = [limited(), limited(), ok()];
+    let calls = 0;
+    const fetchImpl = vi.fn(async () => replies[Math.min(calls++, replies.length - 1)]!);
+    let text = '';
+    for await (const chunk of streamChat(base, undefined, fetchImpl as unknown as typeof fetch, sleep)) text += chunk;
+    expect(text).toBe('Hi');
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    // Retry-After 45s is capped at 20s of waiting.
+    expect(waits).toEqual([20_000, 20_000]);
+  });
+
+  it('retries 503s and network drops before anything arrives, at most twice', async () => {
+    const busy = () => new Response('{"error":{"message":"busy"}}', { status: 503 });
+    const ok = () => sseResponse(['data: {"choices":[{"delta":{"content":"Back"}}]}\n\ndata: [DONE]\n\n']);
+    const sleep = async () => {};
+    // Two 503s, then a reply.
+    const seq = [busy(), busy(), ok()];
+    let n = 0;
+    const fetchFlaky = vi.fn(async () => seq[Math.min(n++, seq.length - 1)]!);
+    let text = '';
+    for await (const chunk of streamChat(base, undefined, fetchFlaky as unknown as typeof fetch, sleep)) text += chunk;
+    expect(text).toBe('Back');
+    expect(fetchFlaky).toHaveBeenCalledTimes(3);
+    // A network TypeError, then a reply.
+    let m = 0;
+    const fetchDrop = vi.fn(async () => {
+      m += 1;
+      if (m === 1) throw new TypeError('Failed to fetch');
+      return ok();
+    });
+    text = '';
+    for await (const chunk of streamChat(base, undefined, fetchDrop as unknown as typeof fetch, sleep)) text += chunk;
+    expect(text).toBe('Back');
+    expect(fetchDrop).toHaveBeenCalledTimes(2);
+    // Always busy: three attempts, then the readable error (no fourth try).
+    const fetchBusy = vi.fn(async () => busy());
+    await expect(async () => {
+      for await (const chunk of streamChat(base, undefined, fetchBusy as unknown as typeof fetch, sleep)) void chunk;
+    }).rejects.toThrow(/\(503\)/);
+    expect(fetchBusy).toHaveBeenCalledTimes(3);
+    // Always unreachable: three attempts, then the unreachable message.
+    const fetchDown = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(async () => {
+      for await (const chunk of streamChat(base, undefined, fetchDown as unknown as typeof fetch, sleep)) void chunk;
+    }).rejects.toThrow(/Couldn't reach OpenAI/);
+    expect(fetchDown).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not retry other failures, or anything after text has arrived', async () => {
+    const sleep = async () => {};
+    const badRequest = vi.fn(async () => new Response('{"error":{"message":"bad model"}}', { status: 400 }));
+    await expect(async () => {
+      for await (const chunk of streamChat(base, undefined, badRequest as unknown as typeof fetch, sleep)) void chunk;
+    }).rejects.toThrow(/\(400\)/);
+    expect(badRequest).toHaveBeenCalledTimes(1);
+    // Text already yielded, then the stream stops: no silent restart.
+    const cut = vi.fn(async () => sseResponse(['data: {"choices":[{"delta":{"content":"Partial"}}]}\n\n']));
+    const seen: string[] = [];
+    await expect(async () => {
+      for await (const chunk of streamChat(base, undefined, cut as unknown as typeof fetch, sleep)) seen.push(chunk);
+    }).rejects.toThrow(/stopped mid-reply/);
+    expect(seen).toEqual(['Partial']);
+    expect(cut).toHaveBeenCalledTimes(1);
+  });
+
+  it('stopping cancels the wait between retries', async () => {
+    const limited = vi.fn(async () => new Response('{"error":{"message":"Rate limit reached"}}', { status: 429, headers: { 'Retry-After': '30' } }));
+    const controller = new AbortController();
+    const started = Date.now();
+    const reading = (async () => {
+      for await (const chunk of streamChat(base, controller.signal, limited as unknown as typeof fetch)) void chunk;
+    })();
+    setTimeout(() => controller.abort(), 30);
+    await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(limited).toHaveBeenCalledTimes(1);
   });
 
   it('does not show a raw HTML error page to the learner', async () => {

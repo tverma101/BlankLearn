@@ -1006,12 +1006,64 @@ export async function describeFailure(
   return redact(detail ? `${lead} ${detail.slice(0, 300)}${hint}` : `${lead}${hint}`, req.apiKey);
 }
 
+/** A failure to reach the provider at all, before (or while) answering; retryable only before anything was yielded. */
+class UnreachableError extends AiError {}
+
+/** Retries before the first byte: a rate limit or a gateway blip should not lose the turn. */
+const STREAM_RETRIES = 2;
+const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+const MAX_RETRY_WAIT_MS = 20_000;
+
+/** How long to wait before retrying: the Retry-After the provider asked for (capped), else a short backoff. */
+function retryDelayMs(attempt: number, res: Response | null): number {
+  const header = (res?.headers.get('retry-after') ?? '').trim();
+  if (header) {
+    const secs = Number(header);
+    if (Number.isFinite(secs)) return Math.min(Math.max(secs, 0) * 1000, MAX_RETRY_WAIT_MS);
+    const when = Date.parse(header);
+    if (Number.isFinite(when)) return Math.min(Math.max(when - Date.now(), 0), MAX_RETRY_WAIT_MS);
+  }
+  return 500 * 2 ** attempt;
+}
+
+const abortReason = (signal?: AbortSignal) => signal?.reason ?? new DOMException('Aborted', 'AbortError');
+
+/** Wait `ms`, unless the learner stops first. */
+function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortReason(signal));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortReason(signal));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 /**
  * Stream one reply as events: text, and any tool calls with their arguments
  * joined. Throws AiError with a readable message; an abort ends with an
  * AbortError. A stream that stops mid-call still closes that call.
+ *
+ * A 429/502/503/504 or a network failure is retried (at most twice) only
+ * while nothing has been yielded yet — once the learner has seen part of a
+ * reply, retrying would repeat it, so the failure stands. `retrySleep`
+ * overrides the wait between attempts (tests pass an instant one).
  */
-export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetchImpl: typeof fetch = fetch): AsyncGenerator<StreamEvent> {
+export async function* streamEvents(
+  req: ChatRequest,
+  signal?: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
+  retrySleep?: (ms: number) => Promise<void>
+): AsyncGenerator<StreamEvent> {
   const info = providerInfo(req.provider);
   if (info.keyRequired && !req.apiKey.trim()) throw new AiError(`Add your ${info.label} key in Settings first.`);
   if (info.ownEndpoint && !/^https?:\/\//.test(req.baseUrl ?? '')) throw new AiError(`${missingAddress(info)} in Settings first.`);
@@ -1020,15 +1072,56 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
     info.ownEndpoint
       ? `Couldn't reach ${trimSlash(req.baseUrl ?? '')}. Check the server is running and allows requests from this site.`
       : `Couldn't reach ${info.label}. Check your connection, and that the provider allows direct browser requests.`;
-  let res: Response;
-  try {
-    res = await fetchImpl(url, { ...init, signal });
-  } catch (err) {
-    if (signal?.aborted || (err as { name?: string } | null)?.name === 'AbortError') throw err;
-    throw new AiError(unreachable);
+  const sleep = retrySleep ?? ((ms: number) => waitMs(ms, signal));
+  let yielded = false;
+  const noteYield = () => {
+    yielded = true;
+  };
+  for (let attempt = 0; ; attempt += 1) {
+    let res: Response;
+    try {
+      res = await fetchImpl(url, { ...init, signal });
+    } catch (err) {
+      if (signal?.aborted || (err as { name?: string } | null)?.name === 'AbortError') throw err;
+      if (attempt < STREAM_RETRIES) {
+        await sleep(retryDelayMs(attempt, null));
+        continue;
+      }
+      throw new UnreachableError(unreachable);
+    }
+    if (!res.ok) {
+      if (attempt < STREAM_RETRIES && RETRYABLE_STATUS.has(res.status)) {
+        void res.body?.cancel().catch(() => undefined);
+        await sleep(retryDelayMs(attempt, res));
+        continue;
+      }
+      throw new AiError(await describeFailure(res, req), res.status);
+    }
+    try {
+      yield* streamResponse(res, req, info, unreachable, signal, noteYield);
+      return;
+    } catch (err) {
+      // A drop before the first event is a reply that never started; give it
+      // the same bounded retry as a failed fetch. Anything later already
+      // reached the learner, so it fails as it did before.
+      if (!yielded && attempt < STREAM_RETRIES && err instanceof UnreachableError) {
+        await sleep(retryDelayMs(attempt, null));
+        continue;
+      }
+      throw err;
+    }
   }
-  if (!res.ok) throw new AiError(await describeFailure(res, req), res.status);
+}
 
+/** The events of one accepted response, calling `noteYield` as each event goes out. */
+async function* streamResponse(
+  res: Response,
+  req: ChatRequest,
+  info: ProviderInfo,
+  unreachable: string,
+  signal: AbortSignal | undefined,
+  noteYield: () => void
+): AsyncGenerator<StreamEvent> {
   const reader = createStreamReader(req.provider);
   const decoder = new TextDecoder();
   let buffer = '';
@@ -1039,6 +1132,7 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
       if (event.type === 'error') throw new AiError(redact(`${info.label}: ${event.message}`, req.apiKey));
       if (event.type === 'finish') finished = true;
       if (event.type === 'done') return true;
+      noteYield();
       yield event;
     }
     return false;
@@ -1046,7 +1140,14 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
   const drain = (sse: readonly SseEvent[]) => sse.flatMap((e) => reader.read(e));
 
   if (!res.body) {
-    const { events } = parseSse(`${await res.text()}\n\n`);
+    let bodyText: string;
+    try {
+      bodyText = await res.text();
+    } catch (err) {
+      if (signal?.aborted || (err as { name?: string } | null)?.name === 'AbortError') throw err;
+      throw new UnreachableError(unreachable);
+    }
+    const { events } = parseSse(`${bodyText}\n\n`);
     yield* handle([...drain(events), ...reader.finish()]);
     return;
   }
@@ -1061,7 +1162,7 @@ export async function* streamEvents(req: ChatRequest, signal?: AbortSignal, fetc
         // A connection that drops mid-reply fails the same way one that
         // never answered does; a Stop still surfaces as the abort it is.
         if (signal?.aborted || (err as { name?: string } | null)?.name === 'AbortError') throw err;
-        throw new AiError(unreachable);
+        throw new UnreachableError(unreachable);
       }
       buffer += decoder.decode(value, { stream: !done });
       const { events, rest } = parseSse(done ? `${buffer}\n\n` : buffer);
@@ -1097,7 +1198,12 @@ export function continuationAddition(before: string, next: string): string {
 }
 
 /** Stream one reply's text, continuing a length-limited reply before failing clearly. */
-export async function* streamChat(req: ChatRequest, signal?: AbortSignal, fetchImpl: typeof fetch = fetch): AsyncGenerator<string> {
+export async function* streamChat(
+  req: ChatRequest,
+  signal?: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
+  retrySleep?: (ms: number) => Promise<void>
+): AsyncGenerator<string> {
   const maxContinuations = 2;
   let continued = '';
   let baseReq = req;
@@ -1120,7 +1226,7 @@ export async function* streamChat(req: ChatRequest, signal?: AbortSignal, fetchI
     let part = '';
     let finishReason = '';
     try {
-      for await (const event of streamEvents(continuedReq, signal, fetchImpl)) {
+      for await (const event of streamEvents(continuedReq, signal, fetchImpl, retrySleep)) {
         if (event.type === 'text') {
           part += event.text;
           // Continuations are buffered so a repeated tail can be removed before

@@ -200,7 +200,7 @@ describe('preset connections and saved settings', () => {
 describe('presets that need no key', () => {
   const ask = (provider: ProviderId, res: () => Response) => {
     const fetchImpl = vi.fn(async () => res());
-    return { fetchImpl, iter: streamEvents({ ...base, provider, apiKey: '' }, undefined, fetchImpl as unknown as typeof fetch) };
+    return { fetchImpl, iter: streamEvents({ ...base, provider, apiKey: '' }, undefined, fetchImpl as unknown as typeof fetch, async () => {}) };
   };
 
   it('chats with no key and sends no authorization header', async () => {
