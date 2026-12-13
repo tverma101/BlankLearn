@@ -450,6 +450,11 @@ tombstones) in a separate meta row, for the future sync (#290); it is not part o
 Settings → "your data" downloads all of it as one JSON backup
 (`blanklearn-backup-v1`). Restoring accepts only known BlankLearn keys,
 replaces this browser's data after a confirm (forgetting AI keys first), and puts the old data back if
-storage refuses the write. AI keys are never in the library store, so they are never in a
+storage refuses the write. Collection entries are validated row by row before anything is
+stored: an unreadable entry is left out and named, and one with unreadable rows keeps only
+the readable ones — both need the same confirm, so a damaged backup element never silently
+empties the library. If storage refuses the restore, the dialog says the saved AI keys were
+forgotten (they are erased before storing, so a restored connection cannot inherit one).
+AI keys are never in the library store, so they are never in a
 backup.
 
