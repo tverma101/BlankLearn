@@ -326,7 +326,7 @@ describe('spell mode', () => {
     expect(screen.queryByRole('button', { name: 'I was right' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
 
-    fireEvent.change(screen.getByLabelText('Type the term you heard'), { target: { value: 'chloroplast' } });
+    fireEvent.change(screen.getByLabelText('Type the term you heard'), { target: { value: 'glucoze' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     fireEvent.click(screen.getByRole('button', { name: 'I was right' }));
     expect(screen.getByText('Marked right.')).toBeTruthy();
@@ -334,7 +334,7 @@ describe('spell mode', () => {
     expect(screen.getByText(/Pass done: 1 known, 1 still learning/)).toBeTruthy();
   });
 
-  it('credits an omitted accent as correct and shows the exact spelling', () => {
+  it('counts an omitted accent as a misspelling (spelling is the exercise)', () => {
     installSpeech();
     const cafe: StudyCard = { id: 'card_0000000000000003', kind: 'definition', term: 'café', definition: 'A coffee house', context: '', line: 3 };
     render(<Harness cards={[cafe, card2]} />);
@@ -342,8 +342,7 @@ describe('spell mode', () => {
     const input = screen.getByLabelText('Type the term you heard');
     fireEvent.change(input, { target: { value: 'cafe' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
-    expect(input.className).toContain('is-correct');
-    expect(screen.getByText(/The exact spelling is/)).toBeTruthy();
+    expect(input.className).not.toContain('is-correct');
     expect(document.body.textContent).toContain('café');
   });
 
@@ -359,15 +358,14 @@ describe('spell mode', () => {
     expect(document.body.textContent).toContain('U.S.A.');
   });
 
-  it('credits a small typo in Spell, showing the exact spelling', () => {
+  it('gives no typo allowance in Spell', () => {
     installSpeech();
     render(<Harness cards={[card1, card2]} />);
     openSpell();
     const input = screen.getByLabelText('Type the term you heard');
     fireEvent.change(input, { target: { value: 'mitochondri' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
-    expect(input.className).toContain('is-correct');
-    expect(screen.getByText(/The exact spelling is/)).toBeTruthy();
+    expect(input.className).not.toContain('is-correct');
   });
 
   it('replays the term with Listen to the term', () => {

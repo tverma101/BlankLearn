@@ -3,7 +3,6 @@ import { isStudyShortcutTarget } from '../studyKeys';
 import type { StudyCard } from '../../core/facts';
 import { recallsDefinition } from '../../core/card-text';
 import { answersMatch, normalizeAnswer } from '../../core/normalize';
-import { matchTypedAnswer } from '../../core/study';
 import { cardContext, EXPLAIN_CARD, type OnAsk } from '../ai/ask';
 import {
   cancelSpeech,
@@ -238,10 +237,10 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   };
 
   /**
-   * Grade the typed spelling with the same matching every written answer
-   * uses: an omitted accent or a small typo counts correct (close), and so
-   * does punctuation the docs set aside for Spell (USA for U.S.A.). An exact
-   * match is plain correct; a close one still shows the exact spelling.
+   * Grade the typed spelling exactly: case, spacing and punctuation aside
+   * (USA for U.S.A.), but accents and letters count, with no typo allowance,
+   * since spelling is the exercise (docs/SECURITY_MODEL.md). A match that
+   * only differs in punctuation still shows the exact spelling.
    */
   const checkSpell = (giveUp = false) => {
     if (!card || spellResult) return;
@@ -251,11 +250,10 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
     const exact = answersMatch(expected, typed);
     const fold = (s: string) =>
       normalizeAnswer(s)
-        .normalize('NFD')
-        .replace(/\p{Mn}/gu, '')
-        .replace(/[^\p{L}\p{N}]/gu, '');
+        .normalize('NFC')
+        .replace(/[^\p{L}\p{M}\p{N}]/gu, '');
     const punctuationMatch = fold(expected) !== '' && fold(expected) === fold(typed);
-    const correct = !giveUp && (exact || punctuationMatch || matchTypedAnswer(expected, typed, 'term').correct);
+    const correct = !giveUp && (exact || punctuationMatch);
     setSpellResult({ correct, close: correct && !exact });
   };
 
