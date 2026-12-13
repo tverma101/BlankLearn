@@ -17,6 +17,7 @@ saved library. A learner who peeks should have to go looking.
 | Memory | term/definition pairs from `/api/cards` | client, by design, like Match: tiles start face down and only the tiles being flipped are shown; no answer key is stored |
 | Bonds | term/definition pairs from `/api/cards` | client, by design, like Match: both pieces of a pair are shown on the bench and joined; a miss is recorded to spaced review at most once per card per round, and no answer key is stored |
 | Arcade, Blocks | term/definition pairs from `/api/cards` | client, by design, like Match: the term is shown and its definition side is picked; a miss (wrong pick or, in Arcade, a timeout) is recorded to spaced review, and no answer key is stored |
+| True or false | term/definition pairs from `/api/cards` | client, by design, like Match: each claim shows a term with its own or another card's definition, unlabelled, until judged; a wrong judgement or a timeout is recorded to spaced review, and no answer key is stored |
 | Recall | term/definition pairs from `/api/cards` | none for the default check: the write-up is compared with the terms in the browser (`src/core/recall.ts`) and never sent to BlankLearn's server; only the score, missed card ids and whether the check was local or AI-assisted are saved. An optional AI check sends the write-up, the recalled section's notes and its cards only to the learner's own provider, after an explicit click |
 
 Rules that hold for every mode:
