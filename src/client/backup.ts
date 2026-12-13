@@ -32,6 +32,7 @@ const ALLOWED = [
   /^blanklearn:theme$/,
   /^blanklearn:rail$/,
   /^blanklearn:library-sort$/,
+  /^blanklearn:library-filter$/,
   /^blanklearn:pickup-hidden:v1$/,
   /^blanklearn:chat-model:v1$/,
   /^blanklearn:memory:v1$/
@@ -103,6 +104,7 @@ const DROPPED_LABELS: Record<string, string> = {
   'blanklearn:theme': 'appearance',
   'blanklearn:rail': 'sidebar state',
   'blanklearn:library-sort': 'library sort order',
+  'blanklearn:library-filter': 'the library type filter',
   'blanklearn:pickup-hidden:v1': 'the cleared Pick up list',
   'blanklearn:chat-model:v1': 'the Ask AI model choice',
   'blanklearn:memory:v1': 'memory'

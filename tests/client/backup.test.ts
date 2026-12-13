@@ -59,6 +59,15 @@ describe('full backup', () => {
     expect(droppedEntryLabels(['blanklearn:chat-model:v1'])).toEqual(['the Ask AI model choice']);
   });
 
+  it('round-trips the library type filter instead of dropping it as unrecognised (#7)', () => {
+    localStorage.setItem('blanklearn:library-filter', 'deck');
+    const backup = parseFullBackup(buildFullBackup(new Date('2026-12-07T00:00:00Z')));
+    expect(backup?.entries['blanklearn:library-filter']).toBe('deck');
+    expect(backup?.dropped).toEqual([]);
+    expect(droppedEntryLabels(['blanklearn:library-filter'])).toEqual(['the library type filter']);
+    localStorage.removeItem('blanklearn:library-filter');
+  });
+
   it('reports oversize entries as dropped, with plain-language labels (#207)', () => {
     const big = 'x'.repeat(3_000_000);
     const backup = parseFullBackup(
