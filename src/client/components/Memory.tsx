@@ -117,7 +117,17 @@ export default function Memory({ cards, best, onFinish, random = Math.random }: 
       setMatched(nextMatched);
       setFlipped([]);
       setCue('Match!');
-      if (nextMatched.size === pairs) finish(nextMoves);
+      if (nextMatched.size === pairs) {
+        finish(nextMoves);
+      } else {
+        // Matched tiles leave the tab order, so land the roving stop (and
+        // focus) on the next tile still in play.
+        const nextIndex = tiles.findIndex((t) => !nextMatched.has(t.cardId));
+        if (nextIndex >= 0) {
+          setActive(nextIndex);
+          tileRefs.current[nextIndex]?.focus();
+        }
+      }
       return;
     }
     setFlipped([first.key, tile.key]);
@@ -148,13 +158,20 @@ export default function Memory({ cards, best, onFinish, random = Math.random }: 
     const count = tiles.length;
     if (!count) return;
     const cols = columnsOf(event.currentTarget);
-    let next: number;
-    if (event.key === 'ArrowRight') next = (active + 1) % count;
-    else if (event.key === 'ArrowLeft') next = ((active - 1) % count + count) % count;
-    else if (event.key === 'ArrowDown') next = (active + cols) % count;
-    else if (event.key === 'ArrowUp') next = (((active - cols) % count) + count) % count;
-    else return;
+    const step =
+      event.key === 'ArrowRight' ? 1
+      : event.key === 'ArrowLeft' ? -1
+      : event.key === 'ArrowDown' ? cols
+      : event.key === 'ArrowUp' ? -cols
+      : 0;
+    if (!step) return;
     event.preventDefault();
+    // Matched tiles are not stops: step over them in the arrow's direction.
+    let next = active;
+    for (let tried = 0; tried < count; tried += 1) {
+      next = (((next + step) % count) + count) % count;
+      if (!matched.has(tiles[next]!.cardId)) break;
+    }
     setActive(next);
     tileRefs.current[next]?.focus();
   };
@@ -219,6 +236,11 @@ export default function Memory({ cards, best, onFinish, random = Math.random }: 
     );
   }
 
+  // Face-up tiles in full, below the grid: the tile face itself clamps long
+  // text to keep every tile the same size, so a flipped tile's whole text is
+  // readable here (and on hover via the tile's title).
+  const faceUpTiles = tiles.filter((tile) => flipped.includes(tile.key));
+
   return (
     <section className="memory-game" aria-label="Memory">
       <div className="memory-bar">
@@ -261,7 +283,8 @@ export default function Memory({ cards, best, onFinish, random = Math.random }: 
               className={className}
               aria-label={label}
               aria-disabled={isMatched || undefined}
-              tabIndex={i === active ? 0 : -1}
+              title={faceUp ? plainText(tile.text) : undefined}
+              tabIndex={isMatched ? -1 : i === active ? 0 : -1}
               data-card-id={tile.cardId}
               data-side={tile.side}
               data-index={i}
@@ -283,6 +306,16 @@ export default function Memory({ cards, best, onFinish, random = Math.random }: 
           );
         })}
       </div>
+      {faceUpTiles.length > 0 && (
+        <div className="memory-detail" aria-label="Face-up tiles">
+          {faceUpTiles.map((tile) => (
+            <p key={tile.key}>
+              <span className="memory-side">{tile.side === 'term' ? 'Term' : 'Definition'}</span>
+              <Md>{tile.text}</Md>
+            </p>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

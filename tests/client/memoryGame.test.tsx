@@ -246,6 +246,55 @@ describe('Memory component', () => {
     expect(tiles[0].classList.contains('is-flipped')).toBe(true);
   });
 
+  it('matched tiles leave the tab order and arrow keys skip them', () => {
+    render(<Memory cards={threeCards} best={null} onFinish={vi.fn()} random={mulberry32(13)} />);
+    startGame();
+    const tiles = tileEls();
+    fireEvent.click(tiles[0]);
+    fireEvent.click(mateOf(tiles[0]));
+    const matchedTiles = tiles.filter((t) => t.getAttribute('aria-label')?.includes('matched'));
+    expect(matchedTiles).toHaveLength(2);
+    for (const tile of matchedTiles) {
+      expect(tile.tabIndex).toBe(-1);
+      expect(tile.getAttribute('aria-disabled')).toBe('true');
+    }
+    // Exactly one tile remains the tab stop, and it is not a matched one.
+    const stops = tiles.filter((t) => t.tabIndex === 0);
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).not.toBe(matchedTiles[0]);
+    expect(stops[0]).not.toBe(matchedTiles[1]);
+    // Arrow keys step over matched tiles instead of landing on them.
+    const stop = stops[0]!;
+    fireEvent.keyDown(stop, { key: 'ArrowRight' });
+    expect(matchedTiles).not.toContain(document.activeElement as HTMLButtonElement);
+    fireEvent.keyDown(document.activeElement as HTMLButtonElement, { key: 'ArrowRight' });
+    expect(matchedTiles).not.toContain(document.activeElement as HTMLButtonElement);
+    fireEvent.keyDown(document.activeElement as HTMLButtonElement, { key: 'ArrowRight' });
+    expect(matchedTiles).not.toContain(document.activeElement as HTMLButtonElement);
+  });
+
+  it('shows a flipped tile’s long text in full below the grid and in its title', () => {
+    const longDefinition = 'a small ribonucleoprotein particle that translates messenger RNA into protein chains';
+    const cards = [
+      card('a', 'Ribosome', longDefinition),
+      card('b', 'Beta', 'second letter'),
+      card('c', 'Gamma', 'third letter')
+    ];
+    render(<Memory cards={cards} best={null} onFinish={vi.fn()} random={mulberry32(11)} />);
+    startGame();
+    const definitionTile = tileEls().find((t) => t.dataset.side === 'definition' && t.dataset.cardId === 'a') as HTMLButtonElement;
+    // Face down, the full text appears nowhere a sighted learner can read it.
+    expect(definitionTile.title).toBe('');
+    expect(document.querySelector('.memory-detail')).toBeNull();
+    fireEvent.click(definitionTile);
+    // The tile face still clamps, but the full text is readable: in the
+    // detail line under the grid and as the tile's hover title.
+    expect(definitionTile.title).toContain(longDefinition);
+    const detail = document.querySelector('.memory-detail');
+    expect(detail?.textContent).toContain(longDefinition);
+    expect(detail?.textContent).toContain('Definition');
+  });
+
   it('finishes with moves, time and a new best, then plays again', () => {
     const onFinish = vi.fn();
     render(<Memory cards={threeCards} best={null} onFinish={onFinish} random={mulberry32(17)} />);
