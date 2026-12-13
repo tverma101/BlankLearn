@@ -282,7 +282,9 @@ describe('generation robustness', () => {
       });
     expect(gradeWith('café culture').results[0]?.status).toBe('correct');
     expect(gradeWith('cafe\u0301 culture').results[0]?.status).toBe('correct');
-    expect(gradeWith('cafe culture').results[0]?.status).toBe('incorrect');
+    // An omitted accent is credited as close (the exact spelling is shown), like Learn and Test.
+    expect(gradeWith('cafe culture').results[0]).toMatchObject({ status: 'correct', close: true });
+    expect(gradeWith('café culture').results[0]?.close).toBeUndefined();
   });
 
   it('keeps generation deterministic and answer-free on adversarial input', () => {
