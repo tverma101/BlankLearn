@@ -67,4 +67,33 @@ describe('Memory settings', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Let the AI update memory' }));
     expect(onAiChange).toHaveBeenCalledWith(expect.objectContaining({ memoryWriteEnabled: false }));
   });
+
+  it('toggles a switch when its row words are tapped', () => {
+    const onAiChange = renderSettings();
+    fireEvent.click(screen.getByText('Use memory'));
+    expect(onAiChange).toHaveBeenCalledWith(expect.objectContaining({ memoryEnabled: false }));
+    fireEvent.click(screen.getByText('Let the AI update memory'));
+    expect(onAiChange).toHaveBeenCalledWith(expect.objectContaining({ memoryWriteEnabled: false }));
+  });
+
+  it('gives the small targets a 24px floor and 44px on coarse pointers', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const css = await readFile('src/client/styles.css', 'utf8');
+    const coarse = css.slice(css.indexOf('@media (pointer: coarse)', css.indexOf('Touch screens')));
+    const has24 = (selector: string, prop: string) => {
+      for (let at = css.indexOf(`${selector} {`); at > -1; at = css.indexOf(`${selector} {`, at + 1)) {
+        if (css.slice(at, css.indexOf('}', at)).includes(`${prop}: 24px`)) return true;
+      }
+      return false;
+    };
+    expect(has24('.conn-switch', 'min-height')).toBe(true);
+    expect(has24('.crumb-link', 'min-height')).toBe(true);
+    expect(has24('.card-edit-btn', 'min-height')).toBe(true);
+    expect(has24('.row-check', 'width')).toBe(true);
+    for (const sel of ['.conn-switch', '.crumb-link', '.card-edit-btn', '.row-check']) {
+      const at = coarse.indexOf(sel);
+      expect(at, sel).toBeGreaterThan(-1);
+      expect(coarse.slice(at, at + 220), sel).toContain('44px');
+    }
+  });
 });

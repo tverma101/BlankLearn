@@ -31,9 +31,24 @@ type Props = {
 
 function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
   return (
-    <label className="conn-switch">
+    <span className="conn-switch">
       <input type="checkbox" role="switch" aria-label={label} checked={checked} onChange={(event) => onChange(event.target.checked)} />
       <span>{checked ? 'On' : 'Off'}</span>
+    </span>
+  );
+}
+
+/** A switch row whose words are part of its label, so tapping them toggles it. */
+function SwitchRow({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="settings-row settings-switch-row">
+      <span className="settings-text">
+        <span className="settings-label">{label}</span>
+        <p className="settings-hint">{hint}</p>
+      </span>
+      <span className="settings-control">
+        <Switch label={label} checked={checked} onChange={onChange} />
+      </span>
     </label>
   );
 }
@@ -225,23 +240,24 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
         saved only in this browser, in one small notebook each for its own notes and for what you tell it about you. You can read, edit or
         clear it here any time. Memory only takes effect when an AI connection is set up above.
       </p>
-      <Row label="Use memory" hint="Send the memory snapshot at the start of each new Ask AI chat.">
-        <Switch label="Use memory" checked={ai.memoryEnabled !== false} onChange={(on) => onAiChange({ ...ai, memoryEnabled: on })} />
-      </Row>
-      <Row label="Let the AI update memory" hint="When off, the AI can read memory but is not offered the tool that saves to it.">
-        <Switch
-          label="Let the AI update memory"
-          checked={ai.memoryWriteEnabled !== false}
-          onChange={(on) => onAiChange({ ...ai, memoryWriteEnabled: on })}
-        />
-      </Row>
-      <Row label="Let the AI search past chats" hint="The AI can look through your saved Ask AI conversations when you refer to an earlier chat.">
-        <Switch
-          label="Let the AI search past chats"
-          checked={ai.memorySearchEnabled !== false}
-          onChange={(on) => onAiChange({ ...ai, memorySearchEnabled: on })}
-        />
-      </Row>
+      <SwitchRow
+        label="Use memory"
+        hint="Send the memory snapshot at the start of each new Ask AI chat."
+        checked={ai.memoryEnabled !== false}
+        onChange={(on) => onAiChange({ ...ai, memoryEnabled: on })}
+      />
+      <SwitchRow
+        label="Let the AI update memory"
+        hint="When off, the AI can read memory but is not offered the tool that saves to it."
+        checked={ai.memoryWriteEnabled !== false}
+        onChange={(on) => onAiChange({ ...ai, memoryWriteEnabled: on })}
+      />
+      <SwitchRow
+        label="Let the AI search past chats"
+        hint="The AI can look through your saved Ask AI conversations when you refer to an earlier chat."
+        checked={ai.memorySearchEnabled !== false}
+        onChange={(on) => onAiChange({ ...ai, memorySearchEnabled: on })}
+      />
 
       {storeSection('memory')}
       {storeSection('user')}

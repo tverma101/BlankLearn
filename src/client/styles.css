@@ -225,6 +225,10 @@ button, input, textarea { font: inherit; color: inherit; }
 .crumb [aria-current='page'] { color: var(--fg); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
 .crumb-link {
   padding: 0;
+  padding-block: 4px;
+  margin-block: -4px;
+  min-width: 24px;
+  min-height: 24px;
   border: 0;
   background: transparent;
   color: var(--fg-2);
@@ -1467,12 +1471,14 @@ kbd + kbd { margin-left: 2px; }
 @media (pointer: coarse) {
   :root :is(.btn, .btn-sm, .lib-tab, .model-picker, .settings-nav-item, select) { min-height: 44px; }
   :root .btn-link { min-width: 44px; min-height: 44px; padding-block: 0; margin-block: -10px; }
-  :root .crumb-link { padding-block: 12px; margin-block: -12px; }
+  :root .crumb-link { min-width: 44px; min-height: 44px; padding-block: 12px; margin-block: -12px; }
   :root .star { min-width: 44px; min-height: 44px; margin: -8px; }
   :root .lib-more { width: 44px; height: 44px; margin: -6px; }
-  :root .card-edit-btn { min-width: 44px; justify-content: flex-end; }
+  :root .card-edit-btn { min-width: 44px; min-height: 44px; justify-content: flex-end; }
+  :root .conn-switch { min-width: 44px; min-height: 44px; }
   :root .quiz-check { min-height: 44px; }
-  :root :is(.quiz-check input, .row-check) { width: 24px; height: 24px; }
+  :root .quiz-check input { width: 24px; height: 24px; }
+  :root .row-check { width: 44px; height: 44px; }
   /* Shell controls the generic rules above miss: the toast's Undo/Dismiss are
      sized by their own later rules, the theme toggle and sidebar toggle are
      square icon buttons, and choice pills and palette rows are labels/rows. */
@@ -1591,7 +1597,7 @@ textarea.text-input { resize: vertical; }
 .cards-tools { margin-left: auto; gap: 4px 16px; }
 .cards-tools .btn-link, .export-row .btn-link { color: var(--fg-2); }
 .export-row { margin: 4px 0 12px; }
-.card-edit-btn { flex: none; color: var(--fg-3); font-size: 12px; }
+.card-edit-btn { flex: none; min-width: 24px; min-height: 24px; color: var(--fg-3); font-size: 12px; }
 .card-row:hover .card-edit-btn, .card-edit-btn:focus-visible { color: var(--fg); }
 .card-row-edit { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .card-edit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 10px 16px; align-items: start; }
@@ -1816,7 +1822,7 @@ select.text-input { appearance: auto; cursor: pointer; }
 .conn-dot.is-ready { color: var(--ok-ink); }
 .conn.is-off .conn-dot { color: var(--fg-3); }
 .conn.is-off > :not(.conn-head) { opacity: 0.55; }
-.conn-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-2); cursor: pointer; }
+.conn-switch { display: inline-flex; align-items: center; gap: 6px; min-width: 24px; min-height: 24px; font-size: 12px; color: var(--fg-2); cursor: pointer; }
 .conn-switch input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .conn-row { display: flex; align-items: center; gap: 12px; }
 .conn-row.is-top { align-items: flex-start; }
@@ -2238,6 +2244,8 @@ select.text-input { appearance: auto; cursor: pointer; }
   .settings-nav-item.is-active { background: var(--card-strong); box-shadow: inset 2px 0 0 var(--blue); }
 }
 .settings-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+/* A switch row is one label: tapping its words toggles the switch. */
+.settings-switch-row { cursor: pointer; }
 .settings-text { flex: 1 1 260px; min-width: 0; }
 .settings-label { display: block; font-weight: 600; color: var(--fg); }
 .settings-hint { margin: 3px 0 0; font-size: 13px; line-height: 1.5; color: var(--fg-2); }
@@ -2398,7 +2406,7 @@ select.text-input { appearance: auto; cursor: pointer; }
 
 /* Library: tick rows for bulk actions. */
 .library-row { align-items: center; }
-.row-check { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--blue); opacity: 0.45; cursor: pointer; }
+.row-check { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--blue); opacity: 0.45; cursor: pointer; }
 .library-row:hover .row-check, .row-check:checked, .row-check:focus-visible { opacity: 1; }
 .library-row.is-selected { background: var(--accent-soft); }
 .library-row .lead { align-items: center; }
