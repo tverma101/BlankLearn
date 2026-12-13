@@ -100,5 +100,7 @@ test('makes a presentation from a note and downloads its PowerPoint file', async
 
   // The deck page still fits a phone-width screen.
   await page.setViewportSize({ width: 390, height: 844 });
+  // The labelled desktop rail (1100px and up) becomes the phone bars once the width change lands.
+  await expect(page.locator('.stage')).toHaveClass(/is-icon-rail/);
   await expectNoHorizontalScroll(page, 'deck page at 390px');
 });

@@ -26,6 +26,7 @@ import {
   type MakePart
 } from '../ai/create';
 import { referenceBlock, type AiReference } from '../ai/references';
+import { hasTurnMedia, referenceSourceKinds, sourceRejection, transcriptNoteMarkdown, turnMediaOf, withTurnMedia, type TurnMedia } from '../ai/sources';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { AiError, streamChat, supportsJsonSchema } from '../ai/providers';
 import { copyText } from '../exportAnki';
@@ -57,6 +58,8 @@ export type MadeWithAi = {
   notes?: string;
   cards?: CardPair[];
   quiz?: QuizQuestion[];
+  /** Verbatim transcript of an audio/video source; saved as its own editable note beside the notes. */
+  transcript?: string;
   slides?: SlidesSpec;
 };
 
@@ -78,7 +81,7 @@ type Props = {
   onAddCards: (setId: string, cards: CardPair[]) => void;
 };
 
-const DEFAULT_KEEP = { notes: true, cards: true, quiz: true, slides: true, tricks: true };
+const DEFAULT_KEEP = { notes: true, cards: true, quiz: true, slides: true, tricks: true, transcript: true };
 
 /** A quiz as study text for the AI: each question with its choices, the right one named. */
 function quizSourceText(quiz: Quiz): string {
@@ -306,9 +309,13 @@ export default function Create({ sets, startSetId, startNoteId, startQuizId = nu
       })
     : null;
 
-  const run = async (turns: CreateState['turns']) => {
+  const run = async (turns: CreateState['turns'], media?: TurnMedia) => {
     if (!resolved || streaming !== null || activeRun.current !== null) return;
-    setState((s) => ({ ...s, turns }));
+    // Saved turns are text only: media parts live in the ephemeral references (and this call), never in storage.
+    const persisted = turns.map((t) => ({ role: t.role, content: t.content }));
+    const wireTurns = media && hasTurnMedia(media) ? withTurnMedia(persisted, media) : persisted;
+    const wantsTranscript = references.some((r) => r.kind === 'audio' || r.kind === 'video-link');
+    setState((s) => ({ ...s, turns: persisted }));
     setError(null);
     setSaveError(null);
     setCopied(false);
@@ -329,8 +336,8 @@ export default function Create({ sets, startSetId, startNoteId, startQuizId = nu
           apiKey: getApiKey(resolved.connection.id),
           baseUrl: resolved.connection.baseUrl,
           system: createSystem,
-          messages: turns,
-          ...(structured ? { jsonSchema: makeJsonSchema(parts) } : {}),
+          messages: wireTurns,
+          ...(structured ? { jsonSchema: makeJsonSchema(parts, { transcript: wantsTranscript }) } : {}),
           maxTokens: MAX_REPLY_TOKENS
         },
         controller.signal
@@ -341,16 +348,16 @@ export default function Create({ sets, startSetId, startNoteId, startQuizId = nu
       if (!reply) {
         if (current()) setError('The provider sent an empty reply. Nothing was made; try again.');
       } else if (current()) {
-        setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
+        setState((s) => ({ ...s, turns: [...persisted, { role: 'assistant', content: reply }] }));
       }
     } catch (err) {
       if (controller.signal.aborted || (err as { name?: string })?.name === 'AbortError') {
-        if (current() && reply) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
+        if (current() && reply) setState((s) => ({ ...s, turns: [...persisted, { role: 'assistant', content: reply }] }));
       } else if (current()) {
         setError(err instanceof AiError ? err.message : 'The request failed. Please try again.');
         // Keep the partial reply: the error above says it is unfinished, and
         // the learner can refine it or save the complete parts.
-        if (reply) setState((s) => ({ ...s, turns: [...turns, { role: 'assistant', content: reply }] }));
+        if (reply) setState((s) => ({ ...s, turns: [...persisted, { role: 'assistant', content: reply }] }));
       }
     } finally {
       if (abort.current === controller) abort.current = null;
@@ -371,6 +378,13 @@ export default function Create({ sets, startSetId, startNoteId, startQuizId = nu
     const token = {};
     activeRun.current = token;
     try {
+      // Capability first: an unsupported photo, clip or video link is refused here and nothing is sent.
+      const media = turnMediaOf(sentReferences);
+      const rejection = resolved ? sourceRejection(resolved.connection.type, resolved.model, referenceSourceKinds(sentReferences)) : null;
+      if (rejection) {
+        setError(rejection);
+        return;
+      }
       let missed: CardPair[] = [];
       if (parts.includes('tricks') && set) {
         const progress = loadProgress(set.id);
@@ -411,7 +425,7 @@ export default function Create({ sets, startSetId, startNoteId, startQuizId = nu
             replyFormat
           )
         }
-      ]);
+      ], hasTurnMedia(media) ? media : undefined);
     } finally {
       creatingRef.current = false;
       setCreating(false);
@@ -459,7 +473,10 @@ export default function Create({ sets, startSetId, startNoteId, startQuizId = nu
     setChosenCards(cards);
   };
 
-  const hasSource = Boolean(set || note || quiz || deck) || references.some((r) => r.text.trim());
+  const hasSource =
+    Boolean(set || note || quiz || deck) ||
+    references.some((r) => r.text.trim()) ||
+    references.some((r) => Boolean(r.images?.length || r.audio?.length || r.videoUrl));
   const canMake = ready && streaming === null && !creating && parts.length > 0 && !estimate?.over && (hasSource || Boolean(state.topic.trim()));
   const defaultTitle =
     state.topic.trim().split('\n')[0]?.replace(/\s+/g, ' ').slice(0, 60) ||
@@ -481,8 +498,9 @@ export default function Create({ sets, startSetId, startNoteId, startQuizId = nu
       .join('\n\n');
     const cardsOut = keep.cards && parts.includes('cards') && chosenCards.length ? chosenCards : undefined;
     const quizOut = keep.quiz && parts.includes('quiz') && quizLocal.length ? quizLocal : undefined;
+    const transcriptOut = keep.transcript && parsed?.transcript?.trim() ? parsed.transcript : '';
     const slidesOut = keep.slides && parts.includes('slides') ? parsed?.slides ?? undefined : undefined;
-    if (!notesOut && !cardsOut && !quizOut && !slidesOut) {
+    if (!notesOut && !cardsOut && !quizOut && !transcriptOut && !slidesOut) {
       setSaveError('Nothing to save yet. Keep at least one part above.');
       return;
     }
@@ -496,6 +514,7 @@ export default function Create({ sets, startSetId, startNoteId, startQuizId = nu
         ...(notesOut ? { notes: notesOut } : {}),
         ...(cardsOut ? { cards: cardsOut } : {}),
         ...(quizOut ? { quiz: quizOut } : {}),
+        ...(transcriptOut ? { transcript: transcriptNoteMarkdown(titleValue, transcriptOut) } : {}),
         ...(slidesOut ? { slides: slidesOut } : {})
       });
       setSavedMsg('Saved.');
@@ -517,10 +536,11 @@ export default function Create({ sets, startSetId, startNoteId, startQuizId = nu
 
   const showNotes = Boolean(parsed?.notes) || (streaming !== null && parts.includes('notes'));
   const showTricks = Boolean(parsed?.tricks);
+  const showTranscript = Boolean(parsed?.transcript);
   const showCards = parts.includes('cards') && (Boolean(parsed?.cards.length) || streaming !== null);
   const showQuiz = parts.includes('quiz') && (quizLocal.length > 0 || Boolean(parsed?.quiz) || streaming !== null);
   const showSlides = parts.includes('slides') && (Boolean(parsed?.slides) || streaming !== null);
-  const showAnySection = showNotes || showTricks || showCards || showQuiz || showSlides;
+  const showAnySection = showNotes || showTricks || showTranscript || showCards || showQuiz || showSlides;
 
   return (
     <section className="create make" aria-labelledby="create-heading">
@@ -617,7 +637,13 @@ export default function Create({ sets, startSetId, startNoteId, startQuizId = nu
               }}
             />
           </div>
-          <ReferencePicker sets={sets} value={references} onChange={setReferences} label="Attach files" />
+          <ReferencePicker
+            sets={sets}
+            value={references}
+            onChange={setReferences}
+            label="Attach files"
+            guard={resolved ? { provider: resolved.connection.type, model: resolved.model } : undefined}
+          />
           <div className="make-presets" role="group" aria-label="Presets">
             {MAKE_PRESETS.map((preset) => (
               <button
@@ -695,7 +721,14 @@ export default function Create({ sets, startSetId, startNoteId, startQuizId = nu
           <span>{error}</span>
           <div className="alert-actions">
             {state.turns.length > 0 && state.turns[state.turns.length - 1]?.role === 'user' && (
-              <button type="button" className="btn btn-paper" onClick={() => void run(state.turns)}>
+              <button
+                type="button"
+                className="btn btn-paper"
+                onClick={() => {
+                  const media = turnMediaOf(sentReferences);
+                  void run(state.turns, hasTurnMedia(media) ? media : undefined);
+                }}
+              >
                 Try again
               </button>
             )}
@@ -751,6 +784,14 @@ export default function Create({ sets, startSetId, startNoteId, startQuizId = nu
               <Markdown text={parsed?.tricks ?? ''} live={streaming !== null} />
             </section>
           )}
+          {showTranscript && (
+            <section className="make-section" aria-label="Transcript">
+              <KeepHead title="Transcript" checked={keep.transcript} onChange={(v) => setKeep((k) => ({ ...k, transcript: v }))} />
+              <p className="meta">Saves as its own editable note beside the study notes.</p>
+              <Markdown text={parsed?.transcript ?? ''} live={streaming !== null} />
+            </section>
+          )}
+
           {showCards && (
             <section className="make-section" aria-label="Flashcards">
               <KeepHead title="Flashcards" checked={keep.cards} onChange={(v) => setKeep((k) => ({ ...k, cards: v }))} />
@@ -828,6 +869,11 @@ export default function Create({ sets, startSetId, startNoteId, startQuizId = nu
                 {savedLinks.noteId && (
                   <a className="btn btn-outline btn-sm" href={`#/note/${savedLinks.noteId}`}>
                     Open notes
+                  </a>
+                )}
+                {savedLinks.transcriptNoteId && (
+                  <a className="btn btn-outline btn-sm" href={`#/note/${savedLinks.transcriptNoteId}`}>
+                    Open transcript
                   </a>
                 )}
                 {savedLinks.setId && (

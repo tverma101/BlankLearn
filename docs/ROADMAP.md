@@ -60,7 +60,7 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | Pick any AI (OpenAI, Claude, Gemini, OpenRouter, local) | none of these | Have |
 | Big documents in one go | NotebookLM | Multi-part jobs finish; a single prompt is still bounded by the provider's context |
 | Replies that can't come back broken or cut off | | [#278](https://github.com/tverma101/BlankLearn/issues/278) |
-| Lecture recordings, YouTube, photos of notes | Knowt, Quizlet, Turbo | [#294](https://github.com/tverma101/BlankLearn/issues/294) |
+| Lecture recordings, YouTube, photos of notes | Knowt, Quizlet, Turbo | Have; photos and scanned PDFs to image models, recordings to audio models with the transcript saved as a note, YouTube links to Gemini (others paste a transcript) |
 | Tutor and answers that cite your notes, podcasts | NotebookLM, Quizlet | [#295](https://github.com/tverma101/BlankLearn/issues/295) |
 
 ### Other people

@@ -223,6 +223,7 @@ export function useNavigation(deps: UseNavigationDeps) {
     notes?: string;
     cards?: CardPair[];
     quiz?: QuizQuestion[];
+    transcript?: string;
     slides?: SlidesSpec;
   }): Promise<MadeSaved | null> => {
     const { title, folderId } = made;
@@ -231,9 +232,11 @@ export function useNavigation(deps: UseNavigationDeps) {
     // saveCards already said why on screen; failing here keeps the result open to try again.
     if (made.cards?.length && !setId) throw new Error('The flashcards could not be saved.');
     const note = made.notes?.trim() ? createNote({ title, body: made.notes, folderId }) : null;
+    // An audio/video transcript saves as its own editable note, never folded into the study notes.
+    const transcriptNote = made.transcript?.trim() ? createNote({ title: `${title} — transcript`, body: made.transcript, folderId }) : null;
     const quiz = made.quiz?.length ? createQuiz({ title, questions: made.quiz, folderId }) : null;
     const deck = made.slides ? createDeck({ spec: { ...made.slides, title: title || made.slides.title }, folderId }) : null;
-    const saved = [note && 'notes', setId && 'flashcards', quiz && 'quiz', deck && 'presentation'].filter(Boolean);
+    const saved = [note && 'notes', transcriptNote && 'transcript', setId && 'flashcards', quiz && 'quiz', deck && 'presentation'].filter(Boolean);
     if (!saved.length) return null;
     const setWasNew = Boolean(setId && !setsBefore.has(setId));
     let undone = false;
@@ -243,6 +246,10 @@ export function useNavigation(deps: UseNavigationDeps) {
       let removed = false;
       if (note && noteStore.get(note.id)?.updatedAt === note.updatedAt) {
         noteStore.remove(note.id);
+        removed = true;
+      }
+      if (transcriptNote && noteStore.get(transcriptNote.id)?.updatedAt === transcriptNote.updatedAt) {
+        noteStore.remove(transcriptNote.id);
         removed = true;
       }
       if (quiz && quizStore.get(quiz.id)?.updatedAt === quiz.updatedAt) {
@@ -262,7 +269,7 @@ export function useNavigation(deps: UseNavigationDeps) {
     };
     const folder = folders.find((f) => f.id === folderId)?.name ?? 'your library';
     showToast({ text: `Saved ${saved.join(', ').replace(/, ([^,]*)$/, ' and $1')} to ${folder}.`, undo });
-    return { noteId: note?.id ?? null, setId, quizId: quiz?.id ?? null, deckId: deck?.id ?? null, undo };
+    return { noteId: note?.id ?? null, transcriptNoteId: transcriptNote?.id ?? null, setId, quizId: quiz?.id ?? null, deckId: deck?.id ?? null, undo };
   };
   // What Ask AI's tools may read and write (AI-5, AI-6): the same data and paths the screens use.
   // Opening something again brings it back to Recent after Clear history, whichever way it was opened.

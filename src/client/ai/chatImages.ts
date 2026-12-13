@@ -335,14 +335,19 @@ export async function getChatImage(imageId: string): Promise<StoredChatImage | n
   }
 }
 
+/** Bytes as a send-ready base64 part. Built at send/attach time only; never stored. */
+export async function blobToChatPart(blob: Blob, mime = blob.type || 'application/octet-stream'): Promise<ChatImagePart> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { mime, data: btoa(binary) };
+}
+
 /** The picture as a send-ready part (base64 built here, at send time only). */
 export async function getChatImagePart(imageId: string): Promise<ChatImagePart | null> {
   const stored = await getChatImage(imageId);
   if (!stored) return null;
-  const bytes = new Uint8Array(await stored.blob.arrayBuffer());
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return { mime: stored.mime, data: btoa(binary) };
+  return blobToChatPart(stored.blob, stored.mime);
 }
 
 /** Picture bytes in use, per chat and overall, for the budget checks. */

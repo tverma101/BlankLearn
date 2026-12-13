@@ -136,16 +136,21 @@ const MAKE_JSON_PART_SCHEMA: Record<MakePart, Record<string, unknown>> = {
 };
 
 /** The JSON schema for one Make reply; only the requested parts exist, which strict schema providers require. */
-export function makeJsonSchema(parts: readonly MakePart[]): { name: string; schema: Record<string, unknown> } {
+export function makeJsonSchema(
+  parts: readonly MakePart[],
+  options: { transcript?: boolean } = {}
+): { name: string; schema: Record<string, unknown> } {
   const wanted = [...new Set(parts.filter((p) => MAKE_PARTS.includes(p)))];
+  const properties: Record<string, unknown> = Object.fromEntries(wanted.map((part) => [part, MAKE_JSON_PART_SCHEMA[part]]));
+  const required: string[] = [...wanted];
+  // An audio or video source also asks for its verbatim transcript, saved as its own editable note.
+  if (options.transcript) {
+    properties.transcript = { type: 'string' };
+    required.push('transcript');
+  }
   return {
     name: MAKE_SCHEMA_NAME,
-    schema: {
-      type: 'object',
-      additionalProperties: false,
-      properties: Object.fromEntries(wanted.map((part) => [part, MAKE_JSON_PART_SCHEMA[part]])),
-      required: wanted
-    }
+    schema: { type: 'object', additionalProperties: false, properties, required }
   };
 }
 
@@ -228,6 +233,16 @@ export function createPrompt(input: CreateInput, format: 'markdown' | 'json' = '
   const from = source(input);
   const bits: string[] = [];
   const json = format === 'json';
+  // An audio or video source: its verbatim transcript rides along and is saved as its own note.
+  const transcriptFrom = input.references?.find((r) => r.kind === 'audio' || r.kind === 'video-link');
+  if (transcriptFrom) {
+    const what = transcriptFrom.kind === 'audio' ? 'audio' : 'video';
+    bits.push(
+      json
+        ? `In the "transcript" string, write a verbatim transcript of the attached ${what}: the words as spoken, with speaker labels or timestamps where the source has them. Do not summarize it there; base the other parts on it.`
+        : `Start with a \`\`\`transcript block holding a verbatim transcript of the attached ${what}: the words as spoken, with speaker labels or timestamps where the source has them. Do not summarize it there; base the other parts on it.`
+    );
+  }
   if (wanted.includes('notes')) {
     bits.push(
       `${json ? 'In the "notes" string, write' : 'Write'} study notes in Markdown: a # title, ## sections, short paragraphs and bullet lists. Put each key term in **bold** where it is defined, and keep each fact in one plain sentence. Stay under 900 words.`
@@ -505,11 +520,14 @@ export type MakeParts = {
   slides: SlidesSpec | null;
   /** Memory tricks outside the notes; empty when they are a section inside the notes. */
   tricks: string;
+  /** Verbatim transcript of an audio/video source, saved as its own editable note; empty for other sources. */
+  transcript: string;
 };
 
 /** What Make with AI saved, and how to take it back (only items still exactly as saved). */
 export type MadeSaved = {
   noteId: string | null;
+  transcriptNoteId: string | null;
   setId: string | null;
   quizId: string | null;
   deckId: string | null;
@@ -594,11 +612,11 @@ function structuredMake(text: string, streaming: boolean, parts?: readonly MakeP
   // a LaTeX command. Only a broken/partial reply needs the loose reader.
   const value = exact === undefined ? parsePartial(trimmed) : restoreControlEscapes(exact);
   if (!isObject(value)) return null;
-  if (!['notes', 'tricks', 'cards', 'quiz', 'slides'].some((key) => own(value, key))) return null;
+  if (!['notes', 'tricks', 'cards', 'quiz', 'slides', 'transcript'].some((key) => own(value, key))) return null;
   // A fenced object with any other key is a JSON example inside Markdown notes,
   // which the Markdown reader keeps whole. Missing parts are fine: the reply may
   // still be streaming, or stopped, or the learner may have ticked another part.
-  if (fenced && Object.keys(value).some((key) => !['notes', 'tricks', 'cards', 'quiz', 'slides'].includes(key))) return null;
+  if (fenced && Object.keys(value).some((key) => !['notes', 'tricks', 'cards', 'quiz', 'slides', 'transcript'].includes(key))) return null;
   const wanted = (part: MakePart) => !parts || parts.includes(part);
   const rows = wanted('cards') && Array.isArray(value.cards) ? value.cards : [];
   const cards = rows.flatMap((row, index): CardPair[] => {
@@ -625,8 +643,17 @@ function structuredMake(text: string, streaming: boolean, parts?: readonly MakeP
     cards,
     quiz,
     slides,
-    tricks: wanted('tricks') && typeof value.tricks === 'string' ? value.tricks.trim() : ''
+    tricks: wanted('tricks') && typeof value.tricks === 'string' ? value.tricks.trim() : '',
+    transcript: typeof value.transcript === 'string' ? value.transcript.trim() : ''
   };
+}
+
+/** A reply's ```transcript block (audio/video sources), lifted out so it never lands in the study notes. */
+function takeTranscriptBlock(text: string): { text: string; transcript: string } {
+  const block = /(?:```|~~~)transcript[^\n]*\n([\s\S]*?)(?:```|~~~|$)/i;
+  const at = block.exec(text);
+  if (!at) return { text, transcript: '' };
+  return { text: `${text.slice(0, at.index)}\n${text.slice(at.index + at[0].length)}`, transcript: (at[1] ?? '').trim() };
 }
 
 /**
@@ -642,7 +669,8 @@ export function parseMakeReply(text: string, streaming = false, parts?: readonly
   const quiz = quizFromReply(text);
   const wantSlides = parts?.includes('slides') ?? false;
   const slides = wantSlides ? slidesFromReplyText(text) : null;
-  const { before, after } = splitAtQuiz(text);
+  const { text: withoutTranscript, transcript } = takeTranscriptBlock(text);
+  const { before, after } = splitAtQuiz(withoutTranscript);
   const clean = (part: string) => (wantSlides ? stripSlidesBlocks(part) : part);
   let notes = notesFromReply(clean(stripCardsBlocks(before)));
   const wantNotes = !parts || parts.includes('notes');
@@ -654,7 +682,7 @@ export function parseMakeReply(text: string, streaming = false, parts?: readonly
   } else if (!wantNotes) {
     notes = '';
   }
-  return { notes, cards, quiz, slides, tricks };
+  return { notes, cards, quiz, slides, tricks, transcript };
 }
 
 export type CreateState = {

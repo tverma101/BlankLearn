@@ -8,8 +8,8 @@
  */
 import { expect, test, type Locator } from '@playwright/test';
 import {
+  MOCK_ORIGIN,
   SEED,
-  MOCK_BASE_URL,
   connectMock,
   createFolderInLibrary,
   expectNoHorizontalScroll,
@@ -127,7 +127,7 @@ test('Ask AI saves a whole pack; open its note, then undo just that save', async
 
   // The browser called the local mock directly (never the app server), and
   // the tool results really went back to it. The mock's log holds no key.
-  const seen = (await (await request.get(`${new URL(MOCK_BASE_URL).origin}/__requests`)).json()) as Array<{
+  const seen = (await (await request.get(`${MOCK_ORIGIN}/__requests`)).json()) as Array<{
     url: string;
     body?: { messages?: Array<{ role?: string }>; model?: string };
   }>;

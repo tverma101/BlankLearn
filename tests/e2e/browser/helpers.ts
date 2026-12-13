@@ -7,6 +7,8 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
 export const MOCK_BASE_URL = process.env.MOCK_AI_BASE_URL ?? 'http://127.0.0.1:4319/v1';
+/** The mock server's own address, for its `/__requests` and `/__reset` test hooks. */
+export const MOCK_ORIGIN = MOCK_BASE_URL.replace(/\/v1\/?$/, '');
 
 export const SEED = {
   folderId: 'folder001',

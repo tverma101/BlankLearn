@@ -177,6 +177,23 @@ side panel while studying). It never touches the cloze engine, grading or answer
   the latest audio-bearing turn is re-sent and older clips are named.
   Claude never receives audio. The microphone is opened only while
   recording and released when it stops or the chat closes.
+- **Sources in the references panel** (`src/client/ai/sources.ts`,
+  `pdfImages.ts`, `references.ts`; #294) work the same way in both Make
+  with AI and Ask AI. Photos are resized and re-encoded in the browser; a
+  PDF with no text layer is rendered page by page to pictures in the
+  browser (pdf.js, lazy-loaded; at most 10 pages) and sent like a photo;
+  a recording or audio file is checked and capped at 5 minutes per
+  message as above. One capability table (`modelCapabilities`) says what
+  the chosen model accepts — pictures, audio, or a YouTube link — and a
+  source it cannot take is refused before anything is sent, with the way
+  around named. A YouTube link goes only to models that accept video
+  links (native Gemini, and Gemini models routed through an aggregator);
+  the browser never fetches the video or its captions, so every other
+  model is told to paste a transcript instead. Media attached this way
+  lives only in page memory until it is sent — never in storage, backups
+  or saved creations — and Ask AI detaches it after the turn it rode on.
+  An audio or video Make reply carries its verbatim transcript, saved as
+  its own editable note beside the study notes, cards and quiz.
 - **Long chats** (`src/client/components/Assistant.tsx`) mount only nearby
   messages (with a "Show all" option, which screen-reader and find-in-page
   users may prefer), batch streamed text to animation frames, and save chats

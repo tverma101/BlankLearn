@@ -346,9 +346,16 @@ export type ChatImagePart = { mime: string; data: string };
  * A user turn's pictures and audio clips (WAV), as base64 parts. Audio goes
  * only to models chatAudio.ts says can hear it; Anthropic never gets audio.
  */
-export type ChatTurn = { role: 'user' | 'assistant'; content: string; images?: readonly ChatImagePart[]; audio?: readonly ChatImagePart[] };
+export type ChatTurn = {
+  role: 'user' | 'assistant';
+  content: string;
+  images?: readonly ChatImagePart[];
+  audio?: readonly ChatImagePart[];
+  /** YouTube links for models that accept a video URL (sources.ts decides); sent as a video part, never fetched by the browser. */
+  videoUrls?: readonly string[];
+};
 
-const hasMedia = (t: AgentTurn): t is ChatTurn => t.role === 'user' && Boolean(t.images?.length || t.audio?.length);
+const hasMedia = (t: AgentTurn): t is ChatTurn => t.role === 'user' && Boolean(t.images?.length || t.audio?.length || t.videoUrls?.length);
 /** OpenAI-style audio format name for a clip ("wav", "mp3"). */
 const audioFormat = (mime: string) => (mime === 'audio/mpeg' || mime === 'audio/mp3' ? 'mp3' : 'wav');
 
@@ -444,7 +451,8 @@ function openAiMessages(system: string, turns: readonly AgentTurn[]): unknown[] 
         content: [
           { type: 'text', text: t.content },
           ...(t.images ?? []).map((img) => ({ type: 'image_url', image_url: { url: `data:${img.mime};base64,${img.data}` } })),
-          ...(t.audio ?? []).map((clip) => ({ type: 'input_audio', input_audio: { data: clip.data, format: audioFormat(clip.mime) } }))
+          ...(t.audio ?? []).map((clip) => ({ type: 'input_audio', input_audio: { data: clip.data, format: audioFormat(clip.mime) } })),
+          ...(t.videoUrls ?? []).map((url) => ({ type: 'video_url', video_url: { url } }))
         ]
       });
     else out.push({ role: t.role, content: t.content });
@@ -509,7 +517,9 @@ function geminiContents(turns: readonly AgentTurn[]): GeminiContent[] {
     else if (hasMedia(t))
       add('user', [
         ...(t.content ? [{ text: t.content }] : []),
-        ...[...(t.images ?? []), ...(t.audio ?? [])].map((part) => ({ inlineData: { mimeType: part.mime, data: part.data } }))
+        ...[...(t.images ?? []), ...(t.audio ?? [])].map((part) => ({ inlineData: { mimeType: part.mime, data: part.data } })),
+        // A YouTube link is a fileData part with no mimeType, as Gemini's video docs send it.
+        ...(t.videoUrls ?? []).map((url) => ({ fileData: { fileUri: url } }))
       ]);
     else add(t.role === 'assistant' ? 'model' : 'user', [{ text: t.content }]);
   }
