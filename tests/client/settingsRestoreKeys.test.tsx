@@ -62,7 +62,11 @@ describe('restore when forgetting keys fails', () => {
     const failing = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError');
     });
-    forgetMock.mockRejectedValueOnce(new Error('vault refused'));
+    // The real call drops the in-memory keys first; only the vault step fails.
+    forgetMock.mockImplementationOnce(async () => {
+      await realForget();
+      throw new Error('vault refused');
+    });
     try {
       fireEvent.click(replace);
       expect(await screen.findByText(/saved AI keys were forgotten; re-enter them in Settings → AI connections/)).toBeTruthy();
@@ -76,7 +80,11 @@ describe('restore when forgetting keys fails', () => {
 
   it('still restores when forgetAllKeys rejects and the restore succeeds', async () => {
     const replace = await pickBackupAndFindReplace();
-    forgetMock.mockRejectedValueOnce(new Error('vault refused'));
+    // The real call drops the in-memory keys first; only the vault step fails.
+    forgetMock.mockImplementationOnce(async () => {
+      await realForget();
+      throw new Error('vault refused');
+    });
     fireEvent.click(replace);
     await waitFor(() => expect(localStorage.getItem('blanklearn:notes:v1')).toContain('Restored'));
     expect(screen.queryByText(/keys were forgotten/)).toBeNull();

@@ -453,7 +453,9 @@ export default function LibraryPage(props: LibraryPageProps) {
     // from the repaired tree, so deleting a cycle member spills to the top
     // level and can never leave a folder parented to itself.
     const parent = effectiveParentOf(folders, folder.id);
-    const subs = folders.filter((f) => effectiveParentOf(folders, f.id) === folder.id);
+    // Raw children too: a cycle member that named this folder as its parent
+    // shows at the top level, and must not keep pointing at a deleted folder.
+    const subs = folders.filter((f) => f.id !== folder.id && (f.parentId === folder.id || effectiveParentOf(folders, f.id) === folder.id));
     const childSets = sets.filter((s) => inFolder(s.folderId) === folder.id);
     const childNotes = notes.filter((n) => inFolder(n.folderId) === folder.id);
     const childQuizzes = quizzes.filter((q) => inFolder(q.folderId) === folder.id);
