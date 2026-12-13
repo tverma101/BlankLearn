@@ -525,6 +525,7 @@ export default function Assistant({
   const [rubricOpen, setRubricOpen] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [toolsHintOff, setToolsHintOff] = useState(false);
   const [choice, setChoice] = useState<AiChoice | null>(active.model ?? loadChatChoice());
   const [references, setReferences] = useState<AiReference[]>(kept.references);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -2168,6 +2169,15 @@ export default function Assistant({
       {fellBack && (
         <p className="meta as-notice" role="status">
           The model picked for this chat isn't available any more, so it uses {resolved.connection.name} › {resolved.model}.
+        </p>
+      )}
+      {tools && !useTools && !toolsHintOff && (
+        <p className="meta as-notice" role="status">
+          This model can chat, but it can't save to your library or open games. Pick a model with the “tools” badge to let it save and open screens; cards and
+          quizzes in replies can still be saved by hand.{' '}
+          <button type="button" className="btn btn-link btn-sm" onClick={() => setToolsHintOff(true)}>
+            Dismiss
+          </button>
         </p>
       )}
       {active.memoryOff && (

@@ -147,7 +147,9 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     keyUrl: 'https://console.groq.com/keys',
     keyPlaceholder: 'gsk_…',
     baseUrl: 'https://api.groq.com/openai/v1',
-    filterNonChat: true
+    filterNonChat: true,
+    // Groq documents tool calling for these families (and its -tool-use builds).
+    toolModels: /^(llama-3\.[13]-|llama3-groq-\d+-tool-use|meta-llama\/llama-4-|mixtral-8x7b|gemma2-9b-it|openai\/gpt-oss-|qwen-qwq-)/i
   },
   {
     id: 'deepseek',
@@ -204,7 +206,10 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     keyUrl: 'https://api.together.ai/settings/projects/~current/api-keys',
     keyPlaceholder: '…',
     baseUrl: 'https://api.together.ai/v1',
-    filterNonChat: true
+    filterNonChat: true,
+    // Together documents tool calling for these families.
+    toolModels: /(qwen3|kimi-k2|deepseek-v3|gpt-oss-|llama-3[.-][13])/i,
+    noToolModels: /embed|rerank|moderation/i
   },
   {
     id: 'fireworks',
@@ -217,7 +222,10 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     keyUrl: 'https://app.fireworks.ai/settings/users/api-keys',
     keyPlaceholder: 'fw_…',
     baseUrl: 'https://api.fireworks.ai/inference/v1',
-    filterNonChat: true
+    filterNonChat: true,
+    // Fireworks documents tool calling for these families.
+    toolModels: /(llama-v3p1|qwen2p5|qwen3|deepseek-v3|kimi-k2|gpt-oss-)/i,
+    noToolModels: /embed|moderation/i
   },
   {
     id: 'cerebras',
@@ -230,7 +238,9 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     keyUrl: 'https://cloud.cerebras.ai',
     keyPlaceholder: 'csk-…',
     baseUrl: 'https://api.cerebras.ai/v1',
-    filterNonChat: true
+    filterNonChat: true,
+    // Cerebras documents tool calling for these families.
+    toolModels: /^(llama3\.1|llama-3\.3|llama4|qwen-3)/i
   },
   {
     id: 'cloudflare',

@@ -130,6 +130,20 @@ describe('the Ask AI page', () => {
     expect(box().value).toBe('Make a full study pack about ');
   });
 
+  it('explains, once dismissibly, when the chosen model cannot save or open games', () => {
+    // A tools-capable model (the default harness) shows no hint.
+    const capable = render(<Assistant {...props({ layout: 'page', tools: fakeTools() })} />);
+    expect(screen.queryByText(/can't save to your library/)).toBeNull();
+    capable.unmount();
+    // Pollinations never takes tools: chat works, saving does not.
+    const conn = newConnection('pollinations', []);
+    render(<Assistant {...props({ layout: 'page', tools: fakeTools(), ai: { connections: [conn], active: { connectionId: conn.id, model: 'openai-fast' } } })} />);
+    expect(screen.getByText(/can't save to your library or open games/)).toBeTruthy();
+    expect(screen.getByText(/“tools” badge/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText(/can't save to your library/)).toBeNull();
+  });
+
   it('keeps the conversation list in a drawer behind a History button', () => {
     const { container } = render(<Assistant {...props({ layout: 'page', contextSetId: 'set1' })} />);
     const root = container.querySelector('aside')!;

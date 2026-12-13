@@ -178,8 +178,22 @@ describe('preset connections and saved settings', () => {
     expect(toolSupport(newConnection('mistral', []), 'mistral-small-latest')).toBe(true);
     expect(toolSupport(newConnection('mistral', []), 'mistral-embed-small')).toBe(false);
     const groq = newConnection('groq', []);
-    expect(toolSupport(groq, 'openai/gpt-oss-20b')).toBe(false);
+    expect(toolSupport(groq, 'openai/gpt-oss-20b')).toBe(true);
     expect(toolSupport({ ...groq, models: [{ id: 'openai/gpt-oss-20b', tools: true }] }, 'openai/gpt-oss-20b')).toBe(true);
+    // The documented tool-calling families of the other OpenAI-compatible
+    // presets get tools without a model-list load; everything else waits
+    // for the list to report it (the security model never sends blind).
+    expect(toolSupport(newConnection('groq', []), 'llama-3.3-70b-versatile')).toBe(true);
+    expect(toolSupport(newConnection('groq', []), 'llama3-8b-8192')).toBe(false);
+    expect(toolSupport(newConnection('together', []), providerInfo('together').defaultModel)).toBe(true);
+    expect(toolSupport(newConnection('together', []), 'meta-llama/Llama-3.1-8B-Instruct-Turbo')).toBe(true);
+    expect(toolSupport(newConnection('together', []), 'togethercomputer/m2-bert-80M-32k-retrieval')).toBe(false);
+    expect(toolSupport(newConnection('fireworks', []), providerInfo('fireworks').defaultModel)).toBe(true);
+    expect(toolSupport(newConnection('fireworks', []), 'accounts/fireworks/models/llama-v3p1-8b-instruct')).toBe(true);
+    expect(toolSupport(newConnection('fireworks', []), 'accounts/fireworks/models/llama-v2-70b-chat')).toBe(false);
+    expect(toolSupport(newConnection('cerebras', []), providerInfo('cerebras').defaultModel)).toBe(true);
+    expect(toolSupport(newConnection('cerebras', []), 'llama3.1-8b')).toBe(true);
+    expect(toolSupport(newConnection('cerebras', []), 'llama2-70b')).toBe(false);
   });
 });
 
