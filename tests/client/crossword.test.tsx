@@ -1,0 +1,365 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { StudyCard } from '../../src/core/facts';
+import Crossword from '../../src/client/components/Crossword';
+import {
+  buildCrossword,
+  posKey,
+  usableCandidates,
+  type CrosswordEntry,
+  type CrosswordPuzzle
+} from '../../src/client/crossword';
+
+/** Deterministic random for seeded layouts (the helper other game tests use). */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const card = (id: string, term: string, definition: string): StudyCard => ({
+  id,
+  kind: 'definition',
+  term,
+  definition,
+  context: '',
+  line: 1
+});
+
+/** Definitions avoid every term (except lunar's, which the game must mask). */
+const WORD_CARDS = [
+  card('planet', 'planet', 'A large round body circling a sun-like centre'),
+  card('orbit', 'orbit', 'The curved path of one body around another'),
+  card('star', 'star', 'A huge ball of hot glowing gas'),
+  card('comet', 'comet', 'An icy body with a glowing tail'),
+  card('lunar', 'lunar', 'Of the Moon and its lunar cycle'),
+  card('solar', 'solar', 'Relating to the Sun')
+];
+
+const SEED = 42;
+
+/** The grid the component will deal for `cards` at `seed`, built independently here. */
+function expectedPuzzle(cards: readonly StudyCard[], seed: number = SEED): CrosswordPuzzle {
+  const puzzle = buildCrossword(usableCandidates(cards).candidates, mulberry32(seed));
+  if (!puzzle || puzzle.entries.length < 3) throw new Error('test fixture does not build a grid');
+  return puzzle;
+}
+
+function renderGame(cards: readonly StudyCard[] = WORD_CARDS, options: { seed?: number; now?: () => number; best?: number | null } = {}) {
+  const onAnswered = vi.fn();
+  const onFinish = vi.fn();
+  const onRoundDone = vi.fn();
+  render(
+    <Crossword
+      cards={cards}
+      best={options.best ?? null}
+      onAnswered={onAnswered}
+      onFinish={onFinish}
+      onRoundDone={onRoundDone}
+      random={mulberry32(options.seed ?? SEED)}
+      now={options.now}
+    />
+  );
+  return { onAnswered, onFinish, onRoundDone };
+}
+
+const cellButton = (pos: { x: number; y: number }): HTMLButtonElement =>
+  document.querySelector<HTMLButtonElement>(`button.crossword-cell[data-pos="${posKey(pos.x, pos.y)}"]`)!;
+
+const activeCellButton = (): HTMLButtonElement => document.querySelector<HTMLButtonElement>('.crossword-cell.is-active')!;
+
+const letterOf = (pos: { x: number; y: number }): string =>
+  cellButton(pos).querySelector('.crossword-letter')?.textContent ?? '';
+
+const activeLabel = (): string => document.querySelector('.crossword-active-label')?.textContent ?? '';
+
+const startGame = (): void => {
+  fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+};
+
+/** Make `entry` the active clue, flipping direction with Space when the click landed the other way. */
+function focusEntry(entry: CrosswordEntry): void {
+  fireEvent.click(cellButton(entry.start));
+  if (!activeLabel().startsWith(`${entry.number} ${entry.dir}`)) {
+    fireEvent.keyDown(cellButton(entry.start), { key: ' ' });
+  }
+  expect(activeLabel().startsWith(`${entry.number} ${entry.dir}`)).toBe(true);
+}
+
+/** Type a word's folded letters along its cells, as a learner on any keyboard would. */
+function typeWord(puzzle: CrosswordPuzzle, entry: CrosswordEntry): void {
+  const foldedByPos = new Map(puzzle.cells.map((c) => [posKey(c.x, c.y), c.folded]));
+  focusEntry(entry);
+  for (const pos of entry.cells) {
+    fireEvent.keyDown(activeCellButton(), { key: foldedByPos.get(posKey(pos.x, pos.y))! });
+  }
+}
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('Crossword intro', () => {
+  it('asks for at least three usable terms when the set cannot field a grid', () => {
+    renderGame([card('a', 'H2O', 'Water'), card('b', 'x^2', 'Square'), card('c', 'a', 'One letter')]);
+    expect(document.body.textContent).toContain('needs at least 3 cards');
+    expect(screen.queryByRole('button', { name: 'Start game' })).toBeNull();
+  });
+
+  it('says how many cards can play and why the rest were skipped', () => {
+    renderGame([...WORD_CARDS, card('water', 'H2O', 'Water'), card('long', 'abcdefghijklmnop', 'Too long')]);
+    expect(document.body.textContent).toContain('6 cards can play');
+    expect(document.body.textContent).toContain('2 skipped');
+    expect(document.body.textContent).toContain('numbers, symbols or formulas');
+    expect(document.body.textContent).toContain('over 15 letters');
+  });
+
+  it('shows the best score on the intro', () => {
+    renderGame(WORD_CARDS, { best: 250 });
+    expect(document.body.textContent).toContain('Best: 250');
+  });
+
+  it('reports when the terms cannot be crossed into a grid', () => {
+    renderGame([card('a', 'cat', 'A small furry pet'), card('b', 'dog', 'Another furry pet'), card('c', 'sun', 'Our star')]);
+    startGame();
+    expect(screen.getByRole('alert').textContent).toContain("don't cross enough letters");
+    expect(screen.queryByLabelText('Crossword grid')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try a different grid' })).toBeTruthy();
+  });
+});
+
+describe('Crossword play', () => {
+  it('deals a grid with a labelled active clue and no answer words on the page', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    expect(screen.getByLabelText('Crossword grid')).toBeTruthy();
+    expect(screen.getByLabelText('Crossword letter input')).toBeTruthy();
+    expect(activeLabel()).toContain(`${puzzle.entries[0]!.number} ${puzzle.entries[0]!.dir}`);
+    const words = document.body.textContent?.toLowerCase().match(/[\p{L}]+/gu) ?? [];
+    for (const term of ['planet', 'orbit', 'star', 'comet', 'lunar', 'solar']) expect(words).not.toContain(term);
+    // The lunar clue named its own answer; the game masks it instead.
+    expect(document.body.textContent).toContain('___');
+    const labels = [...document.querySelectorAll('.crossword-cell')].map((el) => el.getAttribute('aria-label') ?? '');
+    expect(labels[0]).toMatch(/^\d+ (across|down), letter 1 of \d+, empty$/);
+    for (const label of labels) expect(label).not.toContain('planet');
+  });
+
+  it('solves a typed word, announces it and reports correct exactly once', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    const { onAnswered } = renderGame();
+    startGame();
+    const entry = puzzle.entries[0]!;
+    typeWord(puzzle, entry);
+    expect(document.querySelector('.crossword-feedback')?.textContent).toContain(`${entry.number} ${entry.dir} solved`);
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+    expect(onAnswered).toHaveBeenCalledWith(entry.cardId, 'correct');
+    // Typing the same word again does not report it twice.
+    typeWord(puzzle, entry);
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+  });
+
+  it('types through the hidden phone input', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    const entry = puzzle.entries[0]!;
+    const firstCell = puzzle.cells.find((c) => c.x === entry.start.x && c.y === entry.start.y)!;
+    const input = screen.getByLabelText('Crossword letter input') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: firstCell.folded } });
+    expect(letterOf(entry.start)).toBe(firstCell.folded);
+    expect(input.value).toBe('');
+  });
+
+  it('marks wrong letters red on Check', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    const entry = puzzle.entries[0]!;
+    focusEntry(entry);
+    const firstCell = puzzle.cells.find((c) => c.x === entry.start.x && c.y === entry.start.y)!;
+    fireEvent.keyDown(activeCellButton(), { key: firstCell.folded === 'q' ? 'z' : 'q' });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(cellButton(entry.start).classList.contains('is-wrong')).toBe(true);
+    expect(document.querySelector('.crossword-feedback')?.textContent).toContain('wrong letter');
+  });
+
+  it('moves with arrows and jumps clues with Tab', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    const first = puzzle.entries[0]!;
+    const key = first.dir === 'across' ? 'ArrowRight' : 'ArrowDown';
+    fireEvent.keyDown(activeCellButton(), { key });
+    const expectedPos = first.cells[1]!;
+    expect(activeCellButton().dataset.pos).toBe(posKey(expectedPos.x, expectedPos.y));
+    fireEvent.keyDown(activeCellButton(), { key: 'Tab' });
+    const second = puzzle.entries[1]!;
+    expect(activeLabel()).toContain(`${second.number} ${second.dir}`);
+  });
+
+  it('flips direction with Space on a crossing cell', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    const counts = new Map<string, number>();
+    for (const entry of puzzle.entries) {
+      for (const cellPos of entry.cells) {
+        const key = posKey(cellPos.x, cellPos.y);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    }
+    const crossingKey = [...counts].find(([, n]) => n >= 2)![0];
+    const [cx, cy] = crossingKey.split(',').map(Number);
+    fireEvent.click(cellButton({ x: cx!, y: cy! }));
+    const before = activeLabel();
+    fireEvent.keyDown(cellButton({ x: cx!, y: cy! }), { key: ' ' });
+    const after = activeLabel();
+    expect(after).not.toBe(before);
+    expect(`${before} ${after}`).toMatch(/across/);
+    expect(`${before} ${after}`).toMatch(/down/);
+  });
+
+  it('backspace clears the cell, then steps back and clears there', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    const entry = puzzle.entries[0]!;
+    focusEntry(entry);
+    const foldedByPos = new Map(puzzle.cells.map((c) => [posKey(c.x, c.y), c.folded]));
+    fireEvent.keyDown(activeCellButton(), { key: foldedByPos.get(posKey(entry.start.x, entry.start.y))! });
+    expect(letterOf(entry.start)).not.toBe('');
+    fireEvent.keyDown(activeCellButton(), { key: 'Backspace' });
+    expect(letterOf(entry.start)).toBe('');
+    expect(activeCellButton().dataset.pos).toBe(posKey(entry.start.x, entry.start.y));
+  });
+
+  it('exit returns to the intro without finishing the round', () => {
+    const { onFinish, onRoundDone } = renderGame();
+    startGame();
+    fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
+    expect(screen.getByRole('button', { name: 'Start game' })).toBeTruthy();
+    expect(onFinish).not.toHaveBeenCalled();
+    expect(onRoundDone).not.toHaveBeenCalled();
+  });
+});
+
+describe('Crossword finishing', () => {
+  it('a revealed word counts as missed: scoring, callbacks and the done screen agree', () => {
+    let fakeNow = 1000;
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    const { onAnswered, onFinish, onRoundDone } = renderGame(WORD_CARDS, { now: () => fakeNow });
+    startGame();
+    const entry = puzzle.entries[0]!;
+    focusEntry(entry);
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal letter' }));
+    const firstCell = puzzle.cells.find((c) => c.x === entry.start.x && c.y === entry.start.y)!;
+    expect(letterOf(entry.start)).toBe(firstCell.letter);
+    // Finish the word by typing its remaining letters: completed, but revealed.
+    const foldedByPos = new Map(puzzle.cells.map((c) => [posKey(c.x, c.y), c.folded]));
+    for (const pos of entry.cells.slice(1)) {
+      fireEvent.keyDown(activeCellButton(), { key: foldedByPos.get(posKey(pos.x, pos.y))! });
+    }
+    expect(onAnswered).not.toHaveBeenCalledWith(entry.cardId, 'correct');
+
+    fakeNow = 11_000;
+    fireEvent.click(screen.getByRole('button', { name: /done/ }));
+    // 0 solved − 15 for one revealed letter + 110 time bonus at ten seconds.
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    expect(onFinish).toHaveBeenCalledWith(95);
+    expect(onRoundDone).toHaveBeenCalledTimes(1);
+    expect(onRoundDone).toHaveBeenCalledWith({
+      correct: 0,
+      total: puzzle.entries.length,
+      missed: puzzle.entries.map((e) => e.cardId)
+    });
+    expect(onAnswered).toHaveBeenCalledWith(entry.cardId, 'missed');
+    expect(onAnswered.mock.calls.filter(([, outcome]) => outcome === 'missed')).toHaveLength(puzzle.entries.length);
+
+    // Done screen: completed grid, then the missed term with its definition.
+    expect(screen.getByLabelText('Completed crossword grid')).toBeTruthy();
+    const missed = document.querySelector('.crossword-missed')!.textContent ?? '';
+    expect(missed).toContain(entry.term);
+    expect(missed).toContain(WORD_CARDS.find((c) => c.id === entry.cardId)!.definition);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
+    expect(screen.getByLabelText('Crossword grid')).toBeTruthy();
+    expect(onFinish).toHaveBeenCalledTimes(1);
+  });
+
+  it('calm mode drops the time bonus but keeps the same solve rules', () => {
+    let fakeNow = 1000;
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    const { onFinish } = renderGame(WORD_CARDS, { now: () => fakeNow });
+    fireEvent.click(screen.getByRole('button', { name: /Calm mode/ }));
+    expect(screen.getByRole('button', { name: /Calm mode: on/ }).getAttribute('aria-pressed')).toBe('true');
+    startGame();
+    typeWord(puzzle, puzzle.entries[0]!);
+    fakeNow = 11_000;
+    fireEvent.click(screen.getByRole('button', { name: /done/ }));
+    expect(onFinish).toHaveBeenCalledWith(100);
+  });
+
+  it('Reveal word fills the word and sends it to Review as missed', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    const { onAnswered } = renderGame();
+    startGame();
+    const entry = puzzle.entries[0]!;
+    focusEntry(entry);
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal word' }));
+    for (const pos of entry.cells) expect(letterOf(pos)).not.toBe('');
+    fireEvent.click(screen.getByRole('button', { name: /done/ }));
+    expect(onAnswered).toHaveBeenCalledWith(entry.cardId, 'missed');
+    expect(onAnswered).not.toHaveBeenCalledWith(entry.cardId, 'correct');
+  });
+
+  it("I'm done with an untouched grid misses every word exactly once", () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    const { onAnswered, onFinish, onRoundDone } = renderGame();
+    startGame();
+    fireEvent.click(screen.getByRole('button', { name: /done/ }));
+    expect(onRoundDone).toHaveBeenCalledWith({
+      correct: 0,
+      total: puzzle.entries.length,
+      missed: puzzle.entries.map((e) => e.cardId)
+    });
+    expect(onAnswered.mock.calls).toHaveLength(puzzle.entries.length);
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    const score = onFinish.mock.calls[0]![0] as number;
+    expect(Number.isInteger(score)).toBe(true);
+    expect(score).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('Crossword accents', () => {
+  const ACCENT_CARDS = [
+    card('cafe', 'café', 'A cosy coffee shop'),
+    card('leaf', 'leaf', 'A flat green part of a plant'),
+    card('tea', 'tea', 'A hot drink made from dried leaves')
+  ];
+
+  it('accepts unaccented typing for accented answers and shows accents when done', () => {
+    const puzzle = expectedPuzzle(ACCENT_CARDS);
+    const { onAnswered, onRoundDone } = renderGame(ACCENT_CARDS);
+    startGame();
+    const cafeEntry = puzzle.entries.find((e) => e.cardId === 'cafe')!;
+    // typeWord types folded letters, so é is typed as plain "e".
+    typeWord(puzzle, cafeEntry);
+    expect(onAnswered).toHaveBeenCalledWith('cafe', 'correct');
+    expect(document.querySelector('.crossword-feedback')?.textContent).toContain('solved');
+
+    fireEvent.click(screen.getByRole('button', { name: /done/ }));
+    expect(onRoundDone).toHaveBeenCalledWith({ correct: 1, total: 3, missed: ['leaf', 'tea'] });
+    const accentPos = cafeEntry.cells[cafeEntry.cells.length - 1]!;
+    const doneLetter = document
+      .querySelector(`.crossword-cell[data-pos="${posKey(accentPos.x, accentPos.y)}"] .crossword-letter`)
+      ?.textContent;
+    expect(doneLetter).toBe('é');
+    expect(document.querySelector('.crossword-missed')?.textContent).not.toContain('café');
+  });
+});
