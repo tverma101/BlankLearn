@@ -282,4 +282,35 @@ describe('practice test retake', () => {
     const retake = calls.filter((c) => c.url === '/api/test').at(-1)!.body;
     expect(retake.cardIds).toEqual([wrongCard]);
   });
+
+  it('credits the answered pairs of a half-done matching group instead of sending it as unanswered', async () => {
+    const calls = installFetch();
+    const onGraded = vi.fn();
+    render(<PracticeTest source={{ sourceMarkdown: NOTES }} cardCount={CARDS.length} onGraded={onGraded} />);
+    onlyTypes('Matching');
+    fireEvent.click(screen.getByRole('button', { name: '5' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start test' }));
+    await screen.findByRole('button', { name: 'Submit' });
+
+    const sent = calls.find((c) => c.url === '/api/test')!.body;
+    const q = buildTest(CARDS, sent.config, sent.seed).questions.find((x) => x.type === 'matching')!;
+    const right = q.type === 'matching' ? q.prompts.map((prompt) => CARDS.find((c) => c.definition === prompt)!) : [];
+    const picks = right.map((card) => q.options.indexOf(card.term));
+    const firstSelect = document.querySelectorAll('.match-prompts')[0]!.querySelectorAll('select')[0]!;
+    fireEvent.change(firstSelect, { target: { value: String(picks[0]) } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit anyway' }));
+    await screen.findByLabelText('Test result');
+
+    // The answered pair goes to the server in the array (blanks stay -1), so
+    // the server credits it and only the blank pairs are missed.
+    const gradeBody = calls.find((c) => c.url === '/api/test/grade')!.body;
+    expect(gradeBody.answers[q.id]).toEqual(picks.map((p, i) => (i === 0 ? p : -1)));
+    const graded = onGraded.mock.calls[0]![0];
+    const result = graded.results.find((r: { id: string }) => r.id === q.id);
+    expect(result.cardResults[0].correct).toBe(true);
+    expect(result.cardResults.slice(1).every((r: { correct: boolean }) => !r.correct)).toBe(true);
+    expect(result.correct).toBe(false);
+  });
 });

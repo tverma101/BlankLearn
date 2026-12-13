@@ -121,10 +121,11 @@ export default function PracticeTest({ title, source, cardCount, matchingCues = 
     run(async () => {
       setConfirming(false);
       if (!request || !paper) return;
-      // A half-done match is unanswered (-1 marks an empty slot).
-      const sent = Object.fromEntries(
-        Object.entries(answers).map(([id, a]) => [id, Array.isArray(a) && !isAnswered(a) ? null : a])
-      );
+      // Send a half-done match as-is: -1 marks an empty slot, and the server
+      // credits each correctly answered pair on its own, so only the pairs
+      // actually wrong or blank are scheduled as missed. (The confirm dialog
+      // above still warns that the group is unfinished.)
+      const sent = answers;
       const graded = await gradeTest({ ...request, testId: paper.testId, answers: sent });
       setResult(graded);
       onGraded(graded, Boolean(request.cardIds));
