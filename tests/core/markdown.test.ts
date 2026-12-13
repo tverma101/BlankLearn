@@ -243,6 +243,61 @@ describe('parseMarkdownDocument', () => {
     }
   });
 
+  it('parses deeply nested blockquotes without overflowing the stack', () => {
+    const source = '> '.repeat(2000) + 'photosynthesis chloroplast energy.';
+    const parsed = parseMarkdownDocument(source);
+    expect(parsed.wordCount).toBe(3);
+    expect(parsed.textNodes.some((n) => n.text.includes('photosynthesis'))).toBe(true);
+    for (const node of parsed.textNodes) {
+      expect(node.text).toBe(source.slice(node.range.start, node.range.end));
+    }
+  });
+
+  it('skips bracket-dense input instead of parsing quadratically', () => {
+    const source = '['.repeat(5000) + ' photosynthesis ' + ']'.repeat(5000);
+    const started = Date.now();
+    const parsed = parseMarkdownDocument(source);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(parsed.textNodes).toHaveLength(0);
+    expect(parsed.warnings.some((w) => w.code === 'UNSUPPORTED_MARKDOWN_SKIPPED')).toBe(true);
+  });
+
+  it('still parses ordinary citations and brackets inside fenced code', () => {
+    const cited = parseMarkdownDocument(
+      '[1] '.repeat(500) + 'Photosynthesis converts sunlight in chloroplast cells.',
+    );
+    expect(cited.warnings.some((w) => w.code === 'UNSUPPORTED_MARKDOWN_SKIPPED')).toBe(false);
+    expect(cited.wordCount).toBeGreaterThan(0);
+
+    const fenced = parseMarkdownDocument(
+      '```\n' + '['.repeat(5000) + '\n```\nPhotosynthesis converts sunlight in chloroplast cells daily.',
+    );
+    expect(fenced.warnings.some((w) => w.code === 'UNSUPPORTED_MARKDOWN_SKIPPED')).toBe(false);
+    expect(fenced.wordCount).toBe(7);
+  });
+
+  it('treats sentence-ending currency amounts as prose, not math', () => {
+    for (const source of [
+      'It costs $5. The other costs $10. Photosynthesis converts sunlight in chloroplast cells.',
+      'It costs $5! The other costs $10! Photosynthesis converts sunlight in chloroplast cells.',
+      'Costs ($5) and ($10) total; photosynthesis converts sunlight in chloroplast cells.',
+    ]) {
+      const parsed = parseMarkdownDocument(source);
+      expect(parsed.protectedSpans.filter((s) => s.kind === 'inline-math'), source).toEqual([]);
+    }
+    // Real math starting with a number keeps its protection.
+    const math = parseMarkdownDocument(
+      'The formula $5 + 3$ works; photosynthesis converts sunlight in chloroplast cells.',
+    );
+    expect(math.protectedSpans.map((s) => s.raw)).toContain('$5 + 3$');
+  });
+
+  it('keeps a formula with an escaped dollar as one protected span', () => {
+    const source = 'Formula $a \\$ b$ costs $5; photosynthesis converts sunlight in chloroplast cells.';
+    const parsed = parseMarkdownDocument(source);
+    expect(parsed.protectedSpans.map((s) => `${s.kind}:${s.raw}`)).toEqual(['inline-math:$a \\$ b$']);
+  });
+
   it('keeps protected spans sorted, non-overlapping, and inside the source', () => {
     const source = [
       '# Title **bold**',

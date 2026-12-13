@@ -91,7 +91,7 @@ const SINGLE_SEGMENT_OK = new Set(['H', 'C', 'N', 'O', 'F', 'P', 'S', 'Cl', 'Br'
 // Fractions come before plain decimals so `3/4` is one number token, not `3`
 // followed by `4`.
 const TOKEN_RE =
-  /((?:[A-Z][a-z]?\d*)+\((?:[A-Z][a-z]?\d*)+\)\d*)|(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\/\d+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\.\d+)|([\p{L}\p{N}]+(?:['’ʼ-][\p{L}\p{N}]+)*(?:[+＋⁺]|[−⁻][\u00B9\u00B2\u00B3\u2070-\u2079]*\d*)?)/gu;
+  /((?:[A-Z][a-z]?\d*)+\((?:[A-Z][a-z]?\d*)+\)\d*)|(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\/\d+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\.\d+)|([\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’ʼ-][\p{L}\p{M}\p{N}]+)*(?:[+＋⁺]|[−⁻][\u00B9\u00B2\u00B3\u2070-\u2079]*\d*)?)/gu;
 
 /** Charge-bearing tokens are atomic: `NAD+`, `K+`, `Ca2+`, `O2−`. A blank
  * must never stop before the charge and leave `+` visible in the answer. */
@@ -113,6 +113,10 @@ const TITLE_WORDS = new Set([
 /** All-caps gene/protein symbols such as `GLUT4` are names, not arbitrary
  * alphanumeric debris. `Word2` deliberately remains mixed/ineligible. */
 const GENE_SYMBOL_RE = /^\p{Lu}{2,}\d+[A-Za-z]*$/u;
+/** A spaceless run in a CJK script longer than this is a clause, not a term. */
+const OVERLONG_SPACELESS_CJK_RE =
+  /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}]+$/u;
+const MAX_SPACELESS_CJK_CHARS = 12;
 
 type TokClass = TermTokenClass;
 type Tok = TermToken;
@@ -926,6 +930,18 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     if (pending.length >= MAX_CANDIDATES) {
       candidateLimitReached = true;
       return false;
+    }
+    // Fail closed on spaceless CJK runs longer than a term can be: without
+    // spaces the tokenizer sees a whole clause as one token, and blanking
+    // it asks the learner to reproduce the clause verbatim. Real CJK terms
+    // (光合作用, 叶绿体) are a handful of characters; word-sized CJK blanks
+    // would need segmentation, which is a product decision, not done here.
+    if (
+      OVERLONG_SPACELESS_CJK_RE.test(candidate.surface) &&
+      [...candidate.surface].length > MAX_SPACELESS_CJK_CHARS
+    ) {
+      candidate.ineligibleReasons = [...(candidate.ineligibleReasons ?? []), 'overlong-token'];
+      candidate.eligible = false;
     }
     pending.push(candidate);
     return true;

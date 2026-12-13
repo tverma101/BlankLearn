@@ -144,6 +144,62 @@ function looksLikeCitation(text: string): boolean {
 }
 
 /**
+ * Bracket-density guard. remark's link scanning degrades quadratically on
+ * bracket-heavy input (long unmatched `[`/`]` runs, or tens of thousands of
+ * citation brackets), which would freeze the server event loop or the
+ * browser tab for seconds on a note well under the size limit. Past the
+ * thresholds below the document is skipped with a warning instead of
+ * parsed, mirroring the parse-failure path: no candidates, source intact.
+ * Fenced code is excluded from the count because brackets there are code,
+ * not link attempts (and remark never link-scans fenced content).
+ */
+const MAX_BRACKET_RUN = 500;
+const MAX_TOTAL_BRACKETS = 20000;
+
+function bracketDensityTooHigh(source: string): boolean {
+  let total = 0;
+  let run = 0;
+  let longestRun = 0;
+  let inFence = false;
+  let fenceChar = '';
+  let fenceLen = 0;
+  for (const line of source.split('\n')) {
+    const withoutCr = line.endsWith('\r') ? line.slice(0, -1) : line;
+    const fenceMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(withoutCr);
+    if (inFence) {
+      if (
+        fenceMatch &&
+        fenceMatch[1]?.[0] === fenceChar &&
+        (fenceMatch[1]?.length ?? 0) >= fenceLen &&
+        (fenceMatch[2] ?? '').trim() === ''
+      ) {
+        inFence = false;
+      }
+      run = 0;
+      continue;
+    }
+    if (fenceMatch && !(fenceMatch[1]?.startsWith('`') && (fenceMatch[2] ?? '').includes('`'))) {
+      inFence = true;
+      fenceChar = fenceMatch[1]?.[0] ?? '';
+      fenceLen = fenceMatch[1]?.length ?? 0;
+      run = 0;
+      continue;
+    }
+    for (const ch of withoutCr) {
+      if (ch === '[' || ch === ']') {
+        total += 1;
+        run += 1;
+        if (run > longestRun) longestRun = run;
+      } else {
+        run = 0;
+      }
+    }
+    run = 0;
+  }
+  return longestRun > MAX_BRACKET_RUN || total > MAX_TOTAL_BRACKETS;
+}
+
+/**
  * Parse Markdown into structural blocks, prose text nodes (with absolute
  * ranges into the *original* source), protected spans, and warnings.
  *
@@ -163,6 +219,24 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
   }
   const source = sourceMarkdown;
   const frontMatterRange = detectFrontMatterRange(source);
+  if (bracketDensityTooHigh(source)) {
+    return {
+      sourceMarkdown: source,
+      blocks: [],
+      textNodes: [],
+      protectedSpans: frontMatterRange
+        ? [{ kind: 'frontmatter', raw: source.slice(frontMatterRange.start, frontMatterRange.end), range: frontMatterRange }]
+        : [],
+      illustrativeSpans: [],
+      warnings: [
+        {
+          code: 'UNSUPPORTED_MARKDOWN_SKIPPED',
+          message: 'Skipped Markdown with too many bracket characters to parse safely; no blanks were made from it.',
+        },
+      ],
+      wordCount: 0,
+    };
+  }
   const tree = processor.parse(source) as unknown as MdNode;
 
   const blocks: ParsedBlock[] = [];
@@ -171,6 +245,10 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
   const warnings: ClozeWarning[] = [];
   const protectedKeys = new Set<string>();
   const demotedNodes: ParsedTextNode[] = [];
+  // End offset of an escape-extended inline-math span (see the inlineMath
+  // case): remark-math nodes starting inside it are fragments of the same
+  // formula and must not be protected again on their own ranges.
+  let coveredInlineMathEnd = -1;
   let blockCounter = 0;
   let textCounter = 0;
 
@@ -269,17 +347,29 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
     return null;
   }
 
+  // The mdast walk is iterative (explicit stack, depth-first order). Deep
+  // nesting such as `> > > …` thousands of levels returns a tree whose
+  // recursive walk overflowed the call stack; the stack form handles any
+  // depth the parser itself survived, in the same visit order.
+  type WalkFrame = { node: MdNode; ctx: WalkCtx; nextStartsDigit: boolean };
+  const walkStack: WalkFrame[] = [];
+
+  function schedule(node: MdNode, ctx: WalkCtx, nextStartsDigit = false): void {
+    walkStack.push({ node, ctx, nextStartsDigit });
+  }
+
   function walkChildren(parent: MdNode, ctx: WalkCtx): void {
     const children = parent.children ?? [];
-    children.forEach((child, i) => {
+    for (let i = children.length - 1; i >= 0; i -= 1) {
+      const child = children[i] as MdNode;
       const next = children[i + 1];
       let nextStartsDigit = false;
       if (next && next.type === 'text') {
         const nr = rangeOf(next);
         if (nr) nextStartsDigit = /^\d/.test(source.slice(nr.start, nr.end));
       }
-      walk(child, ctx, nextStartsDigit);
-    });
+      schedule(child, ctx, nextStartsDigit);
+    }
   }
 
   /** Locate the visible label inside a bracketed Markdown link, excluding the brackets. */
@@ -372,10 +462,18 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
     const inner = node.value ?? raw.slice(1, Math.max(1, raw.length - 1));
     if (!/^\d/.test(inner)) return false;
     if (/\s$/.test(inner)) return true;
-    return /^\d[\d,]*(?:\.\d+)?\s/.test(inner) && nextStartsDigit;
+    return /^\d[\d,]*(?:\.\d+)?[.,;:!?)]?\s/.test(inner) && nextStartsDigit;
   }
 
-  function walk(node: MdNode, ctx: WalkCtx, nextStartsDigit = false): void {
+  function walk(rootNode: MdNode, rootCtx: WalkCtx): void {
+    schedule(rootNode, rootCtx);
+    while (walkStack.length > 0) {
+      const frame = walkStack.pop() as WalkFrame;
+      processFrame(frame.node, frame.ctx, frame.nextStartsDigit);
+    }
+  }
+
+  function processFrame(node: MdNode, ctx: WalkCtx, nextStartsDigit = false): void {
     const range = rangeOf(node);
     // Front matter is metadata, not study content. Skip AST nodes wholly
     // inside it so it contributes no blocks, candidates, or heading context.
@@ -424,9 +522,10 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
         // GFM's first table row is the header row. Its cells are column
         // labels, not study content, so mark them before extraction can
         // consider the labels as blank candidates.
-        (node.children ?? []).forEach((row, rowIndex) => {
-          walk(row, { ...ctx, tableHeaderRow: rowIndex === 0 });
-        });
+        const rows = node.children ?? [];
+        for (let rowIndex = rows.length - 1; rowIndex >= 0; rowIndex -= 1) {
+          schedule(rows[rowIndex] as MdNode, { ...ctx, tableHeaderRow: rowIndex === 0 });
+        }
         return;
       }
       case 'tableRow': {
@@ -475,7 +574,35 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
       }
       case 'inlineMath': {
         if (!range) return;
+        if (range.start < coveredInlineMathEnd) return;
         const blockId = ctx.blockId ?? newBlock('other', range).blockId;
+        // remark-math ends a single-$ span at an escaped `\$`
+        // ("$a \$ b$" reads as "$a \$" plus prose), splitting the formula.
+        // Re-derive the span escape-aware: the closing dollar is the next
+        // unescaped `$` in the block. Later remark nodes inside the
+        // extended span are covered by it and skipped above.
+        const mathRaw = source.slice(range.start, range.end);
+        if (!mathRaw.startsWith('$$') && mathRaw.includes('\\$')) {
+          const mathBlock = blocks.find((candidate) => candidate.blockId === blockId);
+          const bound = mathBlock ? mathBlock.range.end : source.length;
+          let closeEnd = -1;
+          for (let i = range.start + 1; i < bound; i += 1) {
+            const ch = source[i] as string;
+            if (ch === '\\') {
+              i += 1;
+              continue;
+            }
+            if (ch === '$') {
+              closeEnd = i + 1;
+              break;
+            }
+          }
+          if (closeEnd > range.end) {
+            addProtected('inline-math', { start: range.start, end: closeEnd }, blockId);
+            coveredInlineMathEnd = closeEnd;
+            return;
+          }
+        }
         if (isCurrencyDemotion(node, range, nextStartsDigit)) {
           const demotedNode = addTextNode(range, { ...ctx, blockId });
           if (demotedNode) demotedNodes.push(demotedNode);
@@ -647,7 +774,7 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
         // followed by whitespace before the next `$` is currency prose.
         if (/^\d/.test(next)) {
           const probeEnd = raw.indexOf('$', i + 1);
-          if (probeEnd > i && /^\d[\d,]*(?:\.\d+)?\s/.test(raw.slice(i + 1, probeEnd))) {
+          if (probeEnd > i && /^\d[\d,]*(?:\.\d+)?[.,;:!?)]?\s/.test(raw.slice(i + 1, probeEnd))) {
             i += 1;
             continue;
           }
@@ -754,7 +881,7 @@ export function parseMarkdownDocument(sourceMarkdown: string): ParsedDocument {
   // Word count over prose only: text outside every protected span.
   // Protected spans are merged and walked with a per-node binary search, so
   // dense documents (thousands of spans) stay linear instead of quadratic.
-  const wordRe = /[\p{L}\p{N}]+(?:['’ʼ-][\p{L}\p{N}]+)*/gu;
+  const wordRe = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’ʼ-][\p{L}\p{M}\p{N}]+)*/gu;
   const mergedProtected = mergeRanges(protectedSpans.map((span) => span.range));
   const sortedTextNodes = [...textNodes].sort(
     (a, b) => a.range.start - b.range.start || a.range.end - b.range.end,

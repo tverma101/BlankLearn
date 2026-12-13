@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_SOURCE_BYTES } from '../../src/core/constants.js';
-import { analyzeCandidates, generateCloze } from '../../src/core/index.js';
+import { analyzeCandidates, generateCloze, gradeAnswers } from '../../src/core/index.js';
 import { parseMarkdownDocument } from '../../src/core/markdown.js';
 import { extractCandidates } from '../../src/core/candidates.js';
 import type { GenerationInput } from '../../src/core/types.js';
@@ -248,6 +248,42 @@ describe('generation robustness', () => {
     expect(lineResult.clozeMarkdown).toBe(giantLine);
     expect(lineResult.blanks).toEqual([]);
   }, 15_000);
+
+  it('handles deeply nested blockquotes and bracket-dense notes without throwing', () => {
+    const deep = '> '.repeat(2000) + 'photosynthesis chloroplast energy.';
+    const deepResult = generate({ sourceMarkdown: deep, difficulty: 85 });
+    expect(typeof deepResult.clozeMarkdown).toBe('string');
+
+    const brackets = '['.repeat(5000) + ' photosynthesis ' + ']'.repeat(5000);
+    const started = Date.now();
+    const bracketResult = generate({ sourceMarkdown: brackets, difficulty: 85 });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(bracketResult.blanks).toEqual([]);
+    expect(bracketResult.clozeMarkdown).toBe(brackets);
+    expect(
+      bracketResult.warnings.some((warning) => warning.code === 'UNSUPPORTED_MARKDOWN_SKIPPED'),
+    ).toBe(true);
+  });
+
+  it('blanks NFD words whole and grades NFC and NFD spellings equal', () => {
+    const source =
+      'The cafe\u0301 culture matters; photosynthesis converts sunlight in chloroplast cells daily.';
+    const result = generate({ sourceMarkdown: source, difficulty: 85 });
+    expect(result.clozeMarkdown).not.toContain('\u0301');
+    const blank = result.blanks[0];
+    expect(blank).toBeDefined();
+    expect(source.slice(blank!.range.start, blank!.range.end)).toContain('\u0301');
+
+    const gradeWith = (value: string) =>
+      gradeAnswers({
+        generationInput: { sourceMarkdown: source, difficulty: 85 },
+        exerciseId: result.exerciseId,
+        answers: result.blanks.map((b) => ({ blankId: b.blankId, value })),
+      });
+    expect(gradeWith('café culture').results[0]?.status).toBe('correct');
+    expect(gradeWith('cafe\u0301 culture').results[0]?.status).toBe('correct');
+    expect(gradeWith('cafe culture').results[0]?.status).toBe('incorrect');
+  });
 
   it('keeps generation deterministic and answer-free on adversarial input', () => {
     const source =

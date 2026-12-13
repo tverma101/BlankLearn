@@ -83,7 +83,7 @@ export const PARAGRAPH_CAP_CHUNK_WORDS = 60;
 export type BlockToken = { start: number; end: number };
 export type BlockTokenIndex = ReadonlyMap<string, readonly BlockToken[]>;
 
-const BLOCK_TOKEN_RE = /[\p{L}\p{N}]+(?:['’ʼ-][\p{L}\p{N}]+)*/gu;
+const BLOCK_TOKEN_RE = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’ʼ-][\p{L}\p{M}\p{N}]+)*/gu;
 
 /** The one owner of block tokenization. Both the selector and final selection
  * consume this index so token-gap checks and paragraph chunking agree. */

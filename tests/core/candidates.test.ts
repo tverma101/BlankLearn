@@ -358,6 +358,14 @@ describe('extractCandidates', () => {
     expect(starts).toEqual([...starts].sort((x, y) => x - y));
   });
 
+  it('marks spaceless CJK clauses ineligible instead of blanking a whole clause', () => {
+    const source = '光合作用是植物通过叶绿体将阳光转化为化学能的过程，线粒体负责呼吸作用，细胞产生能量。';
+    const clause = find(source, '光合作用是植物通过叶绿体将阳光转化为化学能的过程', 85);
+    expect(clause?.eligible).toBe(false);
+    expect(clause?.ineligibleReasons).toContain('overlong-token');
+    expect(extract(source, 85).candidates.some((c) => c.eligible && c.surface.length > 12)).toBe(false);
+  });
+
   it('keeps every candidate surface equal to its source slice', () => {
     const source =
       '# Title words\n\nThe **water cycle** uses H2O at 36°C while $x=2$ and `code` appear near https://example.com today.';
