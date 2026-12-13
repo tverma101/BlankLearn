@@ -432,10 +432,15 @@ export default function LibraryPage(props: LibraryPageProps) {
   };
 
   const deleteDeck = (deck: Deck) => {
+    const media = mediaAssetsForMarkdown([JSON.stringify(deck)]);
     deckStore.remove(deck.id);
+    sweepOrphanMediaSoon(mediaIdsIn([JSON.stringify(deck)]));
     showToast({
       text: `Deleted ${deck.title}.`,
-      undo: () => deckStore.put(deck),
+      undo: () => {
+        restoreMediaAssets(media);
+        deckStore.put(deck);
+      },
       group: { key: 'delete-decks', count: 1, label: (n) => `Deleted ${n} presentations.` }
     });
     focusHeadingIfStranded();

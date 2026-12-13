@@ -12,6 +12,8 @@ import { createDeck, deckStore } from '../../src/client/decks';
 import { loadRecent, recentIdFor, saveRecent, type RecentQuiz } from '../../src/client/recent';
 import { resetSaveHealth } from '../../src/client/saveHealth';
 import { updateStoredProgress } from '../../src/client/studyStore';
+import { clientStorage } from '../../src/client/clientStorage';
+import { mediaKey } from '../../src/client/media';
 import type { ToastValue } from '../../src/client/components/Toast';
 import { zipSync } from 'fflate';
 
@@ -756,6 +758,22 @@ describe('moving and deleting rows', () => {
     expect(deckStore.get(deck.id)).toBeUndefined();
     pressUndo(props);
     expect(deckStore.get(deck.id)?.title).toBe('Cells talk');
+  });
+
+  it('deleting a presentation sweeps its pictures, and Undo brings them back (#8)', async () => {
+    const mediaId = 'deckmedia1';
+    clientStorage.setItem(mediaKey(mediaId), JSON.stringify({ v: 1, mime: 'image/png', data: 'AAAA', at: Date.now() }));
+    const slide = { layout: 'title' as const, title: 'Cells talk', subtitle: '', points: [], body: `![cell](media:${mediaId})`, quote: '', by: '', big: '', visual: '', notes: '' };
+    const deck = createDeck({ spec: { title: 'Cells talk', theme: 'auto', slides: [slide] } })!;
+    const { props } = setup({ sets: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Cells talk' }));
+    expect(deckStore.get(deck.id)).toBeUndefined();
+    // The named-candidate sweep collects the fresh picture at once.
+    await waitFor(() => expect(clientStorage.getItem(mediaKey(mediaId))).toBeNull());
+    pressUndo(props);
+    expect(deckStore.get(deck.id)?.title).toBe('Cells talk');
+    expect(clientStorage.getItem(mediaKey(mediaId))).not.toBeNull();
+    clientStorage.removeItem(mediaKey(mediaId));
   });
 
   it('deleting a folder moves its presentations up too', () => {

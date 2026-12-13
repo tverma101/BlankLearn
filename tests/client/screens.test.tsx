@@ -612,6 +612,27 @@ describe('settings', () => {
     expect((screen.getByRole('button', { name: 'Delete all sets…' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('sweeps fresh pictures only the deleted sets used, keeping ones a note still uses (#8)', async () => {
+    installFetch();
+    const mediaPayload = JSON.stringify({ v: 1, mime: 'image/png', data: 'AAAA', at: Date.now() });
+    localStorage.setItem('blanklearn:media:v1:setmedia1', mediaPayload);
+    localStorage.setItem('blanklearn:media:v1:notemedia1', mediaPayload);
+    localStorage.setItem('blanklearn:notes:v1', JSON.stringify([{ id: 'noteaa1234', title: 'N', body: '![kept](media:notemedia1)', folderId: null, createdAt: 1, updatedAt: 2, setId: null }]));
+    const list = upsertRecent(loadRecent(), { sourceMarkdown: '# Topic\n\n![gone](media:setmedia1)', difficulty: 45, blankCount: 1 }, 1000);
+    saveRecent(list);
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete all sets…' }));
+    const dialog = within(screen.getByRole('alertdialog', { name: 'Delete all sets and progress' }));
+    fireEvent.change(dialog.getByLabelText('Type DELETE to confirm'), { target: { value: 'DELETE' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete sets and progress' }));
+
+    expect(loadRecent()).toEqual([]);
+    await waitFor(() => expect(localStorage.getItem('blanklearn:media:v1:setmedia1')).toBeNull());
+    expect(localStorage.getItem('blanklearn:media:v1:notemedia1')).not.toBeNull();
+  });
+
   it('puts focus in the delete-everything confirm, and Escape cancels back to its button', async () => {
     installFetch();
     history.replaceState(null, '', '/#/settings/data');

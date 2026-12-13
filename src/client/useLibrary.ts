@@ -7,12 +7,12 @@ import { DEFAULT_DIFFICULTY } from './components/BlankLevel';
 import type { Mode } from './components/StudySet';
 import type { ReviewSet } from './components/Review';
 import { useToast } from './components/Toast';
-import { flushClientStorage } from './clientStorage';
+import { clientStorage, flushClientStorage } from './clientStorage';
 import { downloadTextFile } from './exportAnki';
 import { validExamCapacity, validExamDate } from './exam';
 import { createFolderPath } from './folders';
 import type { ImportedCardGroup } from './importFiles';
-import { MEDIA_PREFIX, restoreMediaAssets, sweepOrphanMediaSoon } from './media';
+import { MEDIA_PREFIX, mediaAssetsForMarkdown, restoreMediaAssets, sweepOrphanMediaSoon } from './media';
 import { byteLength, MAX_SOURCE_BYTES } from './readNotes';
 import {
   diffRecent,
@@ -171,6 +171,18 @@ export function useLibrary(deps: UseLibraryDeps) {
   /** Settings' "Delete all sets and progress": no Undo, so Settings confirms first. */
   const deleteAllSets = useCallback(() => {
     const ids = recentRef.current.map((item) => item.id);
+    // Capture the sets' picture ids before their rows and progress are
+    // cleared below, so the sweep gets named candidates and collects even
+    // fresh pictures (#8); a candidate-less sweep spares fresh orphans by
+    // design and would never collect these.
+    const texts = recentRef.current.map((item) => item.sourceMarkdown);
+    for (let i = 0; i < clientStorage.length; i += 1) {
+      const key = clientStorage.key(i);
+      if (!key?.startsWith('blanklearn:set:v1:')) continue;
+      const progress = clientStorage.getItem(key);
+      if (progress) texts.push(progress);
+    }
+    const mediaCandidates = Object.keys(mediaAssetsForMarkdown(texts)).map((key) => key.slice(MEDIA_PREFIX.length));
     ids.forEach(clearProgress);
     clearAllProgress();
     updateRecent(() => []);
@@ -178,7 +190,7 @@ export function useLibrary(deps: UseLibraryDeps) {
     sessionRef.current?.clearAllStoredAnswers();
     // No Undo here (Settings confirms first), so pictures only these sets
     // used go with them instead of filling the quota forever.
-    sweepOrphanMediaSoon();
+    sweepOrphanMediaSoon(mediaCandidates);
     // The open set was one of them: close it so it isn't restored or studied into new progress. The draft stays.
     const activeId = sessionRef.current?.getActiveSetId();
     if (activeId && ids.includes(activeId)) sessionRef.current?.closeOpenSet();
