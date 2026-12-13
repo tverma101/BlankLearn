@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { appGuide, cardsFromReply, internalRoute, parseChat, replyMarkdown, splitAtCards, systemPrompt } from '../../src/client/ai/chat';
+import { SET_MODE_IDS } from '../../src/client/modes';
 import { enabledConnections, insecureEndpointWarning, newConnection, parseAiSettings, pickModel, removeConnection, resolveChoice, testResult, unpickModel } from '../../src/client/ai/connections';
 import { loadSettings, saveSettings } from '../../src/client/settings';
 import { testedAgo } from '../../src/client/components/AiConnections';
@@ -336,6 +337,11 @@ describe('AI chat helpers', () => {
     const guide = appGuide([{ id: '1a2b3c4d', title: 'Cell\nbiology' }]);
     expect(guide).toContain('- Cell biology: 1a2b3c4d');
     expect(systemPrompt(null, [{ id: '1a2b3c4d', title: 'Cells' }])).toContain('#/set/<id>/flashcards');
+    // Every set mode is named (generated from SET_MODE_IDS), the bare set
+    // address is the home (not blanks), and presentations are reachable.
+    for (const mode of SET_MODE_IDS) expect(guide).toContain(`#/set/<id>/${mode}`);
+    expect(guide).toContain('#/set/<id> (the set home)');
+    expect(guide).toContain('#/deck/<id>');
   });
 
   it('follows only links to addresses the app itself makes', () => {

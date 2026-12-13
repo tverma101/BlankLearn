@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { LIMITS, prepareCall, runTool, toolDefinitions, TOOLS, type ToolContext } from '../../src/client/ai/tools';
+import { findTool, LIMITS, prepareCall, runTool, toolDefinitions, TOOLS, type ToolContext } from '../../src/client/ai/tools';
+import { SET_MODE_IDS } from '../../src/client/modes';
 import { TOOLS_PROMPT } from '../../src/client/ai/chat';
 import { recentIdFor, titleFromMarkdown, type RecentQuiz } from '../../src/client/recent';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
@@ -675,5 +676,25 @@ describe('more AI tools', () => {
   it('TOOLS_PROMPT names the new tools and stays short', () => {
     for (const name of ['get_weak_spots', 'add_quiz_questions', 'create_set_from_quiz', 'set_daily_goal']) expect(TOOLS_PROMPT).toContain(name);
     expect(TOOLS_PROMPT.length).toBeLessThan(2_200);
+  });
+
+  it('TOOLS_PROMPT tells the model to create then open a game in the same reply, in plain words', () => {
+    // Asked for a game: make enough cards, then open the mode in one reply.
+    expect(TOOLS_PROMPT).toContain('open_screen to #/set/<id>/<mode> in the same reply');
+    expect(TOOLS_PROMPT).toContain('8+ distinct term/definition pairs');
+    // Plain-word mappings name every game mode, and the Memory game is kept
+    // apart from the memory notebook tool.
+    for (const words of ['"memory game"', '"matching game"', '"crossword"', '"chemistry bonds/puzzle pieces"', '"DNA or type the answers"', '"true or false"', '"unscramble or build the formula"'])
+      expect(TOOLS_PROMPT).toContain(words);
+    for (const mode of ['match', 'memory', 'crossword', 'bonds', 'helix', 'truefalse', 'assemble']) expect(TOOLS_PROMPT).toContain(mode);
+    expect(TOOLS_PROMPT).toContain('not the memory notebook tool');
+  });
+
+  it('open_screen names every set mode and the deck address', () => {
+    const tool = findTool('open_screen');
+    expect(tool).toBeDefined();
+    for (const mode of SET_MODE_IDS) expect(tool!.description).toContain(`#/set/<id>/${mode}`);
+    expect(tool!.description).toContain('#/deck/<id>');
+    expect(tool!.description).toContain('#/set/<id> is the set home');
   });
 });
