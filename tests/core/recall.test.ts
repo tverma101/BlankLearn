@@ -26,6 +26,13 @@ describe('free recall check', () => {
     expect(checkRecall(CARDS, 'glucose splitting happens first').recalled).toEqual(['e']);
   });
 
+  it('finds common irregular plurals (gasses for gas, analyses for analysis)', () => {
+    const cards = [card('gas-card', 'gas'), card('analysis-card', 'analysis')];
+    expect(checkRecall(cards, 'Gasses and analyses everywhere.').recalled).toEqual(['gas-card', 'analysis-card']);
+    expect(checkRecall(cards, 'gases everywhere').recalled).toEqual(['gas-card']);
+    expect(checkRecall([card('class-card', 'class')], 'classes everywhere').recalled).toEqual(['class-card']);
+  });
+
   it('forgives one slip in a long word, but not in short ones', () => {
     expect(checkRecall(CARDS, 'endoplasmic reticulim').recalled).toEqual(['f']);
     expect(checkRecall([card('g', 'Lipid')], 'lipod').recalled).toEqual([]);

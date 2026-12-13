@@ -44,12 +44,27 @@ function stem(w: string): string {
   return w;
 }
 
-/** One word of the term against one written word: same stem, or one typo in a long word. */
+/**
+ * Every singular a word could stem to. One stem cannot do both jobs:
+ * "gasses" stems to "gass" but means "gas", while "classes" stems to
+ * "class"; "analyses" means "analysis", not the "ies" stem. A shared
+ * variant is enough to count the word as mentioned.
+ */
+function stems(w: string): Set<string> {
+  const out = new Set([w, stem(w)]);
+  if (w.length > 4 && w.endsWith('sses')) out.add(w.slice(0, -3));
+  if (w.length > 4 && w.endsWith('ses')) out.add(w.slice(0, -2));
+  if (w.length > 4 && w.endsWith('yses')) out.add(`${w.slice(0, -4)}ysis`);
+  return out;
+}
+
+/** One word of the term against one written word: a shared stem, or one typo in a long word. */
 function wordMatches(want: string, have: string): boolean {
   if (want === have) return true;
+  const wantStems = stems(want);
+  for (const s of stems(have)) if (wantStems.has(s)) return true;
   const a = stem(want);
   const b = stem(have);
-  if (a === b) return true;
   return a.length >= 8 && editDistance(a, b) <= 1;
 }
 
