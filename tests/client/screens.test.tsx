@@ -6,7 +6,7 @@ import Combobox from '../../src/client/components/Combobox';
 import CommandPalette from '../../src/client/components/CommandPalette';
 import { when } from '../../src/client/components/Home';
 import { buildFullBackup } from '../../src/client/backup';
-import { forgetAllKeys } from '../../src/client/ai/keyStore';
+import { forgetAllKeys, getApiKey, setApiKey } from '../../src/client/ai/keyStore';
 import { dayOf } from '../../src/client/activity';
 import { loadRecent, recentIdFor, saveRecent, titleFromMarkdown, upsertRecent } from '../../src/client/recent';
 import { noteStore } from '../../src/client/notes';
@@ -753,6 +753,115 @@ describe('settings', () => {
     } finally {
       failing.mockRestore();
     }
+  });
+
+  it('really forgets the saved AI keys when a restore is refused, not just says so', async () => {
+    installFetch();
+    setApiKey('openai', KEY);
+    expect(getApiKey('openai')).toBe(KEY);
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'Download backup' })).toBeTruthy();
+    const backupText = JSON.stringify({
+      format: 'blanklearn-backup-v1',
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      entries: {
+        'blanklearn:notes:v1': JSON.stringify([{ id: 'noteaa1234', title: 'N', body: 'hello', folderId: null, createdAt: 1, updatedAt: 2, setId: null }])
+      }
+    });
+    const file = new File([backupText], 'backup.json', { type: 'application/json' });
+    fireEvent.change(screen.getByLabelText('Backup file'), { target: { files: [file] } });
+    const replace = await screen.findByRole('button', { name: 'Replace my data' });
+    const failing = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    try {
+      fireEvent.click(replace);
+      expect(await screen.findByText(/saved AI keys were forgotten; re-enter them in Settings → AI connections/)).toBeTruthy();
+      expect(screen.getByText(/Your work is unchanged/)).toBeTruthy();
+    } finally {
+      failing.mockRestore();
+    }
+    expect(getApiKey('openai')).toBe('');
+  });
+
+  it('shows no keys-forgotten text after a successful restore', async () => {
+    installFetch();
+    setApiKey('openai', KEY);
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'Download backup' })).toBeTruthy();
+    const backupText = JSON.stringify({
+      format: 'blanklearn-backup-v1',
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      entries: {
+        'blanklearn:notes:v1': JSON.stringify([{ id: 'noteaa1234', title: 'Restored', body: 'hello', folderId: null, createdAt: 1, updatedAt: 2, setId: null }])
+      }
+    });
+    const file = new File([backupText], 'backup.json', { type: 'application/json' });
+    fireEvent.change(screen.getByLabelText('Backup file'), { target: { files: [file] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace my data' }));
+    await waitFor(() => expect(localStorage.getItem('blanklearn:notes:v1')).toContain('Restored'));
+    expect(screen.queryByText(/keys were forgotten/)).toBeNull();
+    expect(getApiKey('openai')).toBe('');
+  });
+
+  it('gates Replace behind the acknowledgement when a quiz backup would lose a question (W3-02)', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'Download backup' })).toBeTruthy();
+    const quizRow = {
+      id: 'quizaa1234', title: 'T', folderId: null,
+      questions: [
+        { prompt: 'Q?', choices: ['a', 'b'], answer: 0, why: '' },
+        { prompt: 'Dup?', choices: ['same', 'same'], answer: 0, why: '' }
+      ],
+      createdAt: 1, updatedAt: 2, best: null, last: null, review: {}
+    };
+    const backupText = JSON.stringify({
+      format: 'blanklearn-backup-v1',
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      entries: { 'blanklearn:quizzes:v1': JSON.stringify([quizRow]) }
+    });
+    const file = new File([backupText], 'backup.json', { type: 'application/json' });
+    fireEvent.change(screen.getByLabelText('Backup file'), { target: { files: [file] } });
+    const replace = await screen.findByRole('button', { name: 'Replace my data' });
+    expect(await screen.findByText(/Some items in this backup can’t be read and won’t be restored: quizzes/)).toBeTruthy();
+    expect((replace as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText(/restore the rest anyway/));
+    expect((replace as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(replace);
+    await waitFor(() => expect(localStorage.getItem('blanklearn:quizzes:v1')).toContain('quizaa1234'));
+  });
+
+  it('sweeps a fresh picture referenced only by unsaved progress when all sets are deleted (W3-12)', async () => {
+    installFetch();
+    const mediaPayload = JSON.stringify({ v: 1, mime: 'image/png', data: 'AAAA', at: Date.now() });
+    localStorage.setItem('blanklearn:media:v1:progressmedia1', mediaPayload);
+    const list = upsertRecent(loadRecent(), { sourceMarkdown: '# Topic\n\nNo picture in these notes.', difficulty: 45, blankCount: 1 }, 1000);
+    saveRecent(list);
+    const setId = list[0]!.id;
+    // The only reference to the picture sits in a progress write the browser
+    // refused: it lives in the unsaved entries, not in stored progress.
+    const failing = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    try {
+      expect(persist(`blanklearn:set:v1:${setId}`, () => JSON.stringify({ edits: { added: [{ term: '![x](media:progressmedia1)', definition: 'D' }] } }))).toBe(false);
+    } finally {
+      failing.mockRestore();
+    }
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete all sets…' }));
+    const dialog = within(screen.getByRole('alertdialog', { name: 'Delete all sets and progress' }));
+    fireEvent.change(dialog.getByLabelText('Type DELETE to confirm'), { target: { value: 'DELETE' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete sets and progress' }));
+
+    expect(loadRecent()).toEqual([]);
+    await waitFor(() => expect(localStorage.getItem('blanklearn:media:v1:progressmedia1')).toBeNull());
   });
 
   it('chooses how the sidebar looks', async () => {

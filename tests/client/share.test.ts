@@ -181,6 +181,25 @@ describe('share links', () => {
     expect(sharedItemHasMedia({ kind: 'note', title: 't', body: '![occlusion](media:abc12345#10,20,30,40)' })).toBe(true);
   });
 
+  it('ignores picture syntax shown as code, and spots titled references (W3-11)', () => {
+    // Fenced and indented code blocks only show the syntax.
+    expect(sharedItemHasMedia({ kind: 'note', title: 't', body: 'Example:\n\n```\n![x](media:abc12345)\n```\n' })).toBe(false);
+    expect(sharedItemHasMedia({ kind: 'note', title: 't', body: 'Example:\n\n```md\n![x](media:abc12345)\n```\n\ndone' })).toBe(false);
+    expect(sharedItemHasMedia({ kind: 'note', title: 't', body: 'shown as text:\n\n    ![x](media:abc12345)\n' })).toBe(false);
+    // An inline code span is prose, not a picture.
+    expect(sharedItemHasMedia({ kind: 'note', title: 't', body: 'type `![x](media:abc12345)` inline' })).toBe(false);
+    // A real reference after the code example still warns.
+    expect(sharedItemHasMedia({ kind: 'note', title: 't', body: '```\n![x](media:abc12345)\n```\n\n![y](media:def67890)' })).toBe(true);
+    expect(sharedItemHasMedia({ kind: 'note', title: 't', body: '`![x](media:abc12345)` then ![y](media:def67890)' })).toBe(true);
+    // The optional Markdown title after the reference is still a picture.
+    expect(sharedItemHasMedia({ kind: 'note', title: 't', body: '![x](media:abc12345 "caption")' })).toBe(true);
+    expect(sharedItemHasMedia({ kind: 'note', title: 't', body: "![x](media:abc12345 'caption')" })).toBe(true);
+    expect(sharedItemHasMedia({ kind: 'note', title: 't', body: '![x](media:abc12345#10,20,30,40 "caption")' })).toBe(true);
+    // Prose mentions in quizzes and decks are not pictures either.
+    expect(sharedItemHasMedia({ ...QUIZ, questions: [{ prompt: 'what does media:abc12345 mean?', choices: ['a', 'b'], answer: 0, why: '' }] })).toBe(false);
+    expect(sharedItemHasMedia({ ...DECK, slides: [{ ...DECK.slides[0]!, notes: 'see media:abc12345 in the file' }] })).toBe(false);
+  });
+
   it('saves shared notes, quizzes and decks as new copies with fresh ids', () => {
     const first = saveSharedItem(NOTE);
     const second = saveSharedItem(NOTE);

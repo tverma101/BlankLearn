@@ -645,6 +645,23 @@ describe('folder cards', () => {
     expect(props.onMoveSets).toHaveBeenLastCalledWith([rivers.id], biology.id);
   });
 
+  it('deleting a folder in a restored cycle spills to the top level, never to itself (W3-10)', () => {
+    const alpha = { id: 'folderaa1', name: 'Alpha', color: 'cobalt' as const, parentId: 'folderbb1', createdAt: 1, updatedAt: 1 };
+    const beta = { id: 'folderbb1', name: 'Beta', color: 'cobalt' as const, parentId: 'folderaa1', createdAt: 1, updatedAt: 1 };
+    folderStore.put(alpha, beta);
+    const rivers = makeSet('Rivers', alpha.id);
+    const { props } = setup({ sets: [rivers] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Alpha' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+
+    expect(folderStore.get(alpha.id)).toBeUndefined();
+    // Beta counted Alpha as its raw parent, but Alpha's effective parent is
+    // the top level: Beta lands there too, never parented to itself.
+    expect(folderStore.get(beta.id)?.parentId).toBeNull();
+    expect(props.onMoveSets).toHaveBeenCalledWith([rivers.id], null);
+  });
+
   it('folder Undo does not steal back contents moved elsewhere since the delete', () => {
     const biology = createFolder('Biology')!;
     const chemistry = createFolder('Chemistry')!;

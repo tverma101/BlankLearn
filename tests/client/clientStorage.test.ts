@@ -466,3 +466,134 @@ describe('clientStorage verification (#275, #286)', () => {
     expect(restarted.clientStorageVersions().map((row) => row.key)).toContain(KEY);
   });
 });
+
+describe('journal replay vs newer committed rows (W3-03)', () => {
+  const timed = (body: string, updatedAt: unknown) => ({ id: 'rowone001', body, updatedAt });
+  const one = (row: unknown) => JSON.stringify([row]);
+
+  it('keeps the newer committed row when a put journal is older, with or without a base', () => {
+    const base = one(timed('v0', 500));
+    const current = one(timed('newer', 2000));
+    const journalPut = one(timed('stale', 1000));
+    expect(JSON.parse(mergeStoredText(base, current, journalPut))[0].body).toBe('newer');
+    expect(JSON.parse(mergeStoredText(null, current, journalPut))[0].body).toBe('newer');
+  });
+
+  it('keeps the journal row when it is newer than the committed row', () => {
+    const base = one(timed('v0', 500));
+    const current = one(timed('older', 1000));
+    const journalPut = one(timed('newest', 2000));
+    expect(JSON.parse(mergeStoredText(base, current, journalPut))[0].body).toBe('newest');
+  });
+
+  it('keeps today’s behaviour on equal, missing or non-numeric updatedAt', () => {
+    const base = one(timed('v0', 500));
+    const current = one(timed('committed', 1000));
+    expect(JSON.parse(mergeStoredText(base, current, one(timed('journal', 1000))))[0].body).toBe('journal');
+    expect(JSON.parse(mergeStoredText(base, current, one({ id: 'rowone001', body: 'journal' })))[0].body).toBe('journal');
+    expect(JSON.parse(mergeStoredText(base, current, one(timed('journal', 'soon'))))[0].body).toBe('journal');
+    // A committed row with no numeric updatedAt never blocks the journal either.
+    expect(JSON.parse(mergeStoredText(base, one({ id: 'rowone001', body: 'committed' }), one(timed('journal', 1000))))[0].body).toBe('journal');
+  });
+
+  it('replay: a patch delete older than the committed row leaves the row standing', async () => {
+    const KEY = 'blanklearn:replaydel2:v1';
+    vi.resetModules();
+    const storage = await import('../../src/client/clientStorage');
+    await storage.initClientStorage();
+    const journalTime = Date.now();
+    const newer = { id: 'rowdel0002', title: 'newer', folderId: null, body: 'newer', createdAt: 1, updatedAt: journalTime + 60_000 };
+    storage.clientStorage.setItem(KEY, JSON.stringify([newer]));
+    await storage.flushClientStorage();
+    localStorage.setItem(
+      'blanklearn-journal:v1:othertab1:blanklearn%3Areplaydel2%3Av1',
+      JSON.stringify({ v: 1, writer: 'othertab1', seq: 1, time: journalTime, op: 'patch', key: KEY, upserts: [], removeIds: ['rowdel0002'], order: [] })
+    );
+    vi.resetModules();
+    const restarted = await import('../../src/client/clientStorage');
+    await restarted.initClientStorage();
+    expect(JSON.parse(restarted.clientStorage.getItem(KEY)!)).toEqual([newer]);
+    restarted.clientStorage.removeItem(KEY);
+    await restarted.flushClientStorage();
+  }, 30_000);
+
+  it('replay: a patch delete newer than the committed row still deletes it', async () => {
+    const KEY = 'blanklearn:replaydel3:v1';
+    vi.resetModules();
+    const storage = await import('../../src/client/clientStorage');
+    await storage.initClientStorage();
+    const older = { id: 'rowdel0003', title: 'older', folderId: null, body: 'older', createdAt: 1, updatedAt: 1000 };
+    storage.clientStorage.setItem(KEY, JSON.stringify([older]));
+    await storage.flushClientStorage();
+    localStorage.setItem(
+      'blanklearn-journal:v1:othertab1:blanklearn%3Areplaydel3%3Av1',
+      JSON.stringify({ v: 1, writer: 'othertab1', seq: 1, time: Date.now(), op: 'patch', key: KEY, upserts: [], removeIds: ['rowdel0003'], order: [] })
+    );
+    vi.resetModules();
+    const restarted = await import('../../src/client/clientStorage');
+    await restarted.initClientStorage();
+    expect(JSON.parse(restarted.clientStorage.getItem(KEY)!)).toEqual([]);
+    restarted.clientStorage.removeItem(KEY);
+    await restarted.flushClientStorage();
+  }, 30_000);
+});
+
+describe('oversize patch journals keep their deletions (W3-07)', () => {
+  it('journals removeIds of a dropped oversize chunk, and replay lands them', async () => {
+    const KEY = 'blanklearn:oversize-journal:v1';
+    vi.resetModules();
+    const storage = await import('../../src/client/clientStorage');
+    await storage.initClientStorage();
+    const gone1 = { id: 'notegone01', title: 'G1', body: 'v1', folderId: null, createdAt: 1, updatedAt: 1 };
+    const gone2 = { id: 'notegone02', title: 'G2', body: 'v1', folderId: null, createdAt: 1, updatedAt: 1 };
+    storage.clientStorage.setItem(KEY, JSON.stringify([gone1, gone2]));
+    await storage.flushClientStorage();
+
+    const huge = { id: 'notehuge01', title: 'H', body: 'y'.repeat(1_100_000), folderId: null, createdAt: 1, updatedAt: 2 };
+    const small = { id: 'notesmall1', title: 'S', body: 'small', folderId: null, createdAt: 1, updatedAt: 2 };
+    storage.clientStorage.setItem(KEY, JSON.stringify([huge, small]));
+
+    const slots: Array<{ upserts: Array<{ id: string }>; removeIds: string[] }> = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const slotKey = localStorage.key(i);
+      const text = slotKey ? localStorage.getItem(slotKey) : null;
+      if (!slotKey?.startsWith('blanklearn-journal:v1:') || !text?.includes(KEY)) continue;
+      slots.push(JSON.parse(text) as { upserts: Array<{ id: string }>; removeIds: string[] });
+    }
+    // The huge row itself stays unjournaled (out of scope), but both staged
+    // deletions survive in a removes-only chunk.
+    expect(slots.flatMap((s) => s.upserts.map((r) => r.id))).toEqual(['notesmall1']);
+    expect(new Set(slots.flatMap((s) => s.removeIds))).toEqual(new Set(['notegone01', 'notegone02']));
+
+    // Crash before the commit lands; replay applies the small row and the
+    // deletions, and the huge row is absent rather than half-present.
+    const transaction = IDBDatabase.prototype.transaction;
+    const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, storeNames: string | Iterable<string>, mode?: IDBTransactionMode, options?: IDBTransactionOptions) {
+      if (mode === 'readwrite') throw new DOMException('IndexedDB is full', 'QuotaExceededError');
+      return transaction.call(this, storeNames, mode, options);
+    });
+    try {
+      await storage.flushClientStorage();
+    } finally {
+      spy.mockRestore();
+    }
+    vi.resetModules();
+    const restarted = await import('../../src/client/clientStorage');
+    await restarted.initClientStorage();
+    expect(JSON.parse(restarted.clientStorage.getItem(KEY)!)).toEqual([small]);
+    restarted.clientStorage.removeItem(KEY);
+    await restarted.flushClientStorage();
+  }, 30_000);
+
+  it('a queued put followed by a remove leaves the key absent after the flush (#4)', async () => {
+    const KEY = 'blanklearn:put-then-remove:v1';
+    vi.resetModules();
+    const storage = await import('../../src/client/clientStorage');
+    await storage.initClientStorage();
+    storage.clientStorage.setItem(KEY, JSON.stringify([{ id: 'rowone1', text: 'queued' }]));
+    storage.clientStorage.removeItem(KEY);
+    await storage.flushClientStorage();
+    expect(storage.clientStorage.getItem(KEY)).toBeNull();
+    expect(await rawValue(KEY)).toBeNull();
+  }, 30_000);
+});

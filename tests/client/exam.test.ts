@@ -57,4 +57,34 @@ describe('exam settings', () => {
       examCapacity: 12,
     });
   });
+
+  it('never inherits an exam plan across a repaired folder cycle (W3-10)', () => {
+    const alpha = parseFolder({
+      id: 'folderaa1', name: 'Alpha', color: 'cobalt', parentId: 'folderbb1', createdAt: 1,
+    })!;
+    const beta = parseFolder({
+      id: 'folderbb1', name: 'Beta', color: 'cobalt', parentId: 'folderaa1', createdAt: 1, examDate: '2027-01-15', examCapacity: 7,
+    })!;
+    const folders = [alpha, beta];
+    // Alpha counts as top-level, so its sets inherit nothing from Beta...
+    expect(examSettingsForSet({ folderId: alpha.id }, folders)).toEqual({});
+    // ...but a set in Beta still inherits Beta's own plan.
+    expect(examSettingsForSet({ folderId: beta.id }, folders)).toMatchObject({ examDate: '2027-01-15', inheritedFrom: 'Beta' });
+  });
+
+  it('does not inherit across a three-folder cycle, but a lead-in child keeps its real parent (W3-10)', () => {
+    const mk = (id: string, name: string, parentId: string, extra: Record<string, unknown> = {}) =>
+      parseFolder({ id, name, color: 'cobalt', parentId, createdAt: 1, ...extra })!;
+    const a = mk('folderaa1', 'Alpha', 'foldercc1', { examDate: '2027-02-01' });
+    const b = mk('folderbb1', 'Beta', 'folderaa1');
+    const c = mk('foldercc1', 'Gamma', 'folderbb1', { examDate: '2027-03-01', examCapacity: 9 });
+    const child = mk('folderaa2', 'Child', 'folderaa1');
+    const folders = [a, b, c, child];
+    // Beta's raw parent is Alpha and Gamma's is Beta, but all three count as
+    // top-level: Beta inherits nothing, Gamma only its own plan.
+    expect(examSettingsForSet({ folderId: b.id }, folders)).toEqual({});
+    expect(examSettingsForSet({ folderId: c.id }, folders)).toMatchObject({ examDate: '2027-03-01', inheritedFrom: 'Gamma' });
+    // The child leading into the cycle keeps Alpha as its effective parent.
+    expect(examSettingsForSet({ folderId: child.id }, folders)).toMatchObject({ examDate: '2027-02-01', inheritedFrom: 'Alpha' });
+  });
 });

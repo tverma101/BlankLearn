@@ -89,6 +89,31 @@ describe('collection', () => {
     off();
   });
 
+  it('drops unsaved rows when the storage-cleared broadcast arrives, so deleted work cannot come back (W3-06)', () => {
+    const kept = row(1);
+    quota();
+    store.put(kept);
+    vi.restoreAllMocks();
+    expect(store.get(kept.id)).toEqual(kept);
+    // The store is subscribed, as every screen subscribes it.
+    const off = store.subscribe(vi.fn());
+    // An ordinary other-tab write to this key does not drop the unsaved row.
+    const theirs = row(2);
+    otherTabPut('test:rows:v1', theirs);
+    window.dispatchEvent(new StorageEvent('storage', { key: 'test:rows:v1' }));
+    expect(store.get(kept.id)).toEqual(kept);
+    // Delete-everything in another tab: the stored list is gone and the
+    // cleared broadcast (null key) arrives. The unsaved row is dropped, not
+    // re-committed by this tab's next save.
+    localStorage.removeItem('test:rows:v1');
+    window.dispatchEvent(new StorageEvent('storage', { key: null }));
+    expect(store.all()).toEqual([]);
+    const later = row(3);
+    store.put(later);
+    expect(new Set(storedIds<Row>('test:rows:v1'))).toEqual(new Set([later.id]));
+    off();
+  });
+
   it('keeps a refused write in memory and retries it later', () => {
     const kept = row(1);
     quota();
@@ -174,6 +199,66 @@ describe('folders', () => {
     expect(folderPath(all, child.id).map((f) => f.name)).toEqual(['Alpha', 'Child']);
     expect(folderPath(all, alpha.id).map((f) => f.name)).toEqual(['Alpha']);
   });
+
+  it('shows every member of a three-folder cycle at the top level, children still inside', () => {
+    const row = (id: string, name: string, parentId: string | null): Folder => ({ id, name, color: 'cobalt', parentId, createdAt: 1, updatedAt: 1 });
+    const a = row('folderaa1', 'Alpha', 'foldercc1');
+    const b = row('folderbb1', 'Beta', 'folderaa1');
+    const c = row('foldercc1', 'Gamma', 'folderbb1');
+    const child = row('folderaa2', 'Child', 'folderaa1');
+    const all = [a, b, c, child];
+    expect(childFolders(all, null).map((f) => f.name)).toEqual(['Alpha', 'Beta', 'Gamma']);
+    expect(childFolders(all, a.id).map((f) => f.name)).toEqual(['Child']);
+    expect(folderPath(all, a.id).map((f) => f.name)).toEqual(['Alpha']);
+    expect(folderPath(all, child.id).map((f) => f.name)).toEqual(['Alpha', 'Child']);
+    expect(folderOptions(all).map((o) => o.label)).toEqual(['Alpha', 'Alpha / Child', 'Beta', 'Gamma']);
+  });
+
+  it('keeps a depth-two lead-in chain into a cycle nested under the cycle member', () => {
+    const row = (id: string, name: string, parentId: string | null): Folder => ({ id, name, color: 'cobalt', parentId, createdAt: 1, updatedAt: 1 });
+    const alpha = row('folderaa1', 'Alpha', 'folderbb1');
+    const beta = row('folderbb1', 'Beta', 'folderaa1');
+    const mid = row('foldercc1', 'Mid', 'folderaa1');
+    const leaf = row('folderdd1', 'Leaf', 'foldercc1');
+    const all = [alpha, beta, mid, leaf];
+    expect(folderPath(all, leaf.id).map((f) => f.name)).toEqual(['Alpha', 'Mid', 'Leaf']);
+    expect(childFolders(all, alpha.id).map((f) => f.name)).toEqual(['Mid']);
+    expect(folderOptions(all).map((o) => o.label)).toContain('Alpha / Mid / Leaf');
+  });
+
+  it('refuses a rename onto a cycle sibling using effective parents (W3-10)', () => {
+    const row = (id: string, name: string, parentId: string | null): Folder => ({ id, name, color: 'cobalt', parentId, createdAt: 1, updatedAt: 1 });
+    folderStore.put(row('folderaa1', 'Alpha', 'folderbb1'), row('folderbb1', 'Beta', 'folderaa1'));
+    // Both count as top-level siblings, so neither name is free for the other.
+    expect(renameFolder('folderbb1', 'alpha')).toBe(false);
+    expect(folderStore.get('folderbb1')?.name).toBe('Beta');
+    expect(renameFolder('folderaa1', 'Gamma')).toBe(true);
+    expect(folderStore.get('folderaa1')?.name).toBe('Gamma');
+  });
+
+  it('renders the folder picker for 3000 nested folders well under 50 ms (W3-09)', () => {
+    const chain: Folder[] = Array.from({ length: 3000 }, (_, i) => ({
+      id: `f${String(i).padStart(7, '0')}`,
+      name: `Level ${i}`,
+      color: 'cobalt',
+      parentId: i === 0 ? null : `f${String(i - 1).padStart(7, '0')}`,
+      createdAt: 1,
+      updatedAt: 1
+    }));
+    // Warm any per-list memoisation, then measure repeated picker walks on
+    // the same list identity: best of three, so machine load does not flake it.
+    expect(folderOptions(chain)).toHaveLength(3);
+    let best = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 3; i += 1) {
+      const start = performance.now();
+      folderOptions(chain);
+      childFolders(chain, null);
+      childFolders(chain, 'f0000001');
+      folderPath(chain, 'f0000002');
+      best = Math.min(best, performance.now() - start);
+    }
+    expect(best).toBeLessThan(50);
+  }, 30_000);
 
   it('treats a folder whose parent is gone as top-level', () => {
     const orphan: Folder = { id: newId(), name: 'Orphan', color: 'mint', parentId: newId(), createdAt: 1, updatedAt: 1 };

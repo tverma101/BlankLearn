@@ -92,6 +92,21 @@ describe('icon rail tooltips', () => {
   });
 });
 
+describe('the active rail button inside restored folder cycles (W3-10)', () => {
+  it('does not mark Library active for a cycle member shown at the top level', () => {
+    const alpha = { id: 'folderaa1', name: 'Alpha', color: 'cobalt' as const, parentId: 'folderbb1', createdAt: 1, updatedAt: 1 };
+    const beta = { id: 'folderbb1', name: 'Beta', color: 'cobalt' as const, parentId: 'folderaa1', createdAt: 1, updatedAt: 1 };
+    const child = { id: 'folderaa2', name: 'Child', color: 'cobalt' as const, parentId: 'folderaa1', createdAt: 1, updatedAt: 1 };
+    const { unmount } = render(<Sidebar {...sidebarProps({ view: 'folder', itemId: alpha.id, folders: [alpha, beta, child], iconRail: false })} />);
+    // Alpha's effective parent is the top level, so Library is not its parent view.
+    expect(screen.getByRole('button', { name: 'Library' }).getAttribute('aria-current')).toBeNull();
+    unmount();
+    // A folder genuinely inside Alpha still marks Library active.
+    render(<Sidebar {...sidebarProps({ view: 'folder', itemId: child.id, folders: [alpha, beta, child], iconRail: false })} />);
+    expect(screen.getByRole('button', { name: 'Library' }).getAttribute('aria-current')).toBe('page');
+  });
+});
+
 describe('the phone bottom bar', () => {
   it('has five tabs; AI and More open sheets that close with Escape and give focus back', async () => {
     const props = sidebarProps({ phoneBar: true });

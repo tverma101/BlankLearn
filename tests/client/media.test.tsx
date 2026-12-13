@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildFullBackup } from '../../src/client/backup';
 import MdBody from '../../src/client/components/MdBody';
-import { mediaAssetsForMarkdown, mediaDataUrl, mediaIdsIn, mediaKey, occlusionMarkdown, parseMediaReference, restoreMediaAssets, saveMedia } from '../../src/client/media';
+import { firstMediaReference, mediaAssetsForMarkdown, mediaDataUrl, mediaIdsIn, mediaKey, occlusionMarkdown, parseMediaReference, restoreMediaAssets, saveMedia } from '../../src/client/media';
 import { sweepOrphanMedia } from '../../src/client/mediaSweep';
 import { buildBackup, parseBackup } from '../../src/client/cardIO';
 import { applyCardEdits } from '../../src/core/facts';
@@ -204,6 +204,25 @@ describe('card media (#286)', () => {
     expect(parsed?.box).toBeTruthy();
     expect((parsed?.box?.x ?? 0) + (parsed?.box?.w ?? 0)).toBeLessThanOrEqual(1);
     expect((parsed?.box?.y ?? 0) + (parsed?.box?.h ?? 0)).toBeLessThanOrEqual(1);
+  });
+
+  it('resolves titled media references in sweeps, exports and rendering (W3-11)', async () => {
+    const saved = await saveMedia(imageFile(), 'titled.png');
+    const titled = `![caption](media:${saved.id} "a pictured cell")`;
+    // The store patterns mirror the share warning: a titled reference is a
+    // real reference, so its payload rides along and is kept by sweeps.
+    expect(Object.keys(mediaAssetsForMarkdown([titled]))).toEqual([mediaKey(saved.id)]);
+    expect(firstMediaReference(titled)).toEqual({ id: saved.id });
+    const titledBox = `![caption](media:${saved.id}#0.1,0.2,0.3,0.4 "hidden")`;
+    expect(firstMediaReference(titledBox)).toEqual({ id: saved.id, box: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 } });
+    expect(Object.keys(mediaAssetsForMarkdown([titledBox]))).toEqual([mediaKey(saved.id)]);
+    expect(mediaIdsIn([titled])).toEqual([saved.id]);
+    // Backdated past the fresh grace: only the titled reference keeps it.
+    const entry = JSON.parse(clientStorage.getItem(mediaKey(saved.id))!) as { at?: number };
+    clientStorage.setItem(mediaKey(saved.id), JSON.stringify({ ...entry, at: 0 }));
+    clientStorage.setItem('blanklearn:set:v1:abc12345', JSON.stringify({ edits: { added: [{ term: titled, definition: 'Kept' }] } }));
+    expect(sweepOrphanMedia()).toBe(0);
+    expect(mediaDataUrl(saved.id)).toMatch(/^data:image\/png;base64,/);
   });
 
   it('parses valid occlusion references and ignores malformed rectangles', () => {

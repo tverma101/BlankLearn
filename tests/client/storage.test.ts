@@ -185,6 +185,52 @@ describe('session persistence', () => {
     expect(loadSession(storage)?.answersBySet).toEqual({});
   });
 
+  it('keeps the other tab’s answers and untouched draft on the first save after loading an empty session (W3-04)', () => {
+    const storage = new MemoryStorage();
+    // This tab loaded before anything was saved: it holds no base session.
+    expect(loadSession(storage)).toBeNull();
+    const blank = {
+      sourceMarkdown: '', difficulty: 45, setId: null, generationInput: null, exercise: null,
+      answers: {}, answersBySet: {}, draftMarkdown: '', grade: null, retryBlankIds: []
+    };
+    // Another tab saves first, with its own per-set answers and draft.
+    const other = {
+      ...blank,
+      sourceMarkdown: 'other notes',
+      draftMarkdown: 'other tab draft',
+      answersBySet: { otherset1: { answers: { B1: 'other' }, blanks: [] } }
+    };
+    storage.setItem(STORAGE_KEY, serializeSession(other));
+    // This tab's first save adds its own set's answers and leaves the draft
+    // and source as they were when it loaded (empty): the other tab's survive.
+    saveSession(
+      { ...blank, answersBySet: { myset0001: { answers: { B1: 'mine' }, blanks: [] } } },
+      storage
+    );
+    const loaded = loadSession(storage);
+    expect(loaded?.answersBySet.otherset1?.answers).toEqual({ B1: 'other' });
+    expect(loaded?.answersBySet.myset0001?.answers).toEqual({ B1: 'mine' });
+    expect(loaded?.draftMarkdown).toBe('other tab draft');
+    expect(loaded?.sourceMarkdown).toBe('other notes');
+  });
+
+  it('lets this tab’s own typed draft win on that first save, still keeping the other tab’s sets (W3-04)', () => {
+    const storage = new MemoryStorage();
+    expect(loadSession(storage)).toBeNull();
+    const blank = {
+      sourceMarkdown: '', difficulty: 45, setId: null, generationInput: null, exercise: null,
+      answers: {}, answersBySet: {}, draftMarkdown: '', grade: null, retryBlankIds: []
+    };
+    storage.setItem(
+      STORAGE_KEY,
+      serializeSession({ ...blank, draftMarkdown: 'other draft', answersBySet: { otherset1: { answers: { B1: 'other' }, blanks: [] } } })
+    );
+    saveSession({ ...blank, draftMarkdown: 'my typed draft' }, storage);
+    const loaded = loadSession(storage);
+    expect(loaded?.draftMarkdown).toBe('my typed draft');
+    expect(loaded?.answersBySet.otherset1?.answers).toEqual({ B1: 'other' });
+  });
+
   it('saves and loads through a Storage-like object under the versioned key', () => {
     const storage = new MemoryStorage();
     saveSession(validSession(), storage);
