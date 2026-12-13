@@ -233,6 +233,54 @@ describe('clientStorage (#275)', () => {
 });
 
 describe('clientStorage verification (#275, #286)', () => {
+  it('journals a bulk collection write larger than one journal slot and replays it after a crash (#3)', async () => {
+    const KEY = 'blanklearn:quizzes:v1';
+    const row = (id: string, body: string) => ({ id, title: body, folderId: null, questions: [], createdAt: 1, updatedAt: 1 });
+    vi.resetModules();
+    const storage = await import('../../src/client/clientStorage');
+    await storage.initClientStorage();
+    storage.clientStorage.setItem(KEY, JSON.stringify([row('quizbase1', 'v1')]));
+    await storage.flushClientStorage();
+
+    const big = Array.from({ length: 400 }, (_, i) => row(`quizbig${i}`, 'x'.repeat(4000) + i));
+    const bigText = JSON.stringify(big);
+    expect(bigText.length).toBeGreaterThan(1_000_000);
+    storage.clientStorage.setItem(KEY, bigText);
+
+    // The recovery copy exists synchronously, split so no slot exceeds the cap,
+    // and its parts cover every changed row exactly once.
+    const slots: Array<{ upserts: Array<{ id: string }>; removeIds: string[] }> = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const slotKey = localStorage.key(i);
+      const text = slotKey ? localStorage.getItem(slotKey) : null;
+      if (!slotKey?.startsWith('blanklearn-journal:v1:') || !text?.includes(KEY)) continue;
+      expect(text.length).toBeLessThanOrEqual(1_000_000);
+      slots.push(JSON.parse(text) as { upserts: Array<{ id: string }>; removeIds: string[] });
+    }
+    expect(slots.length).toBeGreaterThan(1);
+    expect(new Set(slots.flatMap((slot) => slot.upserts.map((r) => r.id)))).toEqual(new Set(big.map((r) => r.id)));
+    expect(slots.flatMap((slot) => slot.removeIds)).toEqual(['quizbase1']);
+
+    // The tab "crashes" before the queued commit lands: transactions refuse,
+    // then a fresh module over the same database replays the journal parts.
+    const transaction = IDBDatabase.prototype.transaction;
+    const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, storeNames: string | Iterable<string>, mode?: IDBTransactionMode, options?: IDBTransactionOptions) {
+      if (mode === 'readwrite') throw new DOMException('IndexedDB is full', 'QuotaExceededError');
+      return transaction.call(this, storeNames, mode, options);
+    });
+    try {
+      await storage.flushClientStorage();
+    } finally {
+      spy.mockRestore();
+    }
+    vi.resetModules();
+    const restarted = await import('../../src/client/clientStorage');
+    await restarted.initClientStorage();
+    expect(JSON.parse(restarted.clientStorage.getItem(KEY)!).map((r: { id: string }) => r.id)).toEqual(big.map((r) => r.id));
+    restarted.clientStorage.removeItem(KEY);
+    await restarted.flushClientStorage();
+  }, 30_000);
+
   it('journal replay does not overwrite a newer committed row (#10)', async () => {
     const KEY = 'blanklearn:replay-guard:v1';
     vi.resetModules();

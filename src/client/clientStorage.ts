@@ -73,37 +73,97 @@ const randomWriter = (): string => {
 const journalWriter = randomWriter();
 let journalSeq = 0;
 
-function journalKeyFor(op: Pick<JournalOperation, 'op' | 'key'>): string {
-  return `${JOURNAL_PREFIX}${journalWriter}:${encodeURIComponent(op.op === 'clear' ? '__clear__' : op.key)}`;
+const JOURNAL_MAX_CHARS = 1_000_000;
+
+function journalKeyFor(op: Pick<JournalOperation, 'op' | 'key'>, part?: number): string {
+  const base = `${JOURNAL_PREFIX}${journalWriter}:${encodeURIComponent(op.op === 'clear' ? '__clear__' : op.key)}`;
+  return part === undefined ? base : `${base}#${part}`;
 }
 
-/** Write one pending operation to this tab's journal before IndexedDB starts it. */
-function writeJournal(op: Omit<JournalOperation, 'v' | 'writer' | 'seq' | 'time'>): string | null {
+/** Remove this tab's journal slots for one target: its slot and any chunk parts. */
+function clearJournalSlotsFor(op: Pick<JournalOperation, 'op' | 'key'>): void {
+  const local = nativeLocalStorage();
+  if (!local) return;
+  const base = journalKeyFor(op);
+  for (let i = local.length - 1; i >= 0; i -= 1) {
+    const key = local.key(i);
+    if (key === base || key?.startsWith(`${base}#`)) {
+      try {
+        local.removeItem(key);
+      } catch {
+        // Best effort; a leftover operation replays idempotently.
+      }
+    }
+  }
+}
+
+/**
+ * Write a patch journal, splitting one that exceeds a single slot across
+ * numbered part slots (#3): bulk imports are exactly the writes that take
+ * longest to commit, so they need the crash copy most. Each part is a
+ * complete patch carrying the full row order and a disjoint slice of the
+ * upserts/removals, so replay applies them in seq order and lands on the
+ * same collection. A part that still does not fit alone (one huge row, or
+ * an order longer than a slot) is left unjournaled rather than oversize.
+ */
+function writePatchJournal(op: { op: 'patch'; key: string; upserts: TableRow[]; removeIds: string[]; order: string[] }): string[] {
+  clearJournalSlotsFor(op);
+  const ids: string[] = [];
+  const writeChunk = (upserts: TableRow[], removeIds: string[]): void => {
+    const entry: JournalOperation = { v: 1, writer: journalWriter, seq: ++journalSeq, time: Date.now(), op: 'patch', key: op.key, upserts, removeIds, order: op.order };
+    const text = JSON.stringify(entry);
+    if (text.length <= JOURNAL_MAX_CHARS) {
+      const id = journalKeyFor(op, ids.length);
+      nativeLocalStorage()?.setItem(id, text);
+      ids.push(id);
+      return;
+    }
+    if (upserts.length > 1) {
+      const mid = Math.ceil(upserts.length / 2);
+      writeChunk(upserts.slice(0, mid), removeIds);
+      writeChunk(upserts.slice(mid), []);
+      return;
+    }
+    if (removeIds.length > 1) {
+      const mid = Math.ceil(removeIds.length / 2);
+      writeChunk(upserts, removeIds.slice(0, mid));
+      writeChunk([], removeIds.slice(mid));
+    }
+  };
+  writeChunk(op.upserts, op.removeIds);
+  return ids;
+}
+
+/** Write one pending operation to this tab's journal before IndexedDB starts it. Returns its slot ids. */
+function writeJournal(op: Omit<JournalOperation, 'v' | 'writer' | 'seq' | 'time'>): string[] {
   try {
+    if (op.op === 'patch') return writePatchJournal({ op: 'patch', key: op.key, upserts: op.upserts ?? [], removeIds: op.removeIds ?? [], order: op.order ?? [] });
     const seq = ++journalSeq;
     const id = journalKeyFor(op);
     const entry: JournalOperation = { v: 1, writer: journalWriter, seq, time: Date.now(), ...op };
     const text = JSON.stringify(entry);
-    // A journal row this large cannot fit in the small synchronous journal
-    // anyway. Remove the superseded operation first: replaying it after the
-    // larger committed write would restore stale bytes.
-    if (text.length > 1_000_000) {
-      clearJournalEntry(id);
-      return null;
+    // A whole-value journal row this large cannot fit in the small
+    // synchronous journal anyway. Remove the superseded operation first:
+    // replaying it after the larger committed write would restore stale bytes.
+    // (Collection writes journal as patches above, chunked to fit.)
+    if (text.length > JOURNAL_MAX_CHARS) {
+      clearJournalSlotsFor(op);
+      return [];
     }
     // The writer id keeps one tab's cleanup from erasing another tab's copy;
     // one slot per key keeps rapid typing from filling the small journal with
     // superseded snapshots.
+    clearJournalSlotsFor(op);
     nativeLocalStorage()?.setItem(id, text);
-    return id;
+    return [id];
   } catch {
-    clearJournalEntry(journalKeyFor(op));
-    return null;
+    clearJournalSlotsFor(op);
+    return [];
   }
 }
 
 /** Compact a whole-value write to changed rows when it is an id-keyed collection. */
-function writeJournalForPut(key: string, value: string, base: string | null): string | null {
+function writeJournalForPut(key: string, value: string, base: string | null): string[] {
   const beforeRows = rowsWithIds(base);
   const nextRows = rowsWithIds(value);
   if (beforeRows && nextRows) {
@@ -116,12 +176,14 @@ function writeJournalForPut(key: string, value: string, base: string | null): st
   return writeJournal({ op: 'put', key, value, base });
 }
 
-function clearJournalEntry(id: string | null): void {
+function clearJournalEntry(id: string | readonly string[] | null): void {
   if (!id) return;
-  try {
-    nativeLocalStorage()?.removeItem(id);
-  } catch {
-    // A leftover operation replays idempotently on the next launch.
+  for (const slot of typeof id === 'string' ? [id] : id) {
+    try {
+      nativeLocalStorage()?.removeItem(slot);
+    } catch {
+      // A leftover operation replays idempotently on the next launch.
+    }
   }
 }
 
@@ -291,7 +353,7 @@ function parseRecord(text: string | null): Record<string, unknown> | null {
   }
 }
 
-const isSessionObject = (value: Record<string, unknown> | null): boolean =>
+const isSessionObject = (value: Record<string, unknown> | null): value is Record<string, unknown> =>
   value !== null && value.version === 1 && 'sourceMarkdown' in value && ('answersBySet' in value || 'draftMarkdown' in value);
 
 /**
