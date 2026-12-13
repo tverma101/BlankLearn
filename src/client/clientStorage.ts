@@ -27,6 +27,15 @@ let channel: BroadcastChannel | null = null;
 const writeVersions = new Map<string, number>();
 const durableValues = new Map<string, string>();
 /**
+ * The newest queued-but-not-started write per key (#4). Typing in a note
+ * rewrites its whole collection per keystroke; when those writes queue up
+ * behind a busy transaction, every superseded one can be skipped whole —
+ * the newest carries the latest value, its merge base is the durable value
+ * the skipped writes never changed, and the journal slot already holds only
+ * the newest patch for the key (cleared under the version guard below).
+ */
+const pendingWriteByKey = new Map<string, object>();
+/**
  * Per-key version counter (#275, for the future sync in #290): every committed
  * write bumps its key's version and stamps the time, in the same transaction
  * and in one small meta row beside the entries. Deletes keep their row as a
@@ -1026,7 +1035,11 @@ export const clientStorage: Storage = {
     // itself is three-way merged and other tabs re-read it, so a stale broadcast
     // cannot reintroduce the whole-list overwrite localStorage had.
     broadcast(key, value);
+    const turn = {};
+    pendingWriteByKey.set(key, turn);
     enqueue(key, async () => {
+      if (pendingWriteByKey.get(key) !== turn) return; // superseded before starting (#4)
+      pendingWriteByKey.delete(key);
       const committed = await writeMergedRaw(key, value, base);
       durableValues.set(key, committed);
       if (writeVersions.get(key) === version) clearJournalEntry(journalId);
@@ -1047,6 +1060,7 @@ export const clientStorage: Storage = {
     }
     const version = ++writeVersion;
     writeVersions.set(key, version);
+    pendingWriteByKey.delete(key); // a queued put to this key is superseded by the removal
     const journalId = writeJournal({ op: 'remove', key });
     cache.delete(key);
     broadcast(key, null);
@@ -1071,6 +1085,7 @@ export const clientStorage: Storage = {
       return;
     }
     const journalId = writeJournal({ op: 'clear', key: '' });
+    pendingWriteByKey.clear(); // queued puts are superseded by the clear
     cache.clear();
     broadcast(null, null);
     enqueue('', async () => {

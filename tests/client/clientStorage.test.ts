@@ -281,6 +281,34 @@ describe('clientStorage verification (#275, #286)', () => {
     await restarted.flushClientStorage();
   }, 30_000);
 
+  it('coalesces queued writes to one key instead of one transaction per keystroke (#4)', async () => {
+    const KEY = 'blanklearn:coalesce:v1';
+    vi.resetModules();
+    const storage = await import('../../src/client/clientStorage');
+    await storage.initClientStorage();
+    storage.clientStorage.setItem(KEY, JSON.stringify([{ id: 'rowone1', text: 'v0' }]));
+    await storage.flushClientStorage();
+
+    const transaction = IDBDatabase.prototype.transaction;
+    let readWriteTransactions = 0;
+    const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, storeNames: string | Iterable<string>, mode?: IDBTransactionMode, options?: IDBTransactionOptions) {
+      if (mode === 'readwrite') readWriteTransactions += 1;
+      return transaction.call(this, storeNames, mode, options);
+    });
+    try {
+      for (let i = 1; i <= 20; i += 1) storage.clientStorage.setItem(KEY, JSON.stringify([{ id: 'rowone1', text: `v${i}` }]));
+      await storage.flushClientStorage();
+    } finally {
+      spy.mockRestore();
+    }
+    // Superseded writes never start; only the newest commits.
+    expect(readWriteTransactions).toBeLessThanOrEqual(2);
+    expect(JSON.parse((await rawValue(KEY))!)).toEqual([{ id: 'rowone1', text: 'v20' }]);
+    expect(JSON.parse(storage.clientStorage.getItem(KEY)!)).toEqual([{ id: 'rowone1', text: 'v20' }]);
+    storage.clientStorage.removeItem(KEY);
+    await storage.flushClientStorage();
+  }, 30_000);
+
   it('journal replay does not overwrite a newer committed row (#10)', async () => {
     const KEY = 'blanklearn:replay-guard:v1';
     vi.resetModules();
