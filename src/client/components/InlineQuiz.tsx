@@ -1,15 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { QuizPlay } from '../ai/chat';
 import type { ParsedQuiz } from '../ai/quizBlock';
+import { matchTypedAnswer } from '../../core/study';
 import RichText from './RichText';
 import '../styles/quiz.css';
 
-const normalize = (s: string) =>
-  s
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .replace(/[.!?]+$/, '');
+/** Typed answers use the same tolerant helper as every other written answer: accents, a leading article and small typos count. */
+const typedMatches = (choice: string, typed: string) => matchTypedAnswer(choice, typed, 'term').correct;
 
 /**
  * A quiz from an AI reply, played right in the chat: one question at a
@@ -66,7 +63,7 @@ export default function InlineQuiz({
   const canCheck = !checked && (picked !== null || typed.trim() !== '');
   const check = () => {
     if (!canCheck) return;
-    const correct = typed.trim() ? normalize(typed) === normalize(question.choices[question.answer] ?? '') : picked === question.answer;
+    const correct = typed.trim() ? typedMatches(question.choices[question.answer] ?? '', typed) : picked === question.answer;
     setResults((r) => [...r.slice(0, index), correct, ...r.slice(index + 1)]);
     setChecked(true);
   };
@@ -134,7 +131,7 @@ export default function InlineQuiz({
             {question.choices.map((choice, i) => {
               const isRight = checked && i === question.answer;
               const isWrong = checked && picked === i && i !== question.answer;
-              const isPicked = picked === i || (checked && typed.trim() !== '' && normalize(choice) === normalize(typed));
+              const isPicked = picked === i || (checked && typed.trim() !== '' && typedMatches(choice, typed));
               return (
                 <button
                   key={i}

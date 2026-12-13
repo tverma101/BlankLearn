@@ -142,6 +142,21 @@ describe('InlineQuiz', () => {
     expect(screen.queryByRole('button', { name: 'Save quiz' })).toBeNull();
   });
 
+  it('accepts a typed answer with its accent omitted', () => {
+    const cafeQuiz = { title: 'T', questions: [{ prompt: 'Coffee?', choices: ['café', 'tea'], answer: 0, why: '' }] };
+    render(<InlineQuiz quiz={cafeQuiz} />);
+    fireEvent.change(screen.getByLabelText('or type your answer'), { target: { value: 'cafe' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(screen.getByText(/^Right\./)).toBeTruthy();
+  });
+
+  it('accepts a typed answer with a leading article', () => {
+    render(<InlineQuiz quiz={quiz} />);
+    fireEvent.change(screen.getByLabelText('or type your answer'), { target: { value: 'The mitochondria' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(screen.getByText(/^Right\./)).toBeTruthy();
+  });
+
   it('resumes where the learner left off and reports each step', () => {
     const plays: QuizPlay[] = [];
     const play: QuizPlay = { index: 1, results: [false], picked: null, typed: '', checked: false, done: false, saved: true };
