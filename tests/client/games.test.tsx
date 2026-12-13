@@ -21,6 +21,9 @@ import {
   modeShortfall
 } from '../../src/client/games';
 import { mergeProgress, progressFrom, type SetProgress } from '../../src/client/studyStore';
+import { helixEligible } from '../../src/client/helix';
+import { assembleEligible } from '../../src/client/assemble';
+import { crosswordEligible } from '../../src/client/crossword';
 import { useState } from 'react';
 
 /** Deterministic random for seeded deals. */
@@ -584,6 +587,30 @@ describe('per-mode minimums (modeShortfall)', () => {
     expect(modeShortfall('crossword', bad)).toContain('this set has 1');
     // The same word twice is one crossword term.
     expect(modeShortfall('crossword', [pair('Cat', 'pet'), pair('cat', 'animal'), pair('Dog', 'loyal')])).toContain('this set has 2');
+  });
+
+  it('helix shortfall agrees with helixEligible when a term or definition repeats (F8 regression)', () => {
+    const pairs = [pair('A', 'x'), pair('A', 'y'), pair('B', 'x')];
+    const study: StudyCard[] = pairs.map((p, i) => ({ id: `s${i}`, kind: 'definition', term: p.term, definition: p.definition, context: '', line: i + 1 }));
+    expect(helixEligible(study)).toBe(false);
+    expect(modeShortfall('helix', pairs)).not.toBeNull();
+    expect(modeShortfall('helix', pairs)).toContain('Helix');
+  });
+
+  it('assemble shortfall agrees with assembleEligible for blank definitions (F8 regression)', () => {
+    const pairs = [pair('Alpha', ''), pair('Beta', ''), pair('Gamma', '')];
+    const study: StudyCard[] = pairs.map((p, i) => ({ id: `s${i}`, kind: 'definition', term: p.term, definition: p.definition, context: '', line: i + 1 }));
+    expect(assembleEligible(study)).toBe(false);
+    expect(modeShortfall('assemble', pairs)).not.toBeNull();
+    expect(modeShortfall('assemble', pairs)).toContain('Assemble');
+  });
+
+  it('crossword shortfall agrees with crosswordEligible for accent-only duplicates (F8 regression)', () => {
+    const pairs = [pair('caf\u00e9', 'One'), pair('cafe', 'Two'), pair('dog', 'Three')];
+    const study: StudyCard[] = pairs.map((p, i) => ({ id: `s${i}`, kind: 'definition', term: p.term, definition: p.definition, context: '', line: i + 1 }));
+    expect(crosswordEligible(study)).toBe(false);
+    expect(modeShortfall('crossword', pairs)).not.toBeNull();
+    expect(modeShortfall('crossword', pairs)).toContain('Crossword');
   });
 
   it('ungated modes always open, and gameModesReady lists only ready games', () => {

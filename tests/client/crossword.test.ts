@@ -346,3 +346,42 @@ describe('crosswordScore and timeBonus', () => {
     expect(crosswordScore({ solved: 1, revealedLetters: 0, checks: 0, elapsedMs: 10_000, calm: true })).toBe(100);
   });
 });
+
+/* ── Wave-3 regression tests (written against the fixed behaviour) ────── */
+
+describe('maskClue inflected answers (F12 regression)', () => {
+  it('masks plural and possessive whole words of the answer', () => {
+    const cell = candidateOf('cell');
+    expect(maskClue('Cells divide', cell)).toBe('___ divide');
+    expect(maskClue('The cells divide rapidly', cell)).toBe('The ___ divide rapidly');
+    expect(maskClue("The cell's wall is thick", cell)).toBe('The ___ wall is thick');
+    expect(maskClue('Celles divide', cell)).toBe('___ divide');
+    const klass = candidateOf('class');
+    expect(maskClue('Classes meet daily', klass)).toBe('___ meet daily');
+  });
+
+  it('leaves longer unrelated words that merely start with the answer (guard)', () => {
+    expect(maskClue('A cellular process runs', candidateOf('cell'))).toBe('A cellular process runs');
+    expect(maskClue('A classic example', candidateOf('class'))).toBe('A classic example');
+  });
+});
+
+describe('NFD accented terms in Crossword (F6 regression)', () => {
+  const nfdCafe = 'cafe\u0301';
+
+  it('analyseTerm accepts decomposed café as four letters, not symbols', () => {
+    expect(analyseTerm(nfdCafe)).toEqual({ letters: ['c', 'a', 'f', '\u00e9'], enumeration: '(4)' });
+  });
+
+  it('usableCandidates keeps the NFD term as a usable candidate', () => {
+    const { candidates, skipped } = usableCandidates([
+      card('a', nfdCafe, 'A coffee house'),
+      card('b', 'dog', 'A pet'),
+      card('c', 'sun', 'Our star')
+    ]);
+    expect(candidates.map((c) => c.cardId)).toEqual(['a', 'b', 'c']);
+    expect(skipped).toEqual([]);
+    expect(candidates[0]?.folded).toBe('cafe');
+    expect(candidates[0]?.enumeration).toBe('(4)');
+  });
+});

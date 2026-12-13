@@ -495,3 +495,65 @@ describe('Helix component', () => {
     expect(onRoundDone).not.toHaveBeenCalled();
   });
 });
+
+/* ── Wave-3 regression tests (written against the fixed behaviour) ────── */
+
+describe('Helix formula detection (F2 regression)', () => {
+  const outcome = (expected: string, submitted: string) => gradeHelixAnswer(expected, submitted).outcome;
+
+  it('does not treat snake_case identifiers or element-symbol English words as formulas', () => {
+    for (const term of ['snake_case', 'my_func', 'No', 'Be', 'He', 'At', 'In', 'As']) {
+      expect(looksLikeFormula(term), term).toBe(false);
+    }
+  });
+
+  it('still treats real formulas and maths subscripts as formulas (guard)', () => {
+    for (const term of ['x_1', 'x_{n}', 'H2O', 'NaCl', 'CO2', 'Fe2O3']) {
+      expect(looksLikeFormula(term), term).toBe(true);
+    }
+  });
+
+  it('grades snake_case with typo allowance and No case-insensitively, but H2O exactly', () => {
+    expect(['close', 'correct']).toContain(outcome('snake_case', 'snake_cas'));
+    expect(outcome('snake_case', 'Snake_Case')).toBe('correct');
+    expect(outcome('No', 'no')).toBe('correct');
+    expect(outcome('H2O', 'h2o')).toBe('wrong');
+  });
+
+  it('reveals a missed snake_case term with its underscore intact', () => {
+    const cards = [
+      card('s', 'snake_case', 'A naming style joining words with underscores'),
+      card('b', 'Beta', 'Second Greek letter'),
+      card('g', 'Gamma', 'Third Greek letter')
+    ];
+    render(<Helix cards={cards} best={null} random={() => 0.999} reducedMotion />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    expect(document.querySelector('.helix-definition')?.textContent).toContain('naming style');
+    typeAndSubmit('snake_cas');
+    const cue = document.querySelector('.helix-cue')?.textContent ?? '';
+    expect(cue).toContain('snake_case');
+    expect(cue).not.toContain('snakecase');
+  });
+});
+
+describe('Helix decomposed accents (F6 regression)', () => {
+  const nfdCafe = 'cafe\u0301';
+
+  it('counts decomposed café as four letters, with no phantom slot', () => {
+    expect(letterPattern(nfdCafe)).toEqual([4]);
+    expect(letterPatternText(nfdCafe)).toBe('(4)');
+    expect(blankGroups(nfdCafe, 0)).toEqual([['_', '_', '_', '_']]);
+  });
+
+  it('shows four letter slots for decomposed café on screen', () => {
+    const cards = [
+      card('cafe', nfdCafe, 'A cosy coffee shop'),
+      card('b', 'Beta', 'Second Greek letter'),
+      card('g', 'Gamma', 'Third Greek letter')
+    ];
+    render(<Helix cards={cards} best={null} random={() => 0.999} reducedMotion />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    expect(document.querySelector('.helix-definition')?.textContent).toContain('coffee shop');
+    expect(document.querySelectorAll('.helix-blank')).toHaveLength(4);
+  });
+});

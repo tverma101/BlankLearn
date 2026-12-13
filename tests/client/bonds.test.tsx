@@ -22,6 +22,7 @@ import {
   temperatureAt,
   upgrade
 } from '../../src/client/bonds';
+import * as bondsLib from '../../src/client/bonds';
 import Bonds from '../../src/client/components/Bonds';
 
 /** A seeded random, so deals are exact in tests (the helper other game tests use). */
@@ -509,6 +510,158 @@ describe('Bond Lab denaturing', () => {
     expect(score).toBeGreaterThan(300);
     expect(score).toBeLessThanOrEqual(1000);
     expect(onRoundDone).toHaveBeenCalledWith({ correct: 1, total: 3, missed: ['b', 'c'] });
+  });
+});
+
+/* ── Wave-3 regression tests (written against the fixed behaviour) ────── */
+
+describe('Bond Lab elements (F3 regression)', () => {
+  it('recognises W, Ir, Os, Np and Og as elements and in formulas', () => {
+    for (const symbol of ['W', 'Ir', 'Os', 'Np', 'Og']) {
+      expect(elementTileColors(symbol), symbol).not.toBeNull();
+      expect(isPlainFormula(symbol), symbol).toBe(true);
+      expect(formulaTokens(symbol), symbol).toEqual([{ kind: 'element', symbol }]);
+    }
+    expect(isPlainFormula('WO3')).toBe(true);
+    expect(formulaTokens('WO3')).toEqual([
+      { kind: 'element', symbol: 'W', subscript: '3' },
+      { kind: 'element', symbol: 'O' }
+    ]);
+    expect(firstElementSymbol('WO3')).toBe('W');
+  });
+
+  it('reads Fe3+ as Fe with a 3+ charge, not a subscript 3', () => {
+    expect(formulaTokens('Fe3+')).toEqual([
+      { kind: 'element', symbol: 'Fe' },
+      { kind: 'charge', text: '3+' }
+    ]);
+  });
+
+  it('gives fluorine and chlorine different tile colours', () => {
+    expect(elementTileColors('F')?.background).toBeTruthy();
+    expect(elementTileColors('Cl')?.background).toBeTruthy();
+    expect(elementTileColors('F')?.background).not.toBe(elementTileColors('Cl')?.background);
+  });
+});
+
+describe('Bond Lab heat science (F5 regression)', () => {
+  // Looked up by label, not by rung key, so renaming the internal keys
+  // (for example 'single' becoming a non-covalent rung) does not break
+  // the specification: the learner-facing names are the contract.
+  type BondsSurface = {
+    BOND_ORDERS?: readonly string[];
+    BOND_LABEL?: Record<string, string>;
+    breaksAtTemperature?: (order: string, tempC: number) => boolean;
+    ordersBrokenAt?: (orders: readonly string[], tempC: number) => string[];
+    upgrade?: (order: string) => string;
+  };
+  const lib = bondsLib as unknown as BondsSurface;
+  const orderByLabel = (label: string): string => {
+    const orders = lib.BOND_ORDERS ?? [];
+    const labels = lib.BOND_LABEL ?? {};
+    const found = orders.find((order) => labels[order]?.toLowerCase() === label);
+    expect(found, `a rung labelled "${label}"`).toBeTruthy();
+    return found!;
+  };
+
+  it('orders the rungs weakest to strongest: hydrogen bond, hydrophobic contact, salt bridge, disulfide bridge', () => {
+    expect(lib.BOND_ORDERS).toBeTruthy();
+    expect(lib.BOND_LABEL).toBeTruthy();
+    expect((lib.BOND_ORDERS ?? []).map((order) => lib.BOND_LABEL?.[order]?.toLowerCase())).toEqual([
+      'hydrogen bond',
+      'hydrophobic contact',
+      'salt bridge',
+      'disulfide bridge'
+    ]);
+    expect(lib.upgrade?.(orderByLabel('hydrogen bond'))).toBe(orderByLabel('hydrophobic contact'));
+    expect(lib.upgrade?.(orderByLabel('hydrophobic contact'))).toBe(orderByLabel('salt bridge'));
+    expect(lib.upgrade?.(orderByLabel('salt bridge'))).toBe(orderByLabel('disulfide bridge'));
+    expect(lib.upgrade?.(orderByLabel('disulfide bridge'))).toBe(orderByLabel('disulfide bridge'));
+  });
+
+  it('breaks hydrogen at 40°C, hydrophobic at 60°C, salt bridge at 80°C, and disulfide never at 100°C', () => {
+    const breaks = lib.breaksAtTemperature!;
+    expect(breaks(orderByLabel('hydrogen bond'), 39)).toBe(false);
+    expect(breaks(orderByLabel('hydrogen bond'), 40)).toBe(true);
+    expect(breaks(orderByLabel('hydrophobic contact'), 59)).toBe(false);
+    expect(breaks(orderByLabel('hydrophobic contact'), 60)).toBe(true);
+    expect(breaks(orderByLabel('salt bridge'), 79)).toBe(false);
+    expect(breaks(orderByLabel('salt bridge'), 80)).toBe(true);
+    expect(breaks(orderByLabel('disulfide bridge'), 100)).toBe(false);
+    const brokenAt100 = (lib.ordersBrokenAt?.(lib.BOND_ORDERS ?? [], 100) ?? []).map((order) => lib.BOND_LABEL?.[order]?.toLowerCase());
+    expect(brokenAt100).toEqual(['hydrogen bond', 'hydrophobic contact', 'salt bridge']);
+  });
+
+  it('names the four non-covalent rungs in the intro legend', () => {
+    render(<Bonds cards={threeCards} best={null} random={mulberry32(3)} now={now} />);
+    const legend = screen.getByLabelText('Bond strength legend').textContent?.toLowerCase() ?? '';
+    for (const label of ['hydrogen bond', 'hydrophobic contact', 'salt bridge', 'disulfide bridge']) {
+      expect(legend, label).toContain(label);
+    }
+  });
+
+  it('never claims single, double or triple covalent bonds break with heat in the denaturing phase', () => {
+    render(<Bonds cards={threeCards} best={null} reducedMotion random={mulberry32(29)} now={now} />);
+    startGame();
+    bondCard('a');
+    bondCard('b');
+    bondCard('c');
+    expect(screen.getByText(/Molecule complete\. Now the heat comes on/)).toBeTruthy();
+    const shown = document.body.textContent?.toLowerCase() ?? '';
+    expect(shown).not.toContain('single bond');
+    expect(shown).not.toContain('double bond');
+    expect(shown).not.toContain('triple bond');
+    expect(shown).toMatch(/hydrogen bond|hydrophobic contact|salt bridge|disulfide bridge/);
+  });
+});
+
+describe('Bond Lab calm mode strength (F7 regression)', () => {
+  const labelOf = (cardId: string): string =>
+    moleculeOf(cardId)?.querySelector('.bond-symbol-label')?.textContent ?? '';
+
+  it('does not give a slow first-try pair the strongest rung in calm mode', () => {
+    render(<Bonds cards={threeCards} best={null} random={mulberry32(7)} now={now} reducedMotion />);
+    startGame();
+    nowMs += 60_000;
+    bondCard('a');
+    const molecule = moleculeOf('a')?.textContent ?? '';
+    expect(molecule).not.toContain('disulfide');
+    expect(molecule).not.toContain('≡');
+    expect(labelOf('a')).toBeTruthy();
+  });
+
+  it('grades calm first-try pairs the same at any speed (guard)', () => {
+    render(<Bonds cards={threeCards} best={null} random={mulberry32(7)} now={now} reducedMotion />);
+    startGame();
+    bondCard('a');
+    nowMs += 60_000;
+    bondCard('b');
+    expect(labelOf('b')).toBe(labelOf('a'));
+    expect(labelOf('a')).toBeTruthy();
+  });
+});
+
+describe('Bond Lab cancelled drags (F10 regression)', () => {
+  it('a tap after a pointercancel still selects the piece', () => {
+    render(<Bonds cards={threeCards} best={null} random={mulberry32(7)} now={now} reducedMotion />);
+    startGame();
+    const piece = pieceOf('a', 'term');
+    fireEvent.pointerDown(piece, { pointerId: 3, button: 0, isPrimary: true, pointerType: 'mouse', clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(piece, { pointerId: 3, isPrimary: true, pointerType: 'mouse', clientX: 300, clientY: 10 });
+    fireEvent.pointerCancel(piece, { pointerId: 3, isPrimary: true, pointerType: 'mouse' });
+    fireEvent.click(piece);
+    expect(piece.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('the click following a completed drag stays suppressed (guard)', () => {
+    render(<Bonds cards={threeCards} best={null} random={mulberry32(7)} now={now} reducedMotion />);
+    startGame();
+    const piece = pieceOf('a', 'term');
+    fireEvent.pointerDown(piece, { pointerId: 4, button: 0, isPrimary: true, pointerType: 'mouse', clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(piece, { pointerId: 4, isPrimary: true, pointerType: 'mouse', clientX: 300, clientY: 10 });
+    fireEvent.pointerUp(piece, { pointerId: 4, isPrimary: true, pointerType: 'mouse', clientX: 300, clientY: 10 });
+    fireEvent.click(piece);
+    expect(piece.getAttribute('aria-pressed')).toBe('false');
   });
 });
 

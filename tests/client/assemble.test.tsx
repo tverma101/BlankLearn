@@ -649,3 +649,90 @@ describe('Assemble component', () => {
     expect(onRoundDone).not.toHaveBeenCalled();
   });
 });
+
+/* ── Wave-3 regression tests (written against the fixed behaviour) ────── */
+
+describe('Assemble dollar terms (F11 regression)', () => {
+  it('a lone price dollar is not maths and keeps word tiles', () => {
+    expect(classifyTerm('price $5')).not.toBe('math');
+    const tokens = tokenizeTerm('price $5');
+    expect(tokens).toContainEqual(expect.objectContaining({ text: 'price', kind: 'word' }));
+    expect(texts(tokens)).not.toEqual(['p', 'r', 'i', 'c', 'e', '5']);
+  });
+
+  it('a $…$ span still classifies as maths (guard)', () => {
+    expect(classifyTerm('$x^2$')).toBe('math');
+    expect(texts(tokenizeTerm('$x^2$'))).toEqual(['x', '^', '2']);
+  });
+});
+
+describe('Assemble timeout and decoys (F9/F14 regression)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    nowMs = 0;
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('on timeout after one correct card, missed holds only the shown card and total counts attempted cards', () => {
+    const onFinish = vi.fn();
+    const onRoundDone = vi.fn();
+    const onAnswered = vi.fn();
+    renderGame(chemCards, { roundMs: 1000, onFinish, onRoundDone, onAnswered });
+    startRound();
+    const first = placeCorrect(chemCards);
+    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
+    settleFeedback();
+    expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
+    const shown = currentCard(chemCards);
+    expect(shown.id).not.toBe(first.id);
+
+    nowMs = 1001;
+    advanceTimers(200);
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
+    expect(onRoundDone).toHaveBeenCalledTimes(1);
+    expect(onRoundDone).toHaveBeenCalledWith({ correct: 1, total: 2, missed: [shown.id] });
+    expect(onAnswered).toHaveBeenCalledWith(shown.id, 'missed');
+    expect(onAnswered.mock.calls.filter(([id]) => id === shown.id)).toHaveLength(1);
+
+    const missedList = document.querySelector('.assemble-missed')?.textContent ?? '';
+    expect(missedList).toContain(shown.term);
+    for (const unseen of chemCards.filter((c) => c.id !== first.id && c.id !== shown.id)) {
+      expect(missedList, unseen.term).not.toContain(unseen.term);
+      expect((onRoundDone.mock.calls[0]![0] as { missed: string[] }).missed).not.toContain(unseen.id);
+    }
+  });
+
+  it('on timeout on the first card, only the shown card is missed and total is one', () => {
+    const onFinish = vi.fn();
+    const onRoundDone = vi.fn();
+    const onAnswered = vi.fn();
+    renderGame(chemCards, { roundMs: 1000, onFinish, onRoundDone, onAnswered });
+    startRound();
+    const shown = currentCard(chemCards);
+    nowMs = 1001;
+    advanceTimers(200);
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
+    expect(onRoundDone).toHaveBeenCalledWith({ correct: 0, total: 1, missed: [shown.id] });
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+    expect(onAnswered).toHaveBeenCalledWith(shown.id, 'missed');
+  });
+
+  it('no bench tile carries a data-decoy attribute on a card with decoys', () => {
+    renderGame(chemCards, { reducedMotion: true });
+    startRound();
+    for (let i = 0; i < 3; i += 1) {
+      placeCorrect(chemCards);
+      fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
+      settleFeedback();
+    }
+    expect(screen.getByText(/Card 4 \/ 4/)).toBeTruthy();
+    expect(benchButtons().length).toBeGreaterThan(0);
+    expect(document.querySelectorAll('[data-decoy]')).toHaveLength(0);
+    for (const button of benchButtons()) expect(button.hasAttribute('data-decoy')).toBe(false);
+  });
+});

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StudyCard } from '../../src/core/facts';
@@ -361,5 +362,79 @@ describe('Crossword accents', () => {
       ?.textContent;
     expect(doneLetter).toBe('é');
     expect(document.querySelector('.crossword-missed')?.textContent).not.toContain('café');
+  });
+});
+
+/* ── Wave-3 regression tests (written against the fixed behaviour) ────── */
+
+describe('Crossword Tab exit (F1 regression)', () => {
+  it('Tab past the last clue leaves the grid instead of wrapping, so the controls are reachable', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    const last = puzzle.entries[puzzle.entries.length - 1]!;
+    focusEntry(last);
+    const cell = activeCellButton();
+    const notPrevented = fireEvent.keyDown(cell, { key: 'Tab' });
+    const focusOutsideGrid = !document.activeElement?.closest('.crossword-grid-wrap');
+    // Either the keydown is left to the browser tab order, or focus is
+    // moved straight out of the grid: both let a keyboard learner reach
+    // Check, Reveal, Delete, "I'm done" and Exit by tabbing on.
+    expect(notPrevented || focusOutsideGrid).toBe(true);
+    // The active clue must not wrap around to the first entry.
+    expect(activeLabel()).toContain(`${last.number} ${last.dir}`);
+    for (const name of [/^Check$/, /^Reveal letter$/, /^Reveal word$/, /done/, /^Exit$/]) {
+      expect(screen.getByRole('button', { name }).tabIndex).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it('Shift+Tab before the first clue leaves the grid instead of wrapping', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    const first = puzzle.entries[0]!;
+    focusEntry(first);
+    const cell = activeCellButton();
+    const notPrevented = fireEvent.keyDown(cell, { key: 'Tab', shiftKey: true });
+    const focusOutsideGrid = !document.activeElement?.closest('.crossword-grid-wrap');
+    expect(notPrevented || focusOutsideGrid).toBe(true);
+    expect(activeLabel()).toContain(`${first.number} ${first.dir}`);
+  });
+
+  it('Tab inside the grid still jumps to the next clue (guard)', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    const first = puzzle.entries[0]!;
+    const second = puzzle.entries[1]!;
+    focusEntry(first);
+    const notPrevented = fireEvent.keyDown(activeCellButton(), { key: 'Tab' });
+    expect(notPrevented).toBe(false);
+    expect(activeLabel()).toContain(`${second.number} ${second.dir}`);
+  });
+});
+
+describe('Crossword grid cell minimum size (F13 regression)', () => {
+  /** Smallest cell width the grid promises, from the inline template or the stylesheet. */
+  function minCellFloorPx(grid: HTMLElement): number {
+    const inlineMatch = /minmax\(\s*(\d+(?:\.\d+)?)px/.exec(grid.style.gridTemplateColumns ?? '');
+    if (inlineMatch) return Number(inlineMatch[1]);
+    const css = readFileSync(new URL('../../src/client/styles/crossword.css', import.meta.url), 'utf8');
+    const floors: number[] = [];
+    for (const match of css.matchAll(/minmax\(\s*(\d+(?:\.\d+)?)px/g)) floors.push(Number(match[1]));
+    for (const match of css.matchAll(/\.crossword-(?:grid|cell)\b[^{]*\{[^}]*?min-width:\s*(\d+(?:\.\d+)?)px/g)) floors.push(Number(match[1]));
+    return floors.length > 0 ? Math.max(...floors) : 0;
+  }
+
+  it('gives wide-grid cells a minimum size instead of shrinking them below about 28px', () => {
+    renderGame();
+    startGame();
+    const grid = document.querySelector<HTMLElement>('.crossword-grid');
+    expect(grid, 'playing grid').toBeTruthy();
+    expect(minCellFloorPx(grid!)).toBeGreaterThanOrEqual(28);
+
+    fireEvent.click(screen.getByRole('button', { name: /done/ }));
+    const doneGrid = screen.getByLabelText('Completed crossword grid') as HTMLElement;
+    expect(minCellFloorPx(doneGrid)).toBeGreaterThanOrEqual(28);
   });
 });

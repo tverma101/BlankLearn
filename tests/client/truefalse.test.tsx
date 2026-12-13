@@ -493,3 +493,36 @@ describe('true or false game', () => {
     expect(onRoundDone).not.toHaveBeenCalled();
   });
 });
+
+/* ── Wave-3 regression tests (written against the fixed behaviour) ────── */
+
+describe('true-or-false case-variant definitions (F4 regression)', () => {
+  /** Case-, whitespace- and punctuation-insensitive definition comparison. */
+  const foldDefinition = (text: string): string =>
+    text
+      .normalize('NFC')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim()
+      .replace(/\s+/gu, ' ');
+
+  it('never shows a card its own definition on a false claim, whatever the case, spacing or punctuation (seeds 0–200)', () => {
+    const cards = [
+      card(1, 'France', 'Capital is Paris'),
+      card(2, 'Italy', 'capital is paris'),
+      card(3, 'Spain', 'Capital  is   Madrid'),
+      card(4, 'Germany', 'Capital is Berlin.'),
+      card(5, 'Portugal', 'Capital is Lisbon'),
+      card(6, 'Austria', 'capital is paris!')
+    ];
+    for (let seed = 0; seed <= 200; seed += 1) {
+      const claims = buildClaims(cards, mulberry32(seed));
+      expect(claims.length, `seed ${seed}`).toBeGreaterThanOrEqual(4);
+      for (const claim of claims) {
+        if (foldDefinition(claim.shownDefinition) === foldDefinition(claim.correctDefinition)) {
+          expect(claim.isTrue, `seed ${seed}: ${claim.term} shown its own definition variant`).toBe(true);
+        }
+      }
+    }
+  });
+});
