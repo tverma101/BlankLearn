@@ -210,8 +210,8 @@ export function resultDetail(tool: string, result: unknown): string | undefined 
     return `${saved}${failed ? `; ${count(failed, 'part')} failed` : ''}.`;
   }
   if (tool === 'create_set' || tool === 'create_notes_set') return 'Saved as a set.';
-  if (tool === 'create_note') return 'Saved as a note.';
-  if (tool === 'create_quiz') return 'Saved as a quiz.';
+  if (tool === 'create_note') return r.existing ? 'That note already existed.' : 'Saved as a note.';
+  if (tool === 'create_quiz') return r.existing ? 'That quiz already existed.' : 'Saved as a quiz.';
   if (tool === 'create_presentation') return typeof r.slides === 'number' ? `Saved as a presentation (${count(r.slides, 'slide')}).` : 'Saved as a presentation.';
   if (tool === 'create_folder') return 'Saved as a folder.';
   if (tool === 'move_to_folder') return 'Moved.';

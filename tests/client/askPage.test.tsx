@@ -144,6 +144,20 @@ describe('the Ask AI page', () => {
     expect(screen.queryByText(/can't save to your library/)).toBeNull();
   });
 
+  it('saves a reply as a note once, then shows Saved disabled', async () => {
+    const onSaveNote = vi.fn();
+    render(<Assistant {...props({ layout: 'page', onSaveNote })} />);
+    installAi([say('Here is the summary you asked for.')]);
+    await ask('Write a summary');
+    await screen.findByText('Here is the summary you asked for.');
+    const button = screen.getByRole('button', { name: 'Save as note' });
+    fireEvent.click(button);
+    expect(onSaveNote).toHaveBeenCalledTimes(1);
+    expect(onSaveNote.mock.calls[0]![0]).toContain('Here is the summary');
+    const saved = screen.getByRole('button', { name: 'Saved' });
+    expect(saved).toHaveProperty('disabled', true);
+  });
+
   it('keeps the conversation list in a drawer behind a History button', () => {
     const { container } = render(<Assistant {...props({ layout: 'page', contextSetId: 'set1' })} />);
     const root = container.querySelector('aside')!;

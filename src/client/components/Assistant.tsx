@@ -317,6 +317,7 @@ const MessageRow = memo(
   function MessageRow(props: MessageRowProps) {
     const { message: m, index: i, hooks } = props;
     const h = hooks.current;
+    const [noteSaved, setNoteSaved] = useState(false);
     if (m.role === 'user') {
       return (
         <article className={`chat-msg is-user${props.dimmed ? ' is-rewording' : ''}`} aria-label="You">
@@ -417,8 +418,17 @@ const MessageRow = memo(
             {props.copied ? 'Copied' : 'Copy'}
           </button>
           {props.showSaveNote && noteText && (
-            <button type="button" className="btn btn-link btn-sm" onClick={() => h.saveReplyNote(noteText)}>
-              Save as note
+            <button
+              type="button"
+              className="btn btn-link btn-sm"
+              disabled={noteSaved}
+              onClick={() => {
+                if (noteSaved) return;
+                h.saveReplyNote(noteText);
+                setNoteSaved(true);
+              }}
+            >
+              {noteSaved ? 'Saved' : 'Save as note'}
             </button>
           )}
           {props.showTryAgain && (

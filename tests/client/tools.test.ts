@@ -370,7 +370,7 @@ describe('library tools', () => {
     expect(ctx.createFolder).toHaveBeenCalledWith('Chemistry', null);
     expect(await runTool('create_note', { title: 'Cells', markdown: '# Cells\n\nBody.', folderId: 'folder001' }, ctx)).toEqual({ id: 'note00002', title: 'Cells', folderId: 'folder001' });
     expect(ctx.createNote).toHaveBeenCalledWith({ title: 'Cells', markdown: '# Cells\n\nBody.', folderId: 'folder001' });
-    const questions = [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0 }];
+    const questions = [{ prompt: 'Where is ATP made?', choices: ['Mitochondria', 'Nucleus'], answer: 0 }];
     expect(await runTool('create_quiz', { title: 'Cells quiz', questions }, ctx)).toEqual({ id: 'quiz00002', title: 'Cells quiz', questions: 1, folderId: null });
     expect(ctx.createQuiz).toHaveBeenCalledWith({ title: 'Cells quiz', questions: [{ ...questions[0], why: '' }], folderId: null });
   });
@@ -542,6 +542,37 @@ describe('study tools (screen parity)', () => {
     const fromNotes = (await runTool('create_notes_set', { markdown: SAMPLE_MARKDOWN }, ctx)) as Record<string, any>;
     expect(fromNotes.setId).toBe('n07e5');
     expect(fromNotes.modesReady).toContain('memory');
+  });
+
+  it('create_note returns the existing note for an identical save instead of a duplicate', async () => {
+    const ctx = context();
+    // The fake library already holds this note (title Cells, body below).
+    const again = (await runTool('create_note', { title: 'Cells', markdown: '# Cells\n\nATP is **energy** for the cell.' }, ctx)) as Record<string, any>;
+    expect(again).toMatchObject({ id: 'note00001', existing: true });
+    expect(ctx.createNote).not.toHaveBeenCalled();
+    const sameBody = (await runTool('create_note', { title: 'Cells', markdown: 'ATP is **energy** for the cell.' }, ctx)) as Record<string, any>;
+    expect(sameBody).toMatchObject({ id: 'note00001', existing: true });
+    const different = (await runTool('create_note', { title: 'Cells', markdown: '# Cells\n\nSomething new.' }, ctx)) as Record<string, any>;
+    expect(different.existing).toBeUndefined();
+    expect(ctx.createNote).toHaveBeenCalledTimes(1);
+  });
+
+  it('create_quiz returns the existing quiz for identical title and questions', async () => {
+    const ctx = context();
+    const again = (await runTool(
+      'create_quiz',
+      { title: 'Cells quiz', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0 }] },
+      ctx
+    )) as Record<string, any>;
+    expect(again).toMatchObject({ id: 'quiz00001', existing: true });
+    expect(ctx.createQuiz).not.toHaveBeenCalled();
+    const changed = (await runTool(
+      'create_quiz',
+      { title: 'Cells quiz', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 1 }] },
+      ctx
+    )) as Record<string, any>;
+    expect(changed.existing).toBeUndefined();
+    expect(ctx.createQuiz).toHaveBeenCalledTimes(1);
   });
 
   it('offer_choices shows checked choices and rejects unknown launch targets', async () => {
