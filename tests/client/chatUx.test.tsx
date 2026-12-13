@@ -83,7 +83,7 @@ describe('WorkLog', () => {
           action({}),
           action({ id: 'a2', tool: 'create_quiz', summary: 'Create quiz “Cells”', state: 'failed', detail: 'No saved set has that id.', ms: 900 })
         ]}
-        undos={new Map([['a1', { until: Date.now() + 60_000 }]])}
+        undos={new Map([['a1', { run: () => true }]])}
         onUndo={onUndo}
       />
     );

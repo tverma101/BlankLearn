@@ -238,6 +238,31 @@ describe('saving from the chat', () => {
     expect(screen.getByRole('group', { name: /^Undone: Save note/ })).toBeTruthy();
   });
 
+  it('Undo on a save still works long afterwards (no minute-long expiry)', async () => {
+    const tools = fakeTools();
+    installAi([call('c1', 'create_note', { title: 'Cells', markdown: '# Cells\n\nNotes body.' }), say('Saved.')]);
+    render(<Assistant {...props({ layout: 'page', tools })} />);
+    await ask('Save a note on cells');
+    await screen.findByText('Saved.');
+    const done = screen.getByRole('group', { name: /^Done: Save note “Cells”/ });
+    const realNow = Date.now;
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 3_600_000);
+    try {
+      fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
+      expect(tools.undoItem).toHaveBeenCalledWith('note', 'note00001', 7);
+      expect(screen.getByRole('group', { name: /^Undone: Save note/ })).toBeTruthy();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('a one-card cards reply still offers to save it as a set', async () => {
+    installAi([say('```cards\nATP | energy\n```')]);
+    render(<Assistant {...props()} />);
+    await ask('Make one flashcard');
+    await screen.findByRole('button', { name: 'Save to a set' });
+  });
+
   it('makes a whole pack in one go: folder, then note, set and quiz into it', async () => {
     const tools = fakeTools();
     const quizQ = [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0, why: 'It burns fuel.' }];

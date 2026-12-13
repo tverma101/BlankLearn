@@ -877,7 +877,7 @@ export default function Create({ sets, startSetId, startNoteId, startQuizId = nu
                   </a>
                 )}
                 {savedLinks.setId && (
-                  <a className="btn btn-outline btn-sm" href={`#/set/${savedLinks.setId}`}>
+                  <a className="btn btn-outline btn-sm" href={`#/set/${savedLinks.setId}/flashcards`}>
                     Open flashcards
                   </a>
                 )}

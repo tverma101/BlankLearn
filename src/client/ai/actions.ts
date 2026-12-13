@@ -64,9 +64,6 @@ export type SaveTool = (typeof SAVE_TOOLS)[number];
 /** What a note, quiz or folder save reports back, enough to link and undo it. */
 export type CreatedItem = { id: string; kind: 'note' | 'quiz' | 'deck' | 'folder' };
 
-/** How long Undo stays on a finished create or add. */
-export const UNDO_MS = 60_000;
-
 export const STATE_LABEL: Record<ActionState, string> = {
   proposed: 'Needs your OK',
   running: 'Working…',

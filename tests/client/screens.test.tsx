@@ -858,7 +858,7 @@ describe('Make with AI (bring your own key)', () => {
     // The save button renders before the passive effect that stores the turns (#123).
     await waitFor(() => expect(JSON.parse(localStorage.getItem('blanklearn:create:v2') ?? '[]')[0].state.turns).toHaveLength(2));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Open flashcards' }).getAttribute('href')).toMatch(/^#\/set\/[a-z0-9]{6,24}$/));
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Open flashcards' }).getAttribute('href')).toMatch(/^#\/set\/[a-z0-9]{6,24}\/flashcards$/));
     expect(location.hash).toBe('#/create');
   });
 
@@ -899,7 +899,8 @@ describe('Make with AI (bring your own key)', () => {
     await connectOpenAi();
     fireEvent.change(screen.getByLabelText('What are you studying?'), { target: { value: 'ATP' } });
     fireEvent.click(screen.getByRole('button', { name: 'Make' }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/over your rate limit or credit \(429\)/);
+    // The 429 is retried twice before the error is shown, so allow for the waits.
+    expect((await screen.findByRole('alert', {}, { timeout: 5000 })).textContent).toMatch(/over your rate limit or credit \(429\)/);
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 });

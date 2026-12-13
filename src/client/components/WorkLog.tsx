@@ -52,7 +52,7 @@ type Props = {
   fresh?: boolean;
   actions?: readonly ActionRecord[];
   pending?: ReadonlyMap<string, PendingWrite>;
-  undos?: ReadonlyMap<string, { until: number }>;
+  undos?: ReadonlyMap<string, unknown>;
   onUndo?: (id: string) => void;
   onOpen?: (href: string) => void;
   onDecide?: (id: string, decision: Decision) => void;

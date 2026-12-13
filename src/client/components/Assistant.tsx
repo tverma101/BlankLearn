@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from '
 import MessageJump, { type JumpEntry } from './MessageJump';
 import { clearRequestedChat, onChatRequest, publishChats, requestedChat } from '../ai/chatIndex';
 import { capTextGrowth } from '../capText';
-import { CANCELLED_RESULT, createdItems, resultDetail, resultHref, UNDO_MS, type ActionRecord, type AppTools } from '../ai/actions';
+import { CANCELLED_RESULT, createdItems, resultDetail, resultHref, type ActionRecord, type AppTools } from '../ai/actions';
 import { runAgent, stopNote, type ToolRunner } from '../ai/agent';
 import { withContext, type AskContext } from '../ai/ask';
 import {
@@ -190,7 +190,7 @@ const kept: {
   attachedNoteId: '',
   tutorOn: false
 };
-const undos = new Map<string, { until: number; run: () => boolean | Promise<boolean> }>();
+const undos = new Map<string, { run: () => boolean | Promise<boolean> }>();
 /** The conversation the panel was on when it closed, so reopening resumes it. */
 let lastActiveId: string | null = null;
 
@@ -253,7 +253,7 @@ type MessageRowProps = {
   editorTitle: string;
   pending: Record<string, PendingWrite>;
   sets: readonly EditorSet[];
-  undos: ReadonlyMap<string, { until: number }>;
+  undos: ReadonlyMap<string, unknown>;
   hooks: { current: RowHooks };
 };
 
@@ -367,7 +367,7 @@ const MessageRow = memo(
         />
         {preChoices.before && <CitedMarkdown text={preChoices.before} sets={props.sets} />}
         {before.before && <CitedMarkdown text={before.before} sets={props.sets} />}
-        {cards.length >= 2 &&
+        {cards.length >= 1 &&
           (props.editing ? (
             <CardEditor
               cards={cards}
@@ -550,7 +550,7 @@ export default function Assistant({
   const [live, setLive] = useState<ActionRecord[]>([]);
   /** Writes waiting for the learner, by call id (only when confirmSaves is on). */
   const [pending, setPending] = useState<Record<string, PendingWrite>>({});
-  const [, setTick] = useState(0);
+
   const decide = useRef(new Map<string, (decision: Decision) => void>());
   const liveRef = useRef<ActionRecord[]>([]);
   /** A screen open_screen asked for, applied when the reply finishes so the chat is not cut off mid-answer. */
@@ -861,14 +861,6 @@ export default function Assistant({
       keep('Stopped: Ask AI was closed before this finished.');
     };
   }, []);
-  // Re-render when the next Undo runs out.
-  useEffect(() => {
-    const now = Date.now();
-    const next = Math.min(...[...undos.values()].map((u) => u.until).filter((t) => t > now));
-    if (!Number.isFinite(next)) return;
-    const timer = setTimeout(() => setTick((n) => n + 1), next - now + 50);
-    return () => clearTimeout(timer);
-  });
   const dockRef = useRef<HTMLElement>(null);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
   const pageSideRef = useRef<HTMLDivElement>(null);
@@ -1136,7 +1128,7 @@ export default function Assistant({
       const href = resultHref(prepared.tool.name, result, prepared.input);
       const created = createdItems(prepared.tool.name, result, prepared.input);
       patchAction(call.id, { state: 'done', ms: settleMs(call.id), ...(detail ? { detail } : {}), ...(href ? { href } : {}), ...(created.length ? { created } : {}) });
-      if (undoSteps.length) undos.set(call.id, { until: Date.now() + UNDO_MS, run: undoAll });
+      if (undoSteps.length) undos.set(call.id, { run: undoAll });
       return result;
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
@@ -1151,7 +1143,7 @@ export default function Assistant({
     undos.delete(id);
     const settle = (ok: boolean) =>
       patchAction(id, ok ? { undone: true, detail: 'Undone.' } : { detail: "Couldn't undo: it has changed since." });
-    if (!entry || Date.now() >= entry.until) return settle(false);
+    if (!entry) return settle(false);
     try {
       const ran = entry.run();
       // Moving a set back settles asynchronously; only claim success once it lands.
