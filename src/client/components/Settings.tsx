@@ -358,6 +358,18 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                       their words and attachment names, but the files themselves are gone.
                     </p>
                   )}
+                  {!!pending.partial?.length && (
+                    <>
+                      <p>
+                        Some items in this backup can’t be read and won’t be restored: {droppedEntryLabels(pending.partial).join('; ')}. The rest
+                        of those entries will be restored.
+                      </p>
+                      <label className="restore-ack">
+                        <input type="checkbox" checked={restoreAck} onChange={(e) => setRestoreAck(e.target.checked)} />I understand —
+                        restore the rest anyway
+                      </label>
+                    </>
+                  )}
                   {pendingContents && pending.dropped.length > 0 && (
                     <>
                       <p>
@@ -374,7 +386,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                     <button
                       type="button"
                       className="btn btn-primary"
-                      disabled={(!pendingContents || pending.dropped.length > 0) && !restoreAck}
+                      disabled={(!pendingContents || pending.dropped.length > 0 || !!pending.partial?.length) && !restoreAck}
                       onClick={() => {
                         setConfirm(null);
                         setPending(null);

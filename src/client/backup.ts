@@ -6,6 +6,11 @@
  */
 
 import { clientStorage, forgetClientStorageJournals, replaceClientStorageEntries } from './clientStorage';
+import { parseDeck } from './decks';
+import { parseFolder } from './folders';
+import { parseNote } from './notes';
+import { parseQuiz } from './quizzes';
+import { parseRecent } from './recent';
 import { parseSettings } from './settings';
 
 export const BACKUP_ALL_FORMAT = 'blanklearn-backup-v1';
@@ -65,6 +70,8 @@ export type FullBackup = {
   entries: Record<string, string>;
   /** Keys in the file that a restore will leave out (unknown, or too large). Empty for backups this app wrote. */
   dropped: string[];
+  /** Collection keys whose rows were partly unreadable: only the readable rows are kept, and the restore dialog says so. */
+  partial?: string[];
   /** Chat pictures left out of this backup (their bytes live outside the entries). Count only. */
   chatImagesOmitted?: number;
 };
@@ -91,15 +98,65 @@ const DROPPED_LABELS: Record<string, string> = {
   'blanklearn:memory:v1': 'memory'
 };
 
+/**
+ * The rows of a collection entry that its own parser accepts, or null when the
+ * entry is not a readable list at all. A backup is untrusted input: a truncated
+ * or hand-edited entry must never reach storage, where the collection decode
+ * would quietly turn it into an empty library.
+ */
+function survivingRows(key: string, text: string): { rows: unknown[]; rawLength: number } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+  const rows = ((): unknown[] => {
+    switch (key) {
+      case 'blanklearn:recent:v1':
+        return parseRecent(text);
+      case 'blanklearn:notes:v1':
+        return parsed.map(parseNote).filter((row) => row !== null);
+      case 'blanklearn:quizzes:v1':
+        return parsed.map(parseQuiz).filter((row) => row !== null);
+      case 'blanklearn:decks:v1':
+        return parsed.map(parseDeck).filter((row) => row !== null);
+      case 'blanklearn:folders:v1':
+        return parsed.map(parseFolder).filter((row) => row !== null);
+      default:
+        return parsed;
+    }
+  })();
+  return { rows, rawLength: parsed.length };
+}
+
+const isCollectionKey = (key: string): boolean =>
+  key === 'blanklearn:recent:v1' ||
+  key === 'blanklearn:notes:v1' ||
+  key === 'blanklearn:quizzes:v1' ||
+  key === 'blanklearn:decks:v1' ||
+  key === 'blanklearn:folders:v1';
+
+/**
+ * Validate one collection entry before it may touch storage. `cleaned` is set
+ * only when some rows had to be dropped, so a sound entry restores byte for byte.
+ */
+function checkedCollectionEntry(key: string, value: string): { cleaned: string | null; droppedRows: boolean } | null {
+  const read = survivingRows(key, value);
+  if (read === null) return null;
+  if (read.rows.length === read.rawLength) return { cleaned: null, droppedRows: false };
+  return { cleaned: JSON.stringify(read.rows), droppedRows: true };
+}
+
 /** What a backup holds, as "3 sets, 1 note"; empty when it has no sets, notes, quizzes or folders. */
 export function backupContents(backup: Pick<FullBackup, 'entries'>): string {
   const count = (key: string): number => {
-    try {
-      const list: unknown = JSON.parse(backup.entries[key] ?? '[]');
-      return Array.isArray(list) ? list.length : 0;
-    } catch {
-      return 0;
-    }
+    const text = backup.entries[key];
+    if (text === undefined) return 0;
+    // Count only rows the collection parser would keep, so the preview never
+    // promises notes a restore would silently drop.
+    return survivingRows(key, text)?.rows.length ?? 0;
   };
   const parts: Array<[number, string, string]> = [
     [count('blanklearn:recent:v1'), 'set', 'sets'],
@@ -168,6 +225,7 @@ export function buildFullBackup(
     exportedAt: now.toISOString(),
     entries,
     dropped: [],
+    partial: [],
     ...(chatImagesOmitted ? { chatImagesOmitted } : {})
   };
   return `${JSON.stringify({ format: backup.format, exportedAt: backup.exportedAt, entries: backup.entries, ...(chatImagesOmitted ? { chatImagesOmitted } : {}) })}\n`;
@@ -199,21 +257,48 @@ export function parseFullBackup(text: string): FullBackup | null {
   if (v.format !== BACKUP_ALL_FORMAT || !v.entries || typeof v.entries !== 'object' || Array.isArray(v.entries)) return null;
   const entries: Record<string, string> = {};
   const dropped: string[] = [];
+  const partial: string[] = [];
   for (const [key, val] of Object.entries(v.entries)) {
-    if (typeof val === 'string' && val.length <= maxCharsFor(key) && ALLOWED.some((re) => re.test(key))) entries[key] = cleanEntry(key, val);
-    else dropped.push(key);
+    if (typeof val !== 'string' || val.length > maxCharsFor(key) || !ALLOWED.some((re) => re.test(key))) {
+      dropped.push(key);
+      continue;
+    }
+    if (isCollectionKey(key)) {
+      // Validate the inner payload before anything is stored: an entry that
+      // is not a readable list is left out entirely, and one whose rows only
+      // partly read keeps just the readable rows — both are reported in the
+      // restore dialog instead of silently emptying a collection.
+      const checked = checkedCollectionEntry(key, val);
+      if (checked === null) {
+        dropped.push(key);
+        continue;
+      }
+      entries[key] = cleanEntry(key, checked.cleaned ?? val);
+      if (checked.droppedRows) partial.push(key);
+      continue;
+    }
+    entries[key] = cleanEntry(key, val);
   }
   const exportedAt = typeof v.exportedAt === 'string' && !Number.isNaN(Date.parse(v.exportedAt)) ? v.exportedAt : '';
   const chatImagesOmitted =
     typeof v.chatImagesOmitted === 'number' && Number.isFinite(v.chatImagesOmitted) && v.chatImagesOmitted > 0 && v.chatImagesOmitted <= 100_000
       ? Math.floor(v.chatImagesOmitted)
       : undefined;
-  return { format: BACKUP_ALL_FORMAT, exportedAt, entries, dropped: dropped.sort(), ...(chatImagesOmitted ? { chatImagesOmitted } : {}) };
+  return { format: BACKUP_ALL_FORMAT, exportedAt, entries, dropped: dropped.sort(), partial: partial.sort(), ...(chatImagesOmitted ? { chatImagesOmitted } : {}) };
 }
 
 /** Replace this browser's BlankLearn data with a backup. False when storage refused it; the old data is left in place. */
 export async function restoreFullBackup(backup: FullBackup, store: StorageLike | null = storage()): Promise<boolean> {
   if (!store) return false;
+  // All-or-nothing: validate every collection payload before storage is
+  // touched, so a malformed entry can never replace a working library with
+  // an empty one. parseFullBackup already drops or cleans such entries for
+  // the restore dialog; this guards direct callers too.
+  for (const [key, value] of Object.entries(backup.entries)) {
+    if (!isCollectionKey(key)) continue;
+    const checked = typeof value === 'string' ? checkedCollectionEntry(key, value) : null;
+    if (checked === null || checked.droppedRows) return false;
+  }
   if (store === clientStorage) {
     try {
       await replaceClientStorageEntries(backup.entries);

@@ -64,7 +64,8 @@ describe('deck store', () => {
   it('has its own route, is backed up and counted', () => {
     expect(parseRoute('#/deck/abc123d4')).toEqual({ view: 'deck', deckId: 'abc123d4' });
     expect(routeHash({ view: 'deck', deckId: 'abc123d4' })).toBe('#/deck/abc123d4');
-    expect(backupContents({ entries: { 'blanklearn:decks:v1': JSON.stringify([{ id: 'a' }, { id: 'b' }]) } })).toBe('2 presentations');
+    const deckRow = (id: string) => ({ id, title: 'D', folderId: null, theme: 'auto', slides: [{ layout: 'title', title: 'D', subtitle: '', points: [], body: '', quote: '', by: '', big: '', visual: '', notes: '' }], createdAt: 1, updatedAt: 1 });
+    expect(backupContents({ entries: { 'blanklearn:decks:v1': JSON.stringify([deckRow('deckaa1234'), deckRow('deckbb1234')]) } })).toBe('2 presentations');
     expect(isChoiceHref('#/deck/abc123d4')).toBe(true);
   });
 });

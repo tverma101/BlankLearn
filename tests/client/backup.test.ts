@@ -86,8 +86,9 @@ describe('full backup', () => {
 
   it('restores a Library index over 2M characters, since the Library has no set cap (#191)', () => {
     const big = 'x'.repeat(3_000_000);
+    const bigRecent = JSON.stringify([{ id: 'setaa1234', title: 'Big', sourceMarkdown: big, difficulty: 45, blankCount: 3, updatedAt: 1700000000000, score: null }]);
     const backup = parseFullBackup(
-      JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:recent:v1': big, 'blanklearn:chat:v1': big } })
+      JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:recent:v1': bigRecent, 'blanklearn:chat:v1': big } })
     );
     expect(Object.keys(backup?.entries ?? {})).toEqual(['blanklearn:recent:v1']);
   });
@@ -160,14 +161,87 @@ describe('full backup', () => {
 
 describe('backup contents', () => {
   it('counts sets, notes, quizzes and folders, and is empty for an empty backup', () => {
+    const set = (id: string) => ({ id, title: 'Bio', sourceMarkdown: '# Bio\n\ntext', difficulty: 45, blankCount: 3, updatedAt: 1700000000000, score: null });
     const entries = {
-      'blanklearn:recent:v1': JSON.stringify([{ id: 'a' }, { id: 'b' }, { id: 'c' }]),
+      'blanklearn:recent:v1': JSON.stringify([set('setaa1234'), set('setbb1234'), set('setcc1234')]),
       'blanklearn:set:v1:abc123': '{}',
-      'blanklearn:notes:v1': JSON.stringify([{ id: 'n' }]),
+      'blanklearn:notes:v1': JSON.stringify([{ id: 'noteaa1234', title: 'N', body: 'hello', folderId: null, createdAt: 1, updatedAt: 2, setId: null }]),
       'blanklearn:folders:v1': 'not json'
     };
     expect(backupContents({ entries })).toBe('3 sets, 1 note');
     expect(backupContents({ entries: {} })).toBe('');
+  });
+
+  it('counts only the rows a collection parser would keep', () => {
+    const entries = {
+      'blanklearn:notes:v1': JSON.stringify([
+        { id: 'noteaa1234', title: 'N', body: 'hello', folderId: null, createdAt: 1, updatedAt: 2, setId: null },
+        { nope: true },
+        { id: 42, body: 7 }
+      ])
+    };
+    expect(backupContents({ entries })).toBe('1 note');
+  });
+});
+
+describe('backup inner-payload validation', () => {
+  const goodNote = { id: 'noteaa1234', title: 'Keep me', body: 'precious', folderId: null, createdAt: 1, updatedAt: 2, setId: null };
+  const goodSet = { id: 'setaa1234', title: 'Bio', sourceMarkdown: '# Bio\n\ntext', difficulty: 45, blankCount: 3, updatedAt: 1700000000000, score: null };
+
+  it('reports a truncated collection entry as dropped instead of restoring it silently', async () => {
+    const file = JSON.stringify({
+      format: 'blanklearn-backup-v1',
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      entries: {
+        'blanklearn:recent:v1': JSON.stringify([goodSet]),
+        'blanklearn:notes:v1': '[{"id":"noteaa1234","title":"Keep me","body":"precious"'
+      }
+    });
+    const parsed = parseFullBackup(file)!;
+    expect(parsed.dropped).toContain('blanklearn:notes:v1');
+    expect(parsed.entries['blanklearn:notes:v1']).toBeUndefined();
+    expect(backupContents(parsed)).toBe('1 set');
+    expect(droppedEntryLabels(parsed.dropped)).toContain('notes');
+  });
+
+  it('keeps the readable rows of a partly malformed entry and reports the rest as partial', async () => {
+    const file = JSON.stringify({
+      format: 'blanklearn-backup-v1',
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      entries: {
+        'blanklearn:notes:v1': JSON.stringify([goodNote, { nope: true }, { id: 42, body: 7 }])
+      }
+    });
+    const parsed = parseFullBackup(file)!;
+    expect(parsed.partial).toEqual(['blanklearn:notes:v1']);
+    expect(parsed.dropped).toEqual([]);
+    expect(JSON.parse(parsed.entries['blanklearn:notes:v1']!)).toEqual([goodNote]);
+    expect(backupContents(parsed)).toBe('1 note');
+    localStorage.clear();
+    expect(await restoreFullBackup(parsed)).toBe(true);
+    expect(JSON.parse(localStorage.getItem('blanklearn:notes:v1')!)).toEqual([goodNote]);
+  });
+
+  it('refuses a hand-built backup with a malformed collection entry without touching storage', async () => {
+    localStorage.setItem('blanklearn:notes:v1', JSON.stringify([goodNote]));
+    const existing = localStorage.getItem('blanklearn:notes:v1');
+    const handBuilt = {
+      format: 'blanklearn-backup-v1' as const,
+      exportedAt: '',
+      entries: { 'blanklearn:notes:v1': '[{"id":"noteaa1234","title":"x"' },
+      dropped: []
+    };
+    expect(await restoreFullBackup(handBuilt)).toBe(false);
+    expect(localStorage.getItem('blanklearn:notes:v1')).toBe(existing);
+    // Partly malformed rows are refused too: a restore is all-or-nothing.
+    const partial = {
+      format: 'blanklearn-backup-v1' as const,
+      exportedAt: '',
+      entries: { 'blanklearn:notes:v1': JSON.stringify([goodNote, { nope: true }]) },
+      dropped: []
+    };
+    expect(await restoreFullBackup(partial)).toBe(false);
+    expect(localStorage.getItem('blanklearn:notes:v1')).toBe(existing);
   });
 });
 
