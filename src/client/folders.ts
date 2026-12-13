@@ -66,20 +66,49 @@ export const folderStore: Collection<Folder> = {
 
 const byName = (a: Folder, b: Folder) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
 
+/**
+ * The parent each folder effectively sits in. Restored rows can name a parent
+ * cycle (or a folder can name itself): folders on a cycle count as top-level,
+ * while folders leading into one keep their parent, so nothing restored
+ * disappears from the library. A missing parent already counted as top-level.
+ */
+function effectiveParentIds(folders: readonly Folder[]): Map<string, string | null> {
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const effective = new Map(folders.map((f) => [f.id, f.parentId && byId.has(f.parentId) ? f.parentId : null] as const));
+  for (const folder of folders) {
+    const path: string[] = [];
+    const seenAt = new Map<string, number>();
+    for (let at: string | null = folder.id; at; ) {
+      const repeat = seenAt.get(at);
+      if (repeat !== undefined) {
+        for (const id of path.slice(repeat)) effective.set(id, null);
+        break;
+      }
+      seenAt.set(at, path.length);
+      path.push(at);
+      const row = byId.get(at);
+      at = row?.parentId && byId.has(row.parentId) ? row.parentId : null;
+    }
+  }
+  return effective;
+}
+
 /** Folders directly inside one (null: the top), by name. A folder whose parent is gone counts as top-level. */
 export function childFolders(folders: readonly Folder[], parentId: string | null): Folder[] {
-  const ids = new Set(folders.map((f) => f.id));
-  return folders.filter((f) => (f.parentId && ids.has(f.parentId) ? f.parentId : null) === parentId).sort(byName);
+  const parents = effectiveParentIds(folders);
+  return folders.filter((f) => (parents.get(f.id) ?? null) === parentId).sort(byName);
 }
 
 /** A folder and everything above it, top first; empty when it doesn't exist. */
 export function folderPath(folders: readonly Folder[], id: string | null): Folder[] {
+  const parents = effectiveParentIds(folders);
+  const byId = new Map(folders.map((f) => [f.id, f]));
   const path: Folder[] = [];
   for (let at = id; at; ) {
-    const folder = folders.find((f) => f.id === at);
+    const folder = byId.get(at);
     if (!folder || path.includes(folder)) break;
     path.unshift(folder);
-    at = folder.parentId;
+    at = parents.get(at) ?? null;
   }
   return path;
 }
@@ -141,7 +170,7 @@ export function renameFolder(id: string, name: string): boolean {
   const folders = folderStore.all();
   const folder = folders.find((f) => f.id === id);
   if (!folder) return false;
-  const parent = folder.parentId && folders.some((f) => f.id === folder.parentId) ? folder.parentId : null;
+  const parent = effectiveParentIds(folders).get(id) ?? null;
   if (childFolders(folders, parent).some((f) => f.id !== id && f.name.toLowerCase() === clean.toLowerCase())) return false;
   folderStore.change(id, (f) => ({ ...f, name: clean }));
   return true;

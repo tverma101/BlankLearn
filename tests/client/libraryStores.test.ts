@@ -159,6 +159,22 @@ describe('folders', () => {
     expect(folderPath(folderStore.all(), biology.id).map((f) => f.name)).toEqual(['Biology']);
   });
 
+  it('shows folders in a parent cycle or naming themselves at the top level', () => {
+    const row = (id: string, name: string, parentId: string | null): Folder => ({ id, name, color: 'cobalt', parentId, createdAt: 1, updatedAt: 1 });
+    const alpha = row('folderaa1', 'Alpha', 'folderbb1');
+    const beta = row('folderbb1', 'Beta', 'folderaa1');
+    const self = row('foldercc1', 'Self', 'foldercc1');
+    const top = row('folderdd1', 'Top', null);
+    const child = row('folderaa2', 'Child', 'folderaa1');
+    const all = [alpha, beta, self, top, child];
+    expect(childFolders(all, null).map((f) => f.name)).toEqual(['Alpha', 'Beta', 'Self', 'Top']);
+    // A folder filed inside a cycle member stays inside it.
+    expect(childFolders(all, alpha.id).map((f) => f.name)).toEqual(['Child']);
+    expect(folderOptions(all).map((o) => o.label)).toContain('Alpha / Child');
+    expect(folderPath(all, child.id).map((f) => f.name)).toEqual(['Alpha', 'Child']);
+    expect(folderPath(all, alpha.id).map((f) => f.name)).toEqual(['Alpha']);
+  });
+
   it('treats a folder whose parent is gone as top-level', () => {
     const orphan: Folder = { id: newId(), name: 'Orphan', color: 'mint', parentId: newId(), createdAt: 1, updatedAt: 1 };
     folderStore.put(orphan);
