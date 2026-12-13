@@ -152,7 +152,7 @@ describe('assistant action cards (AI-6)', () => {
     const done = card(/^Done: Create set “Organelles”/);
     expect(done.className).toContain('is-done');
     expect(within(done).getByText('Saved as a set.')).toBeTruthy();
-    expect(toolResult(sent[1])).toEqual({ setId: 'new00001', title: 'Organelles', cards: 2, folderId: null });
+    expect(toolResult(sent[1])).toEqual({ setId: 'new00001', title: 'Organelles', cards: 2, folderId: null, modesReady: ['match'] });
 
     // Undo, while it's offered, uses the app's own undo and stays in the transcript.
     fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
@@ -232,10 +232,12 @@ describe('assistant action cards (AI-6)', () => {
 
   it('a failed reply that already saved something offers no Try again, so nothing is saved twice', async () => {
     const tools = fakeTools();
-    installAi([() => call('c1', 'create_note', { title: 'Cells', markdown: '# Cells' }), () => new Response('{"error":{"message":"Slow down"}}', { status: 429 })]);
+    const slowDown = () => new Response('{"error":{"message":"Slow down"}}', { status: 429 });
+    // The 429 reply is retried twice before it fails, so queue one per attempt.
+    installAi([() => call('c1', 'create_note', { title: 'Cells', markdown: '# Cells' }), slowDown, slowDown, slowDown]);
     render(<Assistant {...props(tools, false)} />);
     await ask('Save a note on cells');
-    await screen.findByRole('alert');
+    await screen.findByRole('alert', {}, { timeout: 5000 });
     expect(tools.createNote).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Check connection' })).toBeTruthy();
