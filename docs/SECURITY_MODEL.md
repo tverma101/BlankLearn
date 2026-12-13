@@ -216,6 +216,32 @@ side panel while studying). It never touches the cloze engine, grading or answer
   chat message the learner could have typed, or follows an `internalRoute`
   address already checked against saved ids. Neither saves anything by
   itself; any resulting save still goes through the checked tools above.
+- **Citations are checked in code, never trusted (#295).** When the learner
+  attaches notes, the model is asked to quote the exact words it relies on
+  as `[[cite: …]]`. The app then verifies, locally, that the quoted text
+  really occurs in the learner's saved notes or sets (whitespace-collapsed
+  and insensitive to Markdown marks and math dollars, so a quote copied
+  without `**` still matches). A verified quote becomes a Source button
+  that opens the note with that passage highlighted; a quote found nowhere
+  is shown as an “Unverified citation”, never as a link. The check reads
+  only this browser's library and sends nothing anywhere.
+- **Rubric marking is advice only, under the #168 rules above (#295).** The
+  panel lists exactly what will be sent (the answer, the rubric, and the
+  attached notes when present) and sends it to the learner's own provider
+  only when they press Mark. Per-criterion verdicts are advisory, must
+  cover exactly the rubric's criteria, and are validated strictly; the
+  result states it changes no score, attempt or schedule, and errors or
+  cancellation record nothing.
+- **Tutor mode** asks instead of telling (#295). Missed-card context (the
+  learner's own card terms and definitions, counted from local progress)
+  reaches the provider only through the learner's Tutor button on a note,
+  the tutor starter they send, or the existing `get_weak_spots` tool —
+  never unasked, and tutor mode records nothing.
+- **Audio overviews** are read aloud by the browser's `speechSynthesis`
+  (#295): no server, no cost, and nothing leaves the device. A script
+  generated in chat rides an ordinary learner-sent message, like any other
+  reply; the on-device script built from a note sends nothing. The controls
+  are hidden where the browser has no speech voice.
 - **Tool calling (AI-4, #46)** runs in the browser (`src/client/ai/agent.ts`).
   Tools go only to models known to support them (`toolSupport` in
   `src/client/ai/connections.ts`; what the model list reports wins, native

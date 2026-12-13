@@ -1,0 +1,31 @@
+/* Audio overview player (chat replies and the note page). */
+.audio-overview {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: 0.75rem 1rem;
+  margin: 0.5rem 0;
+  background: var(--card);
+}
+.audio-overview-title {
+  font-weight: 600;
+  margin: 0 0 0.5rem;
+}
+.audio-overview-controls {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+.audio-overview-lines {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.25rem;
+}
+.audio-overview-line.is-speaking {
+  font-weight: 600;
+}
+.audio-speaker {
+  font-weight: 600;
+  margin-right: 0.4em;
+}

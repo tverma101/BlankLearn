@@ -524,3 +524,20 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 @media (max-width: 640px) {
   .lib-folder-menu { min-width: 0; width: 164px; }
 }
+
+/* A citation passage highlighted from Ask AI (#295). */
+::highlight(blanklearn-cite) {
+  background-color: var(--paper);
+  color: inherit;
+  text-decoration: underline 2px var(--focus);
+}
+.cite-notice {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--card);
+  padding: 8px 12px;
+  margin: 8px 0;
+}

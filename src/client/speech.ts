@@ -41,6 +41,8 @@ export type UtteranceLike = {
 export type SpeakOptions = {
   /** BCP-47 language for this side; empty means the browser default. */
   lang?: string;
+  /** An explicit voice (an audio overview's second speaker); wins over `lang`. */
+  voice?: VoiceLike;
   /** Called when the utterance ends or errors (never on cancel alone in some browsers). */
   onEnd?: () => void;
 };
@@ -68,7 +70,7 @@ export function defaultSynth(): SynthLike | undefined {
   return synth && typeof synth.speak === 'function' && typeof synth.getVoices === 'function' ? synth : undefined;
 }
 
-function defaultUtterance(text: string): UtteranceLike | undefined {
+export function defaultUtterance(text: string): UtteranceLike | undefined {
   if (typeof window === 'undefined') return undefined;
   const Ctor = window.SpeechSynthesisUtterance as (new (text: string) => UtteranceLike) | undefined;
   return typeof Ctor === 'function' ? new Ctor(text) : undefined;
@@ -159,7 +161,7 @@ export function speakText(
   } catch {
     voices = [];
   }
-  const voice = pickVoice(voices, options.lang ?? '');
+  const voice = options.voice ?? pickVoice(voices, options.lang ?? '');
   const generation = ++speechGeneration;
   let index = 0;
   const speakNext = (utterance: UtteranceLike) => {
