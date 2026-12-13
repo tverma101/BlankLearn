@@ -16,34 +16,167 @@ export class FileTextError extends Error {}
 
 // ── PDF ───────────────────────────────────────────────────────────────────────
 
-/** One positioned run of text from a PDF page, in reading order. */
-export type PdfItem = { str: string; hasEOL: boolean; y: number; height: number };
+/** One positioned run of text from a PDF page, in reading order. `x`/`width` are text-space units when the producer supplies them. */
+export type PdfItem = { str: string; hasEOL: boolean; y: number; height: number; x?: number; width?: number };
 
 const BULLET = /^(?:[•◦▪▫●○■□–—*·]|-(?=\s))\s*/;
 
+type Line = { text: string; y: number; height: number };
+
+/** An item's horizontal start when known (`x`, or a pdf.js-style `transform[4]`). */
+const itemX = (item: PdfItem): number | undefined => {
+  if (typeof item.x === 'number' && Number.isFinite(item.x)) return item.x;
+  const transform = (item as { transform?: unknown }).transform;
+  return Array.isArray(transform) && typeof transform[4] === 'number' ? (transform[4] as number) : undefined;
+};
+
+/** Group one ordered run of items into lines, exactly as the single-column path always has. */
+const groupLines = (items: readonly PdfItem[]): Line[] => {
+  const lines: Line[] = [];
+  let current: Line | null = null;
+  let breakNext = true;
+  for (const item of items) {
+    const sameRow = current && Math.abs(item.y - current.y) <= Math.max(item.height, current.height) * 0.5;
+    if (!current || breakNext || !sameRow) {
+      if (current && current.text.trim()) lines.push(current);
+      current = { text: item.str, y: item.y, height: item.height };
+    } else {
+      current.text += item.str;
+      current.height = Math.max(current.height, item.height);
+    }
+    breakNext = item.hasEOL;
+  }
+  if (current && current.text.trim()) lines.push(current);
+  return lines.map((l) => ({ ...l, text: l.text.replace(/\s+/g, ' ').trim() })).filter((l) => l.text);
+};
+
+/** Estimated right edge of an item: its real width when given, else a mean character width. */
+const itemEnd = (item: PdfItem, x: number): number =>
+  x + (typeof item.width === 'number' && item.width > 0 ? item.width : item.str.length * item.height * 0.5);
+
+/**
+ * The x where a second column starts, or null. All of: most items carry x, a
+ * cluster of item-starts sits well right of the left margin, left and right
+ * items share at least two rows, and no item crosses the gutter (a full-width
+ * line vetoes the split, so single-column pages keep their stream order).
+ */
+const columnSplit = (items: readonly PdfItem[]): number | null => {
+  // Whitespace-only runs (the filler pdf.js puts between columns) carry no
+  // text and their starts/widths span the gutter, so they never vote.
+  const textItems = items.filter((item) => item.str.trim() !== '');
+  const placed = textItems.flatMap((item) => {
+    const x = itemX(item);
+    return x === undefined ? [] : [{ item, x }];
+  });
+  if (placed.length < 4 || placed.length < textItems.length * 0.8) return null;
+  const avgHeight = placed.reduce((sum, p) => sum + p.item.height, 0) / placed.length || 10;
+  const tol = Math.max(6, avgHeight * 1.25);
+  // Clusters of start positions no wider than tol, left to right.
+  const clusters: Array<{ start: number; members: Array<(typeof placed)[number]> }> = [];
+  for (const entry of [...placed].sort((a, b) => a.x - b.x)) {
+    const cluster = clusters[clusters.length - 1];
+    if (cluster && entry.x - cluster.start <= tol) cluster.members.push(entry);
+    else clusters.push({ start: entry.x, members: [entry] });
+  }
+  const minX = clusters[0]?.start ?? 0;
+  for (const cluster of clusters.slice(1)) {
+    const split = cluster.start;
+    if (split < minX + Math.max(30, avgHeight * 3)) continue;
+    const inCluster = new Set(cluster.members);
+    const left = placed.filter((p) => !inCluster.has(p));
+    if (cluster.members.length < 2 || left.length < 2) continue;
+    // Gutter width on rows both sides share: a column starts after a real
+    // gutter, while a second fragment of a single-column line starts a
+    // word-space after the first fragment ends.
+    const gaps: number[] = [];
+    for (const right of cluster.members) {
+      const partners = left.filter(
+        (l) => Math.abs(l.item.y - right.item.y) <= Math.max(l.item.height, right.item.height) * 0.5
+      );
+      if (!partners.length) continue;
+      const partner = partners.reduce((best, l) => (itemEnd(l.item, l.x) > itemEnd(best.item, best.x) ? l : best));
+      gaps.push(right.x - itemEnd(partner.item, partner.x));
+    }
+    if (gaps.length < 2 || gaps.filter((gap) => gap >= avgHeight * 1.5).length < 2) continue;
+    const crosses = placed.some((p) => !inCluster.has(p) && p.x < split && itemEnd(p.item, p.x) > split + avgHeight * 1.5);
+    if (!crosses) return split;
+  }
+  return null;
+};
+
+/** `42`, `Page 42`, `42 of 200`… as a page-number candidate, or null. */
+const pageNumberOf = (text: string): { value: number; total?: number } | null => {
+  const m = /^page\s+(\d+)(?:\s*(?:of|\/)\s*(\d+))?$/i.exec(text) ?? /^(\d+)(?:\s*(?:of|\/)\s*(\d+))?$/.exec(text);
+  return m ? { value: Number(m[1]), total: m[2] === undefined ? undefined : Number(m[2]) } : null;
+};
+
+/**
+ * Drop only likely page furniture: a bare number that is the first or last
+ * line of its page and matches the page's place (`1` on page one, `2 of 5`),
+ * or that runs in sequence with the same edge position on neighbouring
+ * pages (an excerpt numbered 47, 48…). Body numbers — years, counts, a lone
+ * trailing figure with no sequence — always stay.
+ */
+const dropPageNumbers = (pageLines: Line[][]): Line[][] => {
+  type Candidate = { page: number; at: number; pos: 'first' | 'last'; value: number; total?: number };
+  const candidates: Candidate[] = [];
+  pageLines.forEach((lines, page) => {
+    const first = lines[0] ? pageNumberOf(lines[0].text) : null;
+    if (first && lines[0]) candidates.push({ page, at: 0, pos: 'first', ...first });
+    if (lines.length > 1) {
+      const last = pageNumberOf((lines[lines.length - 1] as Line).text);
+      if (last) candidates.push({ page, at: lines.length - 1, pos: 'last', ...last });
+    }
+  });
+  const sequenced = new Set<Candidate>();
+  for (const pos of ['first', 'last'] as const) {
+    const ordered = candidates.filter((c) => c.pos === pos).sort((a, b) => a.page - b.page);
+    let run: Candidate[] = [];
+    const flushRun = () => {
+      if (run.length > 1) run.forEach((c) => sequenced.add(c));
+      run = [];
+    };
+    for (const candidate of ordered) {
+      const prev = run[run.length - 1];
+      if (prev && candidate.page === prev.page + 1 && candidate.value - candidate.page === prev.value - prev.page) run.push(candidate);
+      else {
+        flushRun();
+        run = [candidate];
+      }
+    }
+    flushRun();
+  }
+  const drop = new Set<string>();
+  for (const candidate of candidates) {
+    const lines = pageLines[candidate.page] as Line[];
+    const likely =
+      (candidate.total !== undefined && candidate.value >= 1 && candidate.value <= candidate.total) ||
+      (candidate.value === candidate.page + 1 && lines.length > 1) ||
+      sequenced.has(candidate);
+    if (likely) drop.add(`${candidate.page}:${candidate.at}`);
+  }
+  return pageLines.map((lines, page) => lines.filter((_line, at) => !drop.has(`${page}:${at}`)));
+};
+
 /** Lines → Markdown paragraphs, with bigger text as headings and bullets as list items. */
 export function pdfPagesToMarkdown(pages: ReadonlyArray<readonly PdfItem[]>): string {
-  type Line = { text: string; y: number; height: number };
-  const pageLines: Line[][] = pages.map((items) => {
-    const lines: Line[] = [];
-    let current: Line | null = null;
-    let breakNext = true;
-    for (const item of items) {
-      const sameRow = current && Math.abs(item.y - current.y) <= Math.max(item.height, current.height) * 0.5;
-      if (!current || breakNext || !sameRow) {
-        if (current && current.text.trim()) lines.push(current);
-        current = { text: item.str, y: item.y, height: item.height };
-      } else {
-        current.text += item.str;
-        current.height = Math.max(current.height, item.height);
+  const pageLines: Line[][] = dropPageNumbers(
+    pages.map((items) => {
+      const split = columnSplit(items);
+      if (split === null) return groupLines(items);
+      // Row-wise producers interleave the columns; reading the left column
+      // then the right restores each column's own order. The split is only
+      // taken on the evidence `columnSplit` demands, never on a guess.
+      const left: PdfItem[] = [];
+      const right: PdfItem[] = [];
+      for (const item of items) {
+        const x = itemX(item);
+        if (x !== undefined && x >= split) right.push(item);
+        else left.push(item);
       }
-      breakNext = item.hasEOL;
-    }
-    if (current && current.text.trim()) lines.push(current);
-    return lines
-      .map((l) => ({ ...l, text: l.text.replace(/\s+/g, ' ').trim() }))
-      .filter((l) => l.text && !/^(page\s+)?\d+(\s*(of|\/)\s*\d+)?$/i.test(l.text));
-  });
+      return [...groupLines(left), ...groupLines(right)];
+    })
+  );
 
   // Body text size: the height most characters are set in.
   const weight = new Map<number, number>();
@@ -116,7 +249,14 @@ export async function readPdfText(bytes: Uint8Array): Promise<string> {
       const items: PdfItem[] = [];
       for (const item of content.items) {
         if (!('transform' in item)) continue;
-        items.push({ str: item.str, hasEOL: item.hasEOL, y: item.transform[5] as number, height: Math.abs(item.height || (item.transform[3] as number)) });
+        items.push({
+          str: item.str,
+          hasEOL: item.hasEOL,
+          y: item.transform[5] as number,
+          height: Math.abs(item.height || (item.transform[3] as number)),
+          x: item.transform[4] as number,
+          width: (item as { width?: number }).width
+        });
       }
       // A small file can inflate to megabytes of text across its pages; stop
       // as soon as the total is far past what notes could ever accept.
@@ -245,16 +385,106 @@ function runsOf(p: Element): string {
     .trim();
 }
 
-function paragraph(p: Element): { text: string; list: boolean } | null {
+type ParagraphInfo =
+  | { kind: 'heading' | 'text'; text: string; list: false }
+  | { kind: 'bullet'; text: string; list: true }
+  | { kind: 'numbered'; text: string; list: true; ilvl: number; numId: string };
+
+function paragraph(p: Element): ParagraphInfo | null {
   const text = runsOf(p);
   if (!text) return null;
   const pPr = kid(p, 'pPr');
   const style = val(kid(pPr, 'pStyle')) ?? '';
   const heading = /^title$/i.test(style) ? 1 : Number(/^heading\s?([1-6])$/i.exec(style)?.[1] ?? 0);
-  if (heading) return { text: `${'#'.repeat(heading)} ${text.replace(/\*\*/g, '')}`, list: false };
-  if (kid(pPr, 'numPr') || /list/i.test(style)) return { text: `- ${text}`, list: true };
-  return { text, list: false };
+  if (heading) return { kind: 'heading', text: `${'#'.repeat(heading)} ${text.replace(/\*\*/g, '')}`, list: false };
+  const numPr = kid(pPr, 'numPr');
+  if (numPr) {
+    const ilvl = Math.max(0, Number(val(kid(numPr, 'ilvl')) ?? 0) || 0);
+    return { kind: 'numbered', text, list: true, ilvl, numId: val(kid(numPr, 'numId')) ?? '' };
+  }
+  if (/list/i.test(style)) {
+    // A numbered-list style without numbering.xml: count stays with the
+    // walk's fallback counter rather than flattening every item to a bullet.
+    if (/number/i.test(style)) return { kind: 'numbered', text, list: true, ilvl: 0, numId: '' };
+    return { kind: 'bullet', text: `- ${text}`, list: true };
+  }
+  return { kind: 'text', text, list: false };
 }
+
+type NumLevel = { fmt: string; start: number };
+
+/** `word/numbering.xml` → numId → ilvl → format/start. Absent or unreadable numbering falls back to counting decimal items. */
+function parseNumbering(xml: string | undefined): Map<string, Map<number, NumLevel>> {
+  const byNum = new Map<string, Map<number, NumLevel>>();
+  if (!xml) return byNum;
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) return byNum;
+  const attr = (el: Element, name: string) => el.getAttributeNS(W, name) ?? el.getAttribute(`w:${name}`) ?? null;
+  const abstracts = new Map<string, Map<number, NumLevel>>();
+  for (const abstract of Array.from(doc.getElementsByTagNameNS(W, 'abstractNum'))) {
+    const levels = new Map<number, NumLevel>();
+    for (const lvl of kids(abstract, 'lvl')) {
+      const ilvl = Number(attr(lvl, 'ilvl') ?? 0) || 0;
+      const fmt = val(kid(lvl, 'numFmt')) ?? 'decimal';
+      const start = Number(val(kid(lvl, 'start')) ?? 1) || 1;
+      levels.set(ilvl, { fmt, start });
+    }
+    const id = attr(abstract, 'abstractNumId');
+    if (id !== null) abstracts.set(id, levels);
+  }
+  for (const num of Array.from(doc.getElementsByTagNameNS(W, 'num'))) {
+    const numId = attr(num, 'numId');
+    const abstractId = val(kid(num, 'abstractNumId'));
+    const levels = abstractId !== null ? abstracts.get(abstractId) : undefined;
+    if (numId !== null && levels) byNum.set(numId, levels);
+  }
+  return byNum;
+}
+
+const toLetters = (n: number, upper: boolean): string => {
+  let value = Math.max(1, Math.floor(n));
+  let out = '';
+  while (value > 0) {
+    value -= 1;
+    out = String.fromCharCode((upper ? 65 : 97) + (value % 26)) + out;
+    value = Math.floor(value / 26);
+  }
+  return out;
+};
+
+const toRoman = (n: number, upper: boolean): string => {
+  const table: Array<[number, string]> = [
+    [1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']
+  ];
+  let value = Math.max(1, Math.floor(n));
+  let out = '';
+  for (const [amount, glyph] of table) {
+    while (value >= amount) {
+      out += glyph;
+      value -= amount;
+    }
+  }
+  return upper ? out.toUpperCase() : out;
+};
+
+/** The marker label for one counter value, or null when the format is a bullet. */
+const formatCounter = (fmt: string, n: number): string | null => {
+  switch (fmt) {
+    case 'decimal':
+    case 'decimalZero':
+      return String(n);
+    case 'lowerLetter':
+      return toLetters(n, false);
+    case 'upperLetter':
+      return toLetters(n, true);
+    case 'lowerRoman':
+      return toRoman(n, false);
+    case 'upperRoman':
+      return toRoman(n, true);
+    default:
+      return null;
+  }
+};
 
 function table(tbl: Element): string {
   const rows = kids(tbl, 'tr').map((tr) =>
@@ -272,19 +502,45 @@ function table(tbl: Element): string {
   return [pad(rows[0] as string[]), `|${' --- |'.repeat(width)}`, ...rows.slice(1).map(pad)].join('\n');
 }
 
-/** WordprocessingML → Markdown: headings, bold, lists and tables. */
-export function docxXmlToMarkdown(xml: string): string {
+/** WordprocessingML → Markdown: headings, bold, lists and tables. `numberingXml` (word/numbering.xml) supplies list formats; without it numbered items are counted as they come. */
+export function docxXmlToMarkdown(xml: string, numberingXml?: string): string {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length) throw new FileTextError("isn't a readable Word document");
   const body = doc.getElementsByTagNameNS(W, 'body')[0];
   if (!body) throw new FileTextError("isn't a readable Word document");
+  const numbering = parseNumbering(numberingXml);
   const blocks: Array<{ text: string; list: boolean }> = [];
+  // One counter per numId+level, restarted by any non-list block. A deeper
+  // level restarts when its parent advances; a bullet format never counts.
+  const counters = new Map<string, number>();
+  const numberedText = (info: Extract<ParagraphInfo, { kind: 'numbered' }>): string => {
+    const level = numbering.get(info.numId)?.get(info.ilvl);
+    const fmt = level?.fmt ?? 'decimal';
+    const indent = '  '.repeat(info.ilvl);
+    const labelFmt = formatCounter(fmt, 1);
+    if (labelFmt === null) return `${indent}- ${info.text}`;
+    const key = `${info.numId}|${info.ilvl}`;
+    if (!counters.has(key)) counters.set(key, (level?.start ?? 1) - 1);
+    const next = (counters.get(key) ?? 1) + 1;
+    counters.set(key, next);
+    for (const other of [...counters.keys()]) {
+      const [id, at] = other.split('|');
+      if (id === info.numId && Number(at) > info.ilvl) counters.delete(other);
+    }
+    return `${indent}${formatCounter(fmt, next) ?? String(next)}. ${info.text}`;
+  };
   const walk = (parent: Element) => {
     for (const child of Array.from(parent.children)) {
       if (child.localName === 'p') {
         const p = paragraph(child);
-        if (p) blocks.push(p);
+        if (!p) continue;
+        if (p.kind === 'numbered') blocks.push({ text: numberedText(p), list: true });
+        else {
+          counters.clear();
+          blocks.push({ text: p.text, list: p.list });
+        }
       } else if (child.localName === 'tbl') {
+        counters.clear();
         const t = table(child);
         if (t) blocks.push({ text: t, list: false });
       } else if (child.localName === 'sdt') {
@@ -301,5 +557,9 @@ export async function readDocxText(bytes: Uint8Array): Promise<string> {
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new FileTextError("isn't a Word .docx file");
   const xml = await readZipEntry(bytes, 'word/document.xml');
   if (!xml) throw new FileTextError("isn't a Word .docx file");
-  return docxXmlToMarkdown(new TextDecoder().decode(xml));
+  const numbering = await readZipEntry(bytes, 'word/numbering.xml');
+  return docxXmlToMarkdown(
+    new TextDecoder().decode(xml),
+    numbering ? new TextDecoder().decode(numbering) : undefined
+  );
 }
