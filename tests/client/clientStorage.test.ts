@@ -309,6 +309,53 @@ describe('clientStorage verification (#275, #286)', () => {
     await storage.flushClientStorage();
   }, 30_000);
 
+  it('delete everything stays deleted when the tab closes before the flush (#11)', async () => {
+    vi.resetModules();
+    const storage = await import('../../src/client/clientStorage');
+    await storage.initClientStorage();
+    storage.clientStorage.setItem(NOTES_KEY, '[{"id":"note0001","body":"keep? no"}]');
+    await storage.flushClientStorage();
+    expect(await rawValue(NOTES_KEY)).not.toBeNull();
+
+    // Another (closed) tab left a pending put journal behind.
+    const otherSlot = 'blanklearn-journal:v1:othertab1:blanklearn%3Anotes%3Av1';
+    localStorage.setItem(
+      otherSlot,
+      JSON.stringify({ v: 1, writer: 'othertab1', seq: 1, time: Date.now(), op: 'put', key: NOTES_KEY, value: '[{"id":"note9999","body":"resurrect"}]', base: null })
+    );
+
+    const { deleteAllData } = await import('../../src/client/backup');
+    deleteAllData(storage.clientStorage);
+
+    // Synchronously after the call: this tab's clear journal exists and the
+    // other tab's pending put is forgotten, not the other way round.
+    const journalOps: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith('blanklearn-journal:v1:')) continue;
+      journalOps.push((JSON.parse(localStorage.getItem(key)!) as { op: string }).op);
+    }
+    expect(journalOps).toContain('clear');
+    expect(localStorage.getItem(otherSlot)).toBeNull();
+
+    // The tab "crashes" before the queued wipe lands; the clear replays.
+    const transaction = IDBDatabase.prototype.transaction;
+    const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, storeNames: string | Iterable<string>, mode?: IDBTransactionMode, options?: IDBTransactionOptions) {
+      if (mode === 'readwrite') throw new DOMException('IndexedDB is full', 'QuotaExceededError');
+      return transaction.call(this, storeNames, mode, options);
+    });
+    try {
+      await storage.flushClientStorage();
+    } finally {
+      spy.mockRestore();
+    }
+    vi.resetModules();
+    const restarted = await import('../../src/client/clientStorage');
+    await restarted.initClientStorage();
+    expect(restarted.clientStorage.getItem(NOTES_KEY)).toBeNull();
+    expect(await rawValue(NOTES_KEY)).toBeNull();
+  }, 30_000);
+
   it('journal replay does not overwrite a newer committed row (#10)', async () => {
     const KEY = 'blanklearn:replay-guard:v1';
     vi.resetModules();

@@ -5,7 +5,7 @@
  * hold only 4 KB). AI keys are never in browser key/value storage, so never in a backup.
  */
 
-import { clientStorage, forgetClientStorageJournals, replaceClientStorageEntries } from './clientStorage';
+import { clearAllClientStorageEntries, clientStorage, forgetClientStorageJournals, replaceClientStorageEntries } from './clientStorage';
 import { parseDeck } from './decks';
 import { parseFolder } from './folders';
 import { parseNote } from './notes';
@@ -327,10 +327,17 @@ export async function restoreFullBackup(backup: FullBackup, store: StorageLike |
 
 /** Remove every BlankLearn key from this browser. */
 export function deleteAllData(store: StorageLike | null = storage()): void {
-  for (const key of ownKeys(store)) store?.removeItem(key);
-  // Pending write journals from closed tabs would replay the deleted data on
-  // the next launch, so they go with it (this tab's own are cleared on commit).
-  if (store === clientStorage) forgetClientStorageJournals();
+  if (store === clientStorage) {
+    // Journaled clear (#11): the wipe is durable from this line on, even if
+    // the tab closes before its queued commit lands. Other tabs' pending
+    // journals are forgotten inside; this tab's clear slot stays until then.
+    clearAllClientStorageEntries();
+  } else {
+    for (const key of ownKeys(store)) store?.removeItem(key);
+    // Pending write journals from closed tabs would replay the deleted data on
+    // the next launch, so they go with it (this tab's own are cleared on commit).
+    forgetClientStorageJournals();
+  }
   // Chat picture blobs live in their own database; free them too (loaded lazily to keep this module light).
   void import('./ai/chatImages')
     .then((m) => m.clearAllChatImages())

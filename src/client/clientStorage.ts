@@ -218,18 +218,22 @@ function clearJournalEntriesBefore(cutoff: number): void {
 }
 
 /** Drop every pending write journal, including other tabs'. Deleted data must not replay back. */
-export function forgetClientStorageJournals(): void {
+function forgetJournalSlotsExcept(keep: ReadonlySet<string>): void {
   const local = nativeLocalStorage();
   if (!local) return;
   for (let i = local.length - 1; i >= 0; i -= 1) {
     const key = local.key(i);
-    if (!key?.startsWith(JOURNAL_PREFIX)) continue;
+    if (!key?.startsWith(JOURNAL_PREFIX) || keep.has(key)) continue;
     try {
       local.removeItem(key);
     } catch {
       // Best effort.
     }
   }
+}
+
+export function forgetClientStorageJournals(): void {
+  forgetJournalSlotsExcept(new Set());
 }
 
 function parseJournal(key: string, text: string): { id: string; entry: JournalOperation } | null {
@@ -997,6 +1001,40 @@ export async function replaceClientStorageEntries(entries: Record<string, string
       cache.set(key, value);
       durableValues.set(key, value);
     });
+    broadcastReplace();
+  });
+}
+
+/**
+ * Delete every entry on behalf of "Delete everything" (#11). Other tabs'
+ * pending journals are forgotten, but this tab's clear journal stays until
+ * the wipe commits: closing the tab before the flush replays the clear on
+ * the next launch instead of resurrecting the library from the uncommitted
+ * removes. In localStorage mode the removes are synchronous already.
+ */
+export function clearAllClientStorageEntries(): void {
+  if (mode === 'localstorage') {
+    const local = nativeLocalStorage();
+    if (local) {
+      const keys: string[] = [];
+      for (let i = 0; i < local.length; i += 1) {
+        const key = local.key(i);
+        if (key?.startsWith(PREFIX)) keys.push(key);
+      }
+      for (const key of keys) clientStorage.removeItem(key);
+    }
+    forgetClientStorageJournals();
+    return;
+  }
+  const journalId = writeJournal({ op: 'clear', key: '' });
+  pendingWriteByKey.clear(); // queued puts are superseded by the wipe
+  forgetJournalSlotsExcept(new Set(journalId));
+  cache.clear();
+  broadcast(null, null);
+  enqueue('', async () => {
+    await replaceRaw([]);
+    durableValues.clear();
+    clearJournalEntry(journalId);
     broadcastReplace();
   });
 }
