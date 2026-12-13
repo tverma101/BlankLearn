@@ -1,0 +1,226 @@
+/* Bond Lab: a lab bench of puzzle pieces. Term pieces carry a tab and
+   definition pieces a matching socket (the same connector on every piece, so
+   the shape never gives the answer away). Colours come from styles.css
+   variables; the element tiles are the only fixed colours, chosen to read in
+   both themes. */
+
+.bonds-game { --c: var(--mint); }
+
+.bonds-temp { font-size: 28px; font-variant-numeric: tabular-nums; }
+.bonds-cue { min-height: 1.4em; }
+.bonds-area-title {
+  margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--fg-2);
+}
+.bonds-hint { margin: 0; color: var(--fg-3); }
+.bonds-hint kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 4px;
+  background: var(--card-strong);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+/* The heat gauge: 25 °C to 100 °C, ticks where bond orders give way. */
+.bonds-heat { display: flex; flex-direction: column; gap: 8px; }
+.bonds-gauge {
+  position: relative;
+  height: 18px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+}
+.bonds-gauge-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--sky), var(--amber), var(--rose));
+  transition: width 160ms linear;
+}
+.bonds-game.is-calm .bonds-gauge-fill { transition: none; }
+.bonds-gauge-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--fg);
+  opacity: 0.55;
+}
+.bonds-heat-note { margin: 0; }
+
+/* Pieces on the bench. */
+.bonds-bench {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 14px 10px;
+}
+.bonds-bench-empty { grid-column: 1 / -1; margin: 0; }
+.bond-piece {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 92px;
+  padding: 22px 12px 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--fg);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  touch-action: none;
+  transition: box-shadow 120ms ease, background-color 120ms ease;
+}
+.bond-piece:hover { box-shadow: inset 0 0 0 1px var(--fg-2); }
+.bond-piece:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
+.bond-piece.is-selected { background: var(--soft); box-shadow: inset 0 0 0 2px var(--c); }
+.bond-piece.is-hover { box-shadow: inset 0 0 0 2px var(--fg-2); }
+.bond-piece.is-wrong { background: var(--bad-bg); box-shadow: inset 0 0 0 2px var(--bad); animation: bond-repel 500ms ease; }
+.bond-piece.is-scattered { animation: bond-pop 650ms ease; }
+.bond-piece.is-dragging {
+  z-index: 5;
+  pointer-events: none;
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.25), inset 0 0 0 2px var(--c);
+}
+/* The one shared connector: a tab on term pieces, a socket on definition pieces. */
+.bond-piece.is-term::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: -9px;
+  width: 18px;
+  height: 18px;
+  margin-top: -9px;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.bond-piece.is-definition::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 5px;
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: var(--card-strong);
+  box-shadow: inset 0 0 0 1px var(--line-strong), inset 0 2px 3px rgb(0 0 0 / 0.18);
+}
+@keyframes bond-repel {
+  0% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  55% { transform: translateX(5px); }
+  80% { transform: translateX(-3px); }
+  100% { transform: translateX(0); }
+}
+@keyframes bond-pop {
+  0% { transform: scale(0.82); opacity: 0.4; }
+  60% { transform: scale(1.04); opacity: 1; }
+  100% { transform: scale(1); }
+}
+.bonds-game.is-calm .bond-piece.is-wrong,
+.bonds-game.is-calm .bond-piece.is-scattered { animation: none; }
+
+.bond-tile {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  font: 700 11px/1 var(--font-mono);
+  background: var(--c);
+  color: var(--on-mode);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.18);
+}
+.bond-piece-side {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.bond-piece-text {
+  display: -webkit-box;
+  max-width: 100%;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font: 500 14px/1.4 var(--font-body);
+  color: var(--fg);
+}
+.bond-piece.is-term .bond-piece-text { font-weight: 600; }
+.bond-formula sub { font-size: 0.72em; }
+.bond-charge { font-size: 0.85em; }
+
+/* Bonded molecules in the tray. */
+.bonds-molecules { display: flex; flex-direction: column; gap: 10px; }
+.bond-molecule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.bond-mol-piece {
+  flex: 1 1 0;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: center;
+  font: 500 14px/1.4 var(--font-body);
+}
+.bond-mol-piece.is-term { font-weight: 600; }
+.bond-mol-link { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: none; }
+.bond-symbol { font: 700 22px/1 var(--font-mono); color: var(--fg); white-space: nowrap; }
+.bond-symbol.is-triple { color: var(--ok-ink); }
+.bond-symbol.is-hydrogen { color: var(--fg-3); border-bottom: 2px dotted var(--fg-3); }
+.bond-symbol-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.04em; color: var(--fg-3); white-space: nowrap; }
+
+/* Intro legend and done-screen weak list. */
+.bonds-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--fg-2);
+}
+.bonds-legend li { display: inline-flex; align-items: baseline; gap: 7px; }
+.bonds-legend .bond-symbol { font-size: 16px; }
+.bonds-weak-list { margin: 0; padding-left: 20px; font-size: 14px; overflow-wrap: anywhere; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bond-piece.is-wrong, .bond-piece.is-scattered { animation: none; }
+  .bonds-gauge-fill { transition: none; }
+}
+
+@media (max-width: 640px) {
+  .bonds-bench { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; }
+  .bond-piece { min-height: 86px; padding: 22px 10px 10px; }
+  .bond-piece-text { font-size: 13px; }
+  .bond-molecule { gap: 6px; padding: 8px 10px; }
+  .bond-mol-piece { font-size: 13px; }
+  .bond-symbol { font-size: 18px; }
+}
