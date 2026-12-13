@@ -61,18 +61,18 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | Big documents in one go | NotebookLM | Multi-part jobs finish; a single prompt is still bounded by the provider's context |
 | Replies that can't come back broken or cut off | | [#278](https://github.com/tverma101/BlankLearn/issues/278) |
 | Lecture recordings, YouTube, photos of notes | Knowt, Quizlet, Turbo | Have; photos and scanned PDFs to image models, recordings to audio models with the transcript saved as a note, YouTube links to Gemini (others paste a transcript) |
-| Tutor and answers that cite your notes, podcasts | NotebookLM, Quizlet | [#295](https://github.com/tverma101/BlankLearn/issues/295) |
+| Tutor and answers that cite your notes, podcasts | NotebookLM, Quizlet | Have; quotes checked against your notes, Tutor me, rubric marking as advice, audio overviews |
 
 ### Other people
 
 | Feature | Who has it | BlankLearn |
 |---|---|---|
-| Accounts and sync across devices | all | [#290](https://github.com/tverma101/BlankLearn/issues/290) |
+| Accounts and sync across devices | all | Next: individual accounts, passkeys and email links, [#290](https://github.com/tverma101/BlankLearn/issues/290) |
 | Share links | Quizlet, Anki, Knowt | Have by URL, no account or server; public library stays [#291](https://github.com/tverma101/BlankLearn/issues/291) |
-| Classes and assignments | Quizlet, Knowt | [#292](https://github.com/tverma101/BlankLearn/issues/292) |
-| Live games | Quizlet Live, Kahoot, Blooket, Gimkit | [#293](https://github.com/tverma101/BlankLearn/issues/293) |
+| Classes and assignments | Quizlet, Knowt | Not planned ([#292](https://github.com/tverma101/BlankLearn/issues/292)) |
+| Live games | Quizlet Live, Kahoot, Blooket, Gimkit | Not planned ([#293](https://github.com/tverma101/BlankLearn/issues/293)) |
 | Works offline, installs like an app | Quizlet, Anki | Have after one online visit; AI still needs its provider |
-| Browser extension, phone apps, Canvas and Google Classroom | Knowt, Quizlet | [#296](https://github.com/tverma101/BlankLearn/issues/296) |
+| Browser extension, phone apps, Canvas and Google Classroom | Knowt, Quizlet | Not planned ([#296](https://github.com/tverma101/BlankLearn/issues/296)); the site installs like an app |
 | Millions of ready-made sets | Quizlet | Can't copy; other people's work. Import plus #291 is the answer |
 | Textbook solutions | Quizlet | Can't copy; licensed. #295 explains a problem you paste instead |
 
@@ -80,23 +80,26 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 
 | Phase | What you get | Issues |
 |---|---|---|
-| 1. Solid base | Room for large libraries, safer saves, real browser tests | #275, #276, #277, #282 |
+| 1. Solid base | Room for large libraries, safer saves, real browser tests | #275, #276, #277, #282 (#275, #276 done) |
 | 2. AI that never fumbles | Reliable replies, big files, missed questions come back | #278, #279, #281 (#280 done) |
 | 3. Best solo study tool | Imports, FSRS, audio, images, games, printing, offline | #283 to #289 |
-| 4. Smarter sources | Recordings, YouTube, photos, cited tutor | #294, #295 |
-| 5. Together | Accounts, sharing, classes, live games, phone and extension | #290 to #293, #296 |
+| 4. Smarter sources | Recordings, YouTube, photos, cited tutor | Done (#294, #295) |
+| 5. Together | Accounts and sync, then a public library of shared sets | #290, #291 |
 
-Phases 2 and 3 can run side by side once #275 and #276 land. Everything else
-in phase 5 waits on #290, which waits for the real website and #276.
-Share-by-link (the first step of #291) needs no account and ships ahead of
-it; the public library still waits.
+Phases 2 and 3 can run side by side now that #275 and #276 have landed.
+Accounts (#290) are next: stable set ids (#276) and the IndexedDB library
+with its change counter (#275) are in, and the site is live. Share-by-link
+(the first step of #291) needs no account and has shipped; the public
+library waits on accounts.
 
 ## Decisions made (2026-12-10)
 
 - **[#280](https://github.com/tverma101/BlankLearn/issues/280): remember the AI
   key. Yes, done.** Encrypted on the device; see
   [`SECURITY_MODEL.md`](SECURITY_MODEL.md).
-- **[#290](https://github.com/tverma101/BlankLearn/issues/290): accounts. Yes, later.**
+- **[#290](https://github.com/tverma101/BlankLearn/issues/290): accounts. Yes, now
+  (updated 2026-12-12).** Individual accounts only: no classes, schools or
+  shared workspaces.
   They stay optional: everything that works today keeps working signed out.
   - Runs on the existing Worker with a D1 database, so there is no new server.
   - First version: sign in, sync the library, sign out, download my data,
@@ -105,5 +108,11 @@ it; the public library still waits.
   - AI keys never leave the device, signed in or not.
   - Starts after #276 (stable set ids): sync needs ids that don't change when
     a set is edited.
-  - **On hold until there is a real website.** For now people self-host, which
-    needs no sign-in. Google sign-in is the plan for the website, not before.
+  - Sign in with a passkey, or with a one-time link sent by email. No
+    passwords. (This replaces the earlier plan of Google sign-in.)
+  - No longer on hold: the site is live, and work starts now that #275 is in.
+- **Not planned (2026-12-11 and 2026-12-12):** classes and assignments
+  ([#292](https://github.com/tverma101/BlankLearn/issues/292)), live class games
+  ([#293](https://github.com/tverma101/BlankLearn/issues/293)), and the browser
+  extension, phone apps and school systems such as Canvas and Google Classroom
+  ([#296](https://github.com/tverma101/BlankLearn/issues/296)).
