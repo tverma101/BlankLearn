@@ -174,6 +174,11 @@ describe('share links', () => {
     expect(sharedItemHasMedia({ kind: 'note', title: 't', body: '![alt](media:abc12345)' })).toBe(true);
     expect(sharedItemHasMedia(NOTE)).toBe(false);
     expect(sharedItemHasMedia({ ...QUIZ, questions: [{ prompt: '![a](media:zz9999zz)', choices: ['a', 'b'], answer: 0, why: '' }] })).toBe(true);
+    // Prose naming an id is not a picture: it survives the trip intact (#9).
+    expect(sharedItemHasMedia({ kind: 'note', title: 't', body: 'write media:abc12345 in your notes' })).toBe(false);
+    expect(sharedItemHasMedia({ kind: 'note', title: 't', body: 'the id media:abc12345#200,300 is mentioned' })).toBe(false);
+    // An occlusion reference is a real image reference.
+    expect(sharedItemHasMedia({ kind: 'note', title: 't', body: '![occlusion](media:abc12345#10,20,30,40)' })).toBe(true);
   });
 
   it('saves shared notes, quizzes and decks as new copies with fresh ids', () => {

@@ -276,9 +276,15 @@ export function decodeSharePayload(payload: string): ShareDecodeResult {
   return item ? { ok: true, item } : fail('invalid-content');
 }
 
-/** Whether the item's text points at pictures stored on this device (`media:…`), which a link cannot carry. */
+/**
+ * Whether the item's text points at pictures stored on this device, which a
+ * link cannot carry. Only a real Markdown image reference counts — the same
+ * shape the media store resolves (`mediaIdsIn`) — so prose that merely
+ * names an id (`write media:abc12345 in your notes`) keeps its text intact
+ * on import and must not raise the warning (#9).
+ */
 export function sharedItemHasMedia(item: SharedItem): boolean {
-  const pattern = /\bmedia:[a-z0-9]{6,24}\b/;
+  const pattern = /!\[[^\]]*\]\(media:[a-z0-9]{6,24}(?:#[^)\s]+)?\)/;
   switch (item.kind) {
     case 'set':
       return pattern.test(item.sourceMarkdown);
