@@ -60,15 +60,22 @@ async function inflateRaw(data: Uint8Array, limit: number): Promise<Uint8Array> 
     .getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > limit) {
-      await reader.cancel();
-      throw new ImportFileError('is too large once unpacked');
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > limit) {
+        await reader.cancel();
+        throw new ImportFileError('is too large once unpacked');
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } catch (err) {
+    // A damaged deflate stream surfaces as a bare stream TypeError; keep the
+    // ImportFileError contract every other unreadable zip already follows.
+    if (err instanceof ImportFileError) throw err;
+    throw new ImportFileError("isn't a readable zip file");
   }
   const out = new Uint8Array(total);
   let at = 0;
@@ -386,18 +393,68 @@ const NAMED_ENTITIES: Record<string, string> = {
   NAMED_ENTITIES.Thorn = String.fromCodePoint(0xde);
 }
 
+// Greek letters, maths symbols, arrows and common symbols decks use for
+// science text (&alpha;, &infin;, &rarr;…), by code point so the table
+// stays readable. Keys keep their case, like the Latin-1 names above.
+const EXTRA_ENTITY_CODEPOINTS: Record<string, number> = {
+  Alpha: 0x391, Beta: 0x392, Gamma: 0x393, Delta: 0x394, Epsilon: 0x395, Zeta: 0x396, Eta: 0x397, Theta: 0x398,
+  Iota: 0x399, Kappa: 0x39a, Lambda: 0x39b, Mu: 0x39c, Nu: 0x39d, Xi: 0x39e, Omicron: 0x39f, Pi: 0x3a0, Rho: 0x3a1,
+  Sigma: 0x3a3, Tau: 0x3a4, Upsilon: 0x3a5, Phi: 0x3a6, Chi: 0x3a7, Psi: 0x3a8, Omega: 0x3a9,
+  alpha: 0x3b1, beta: 0x3b2, gamma: 0x3b3, delta: 0x3b4, epsilon: 0x3b5, zeta: 0x3b6, eta: 0x3b7, theta: 0x3b8,
+  iota: 0x3b9, kappa: 0x3ba, lambda: 0x3bb, mu: 0x3bc, nu: 0x3bd, xi: 0x3be, omicron: 0x3bf, pi: 0x3c0, rho: 0x3c1,
+  sigmaf: 0x3c2, sigma: 0x3c3, tau: 0x3c4, upsilon: 0x3c5, phi: 0x3c6, chi: 0x3c7, psi: 0x3c8, omega: 0x3c9,
+  thetasym: 0x3d1, upsih: 0x3d2, varphi: 0x3d5, piv: 0x3d6, varepsilon: 0x3f5, varrho: 0x3f1,
+  forall: 0x2200, part: 0x2202, exist: 0x2203, empty: 0x2205, nabla: 0x2207, isin: 0x2208, notin: 0x2209, ni: 0x220b,
+  prod: 0x220f, sum: 0x2211, minus: 0x2212, lowast: 0x2217, radic: 0x221a, prop: 0x221d, infin: 0x221e, ang: 0x2220,
+  angle: 0x2220, and: 0x2227, or: 0x2228, cap: 0x2229, cup: 0x222a, int: 0x222b, there4: 0x2234, sim: 0x223c,
+  cong: 0x2245, asymp: 0x2248, ne: 0x2260, equiv: 0x2261, le: 0x2264, ge: 0x2265, sub: 0x2282, sup: 0x2283,
+  nsub: 0x2284, sube: 0x2286, supe: 0x2287, oplus: 0x2295, otimes: 0x2297, perp: 0x22a5, sdot: 0x22c5, mid: 0x2223,
+  lceil: 0x2308, rceil: 0x2309, lfloor: 0x230a, rfloor: 0x230b, lang: 0x27e8, rang: 0x27e9, loz: 0x25ca,
+  aleph: 0x2135, beth: 0x2136, gimel: 0x2137, daleth: 0x2138, wp: 0x2118, weierp: 0x2118, Re: 0x211c, Im: 0x2111,
+  ohm: 0x2126, Ohm: 0x2126, mho: 0x2127, ell: 0x2113, hslash: 0x210f, fnof: 0x192, angst: 0xc5,
+  larr: 0x2190, uarr: 0x2191, rarr: 0x2192, darr: 0x2193, harr: 0x2194, crarr: 0x21b5,
+  lArr: 0x21d0, uArr: 0x21d1, rArr: 0x21d2, dArr: 0x21d3, hArr: 0x21d4,
+  spades: 0x2660, clubs: 0x2663, hearts: 0x2665, diams: 0x2666, starf: 0x2605, star: 0x2606, check: 0x2713,
+  ensp: 0x2002, emsp: 0x2003, thinsp: 0x2009, zwnj: 0x200c, zwj: 0x200d, lrm: 0x200e, rlm: 0x200f,
+  not: 0xac, lowbar: 0x5f, bsol: 0x5c, sol: 0x2f, colon: 0x3a, comma: 0x2c, period: 0x2e, excl: 0x21, quest: 0x3f,
+  commat: 0x40, lsqb: 0x5b, lbrack: 0x5b, rsqb: 0x5d, rbrack: 0x5d, lcub: 0x7b, lbrace: 0x7b, rcub: 0x7d, rbrace: 0x7d,
+  Hat: 0x5e, oline: 0x203e, frasl: 0x2044
+};
+for (const [name, code] of Object.entries(EXTRA_ENTITY_CODEPOINTS)) {
+  NAMED_ENTITIES[name] = String.fromCodePoint(code);
+}
+
 const decodeEntities = (text: string): string =>
-  text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, body: string) => {
+  text.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (whole, body: string) => {
+    // Surrogate and out-of-range code points have no character: keep the
+    // reference as written rather than storing a lone surrogate.
+    const usable = (code: number) => code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff);
     if (body.startsWith('#x') || body.startsWith('#X')) {
       const code = parseInt(body.slice(2), 16);
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+      return usable(code) ? String.fromCodePoint(code) : whole;
     }
     if (body.startsWith('#')) {
       const code = parseInt(body.slice(1), 10);
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+      return usable(code) ? String.fromCodePoint(code) : whole;
     }
     return NAMED_ENTITIES[body] ?? NAMED_ENTITIES[body.toLowerCase()] ?? whole;
   });
+
+/** A real tag: `<` plus a letter (or `/`, `!`, `?` opener). Plain `< b` or `<3` text is not a tag. */
+const TAG_STRIP = /<!--[\s\S]*?-->|<\/?[a-zA-Z][^>]*>|<![^>]*>|<\?[^>]*>/g;
+
+/** `<code>` inner HTML → text: line breaks stay breaks, other tags go, entities decode. */
+const codeSpanText = (inner: string): string =>
+  decodeEntities(
+    inner
+      .replace(/<br\b[^>]*>/gi, '\n')
+      .replace(/<\/(?:p|div|li|tr|h[1-6])\s*>/gi, '\n')
+      .replace(/<(?:p|div)\b[^>]*>/gi, '\n')
+      .replace(TAG_STRIP, '')
+  )
+    .replace(/\r\n?/g, '\n')
+    .replace(/^(\s*\n)+/, '')
+    .replace(/(\n\s*)+$/, '');
 
 /** Anki field HTML → card text: breaks become spaces, images stay named, other tags go. */
 export function ankiHtmlToText(html: string): string {
@@ -408,7 +465,10 @@ export function ankiHtmlToText(html: string): string {
     codeSpans.push(inner);
     return `\u0000${codeSpans.length - 1}\u0000`;
   });
-  const withImages = stashed.replace(/<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/gi, (_m, a, b, c) => {
+  // Sound references have no text form here; the files themselves are
+  // listed as skipped media by `parseAnkiPackage`.
+  const withoutSounds = stashed.replace(/\[sound:[^\]]*\]/g, ' ');
+  const withImages = withoutSounds.replace(/<img\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/gi, (_m, a, b, c) => {
     const src = decodeEntities(String(a ?? b ?? c ?? '')).split('/').pop() ?? '';
     return src ? ` [image: ${src}] ` : ' ';
   });
@@ -419,14 +479,19 @@ export function ankiHtmlToText(html: string): string {
     // understands; the generic tag strip below would drop it silently.
     .replace(/<(?:b|strong)\b[^>]*>([\s\S]*?)<\/(?:b|strong)>/gi, (_m, inner: string) => `**${inner}**`)
     .replace(/<(?:i|em)\b[^>]*>([\s\S]*?)<\/(?:i|em)>/gi, (_m, inner: string) => `*${inner}*`)
-    .replace(/<[^>]*>/g, '');
+    .replace(TAG_STRIP, '');
   // Anki MathJax uses \(…\) and \[…\]; cards render $…$ and $$…$$.
   const math = decodeEntities(text)
     .replace(/\\\[([\s\S]*?)\\\]/g, (_m, body: string) => `$$${body}$$`)
     .replace(/\\\(([\s\S]*?)\\\)/g, (_m, body: string) => `$${body}$`);
-  const restored = math.replace(/\u0000(\d+)\u0000/g, (_m, at: string) =>
-    decodeEntities((codeSpans[Number(at)] ?? '').replace(/<[^>]*>/g, ''))
-  );
+  const restored = math.replace(/\u0000(\d+)\u0000/g, (_m, at: string) => {
+    const code = codeSpanText(codeSpans[Number(at)] ?? '');
+    if (!code) return '';
+    // Multi-line code keeps its breaks as a fenced block (which card-field
+    // cleaning preserves); a code span holding a fence marker stays plain
+    // text rather than breaking the fence. Single-line code stays plain.
+    return code.includes('\n') && !code.includes('```') && !code.includes('~~~') ? `\n\`\`\`\n${code}\n\`\`\`\n` : code;
+  });
   return cleanCardField(restored);
 }
 
@@ -544,6 +609,24 @@ export async function parseAnkiPackage(
     if (entry.name === collection.name || entry.name === 'media') continue;
     skipped.push({ name: mediaNames.get(entry.name) ?? entry.name, reason: 'media files are not imported' });
   }
+  // `[sound:…]` references name media the same way images do. List each
+  // referenced file that the zip entries above did not already list, so a
+  // sound the package carries is counted once, not twice.
+  {
+    const listed = new Set(skipped.map((item) => item.name));
+    const soundNames = new Set<string>();
+    for (const note of notes.values()) {
+      for (const field of note.fields) {
+        for (const match of field.matchAll(/\[sound:([^\]]+)\]/g)) {
+          const name = (match[1] ?? '').trim().split('/').pop() ?? '';
+          if (name) soundNames.add(name);
+        }
+      }
+    }
+    for (const name of soundNames) {
+      if (!listed.has(name)) skipped.push({ name, reason: 'media files are not imported' });
+    }
+  }
 
   const cardsByNote = new Map<number, AnkiCardRef[]>();
   const missingNotes = new Set<number>();
@@ -643,7 +726,9 @@ export async function parseAnkiPackage(
 // ── Markdown-export zips (Obsidian, Notion) ───────────────────────────────────
 
 const MARKDOWN_FILE = /\.(md|markdown)$/i;
-const cleanPathPart = (part: string) => part.replace(/\s+/g, ' ').trim().slice(0, 60);
+/** Slice by code point, so a cap landing inside an emoji never stores half of it. */
+const sliceCodePoints = (s: string, length: number) => [...s].slice(0, length).join('');
+const cleanPathPart = (part: string) => sliceCodePoints(part.replace(/\s+/g, ' ').trim(), 60);
 
 /** A Markdown-export zip → one note per file, folders kept as the note's path. */
 export async function parseMarkdownZip(
@@ -713,7 +798,7 @@ export async function parseMarkdownZip(
       .replace(MARKDOWN_FILE, '')
       // Notion appends a 32-hex page id to file names ("Geography abc123…").
       .replace(/\s+[0-9a-f]{32}$/i, '');
-    const title = (heading ? heading.replace(/\s+/g, ' ').trim() : cleanPathPart(stem)).slice(0, 120) || 'Untitled note';
+    const title = sliceCodePoints(heading ? heading.replace(/\s+/g, ' ').trim() : cleanPathPart(stem), 120) || 'Untitled note';
     notes.push({ title, body, folderPath: parts.slice(0, -1).map(cleanPathPart).filter(Boolean) });
   }
   return { notes, skipped };

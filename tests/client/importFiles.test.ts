@@ -239,11 +239,45 @@ describe('Anki .apkg import (issue #283)', () => {
     expect(ankiHtmlToText('<code>\\(not math\\)</code>')).toBe('\\(not math\\)');
   });
 
+  it('keeps plain-text angle brackets and only strips tag-shaped markup', () => {
+    expect(ankiHtmlToText('a < b and c > d')).toBe('a < b and c > d');
+    expect(ankiHtmlToText('I <3 this and a < b > c')).toBe('I <3 this and a < b > c');
+    expect(ankiHtmlToText('<span class="x">kept</span> <!-- gone -->text')).toBe('kept text');
+    expect(ankiHtmlToText('&lt;tag&gt; shown as text')).toBe('<tag> shown as text');
+  });
+
+  it('keeps line breaks inside multiline code as a fenced block', () => {
+    expect(ankiHtmlToText('<code>let a = 1;<br>let b = 2;</code>')).toBe('```\nlet a = 1;\nlet b = 2;\n```');
+    expect(ankiHtmlToText('<code>line1<br/>line2</code> after')).toBe('```\nline1\nline2\n```\nafter');
+    expect(ankiHtmlToText('<code>if (a < b) { run(); }</code>')).toBe('if (a < b) { run(); }');
+  });
+
+  it('decodes Greek and math named entities and digit entities', () => {
+    expect(ankiHtmlToText('&alpha; &beta; &gamma; &theta; &lambda; &mu; &pi; &sigma; &omega; &Alpha; &Omega;')).toBe(
+      'α β γ θ λ μ π σ ω Α Ω'
+    );
+    expect(ankiHtmlToText('&infin; &sum; &prod; &radic; &ne; &le; &ge; &minus; &rarr; &larr; &forall; &isin; &int;')).toBe(
+      '∞ ∑ ∏ √ ≠ ≤ ≥ − → ← ∀ ∈ ∫'
+    );
+    expect(ankiHtmlToText('&frac12; &sup2; &sup3;')).toBe('½ ² ³');
+    expect(ankiHtmlToText('&#55296; &#xD800;')).toBe('&#55296; &#xD800;');
+  });
+
+  it('drops [sound:] references from card text', () => {
+    expect(ankiHtmlToText('Listen [sound:pronounce.mp3] now')).toBe('Listen now');
+    expect(ankiHtmlToText('[sound:a.mp3]word[sound:b.mp3]')).toBe('word');
+  });
+
   it('fails safely on malformed files', async () => {
     await expect(parseImportZip(enc.encode('not a zip'))).rejects.toBeInstanceOf(ImportFileError);
     await expect(parseAnkiPackage(storedZip({ 'readme.txt': 'hello' }))).rejects.toThrow("isn't an Anki .apkg file");
     await expect(parseAnkiPackage(storedZip({ 'collection.anki2': 'SQLite format 3 is a lie' }))).rejects.toThrow("couldn't be read as an Anki deck");
     await expect(parseImportZip(storedZip({ 'a.txt': 'hello' }))).rejects.toThrow("isn't an Anki .apkg file or a Markdown-export zip");
+    // A damaged deflate stream is a readable-zip ImportFileError, never a bare stream TypeError.
+    const garbage = new Uint8Array(32).fill(0x07);
+    await expect(
+      parseAnkiPackage(craftedZip([{ name: 'collection.anki2', data: garbage, method: 8 }, { name: 'media', data: enc.encode('{}') }]))
+    ).rejects.toThrow("isn't a readable zip file");
   });
 
   it('enforces the file and unpacked size guards from SECURITY_MODEL', async () => {
@@ -255,6 +289,12 @@ describe('Anki .apkg import (issue #283)', () => {
 });
 
 describe('Markdown-export zip import (Obsidian, Notion)', () => {
+  it('caps titles by code point so an emoji at the boundary stays whole', async () => {
+    const bytes = zipSync({ 'Emoji.md': enc.encode(`# ${'a'.repeat(119)}😀tail\n\nBody text.`) });
+    const { notes } = await parseMarkdownZip(bytes);
+    expect(notes[0]?.title).toBe(`${'a'.repeat(119)}😀`);
+  });
+
   it('makes one note per file with folders kept, and lists what it skipped', async () => {
     const { notes, skipped } = await parseMarkdownZip(fixture('obsidian-vault.zip'));
     expect(notes.map((n) => ({ title: n.title, folderPath: n.folderPath }))).toEqual([
@@ -466,7 +506,7 @@ describe('one damaged entry does not abort the whole zip import (MEDIUM 3)', () 
     ]);
     const { notes, skipped } = await parseMarkdownZip(bytes);
     expect(notes.map((n) => n.title)).toEqual(['Before', 'After']);
-    expect(skipped).toEqual([{ name: 'broken.md', reason: "couldn't be read (its zip entry is damaged)" }]);
+    expect(skipped).toEqual([{ name: 'broken.md', reason: "isn't a readable zip file" }]);
   });
 });
 
@@ -611,5 +651,32 @@ describe('a note with two cards in one deck imports both (LOW 1)', () => {
     const { groups, skipped } = await parseAnkiPackage(apkg, 'custom');
     expect(groups[0]?.cards).toEqual([{ term: 'Hase', definition: 'rabbit' }]);
     expect(skipped).toEqual([{ name: 'Hase', reason: "card 2 uses a template BlankLearn can't read" }]);
+  });
+
+  it('lists [sound:] files in the skipped-media list, once', async () => {
+    const model = {
+      flds: [
+        { name: 'Front', ord: 0 },
+        { name: 'Back', ord: 1 }
+      ],
+      tmpls: [
+        { name: 'Card 1', ord: 0, qfmt: '{{Front}}', afmt: '{{FrontSide}}<hr id="answer">{{Back}}' },
+        { name: 'Card 2', ord: 1, qfmt: '{{Back}}', afmt: '{{FrontSide}}<hr id="answer">{{Front}}' }
+      ]
+    };
+    const fields = ['Listen [sound:pronounce.mp3]', 'Audio word'];
+    const { groups, skipped } = await parseAnkiPackage(twoCardApkg(model, fields), 'sound');
+    expect(groups[0]?.cards).toEqual([
+      { term: 'Listen', definition: 'Audio word' },
+      { term: 'Audio word', definition: 'Listen' }
+    ]);
+    expect(skipped).toEqual([{ name: 'pronounce.mp3', reason: 'media files are not imported' }]);
+
+    // When the .apkg does carry the sound file, it is still listed only once.
+    const files = unzipSync(twoCardApkg(model, fields));
+    files['media'] = enc.encode(JSON.stringify({ '0': 'pronounce.mp3' }));
+    files['0'] = enc.encode('fake mp3 bytes');
+    const again = await parseAnkiPackage(zipSync(files), 'sound');
+    expect(again.skipped).toEqual([{ name: 'pronounce.mp3', reason: 'media files are not imported' }]);
   });
 });
