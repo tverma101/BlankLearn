@@ -261,6 +261,11 @@ describe('answersMatch: exact normalized matching', () => {
     expect(answersMatch('1,000', '1000')).toBe(true);
   });
 
+  it('strips a leading backtick like other edge quotes', () => {
+    expect(answersMatch('`code`', 'code')).toBe(true);
+    expect(answersMatch('code', '`code`')).toBe(true);
+  });
+
   it('rejects empty submissions', () => {
     expect(answersMatch('water', '')).toBe(false);
     expect(answersMatch('water', '   ')).toBe(false);

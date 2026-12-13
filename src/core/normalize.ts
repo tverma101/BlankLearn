@@ -324,7 +324,7 @@ function isStrippableEdgePunctuation(ch: string): boolean {
 
 const LEADING_STRIP_CHARS = new Set([
   '"', "'", '\u2018', '\u2019', '\u201C', '\u201D', '\u00AB', '\u2039',
-  '(', '[', '{',
+  '(', '[', '{', '`',
 ]);
 
 function stripTrailingPunctuation(text: string): string {
