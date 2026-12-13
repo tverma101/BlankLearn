@@ -43,7 +43,17 @@ const MAX_LIBRARY_CHARS = 60_000_000;
 // whole source notes, so it gets the library cap too: dropping it on restore
 // would lose the learner's card edits along with the draft.
 const maxCharsFor = (key: string) =>
-  key === 'blanklearn:recent:v1' || key === 'blanklearn:notes:v1' || key === 'blanklearn:quizzes:v1' || key === 'blanklearn:decks:v1' || key.startsWith('blanklearn:set:v1:')
+  // Chat and Create histories grow without a library-style cap in the app
+  // itself, so the generic value cap would silently drop a long history.
+  key === 'blanklearn:recent:v1' ||
+  key === 'blanklearn:notes:v1' ||
+  key === 'blanklearn:quizzes:v1' ||
+  key === 'blanklearn:decks:v1' ||
+  key === 'blanklearn:chat:v1' ||
+  key === 'blanklearn:chat:v2' ||
+  key === 'blanklearn:create:v1' ||
+  key === 'blanklearn:create:v2' ||
+  key.startsWith('blanklearn:set:v1:')
     ? MAX_LIBRARY_CHARS
     : MAX_VALUE_CHARS;
 

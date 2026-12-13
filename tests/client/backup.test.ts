@@ -66,16 +66,18 @@ describe('full backup', () => {
         format: 'blanklearn-backup-v1',
         entries: {
           'blanklearn:chat:v2': big,
+          'blanklearn:speech:v1': big,
           'blanklearn:set:v1:abcd1234': big,
           'blanklearn:set:v1:ffffffff': big,
           'blanklearn:future-thing': 'x'
         }
       })
     );
-    // Set progress entries ride the library cap (a test draft carries the full
-    // notes); the chat entry past its cap and the unrecognised key are dropped.
-    expect(Object.keys(backup?.entries ?? {})).toEqual(['blanklearn:set:v1:abcd1234', 'blanklearn:set:v1:ffffffff']);
-    expect(droppedEntryLabels(backup?.dropped ?? [])).toEqual(['chat history', '1 unrecognised entry']);
+    // Set progress and chat histories ride the library cap (a test draft
+    // carries the full notes; chat has no app-side cap either); the speech
+    // entry past the generic cap and the unrecognised key are dropped.
+    expect(Object.keys(backup?.entries ?? {})).toEqual(['blanklearn:chat:v2', 'blanklearn:set:v1:abcd1234', 'blanklearn:set:v1:ffffffff']);
+    expect(droppedEntryLabels(backup?.dropped ?? [])).toEqual(['speech preferences', '1 unrecognised entry']);
     expect(droppedEntryLabels(['blanklearn:set:v1:abcd1234', 'blanklearn:set:v1:ffffffff'])).toEqual(['progress for 2 sets']);
     // Card images are recognised too, not reported as unrecognised entries.
     expect(droppedEntryLabels(['blanklearn:media:v1:abc12345'])).toEqual(['1 card image']);
@@ -90,7 +92,8 @@ describe('full backup', () => {
     const backup = parseFullBackup(
       JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:recent:v1': bigRecent, 'blanklearn:chat:v1': big } })
     );
-    expect(Object.keys(backup?.entries ?? {})).toEqual(['blanklearn:recent:v1']);
+    // Chat rides the library cap too (#6): its history has no app-side cap.
+    expect(Object.keys(backup?.entries ?? {})).toEqual(['blanklearn:recent:v1', 'blanklearn:chat:v1']);
   });
 
   it('restores a set progress entry over 2M characters, since a saved test draft carries the full notes (#275)', async () => {
