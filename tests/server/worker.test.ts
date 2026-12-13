@@ -46,11 +46,15 @@ const json = (value: unknown) => JSON.stringify(value);
 /** Sixty-card notes: an "all 60" practice test sits past the old 50-question limit. */
 const BIG_DECK_MARKDOWN = Array.from({ length: 60 }, (_v, i) => `- **Topic${i}x** means explanation number ${i} for lesson ${i}.`).join('\n');
 
+/** Past the 200-card cap: the reply must say so, identically on both servers. */
+const CAPPED_MARKDOWN = Array.from({ length: 205 }, (_v, i) => `- **Topic${i}x** means explanation number ${i} for lesson ${i}.`).join('\n');
+
 describe('Worker entry matches the Fastify server', () => {
   it.each<[string, Call]>([
     ['health', { method: 'GET', url: '/api/health' }],
     ['generate', { method: 'POST', url: '/api/generate', body: json({ sourceMarkdown: SAMPLE_MARKDOWN, difficulty: 50 }) }],
     ['cards', { method: 'POST', url: '/api/cards', body: json({ sourceMarkdown: SAMPLE_MARKDOWN }) }],
+    ['cards past the cap', { method: 'POST', url: '/api/cards', body: json({ sourceMarkdown: CAPPED_MARKDOWN }) }],
     ['test paper', { method: 'POST', url: '/api/test', body: json({ sourceMarkdown: SAMPLE_MARKDOWN, config: { count: 6, types: ['written', 'choice'], answerWith: 'term' }, seed: 'a' }) }],
     ['test paper all-deck 60', { method: 'POST', url: '/api/test', body: json({ sourceMarkdown: BIG_DECK_MARKDOWN, config: { count: 60, types: ['written', 'choice', 'true-false', 'matching'], answerWith: 'term' }, seed: 'a' }) }],
     ['test count above deck cap', { method: 'POST', url: '/api/test', body: json({ sourceMarkdown: BIG_DECK_MARKDOWN, config: { count: 201, types: ['written'], answerWith: 'term' }, seed: 'a' }) }],

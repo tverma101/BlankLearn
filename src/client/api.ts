@@ -224,11 +224,14 @@ function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise
 /** The notes plus the learner's card edits: everything the server needs to rebuild a set's cards. */
 export type StudySource = { sourceMarkdown: string; edits?: CardEdits };
 
-/** Cards carry both sides: flashcards need them (SEC-1). `droppedEdits` counts saved card edits that could not be applied. */
+/**
+ * Cards carry both sides: flashcards need them (SEC-1). `droppedEdits` counts saved card edits that could not be applied.
+ * Past the 200-card cap the reply also carries `totalCards` (how many cards the notes produce) and `truncated`.
+ */
 export function fetchCards(
   source: StudySource,
   signal?: AbortSignal
-): Promise<{ cards: StudyCard[]; droppedEdits?: { changed: number; added: number } }> {
+): Promise<{ cards: StudyCard[]; droppedEdits?: { changed: number; added: number }; totalCards?: number; truncated?: boolean }> {
   return postJson('/api/cards', source, signal);
 }
 

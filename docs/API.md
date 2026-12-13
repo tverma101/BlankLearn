@@ -45,7 +45,11 @@ generic-subject list (`process`, `thing`, `system`, `result`, `form`, `part`,
 `type`, `way`, and their plurals); an explicitly marked term (`**Process**`),
 list entry or table cell is still honoured.
 
-- `POST /api/cards` `{ sourceMarkdown, edits? }` → `{ cards }`. Each card has `id`,
+- `POST /api/cards` `{ sourceMarkdown, edits? }` → `{ cards }`. When the notes
+  produce more cards than the 200-card cap keeps, the reply also carries
+  `totalCards` (how many cards extraction produces before the cap) and
+  `truncated: true`, so the client can show the first 200 of the total instead
+  of stopping silently. Each card has `id`,
   `kind` (`definition` or `cloze`), `term`, `definition`, `context` and `line`.
   Both sides are included because flashcards and match show them. Cards
   inferred from prose come only from outside the parser's protected spans and

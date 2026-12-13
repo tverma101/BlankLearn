@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addedCardId, applyCardEdits, CLOZE_GAP, droppedEditCounts, extractCards, MAX_CARDS } from '../../src/core/facts';
+import { addedCardId, applyCardEdits, CLOZE_GAP, droppedEditCounts, extractCardFacts, extractCards, MAX_CARDS } from '../../src/core/facts';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 
 describe('extractCards', () => {
@@ -10,6 +10,15 @@ describe('extractCards', () => {
     expect(a.length).toBeGreaterThan(5);
     expect(new Set(a.map((c) => c.id)).size).toBe(a.length);
     for (const card of a) expect(card.id).toMatch(/^card_[0-9a-f]{16}$/);
+  });
+
+  it('counts cards past MAX_CARDS without keeping them, and never counts a duplicate twice', () => {
+    const lines = Array.from({ length: MAX_CARDS + 25 }, (_v, i) => `- **Topic${i}**: explanation number ${i} for lesson ${i}.`);
+    lines.push(lines[0]!);
+    const facts = extractCardFacts(lines.join('\n'));
+    expect(facts.cards).toHaveLength(MAX_CARDS);
+    expect(facts.totalCards).toBe(MAX_CARDS + 25);
+    expect(extractCardFacts(SAMPLE_MARKDOWN).totalCards).toBe(extractCards(SAMPLE_MARKDOWN).length);
   });
 
   it('turns "**Term** means X" into a definition card', () => {

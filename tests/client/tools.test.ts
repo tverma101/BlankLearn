@@ -228,6 +228,10 @@ describe('the tool registry (AI-5)', () => {
     expect(await runTool('create_set', { title: 'x', cards: Array.from({ length: LIMITS.newCards + 1 }, () => ({ term: 'a', definition: 'b' })) }, ctx)).toMatchObject({
       error: expect.stringMatching(/cards: /)
     });
+    // Past the cap the model is told to split the list, never silently trimmed.
+    expect(await runTool('create_set', { title: 'x', cards: Array.from({ length: LIMITS.newCards + 1 }, () => ({ term: 'a', definition: 'b' })) }, ctx)).toMatchObject({
+      error: expect.stringMatching(/200 cards.*split/i)
+    });
     expect(ctx.addCards).not.toHaveBeenCalled();
     expect(ctx.createSet).not.toHaveBeenCalled();
   });

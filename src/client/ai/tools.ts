@@ -139,7 +139,10 @@ const setIdSchema = z.string().regex(/^[0-9a-z]{1,40}$/, 'a set id from list_set
 const folderIdSchema = z.string().regex(/^[a-z0-9]{6,24}$/, 'a folder id from list_library');
 const itemIdSchema = z.string().regex(/^[a-z0-9]{1,40}$/, 'an id from list_library');
 const cardSchema = z.object({ term: z.string().trim().min(1).max(1_000), definition: z.string().trim().min(1).max(1_000) });
-const cardsSchema = z.array(cardSchema).min(1).max(LIMITS.newCards);
+const cardsSchema = z
+  .array(cardSchema)
+  .min(1)
+  .max(LIMITS.newCards, `${LIMITS.newCards} cards at most in one call — split larger lists into several calls, a set holds ${LIMITS.newCards} cards at most`);
 
 const SET_ID_JSON = { type: 'string', description: 'A set id from list_sets or search_sets.' };
 const FOLDER_ID_JSON = { type: 'string', description: 'A folder id from list_library. Leave out for no folder.' };
@@ -303,7 +306,7 @@ const getDashboard: RegisteredTool<Record<string, never>> = {
 const createSet: RegisteredTool<{ title: string; cards: CardPair[]; folderId?: string }> = {
   name: 'create_set',
   description:
-    'Save flashcards as a new study set, in a folder when you give one. To make a whole pack: create the folder first, then save the note, set and quiz into it with the folder id from the result.',
+    'Save flashcards as a new study set, in a folder when you give one. At most 200 cards per set: split a longer list into several sets. To make a whole pack: create the folder first, then save the note, set and quiz into it with the folder id from the result.',
   schema: {
     type: 'object',
     properties: {

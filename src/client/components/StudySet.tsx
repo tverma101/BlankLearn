@@ -91,6 +91,8 @@ export type StudySetState = {
   source: StudySource | null;
   cards: StudyCard[] | null;
   cardsError: string | null;
+  /** How many cards the notes produce when the 200-card cap trimmed them; absent or null when they fit. */
+  totalCards?: number | null;
   progress: SetProgress;
   updateProgress: (change: (progress: SetProgress) => SetProgress) => void;
   /** Resolve this set's cards, waiting for the in-flight request if needed. */
@@ -113,10 +115,17 @@ const hasEdits = (edits: CardEdits) => Boolean(edits.added?.length || edits.dele
 export const DROPPED_EDITS_NOTICE =
   "Some of your saved card edits couldn't be applied. The cards kept their original text, or a card you added is missing.";
 
+/** The one line shown when the notes hold more cards than the cap kept; null when they fit. */
+export function cardsTruncationNotice(shown: number, total: number | null | undefined): string | null {
+  if (total === null || total === undefined || total <= shown) return null;
+  return `Showing the first ${shown} of ${total} cards. Split the notes into smaller sets to study the rest.`;
+}
+
 /** Cards for the open notes (from the server) and this browser's progress on them. */
 export function useStudySet(setId: string | null, sourceMarkdown: string | null, onCardsNotice?: (message: string | null) => void): StudySetState {
   const [cards, setCards] = useState<StudyCard[] | null>(null);
   const [cardsError, setCardsError] = useState<string | null>(null);
+  const [totalCards, setTotalCards] = useState<number | null>(null);
   /** The last cards request failed in a way a retry may fix (#199). */
   const [cardsRetryable, setCardsRetryable] = useState(false);
   const [cardsAttempt, setCardsAttempt] = useState(0);
@@ -131,6 +140,7 @@ export function useStudySet(setId: string | null, sourceMarkdown: string | null,
     setProgress(loadProgress(setId ?? ''));
     setCards(null);
     setCardsError(null);
+    setTotalCards(null);
     setCardsRetryable(false);
     setCardsPending(false);
   }
@@ -175,7 +185,7 @@ export function useStudySet(setId: string | null, sourceMarkdown: string | null,
     cardsPendingRef.current = true;
     setCardsPending(true);
     const request = fetchCards(source, controller.signal)
-      .then(({ cards: next, droppedEdits }) => {
+      .then(({ cards: next, droppedEdits, totalCards: fetchedTotal }) => {
         if (droppedEdits && (droppedEdits.changed > 0 || droppedEdits.added > 0)) {
           onCardsNotice?.(DROPPED_EDITS_NOTICE);
         } else {
@@ -187,6 +197,7 @@ export function useStudySet(setId: string | null, sourceMarkdown: string | null,
         cardsPendingRef.current = false;
         setCardsPending(false);
         setCards(next);
+        setTotalCards(fetchedTotal ?? null);
         setCardsError(null);
         setCardsRetryable(false);
         updateProgress((p) => reconcileProgressCards(p, next));
@@ -197,6 +208,7 @@ export function useStudySet(setId: string | null, sourceMarkdown: string | null,
         cardsPendingRef.current = false;
         setCardsPending(false);
         setCards([]);
+        setTotalCards(null);
         setCardsRetryable(isTransient(err));
         setCardsError(
           err instanceof ApiError && err.status === 422
@@ -218,7 +230,7 @@ export function useStudySet(setId: string | null, sourceMarkdown: string | null,
   const retryCards = cardsError !== null && cardsRetryable ? retry : undefined;
   const cardsRetrying = cardsError !== null && cardsPending;
 
-  return { setId, source, cards, cardsError, progress, updateProgress, waitForCards, reload, retryCards, cardsRetrying };
+  return { setId, source, cards, cardsError, totalCards, progress, updateProgress, waitForCards, reload, retryCards, cardsRetrying };
 }
 
 const toggle = (list: readonly string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
@@ -376,10 +388,16 @@ type HomeProps = {
 
 /** The set home: one button per study mode, then progress. The card list follows (SetCardList). */
 export function ModeGrid({ study, blanks, onOpen, onReview, exam, onExamChange }: HomeProps) {
-  const { cards, cardsError, progress } = study;
+  const { cards, cardsError, progress, totalCards } = study;
   const noCards = cards !== null && (cardsError !== null || cards.length === 0);
+  const truncationNotice = cards ? cardsTruncationNotice(cards.length, totalCards) : null;
   return (
     <>
+      {truncationNotice && (
+        <p className="meta" role="status">
+          {truncationNotice}
+        </p>
+      )}
       {MODE_GROUPS.map((group) => (
         <section key={group.kind} className="mode-group" aria-labelledby={`mode-group-${group.kind}`}>
           <h2 className="mode-group-title" id={`mode-group-${group.kind}`}>
@@ -527,6 +545,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
     return (
       <Flashcards
         cards={cards}
+        totalCards={study.totalCards}
         starred={progress.starred}
         known={progress.known}
         learning={progress.learning}

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import App from '../../src/client/App';
 import ProgressPanel from '../../src/client/components/ProgressPanel';
 import Flashcards from '../../src/client/components/Flashcards';
+import { ModeGrid, StudyMode, type StudySetState } from '../../src/client/components/StudySet';
 import Recall from '../../src/client/components/Recall';
 import Match from '../../src/client/components/Match';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
@@ -853,6 +854,44 @@ describe('saved card edits that no longer apply', () => {
     }));
     await openSet();
     expect(await screen.findByText(/saved card edits couldn't be applied/)).toBeTruthy();
+  });
+});
+
+describe('a set past the 200-card cap', () => {
+  const bigCards = Array.from({ length: 200 }, (_v, i) => ({
+    id: `card_big${i}`,
+    kind: 'definition' as const,
+    term: `Topic ${i}`,
+    definition: `Explanation ${i}`,
+    context: '',
+    line: i + 1
+  }));
+  const bigStudy = (totalCards?: number): StudySetState => ({
+    setId: 'big-set',
+    source: { sourceMarkdown: '# Big' },
+    cards: bigCards,
+    cardsError: null,
+    progress: loadProgress('big-set'),
+    updateProgress: () => {},
+    waitForCards: async () => bigCards,
+    reload: () => {},
+    ...(totalCards === undefined ? {} : { totalCards })
+  });
+  const NOTICE = 'Showing the first 200 of 500 cards. Split the notes into smaller sets to study the rest.';
+
+  it('says so on the set home instead of quietly stopping at 200', () => {
+    render(<ModeGrid study={bigStudy(500)} blanks={{ answered: 0, total: 0, score: null }} onOpen={() => {}} />);
+    expect(screen.getByText(NOTICE)).toBeTruthy();
+  });
+
+  it('says so in Flashcards', () => {
+    render(<StudyMode mode="flashcards" title="Big" difficulty={45} study={bigStudy(500)} />);
+    expect(screen.getByText(NOTICE)).toBeTruthy();
+  });
+
+  it('shows no notice when the notes fit the cap', () => {
+    render(<ModeGrid study={bigStudy()} blanks={{ answered: 0, total: 0, score: null }} onOpen={() => {}} />);
+    expect(screen.queryByText(NOTICE)).toBeNull();
   });
 });
 

@@ -73,6 +73,20 @@ describe('study endpoints', () => {
     expect(clean.json().droppedEdits).toBeUndefined();
   });
 
+  it('POST /api/cards says how many cards the notes hold past the cap, and omits it at the cap', async () => {
+    const big = Array.from({ length: MAX_CARDS + 5 }, (_v, i) => `- **Topic${i}**: explanation number ${i} for lesson ${i}.`).join('\n');
+    const capped = await post('/api/cards', { sourceMarkdown: big });
+    expect(capped.statusCode).toBe(200);
+    expect(capped.json().cards).toHaveLength(MAX_CARDS);
+    expect(capped.json().totalCards).toBe(MAX_CARDS + 5);
+    expect(capped.json().truncated).toBe(true);
+
+    const small = await post('/api/cards', { sourceMarkdown: SAMPLE_MARKDOWN });
+    expect(small.statusCode).toBe(200);
+    expect(small.json().totalCards).toBeUndefined();
+    expect(small.json().truncated).toBeUndefined();
+  });
+
   it('POST /api/cards explains when the notes have no cards', async () => {
     const response = await post('/api/cards', { sourceMarkdown: 'plain words only here' });
     expect(response.statusCode).toBe(422);

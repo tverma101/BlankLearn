@@ -62,7 +62,7 @@ type ExtractedCard = { card: StudyCard; termRange: SourceRange };
 function extractCardRecords(
   sourceMarkdown: string,
   parsedInput?: ParsedDocument,
-): ExtractedCard[] {
+): { records: ExtractedCard[]; totalCards: number } {
   const parsed = parsedInput ?? parseMarkdownDocument(sourceMarkdown);
   const { prose, rows } = collectUnits(parsed);
 
@@ -88,6 +88,8 @@ function extractCardRecords(
     protectedIndex.covers(range.start, range.end);
 
   const records: ExtractedCard[] = [];
+  /** Cards past MAX_CARDS are counted, not kept, so callers can say what the notes hold. */
+  let totalCards = 0;
   const seenTerms = new Set<string>();
   const seenDefinitions = new Set<string>();
   const promptVisibility = new Map<string, ReturnType<typeof createAnswerVisibility>>();
@@ -119,9 +121,10 @@ function extractCardRecords(
     if (!termKey || !definitionKey || termKey === definitionKey) return;
     if (answerVisibleInPrompt(definition, term)) return;
     if (seenTerms.has(termKey) || seenDefinitions.has(definitionKey)) return;
-    if (records.length >= MAX_CARDS) return;
     seenTerms.add(termKey);
     seenDefinitions.add(definitionKey);
+    totalCards += 1;
+    if (records.length >= MAX_CARDS) return;
     records.push({
       card: { id: cardId(kind, term, definition), kind, term: term.trim(), definition: definition.trim(), context, line },
       termRange,
@@ -304,7 +307,7 @@ function extractCardRecords(
     });
   }
   items.sort((a, b) => a.line - b.line).forEach((item) => item.run());
-  return records;
+  return { records, totalCards };
 }
 
 /** Cards plus the source range of each card's answer side. Callers that need
@@ -313,6 +316,8 @@ function extractCardRecords(
 export type ExtractedCardFacts = {
   cards: StudyCard[];
   termRanges: SourceRange[];
+  /** How many cards the notes produce before the MAX_CARDS cap (equal to cards.length at or under it). */
+  totalCards: number;
 };
 
 export function extractCardFacts(
@@ -324,13 +329,14 @@ export function extractCardFacts(
   // card list into the documented no-candidates problem, never a crash.
   try {
     const parsed = parsedInput ?? parseMarkdownDocument(sourceMarkdown);
-    const records = extractCardRecords(sourceMarkdown, parsed);
+    const { records, totalCards } = extractCardRecords(sourceMarkdown, parsed);
     return {
       cards: records.map((record) => record.card),
       termRanges: records.map((record) => record.termRange),
+      totalCards,
     };
   } catch {
-    return { cards: [], termRanges: [] };
+    return { cards: [], termRanges: [], totalCards: 0 };
   }
 }
 
