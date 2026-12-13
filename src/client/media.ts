@@ -11,6 +11,13 @@ import { persist } from './saveHealth';
 export const MEDIA_PREFIX = 'blanklearn:media:v1:';
 export const MEDIA_KEY_PATTERN = /^blanklearn:media:v1:[a-z0-9]{6,24}$/;
 export const MEDIA_REF_PATTERN = /^media:([a-z0-9]{6,24})(?:#(\d*\.?\d+,\d*\.?\d+,\d*\.?\d+,\d*\.?\d+))?$/;
+/**
+ * The optional title after a media reference (`![x](media:id "title")`, also
+ * single-quoted or parenthesised). Every markdown-shaped media pattern in the
+ * store and the share warning takes this form, so a titled reference is kept
+ * by sweeps and backups exactly like an untitled one.
+ */
+export const MEDIA_TITLE_PATTERN = `(?:\\s+(?:"[^"\\n]*"|'[^'\\n]*'|\\([^)\\n]*\\)))?`;
 const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
 const MAX_STORED_BASE64_CHARS = 900_000;
 const MAX_EDGE = 1400;
@@ -147,14 +154,14 @@ export function occlusionMarkdown(id: string, box: { x: number; y: number; w: nu
 
 /** The first media reference in Markdown text, if one is there. */
 export function firstMediaReference(markdown: string): MediaReference | null {
-  const match = /!\[[^\]]*\]\((media:[a-z0-9]{6,24}(?:#[^)\s]+)?)\)/.exec(markdown);
+  const match = new RegExp(`!\\[[^\\]]*\\]\\((media:[a-z0-9]{6,24}(?:#[^)\\s]+)?)${MEDIA_TITLE_PATTERN}\\)`).exec(markdown);
   return parseMediaReference(match?.[1]);
 }
 
 /** Raw stored payloads for every media reference in these Markdown texts. */
 export function mediaAssetsForMarkdown(texts: readonly string[]): Record<string, string> {
   const out: Record<string, string> = {};
-  const refs = /!\[[^\]]*\]\(media:([a-z0-9]{6,24})(?:#[^)\s]+)?\)/g;
+  const refs = new RegExp(`!\\[[^\\]]*\\]\\(media:([a-z0-9]{6,24})(?:#[^)\\s]+)?${MEDIA_TITLE_PATTERN}\\)`, 'g');
   for (const text of texts) {
     for (const match of text.matchAll(refs)) {
       const id = match[1] as string;

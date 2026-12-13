@@ -391,14 +391,23 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                         setConfirm(null);
                         setPending(null);
                         // A backup brings its own connections, so a saved key could go to a server the file names.
-                        void forgetAllKeys().then(async () => {
+                        // The keys really are forgotten before the restore is attempted; if that
+                        // forget itself refuses, the restore still runs and a refusal still
+                        // reaches the learner instead of dying silently. A successful restore
+                        // brings its own connections, so it shows no keys-forgotten text.
+                        void (async () => {
+                          try {
+                            await forgetAllKeys();
+                          } catch {
+                            // The tab-memory keys go with the call either way; carry on.
+                          }
                           if (await restoreFullBackup(pending)) onDataReplaced();
                           else
                             setStatus({
                               ok: false,
                               text: 'The browser refused to store the backup (storage full?). Your work is unchanged, but your saved AI keys were forgotten; re-enter them in Settings → AI connections.'
                             });
-                        });
+                        })();
                       }}
                     >
                       Replace my data

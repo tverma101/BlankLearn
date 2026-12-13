@@ -71,26 +71,55 @@ const byName = (a: Folder, b: Folder) => a.name.localeCompare(b.name, undefined,
  * cycle (or a folder can name itself): folders on a cycle count as top-level,
  * while folders leading into one keep their parent, so nothing restored
  * disappears from the library. A missing parent already counted as top-level.
+ *
+ * Computed once per folder list, in linear time, and memoised by the list's
+ * identity (W3-09): peeling childless folders away leaves exactly the cycle
+ * members, whose effective parent is null. The stores hand back the same
+ * array until the list changes, so render paths reuse the one computation.
  */
-function effectiveParentIds(folders: readonly Folder[]): Map<string, string | null> {
+const effectiveParentsCache = new WeakMap<readonly Folder[], Map<string, string | null>>();
+
+export function effectiveParentIds(folders: readonly Folder[]): Map<string, string | null> {
+  const cached = effectiveParentsCache.get(folders);
+  if (cached) return cached;
   const byId = new Map(folders.map((f) => [f.id, f]));
   const effective = new Map(folders.map((f) => [f.id, f.parentId && byId.has(f.parentId) ? f.parentId : null] as const));
+  // Kahn peeling: a folder nobody points at cannot be on a cycle; removing
+  // it may free its parent. What remains unpeeled is on a cycle.
+  const childCount = new Map<string, number>(folders.map((f) => [f.id, 0]));
   for (const folder of folders) {
-    const path: string[] = [];
-    const seenAt = new Map<string, number>();
-    for (let at: string | null = folder.id; at; ) {
-      const repeat = seenAt.get(at);
-      if (repeat !== undefined) {
-        for (const id of path.slice(repeat)) effective.set(id, null);
-        break;
-      }
-      seenAt.set(at, path.length);
-      path.push(at);
-      const row = byId.get(at);
-      at = row?.parentId && byId.has(row.parentId) ? row.parentId : null;
+    const parent = effective.get(folder.id);
+    if (parent) childCount.set(parent, (childCount.get(parent) ?? 0) + 1);
+  }
+  const queue = folders.filter((f) => !childCount.get(f.id)).map((f) => f.id);
+  const peeled = new Set<string>();
+  for (let head = 0; head < queue.length; head += 1) {
+    const id = queue[head] as string;
+    if (peeled.has(id)) continue;
+    peeled.add(id);
+    const parent = effective.get(id);
+    if (parent) {
+      const remaining = (childCount.get(parent) ?? 0) - 1;
+      childCount.set(parent, remaining);
+      if (remaining === 0) queue.push(parent);
     }
   }
+  for (const folder of folders) {
+    if (!peeled.has(folder.id)) effective.set(folder.id, null);
+  }
+  effectiveParentsCache.set(folders, effective);
   return effective;
+}
+
+/**
+ * One folder's effective parent (W3-10): the folder it sits in once cycles
+ * are repaired, or null at the top level, for a missing folder, or on a
+ * cycle. Every consumer that walks parents should take this instead of the
+ * raw `parentId`, which restored rows can leave pointing into a cycle.
+ */
+export function effectiveParentOf(folders: readonly Folder[], id: string | null): string | null {
+  if (!id) return null;
+  return effectiveParentIds(folders).get(id) ?? null;
 }
 
 /** Folders directly inside one (null: the top), by name. A folder whose parent is gone counts as top-level. */
@@ -115,9 +144,28 @@ export function folderPath(folders: readonly Folder[], id: string | null): Folde
 
 /** Every folder in reading order with its full name ("Biology / Unit 1"), for pickers. */
 export function folderOptions(folders: readonly Folder[]): Array<{ id: string; label: string; depth: number }> {
-  const walk = (parentId: string | null, prefix: string, depth: number): Array<{ id: string; label: string; depth: number }> =>
-    depth > MAX_FOLDER_DEPTH ? [] : childFolders(folders, parentId).flatMap((f) => [{ id: f.id, label: prefix + f.name, depth }, ...walk(f.id, `${prefix}${f.name} / `, depth + 1)]);
-  return walk(null, '', 0);
+  // Group children once (one effective-parent computation for the whole
+  // list) instead of filtering the list at every node: a restored library
+  // with thousands of folders stays linear however they nest (W3-09).
+  const parents = effectiveParentIds(folders);
+  const children = new Map<string | null, Folder[]>();
+  for (const folder of folders) {
+    const parent = parents.get(folder.id) ?? null;
+    const siblings = children.get(parent);
+    if (siblings) siblings.push(folder);
+    else children.set(parent, [folder]);
+  }
+  children.forEach((siblings) => siblings.sort(byName));
+  const out: Array<{ id: string; label: string; depth: number }> = [];
+  const walk = (parentId: string | null, prefix: string, depth: number): void => {
+    if (depth > MAX_FOLDER_DEPTH) return;
+    for (const folder of children.get(parentId) ?? []) {
+      out.push({ id: folder.id, label: prefix + folder.name, depth });
+      walk(folder.id, `${prefix}${folder.name} / `, depth + 1);
+    }
+  };
+  walk(null, '', 0);
+  return out;
 }
 
 /** Make a folder; the existing one when that name is already taken in the same place. Null for an empty name. */

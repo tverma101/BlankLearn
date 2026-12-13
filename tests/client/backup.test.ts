@@ -70,14 +70,18 @@ describe('full backup', () => {
 
   it('reports oversize entries as dropped, with plain-language labels (#207)', () => {
     const big = 'x'.repeat(3_000_000);
+    // Chat and progress ride the library cap, but are still validated as JSON
+    // (W3-01): the kept fixtures are readable payloads over the generic cap.
+    const bigChat = JSON.stringify([{ id: 'c1', title: big, createdAt: 1, updatedAt: 1, messages: [] }]);
+    const bigProgress = JSON.stringify({ starred: [], pad: big });
     const backup = parseFullBackup(
       JSON.stringify({
         format: 'blanklearn-backup-v1',
         entries: {
-          'blanklearn:chat:v2': big,
+          'blanklearn:chat:v2': bigChat,
           'blanklearn:speech:v1': big,
-          'blanklearn:set:v1:abcd1234': big,
-          'blanklearn:set:v1:ffffffff': big,
+          'blanklearn:set:v1:abcd1234': bigProgress,
+          'blanklearn:set:v1:ffffffff': bigProgress,
           'blanklearn:future-thing': 'x'
         }
       })
@@ -98,8 +102,9 @@ describe('full backup', () => {
   it('restores a Library index over 2M characters, since the Library has no set cap (#191)', () => {
     const big = 'x'.repeat(3_000_000);
     const bigRecent = JSON.stringify([{ id: 'setaa1234', title: 'Big', sourceMarkdown: big, difficulty: 45, blankCount: 3, updatedAt: 1700000000000, score: null }]);
+    const bigChatV1 = JSON.stringify([{ role: 'user', content: big, at: 1 }]);
     const backup = parseFullBackup(
-      JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:recent:v1': bigRecent, 'blanklearn:chat:v1': big } })
+      JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:recent:v1': bigRecent, 'blanklearn:chat:v1': bigChatV1 } })
     );
     // Chat rides the library cap too (#6): its history has no app-side cap.
     expect(Object.keys(backup?.entries ?? {})).toEqual(['blanklearn:recent:v1', 'blanklearn:chat:v1']);

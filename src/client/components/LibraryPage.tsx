@@ -13,6 +13,7 @@ import {
   colorFolder,
   createFolder,
   createFolderPath,
+  effectiveParentOf,
   folderOptions,
   folderPath,
   folderStore,
@@ -448,8 +449,11 @@ export default function LibraryPage(props: LibraryPageProps) {
 
   /** Deleting a folder moves everything in it to its parent; Undo puts it all back. */
   const deleteFolder = (folder: Folder) => {
-    const parent = inFolder(folder.parentId);
-    const subs = folders.filter((f) => f.parentId === folder.id);
+    // Effective parents (W3-10): the spill target and the sub-folder set come
+    // from the repaired tree, so deleting a cycle member spills to the top
+    // level and can never leave a folder parented to itself.
+    const parent = effectiveParentOf(folders, folder.id);
+    const subs = folders.filter((f) => effectiveParentOf(folders, f.id) === folder.id);
     const childSets = sets.filter((s) => inFolder(s.folderId) === folder.id);
     const childNotes = notes.filter((n) => inFolder(n.folderId) === folder.id);
     const childQuizzes = quizzes.filter((q) => inFolder(q.folderId) === folder.id);

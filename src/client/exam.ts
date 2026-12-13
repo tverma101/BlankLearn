@@ -1,12 +1,16 @@
-import type { Folder } from './folders';
+import { effectiveParentOf, type Folder } from './folders';
 
 function pathOf(folders: readonly Folder[], id: string | null): Folder[] {
+  const byId = new Map(folders.map((f) => [f.id, f]));
   const path: Folder[] = [];
+  // Effective parents (W3-10): a repaired cycle ends the walk at the top
+  // level, so exam settings never inherit across a cycle's broken edge; a
+  // cycle member counts as top-level, exactly as the library shows it.
   for (let at = id; at; ) {
-    const folder = folders.find((f) => f.id === at);
-    if (!folder || path.includes(folder)) break;
+    const folder = byId.get(at);
+    if (!folder) break;
     path.unshift(folder);
-    at = folder.parentId;
+    at = effectiveParentOf(folders, at);
   }
   return path;
 }

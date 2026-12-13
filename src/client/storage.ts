@@ -222,20 +222,40 @@ function mergeWithStored(
   };
 }
 
+/** The session a tab that loaded nothing starts from: every field empty. */
+const EMPTY_SESSION: PersistedSession = {
+  version: SESSION_VERSION,
+  sourceMarkdown: '',
+  difficulty: 45,
+  setId: null,
+  generationInput: null,
+  exercise: null,
+  answers: {},
+  answersBySet: {},
+  draftMarkdown: '',
+  grade: null,
+  retryBlankIds: []
+};
+
 /** Store the open session; false when the browser refused. */
 export function saveSession(
   session: Omit<PersistedSession, 'version'>,
   storage: StorageLike | null = defaultStorage()
 ): boolean {
   let outgoing = session;
-  if (storage && lastSessionByStorage.has(storage)) {
+  if (storage) {
     try {
       const storedRaw = storage.getItem(STORAGE_KEY);
+      // No recorded load counts as loading nothing: the empty session is the
+      // base, so a stored session that changed since (or that this tab never
+      // loaded) merges instead of being overwritten by this first save.
       const lastRaw = lastSessionByStorage.get(storage) ?? null;
       if (storedRaw !== null && storedRaw !== lastRaw) {
-        const base = parsePersistedSession(lastRaw);
         const stored = parsePersistedSession(storedRaw);
-        if (base && stored) outgoing = mergeWithStored(base, stored, session);
+        if (stored) {
+          const base = parsePersistedSession(lastRaw) ?? EMPTY_SESSION;
+          outgoing = mergeWithStored(base, stored, session);
+        }
       }
     } catch {
       // A refused re-read leaves the outgoing session to save as it was.

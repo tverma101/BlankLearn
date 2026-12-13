@@ -12,7 +12,8 @@ import { downloadTextFile } from './exportAnki';
 import { validExamCapacity, validExamDate } from './exam';
 import { createFolderPath } from './folders';
 import type { ImportedCardGroup } from './importFiles';
-import { MEDIA_PREFIX, mediaAssetsForMarkdown, restoreMediaAssets, sweepOrphanMediaSoon } from './media';
+import { MEDIA_PREFIX, restoreMediaAssets, sweepOrphanMediaSoon } from './media';
+import { mediaAssetsForDeletedSets } from './mediaSweep';
 import { byteLength, MAX_SOURCE_BYTES } from './readNotes';
 import {
   diffRecent,
@@ -174,15 +175,10 @@ export function useLibrary(deps: UseLibraryDeps) {
     // Capture the sets' picture ids before their rows and progress are
     // cleared below, so the sweep gets named candidates and collects even
     // fresh pictures (#8); a candidate-less sweep spares fresh orphans by
-    // design and would never collect these.
-    const texts = recentRef.current.map((item) => item.sourceMarkdown);
-    for (let i = 0; i < clientStorage.length; i += 1) {
-      const key = clientStorage.key(i);
-      if (!key?.startsWith('blanklearn:set:v1:')) continue;
-      const progress = clientStorage.getItem(key);
-      if (progress) texts.push(progress);
-    }
-    const mediaCandidates = Object.keys(mediaAssetsForMarkdown(texts)).map((key) => key.slice(MEDIA_PREFIX.length));
+    // design and would never collect these. The shared helper reads unsaved
+    // entries too, so a picture referenced only by a refused progress write
+    // is still collected (W3-12).
+    const mediaCandidates = Object.keys(mediaAssetsForDeletedSets(ids)).map((key) => key.slice(MEDIA_PREFIX.length));
     ids.forEach(clearProgress);
     clearAllProgress();
     updateRecent(() => []);

@@ -20,6 +20,7 @@ import { newId } from './collection';
 import { DECK_LAYOUTS, DECK_MAX_POINTS, DECK_SLIDE_CAPS, DECK_THEMES, MAX_DECK_SLIDES, deckStore, parseDeck, parseDeckSlide } from './decks';
 import { MAX_NOTE_TITLE, noteStore, parseNote } from './notes';
 import { MAX_CHOICE, MAX_PROMPT, MAX_QUESTIONS, MAX_WHY, allDifferent, parseQuiz, quizStore, type QuizQuestion } from './quizzes';
+import { MEDIA_TITLE_PATTERN } from './media';
 import { MAX_SOURCE_BYTES, byteLength } from './readNotes';
 import type { Slide, Theme } from './visuals/artifacts/design';
 
@@ -284,17 +285,47 @@ export function decodeSharePayload(payload: string): ShareDecodeResult {
  * on import and must not raise the warning (#9).
  */
 export function sharedItemHasMedia(item: SharedItem): boolean {
-  const pattern = /!\[[^\]]*\]\(media:[a-z0-9]{6,24}(?:#[^)\s]+)?\)/;
+  const pattern = new RegExp(`!\\[[^\\]]*\\]\\(media:[a-z0-9]{6,24}(?:#[^)\\s]+)?${MEDIA_TITLE_PATTERN}\\)`);
+  const has = (text: string): boolean => pattern.test(withoutCode(text));
   switch (item.kind) {
     case 'set':
-      return pattern.test(item.sourceMarkdown);
+      return has(item.sourceMarkdown);
     case 'note':
-      return pattern.test(item.body);
+      return has(item.body);
     case 'quiz':
-      return item.questions.some((q) => pattern.test(q.prompt) || q.choices.some((c) => pattern.test(c)) || pattern.test(q.why));
+      return item.questions.some((q) => has(q.prompt) || q.choices.some(has) || has(q.why));
     case 'deck':
-      return item.slides.some((s) => [s.title, s.subtitle, s.body, s.quote, s.by, s.visual, s.notes, ...s.points].some((t) => pattern.test(t)));
+      return item.slides.some((s) => [s.title, s.subtitle, s.body, s.quote, s.by, s.visual, s.notes, ...s.points].some(has));
   }
+}
+
+/**
+ * The text with code regions blanked (W3-11): fenced blocks (backtick or
+ * tilde, closed or running to the end), indented code lines, and inline
+ * code spans. A media reference shown as code is documentation, not a
+ * picture the link would lose, so it must not raise the warning — while a
+ * titled reference (`![x](media:id "title")`) still counts, matching the
+ * title form the media store patterns take.
+ */
+function withoutCode(text: string): string {
+  const kept: string[] = [];
+  let fence: string | null = null;
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (fence) {
+      const run = /^(`+|~+)\s*$/.exec(trimmed)?.[1];
+      if (run && run[0] === fence[0] && run.length >= fence.length) fence = null;
+      continue;
+    }
+    const open = /^(`{3,}|~{3,})/.exec(trimmed)?.[1];
+    if (open) {
+      fence = open;
+      continue;
+    }
+    if (/^(?: {4,}|\t)/.test(line)) continue;
+    kept.push(line);
+  }
+  return kept.join('\n').replace(/(`{2,})[\s\S]*?\1/g, ' ').replace(/`[^`]*`/g, ' ');
 }
 
 /**

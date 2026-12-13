@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { GenerationInput } from '../../core/types';
 import { MOD_KEY, type Theme, type View } from '../appShared';
-import { childFolders, type Folder } from '../folders';
+import { childFolders, effectiveParentOf, type Folder } from '../folders';
 import type { Note } from '../notes';
 import type { Quiz } from '../quizzes';
 import type { SettingsSection } from '../route';
@@ -206,7 +206,7 @@ export default function Sidebar(props: SidebarProps) {
               'Library',
               'Library',
               recent.length + notes.length + quizzes.length > 0 && <span className="meta nav-count">{recent.length + notes.length + quizzes.length}</span>,
-              view === 'library' || view === 'note' || view === 'quiz' || (view === 'folder' && (iconRail || folders.find((f) => f.id === itemId)?.parentId !== null))
+              view === 'library' || view === 'note' || view === 'quiz' || (view === 'folder' && (iconRail || effectiveParentOf(folders, itemId) !== null))
             )}
             {!iconRail &&
               !phoneBar &&

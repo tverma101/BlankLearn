@@ -41,6 +41,23 @@ export function createCollection<T extends Row>(key: string, parse: (value: unkn
   /** Changes a refused write left out of storage. */
   const unsaved = new Map<string, T | null>();
   const listeners = new Set<() => void>();
+  // A storage-cleared broadcast (key null) fires only for delete-everything
+  // and backup restore (W3-06): this tab's unsaved rows were written against
+  // the library being replaced, so they are dropped here rather than
+  // re-committed over the cleared/restored data on the next save. Registered
+  // at creation, not on subscribe, so an unmounted store drops them too.
+  try {
+    globalThis.window?.addEventListener('storage', (event: StorageEvent) => {
+      // Invalidating `raw` too: the next read re-decodes storage without the
+      // dropped changes, even when the stored text itself did not change.
+      if (event.key === null) {
+        unsaved.clear();
+        raw = undefined;
+      }
+    });
+  } catch {
+    // No window (a worker): cross-tab storage events cannot arrive anyway.
+  }
 
   const read = (): string | null => {
     try {
@@ -106,6 +123,10 @@ export function createCollection<T extends Row>(key: string, parse: (value: unkn
   };
   const subscribe = (listener: () => void) => {
     const onStorage = (event: StorageEvent) => {
+      if (event.key === null) {
+        unsaved.clear();
+        raw = undefined;
+      }
       if (event.key === key || event.key === null) listener();
     };
     listeners.add(listener);
