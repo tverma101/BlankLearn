@@ -18,6 +18,7 @@ import { dueQuizQuestions, type Quiz } from '../quizzes';
 import { activeReviewItems, inactiveReviewCardIds } from '../progress';
 import type { RegisteredTool, ToolContext } from './tools';
 import { isChoiceHref, parseChoices } from './choices';
+import { IN_APP_HREF } from '../modes';
 
 const MAX_CARDS_OUT = 200;
 const MAX_NOTES_BYTES = 100 * 1024;
@@ -385,8 +386,7 @@ const createSetFromQuiz: RegisteredTool<{ quizId: string; title?: string; folder
   }
 };
 
-const HREF_PATTERN =
-  /^#\/(?:library|review|dashboard|ask|create|settings(?:\/(?:general|study|data|ai|about))?|folder\/[a-z0-9]{1,40}|note\/[a-z0-9]{1,40}|quiz\/[a-z0-9]{1,40}|deck\/[a-z0-9]{1,40}|set\/[0-9a-z]{1,40}(?:\/(?:blanks|flashcards|learn|test|match|memory|arcade|blocks|recall))?)?$/;
+const HREF_PATTERN = IN_APP_HREF;
 
 const openScreen: RegisteredTool<{ destination: string }> = {
   name: 'open_screen',

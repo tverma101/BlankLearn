@@ -4,7 +4,7 @@ import { planExam } from '../../core/exam-plan';
 import type { FsrsState } from '../../core/fsrs';
 import { DEFAULT_EXAM_CAPACITY, MAX_EXAM_CAPACITY, examDay, todayInputValue, type ExamSettings } from '../exam';
 import { formatDay, summarize } from '../progress';
-import type { SetProgress } from '../studyStore';
+import type { AttemptMode, SetProgress } from '../studyStore';
 import Md from './Md';
 
 type Props = {
@@ -17,7 +17,7 @@ type Props = {
   onExamChange?: (change: { examDate?: string | null; examCapacity?: number | null }) => void;
 };
 
-const MODE_LABEL = { notes: 'Blanks', learn: 'Learn', test: 'Test', review: 'Review', recall: 'Recall', arcade: 'Arcade', blocks: 'Blocks' } as const;
+const MODE_LABEL: Record<AttemptMode, string> = { notes: 'Blanks', learn: 'Learn', test: 'Test', review: 'Review', recall: 'Recall', arcade: 'Arcade', blocks: 'Blocks', bonds: 'Bond Lab', crossword: 'Crossword', helix: 'Helix', truefalse: 'True or false', assemble: 'Assemble' };
 
 /** PRD-4: what is due, what is memorized (top review box), recent accuracy and the cards missed most. All derived from stored attempts. */
 export default function ProgressPanel({ progress, cards, day, onReview, exam, onExamChange }: Props) {

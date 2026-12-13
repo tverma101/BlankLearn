@@ -4,6 +4,7 @@ import { hydrateReviewItem, type ReviewItem } from '../core/review';
 import type { LearnState, QuestionType, TestAnswer, TestPaper } from '../core/study';
 import type { TestRequest } from './api';
 import { forgetWrite, persist, unsavedValue } from './saveHealth';
+import { SCORED_GAMES, type ScoredGameId } from './modes';
 
 /** An unfinished practice test: the exact request and paper, plus typed answers. Holds no answer key. */
 export type TestDraft = { request: TestRequest; paper: TestPaper; answers: Record<string, TestAnswer> };
@@ -23,7 +24,7 @@ export type RecallDraft = {
   recalled?: string[];
 };
 
-export type AttemptMode = 'notes' | 'learn' | 'test' | 'review' | 'recall' | 'arcade' | 'blocks';
+export type AttemptMode = 'notes' | 'learn' | 'test' | 'review' | 'recall' | 'arcade' | 'blocks' | ScoredGameId;
 /** How a recall attempt was checked: deterministically, or with the learner's own AI. */
 export type AttemptCheck = 'local' | 'ai';
 /** One graded sitting. Missed holds card ids only, never answer text. */
@@ -46,6 +47,8 @@ export type SetProgress = {
   blocksBest?: number | null;
   /** Best memory game time, in tenths of a second. Optional so older stored progress keeps its exact shape. */
   memoryBest?: number | null;
+  /** Best score per newer game (Bonds, Crossword, …); a bigger score wins. Absent until one is played. */
+  gameBest?: Partial<Record<ScoredGameId, number>>;
   /** Number of cards when last opened, for the library's progress line. */
   cardCount: number | null;
   /** The learner's own card edits (PRD-10). Text the learner typed, like the notes. */
@@ -117,7 +120,7 @@ function reviewOf(value: unknown): Record<string, ReviewItem> {
 
 function attemptsOf(value: unknown): Attempt[] {
   if (!Array.isArray(value)) return [];
-  const modes: AttemptMode[] = ['notes', 'learn', 'test', 'review', 'recall', 'arcade', 'blocks'];
+  const modes: AttemptMode[] = ['notes', 'learn', 'test', 'review', 'recall', 'arcade', 'blocks', ...SCORED_GAMES];
   return value
     .filter(
       (a): a is Attempt =>
@@ -243,6 +246,24 @@ function flashcardOrderOf(value: unknown): Record<string, number> | null {
   return Object.keys(out).length ? out : null;
 }
 
+function gameBestOf(value: unknown): Partial<Record<ScoredGameId, number>> | null {
+  if (!isRecord(value)) return null;
+  const out: Partial<Record<ScoredGameId, number>> = {};
+  for (const id of SCORED_GAMES) {
+    const v = value[id];
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out[id] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** A newer game's best after a finished round: the bigger of the stored best and this score. */
+export function withGameBest(progress: SetProgress, game: ScoredGameId, score: number): SetProgress {
+  if (!Number.isFinite(score) || score < 0) return progress;
+  const current = progress.gameBest?.[game];
+  if (current !== undefined && current >= score) return progress;
+  return { ...progress, gameBest: { ...progress.gameBest, [game]: score } };
+}
+
 /** A stored progress value with anything malformed dropped; also used to read a set backup's progress. */
 export function progressFrom(value: unknown): SetProgress {
   if (!isRecord(value)) return { ...EMPTY };
@@ -269,6 +290,8 @@ export function progressFrom(value: unknown): SetProgress {
   if (blocksBest !== null) progress.blocksBest = blocksBest;
   const memoryBest = num(value.memoryBest);
   if (memoryBest !== null) progress.memoryBest = memoryBest;
+  const gameBest = gameBestOf(value.gameBest);
+  if (gameBest) progress.gameBest = gameBest;
   // Draft fields stay absent (not null) when there is nothing saved, so older
   // stored progress and backups keep their exact shape.
   const testDraft = testDraftOf(value.testDraft);
@@ -352,6 +375,14 @@ export function mergeProgress(current: SetProgress, restored: SetProgress): SetP
     if (memory !== null) out.memoryBest = memory;
     return out;
   };
+  const scoredGameBests = (cur: SetProgress, res: SetProgress): Pick<SetProgress, 'gameBest'> => {
+    const out: Partial<Record<ScoredGameId, number>> = {};
+    for (const id of SCORED_GAMES) {
+      const v = best(cur.gameBest?.[id] ?? null, res.gameBest?.[id] ?? null);
+      if (v !== null) out[id] = v;
+    }
+    return Object.keys(out).length ? { gameBest: out } : {};
+  };
   const union = (a: string[], b: string[]) => [...new Set([...a, ...b])];
   // The backup's pile wins: a card sorted differently on each side ends in one pile only.
   const known = union(current.known, restored.known).filter((id) => !restored.learning.includes(id));
@@ -370,6 +401,7 @@ export function mergeProgress(current: SetProgress, restored: SetProgress): SetP
     matchBest: fastest(current.matchBest, restored.matchBest),
     ...gameBests(current, restored),
     ...memoryBests(current, restored),
+    ...scoredGameBests(current, restored),
     cardCount: best(current.cardCount, restored.cardCount),
     review: { ...current.review, ...restored.review },
     attempts: [...current.attempts, ...fresh].sort((a, b) => a.at - b.at).slice(-MAX_ATTEMPTS),

@@ -2604,3 +2604,7 @@ select.text-input { appearance: auto; cursor: pointer; }
 .mem-add-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .mem-add-input { flex: 1 1 220px; min-width: 0; }
 .mem-select { width: auto; }
+
+/* Set home: study modes, then games, each under a small heading. */
+.mode-group + .mode-group { margin-top: 22px; }
+.mode-group-title { margin: 0 0 10px; color: var(--fg-3); font: 500 11px/1.4 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }

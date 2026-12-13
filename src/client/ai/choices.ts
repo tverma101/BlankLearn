@@ -1,3 +1,5 @@
+import { IN_APP_HREF } from '../modes';
+
 /**
  * Tappable choices an AI reply can offer ("Make 10 flashcards", "Start the
  * quiz"): a ```choices block of JSON, or the offer_choices tool. Tapping a
@@ -20,8 +22,7 @@ const MAX_LABEL = 80;
 const MAX_SEND = 300;
 
 /** In-app addresses a choice may open: the same shapes open_screen allows. */
-const HREF_PATTERN =
-  /^#\/(?:library|review|dashboard|ask|create|settings(?:\/(?:general|study|data|ai|about))?|folder\/[a-z0-9]{1,40}|note\/[a-z0-9]{1,40}|quiz\/[a-z0-9]{1,40}|deck\/[a-z0-9]{1,40}|set\/[0-9a-z]{1,40}(?:\/(?:blanks|flashcards|learn|test|match|memory|arcade|blocks|recall))?)?$/;
+const HREF_PATTERN = IN_APP_HREF;
 
 export const isChoiceHref = (v: unknown): v is string => typeof v === 'string' && HREF_PATTERN.test(v.trim());
 
