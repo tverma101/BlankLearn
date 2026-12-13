@@ -230,6 +230,7 @@ test('Ask AI design tools: a deck presents full screen, a poster tests the learn
   // The concept map: drag an idea, hide the labels, find one.
   const map = page.getByRole('figure', { name: 'Concept map · Cell' });
   const dna = map.getByRole('button', { name: /^DNA, from Nucleus/ });
+  await dna.scrollIntoViewIfNeeded(); // the chat log scrolls; notices above the composer can clip it
   const box = (await dna.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();

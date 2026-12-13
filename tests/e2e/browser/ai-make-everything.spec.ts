@@ -48,7 +48,10 @@ test('Everything makes all types in one request, and every mode works on the set
 
   await page.getByRole('button', { name: 'Save' }).click();
   const notePath = await hrefId(page, 'Open notes');
-  const setPath = await hrefId(page, 'Open flashcards');
+  // "Open flashcards" opens the flashcards mode itself; the set's own path is its first two parts.
+  const flashcardsPath = await hrefId(page, 'Open flashcards');
+  expect(flashcardsPath).toMatch(/^set\/[0-9a-z]+\/flashcards$/);
+  const setPath = flashcardsPath.split('/').slice(0, 2).join('/');
   const quizPath = await hrefId(page, 'Open quiz');
   const deckPath = await hrefId(page, 'Open presentation');
   const setId = setPath.split('/')[1]!;
