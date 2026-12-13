@@ -281,9 +281,53 @@ function mergeRows(base: readonly TableRow[], current: readonly TableRow[], next
  * Merge the value this tab wrote (`next`) with what another tab committed first.
  * `base` is what this tab had before writing; null means no key was present.
  */
+function parseRecord(text: string | null): Record<string, unknown> | null {
+  if (text === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+const isSessionObject = (value: Record<string, unknown> | null): boolean =>
+  value !== null && value.version === 1 && 'sourceMarkdown' in value && ('answersBySet' in value || 'draftMarkdown' in value);
+
+/**
+ * Merge a study session another tab saved over ours (#2). Fields this write
+ * did not change since the base take the stored value, and per-set saved
+ * answers are unioned (this write wins a set both tabs changed), so two tabs
+ * studying different sets keep each other's unfinished answers. Deletions of
+ * a per-set entry only land when no other tab changed the session in between
+ * (the same-value early returns above), never over a concurrent save.
+ */
+function mergeSessionText(base: string | null, current: string, next: string): string | null {
+  const nextObject = parseRecord(next);
+  const currentObject = parseRecord(current);
+  if (!isSessionObject(nextObject) || !isSessionObject(currentObject)) return null;
+  const baseObject = parseRecord(base) ?? {};
+  const merged: Record<string, unknown> = {};
+  for (const key of [...Object.keys(nextObject), ...Object.keys(currentObject), ...Object.keys(baseObject)]) {
+    if (key in merged) continue;
+    if (key === 'answersBySet') {
+      const asRecord = (value: unknown): Record<string, unknown> =>
+        value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+      const union = { ...asRecord(currentObject.answersBySet), ...asRecord(nextObject.answersBySet) };
+      if (Object.keys(union).length || 'answersBySet' in nextObject || 'answersBySet' in currentObject) merged.answersBySet = union;
+      continue;
+    }
+    const chosen = sameJson(nextObject[key], baseObject[key]) ? currentObject[key] : nextObject[key];
+    if (chosen !== undefined) merged[key] = chosen;
+  }
+  return JSON.stringify(merged);
+}
+
 export function mergeStoredText(base: string | null, current: string | null, next: string): string {
   if (current === null || current === base) return next;
   if (next === base) return current;
+  const session = mergeSessionText(base, current, next);
+  if (session !== null) return session;
   const beforeRows = rowsWithIds(base) ?? [];
   const storedRows = rowsWithIds(current);
   const ownRows = rowsWithIds(next);

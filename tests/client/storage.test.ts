@@ -164,6 +164,27 @@ describe('session persistence', () => {
     expect(parsed?.grade).toBeNull();
   });
 
+  it('keeps per-set answers another tab saved since this tab last saved (#2)', () => {
+    const storage = new MemoryStorage();
+    saveSession(validSession(), storage);
+    // Another tab saves its own session over ours: a new per-set entry and a new draft.
+    const other = {
+      ...validSession(),
+      draftMarkdown: 'other tab draft',
+      answersBySet: { ...validSession().answersBySet, otherset1: { answers: { B1: 'other' }, blanks: [] } }
+    };
+    storage.setItem(STORAGE_KEY, serializeSession(other));
+    // Our next save changes only the open answers; the draft and per-set map are as we last saved them.
+    saveSession({ ...validSession(), answers: { BL000001: 'mine2', BL000002: '' } }, storage);
+    const loaded = loadSession(storage);
+    expect(loaded?.answersBySet.otherset1?.answers).toEqual({ B1: 'other' });
+    expect(loaded?.draftMarkdown).toBe('other tab draft');
+    expect(loaded?.answers.BL000001).toBe('mine2');
+    // A deletion we make ourselves still lands when no other tab intervened.
+    saveSession({ ...validSession(), answersBySet: {} }, storage);
+    expect(loadSession(storage)?.answersBySet).toEqual({});
+  });
+
   it('saves and loads through a Storage-like object under the versioned key', () => {
     const storage = new MemoryStorage();
     saveSession(validSession(), storage);

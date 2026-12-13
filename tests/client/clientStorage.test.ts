@@ -50,6 +50,20 @@ describe('mergeStoredText', () => {
     expect(mergeStoredText(base, current, next)).toBe(next);
   });
 
+  it('unions per-set answers when two tabs save study sessions (#2)', () => {
+    const sess = (answersBySet: Record<string, unknown>, draftMarkdown: string, sourceMarkdown: string) =>
+      JSON.stringify({ version: 1, sourceMarkdown, difficulty: 45, answers: {}, answersBySet, draftMarkdown, grade: null, retryBlankIds: [] });
+    const entry = (value: string) => ({ answers: { b1: value }, blanks: [] });
+    const base = sess({ setA111111: entry('x') }, 'base draft', 'base notes');
+    const current = sess({ setB222222: entry('y') }, 'other tab draft', 'base notes');
+    const next = sess({ setA111111: entry('x2') }, 'base draft', 'my notes');
+    const merged = JSON.parse(mergeStoredText(base, current, next));
+    expect(merged.answersBySet).toEqual({ setB222222: entry('y'), setA111111: entry('x2') });
+    // Fields this write left alone take the other tab's value; its own change wins.
+    expect(merged.draftMarkdown).toBe('other tab draft');
+    expect(merged.sourceMarkdown).toBe('my notes');
+  });
+
   it('keeps the other tab’s nested edit when this tab left the row alone', () => {
     const base = text([{ id: 'a', meta: { n: 1 } }]);
     const current = text([{ id: 'a', meta: { n: 2 } }]);
