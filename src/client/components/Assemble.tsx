@@ -1,10 +1,662 @@
-import type { GameProps } from '../gameShared';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  ASSEMBLE_MIN_CARDS,
+  ASSEMBLE_ROUND,
+  ASSEMBLE_ROUND_MS,
+  assembleEligible,
+  assemblePoints,
+  buildAssembleRound,
+  isCorrectAssembly,
+  usableAssembleCards,
+  wrongPiecePositions,
+  type AssembleRoundCard,
+  type AssembleTile,
+  type AssembleToken
+} from '../assemble';
+import { fromField, moveFocus, useCalmMode, type GameProps } from '../gameShared';
+import Md from './Md';
+import { useTickWhenVisible } from './useVisibleInterval';
+import '../styles/assemble.css';
 
-/** Assemble: placeholder until the game lands. */
-export default function Assemble({ cards }: GameProps) {
+type Props = GameProps & {
+  /** How long correct/missed feedback stays before the next card. */
+  feedbackMs?: number;
+  /** Start in calm mode (no clock, no shake). Defaults to the system setting. */
+  reducedMotion?: boolean;
+  /** Round clock outside calm mode. */
+  roundMs?: number;
+};
+
+type Resolved = 'correct' | 'missed' | null;
+type Final = { score: number; correct: number; total: number; missedIds: string[]; record: boolean };
+
+const SPOKEN_OPS: Record<string, string> = {
+  '->': 'arrow', '=>': 'implies', '<=>': 'equivalence', '<->': 'equilibrium arrow',
+  '+': 'plus', '-': 'minus', '=': 'equals', '^': 'caret', '_': 'underscore',
+  '(': 'left parenthesis', ')': 'right parenthesis', '[': 'left bracket', ']': 'right bracket',
+  '{': 'left brace', '}': 'right brace', '*': 'times', '/': 'divided by',
+  '<': 'less than', '>': 'greater than', ';': 'semicolon', ':': 'colon', '.': 'dot',
+  ',': 'comma', '%': 'percent', '|': 'bar', "'": 'prime', '·': 'dot', '×': 'times', '÷': 'divided by'
+};
+
+/** A piece spoken plainly for its accessible name ("6 subscript", "plus"). */
+function spokenPiece(token: AssembleToken): string {
+  if (token.sub) return `${token.text} subscript`;
+  if (token.sup) return `${token.text} superscript`;
+  return SPOKEN_OPS[token.text] ?? token.text;
+}
+
+/** A piece as drawn: chemical counts sit as subscripts, exponents raised. */
+function TileFace({ token }: { token: AssembleToken }) {
+  if (token.sub) return <sub>{token.text}</sub>;
+  if (token.sup) return <sup>{token.text}</sup>;
+  return <>{token.text}</>;
+}
+
+/** The term as written, for the reveal cue after a miss (dollars and
+ *  markup wrappers removed, the pieces themselves unchanged). */
+const revealText = (term: string): string =>
+  term.trim().replace(/\$/g, '').replace(/`/g, '').replace(/^\*\*(.+)\*\*$/s, '$1').replace(/^__(.+)__$/s, '$1').trim();
+
+const isDocumentHidden = (): boolean =>
+  typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+/**
+ * Assemble: read the definition, then snap the term's pieces into the
+ * answer rail in order — tap or drag bench pieces in, tap a placed piece
+ * to send it back. Pairs are on the client by design (SEC-1: game mode,
+ * like Match): the definition is shown, the term exists only as its
+ * shuffled pieces, and the rail is never labelled with the answer.
+ */
+export default function Assemble({
+  cards,
+  best,
+  onAnswered,
+  onFinish,
+  onRoundDone,
+  random = Math.random,
+  now = Date.now,
+  feedbackMs = 1100,
+  reducedMotion,
+  roundMs = ASSEMBLE_ROUND_MS
+}: Props) {
+  const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
+  const [deck, setDeck] = useState<AssembleRoundCard[]>([]);
+  const [index, setIndex] = useState(0);
+  const [placed, setPlaced] = useState<string[]>([]);
+  const [attempts, setAttempts] = useState(0);
+  const [locked, setLocked] = useState(false);
+  const [resolved, setResolved] = useState<Resolved>(null);
+  const [wrongPos, setWrongPos] = useState<number[]>([]);
+  const [cue, setCue] = useState('');
+  const [score, setScore] = useState(0);
+  const [final, setFinal] = useState<Final | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [remainingMs, setRemainingMs] = useState(roundMs);
+  const [hidden, setHidden] = useState(isDocumentHidden);
+  const [drag, setDrag] = useState<{ uid: string; x: number; y: number } | null>(null);
+  const [calm, toggleCalm] = useCalmMode(reducedMotion);
+
+  const tally = useRef({ score: 0, correct: 0, correctIds: [] as string[], missedIds: [] as string[] });
+  const finishedRef = useRef(false);
+  const missedRecordedRef = useRef(false);
+  const feedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const benchRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const pendingFocus = useRef<{ uid?: string; index?: number } | null>(null);
+  const dragRef = useRef<{ uid: string; startX: number; startY: number; moved: boolean } | null>(null);
+  const suppressClick = useRef(false);
+  const nowRef = useRef(now);
+  nowRef.current = now;
+  const clockNow = (): number => nowRef.current();
+  /** Round-clock time banked before the current running segment. */
+  const clockAccum = useRef(0);
+  const segmentStart = useRef<number | null>(null);
+  const cardClockStart = useRef(0);
+  const indexRef = useRef(index);
+  indexRef.current = index;
+  const bestRef = useRef(best);
+  bestRef.current = best;
+
+  const totalElapsed = (): number =>
+    clockAccum.current + (segmentStart.current !== null ? Math.max(0, clockNow() - segmentStart.current) : 0);
+
+  const usableCount = useMemo(() => usableAssembleCards(cards).length, [cards]);
+  const current = deck[index];
+  const tileByUid = useMemo(() => new Map((current?.tiles ?? []).map((tile) => [tile.uid, tile])), [current]);
+  const placedTiles = placed.map((uid) => tileByUid.get(uid)).filter((t): t is AssembleTile => Boolean(t));
+  const benchTiles = (current?.tiles ?? []).filter((tile) => !placed.includes(tile.uid));
+
+  const clearFeedbackTimer = (): void => {
+    if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
+    feedbackTimer.current = undefined;
+  };
+  useEffect(() => clearFeedbackTimer, []);
+
+  /* The tab going hidden pauses the clock (banked time stays banked). */
+  useEffect(() => {
+    const onVisibility = () => setHidden(isDocumentHidden());
+    onVisibility();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  const clockRunning = phase === 'playing' && !calm && !hidden;
+  useEffect(() => {
+    if (clockRunning) {
+      if (segmentStart.current === null) segmentStart.current = clockNow();
+    } else if (segmentStart.current !== null) {
+      clockAccum.current += Math.max(0, clockNow() - segmentStart.current);
+      segmentStart.current = null;
+    }
+    setRemainingMs(Math.max(0, roundMs - totalElapsed()));
+    // totalElapsed reads refs only; re-running on clock edges is the point.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clockRunning, roundMs]);
+
+  const recordMissOnce = (cardId: string): void => {
+    if (missedRecordedRef.current) return;
+    missedRecordedRef.current = true;
+    if (!tally.current.missedIds.includes(cardId)) tally.current.missedIds.push(cardId);
+    onAnswered?.(cardId, 'missed');
+  };
+
+  const finishRound = (timedOut: boolean): void => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    clearFeedbackTimer();
+    const t = tally.current;
+    if (timedOut) {
+      const shown = deck[indexRef.current];
+      if (shown && !t.correctIds.includes(shown.card.id)) recordMissOnce(shown.card.id);
+    }
+    const missedIds = deck.filter((entry) => !t.correctIds.includes(entry.card.id)).map((entry) => entry.card.id);
+    setFinal({ score: t.score, correct: t.correct, total: deck.length, missedIds, record: t.score > (bestRef.current ?? -1) });
+    setLocked(false);
+    setResolved(null);
+    setPhase('done');
+    onFinish?.(Math.max(0, Math.round(t.score)));
+    onRoundDone?.({ correct: t.correct, total: deck.length, missed: [...missedIds] });
+  };
+  const finishRoundRef = useRef(finishRound);
+  finishRoundRef.current = finishRound;
+
+  /* Round-clock ticks (visible tab only); expiry finishes the round. */
+  useTickWhenVisible(phase === 'playing' && !calm && !hidden, 200, () => {
+    const remaining = roundMs - totalElapsed();
+    setRemainingMs(Math.max(0, remaining));
+    if (remaining <= 0) finishRoundRef.current(true);
+  });
+
+  const advance = (): void => {
+    if (index + 1 >= deck.length) {
+      finishRound(false);
+      return;
+    }
+    missedRecordedRef.current = false;
+    cardClockStart.current = totalElapsed();
+    pendingFocus.current = null;
+    setIndex(index + 1);
+    setPlaced([]);
+    setAttempts(0);
+    setWrongPos([]);
+    setResolved(null);
+    setLocked(false);
+    setCue('');
+    setExpanded(false);
+    setDrag(null);
+  };
+
+  const scheduleAfter = (delayMs: number, run: () => void): void => {
+    clearFeedbackTimer();
+    feedbackTimer.current = setTimeout(() => {
+      feedbackTimer.current = undefined;
+      run();
+    }, delayMs);
+  };
+
+  const start = (): void => {
+    if (!assembleEligible(cards)) return;
+    const dealt = buildAssembleRound(cards, random, ASSEMBLE_ROUND);
+    if (dealt.length < ASSEMBLE_MIN_CARDS) return;
+    clearFeedbackTimer();
+    tally.current = { score: 0, correct: 0, correctIds: [], missedIds: [] };
+    finishedRef.current = false;
+    missedRecordedRef.current = false;
+    clockAccum.current = 0;
+    segmentStart.current = clockNow();
+    cardClockStart.current = 0;
+    pendingFocus.current = null;
+    dragRef.current = null;
+    suppressClick.current = false;
+    setDeck(dealt);
+    setIndex(0);
+    setPlaced([]);
+    setAttempts(0);
+    setWrongPos([]);
+    setResolved(null);
+    setLocked(false);
+    setCue('');
+    setScore(0);
+    setFinal(null);
+    setExpanded(false);
+    setDrag(null);
+    setRemainingMs(roundMs);
+    setPhase('playing');
+  };
+
+  const exit = (): void => {
+    clearFeedbackTimer();
+    dragRef.current = null;
+    setDrag(null);
+    setFinal(null);
+    setPlaced([]);
+    setResolved(null);
+    setLocked(false);
+    setCue('');
+    setPhase('ready');
+  };
+
+  const placeTile = (uid: string): void => {
+    if (phase !== 'playing' || locked || !current) return;
+    if (placed.includes(uid) || placed.length >= current.answer.length) return;
+    const benchIndex = benchTiles.findIndex((tile) => tile.uid === uid);
+    if (benchIndex < 0) return;
+    pendingFocus.current = { index: benchIndex };
+    setPlaced([...placed, uid]);
+  };
+
+  const removePlacedTile = (uid: string): void => {
+    if (phase !== 'playing' || locked) return;
+    if (!placed.includes(uid)) return;
+    pendingFocus.current = { uid };
+    setPlaced(placed.filter((placedUid) => placedUid !== uid));
+  };
+
+  const removeLastPlaced = (): void => {
+    if (phase !== 'playing' || locked || placed.length === 0) return;
+    pendingFocus.current = { uid: placed[placed.length - 1] };
+    setPlaced(placed.slice(0, -1));
+  };
+
+  const revealMissed = (): void => {
+    if (!current) return;
+    recordMissOnce(current.card.id);
+    setAttempts(2);
+    setResolved('missed');
+    setWrongPos([]);
+    setPlaced(
+      current.tiles
+        .filter((tile) => tile.answerIndex !== null)
+        .sort((a, b) => (a.answerIndex ?? 0) - (b.answerIndex ?? 0))
+        .map((tile) => tile.uid)
+    );
+    setLocked(true);
+    setCue(`The answer was: ${revealText(current.card.term)}`);
+    scheduleAfter(feedbackMs, advance);
+  };
+
+  const check = (): void => {
+    if (phase !== 'playing' || locked || !current) return;
+    if (placed.length !== current.answer.length) return;
+    const texts = placedTiles.map((tile) => tile.text);
+    if (isCorrectAssembly(texts, current.answer)) {
+      const points = assemblePoints(attempts === 0, totalElapsed() - cardClockStart.current, calm);
+      tally.current.score += points;
+      tally.current.correct += 1;
+      tally.current.correctIds.push(current.card.id);
+      setScore(tally.current.score);
+      setResolved('correct');
+      setLocked(true);
+      setCue(`Assembled! +${points} points.`);
+      scheduleAfter(feedbackMs, advance);
+      return;
+    }
+    if (attempts === 0) {
+      setAttempts(1);
+      setWrongPos(wrongPiecePositions(texts, current.answer));
+      setLocked(true);
+      setCue(
+        calm
+          ? 'Not quite — the highlighted pieces are out of place. Have another try.'
+          : 'Not quite — the shaking pieces are out of place. Have another try.'
+      );
+      // Wrong pieces shake (never in calm mode), then pop back to the bench.
+      scheduleAfter(Math.max(1, Math.round(feedbackMs * 0.6)), () => {
+        pendingFocus.current = { index: 0 };
+        setPlaced([]);
+        setWrongPos([]);
+        setAttempts(1);
+        setLocked(false);
+        setCue('');
+      });
+      return;
+    }
+    revealMissed();
+  };
+
+  const showAnswer = (): void => {
+    if (phase !== 'playing' || locked || !current) return;
+    revealMissed();
+  };
+
+  /* Focus lands on the first bench piece of each new card. */
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    benchRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
+  }, [phase, index]);
+
+  /* After a piece moves, focus follows it: the next bench piece when one
+   * is placed, the returned piece when one comes back. */
+  useEffect(() => {
+    const pending = pendingFocus.current;
+    if (!pending || phase !== 'playing') return;
+    if (locked) return;
+    pendingFocus.current = null;
+    const buttons = Array.from(benchRef.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? []);
+    let target: HTMLButtonElement | undefined;
+    if (pending.uid) target = buttons.find((button) => button.dataset.uid === pending.uid);
+    if (!target && buttons.length > 0) {
+      const at = Math.min(pending.index ?? 0, buttons.length - 1);
+      target = buttons[Math.max(0, at)];
+    }
+    if (!target) target = railRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])') ?? undefined;
+    target?.focus();
+  }, [placed, index, locked, phase]);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
+    if (fromField(event) || phase !== 'playing') return;
+    if (event.key === 'Backspace') {
+      if (locked || placed.length === 0) return;
+      event.preventDefault();
+      removeLastPlaced();
+      return;
+    }
+    const targetEl = event.target as HTMLElement;
+    const inBench = Boolean(benchRef.current?.contains(targetEl));
+    const inRail = Boolean(railRef.current?.contains(targetEl));
+    // Enter on a full rail (from a bench or rail piece) checks the assembly.
+    if (event.key === 'Enter' && current && placed.length === current.answer.length && !locked && (inBench || inRail)) {
+      event.preventDefault();
+      check();
+      return;
+    }
+    if (inBench) moveFocus(event, benchRef.current);
+    else if (inRail) moveFocus(event, railRef.current);
+  };
+
+  /* Dragging a bench piece to the rail (pointer events, so touch works).
+   * A press that barely moves is a tap and places through the click. */
+  const onTilePointerDown = (event: ReactPointerEvent<HTMLButtonElement>, uid: string): void => {
+    if (phase !== 'playing' || locked || !current) return;
+    if (placed.includes(uid) || placed.length >= current.answer.length) return;
+    dragRef.current = { uid, startX: event.clientX, startY: event.clientY, moved: false };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // No capture (some test DOMs): the move/up handlers still track.
+    }
+  };
+
+  const onTilePointerMove = (event: ReactPointerEvent<HTMLButtonElement>, uid: string): void => {
+    const dragState = dragRef.current;
+    if (!dragState || dragState.uid !== uid) return;
+    if (Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY) > 7) {
+      dragState.moved = true;
+      suppressClick.current = true;
+      setDrag({ uid, x: event.clientX, y: event.clientY });
+    }
+  };
+
+  const onTilePointerUp = (event: ReactPointerEvent<HTMLButtonElement>, uid: string): void => {
+    const dragState = dragRef.current;
+    dragRef.current = null;
+    setDrag(null);
+    if (!dragState || dragState.uid !== uid || !dragState.moved) return;
+    const rect = railRef.current?.getBoundingClientRect();
+    if (rect && event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom) {
+      placeTile(uid);
+    }
+  };
+
+  const onTilePointerCancel = (): void => {
+    dragRef.current = null;
+    suppressClick.current = false;
+    setDrag(null);
+  };
+
+  const onBenchTileClick = (uid: string): void => {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
+    placeTile(uid);
+  };
+
+  if (usableCount < ASSEMBLE_MIN_CARDS) {
+    return (
+      <section className="card sheet" aria-label="Assemble">
+        <p className="meta">
+          Assemble needs at least three cards with different terms and definitions. This set has {usableCount} usable{' '}
+          {usableCount === 1 ? 'card' : 'cards'} — add a few more, or pick a different set.
+        </p>
+      </section>
+    );
+  }
+
+  if (phase === 'ready' || phase === 'done') {
+    const missedCards = final
+      ? final.missedIds.map((id) => cards.find((card) => card.id === id)).filter((card) => Boolean(card))
+      : [];
+    const accuracy = final && final.total > 0 ? Math.round((final.correct / final.total) * 100) : 0;
+    return (
+      <section className={`game-intro assemble-intro card sheet${calm ? ' is-calm' : ''}`} aria-labelledby="assemble-heading">
+        {final ? (
+          <>
+            <p className="display-num" role="status">
+              {final.score}
+            </p>
+            <h3 id="assemble-heading" className="card-title">
+              {final.record ? 'New best score.' : `Best: ${best ?? final.score}`}
+            </h3>
+            <p className="meta">
+              {final.correct} of {final.total} assembled · {accuracy}% accuracy
+              {final.total - final.correct > 0 && ' — the rest are in Review tomorrow.'}
+            </p>
+            {missedCards.length > 0 ? (
+              <>
+                <h4 className="assemble-missed-title">Cards to revisit</h4>
+                <ul className="assemble-missed">
+                  {missedCards.map((card) => (
+                    <li key={card!.id}>
+                      <strong>
+                        <Md>{card!.term}</Md>
+                      </strong>{' '}
+                      → <Md>{card!.definition}</Md>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="meta">Every card assembled. A perfect round.</p>
+            )}
+          </>
+        ) : (
+          <>
+            <h3 id="assemble-heading" className="card-title">
+              Assemble
+            </h3>
+            <p className="meta">
+              Read the definition, then snap the pieces of its term into the rail in the right order. Tap a placed piece to
+              send it back — later cards hide decoy pieces among the real ones. Two wrong tries reveal the answer and send
+              the card to Review.
+              {best !== null && <> Best: {best}.</>}
+            </p>
+          </>
+        )}
+        <div className="card-foot">
+          <button type="button" className="btn btn-primary" onClick={start} autoFocus={Boolean(final)}>
+            {final ? 'Play again' : 'Start round'}
+          </button>
+          <button type="button" className="btn btn-outline" aria-pressed={calm} onClick={toggleCalm}>
+            Calm mode{calm ? ': on' : ': off'}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!current) {
+    return (
+      <section className="game-shell" aria-label="Assemble">
+        <p className="meta">No card is on the bench just now.</p>
+      </section>
+    );
+  }
+
+  const railFull = placed.length === current.answer.length;
+  const definitionLong = current.card.definition.length > 180;
+  const timerFraction = roundMs > 0 ? Math.min(1, Math.max(0, remainingMs / roundMs)) : 0;
+  const secondsLeft = Math.max(0, Math.ceil(remainingMs / 1000));
+  const dragTile = drag ? tileByUid.get(drag.uid) : undefined;
+
   return (
-    <section className="game-shell" aria-label="Assemble">
-      <p className="meta">Assemble is on its way. This set has {cards.length} cards ready for it.</p>
+    <section className={`game assemble${calm ? ' is-calm' : ''}`} aria-label="Assemble" onKeyDown={onKeyDown}>
+      <div className="game-bar">
+        <span className="display-num game-score" aria-label={`Score ${score}`}>
+          {score}
+        </span>
+        <span className="meta">
+          Card {index + 1} / {deck.length}
+        </span>
+        <span className="game-bar-actions">
+          <button type="button" className="btn btn-outline btn-sm" aria-pressed={calm} onClick={toggleCalm}>
+            Calm mode{calm ? ': on' : ': off'}
+          </button>
+          <button type="button" className="btn btn-outline btn-sm" onClick={exit}>
+            Exit
+          </button>
+        </span>
+      </div>
+
+      {!calm && (
+        <>
+          <div
+            className="game-timer assemble-timer"
+            role="progressbar"
+            aria-label="Time left in this round"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(timerFraction * 100)}
+          >
+            <span className="game-timer-fill" style={{ width: `${timerFraction * 100}%` }} />
+          </div>
+          <p className="meta game-seconds" aria-hidden="true">
+            {secondsLeft}s left · arrows move between pieces, <kbd>Enter</kbd> places, <kbd>Backspace</kbd> takes the last
+            piece back
+          </p>
+        </>
+      )}
+      {calm && (
+        <p className="meta game-seconds" aria-hidden="true">
+          Calm mode: no clock. Arrows move between pieces, <kbd>Enter</kbd> places, <kbd>Backspace</kbd> takes the last
+          piece back
+        </p>
+      )}
+
+      <div className="assemble-prompt">
+        <span className="assemble-prompt-label">Definition</span>
+        <div className={`assemble-definition${definitionLong && !expanded ? ' is-clamped' : ''}`}>
+          <Md>{current.card.definition}</Md>
+        </div>
+        {definitionLong && (
+          <button type="button" className="btn btn-link btn-sm" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
+            {expanded ? 'Show less' : 'Show full definition'}
+          </button>
+        )}
+      </div>
+
+      {cue && (
+        <p className={`game-feedback${resolved === 'correct' ? ' is-correct' : resolved === 'missed' || attempts > 0 ? ' is-wrong' : ''}`} role="status">
+          {cue}
+        </p>
+      )}
+
+      <div
+        ref={railRef}
+        className={`assemble-rail${resolved === 'correct' ? ' is-correct' : ''}${resolved === 'missed' ? ' is-revealed' : ''}`}
+        role="group"
+        aria-label={`Answer rail, ${placed.length} of ${current.answer.length} pieces placed`}
+      >
+        {placedTiles.map((tile, slot) => (
+          <button
+            key={tile.uid}
+            type="button"
+            className={`assemble-rail-tile${wrongPos.includes(slot) ? ' is-wrong' : ''}`}
+            data-uid={tile.uid}
+            data-slot={slot}
+            disabled={locked}
+            aria-label={`Placed piece ${slot + 1}: ${spokenPiece(tile)}. Activate to return it to the bench.`}
+            onClick={() => removePlacedTile(tile.uid)}
+          >
+            <span aria-hidden="true">
+              <TileFace token={tile} />
+            </span>
+          </button>
+        ))}
+        {Array.from({ length: Math.max(0, current.answer.length - placed.length) }, (_, slot) => (
+          <span key={`empty-${slot}`} className="assemble-slot" aria-hidden="true" />
+        ))}
+        {resolved === 'correct' && (
+          <span className="assemble-rail-badge" aria-hidden="true">
+            Assembled ✓
+          </span>
+        )}
+      </div>
+
+      <div ref={benchRef} className="assemble-bench" role="group" aria-label="Pieces">
+        {benchTiles.map((tile) => (
+          <button
+            key={tile.uid}
+            type="button"
+            className="assemble-tile"
+            data-uid={tile.uid}
+            data-decoy={tile.decoy || undefined}
+            disabled={locked}
+            aria-label={`Piece: ${spokenPiece(tile)}`}
+            onClick={() => onBenchTileClick(tile.uid)}
+            onPointerDown={(event) => onTilePointerDown(event, tile.uid)}
+            onPointerMove={(event) => onTilePointerMove(event, tile.uid)}
+            onPointerUp={(event) => onTilePointerUp(event, tile.uid)}
+            onPointerCancel={onTilePointerCancel}
+          >
+            <span aria-hidden="true">
+              <TileFace token={tile} />
+            </span>
+          </button>
+        ))}
+      </div>
+
+      <div className="assemble-actions card-foot">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={locked || !railFull}
+          aria-disabled={!railFull || undefined}
+          onClick={check}
+        >
+          Check assembly
+        </button>
+        <button type="button" className="btn btn-outline" disabled={locked} onClick={showAnswer}>
+          Show answer
+        </button>
+      </div>
+
+      {drag && dragTile && (
+        <div className="assemble-drag-ghost" style={{ left: drag.x, top: drag.y }} aria-hidden="true">
+          <TileFace token={dragTile} />
+        </div>
+      )}
     </section>
   );
 }

@@ -1,0 +1,649 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { StudyCard } from '../../src/core/facts';
+import {
+  ASSEMBLE_MIN_CARDS,
+  assembleEligible,
+  assemblePoints,
+  buildAssembleRound,
+  classifyTerm,
+  decoyCountForIndex,
+  isCorrectAssembly,
+  speedBonus,
+  tokenizeTerm,
+  usableAssembleCards,
+  wrongPiecePositions,
+  type AssembleToken
+} from '../../src/client/assemble';
+import Assemble from '../../src/client/components/Assemble';
+
+/** A seeded random, so deals are exact in tests (the helper games.test.tsx uses). */
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const card = (id: string, term: string, definition: string): StudyCard => ({
+  id,
+  kind: 'definition',
+  term,
+  definition,
+  context: '',
+  line: 1
+});
+
+const texts = (tokens: readonly AssembleToken[]): string[] => tokens.map((t) => t.text);
+
+describe('tokenizeTerm: chemical formulas and equations', () => {
+  it('breaks C6H12O6 into elements and subscript counts', () => {
+    const tokens = tokenizeTerm('C6H12O6');
+    expect(texts(tokens)).toEqual(['C', '6', 'H', '12', 'O', '6']);
+    expect(tokens.map((t) => t.kind)).toEqual(['element', 'count', 'element', 'count', 'element', 'count']);
+    expect(tokens.filter((t) => t.kind === 'count').every((t) => t.sub)).toBe(true);
+    expect(classifyTerm('C6H12O6')).toBe('chemical');
+  });
+
+  it('reads an equation with coefficients on the baseline', () => {
+    const tokens = tokenizeTerm('2H2 + O2 -> 2H2O');
+    expect(texts(tokens)).toEqual(['2', 'H', '2', '+', 'O', '2', '->', '2', 'H', '2', 'O']);
+    expect(tokens[0]).toMatchObject({ text: '2', kind: 'count' });
+    expect(tokens[0]?.sub).toBeUndefined();
+    expect(tokens[2]).toMatchObject({ text: '2', sub: true });
+  });
+
+  it('keeps parentheses and their count together in Ca(OH)2', () => {
+    expect(texts(tokenizeTerm('Ca(OH)2'))).toEqual(['Ca', '(', 'O', 'H', ')', '2']);
+    expect(tokenizeTerm('Ca(OH)2').at(-1)).toMatchObject({ text: '2', kind: 'count', sub: true });
+  });
+
+  it('reads a charge as its own superscript piece in SO4^2-', () => {
+    const tokens = tokenizeTerm('SO4^2-');
+    expect(texts(tokens)).toEqual(['S', 'O', '4', '^', '2-']);
+    expect(tokens.at(-1)).toMatchObject({ text: '2-', kind: 'charge', sup: true });
+    expect(texts(tokenizeTerm('Fe^3+'))).toEqual(['Fe', '^', '3+']);
+  });
+
+  it('folds Unicode subscripts and superscripts to plain digits', () => {
+    expect(texts(tokenizeTerm('H₂O'))).toEqual(['H', '2', 'O']);
+    expect(tokenizeTerm('H₂O')[1]).toMatchObject({ kind: 'count', sub: true });
+    expect(texts(tokenizeTerm('SO₄²⁻'))).toEqual(['S', 'O', '4', '2-']);
+    expect(tokenizeTerm('SO₄²⁻').at(-1)).toMatchObject({ kind: 'charge', sup: true });
+  });
+
+  it('treats a bare formula with real elements as chemical, and a word as a word', () => {
+    expect(texts(tokenizeTerm('NaCl'))).toEqual(['Na', 'Cl']);
+    expect(classifyTerm('NaCl')).toBe('chemical');
+    expect(classifyTerm('Water')).toBe('word');
+    expect(texts(tokenizeTerm('Water')).join('')).toBe('Water');
+  });
+});
+
+describe('tokenizeTerm: maths', () => {
+  it('breaks E = mc^2 into variables, operators and a superscript exponent', () => {
+    const tokens = tokenizeTerm('E = mc^2');
+    expect(texts(tokens)).toEqual(['E', '=', 'm', 'c', '^', '2']);
+    expect(tokens.at(-1)).toMatchObject({ kind: 'number', sup: true });
+    expect(classifyTerm('E = mc^2')).toBe('math');
+  });
+
+  it('breaks a^2 + b^2 = c^2 and F = ma the same way', () => {
+    expect(texts(tokenizeTerm('a^2 + b^2 = c^2'))).toEqual(['a', '^', '2', '+', 'b', '^', '2', '=', 'c', '^', '2']);
+    expect(texts(tokenizeTerm('F = ma'))).toEqual(['F', '=', 'm', 'a']);
+    expect(classifyTerm('F = ma')).toBe('math');
+  });
+
+  it('ignores $ wrappers and keeps known functions whole', () => {
+    expect(texts(tokenizeTerm('$E = mc^2$'))).toEqual(texts(tokenizeTerm('E = mc^2')));
+    const tokens = tokenizeTerm('sin(x) + 1');
+    expect(texts(tokens)).toEqual(['sin', '(', 'x', ')', '+', '1']);
+    expect(tokens[0]).toMatchObject({ kind: 'function' });
+  });
+
+  it('flags a subscript after _', () => {
+    const tokens = tokenizeTerm('x_1 + y_2');
+    expect(texts(tokens)).toEqual(['x', '_', '1', '+', 'y', '_', '2']);
+    expect(tokens[2]).toMatchObject({ text: '1', sub: true });
+    expect(tokens[6]).toMatchObject({ text: '2', sub: true });
+  });
+});
+
+describe('tokenizeTerm: words, chunks and code', () => {
+  it('gives multi-word terms one piece per word, binomials included', () => {
+    expect(texts(tokenizeTerm('Homo sapiens'))).toEqual(['Homo', 'sapiens']);
+    expect(tokenizeTerm('Homo sapiens').every((t) => t.kind === 'word')).toBe(true);
+    expect(texts(tokenizeTerm('unit of measurement'))).toEqual(['unit', 'of', 'measurement']);
+    expect(classifyTerm('Homo sapiens')).toBe('words');
+  });
+
+  it('chunks photosynthesis near syllable boundaries, at least two letters a piece', () => {
+    const tokens = tokenizeTerm('photosynthesis');
+    expect(texts(tokens)).toEqual(['pho', 'to', 'syn', 'the', 'sis']);
+    expect(tokens.every((t) => t.kind === 'chunk' && t.text.length >= 2)).toBe(true);
+    expect(texts(tokens).join('')).toBe('photosynthesis');
+  });
+
+  it('chunks other long words into 3–5 pieces that rejoin exactly', () => {
+    for (const word of ['chlorophyll', 'mitochondria', 'respiration', 'biodiversity', 'supercalifragilistic']) {
+      const tokens = tokenizeTerm(word);
+      expect(tokens.length).toBeGreaterThanOrEqual(3);
+      expect(tokens.length).toBeLessThanOrEqual(5);
+      expect(texts(tokens).join('')).toBe(word);
+      expect(tokens.every((t) => t.text.length >= 2)).toBe(true);
+    }
+    expect(texts(tokenizeTerm('enzyme'))).toHaveLength(3);
+    expect(texts(tokenizeTerm('atom'))).toHaveLength(2);
+  });
+
+  it('falls back to letters for one-, two- and three-letter terms', () => {
+    expect(texts(tokenizeTerm('x'))).toEqual(['x']);
+    expect(texts(tokenizeTerm('go'))).toEqual(['g', 'o']);
+    expect(tokenizeTerm('go').every((t) => t.kind === 'letter')).toBe(true);
+    expect(texts(tokenizeTerm('cat'))).toEqual(['c', 'a', 't']);
+  });
+
+  it('splits code-like terms on symbols and keeps identifiers whole', () => {
+    expect(texts(tokenizeTerm('print(x);'))).toEqual(['print', '(', 'x', ')', ';']);
+    expect(classifyTerm('print(x);')).toBe('code');
+    expect(texts(tokenizeTerm('`obj.method()`'))).toEqual(['obj', '.', 'method', '(', ')']);
+    expect(texts(tokenizeTerm('my_func(x);'))).toEqual(['my_func', '(', 'x', ')', ';']);
+  });
+
+  it('keeps hyphenated parts as words with the hyphens between them', () => {
+    expect(texts(tokenizeTerm('mother-in-law'))).toEqual(['mother', '-', 'in', '-', 'law']);
+  });
+
+  it('handles accents and very long phrases sensibly', () => {
+    expect(texts(tokenizeTerm('café')).join('')).toBe('café');
+    const phrase = 'a very long multi word phrase term here now';
+    const tokens = tokenizeTerm(phrase);
+    expect(tokens.length).toBeLessThanOrEqual(6);
+    expect(texts(tokens).join(' ')).toBe(phrase);
+  });
+
+  it('returns no pieces for an empty term', () => {
+    expect(tokenizeTerm('')).toEqual([]);
+    expect(tokenizeTerm('   ')).toEqual([]);
+    expect(tokenizeTerm('$$')).toEqual([]);
+  });
+});
+
+const formulaCards = [
+  card('h2o', 'H2O', 'water'),
+  card('co2', 'CO2', 'carbon dioxide'),
+  card('ch4', 'CH4', 'methane'),
+  card('nacl', 'NaCl', 'table salt'),
+  card('o2', 'O2', 'oxygen gas'),
+  card('nh3', 'NH3', 'ammonia'),
+  card('cao', 'CaO', 'calcium oxide'),
+  card('h2so4', 'H2SO4', 'sulfuric acid')
+];
+
+describe('buildAssembleRound', () => {
+  it('deals each picked card once, with its answer pieces on the bench', () => {
+    const round = buildAssembleRound(formulaCards, mulberry32(42));
+    expect(round).toHaveLength(formulaCards.length);
+    expect(new Set(round.map((entry) => entry.card.id)).size).toBe(round.length);
+    for (const entry of round) {
+      const real = entry.tiles.filter((tile) => !tile.decoy).sort((a, b) => (a.answerIndex ?? 0) - (b.answerIndex ?? 0));
+      expect(texts(real)).toEqual(texts(entry.answer));
+      expect(texts(entry.answer)).toEqual(texts(tokenizeTerm(entry.card.term)));
+    }
+  });
+
+  it('is deterministic for a seeded random', () => {
+    expect(buildAssembleRound(formulaCards, mulberry32(7))).toEqual(buildAssembleRound(formulaCards, mulberry32(7)));
+  });
+
+  it('ramps decoys: none on the first three cards, then one, then two, from other cards', () => {
+    expect([0, 1, 2, 3, 4, 5, 9].map(decoyCountForIndex)).toEqual([0, 0, 0, 1, 1, 2, 2]);
+    const round = buildAssembleRound(formulaCards, mulberry32(11));
+    round.forEach((entry, i) => {
+      const decoys = entry.tiles.filter((tile) => tile.decoy);
+      expect(decoys).toHaveLength(decoyCountForIndex(i));
+      for (const decoy of decoys) {
+        // A decoy is another card's piece, and never a copy of this answer.
+        expect(texts(entry.answer)).not.toContain(decoy.text);
+        const fromOthers = formulaCards
+          .filter((other) => other.id !== entry.card.id)
+          .flatMap((other) => texts(tokenizeTerm(other.term)));
+        expect(fromOthers).toContain(decoy.text);
+      }
+      expect(new Set(decoys.map((tile) => tile.text)).size).toBe(decoys.length);
+    });
+  });
+
+  it('never deals the bench already solved when pieces differ', () => {
+    const round = buildAssembleRound(formulaCards, mulberry32(23));
+    for (const entry of round) {
+      if (entry.answer.length < 2) continue;
+      const benchOrder = entry.tiles.filter((tile) => !tile.decoy).map((tile) => tile.answerIndex);
+      expect(benchOrder).not.toEqual(entry.answer.map((_, i) => i));
+    }
+  });
+
+  it('caps a round at ten cards and deals nothing from an empty set', () => {
+    const twelve = Array.from({ length: 12 }, (_, i) => card(`c${i}`, `Term${i}word`, `definition ${i}`));
+    expect(buildAssembleRound(twelve, mulberry32(3))).toHaveLength(10);
+    expect(buildAssembleRound([], mulberry32(3))).toEqual([]);
+    expect(buildAssembleRound(twelve, mulberry32(3), 0)).toEqual([]);
+  });
+
+  it('needs three distinct usable cards', () => {
+    expect(ASSEMBLE_MIN_CARDS).toBe(3);
+    expect(assembleEligible(formulaCards.slice(0, 3))).toBe(true);
+    expect(assembleEligible(formulaCards.slice(0, 2))).toBe(false);
+    expect(assembleEligible([])).toBe(false);
+    const dupes = [card('a', 'same', 'd1'), card('b', 'same', 'd2'), card('c', 'other', 'd1'), card('d', 'third', 'd3')];
+    expect(usableAssembleCards(dupes).map((c) => c.id)).toEqual(['a', 'd']);
+    expect(assembleEligible(dupes)).toBe(false);
+    const unusable = [card('a', '', 'd1'), card('b', 'term', '  '), card('c', 'word', 'definition')];
+    expect(usableAssembleCards(unusable).map((c) => c.id)).toEqual(['c']);
+  });
+});
+
+describe('checking and scoring (pure)', () => {
+  it('treats identical pieces as interchangeable in their slots', () => {
+    const answer = tokenizeTerm('C6H12O6');
+    expect(isCorrectAssembly(['C', '6', 'H', '12', 'O', '6'], answer)).toBe(true);
+    expect(isCorrectAssembly(['6', 'C', 'H', '12', 'O', '6'], answer)).toBe(false);
+    expect(isCorrectAssembly(['C', '6', 'H', '12', 'O'], answer)).toBe(false);
+    // Either "2" tile fills a "2" slot: only texts per slot matter.
+    expect(isCorrectAssembly(['H', '2', 'O'], tokenizeTerm('H₂O'))).toBe(true);
+  });
+
+  it('names exactly the rail slots that are out of place', () => {
+    const answer = tokenizeTerm('photosynthesis');
+    expect(wrongPiecePositions(['pho', 'to', 'syn', 'the', 'sis'], answer)).toEqual([]);
+    expect(wrongPiecePositions(['sis', 'the', 'syn', 'to', 'pho'], answer)).toEqual([0, 1, 3, 4]);
+    expect(wrongPiecePositions(['pho', 'zz', 'syn', 'the', 'sis'], answer)).toEqual([1]);
+  });
+
+  it('scores 100 first try, 50 second, plus a fading speed bonus outside calm mode', () => {
+    expect(speedBonus(0, false)).toBe(50);
+    expect(speedBonus(15_000, false)).toBe(25);
+    expect(speedBonus(30_000, false)).toBe(0);
+    expect(speedBonus(90_000, false)).toBe(0);
+    expect(speedBonus(0, true)).toBe(0);
+    expect(assemblePoints(true, 0, false)).toBe(150);
+    expect(assemblePoints(true, 15_000, false)).toBe(125);
+    expect(assemblePoints(true, 0, true)).toBe(100);
+    expect(assemblePoints(false, 0, false)).toBe(50);
+    expect(assemblePoints(false, 0, true)).toBe(50);
+    expect(Number.isInteger(assemblePoints(true, 12_345, false))).toBe(true);
+  });
+});
+
+/* ── component ──────────────────────────────────────────────────────── */
+
+const chemCards = [
+  card('h2o', 'H2O', 'water'),
+  card('co2', 'CO2', 'carbon dioxide'),
+  card('ch4', 'CH4', 'methane'),
+  card('nacl', 'NaCl', 'table salt')
+];
+const threeChemCards = chemCards.slice(0, 3);
+
+let nowMs = 0;
+
+function renderGame(cards: readonly StudyCard[], extra: Partial<Parameters<typeof Assemble>[0]> = {}) {
+  return render(
+    <Assemble
+      cards={cards}
+      best={null}
+      random={mulberry32(3)}
+      now={() => nowMs}
+      feedbackMs={20}
+      {...extra}
+    />
+  );
+}
+
+const benchButtons = (): HTMLButtonElement[] =>
+  Array.from(document.querySelectorAll<HTMLButtonElement>('.assemble-bench .assemble-tile'));
+const railButtons = (): HTMLButtonElement[] =>
+  Array.from(document.querySelectorAll<HTMLButtonElement>('.assemble-rail .assemble-rail-tile'));
+const railLabel = (): string => document.querySelector('.assemble-rail')?.getAttribute('aria-label') ?? '';
+
+/** The card on the bench now, read from the definition being shown. */
+function currentCard(cards: readonly StudyCard[]): StudyCard {
+  const shown = document.querySelector('.assemble-definition')?.textContent ?? '';
+  const found = cards.find((c) => shown.includes(c.definition));
+  if (!found) throw new Error(`no card matches shown definition: ${shown}`);
+  return found;
+}
+
+function benchTileWithText(text: string): HTMLButtonElement {
+  const button = benchButtons().find((b) => b.textContent === text);
+  if (!button) throw new Error(`no bench tile with text ${JSON.stringify(text)} in [${benchButtons().map((b) => b.textContent).join(', ')}]`);
+  return button;
+}
+
+/** Tap the answer pieces in order, as a learner who knows the term would. */
+function placeCorrect(cards: readonly StudyCard[]): StudyCard {
+  const asked = currentCard(cards);
+  for (const token of tokenizeTerm(asked.term)) fireEvent.click(benchTileWithText(token.text));
+  return asked;
+}
+
+/** Tap the bench pieces in reverse order (every test term reads differently backwards). */
+function placeReversed(cards: readonly StudyCard[]): StudyCard {
+  const asked = currentCard(cards);
+  const tokens = [...tokenizeTerm(asked.term)].reverse();
+  for (const token of tokens) fireEvent.click(benchTileWithText(token.text));
+  return asked;
+}
+
+const startRound = () => fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+const advanceTimers = (ms: number) =>
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+/** Run any feedback pause (correct/reveal 20ms here, wrong pop-back 12ms). */
+const settleFeedback = () => advanceTimers(30);
+
+describe('Assemble component', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    nowMs = 0;
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('needs at least three usable cards and says how many it has', () => {
+    renderGame(chemCards.slice(0, 2));
+    expect(screen.getByText(/needs at least three cards with different terms and definitions/)).toBeTruthy();
+    expect(screen.getByText(/has 2 usable cards/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start round' })).toBeNull();
+  });
+
+  it('shows the best score on the intro, then snaps a first-try assembly shut in calm mode', () => {
+    const onAnswered = vi.fn();
+    renderGame(chemCards, { best: 250, reducedMotion: true, onAnswered });
+    expect(screen.getByText(/Best: 250\./)).toBeTruthy();
+
+    startRound();
+    const asked = currentCard(chemCards);
+    // The definition is the prompt; the term itself only exists as pieces.
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(document.querySelector('.assemble')?.classList.contains('is-calm')).toBe(true);
+    expect(railLabel()).not.toContain(asked.term);
+    expect(benchButtons().map((b) => b.textContent).sort()).toEqual(texts(tokenizeTerm(asked.term)).sort());
+
+    placeCorrect(chemCards);
+    expect(railLabel()).toContain(`${tokenizeTerm(asked.term).length} of ${tokenizeTerm(asked.term).length} pieces placed`);
+    // Enter on the full rail checks it.
+    fireEvent.keyDown(railButtons()[0]!, { key: 'Enter' });
+    expect(screen.getByText('Assembled! +100 points.')).toBeTruthy();
+    expect(document.querySelector('.assemble-rail')?.classList.contains('is-correct')).toBe(true);
+    expect(onAnswered).not.toHaveBeenCalled();
+
+    settleFeedback();
+    expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
+    expect(railButtons()).toHaveLength(0);
+  });
+
+  it('earns the speed bonus outside calm mode, where the round clock shows', () => {
+    renderGame(chemCards, { feedbackMs: 20 });
+    startRound();
+    expect(screen.getByRole('progressbar', { name: 'Time left in this round' })).toBeTruthy();
+    placeCorrect(chemCards);
+    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
+    // nowMs never moved, so the full 50-point bonus lands.
+    expect(screen.getByText('Assembled! +150 points.')).toBeTruthy();
+    settleFeedback();
+    expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
+  });
+
+  it('shakes wrong pieces back to the bench, then scores a second try at 50', () => {
+    const onAnswered = vi.fn();
+    renderGame(chemCards, { reducedMotion: true, onAnswered });
+    startRound();
+
+    placeReversed(chemCards);
+    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
+    expect(screen.getByText(/Not quite — the highlighted pieces are out of place/)).toBeTruthy();
+    expect(document.querySelectorAll('.assemble-rail-tile.is-wrong').length).toBeGreaterThan(0);
+    expect(onAnswered).not.toHaveBeenCalled();
+
+    settleFeedback();
+    expect(railButtons()).toHaveLength(0);
+    expect(benchButtons().length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Not quite/)).toBeNull();
+
+    placeCorrect(chemCards);
+    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
+    expect(screen.getByText('Assembled! +50 points.')).toBeTruthy();
+    expect(onAnswered).not.toHaveBeenCalled();
+    settleFeedback();
+    expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
+  });
+
+  it('reveals the answer and records one miss on the second wrong try', () => {
+    const onAnswered = vi.fn();
+    renderGame(chemCards, { reducedMotion: true, onAnswered });
+    startRound();
+    const asked = placeReversed(chemCards);
+    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
+    settleFeedback();
+
+    placeReversed(chemCards);
+    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
+    expect(screen.getByText(`The answer was: ${asked.term}`)).toBeTruthy();
+    expect(railButtons().map((b) => b.textContent).join('')).toBe(asked.term);
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+    expect(onAnswered).toHaveBeenCalledWith(asked.id, 'missed');
+
+    settleFeedback();
+    expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts Show answer as the card missed, once, with the answer revealed', () => {
+    const onAnswered = vi.fn();
+    renderGame(chemCards, { reducedMotion: true, onAnswered });
+    startRound();
+    const asked = currentCard(chemCards);
+    fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+    expect(screen.getByText(`The answer was: ${asked.term}`)).toBeTruthy();
+    expect(railButtons().map((b) => b.textContent).join('')).toBe(asked.term);
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+    expect(onAnswered).toHaveBeenCalledWith(asked.id, 'missed');
+    // Locked during the reveal: another press records nothing more.
+    fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+    settleFeedback();
+    expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
+  });
+
+  it('sends a tapped rail piece back, and Backspace takes the last one back', () => {
+    renderGame(chemCards, { reducedMotion: true });
+    startRound();
+    const asked = currentCard(chemCards);
+    const tokens = tokenizeTerm(asked.term);
+    fireEvent.click(benchTileWithText(tokens[0]!.text));
+    fireEvent.click(benchTileWithText(tokens[1]!.text));
+    expect(railButtons()).toHaveLength(2);
+
+    // Tap the first placed piece: it returns, the second stays.
+    fireEvent.click(railButtons()[0]!);
+    expect(railButtons()).toHaveLength(1);
+    expect(railButtons()[0]?.textContent).toBe(tokens[1]!.text);
+    expect(benchButtons().some((b) => b.textContent === tokens[0]!.text)).toBe(true);
+
+    // Focus follows the returned piece; activating it places it again.
+    fireEvent.click(document.activeElement as HTMLButtonElement);
+    expect(railButtons()).toHaveLength(2);
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Backspace' });
+    expect(railButtons()).toHaveLength(1);
+    expect(railLabel()).toContain('1 of');
+  });
+
+  it('moves between bench pieces with the arrow keys', () => {
+    renderGame(chemCards, { reducedMotion: true });
+    startRound();
+    const tiles = benchButtons();
+    expect(tiles.length).toBeGreaterThan(1);
+    expect(document.activeElement).toBe(tiles[0]);
+    fireEvent.keyDown(tiles[0]!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(tiles[1]);
+    fireEvent.keyDown(tiles[1]!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(tiles[2] ?? tiles[0]);
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    expect(benchButtons()).toContain(document.activeElement as HTMLButtonElement);
+  });
+
+  it('drags a piece to the rail by pointer, and a drop outside sends nothing', () => {
+    renderGame(chemCards, { reducedMotion: true });
+    startRound();
+    const rail = document.querySelector<HTMLElement>('.assemble-rail')!;
+    vi.spyOn(rail, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, right: 500, bottom: 200, width: 500, height: 200, x: 0, y: 0, toJSON: () => ({})
+    } as DOMRect);
+
+    const first = benchButtons()[0]!;
+    fireEvent.pointerDown(first, { clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerMove(first, { clientX: 120, clientY: 90, pointerId: 1 });
+    expect(document.querySelector('.assemble-drag-ghost')).toBeTruthy();
+    fireEvent.pointerUp(first, { clientX: 120, clientY: 90, pointerId: 1 });
+    expect(railButtons()).toHaveLength(1);
+    // The click that follows a drag must not place a second piece.
+    fireEvent.click(first);
+    expect(railButtons()).toHaveLength(1);
+    expect(document.querySelector('.assemble-drag-ghost')).toBeNull();
+
+    const second = benchButtons()[0]!;
+    fireEvent.pointerDown(second, { clientX: 10, clientY: 10, pointerId: 2 });
+    fireEvent.pointerMove(second, { clientX: 900, clientY: 600, pointerId: 2 });
+    fireEvent.pointerUp(second, { clientX: 900, clientY: 600, pointerId: 2 });
+    expect(railButtons()).toHaveLength(1);
+  });
+
+  it('finishes a round once: score, accuracy, missed cards, and Play again', () => {
+    const onFinish = vi.fn();
+    const onRoundDone = vi.fn();
+    const onAnswered = vi.fn();
+    renderGame(threeChemCards, { best: 120, reducedMotion: true, onFinish, onRoundDone, onAnswered });
+    startRound();
+
+    const missedAsked = currentCard(threeChemCards);
+    fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+    settleFeedback();
+
+    placeCorrect(threeChemCards);
+    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
+    settleFeedback();
+
+    placeCorrect(threeChemCards);
+    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
+    settleFeedback();
+
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
+    expect(document.querySelector('.display-num')?.textContent).toBe('200');
+    expect(screen.getByText('New best score.')).toBeTruthy();
+    expect(screen.getByText(/2 of 3 assembled · 67% accuracy/)).toBeTruthy();
+    const missedList = document.querySelector('.assemble-missed');
+    expect(missedList?.textContent).toContain(missedAsked.term);
+    expect(missedList?.textContent).toContain(missedAsked.definition);
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    expect(onFinish).toHaveBeenCalledWith(200);
+    expect(onRoundDone).toHaveBeenCalledTimes(1);
+    expect(onRoundDone).toHaveBeenCalledWith({ correct: 2, total: 3, missed: [missedAsked.id] });
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+    expect(onAnswered).toHaveBeenCalledWith(missedAsked.id, 'missed');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
+    expect(screen.getByText(/Card 1 \/ 3/)).toBeTruthy();
+    expect(railButtons()).toHaveLength(0);
+  }, 15_000);
+
+  it('ends the round when the clock runs out, missing the shown card once', () => {
+    const onFinish = vi.fn();
+    const onRoundDone = vi.fn();
+    const onAnswered = vi.fn();
+    renderGame(chemCards, { roundMs: 1000, onFinish, onRoundDone, onAnswered });
+    startRound();
+    const asked = currentCard(chemCards);
+    nowMs = 1001;
+    advanceTimers(200);
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    expect(onFinish).toHaveBeenCalledWith(0);
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+    expect(onAnswered).toHaveBeenCalledWith(asked.id, 'missed');
+    expect(onRoundDone).toHaveBeenCalledWith({ correct: 0, total: 4, missed: expect.arrayContaining([asked.id]) });
+    expect(onRoundDone.mock.calls[0]![0].missed).toHaveLength(4);
+  });
+
+  it('pauses the round clock while the tab is hidden', () => {
+    const onFinish = vi.fn();
+    renderGame(chemCards, { roundMs: 1000, onFinish });
+    let visibility: string = 'visible';
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+    try {
+      startRound();
+      nowMs = 400;
+      advanceTimers(200);
+      expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('60');
+
+      visibility = 'hidden';
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      nowMs = 5000;
+      advanceTimers(2000);
+      expect(onFinish).not.toHaveBeenCalled();
+      expect(screen.getByText(/Card 1 \/ 4/)).toBeTruthy();
+
+      visibility = 'visible';
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      nowMs = 5200;
+      advanceTimers(200);
+      expect(onFinish).not.toHaveBeenCalled();
+      expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('40');
+    } finally {
+      visibility = 'visible';
+      delete (document as { visibilityState?: string }).visibilityState;
+    }
+  });
+
+  it('clamps a long definition with a way to read it all', () => {
+    const longCards = [
+      card('a', 'Alpha', 'Alpha is the first letter of the Greek alphabet and is used in many science classes to name the brightest star in a constellation, observed from farms and gardens across the whole northern hemisphere on clear winter nights'),
+      card('b', 'Beta', 'Beta is the second letter of the Greek alphabet and is used in many science classes to name the second brightest star in a constellation, observed from farms and gardens across the whole northern hemisphere on clear winter nights'),
+      card('c', 'Gamma', 'Gamma is the third letter of the Greek alphabet and is used in many science classes to name the third brightest star in a constellation, observed from farms and gardens across the whole northern hemisphere on clear winter nights')
+    ];
+    renderGame(longCards, { reducedMotion: true });
+    startRound();
+    const definition = document.querySelector('.assemble-definition')!;
+    expect(definition.classList.contains('is-clamped')).toBe(true);
+    const toggle = screen.getByRole('button', { name: 'Show full definition' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(definition.classList.contains('is-clamped')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('exit mid-round returns to the intro without finishing the round', () => {
+    const onFinish = vi.fn();
+    const onRoundDone = vi.fn();
+    renderGame(chemCards, { reducedMotion: true, onFinish, onRoundDone });
+    startRound();
+    fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
+    expect(screen.getByRole('button', { name: 'Start round' })).toBeTruthy();
+    expect(onFinish).not.toHaveBeenCalled();
+    expect(onRoundDone).not.toHaveBeenCalled();
+  });
+});
