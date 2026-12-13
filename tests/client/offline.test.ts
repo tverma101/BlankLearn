@@ -157,6 +157,32 @@ describe('offline handler matches the server contract', () => {
     expect(unknownRoute).toMatchObject({ code: 'NOT_FOUND', status: 404 });
   });
 
+  it('answers HEAD like the HTTP servers and refuses missing or oversize bodies like them', async () => {
+    const head = await handleOfflineApi('HEAD', '/api/health', undefined);
+    expect(head.status).toBe(200);
+    expect(head.body).toMatchObject({ status: 'ok' });
+    const fastifyHead = await app.inject({ method: 'HEAD', url: '/api/health' });
+    expect(fastifyHead.statusCode).toBe(200);
+
+    const missing = await handleOfflineApi('POST', '/api/cards', undefined);
+    expect(missing).toMatchObject({
+      status: 400,
+      body: { code: 'VALIDATION', detail: 'Request body must be valid JSON.' }
+    });
+
+    const oversizeBody = { sourceMarkdown: 'a'.repeat(1024 * 1024 + 10), difficulty: 50, unknown: 1 };
+    const oversize = await handleOfflineApi('POST', '/api/generate', oversizeBody);
+    expect(oversize).toMatchObject({ status: 413, body: { code: 'PAYLOAD_TOO_LARGE' } });
+    const fastifyOversize = await app.inject({
+      method: 'POST',
+      url: '/api/generate',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify(oversizeBody)
+    });
+    expect(fastifyOversize.statusCode).toBe(413);
+    expect((oversize.body as { detail: string }).detail).toBe(fastifyOversize.json().detail);
+  });
+
   it('keeps answer keys out of generate, test and learn replies (SEC-1)', async () => {
     const exercise = (await handleOfflineApi('POST', '/api/generate', {
       sourceMarkdown: SAMPLE_MARKDOWN,

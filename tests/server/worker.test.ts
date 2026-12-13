@@ -67,7 +67,10 @@ describe('Worker entry matches the Fastify server', () => {
     ['wrong charset', { method: 'POST', url: '/api/generate', body: json({ sourceMarkdown: SAMPLE_MARKDOWN, difficulty: 50 }), contentType: 'application/json; charset=iso-8859-1' }],
     ['malformed charset', { method: 'POST', url: '/api/generate', body: json({ sourceMarkdown: SAMPLE_MARKDOWN, difficulty: 50 }), contentType: 'application/json; charset="utf-8' }],
     ['utf8 charset', { method: 'POST', url: '/api/generate', body: json({ sourceMarkdown: SAMPLE_MARKDOWN, difficulty: 50 }), contentType: 'application/json; charset=utf-8' }],
-    ['wrong method', { method: 'GET', url: '/api/generate' }]
+    ['wrong method', { method: 'GET', url: '/api/generate' }],
+    ['deep blockquote cards', { method: 'POST', url: '/api/cards', body: json({ sourceMarkdown: '> '.repeat(2000) + 'photosynthesis chloroplast energy.' }) }],
+    ['deep blockquote generate', { method: 'POST', url: '/api/generate', body: json({ sourceMarkdown: '> '.repeat(2000) + 'photosynthesis chloroplast energy.', difficulty: 85 }) }],
+    ['bracket-dense generate', { method: 'POST', url: '/api/generate', body: json({ sourceMarkdown: '['.repeat(5000) + ' photosynthesis ' + ']'.repeat(5000), difficulty: 85 }) }]
   ])('%s', async (_name, call) => {
     const { fastify, worker: fromWorker } = await both(call);
     expect(fromWorker).toEqual(fastify);

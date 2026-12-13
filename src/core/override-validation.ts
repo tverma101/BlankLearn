@@ -285,8 +285,15 @@ export function validateOverrides(args: {
   normalization?: NormalizationProfile;
   parsed?: ParsedDocument;
   candidateIdAliases?: Map<string, string>;
+  /**
+   * Stop at the first refusal instead of evaluating every selector. The
+   * public engine and the HTTP analyze route throw only the first refusal,
+   * so collecting the rest is wasted synchronous work (1000 selectors are
+   * allowed). Default false keeps collect-all for callers that need it.
+   */
+  failFast?: boolean;
 }): OverrideValidation {
-  const { source, overrides, normalization, candidateIdAliases } = args;
+  const { source, overrides, normalization, candidateIdAliases, failFast = false } = args;
   const includeSelectors = Array.isArray(overrides?.include)
     ? (overrides.include.filter(isRecord) as Array<
         CandidateSelector & { acceptedAnswers?: string[] }
@@ -300,7 +307,25 @@ export function validateOverrides(args: {
   }
 
   const candidates = Array.isArray(args.candidates) ? args.candidates : [];
-  const parsed = args.parsed ?? parseMarkdownDocument(source);
+  let parsed = args.parsed;
+  if (!parsed) {
+    try {
+      parsed = parseMarkdownDocument(source);
+    } catch {
+      // Unparseable source: validate against the caller's spans with no
+      // prose structure, so range selectors refuse as protected instead of
+      // crashing the request.
+      parsed = {
+        sourceMarkdown: source,
+        blocks: [],
+        textNodes: [],
+        protectedSpans: args.protectedSpans ?? [],
+        illustrativeSpans: [],
+        warnings: [],
+        wordCount: 0,
+      };
+    }
+  }
   const protectedSpans = args.protectedSpans ?? parsed.protectedSpans;
   const illustrativeSpans = includeSelectors.some((selector) => 'text' in selector)
     ? parsed.illustrativeSpans
@@ -546,6 +571,10 @@ export function validateOverrides(args: {
     }
   }
 
+  if (failFast && refusals.length > 0) {
+    return { overrides: undefined, refusals };
+  }
+
   const excludedIds = new Set<string>();
   for (const selector of excludeSelectors) {
     try {
@@ -602,6 +631,9 @@ export function validateOverrides(args: {
       validExcludes.push(selector);
     } catch (error) {
       recordRefusal(error, selector);
+      if (failFast && refusals.length > 0) {
+        return { overrides: undefined, refusals };
+      }
     }
   }
 
@@ -725,6 +757,9 @@ export function validateOverrides(args: {
       validIncludes.push(selector);
     } catch (error) {
       recordRefusal(error, selector);
+      if (failFast && refusals.length > 0) {
+        return { overrides: undefined, refusals };
+      }
     }
   }
 

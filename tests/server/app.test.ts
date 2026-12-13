@@ -171,6 +171,22 @@ beforeEach(() => {
   mockGrade.mockImplementation(fakeGrade);
 });
 
+describe('problemFromUnknown stack-overflow masking', () => {
+  it('never reports a call-stack overflow as payload-too-large', async () => {
+    const { problemFromUnknown } = await import('../../src/server/errors.js');
+    const problem = problemFromUnknown(new RangeError('Maximum call stack size exceeded'));
+    expect(problem.code).toBe('INTERNAL_ERROR');
+    expect(problem.status).toBe(500);
+    expect(problem.detail).not.toContain('call stack');
+    // A genuine size error still maps to 413.
+    expect(problemFromUnknown(new Error('Request payload too large')).code).toBe('PAYLOAD_TOO_LARGE');
+    // A domain RangeError without a stack message is not masked by wording.
+    expect(problemFromUnknown(new RangeError('dailyCapacity must be a positive number.')).code).not.toBe(
+      'PAYLOAD_TOO_LARGE'
+    );
+  });
+});
+
 describe('GET /api/health', () => {
   it('returns ok with the algorithm version', async () => {
     const response = await app.inject({ method: 'GET', url: '/api/health' });

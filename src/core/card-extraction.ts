@@ -319,12 +319,19 @@ export function extractCardFacts(
   sourceMarkdown: string,
   parsedInput?: ParsedDocument,
 ): ExtractedCardFacts {
-  const parsed = parsedInput ?? parseMarkdownDocument(sourceMarkdown);
-  const records = extractCardRecords(sourceMarkdown, parsed);
-  return {
-    cards: records.map((record) => record.card),
-    termRanges: records.map((record) => record.termRange),
-  };
+  // Pathological Markdown (parser/extraction failure) degrades to no cards
+  // instead of throwing, mirroring generate/analyze: callers turn an empty
+  // card list into the documented no-candidates problem, never a crash.
+  try {
+    const parsed = parsedInput ?? parseMarkdownDocument(sourceMarkdown);
+    const records = extractCardRecords(sourceMarkdown, parsed);
+    return {
+      cards: records.map((record) => record.card),
+      termRanges: records.map((record) => record.termRange),
+    };
+  } catch {
+    return { cards: [], termRanges: [] };
+  }
 }
 
 /** Extract study cards from Markdown notes. Same input, same cards, same order. */

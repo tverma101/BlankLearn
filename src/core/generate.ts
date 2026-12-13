@@ -199,6 +199,7 @@ export function generateClozeInternal(
       overrides,
       normalization,
       candidateIdAliases: originalToRemappedIds,
+      failFast: true,
     });
     const refusal = validation.refusals[0];
     if (refusal) {

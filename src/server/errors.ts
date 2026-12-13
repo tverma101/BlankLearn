@@ -242,6 +242,15 @@ export function problemFromUnknown(error: unknown): ProblemError {
       cleanDetail(message, 'Content-Type must be application/json.')
     );
   }
+  // A stack overflow is never a size problem: "Maximum call stack size
+  // exceeded" would otherwise match the too-large heuristic below and tell
+  // the learner their (small) notes are too big. Mask it as a 500.
+  if (/call stack|too much recursion/.test(haystack)) {
+    return new ProblemError(
+      'INTERNAL_ERROR',
+      'An unexpected error occurred. Please try again later.'
+    );
+  }
   if (
     /payload too large|too large/.test(haystack) ||
     (/exceed/.test(haystack) && /size|bytes|kib|limit/.test(haystack))
