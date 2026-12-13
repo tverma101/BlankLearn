@@ -233,6 +233,28 @@ describe('clientStorage (#275)', () => {
 });
 
 describe('clientStorage verification (#275, #286)', () => {
+  it('journal replay does not overwrite a newer committed row (#10)', async () => {
+    const KEY = 'blanklearn:replay-guard:v1';
+    vi.resetModules();
+    const storage = await import('../../src/client/clientStorage');
+    await storage.initClientStorage();
+    const row = (body: string, updatedAt: number) => ({ id: 'replayrow1', title: body, folderId: null, questions: [], createdAt: 1, updatedAt });
+    storage.clientStorage.setItem(KEY, JSON.stringify([row('newer', 2000)]));
+    await storage.flushClientStorage();
+    // A crashed tab's older patch for the same row replays on the next launch.
+    localStorage.setItem(
+      'blanklearn-journal:v1:othertab1:blanklearn%3Areplay-guard%3Av1',
+      JSON.stringify({ v: 1, writer: 'othertab1', seq: 1, time: Date.now(), op: 'patch', key: KEY, upserts: [row('stale', 1000)], removeIds: [], order: ['replayrow1'] })
+    );
+    vi.resetModules();
+    const restarted = await import('../../src/client/clientStorage');
+    await restarted.initClientStorage();
+    expect(JSON.parse(restarted.clientStorage.getItem(KEY)!)).toEqual([row('newer', 2000)]);
+    restarted.clientStorage.removeItem(KEY);
+    await restarted.flushClientStorage();
+  });
+
+
   it('keeps both tabs’ concurrent collection writes instead of overwriting (#275)', async () => {
     const KEY = 'blanklearn:tabs:v1';
     const row = (id: string) => ({ id, text: id });

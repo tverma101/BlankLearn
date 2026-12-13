@@ -404,16 +404,33 @@ function applyRowsPatch(currentText: string | null, upserts: readonly TableRow[]
   const changed = new Map(upserts.filter((row) => row && typeof row.id === 'string').map((row) => [row.id, row]));
   const removed = new Set(removeIds);
   const ordered = new Set(order);
+  // A journaled upsert is older than the committed row when the other tab
+  // edited after this write was journaled but before it crashed (#10):
+  // replaying it must not regress the newer row. Rows carry updatedAt.
+  const pickRow = (id: string): TableRow | undefined => {
+    const incoming = changed.get(id);
+    const committed = current.get(id);
+    if (
+      incoming &&
+      committed &&
+      typeof incoming.updatedAt === 'number' &&
+      typeof committed.updatedAt === 'number' &&
+      incoming.updatedAt < committed.updatedAt
+    ) {
+      return committed;
+    }
+    return incoming ?? committed;
+  };
   const out: TableRow[] = [];
   for (const id of order) {
     if (removed.has(id)) continue;
-    const row = changed.get(id) ?? current.get(id);
+    const row = pickRow(id);
     if (row) out.push(row);
   }
   // Rows another tab added after this write was journaled are not in its order;
   // keep them rather than treating the whole value as a replacement.
   for (const row of currentRows) {
-    if (!ordered.has(row.id) && !removed.has(row.id)) out.push(changed.get(row.id) ?? row);
+    if (!ordered.has(row.id) && !removed.has(row.id)) out.push(pickRow(row.id) ?? row);
   }
   return JSON.stringify(out);
 }
