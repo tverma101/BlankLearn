@@ -243,7 +243,7 @@ describe('assistant action cards (AI-6)', () => {
 
   it('one Undo reverses every item made by a batch study-pack call, newest first', async () => {
     const tools = fakeTools({
-      createFolder: vi.fn((name: string, parentId?: string | null) => ({ id: 'folder002', name, parentId: parentId ?? null, createdAt: 5, color: 'cobalt' as const, createdNew: true })),
+      createFolder: vi.fn((name: string, parentId?: string | null) => ({ id: 'folder002', name, parentId: parentId ?? null, createdAt: 5, updatedAt: 5, color: 'cobalt' as const, createdNew: true })),
       createNote: vi.fn((input: { title: string; markdown: string; folderId?: string | null }) => ({ id: 'note00002', title: input.title, body: input.markdown, folderId: input.folderId ?? null, createdAt: 5, updatedAt: 5, setId: null })),
       createSet: vi.fn(async () => ({ setId: 'set00001', created: true })),
       createQuiz: vi.fn((input: { title: string; questions: QuizQuestion[]; folderId?: string | null }) => ({ id: 'quiz00002', title: input.title, questions: input.questions, folderId: input.folderId ?? null, createdAt: 5, updatedAt: 5, best: null, last: null })),
@@ -290,7 +290,7 @@ describe('assistant action cards (AI-6)', () => {
 
   it('does not undo a reused existing folder after a batch save', async () => {
     const tools = fakeTools({
-      createFolder: vi.fn((name: string, parentId?: string | null) => ({ id: 'folder001', name, parentId: parentId ?? null, createdAt: 1, color: 'cobalt' as const, createdNew: false })),
+      createFolder: vi.fn((name: string, parentId?: string | null) => ({ id: 'folder001', name, parentId: parentId ?? null, createdAt: 1, updatedAt: 1, color: 'cobalt' as const, createdNew: false })),
       createNote: vi.fn((input: { title: string; markdown: string; folderId?: string | null }) => ({ id: 'note00002', title: input.title, body: input.markdown, folderId: input.folderId ?? null, createdAt: 5, updatedAt: 5, setId: null })),
       createSet: vi.fn(async () => ({ setId: 'set00001', created: true })),
       createQuiz: vi.fn((input: { title: string; questions: QuizQuestion[]; folderId?: string | null }) => ({ id: 'quiz00002', title: input.title, questions: input.questions, folderId: input.folderId ?? null, createdAt: 5, updatedAt: 5, best: null, last: null }))
@@ -324,7 +324,7 @@ describe('assistant action cards (AI-6)', () => {
     let set = 0;
     let quiz = 0;
     const tools = fakeTools({
-      createFolder: vi.fn((name: string, parentId?: string | null) => ({ id: `folder${String(++folder).padStart(3, '0')}`, name, parentId: parentId ?? null, createdAt: 5, color: 'cobalt' as const, createdNew: true })),
+      createFolder: vi.fn((name: string, parentId?: string | null) => ({ id: `folder${String(++folder).padStart(3, '0')}`, name, parentId: parentId ?? null, createdAt: 5, updatedAt: 5, color: 'cobalt' as const, createdNew: true })),
       createNote: vi.fn((input: { title: string; markdown: string; folderId?: string | null }) => ({ id: `note${String(++note).padStart(5, '0')}`, title: input.title, body: input.markdown, folderId: input.folderId ?? null, createdAt: 5, updatedAt: 5, setId: null })),
       createSet: vi.fn(async () => ({ setId: `set${String(++set).padStart(5, '0')}`, created: true })),
       createQuiz: vi.fn((input: { title: string; questions: QuizQuestion[]; folderId?: string | null }) => ({ id: `quiz${String(++quiz).padStart(5, '0')}`, title: input.title, questions: input.questions, folderId: input.folderId ?? null, createdAt: 5, updatedAt: 5, best: null, last: null })),

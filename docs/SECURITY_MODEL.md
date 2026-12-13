@@ -394,7 +394,11 @@ context, save and study the copy).
 
 Everything is saved in IndexedDB under the existing `blanklearn:` keys, not in cookies,
 which would travel to the server with every request and hold only 4 KB. The first launch
-migrates those keys out of localStorage only after reading the IndexedDB copy back.
+migrates those keys out of localStorage only after reading the IndexedDB copy back, and a
+failed migration leaves the localStorage copy in place and in use. Where IndexedDB is
+unavailable the library stays in localStorage as before, and Settings → Your data says so.
+Each key also carries a small committed-change counter (version and time, deletes kept as
+tombstones) in a separate meta row, for the future sync (#290); it is not part of a backup.
 Settings → "your data" downloads all of it as one JSON backup
 (`blanklearn-backup-v1`). Restoring accepts only known BlankLearn keys,
 replaces this browser's data after a confirm (forgetting AI keys first), and puts the old data back if

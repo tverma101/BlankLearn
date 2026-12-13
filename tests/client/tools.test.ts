@@ -47,12 +47,12 @@ function context(overrides: Partial<ToolContext> = {}) {
     addCards: vi.fn(async (_setId, cards) => ({ added: cards.length - 1, skipped: 1 })),
     createNotesSet: vi.fn(async () => ({ setId: 'n07e5' })),
     moveSet: vi.fn(async () => true),
-    folders: (): Folder[] => [{ id: 'folder001', name: 'Biology', parentId: null, createdAt: AT, color: 'cobalt' }],
+    folders: (): Folder[] => [{ id: 'folder001', name: 'Biology', parentId: null, createdAt: AT, updatedAt: AT, color: 'cobalt' }],
     notes: (): Note[] => [{ id: 'note00001', title: 'Cells', body: '# Cells\n\nATP is **energy** for the cell.', folderId: 'folder001', createdAt: AT, updatedAt: AT, setId: null }],
     quizzes: (): Quiz[] => [
       { id: 'quiz00001', title: 'Cells quiz', questions: [{ prompt: 'What makes ATP?', choices: ['Mitochondria', 'Nucleus'], answer: 0, why: '' }], folderId: null, createdAt: AT, updatedAt: AT, best: null, last: null }
     ],
-    createFolder: vi.fn((name: string, parentId?: string | null): Folder => ({ id: 'folder002', name, parentId: parentId ?? null, createdAt: AT, color: 'cobalt' })),
+    createFolder: vi.fn((name: string, parentId?: string | null): Folder => ({ id: 'folder002', name, parentId: parentId ?? null, createdAt: AT, updatedAt: AT, color: 'cobalt' })),
     createNote: vi.fn((input: { title: string; markdown: string; folderId?: string | null }): Note => ({
       id: 'note00002',
       title: input.title,

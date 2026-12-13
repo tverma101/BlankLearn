@@ -17,6 +17,8 @@ export type Folder = {
   /** The folder this one is in; null at the top. */
   parentId: string | null;
   createdAt: number;
+  /** Epoch milliseconds of the last change (#275: every stored item carries one for future sync). */
+  updatedAt: number;
   /** Optional exam date and daily review capacity inherited by sets inside. */
   examDate?: string;
   examCapacity?: number;
@@ -34,12 +36,15 @@ export function parseFolder(value: unknown): Folder | null {
   if (!id || !name) return null;
   const examDate = validExamDate(v.examDate);
   const examCapacity = validExamCapacity(v.examCapacity);
+  const createdAt = typeof v.createdAt === 'number' && Number.isFinite(v.createdAt) ? v.createdAt : 0;
   return {
     id,
     name,
     color: FOLDER_COLORS.find((c) => c === v.color) ?? 'cobalt',
     parentId: folderIdOf(v.parentId),
-    createdAt: typeof v.createdAt === 'number' && Number.isFinite(v.createdAt) ? v.createdAt : 0,
+    createdAt,
+    // Folders saved before this field existed count as changed when made.
+    updatedAt: typeof v.updatedAt === 'number' && Number.isFinite(v.updatedAt) ? v.updatedAt : createdAt,
     ...(examDate ? { examDate } : {}),
     ...(examCapacity ? { examCapacity } : {})
   };
@@ -84,12 +89,14 @@ export function createFolder(name: string, parentId: string | null = null, color
   const parent = parentId && depth > 0 && depth < MAX_FOLDER_DEPTH ? parentId : null;
   const same = childFolders(folders, parent).find((f) => f.name.toLowerCase() === clean.toLowerCase());
   if (same) return same;
+  const now = Date.now();
   const folder: Folder = {
     id: newId(),
     name: clean,
     color: color ?? FOLDER_COLORS[folders.length % FOLDER_COLORS.length] ?? 'cobalt',
     parentId: parent,
-    createdAt: Date.now()
+    createdAt: now,
+    updatedAt: now
   };
   folderStore.put(folder);
   return folder;
@@ -124,10 +131,10 @@ export function renameFolder(id: string, name: string): boolean {
   if (!folder) return false;
   const parent = folder.parentId && folders.some((f) => f.id === folder.parentId) ? folder.parentId : null;
   if (childFolders(folders, parent).some((f) => f.id !== id && f.name.toLowerCase() === clean.toLowerCase())) return false;
-  folderStore.change(id, (f) => ({ ...f, name: clean }));
+  folderStore.change(id, (f) => ({ ...f, name: clean, updatedAt: Date.now() }));
   return true;
 }
 
 export function colorFolder(id: string, color: FolderColor): void {
-  folderStore.change(id, (f) => ({ ...f, color }));
+  folderStore.change(id, (f) => ({ ...f, color, updatedAt: Date.now() }));
 }

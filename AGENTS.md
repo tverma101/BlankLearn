@@ -17,7 +17,7 @@
 ## Architecture
 - `src/core/` is framework-independent deterministic cloze logic. No DOM, Fastify, React, wall-clock randomness, or LLM calls.
 - `src/server/` is the thin API layer. Validate input, call core, shape errors. Routes live once in `routes.ts`; `app.ts` (Fastify, Node) and `worker.ts` (Freebuff Sites / Cloudflare Workers, no Node APIs) both serve them. `tests/server/worker.test.ts` checks they reply identically.
-- `src/client/` is the React UX. Notes, folders and quizzes are `collection.ts` stores (one localStorage key each); sets are in `recent.ts`. Feature CSS lives in `src/client/styles/`; `main.tsx` imports `styles.css` before `App` so it can be overridden. Plan: `docs/ROADMAP.md`. It must use the server API for generation/grading rather than embedding answer keys in generated exercises.
+- `src/client/` is the React UX. Notes, folders and quizzes are `collection.ts` stores (one `blanklearn:` key each, held in IndexedDB by `clientStorage.ts` since #275, with a localStorage fallback); sets are in `recent.ts`. Feature CSS lives in `src/client/styles/`; `main.tsx` imports `styles.css` before `App` so it can be overridden. Plan: `docs/ROADMAP.md`. It must use the server API for generation/grading rather than embedding answer keys in generated exercises.
 - Relative imports in core/server files need `.js` extensions because the production server compiles with NodeNext.
 
 ## Product invariants

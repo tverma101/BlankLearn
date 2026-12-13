@@ -270,4 +270,40 @@ describe('clientStorage verification (#275, #286)', () => {
     storage.clientStorage.removeItem('blanklearn:set:v1:tabtest1');
     await storage.flushClientStorage();
   });
+
+  it('keeps a per-key version counter across writes, deletes and restarts (#275)', async () => {
+    const KEY = 'blanklearn:versions-test:v1';
+    vi.resetModules();
+    const storage = await import('../../src/client/clientStorage');
+    await storage.initClientStorage();
+
+    storage.clientStorage.setItem(KEY, 'one');
+    await storage.flushClientStorage();
+    const first = storage.clientStorageVersion(KEY);
+    expect(first?.version).toBeGreaterThanOrEqual(1);
+    expect(typeof first?.updatedAt).toBe('number');
+
+    storage.clientStorage.setItem(KEY, 'two');
+    await storage.flushClientStorage();
+    expect(storage.clientStorageVersion(KEY)?.version).toBe((first?.version ?? 0) + 1);
+
+    // Deleting keeps the counter as a tombstone, risen by one.
+    const before = storage.clientStorageVersion(KEY)!.version;
+    storage.clientStorage.removeItem(KEY);
+    await storage.flushClientStorage();
+    expect(storage.clientStorage.getItem(KEY)).toBeNull();
+    expect(storage.clientStorageVersion(KEY)?.version).toBe(before + 1);
+
+    // The counter lives in its own meta row, never in a backup's entries.
+    const meta = JSON.parse((await rawValue('__blanklearn_storage_versions_v1'))!) as Record<string, { version: number }>;
+    expect(meta[KEY]?.version).toBe(before + 1);
+    expect(buildFullBackup(new Date('2026-01-01T00:00:00Z'), storage.clientStorage)).not.toContain('__blanklearn_storage_versions');
+
+    // A fresh module over the same database reads the same counter back.
+    vi.resetModules();
+    const restarted = await import('../../src/client/clientStorage');
+    await restarted.initClientStorage();
+    expect(restarted.clientStorageVersion(KEY)?.version).toBe(before + 1);
+    expect(restarted.clientStorageVersions().map((row) => row.key)).toContain(KEY);
+  });
 });

@@ -98,7 +98,7 @@ describe('presentation tools', () => {
     addCards: vi.fn(),
     createNotesSet: vi.fn(),
     moveSet: vi.fn(),
-    folders: () => [{ id: 'folder001', name: 'Biology', parentId: null, createdAt: 1, color: 'cobalt' }],
+    folders: () => [{ id: 'folder001', name: 'Biology', parentId: null, createdAt: 1, updatedAt: 1, color: 'cobalt' }],
     notes: () => [],
     quizzes: () => [],
     decks: () => [saved],

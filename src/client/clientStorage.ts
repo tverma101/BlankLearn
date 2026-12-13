@@ -10,6 +10,7 @@ const DB_NAME = 'blanklearn-library';
 const DB_VERSION = 1;
 const STORE = 'entries';
 const MIGRATION_KEY = '__blanklearn_storage_migrated_v1';
+const VERSIONS_KEY = '__blanklearn_storage_versions_v1';
 const CHANNEL = 'blanklearn-storage-v1';
 const PREFIX = 'blanklearn:';
 const JOURNAL_PREFIX = 'blanklearn-journal:v1:';
@@ -25,6 +26,14 @@ let queue: Promise<void> = Promise.resolve();
 let channel: BroadcastChannel | null = null;
 const writeVersions = new Map<string, number>();
 const durableValues = new Map<string, string>();
+/**
+ * Per-key version counter (#275, for the future sync in #290): every committed
+ * write bumps its key's version and stamps the time, in the same transaction
+ * and in one small meta row beside the entries. Deletes keep their row as a
+ * tombstone, so a key's version only ever rises. The meta row never rides in
+ * a backup: a restored library starts its counters from the restore itself.
+ */
+const versions = new Map<string, { version: number; updatedAt: number }>();
 let writeVersion = 0;
 const hasIndexedDb = typeof indexedDB !== 'undefined';
 let mode: 'indexeddb' | 'localstorage' = hasIndexedDb ? 'indexeddb' : 'localstorage';
@@ -295,6 +304,7 @@ async function writeRaw(entries: readonly Entry[], removals: readonly string[] =
   const store = tx.objectStore(STORE);
   removals.forEach((key) => store.delete(key));
   entries.forEach((entry) => store.put(entry));
+  bumpVersionsInTx(store, [...entries.map((entry) => entry.key), ...removals]);
   await transactionDone(tx);
 }
 
@@ -309,6 +319,8 @@ async function writeAbsentRaw(entries: readonly Entry[]): Promise<void> {
       if (existing.result === undefined) store.put(entry);
     };
   });
+  // Bumped whether or not this copy won the race: the counter only rises.
+  bumpVersionsInTx(store, entries.map((entry) => entry.key));
   await transactionDone(tx);
 }
 
@@ -332,6 +344,7 @@ function writeMergedRaw(key: string, value: string, base: string | null): Promis
       const current = typeof row?.value === 'string' ? row.value : null;
       committed = mergeStoredText(base, current, value);
       store.put({ key, value: committed });
+      bumpVersionsInTx(store, [key]);
     };
     tx.oncomplete = () => resolve(committed);
     tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
@@ -375,6 +388,7 @@ function writePatchRaw(key: string, upserts: readonly TableRow[], removeIds: rea
       const current = typeof row?.value === 'string' ? row.value : null;
       committed = applyRowsPatch(current, upserts, removeIds, order);
       store.put({ key, value: committed });
+      bumpVersionsInTx(store, [key]);
     };
     tx.oncomplete = () => resolve(committed);
     tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
@@ -396,6 +410,50 @@ function fingerprint(value: string): string {
     b = (Math.imul(b, 33) ^ c) | 0;
   }
   return `${value.length}:${(a >>> 0).toString(36)}:${(b >>> 0).toString(36)}`;
+}
+
+function parseVersions(value: string | undefined): Map<string, { version: number; updatedAt: number }> {
+  const out = new Map<string, { version: number; updatedAt: number }>();
+  try {
+    const parsed: unknown = value ? JSON.parse(value) : null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return out;
+    for (const [key, row] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!key.startsWith(PREFIX) || !row || typeof row !== 'object' || Array.isArray(row)) continue;
+      const { version, updatedAt } = row as { version?: unknown; updatedAt?: unknown };
+      if (typeof version === 'number' && Number.isInteger(version) && version >= 1 && typeof updatedAt === 'number' && Number.isFinite(updatedAt)) {
+        out.set(key, { version, updatedAt });
+      }
+    }
+  } catch {
+    // A damaged counter row restarts from zero; the library values are untouched.
+  }
+  return out;
+}
+
+/** Replace this tab's version view with the meta row's contents. */
+function applyVersionsRow(rows: readonly Entry[]): void {
+  versions.clear();
+  parseVersions(rows.find((row) => row.key === VERSIONS_KEY)?.value).forEach((row, key) => versions.set(key, row));
+}
+
+/**
+ * Bump each key's version inside the caller's transaction, so the counter
+ * commits or rolls back with the value it describes. The in-memory mirror
+ * updates when the meta row is read; a transaction that aborts afterwards
+ * corrects itself on the next launch.
+ */
+function bumpVersionsInTx(store: IDBObjectStore, keys: readonly string[]): void {
+  const wanted = [...new Set(keys.filter((key) => key.startsWith(PREFIX)))];
+  if (!wanted.length) return;
+  const existing = store.get(VERSIONS_KEY);
+  existing.onsuccess = () => {
+    const row = existing.result as Entry | undefined;
+    const meta = parseVersions(typeof row?.value === 'string' ? row.value : undefined);
+    const now = Date.now();
+    wanted.forEach((key) => meta.set(key, { version: (meta.get(key)?.version ?? 0) + 1, updatedAt: now }));
+    store.put({ key: VERSIONS_KEY, value: JSON.stringify(Object.fromEntries(meta)) });
+    meta.forEach((row, key) => versions.set(key, row));
+  };
 }
 
 function parseMigrationMeta(value: string | undefined): MigrationMeta {
@@ -515,12 +573,14 @@ export function initClientStorage(): Promise<void> {
       ensureChannel();
       cache.clear();
       durableValues.clear();
-      for (const row of await readEntries(database)) {
+      const rows = await readEntries(database);
+      for (const row of rows) {
         if (row.key.startsWith(PREFIX)) {
           cache.set(row.key, row.value);
           durableValues.set(row.key, row.value);
         }
       }
+      applyVersionsRow(rows);
       mode = 'indexeddb';
     } catch (error) {
       // A write-side migration failure must not hide entries already saved in
@@ -542,12 +602,14 @@ export function initClientStorage(): Promise<void> {
           ensureChannel();
           cache.clear();
           durableValues.clear();
-          for (const row of await readEntries(database)) {
+          const rows = await readEntries(database);
+          for (const row of rows) {
             if (row.key.startsWith(PREFIX)) {
               cache.set(row.key, row.value);
               durableValues.set(row.key, row.value);
             }
           }
+          applyVersionsRow(rows);
           mode = 'indexeddb';
           return;
         }
@@ -558,6 +620,8 @@ export function initClientStorage(): Promise<void> {
       database?.close();
       database = null;
       cache.clear();
+      versions.clear();
+      parseVersions(nativeLocalStorage()?.getItem(VERSIONS_KEY) ?? undefined).forEach((row, key) => versions.set(key, row));
       // A failed initial migration leaves localStorage untouched, so the old library remains usable.
       mode = 'localstorage';
     }
@@ -606,12 +670,14 @@ function ensureChannel(): BroadcastChannel | null {
           if (!database) return;
           cache.clear();
           durableValues.clear();
-          for (const row of await readEntries(database)) {
+          const rows = await readEntries(database);
+          for (const row of rows) {
             if (row.key.startsWith(PREFIX)) {
               cache.set(row.key, row.value);
               durableValues.set(row.key, row.value);
             }
           }
+          applyVersionsRow(rows);
           emitStorageEvent(null, null);
         });
         return;
@@ -633,6 +699,8 @@ function ensureChannel(): BroadcastChannel | null {
             const stored = await readEntry(database, key);
             if (stored === null) durableValues.delete(key);
             else durableValues.set(key, stored);
+            const stamped = parseVersions((await readEntry(database, VERSIONS_KEY)) ?? undefined).get(key);
+            if (stamped) versions.set(key, stamped);
             // A local optimistic write that happened while this read was in
             // flight is newer than the notice; its own commit will refresh us.
             if ((writeVersions.get(key) ?? 0) !== versionAtNotice) return;
@@ -700,6 +768,19 @@ function durableGet(key: string): string | null {
   return durableValues.get(key) ?? null;
 }
 
+/** The localStorage fallback's share of the version counter: memory first, the small meta row when it fits. */
+function bumpVersionsLocal(keys: readonly string[]): void {
+  const wanted = keys.filter((key) => key.startsWith(PREFIX));
+  if (!wanted.length) return;
+  const now = Date.now();
+  wanted.forEach((key) => versions.set(key, { version: (versions.get(key)?.version ?? 0) + 1, updatedAt: now }));
+  try {
+    nativeLocalStorage()?.setItem(VERSIONS_KEY, JSON.stringify(Object.fromEntries(versions)));
+  } catch {
+    // The value write already succeeded; only the counter's durability is lost.
+  }
+}
+
 
 function replaceRaw(entries: readonly Entry[]): Promise<void> {
   const db = database;
@@ -709,10 +790,16 @@ function replaceRaw(entries: readonly Entry[]): Promise<void> {
     const store = tx.objectStore(STORE);
     const keys = store.getAllKeys();
     keys.onsuccess = () => {
+      const touched: string[] = entries.map((entry) => entry.key);
       for (const key of keys.result) {
-        if (typeof key === 'string' && key.startsWith(PREFIX)) store.delete(key);
+        if (typeof key === 'string' && key.startsWith(PREFIX)) {
+          store.delete(key);
+          touched.push(key);
+        }
       }
       entries.forEach((entry) => store.put(entry));
+      // A restore or clear bumps every key it removes or replaces, tombstones included.
+      bumpVersionsInTx(store, touched);
     };
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
@@ -752,6 +839,7 @@ function replaceLocalStorage(entries: ReadonlyMap<string, string>): void {
     });
     throw error;
   }
+  bumpVersionsLocal([...before.keys(), ...entries.keys()]);
 }
 
 /**
@@ -803,6 +891,7 @@ export const clientStorage: Storage = {
       const local = nativeLocalStorage();
       if (!local) throw new Error('No storage');
       local.setItem(key, value);
+      bumpVersionsLocal([key]);
       return;
     }
     const base = durableGet(key);
@@ -830,6 +919,7 @@ export const clientStorage: Storage = {
       const local = nativeLocalStorage();
       if (!local) throw new Error('No storage');
       local.removeItem(key);
+      bumpVersionsLocal([key]);
       return;
     }
     const version = ++writeVersion;
@@ -848,7 +938,13 @@ export const clientStorage: Storage = {
     if (mode === 'localstorage') {
       const local = nativeLocalStorage();
       if (!local) throw new Error('No storage');
+      const existed: string[] = [];
+      for (let i = 0; i < local.length; i += 1) {
+        const key = local.key(i);
+        if (key?.startsWith(PREFIX)) existed.push(key);
+      }
       local.clear();
+      bumpVersionsLocal(existed);
       return;
     }
     const journalId = writeJournal({ op: 'clear', key: '' });
@@ -866,4 +962,21 @@ export const clientStorage: Storage = {
 /** Tests and migration diagnostics: which backing store this browser is using. */
 export function clientStorageKind(): 'indexeddb' | 'localstorage' {
   return mode;
+}
+
+export type StorageVersion = { key: string; version: number; updatedAt: number };
+
+/** One key's committed-change counter and last-change time, or null when it was never written. */
+export function clientStorageVersion(key: string): StorageVersion | null {
+  const row = versions.get(key);
+  return row ? { key, ...row } : null;
+}
+
+/**
+ * Every key's counter, tombstones for deleted keys included, ordered by key.
+ * This is the change log a future sync (#290) reads to find what moved since
+ * it last looked; nothing consumes it yet.
+ */
+export function clientStorageVersions(): StorageVersion[] {
+  return [...versions].map(([key, row]) => ({ key, ...row })).sort((a, b) => a.key.localeCompare(b.key));
 }

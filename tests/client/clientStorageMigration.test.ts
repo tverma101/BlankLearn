@@ -104,4 +104,31 @@ describe('first localStorage migration with another tab (#275)', () => {
     }
     localStorage.clear();
   });
+
+  it('leaves the old localStorage library usable when the migration write itself fails (#275)', async () => {
+    const legacy = JSON.stringify([{ id: 'note0000', title: 'Legacy', body: 'still here', folderId: null, createdAt: 1, updatedAt: 1 }]);
+    localStorage.setItem(NOTES_KEY, legacy);
+
+    // IndexedDB opens and reads, but every write is refused (a full disk):
+    // the copy that was just written must never be the step that deletes the old one.
+    const transaction = IDBDatabase.prototype.transaction;
+    const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, names: string | Iterable<string>, mode?: IDBTransactionMode, options?: IDBTransactionOptions) {
+      if (mode === 'readwrite') throw new DOMException('IndexedDB is full', 'QuotaExceededError');
+      return transaction.call(this, names, mode, options);
+    });
+    try {
+      vi.resetModules();
+      const storage = await import('../../src/client/clientStorage');
+      await storage.initClientStorage();
+      expect(storage.clientStorageKind()).toBe('localstorage');
+      expect(storage.clientStorage.getItem(NOTES_KEY)).toBe(legacy);
+      expect(localStorage.getItem(NOTES_KEY)).toBe(legacy);
+      const updated = JSON.stringify([{ id: 'note0000', title: 'Legacy', body: 'edited on the fallback', folderId: null, createdAt: 1, updatedAt: 2 }]);
+      storage.clientStorage.setItem(NOTES_KEY, updated);
+      expect(localStorage.getItem(NOTES_KEY)).toBe(updated);
+    } finally {
+      spy.mockRestore();
+    }
+    localStorage.clear();
+  });
 });
