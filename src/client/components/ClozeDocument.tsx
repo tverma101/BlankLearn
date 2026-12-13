@@ -94,7 +94,7 @@ export default function ClozeDocument({
           metadata={meta}
           value={currentAnswers[blankId] ?? ''}
           state={state}
-          expected={result && state !== 'correct' ? result.expected : undefined}
+          expected={result && (state !== 'correct' || result.close) ? result.expected : undefined}
           locked={locked}
           hintLevel={hintLevel}
           onChange={onChange}

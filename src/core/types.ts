@@ -202,6 +202,8 @@ export type GradeStatus = 'correct' | 'incorrect' | 'unanswered';
 export type GradeResult = {
   blankId: string;
   status: GradeStatus;
+  /** True when the answer was credited as close (an accent omitted or a small typo), so the exact spelling is worth showing. Absent for exact matches. */
+  close?: boolean;
   submitted: string | null;
   normalizedSubmitted: string | null;
   expected: string;

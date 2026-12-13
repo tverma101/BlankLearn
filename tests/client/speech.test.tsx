@@ -326,12 +326,48 @@ describe('spell mode', () => {
     expect(screen.queryByRole('button', { name: 'I was right' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
 
-    fireEvent.change(screen.getByLabelText('Type the term you heard'), { target: { value: 'glucoze' } });
+    fireEvent.change(screen.getByLabelText('Type the term you heard'), { target: { value: 'chloroplast' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     fireEvent.click(screen.getByRole('button', { name: 'I was right' }));
     expect(screen.getByText('Marked right.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByText(/Pass done: 1 known, 1 still learning/)).toBeTruthy();
+  });
+
+  it('credits an omitted accent as correct and shows the exact spelling', () => {
+    installSpeech();
+    const cafe: StudyCard = { id: 'card_0000000000000003', kind: 'definition', term: 'café', definition: 'A coffee house', context: '', line: 3 };
+    render(<Harness cards={[cafe, card2]} />);
+    openSpell();
+    const input = screen.getByLabelText('Type the term you heard');
+    fireEvent.change(input, { target: { value: 'cafe' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(input.className).toContain('is-correct');
+    expect(screen.getByText(/The exact spelling is/)).toBeTruthy();
+    expect(document.body.textContent).toContain('café');
+  });
+
+  it('credits USA for U.S.A. (punctuation aside) and shows the exact spelling', () => {
+    installSpeech();
+    const usa: StudyCard = { id: 'card_0000000000000004', kind: 'definition', term: 'U.S.A.', definition: 'Country in North America', context: '', line: 4 };
+    render(<Harness cards={[usa, card2]} />);
+    openSpell();
+    const input = screen.getByLabelText('Type the term you heard');
+    fireEvent.change(input, { target: { value: 'USA' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(input.className).toContain('is-correct');
+    expect(document.body.textContent).toContain('U.S.A.');
+  });
+
+  it('credits a small typo in Spell, showing the exact spelling', () => {
+    installSpeech();
+    render(<Harness cards={[card1, card2]} />);
+    openSpell();
+    const input = screen.getByLabelText('Type the term you heard');
+    fireEvent.change(input, { target: { value: 'mitochondri' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(input.className).toContain('is-correct');
+    expect(screen.getByText(/The exact spelling is/)).toBeTruthy();
   });
 
   it('replays the term with Listen to the term', () => {

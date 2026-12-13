@@ -89,9 +89,9 @@ export default function BlankInput({
         spellCheck={false}
         style={{ width: `${widthCh}ch` }}
       />
-      {expected && (state === 'incorrect' || state === 'unanswered') && (
+      {expected && (
         <span className="blank-expected" id={`${inputId}-feedback`}>
-          <span className="sr-only">Answer: </span>
+          <span className="sr-only">{state === 'correct' ? 'Correct spelling: ' : 'Answer: '}</span>
           {expected}
         </span>
       )}

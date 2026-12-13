@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isStudyShortcutTarget } from '../studyKeys';
 import type { StudyCard } from '../../core/facts';
 import { recallsDefinition } from '../../core/card-text';
-import { answersMatch } from '../../core/normalize';
+import { answersMatch, normalizeAnswer } from '../../core/normalize';
+import { matchTypedAnswer } from '../../core/study';
 import { cardContext, EXPLAIN_CARD, type OnAsk } from '../ai/ask';
 import {
   cancelSpeech,
@@ -62,7 +63,7 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
   const [mode, setMode] = useState<'cards' | 'spell'>('cards');
   const [speaking, setSpeaking] = useState(false);
   const [typed, setTyped] = useState('');
-  const [spellResult, setSpellResult] = useState<{ correct: boolean; overridden?: boolean } | null>(null);
+  const [spellResult, setSpellResult] = useState<{ correct: boolean; close?: boolean; overridden?: boolean } | null>(null);
   const spellInputRef = useRef<HTMLInputElement>(null);
   const regionRef = useRef<HTMLElement>(null);
   const doneRef = useRef<HTMLHeadingElement>(null);
@@ -236,12 +237,26 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
     else if (showing) speak(showingText, showingLang);
   };
 
-  /** Grade the typed spelling with the same matching every written answer uses. */
+  /**
+   * Grade the typed spelling with the same matching every written answer
+   * uses: an omitted accent or a small typo counts correct (close), and so
+   * does punctuation the docs set aside for Spell (USA for U.S.A.). An exact
+   * match is plain correct; a close one still shows the exact spelling.
+   */
   const checkSpell = (giveUp = false) => {
     if (!card || spellResult) return;
     cancelSpeech();
     setSpeaking(false);
-    setSpellResult({ correct: !giveUp && answersMatch(spoken(spellAnswer), typed) });
+    const expected = spoken(spellAnswer);
+    const exact = answersMatch(expected, typed);
+    const fold = (s: string) =>
+      normalizeAnswer(s)
+        .normalize('NFD')
+        .replace(/\p{Mn}/gu, '')
+        .replace(/[^\p{L}\p{N}]/gu, '');
+    const punctuationMatch = fold(expected) !== '' && fold(expected) === fold(typed);
+    const correct = !giveUp && (exact || punctuationMatch || matchTypedAnswer(expected, typed, 'term').correct);
+    setSpellResult({ correct, close: correct && !exact });
   };
 
   /** Next in Spell records the grade like a flashcard sort, which moves the pass on. */
@@ -404,6 +419,12 @@ export default function Flashcards({ cards, starred, known, learning, onSort, on
                     {spellResult.correct ? (
                       <p>
                         <strong>{spellResult.overridden ? 'Marked right.' : 'Correct.'}</strong>
+                        {spellResult.close && (
+                          <>
+                            {' '}
+                            The exact spelling is <strong>{spoken(spellAnswer)}</strong>.
+                          </>
+                        )}
                       </p>
                     ) : (
                       <p>

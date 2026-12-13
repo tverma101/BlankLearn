@@ -4,6 +4,7 @@ import {
   normalizeAnswer,
   resolveNormalizationProfile,
 } from './normalize.js';
+import { matchTypedAnswer } from './study.js';
 import type {
   GradeRequest,
   GradeResponse,
@@ -57,8 +58,23 @@ function coerceSubmittedValue(value: unknown): string {
 type AnswerCandidate = {
   /** Alias text as stored on the blank, or null for the primary answer. */
   alias: string | null;
+  /** Candidate text as written (the primary answer, or the alias). */
+  raw: string;
   normalized: string;
 };
+
+const withoutAccents = (s: string) =>
+  s.normalize('NFD').replace(/\p{Mn}/gu, '').normalize('NFC');
+
+/** True when the two forms differ only by accents (or accent-like marks). */
+function differsOnlyByAccents(expectedRaw: string, submitted: string): boolean {
+  const strictExpected = normalizeAnswer(expectedRaw);
+  const strictSubmitted = normalizeAnswer(submitted);
+  return (
+    strictExpected !== strictSubmitted &&
+    withoutAccents(strictExpected) === withoutAccents(strictSubmitted)
+  );
+}
 
 function buildCandidates(
   blank: InternalBlank,
@@ -77,7 +93,7 @@ function buildCandidates(
   const normalizedExpected = normalizeAnswer(expectedRaw, profile);
 
   const candidates: AnswerCandidate[] = [
-    { alias: null, normalized: normalizedExpected },
+    { alias: null, raw: expectedRaw, normalized: normalizedExpected },
   ];
   const aliases = Array.isArray(blank.acceptedAnswers) ? blank.acceptedAnswers : [];
   const seen = new Set<string>([normalizedExpected]);
@@ -86,7 +102,7 @@ function buildCandidates(
     const normalized = normalizeAnswer(alias, profile);
     if (normalized === '' || seen.has(normalized)) continue;
     seen.add(normalized);
-    candidates.push({ alias, normalized });
+    candidates.push({ alias, raw: alias, normalized });
   }
   return { expectedRaw, normalizedExpected, candidates };
 }
@@ -126,6 +142,20 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
   }
 
   const profile = resolveNormalizationProfile(request.generationInput.normalization);
+  // Blanks credit a close answer the way Learn, Test and Review do (the
+  // shared typed-answer helper in study.ts): an omitted accent or a small
+  // typo counts correct. A request may still opt out explicitly by sending
+  // stripDiacritics: false or typoTolerance: 'none' in its profile.
+  const rawProfile = request.generationInput.normalization;
+  const lenientAccents = rawProfile?.stripDiacritics !== false;
+  const lenientTypos = rawProfile?.typoTolerance !== 'none';
+  // Other blanks' answers, so a typo of another blank's answer never credits this one.
+  const rawAnswerOf = (blank: InternalBlank): string =>
+    typeof blank.answer === 'string' && blank.answer !== ''
+      ? blank.answer
+      : typeof blank.normalizedAnswer === 'string'
+        ? blank.normalizedAnswer
+        : '';
   const knownBlankIds = new Set(engine.blanks.map((blank) => blank.blankId));
 
   const submittedByBlankId = new Map<string, string>();
@@ -181,9 +211,14 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
     // then conservative typo tolerance (primary, then aliases) when configured.
     const exactMatch = candidates.find((c) => c.normalized === normalizedSubmitted);
     if (exactMatch) {
+      // A match that only holds once accents are folded onto a profile with
+      // stripDiacritics is exact under that profile but close in spelling:
+      // the learner should still see how the answer is really written.
+      const close = differsOnlyByAccents(exactMatch.raw, submitted as string);
       return {
         blankId: blank.blankId,
         status: 'correct',
+        ...(close ? { close: true } : {}),
         submitted,
         normalizedSubmitted,
         expected: expectedRaw,
@@ -200,11 +235,40 @@ export function gradeAnswers(request: GradeRequest): GradeResponse {
         return {
           blankId: blank.blankId,
           status: 'correct',
+          close: true,
           submitted,
           normalizedSubmitted,
           expected: expectedRaw,
           normalizedExpected,
           matchedAlias: typoMatch.alias,
+        };
+      }
+    }
+
+    // Close credit through the shared typed-answer helper (accents, listed
+    // alternatives, small typos), unless the request opted out above. The
+    // accent and typo opt-outs are judged separately so sending
+    // stripDiacritics: false still allows typos, and vice versa.
+    if (lenientAccents || lenientTypos) {
+      const otherAnswers = engine.blanks
+        .filter((other) => other.blankId !== blank.blankId)
+        .flatMap((other) => [rawAnswerOf(other), ...(Array.isArray(other.acceptedAnswers) ? other.acceptedAnswers : [])])
+        .filter((answer) => typeof answer === 'string' && answer !== '');
+      for (const candidate of candidates) {
+        const match = matchTypedAnswer(candidate.raw, submitted as string, 'term', otherAnswers);
+        if (!match.correct) continue;
+        const accentOnly = differsOnlyByAccents(candidate.raw, submitted as string);
+        if (accentOnly && !lenientAccents) continue;
+        if (match.close && !accentOnly && !lenientTypos) continue;
+        return {
+          blankId: blank.blankId,
+          status: 'correct',
+          ...(match.close ? { close: true } : {}),
+          submitted,
+          normalizedSubmitted,
+          expected: expectedRaw,
+          normalizedExpected,
+          matchedAlias: candidate.alias,
         };
       }
     }

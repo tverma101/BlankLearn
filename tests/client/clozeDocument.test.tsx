@@ -120,6 +120,39 @@ describe('ClozeDocument', () => {
     expect(document.body.textContent).toContain('glucose');
   });
 
+  it('shows the exact spelling beside a correct-but-close blank (accent omitted)', () => {
+    render(
+      <ClozeDocument
+        clozeMarkdown={'At the ⟦BL000001⟧.'}
+        blanks={blanks}
+        answers={{ 'blank-1': 'cafe', b2: '' }}
+        gradeByBlankId={
+          new Map([
+            [
+              'blank-1',
+              {
+                blankId: 'blank-1',
+                status: 'correct',
+                close: true,
+                submitted: 'cafe',
+                normalizedSubmitted: 'cafe',
+                expected: 'café',
+                normalizedExpected: 'cafe',
+                matchedAlias: null
+              }
+            ]
+          ])
+        }
+        hintLevel="first-and-length"
+        onAnswerChange={vi.fn()}
+      />
+    );
+    const blank = screen.getByLabelText('Blank 1, correct') as HTMLInputElement;
+    expect(blank.value).toBe('cafe');
+    // The learner counted the blank right but still sees how it is really written.
+    expect(document.querySelector('[data-blank-id="blank-1"] .blank-expected')?.textContent).toContain('café');
+  });
+
   it('uses uniform input widths when hints are none', () => {
     setup('The ⟦BL000001⟧ and ⟦BL000002⟧.', 'none');
     const first = screen.getByLabelText('Blank 1') as HTMLInputElement;

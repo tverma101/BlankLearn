@@ -261,55 +261,77 @@ describe('gradeAnswers: aliases', () => {
 });
 
 describe('gradeAnswers: normalization profile from generationInput', () => {
-  it('does not tolerate typos unless the profile opts in', () => {
-    const strict = gradeAnswers(
+  it('credits a small typo by default like Learn/Test, unless the profile opts out', () => {
+    const lenient = gradeAnswers(
       requestWith([{ blankId: 'BL000001', value: 'photosyntesis' }]),
     );
-    expect(strict.results[0]?.status).toBe('incorrect');
+    expect(lenient.results[0]?.status).toBe('correct');
+    expect(lenient.results[0]?.close).toBe(true);
+    expect(lenient.results[0]?.matchedAlias).toBeNull();
 
-    const lenient = gradeAnswers({
+    const strict = gradeAnswers({
       generationInput: {
         ...generationInput,
-        normalization: { typoTolerance: 'conservative' },
+        normalization: { typoTolerance: 'none' },
       },
       answers: [{ blankId: 'BL000001', value: 'photosyntesis' }],
     });
-    expect(lenient.results[0]?.status).toBe('correct');
-    expect(lenient.results[0]?.matchedAlias).toBeNull();
+    expect(strict.results[0]?.status).toBe('incorrect');
   });
 
-  it('still rejects short-answer typos under conservative tolerance', () => {
+  it('still rejects typos of short answers, and a changed first letter', () => {
     mocks.generateClozeInternal.mockReturnValue(
-      makeEngine([makeBlank('BL000001', 'water')]),
+      makeEngine([makeBlank('BL000001', 'gas')]),
     );
-    const response = gradeAnswers({
+    const short = gradeAnswers({
       generationInput: {
         ...generationInput,
         normalization: { typoTolerance: 'conservative' },
       },
-      answers: [{ blankId: 'BL000001', value: 'watr' }],
+      answers: [{ blankId: 'BL000001', value: 'gs' }],
     });
-    expect(response.results[0]?.status).toBe('incorrect');
+    expect(short.results[0]?.status).toBe('incorrect');
+
+    mocks.generateClozeInternal.mockReturnValue(
+      makeEngine([makeBlank('BL000001', 'water')]),
+    );
+    const wrongStart = gradeAnswers(
+      requestWith([{ blankId: 'BL000001', value: 'xater' }]),
+    );
+    expect(wrongStart.results[0]?.status).toBe('incorrect');
   });
 
-  it('strips diacritics only when the profile enables it', () => {
+  it('credits an omitted accent by default as close, unless the profile opts out', () => {
     mocks.generateClozeInternal.mockReturnValue(
       makeEngine([makeBlank('BL000001', 'caf\u00E9')]),
     );
-    const strict = gradeAnswers(
+    const lenient = gradeAnswers(
       requestWith([{ blankId: 'BL000001', value: 'cafe' }]),
     );
+    expect(lenient.results[0]?.status).toBe('correct');
+    // Close credit: the exact spelling stays available to show the learner.
+    expect(lenient.results[0]?.close).toBe(true);
+    expect(lenient.results[0]?.expected).toBe('caf\u00E9');
+
+    const strict = gradeAnswers({
+      generationInput: {
+        ...generationInput,
+        normalization: { stripDiacritics: false },
+      },
+      answers: [{ blankId: 'BL000001', value: 'cafe' }],
+    });
     expect(strict.results[0]?.status).toBe('incorrect');
 
-    const lenient = gradeAnswers({
+    const folded = gradeAnswers({
       generationInput: {
         ...generationInput,
         normalization: { stripDiacritics: true },
       },
       answers: [{ blankId: 'BL000001', value: 'cafe' }],
     });
-    expect(lenient.results[0]?.status).toBe('correct');
-    expect(lenient.results[0]?.normalizedExpected).toBe('cafe');
+    expect(folded.results[0]?.status).toBe('correct');
+    expect(folded.results[0]?.close).toBe(true);
+    expect(folded.results[0]?.normalizedExpected).toBe('cafe');
   });
 });
 
