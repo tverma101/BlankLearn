@@ -393,7 +393,11 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                         // A backup brings its own connections, so a saved key could go to a server the file names.
                         void forgetAllKeys().then(async () => {
                           if (await restoreFullBackup(pending)) onDataReplaced();
-                          else setStatus({ ok: false, text: 'The browser refused to store the backup (storage full?). Your work is unchanged.' });
+                          else
+                            setStatus({
+                              ok: false,
+                              text: 'The browser refused to store the backup (storage full?). Your work is unchanged, but your saved AI keys were forgotten; re-enter them in Settings → AI connections.'
+                            });
                         });
                       }}
                     >

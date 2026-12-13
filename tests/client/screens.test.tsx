@@ -707,6 +707,33 @@ describe('settings', () => {
     resetSaveHealth();
   });
 
+  it('says the saved AI keys were forgotten when a restore is refused', async () => {
+    installFetch();
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'Download backup' })).toBeTruthy();
+    const backupText = JSON.stringify({
+      format: 'blanklearn-backup-v1',
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      entries: {
+        'blanklearn:notes:v1': JSON.stringify([{ id: 'noteaa1234', title: 'N', body: 'hello', folderId: null, createdAt: 1, updatedAt: 2, setId: null }])
+      }
+    });
+    const file = new File([backupText], 'backup.json', { type: 'application/json' });
+    fireEvent.change(screen.getByLabelText('Backup file'), { target: { files: [file] } });
+    const replace = await screen.findByRole('button', { name: 'Replace my data' });
+    const failing = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    try {
+      fireEvent.click(replace);
+      expect(await screen.findByText(/saved AI keys were forgotten; re-enter them in Settings → AI connections/)).toBeTruthy();
+      expect(screen.getByText(/Your work is unchanged/)).toBeTruthy();
+    } finally {
+      failing.mockRestore();
+    }
+  });
+
   it('chooses how the sidebar looks', async () => {
     installFetch();
     history.replaceState(null, '', '/#/settings');
