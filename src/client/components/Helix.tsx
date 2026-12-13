@@ -40,12 +40,26 @@ type Final = {
   record: boolean;
 };
 
-/** Card text as plain live-region text, without Markdown markers (as Memory names its tiles). */
-const plainText = (text: string) =>
-  text
-    .replace(/[*_`$]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+/**
+ * Card text as plain live-region text (as Memory names its tiles):
+ * whole-term Markdown/math wrappers (**bold**, `code`, $…$) come off,
+ * but characters inside the term stay, so snake_case and 2*3 are spelled
+ * back exactly as written.
+ */
+const plainText = (text: string) => {
+  let out = text.trim();
+  for (let i = 0; i < 3; i += 1) {
+    const next = out
+      .replace(/^\*\*(.+)\*\*$/s, '$1')
+      .replace(/^__(.+)__$/s, '$1')
+      .replace(/^\*(.+)\*$/s, '$1')
+      .replace(/^`(.+)`$/s, '$1')
+      .replace(/^\$(.+)\$$/s, '$1');
+    if (next === out) break;
+    out = next;
+  }
+  return out.replace(/\s+/g, ' ').trim();
+};
 
 const ROW_H = 30;
 const TOP = 28;

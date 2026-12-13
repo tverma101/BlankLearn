@@ -53,10 +53,18 @@ function TileFace({ token }: { token: AssembleToken }) {
   return <>{token.text}</>;
 }
 
-/** The term as written, for the reveal cue after a miss (dollars and
- *  markup wrappers removed, the pieces themselves unchanged). */
+/** The term as written, for the reveal cue after a miss (paired $…$
+ *  maths wrappers and markup wrappers removed; a lone $ stays, as it
+ *  stayed on the tiles). */
 const revealText = (term: string): string =>
-  term.trim().replace(/\$/g, '').replace(/`/g, '').replace(/^\*\*(.+)\*\*$/s, '$1').replace(/^__(.+)__$/s, '$1').trim();
+  term
+    .trim()
+    .replace(/\$\$([\s\S]*?)\$\$/g, '$1')
+    .replace(/\$([^$\n]+)\$/g, '$1')
+    .replace(/`/g, '')
+    .replace(/^\*\*(.+)\*\*$/s, '$1')
+    .replace(/^__(.+)__$/s, '$1')
+    .trim();
 
 const isDocumentHidden = (): boolean =>
   typeof document !== 'undefined' && document.visibilityState === 'hidden';
@@ -170,13 +178,18 @@ export default function Assemble({
       const shown = deck[indexRef.current];
       if (shown && !t.correctIds.includes(shown.card.id)) recordMissOnce(shown.card.id);
     }
-    const missedIds = deck.filter((entry) => !t.correctIds.includes(entry.card.id)).map((entry) => entry.card.id);
-    setFinal({ score: t.score, correct: t.correct, total: deck.length, missedIds, record: t.score > (bestRef.current ?? -1) });
+    // Only cards actually attempted count: the ones answered right plus
+    // the ones attempted and missed (the shown card included on timeout).
+    // Cards the clock never reached are neither correct nor missed, as
+    // in Helix, instead of inflating the miss list with unseen cards.
+    const missedIds = [...t.missedIds];
+    const attempted = t.correctIds.length + missedIds.length;
+    setFinal({ score: t.score, correct: t.correct, total: attempted, missedIds, record: t.score > (bestRef.current ?? -1) });
     setLocked(false);
     setResolved(null);
     setPhase('done');
     onFinish?.(Math.max(0, Math.round(t.score)));
-    onRoundDone?.({ correct: t.correct, total: deck.length, missed: [...missedIds] });
+    onRoundDone?.({ correct: t.correct, total: attempted, missed: [...missedIds] });
   };
   const finishRoundRef = useRef(finishRound);
   finishRoundRef.current = finishRound;
@@ -621,7 +634,6 @@ export default function Assemble({
             type="button"
             className="assemble-tile"
             data-uid={tile.uid}
-            data-decoy={tile.decoy || undefined}
             disabled={locked}
             aria-label={`Piece: ${spokenPiece(tile)}`}
             onClick={() => onBenchTileClick(tile.uid)}

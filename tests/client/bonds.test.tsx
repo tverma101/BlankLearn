@@ -88,35 +88,35 @@ describe('dealBonds and eligibility', () => {
 
 describe('bond orders', () => {
   it('rewards first-try quick answers most, then slow, then misses', () => {
-    expect(bondOrderFor({ firstTry: true, quick: true, misses: 0 })).toBe('triple');
-    expect(bondOrderFor({ firstTry: true, quick: false, misses: 0 })).toBe('double');
-    expect(bondOrderFor({ firstTry: false, quick: true, misses: 1 })).toBe('single');
-    expect(bondOrderFor({ firstTry: false, quick: false, misses: 1 })).toBe('single');
+    expect(bondOrderFor({ firstTry: true, quick: true, misses: 0 })).toBe('disulfide');
+    expect(bondOrderFor({ firstTry: true, quick: false, misses: 0 })).toBe('salt-bridge');
+    expect(bondOrderFor({ firstTry: false, quick: true, misses: 1 })).toBe('hydrophobic');
+    expect(bondOrderFor({ firstTry: false, quick: false, misses: 1 })).toBe('hydrophobic');
     expect(bondOrderFor({ firstTry: false, quick: true, misses: 2 })).toBe('hydrogen');
     expect(bondOrderFor({ firstTry: false, quick: false, misses: 7 })).toBe('hydrogen');
-    expect(bondOrderFor({ firstTry: false, quick: true, misses: 0 })).toBe('single');
+    expect(bondOrderFor({ firstTry: false, quick: true, misses: 0 })).toBe('hydrophobic');
   });
 
-  it('upgrades one order at a time and holds at triple', () => {
-    expect(upgrade('hydrogen')).toBe('single');
-    expect(upgrade('single')).toBe('double');
-    expect(upgrade('double')).toBe('triple');
-    expect(upgrade('triple')).toBe('triple');
+  it('upgrades one rung at a time and holds at disulfide', () => {
+    expect(upgrade('hydrogen')).toBe('hydrophobic');
+    expect(upgrade('hydrophobic')).toBe('salt-bridge');
+    expect(upgrade('salt-bridge')).toBe('disulfide');
+    expect(upgrade('disulfide')).toBe('disulfide');
   });
 });
 
 describe('heat thresholds', () => {
-  it('breaks the weakest bonds first, at their threshold temperatures', () => {
+  it('breaks the weakest interactions first, at their threshold temperatures', () => {
     expect(breaksAtTemperature('hydrogen', 39)).toBe(false);
     expect(breaksAtTemperature('hydrogen', 40)).toBe(true);
-    expect(breaksAtTemperature('single', 59)).toBe(false);
-    expect(breaksAtTemperature('single', 60)).toBe(true);
-    expect(breaksAtTemperature('double', 79)).toBe(false);
-    expect(breaksAtTemperature('double', 80)).toBe(true);
-    expect(breaksAtTemperature('triple', 100)).toBe(false);
-    expect(ordersBrokenAt(['hydrogen', 'single', 'double', 'triple'], 25)).toEqual([]);
-    expect(ordersBrokenAt(['hydrogen', 'single', 'double', 'triple'], 60)).toEqual(['hydrogen', 'single']);
-    expect(ordersBrokenAt(['double', 'triple'], 100)).toEqual(['double']);
+    expect(breaksAtTemperature('hydrophobic', 59)).toBe(false);
+    expect(breaksAtTemperature('hydrophobic', 60)).toBe(true);
+    expect(breaksAtTemperature('salt-bridge', 79)).toBe(false);
+    expect(breaksAtTemperature('salt-bridge', 80)).toBe(true);
+    expect(breaksAtTemperature('disulfide', 100)).toBe(false);
+    expect(ordersBrokenAt(['hydrogen', 'hydrophobic', 'salt-bridge', 'disulfide'], 25)).toEqual([]);
+    expect(ordersBrokenAt(['hydrogen', 'hydrophobic', 'salt-bridge', 'disulfide'], 60)).toEqual(['hydrogen', 'hydrophobic']);
+    expect(ordersBrokenAt(['salt-bridge', 'disulfide'], 100)).toEqual(['salt-bridge']);
   });
 
   it('climbs from 25 °C to 100 °C over the denaturing time', () => {
@@ -131,21 +131,21 @@ describe('heat thresholds', () => {
 describe('scoring', () => {
   it('scales end strengths to 900 and adds the speed bonus up to 1000', () => {
     expect(scoreBonds([])).toBe(0);
-    expect(scoreBonds(['triple'])).toBe(900);
-    expect(scoreBonds(['triple'], 100)).toBe(1000);
-    expect(scoreBonds(['triple'], 500)).toBe(1000);
+    expect(scoreBonds(['disulfide'])).toBe(900);
+    expect(scoreBonds(['disulfide'], 100)).toBe(1000);
+    expect(scoreBonds(['disulfide'], 500)).toBe(1000);
     expect(scoreBonds([null])).toBe(0);
     expect(scoreBonds(['hydrogen'])).toBe(150);
-    expect(scoreBonds(['triple', 'double', 'single', 'hydrogen', null])).toBe(390);
-    expect(scoreBonds(['double'], -50)).toBe(600);
+    expect(scoreBonds(['disulfide', 'salt-bridge', 'hydrophobic', 'hydrogen', null])).toBe(390);
+    expect(scoreBonds(['salt-bridge'], -50)).toBe(600);
   });
 
   it('reports stability as a percent of the strongest molecule', () => {
     expect(stabilityPercent([])).toBe(0);
-    expect(stabilityPercent(['triple', 'triple'])).toBe(100);
-    expect(stabilityPercent(['triple', null])).toBe(50);
+    expect(stabilityPercent(['disulfide', 'disulfide'])).toBe(100);
+    expect(stabilityPercent(['disulfide', null])).toBe(50);
     expect(stabilityPercent(['hydrogen'])).toBe(17);
-    expect(bondCounts(['triple', 'hydrogen', null, null])).toEqual({ triple: 1, double: 0, single: 0, hydrogen: 1, broken: 2 });
+    expect(bondCounts(['disulfide', 'hydrogen', null, null])).toEqual({ hydrogen: 1, hydrophobic: 0, 'salt-bridge': 0, disulfide: 1, broken: 2 });
   });
 
   it('pays the speed bonus for finishing against par', () => {
@@ -213,12 +213,12 @@ describe('first element and tile colours', () => {
     expect(elementTileColors('H')?.background).toBe('#f5f5f2');
     expect(elementTileColors('C')?.background).toBe('#45413c');
     expect(elementTileColors('O')?.background).toBe('#d92b2b');
-    expect(elementTileColors('Cl')?.background).toBe(elementTileColors('F')?.background);
+    expect(elementTileColors('Cl')?.background).not.toBe(elementTileColors('F')?.background);
     expect(elementTileColors('Na')?.background).toBe(elementTileColors('K')?.background);
     expect(elementTileColors('Fe')).toBeTruthy();
     expect(elementTileColors('He')?.background).toBe('#8a8f98');
     expect(elementTileColors('Xx')).toBeNull();
-    expect(elementTileColors('W')).toBeNull();
+    expect(elementTileColors('W')).toBeTruthy();
   });
 });
 
@@ -277,25 +277,25 @@ describe('Bond Lab component', () => {
 
   it('shows the intro copy, the bond legend and the best score', () => {
     render(<Bonds cards={threeCards} best={750} random={mulberry32(3)} now={now} />);
-    expect(screen.getByText(/Join each piece to its partner to form a bond\. Fast, sure answers make strong bonds\./)).toBeTruthy();
-    expect(screen.getByText(/weak bonds break and you rebuild them/)).toBeTruthy();
+    expect(screen.getByText(/Join each piece to its partner to form a bond\. Fast, sure answers make strong interactions/)).toBeTruthy();
+    expect(screen.getByText(/weak interactions break and you rebuild them stronger/)).toBeTruthy();
     expect(screen.getByText(/Best: 750/)).toBeTruthy();
-    const legend = screen.getByLabelText('Bond strength legend');
-    for (const symbol of ['≡', '=', '–', '···']) expect(legend.textContent).toContain(symbol);
-    expect(legend.textContent).toContain('triple bond');
+    const legend = screen.getByLabelText('Interaction strength legend');
+    for (const symbol of ['S–S', '+−', '○○○', '···']) expect(legend.textContent).toContain(symbol);
+    expect(legend.textContent).toContain('disulfide bridge');
     expect(legend.textContent).toContain('hydrogen bond');
   });
 
-  it('bonds a quick first-try pair as a triple bond in the molecule tray', () => {
+  it('bonds a quick first-try pair as a disulfide bridge in the molecule tray', () => {
     render(<Bonds cards={threeCards} best={null} random={mulberry32(11)} now={now} />);
     startGame();
     expect(benchPieces()).toHaveLength(6);
     nowMs += 1_000;
     bondCard('a');
-    expect(screen.getByText(/Bond formed: ≡ triple bond/)).toBeTruthy();
+    expect(screen.getByText(/Bond formed: S–S disulfide bridge/)).toBeTruthy();
     expect(benchPieces()).toHaveLength(4);
-    expect(moleculeOf('a')?.textContent).toContain('≡');
-    expect(moleculeOf('a')?.textContent).toContain('triple bond');
+    expect(moleculeOf('a')?.textContent).toContain('S–S');
+    expect(moleculeOf('a')?.textContent).toContain('disulfide bridge');
     expect(screen.getByText(/Synthesis · 1 \/ 3 bonded/)).toBeTruthy();
   });
 
@@ -324,12 +324,12 @@ describe('Bond Lab component', () => {
     expect(moleculeOf('a')?.textContent).toContain('hydrogen bond');
   });
 
-  it('makes a slow first-try bond only a double bond', () => {
+  it('makes a slow first-try bond only a salt bridge', () => {
     render(<Bonds cards={threeCards} best={null} random={mulberry32(7)} now={now} />);
     startGame();
     nowMs += 9_000;
     bondCard('b');
-    expect(screen.getByText(/Bond formed: = double bond/)).toBeTruthy();
+    expect(screen.getByText(/Bond formed: \+− salt bridge/)).toBeTruthy();
   });
 
   it('moves between pieces with the arrow keys and clears the selection with Escape', () => {
@@ -385,7 +385,7 @@ describe('Bond Lab component', () => {
 });
 
 describe('Bond Lab denaturing', () => {
-  /** Synthesis with known orders: b hydrogen (two misses), c single (one miss), a triple. */
+  /** Synthesis with known orders: b hydrogen (two misses), c hydrophobic (one miss), a strongest rung for the mode (disulfide timed, salt bridge calm). */
   const synthesizeMixed = () => {
     wrongAttempt('b', 'c');
     wrongAttempt('b', 'c');
@@ -393,7 +393,7 @@ describe('Bond Lab denaturing', () => {
     expect(screen.getByText(/Bond formed: ··· hydrogen bond/)).toBeTruthy();
     wrongAttempt('c', 'a');
     bondCard('c');
-    expect(screen.getByText(/Bond formed: – single bond/)).toBeTruthy();
+    expect(screen.getByText(/Bond formed: ○○○ hydrophobic contact/)).toBeTruthy();
     bondCard('a');
     expect(screen.getByText(/Molecule complete\. Now the heat comes on/)).toBeTruthy();
   };
@@ -419,21 +419,22 @@ describe('Bond Lab denaturing', () => {
     advance(5_000);
     expect(gaugeNow()).toBe('25');
 
-    // 40 °C: only the hydrogen bond (b) breaks.
+    // 40 °C: only the hydrogen bond (b) breaks. Calm first tries earn a
+    // salt bridge (accuracy only), so a holds a salt bridge here.
     raiseHeat(3);
     expect(gaugeNow()).toBe('40');
-    expect(screen.getByText(/weak bond broke/)).toBeTruthy();
+    expect(screen.getByText(/weak interaction broke/)).toBeTruthy();
     expect(moleculeOf('b')).toBeNull();
     expect(benchPieces()).toHaveLength(2);
-    expect(moleculeOf('a')?.textContent).toContain('triple bond');
-    expect(moleculeOf('c')?.textContent).toContain('single bond');
+    expect(moleculeOf('a')?.textContent).toContain('salt bridge');
+    expect(moleculeOf('c')?.textContent).toContain('hydrophobic contact');
 
-    // Rebonding b strengthens it to a single bond and steps the heat up.
+    // Rebonding b strengthens it to a hydrophobic contact and steps the heat up.
     bondCard('b');
-    expect(screen.getByText(/Rebonded stronger: – single bond/)).toBeTruthy();
+    expect(screen.getByText(/Rebonded stronger: ○○○ hydrophobic contact/)).toBeTruthy();
     expect(gaugeNow()).toBe('45');
 
-    // 60 °C: both single bonds (b, c) break. A wrong try also steps the heat.
+    // 60 °C: both hydrophobic contacts (b, c) break. A wrong try also steps the heat.
     raiseHeat(3);
     expect(gaugeNow()).toBe('60');
     expect(benchPieces()).toHaveLength(4);
@@ -443,19 +444,21 @@ describe('Bond Lab denaturing', () => {
     expect(onAnswered.mock.calls.filter(([id]) => id === 'b')).toHaveLength(1);
 
     bondCard('b');
-    expect(screen.getByText(/Rebonded stronger: = double bond/)).toBeTruthy();
+    expect(screen.getByText(/Rebonded stronger: \+− salt bridge/)).toBeTruthy();
     bondCard('c');
     expect(gaugeNow()).toBe('75');
 
-    // 80 °C: the double bonds break; rebonding them stronger ends the round early.
+    // 80 °C: every salt bridge breaks (a's calm first-try bond included);
+    // rebonding them all stronger ends the round early.
     raiseHeat(1);
     expect(gaugeNow()).toBe('80');
-    expect(benchPieces()).toHaveLength(4);
+    expect(benchPieces()).toHaveLength(6);
+    bondCard('a');
     bondCard('b');
     bondCard('c');
     expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
     expect(screen.getByText(/Stability 100%/)).toBeTruthy();
-    expect(screen.getByText(/Every bond held strong\.|Missed or weak bonds/)).toBeTruthy();
+    expect(screen.getByText(/Every bond held strong\.|Missed or weak interactions/)).toBeTruthy();
     expect(screen.getByText(/Beta/)).toBeTruthy();
     expect(onFinish).toHaveBeenCalledTimes(1);
     expect(onFinish).toHaveBeenCalledWith(900);
@@ -492,10 +495,10 @@ describe('Bond Lab denaturing', () => {
     expect(moleculeOf('b')).toBeNull();
     expect(benchPieces()).toHaveLength(2);
     bondCard('b');
-    expect(screen.getByText(/Rebonded stronger: – single bond/)).toBeTruthy();
+    expect(screen.getByText(/Rebonded stronger: ○○○ hydrophobic contact/)).toBeTruthy();
 
-    // Heating to 100 °C ends the round: b's single bond and c's single bond
-    // break again, leaving only a's triple bond (3 of 9 strength).
+    // Heating to 100 °C ends the round: b's and c's hydrophobic contacts
+    // break again, leaving only a's disulfide bridge (3 of 9 strength).
     nowMs += 18_000;
     advance(100);
     expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();

@@ -192,7 +192,8 @@
 .bond-mol-piece.is-term { font-weight: 600; }
 .bond-mol-link { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: none; }
 .bond-symbol { font: 700 22px/1 var(--font-mono); color: var(--fg); white-space: nowrap; }
-.bond-symbol.is-triple { color: var(--ok-ink); }
+.bond-symbol.is-disulfide { color: var(--ok-ink); }
+.bond-symbol.is-salt-bridge { color: var(--amber); }
 .bond-symbol.is-hydrogen { color: var(--fg-3); border-bottom: 2px dotted var(--fg-3); }
 .bond-symbol-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.04em; color: var(--fg-3); white-space: nowrap; }
 

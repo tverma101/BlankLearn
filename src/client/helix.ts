@@ -14,6 +14,8 @@
 
 import type { StudyCard } from '../core/facts';
 import { normalizeAnswer } from '../core/normalize';
+import { ELEMENT_SYMBOLS } from './elements';
+import { foldCardKey } from './foldKey';
 
 /** Fewest distinct cards a Helix round needs. */
 export const HELIX_MIN_CARDS = 3;
@@ -51,10 +53,14 @@ export function helixUsableCards(cards: readonly StudyCard[]): StudyCard[] {
   const usable: StudyCard[] = [];
   for (const card of cards) {
     if (ids.has(card.id) || !card.term.trim() || !card.definition.trim()) continue;
-    if (terms.has(card.term) || definitions.has(card.definition)) continue;
+    // Folded keys: prompts differing only by case, spacing or punctuation
+    // would otherwise show as near-identical definitions to type from.
+    const termKey = foldCardKey(card.term);
+    const definitionKey = foldCardKey(card.definition);
+    if (terms.has(termKey) || definitions.has(definitionKey)) continue;
     ids.add(card.id);
-    terms.add(card.term);
-    definitions.add(card.definition);
+    terms.add(termKey);
+    definitions.add(definitionKey);
     usable.push(card);
   }
   return usable;
@@ -146,9 +152,9 @@ export function mutationPairForTerm(term: string): BasePair {
 
 /* ── Answer shape: blanks and hints ────────────────────────────────── */
 
-/** The term's words with runs of whitespace collapsed (the unit the blank pattern counts). */
+/** The term's words with runs of whitespace collapsed (the unit the blank pattern counts). NFC first, so a decomposed accent (e + combining mark) counts as the one letter it reads as, not a phantom slot. */
 export function termWords(term: string): string[] {
-  return term.trim().split(/\s+/u).filter((word) => word !== '');
+  return term.trim().normalize('NFC').split(/\s+/u).filter((word) => word !== '');
 }
 
 /** Non-space character count (code points) per word, for the free "(5, 4)" pattern. */
@@ -219,10 +225,8 @@ export function typoAllowance(normalizedExpected: string): number {
 
 /* ── Formula detection ─────────────────────────────────────────────── */
 
-/** Element symbols, case included: the alphabet a chemistry formula is spelled in. */
-const ELEMENTS = new Set(
-  'H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og'.split(' ')
-);
+/** Element symbols, case included: the alphabet a chemistry formula is spelled in (shared with Assemble and Bond Lab). */
+const ELEMENTS = ELEMENT_SYMBOLS;
 
 /**
  * Whether `s` reads entirely as chemistry: a run of element symbols (exact
@@ -298,17 +302,46 @@ function foldSubSupDigits(text: string): string {
     .join('');
 }
 
+/**
+ * Two-letter element symbols that are also ordinary English words ("No",
+ * "Be", "He", "At", "In", "As", "Am", "Re"). On their own they read as
+ * the word, not the element, so they stay on the forgiving path unless a
+ * digit, charge or longer formula says otherwise ("No" typed "no" is
+ * right; "No2" is still the gas).
+ */
+const WORD_ELEMENT_SYMBOLS = new Set(['No', 'Be', 'He', 'At', 'In', 'As', 'Am', 'Re']);
+
+/**
+ * Whether an underscore sits in maths shape: a short letter base (one to
+ * three letters) followed by a digit or a braced subscript, as in x_1,
+ * x_{n} or log_2. Identifiers like snake_case and my_func keep `_` as an
+ * ordinary letter and stay on the forgiving path.
+ */
+function hasMathUnderscore(t: string): boolean {
+  for (let i = 0; i < t.length; i += 1) {
+    if (t[i] !== '_') continue;
+    let start = i;
+    while (start > 0 && /[A-Za-z0-9]/.test(t[start - 1] as string)) start -= 1;
+    if (!/^[A-Za-z]{1,3}$/.test(t.slice(start, i))) continue;
+    const after = t[i + 1] ?? '';
+    if (after >= '0' && after <= '9') return true;
+    if (after === '{' && /[A-Za-z0-9]/.test(t[i + 2] ?? '')) return true;
+  }
+  return false;
+}
+
 export function looksLikeFormula(term: string): boolean {
   const t = foldSubSupDigits(stripSurroundingPunctuation(term.trim().replace(/\$/g, '').trim()));
   if (t === '') return false;
   if (/\^/.test(t) && /[A-Za-z0-9]/.test(t)) return true;
-  if (/_[A-Za-z0-9{]/.test(t)) return true;
+  if (hasMathUnderscore(t)) return true;
   if (/\s/u.test(t)) {
     const words = t.split(/\s+/u);
     const longWords = words.filter((w) => /^\p{L}{3,}$/u.test(w));
     return /\p{Nd}/u.test(t) && longWords.length === 0 && /[A-Za-z]/.test(t);
   }
   if (/\p{Nd}/u.test(t)) return segmentsAsFormula(t, true);
+  if (WORD_ELEMENT_SYMBOLS.has(t)) return false;
   return t.length >= 2 && segmentsAsFormula(t, false);
 }
 

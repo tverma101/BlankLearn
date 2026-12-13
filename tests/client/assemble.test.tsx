@@ -581,8 +581,10 @@ describe('Assemble component', () => {
     expect(onFinish).toHaveBeenCalledWith(0);
     expect(onAnswered).toHaveBeenCalledTimes(1);
     expect(onAnswered).toHaveBeenCalledWith(asked.id, 'missed');
-    expect(onRoundDone).toHaveBeenCalledWith({ correct: 0, total: 4, missed: expect.arrayContaining([asked.id]) });
-    expect(onRoundDone.mock.calls[0]![0].missed).toHaveLength(4);
+    // Only the shown (attempted) card counts; cards the clock never
+    // reached are neither correct nor missed.
+    expect(onRoundDone).toHaveBeenCalledWith({ correct: 0, total: 1, missed: [asked.id] });
+    expect(onRoundDone.mock.calls[0]![0].missed).toHaveLength(1);
   });
 
   it('pauses the round clock while the tab is hidden', () => {

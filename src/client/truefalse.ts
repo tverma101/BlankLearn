@@ -11,6 +11,7 @@
  */
 
 import type { StudyCard } from '../core/facts';
+import { foldCardKey } from './foldKey';
 import { GAME_MIN_CARDS, distinctMemoryCards } from './games';
 
 /** Most statements in one round. */
@@ -100,16 +101,18 @@ export function confusableScore(right: string, candidate: string, rightWords?: R
 
 /**
  * The most confusable wrong definition for `card` from `pool`: another
- * card (never the card itself, never a definition with the same text, so a
- * false claim can never accidentally be true). Ties go to the pool order
+ * card (never the card itself, never a definition that folds to the same
+ * text — case, spacing or punctuation variants of the right definition
+ * would make a "false" claim actually true). Ties go to the pool order
  * the caller dealt, which the caller shuffles with the seeded random.
  */
 export function pickConfusable(card: StudyCard, pool: readonly StudyCard[]): StudyCard | null {
   const rightWords = definitionWords(card.definition);
+  const rightKey = foldCardKey(card.definition);
   let best: StudyCard | null = null;
   let bestScore = -1;
   for (const other of pool) {
-    if (other.id === card.id || other.definition === card.definition) continue;
+    if (other.id === card.id || foldCardKey(other.definition) === rightKey) continue;
     const score = confusableScore(card.definition, other.definition, rightWords);
     if (score > bestScore) {
       bestScore = score;
@@ -203,10 +206,11 @@ export function buildClaims(
       return { cardId: card.id, term: card.term, shownDefinition: card.definition, correctDefinition: card.definition, isTrue, wrongCardId: null };
     }
     const rightWords = wordsById.get(card.id)!;
+    const rightKey = foldCardKey(card.definition);
     let wrong: StudyCard | null = null;
     let bestScore = -1;
     for (const other of pool) {
-      if (other.id === card.id || other.definition === card.definition) continue;
+      if (other.id === card.id || foldCardKey(other.definition) === rightKey) continue;
       const score = confusableScore(card.definition, other.definition, rightWords, wordsById.get(other.id));
       if (score > bestScore) {
         bestScore = score;

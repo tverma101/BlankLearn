@@ -203,7 +203,7 @@ describe('maskClue', () => {
   it('masks whole-word occurrences, case-insensitively', () => {
     const cell = candidateOf('cell');
     expect(maskClue('The Cell is the smallest unit', cell)).toBe('The ___ is the smallest unit');
-    expect(maskClue('Cells divide', cell)).toBe('Cells divide');
+    expect(maskClue('Cells divide', cell)).toBe('___ divide');
     expect(maskClue('A cell, a cell!', cell)).toBe('A ___, a ___!');
     expect(maskClue('**cell** wall', cell)).toBe('**___** wall');
   });

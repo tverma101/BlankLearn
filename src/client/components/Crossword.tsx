@@ -107,6 +107,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
   const [calm, toggleCalm] = useCalmMode(reducedMotion);
 
   const cellRefs = useRef(new Map<string, HTMLButtonElement | null>());
+  const controlsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const reportedRef = useRef(new Set<string>());
   const finishedRef = useRef(false);
@@ -274,7 +275,8 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
 
   const typeLetter = (raw: string): void => {
     if (phase !== 'playing' || !puzzle) return;
-    const ch = [...raw].find((c) => /\p{L}/u.test(c));
+    // NFC first: decomposed input (e + combining mark) is one letter.
+    const ch = [...raw.normalize('NFC')].find((c) => /\p{L}/u.test(c));
     if (!ch) return;
     const nextFilled = new Map(filled);
     nextFilled.set(activeKey, ch);
@@ -480,8 +482,20 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const key = event.key;
     if (key === 'Tab') {
+      // Tab jumps between clues inside the grid, but at the first/last
+      // clue it keeps its native behaviour and focus leaves the grid for
+      // the controls (Shift+Tab likewise) — the grid is never a trap.
+      const index = entries.findIndex((e) => e.key === activeEntry?.key);
+      const atEdge = event.shiftKey ? index <= 0 : index < 0 || index >= entries.length - 1;
+      if (atEdge) return;
       event.preventDefault();
       tabJump(event.shiftKey ? -1 : 1);
+      return;
+    }
+    if (key === 'Escape') {
+      // Escape leaves the grid for the controls (Check first).
+      event.preventDefault();
+      controlsRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
       return;
     }
     if (key === ' ') {
@@ -681,7 +695,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
                 className="crossword-grid"
                 role="group"
                 aria-label="Crossword grid"
-                style={{ gridTemplateColumns: `repeat(${puzzle.width}, minmax(0, 1fr))` }}
+                style={{ gridTemplateColumns: `repeat(${puzzle.width}, minmax(30px, 1fr))`, minWidth: `${puzzle.width * 30}px` }}
                 onKeyUp={(event) => {
                   if (event.key === ' ') event.preventDefault();
                 }}
@@ -703,12 +717,12 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
                   const value = event.currentTarget.value;
                   event.currentTarget.value = '';
                   if (!value) return;
-                  const ch = [...value].pop();
+                  const ch = [...value.normalize('NFC')].pop();
                   if (ch) typeLetter(ch);
                 }}
               />
             </div>
-            <div className="crossword-controls">
+            <div className="crossword-controls" ref={controlsRef}>
               <button type="button" className="btn btn-outline" onClick={check}>
                 Check
               </button>
@@ -726,7 +740,8 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
               </button>
             </div>
             <p className="meta crossword-hint" aria-hidden="true">
-              Type to fill · <kbd>Tab</kbd> jumps clues · <kbd>Space</kbd> flips direction · arrows move
+              Type to fill · <kbd>Tab</kbd> jumps clues and leaves the grid at the ends · <kbd>Esc</kbd> jumps to the controls ·{' '}
+              <kbd>Space</kbd> flips direction · arrows move
             </p>
           </div>
           <div className="crossword-clues">
@@ -796,7 +811,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
             className="crossword-grid"
             role="group"
             aria-label="Completed crossword grid"
-            style={{ gridTemplateColumns: `repeat(${puzzle.width}, minmax(0, 1fr))` }}
+            style={{ gridTemplateColumns: `repeat(${puzzle.width}, minmax(30px, 1fr))`, minWidth: `${puzzle.width * 30}px` }}
           >
             {gridPositions(true)}
           </div>

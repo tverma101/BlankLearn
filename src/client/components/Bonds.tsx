@@ -14,6 +14,7 @@ import {
   BOND_LABEL,
   BOND_MAX_PAIRS,
   BOND_MIN_PAIRS,
+  BREAK_TEMPERATURES,
   CALM_HEAT_STEP_C,
   DENATURE_END_C,
   DENATURE_START_C,
@@ -57,7 +58,7 @@ type Final = {
   stability: number;
   counts: ReturnType<typeof bondCounts>;
   record: boolean;
-  /** Cards missed at least once, or ending on a hydrogen bond or still broken. */
+  /** Cards missed at least once, or ending on the weakest interaction (a hydrogen bond) or still broken. */
   weakCards: StudyCard[];
 };
 
@@ -85,12 +86,13 @@ function PieceText({ text }: { text: string }) {
 
 /**
  * Bond Lab: join each term piece to its definition piece to form a molecule.
- * Sure, quick joins make strong bonds (triple ≡), hesitant ones weak bonds
- * (single –, or a hydrogen bond ···). Then the heat rises and the weakest
- * bonds denature: their pieces scatter back to the bench to be re-formed,
- * one order stronger each time. Pairs are on the client by design (SEC-1:
- * game modes, like Match); a miss goes to spaced review at most once per
- * card per round, recorded for the term piece's card.
+ * Sure, quick joins make strong interactions (a disulfide bridge S–S),
+ * hesitant ones weak ones (a hydrogen bond ···). Then the heat rises and
+ * the weakest interactions denature: their pieces scatter back to the
+ * bench to be re-formed, one rung stronger each time. Disulfide bridges
+ * hold — heat alone does not break that covalent link. Pairs are on the
+ * client by design (SEC-1: game modes, like Match); a miss goes to spaced
+ * review at most once per card per round, recorded for the term piece's card.
  */
 export default function Bonds({ cards, best, onAnswered, onFinish, onRoundDone, random = Math.random, now = Date.now, reducedMotion }: Props) {
   const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
@@ -191,7 +193,7 @@ export default function Bonds({ cards, best, onAnswered, onFinish, onRoundDone, 
         scatterTimer.current = setTimeout(() => setScatteredKeys([]), SCATTER_MS);
       }
       setCue(
-        `At ${Math.round(tempC)}°C, ${breaking.length} weak bond${breaking.length === 1 ? '' : 's'} broke. Rebuild ${breaking.length === 1 ? 'it' : 'them'} before the heat peaks.`
+        `At ${Math.round(tempC)}°C, ${breaking.length} weak interaction${breaking.length === 1 ? '' : 's'} broke. Rebuild ${breaking.length === 1 ? 'it' : 'them'} before the heat peaks.`
       );
       return;
     }
@@ -238,13 +240,15 @@ export default function Bonds({ cards, best, onAnswered, onFinish, onRoundDone, 
     setTempC(DENATURE_START_C);
     heatMsRef.current = 0;
     lastHeatRef.current = now();
-    setCue('Molecule complete. Now the heat comes on: the weakest bonds break first. Rebuild what the heat takes.');
+    setCue('Molecule complete. Now the heat comes on: the weakest interactions break first, but disulfide bridges hold. Rebuild what the heat takes.');
   };
 
   const attempt = (a: BondPiece, b: BondPiece) => {
     if (phase !== 'playing' || a.key === b.key) return;
     const at = now();
-    const quick = calm || at - lastActionRef.current <= QUICK_MS;
+    // Calm mode grades on accuracy only (no clock): a first-try join earns
+    // the salt bridge, never the quick-only disulfide bridge.
+    const quick = !calm && at - lastActionRef.current <= QUICK_MS;
     lastActionRef.current = at;
     setSelected(null);
     setHoverKey(null);
@@ -353,9 +357,15 @@ export default function Bonds({ cards, best, onAnswered, onFinish, onRoundDone, 
     setDragState(null);
     setHoverKey(null);
     if (!drag?.dragging) return;
-    // The click that follows a drag must not also select the dragged piece.
+    // A cancelled drag (touch-scroll takeover, palm rejection) is not
+    // followed by a click, so it must not arm the suppress flag — that
+    // would silently eat the learner's next deliberate tap.
+    if (cancelled) {
+      suppressClickRef.current = false;
+      return;
+    }
+    // The click that follows a completed drag must not also select the dragged piece.
     suppressClickRef.current = true;
-    if (cancelled) return;
     const targetKey = pieceKeyAtPoint(event.clientX, event.clientY);
     const first = pieceByKey.get(drag.key);
     const second = targetKey && targetKey !== drag.key ? pieceByKey.get(targetKey) : undefined;
@@ -442,7 +452,7 @@ export default function Bonds({ cards, best, onAnswered, onFinish, onRoundDone, 
             </p>
             {final.weakCards.length > 0 ? (
               <>
-                <p className="meta">Missed or weak bonds — these are in Review tomorrow:</p>
+                <p className="meta">Missed or weak interactions — these are in Review tomorrow:</p>
                 <ul className="bonds-weak-list">
                   {final.weakCards.map((card) => (
                     <li key={card.id}>
@@ -461,11 +471,13 @@ export default function Bonds({ cards, best, onAnswered, onFinish, onRoundDone, 
               Bond Lab
             </h3>
             <p className="meta">
-              Join each piece to its partner to form a bond. Fast, sure answers make strong bonds. Then the heat comes on: weak bonds
-              break and you rebuild them.
+              Join each piece to its partner to form a bond. Fast, sure answers make strong interactions; hesitant ones make weak
+              ones. Then the heat comes on: weak interactions break and you rebuild them stronger. Real proteins unfold over a range
+              of temperatures as hydrogen bonds, hydrophobic contacts and salt bridges give way — the steps here are simplified — and
+              disulfide bridges, being covalent, hold unless a reducing agent breaks them.
               {best !== null && <> Best: {best}.</>}
             </p>
-            <ul className="bonds-legend" aria-label="Bond strength legend">
+            <ul className="bonds-legend" aria-label="Interaction strength legend">
               {[...BOND_ORDERS].reverse().map((order) => (
                 <li key={order}>
                   <span className="bond-symbol" aria-hidden="true">
@@ -526,7 +538,7 @@ export default function Bonds({ cards, best, onAnswered, onFinish, onRoundDone, 
             aria-valuetext={`${tempRounded} degrees Celsius`}
           >
             <span className="bonds-gauge-fill" style={{ width: `${gaugeFraction * 100}%` }} />
-            {[40, 60, 80].map((at) => (
+            {[...new Set(Object.values(BREAK_TEMPERATURES).filter((t) => Number.isFinite(t)))].map((at) => (
               <span
                 key={at}
                 className="bonds-gauge-tick"

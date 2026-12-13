@@ -12,6 +12,7 @@
  */
 
 import type { StudyCard } from '../core/facts';
+import { ELEMENT_SYMBOLS } from './elements';
 import { distinctMemoryCards } from './games';
 
 /** Pieces in a round at most (fewer on a small set). */
@@ -99,22 +100,44 @@ const LETTER = /\p{L}/u;
 const isLetter = (ch: string): boolean => LETTER.test(ch);
 
 /** Strip $…$ math wrappers, backticks and **bold** wrappers, remembering
- *  the $ / backtick flags the classifier needs. */
+ *  the $ / backtick flags the classifier needs. Only a paired $…$ span
+ *  (or $$…$$) counts as maths: a lone $ in prose ("price $5") stays in
+ *  the text and never sends the term down the letter-splitting math path. */
 function basicClean(term: string): { text: string; hadDollar: boolean; hadBacktick: boolean } {
   let text = term.trim();
-  const hadDollar = text.includes('$');
   const hadBacktick = text.includes('`');
-  text = text.replace(/\$/g, '').replace(/`/g, '');
+  let hadDollar = false;
+  text = text.replace(/\$\$\$\$/g, () => {
+    hadDollar = true;
+    return '';
+  });
+  if (text === '$$') {
+    hadDollar = true;
+    text = '';
+  }
+  text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_match: string, inner: string) => {
+    hadDollar = true;
+    return inner;
+  });
+  text = text.replace(/\$([^$\n]+)\$/g, (match: string, inner: string, offset: number, whole: string) => {
+    const after = whole[offset + match.length] ?? '';
+    // A currency pair ("$5 and $10") is not maths: the closing $ runs
+    // straight into the next amount, or the span starts with an amount
+    // and trails off with a space.
+    if (/\d/.test(after)) return match;
+    if (/^\d/.test(inner) && /\s$/.test(inner)) return match;
+    hadDollar = true;
+    return inner;
+  });
+  text = text.replace(/`/g, '');
   text = text.replace(/^\*\*(.+)\*\*$/s, '$1').replace(/^__(.+)__$/s, '$1');
   return { text: text.trim(), hadDollar, hadBacktick };
 }
 
 /* ── chemical formulas and equations ────────────────────────────────── */
 
-/** The 118 element symbols; used to tell a formula (NaCl) from a word. */
-const ELEMENTS = new Set(
-  'H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og'.split(' ')
-);
+/** The 118 element symbols (shared list); used to tell a formula (NaCl) from a word. */
+const ELEMENTS = ELEMENT_SYMBOLS;
 
 const CHEM_MULTI_OPS = ['<=>', '<->', '->', '=>'];
 const CHEM_OPERATORS = new Set(['+', '-', '=', '*', '/', '·', '•', '→']);

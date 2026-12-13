@@ -61,9 +61,9 @@ export function foldLetter(ch: string): string {
   return folded === '' ? ch.toLowerCase() : folded;
 }
 
-/** Fold a whole string letter by letter (see `foldLetter`). */
+/** Fold a whole string letter by letter (see `foldLetter`). NFC first, so a decomposed accent folds with its base letter instead of surviving as its own unit. */
 export function foldText(text: string): string {
-  return [...text].map(foldLetter).join('');
+  return [...text.normalize('NFC')].map(foldLetter).join('');
 }
 
 export type TermAnalysis = { letters: string[]; enumeration: string } | { reason: SkipReason };
@@ -75,7 +75,10 @@ export type TermAnalysis = { letters: string[]; enumeration: string } | { reason
  * code or formula marks are refused as 'symbols', whatever their length.
  */
 export function analyseTerm(term: string): TermAnalysis {
-  const trimmed = term.trim();
+  // NFC once at the boundary: decomposed accents (e + combining mark, the
+  // form macOS paste produces) are the same letters as their composed
+  // spelling, not symbols, and must not leave an untypeable grid cell.
+  const trimmed = term.trim().normalize('NFC');
   if (!trimmed) return { reason: 'symbols' };
   const letters: string[] = [];
   for (const ch of trimmed) {
@@ -138,7 +141,7 @@ export function usableCandidates(cards: readonly StudyCard[]): { candidates: Cro
     seenAnswers.add(folded);
     candidates.push({
       cardId: card.id,
-      term: card.term.trim(),
+      term: card.term.trim().normalize('NFC'),
       definition: card.definition,
       letters: analysed.letters,
       foldedLetters,
@@ -154,16 +157,22 @@ export function crosswordEligible(cards: readonly StudyCard[]): boolean {
   return usableCandidates(cards).candidates.length >= CROSSWORD_MIN_TERMS;
 }
 
-const WORD_TOKEN = /[\p{L}]+(?:['’][\p{L}]+)*/gu;
+const WORD_TOKEN = /[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*/gu;
 
 /**
  * The definition with the answer masked as "___" wherever it appears as a
- * whole word or phrase (case- and accent-insensitive, spaces and hyphens
- * interchangeable), so a clue like "A cell is the smallest unit" never
- * hands the learner the term. Markdown and math around the word survive.
+ * whole word or phrase — including its plural and possessive forms
+ * ("Cells divide" for cell) — case- and accent-insensitive, spaces and
+ * hyphens interchangeable, so a clue like "A cell is the smallest unit"
+ * never hands the learner the term. Unrelated longer words ("cellular"
+ * for cell) stay. Markdown and math around the word survive.
  */
 export function maskClue(definition: string, candidate: CrosswordCandidate): string {
   const foldedWord = (raw: string): string => foldText(raw.replace(/['’]/g, ''));
+  // The answer itself, or the answer plus s/es (a possessive's 's folds
+  // to the same trailing s once apostrophes are dropped).
+  const isAnswerForm = (folded: string, base: string): boolean =>
+    folded === base || folded === `${base}s` || folded === `${base}es`;
   const termWords = candidate.term
     .split(/[\s\-‐‑–—]+/u)
     .filter(Boolean)
@@ -178,13 +187,20 @@ export function maskClue(definition: string, candidate: CrosswordCandidate): str
   let i = 0;
   while (i < tokens.length) {
     const token = tokens[i]!;
+    const lastWord = termWords.length - 1;
     const phrase =
-      termWords.length > 1 && termWords.every((word, k) => tokens[i + k]?.folded === word) ? termWords.length : 0;
+      termWords.length > 1 &&
+      termWords.every((word, k) => {
+        const folded = tokens[i + k]?.folded;
+        return folded !== undefined && (k === lastWord ? isAnswerForm(folded, word) : folded === word);
+      })
+        ? termWords.length
+        : 0;
     if (phrase > 0) {
       result += `${definition.slice(cursor, token.start)}___`;
       cursor = tokens[i + phrase - 1]!.end;
       i += phrase;
-    } else if (token.folded === candidate.folded) {
+    } else if (isAnswerForm(token.folded, candidate.folded)) {
       result += `${definition.slice(cursor, token.start)}___`;
       cursor = token.end;
       i += 1;

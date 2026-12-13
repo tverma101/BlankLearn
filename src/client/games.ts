@@ -10,6 +10,10 @@
  */
 
 import type { StudyCard } from '../core/facts';
+import { usableAssembleCards, ASSEMBLE_MIN_CARDS } from './assemble';
+import { usableCandidates, CROSSWORD_MIN_TERMS } from './crossword';
+import { foldCardKey } from './foldKey';
+import { helixUsableCards, HELIX_MIN_CARDS } from './helix';
 import type { StudyModeId } from './modes';
 
 /** Fewest cards a round needs: one answer plus three distinct distractors. */
@@ -113,16 +117,21 @@ export type MemoryTile = { key: string; cardId: string; side: 'term' | 'definiti
 /**
  * Cards usable as Memory pairs: no two share a term or a definition, so
  * every tile text is unique on its side (the same rule Match deals by).
- * Which cards survive a shared term or definition depends on order, as in
- * Match; the deal shuffles first, so tests seed the random.
+ * Sharing is judged on folded text (foldCardKey): terms or definitions
+ * differing only by case, spacing or punctuation are still the same
+ * prompt, and keeping both would deal ambiguous pairs. Which cards
+ * survive a shared term or definition depends on order, as in Match;
+ * the deal shuffles first, so tests seed the random.
  */
 export function distinctMemoryCards(cards: readonly StudyCard[]): StudyCard[] {
   const terms = new Set<string>();
   const definitions = new Set<string>();
   return cards.filter((card) => {
-    if (terms.has(card.term) || definitions.has(card.definition)) return false;
-    terms.add(card.term);
-    definitions.add(card.definition);
+    const termKey = foldCardKey(card.term);
+    const definitionKey = foldCardKey(card.definition);
+    if (terms.has(termKey) || definitions.has(definitionKey)) return false;
+    terms.add(termKey);
+    definitions.add(definitionKey);
     return true;
   });
 }
@@ -188,18 +197,23 @@ export function modeShortfall(mode: StudyModeId, cards: readonly ModeCard[]): st
       );
       return `${label} needs ${GAME_MIN_CARDS} cards with different terms and definitions; this set has ${usable}`;
     }
-    case 'helix':
+    // Helix, Assemble and Crossword count by their own screens'
+    // eligibility (distinct folded terms/definitions, tokenisable term,
+    // crossword-fit terms), so the gate never promises a mode the screen
+    // itself would refuse.
+    case 'helix': {
+      const usable = helixUsableCards(study).length;
+      return usable >= HELIX_MIN_CARDS ? null : `${label} needs ${HELIX_MIN_CARDS} different cards; this set has ${usable}`;
+    }
     case 'assemble': {
-      const usable = new Set(list.map((c) => JSON.stringify([c.term, c.definition]))).size;
-      return usable >= 3 ? null : `${label} needs 3 different cards; this set has ${usable}`;
+      const usable = usableAssembleCards(study).length;
+      return usable >= ASSEMBLE_MIN_CARDS ? null : `${label} needs ${ASSEMBLE_MIN_CARDS} different cards; this set has ${usable}`;
     }
     case 'crossword': {
-      const terms = new Set<string>();
-      for (const card of list) {
-        const term = card.term.replace(/[\s'’\-]/g, '');
-        if (/^\p{L}{2,15}$/u.test(term)) terms.add(term.toLowerCase());
-      }
-      return terms.size >= 3 ? null : `Crossword needs 3 terms of 2-15 letters (letters only; spaces, hyphens and apostrophes are removed); this set has ${terms.size}`;
+      const usable = usableCandidates(study).candidates.length;
+      return usable >= CROSSWORD_MIN_TERMS
+        ? null
+        : `Crossword needs ${CROSSWORD_MIN_TERMS} terms of 2-15 letters (letters only; spaces, hyphens and apostrophes are removed); this set has ${usable}`;
     }
     default:
       return null;

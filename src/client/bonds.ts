@@ -8,6 +8,7 @@
  */
 
 import type { StudyCard } from '../core/facts';
+import { ELEMENT_SYMBOLS } from './elements';
 import { distinctMemoryCards } from './games';
 
 /* ── Dealing ───────────────────────────────────────────────────────── */
@@ -62,34 +63,44 @@ export function dealBonds(cards: readonly StudyCard[], random: () => number, pai
   return { cards: picked, pieces: shuffle(pieces, random) };
 }
 
-/* ── Bond orders ───────────────────────────────────────────────────── */
+/* ── Interaction strengths ─────────────────────────────────────────── */
+/*
+ * The four rungs are how a protein's parts hold together, weakest to
+ * strongest: a hydrogen bond, a hydrophobic contact, a salt bridge (the
+ * ionic attraction between opposite charges) and a disulfide bridge (a
+ * covalent S–S link). Heat breaks the first three — that is protein
+ * denaturing — but not the covalent disulfide bridge, which a reducing
+ * agent, not a warm bath, would break. (Covalent single/double/triple
+ * bond orders used to stand here; they do not give way at 60–80 °C, and
+ * teaching that they did was wrong chemistry.)
+ */
 
-export type BondOrder = 'triple' | 'double' | 'single' | 'hydrogen';
+export type BondOrder = 'hydrogen' | 'hydrophobic' | 'salt-bridge' | 'disulfide';
 
 /** Weakest to strongest: the order the heat tests them in. */
-export const BOND_ORDERS: readonly BondOrder[] = ['hydrogen', 'single', 'double', 'triple'];
+export const BOND_ORDERS: readonly BondOrder[] = ['hydrogen', 'hydrophobic', 'salt-bridge', 'disulfide'];
 
 /** The symbol drawn between the two pieces of a molecule. */
 export const BOND_SYMBOL: Record<BondOrder, string> = {
-  triple: '≡',
-  double: '=',
-  single: '–',
-  hydrogen: '···'
+  hydrogen: '···',
+  hydrophobic: '○○○',
+  'salt-bridge': '+−',
+  disulfide: 'S–S'
 };
 
 export const BOND_LABEL: Record<BondOrder, string> = {
-  triple: 'triple bond',
-  double: 'double bond',
-  single: 'single bond',
-  hydrogen: 'hydrogen bond'
+  hydrogen: 'hydrogen bond',
+  hydrophobic: 'hydrophobic contact',
+  'salt-bridge': 'salt bridge',
+  disulfide: 'disulfide bridge'
 };
 
-/** Strength feeding the score: a triple bond counts most, a hydrogen bond least. */
+/** Strength feeding the score: a disulfide bridge counts most, a hydrogen bond least. */
 export const BOND_STRENGTH: Record<BondOrder, number> = {
-  triple: 3,
-  double: 2,
-  single: 1,
-  hydrogen: 0.5
+  hydrogen: 0.5,
+  hydrophobic: 1,
+  'salt-bridge': 2,
+  disulfide: 3
 };
 
 export const strengthOf = (order: BondOrder): number => BOND_STRENGTH[order];
@@ -98,20 +109,23 @@ export const strengthOf = (order: BondOrder): number => BOND_STRENGTH[order];
 export const QUICK_MS = 8_000;
 
 /**
- * The bond a correct join earns in synthesis: first try and quick earns a
- * triple bond, first try but slow a double, one earlier miss a single, and
- * two or more misses only a hydrogen bond (the weakest, intermolecular kind).
+ * The interaction a correct join earns in synthesis: first try and quick
+ * earns a disulfide bridge, first try but slow a salt bridge, one earlier
+ * miss a hydrophobic contact, and two or more misses only a hydrogen
+ * bond (the weakest kind). The caller passes quick=false in calm mode,
+ * so calm play grades on accuracy only and a first try earns the salt
+ * bridge, not the disulfide.
  */
 export function bondOrderFor(result: { firstTry: boolean; quick: boolean; misses: number }): BondOrder {
   if (result.misses >= 2) return 'hydrogen';
-  if (result.misses === 1 || !result.firstTry) return 'single';
-  return result.quick ? 'triple' : 'double';
+  if (result.misses === 1 || !result.firstTry) return 'hydrophobic';
+  return result.quick ? 'disulfide' : 'salt-bridge';
 }
 
-/** One order stronger, for a bond re-formed after the heat broke it. A triple bond stays triple. */
+/** One rung stronger, for an interaction re-formed after the heat broke it. A disulfide bridge stays a disulfide bridge. */
 export function upgrade(order: BondOrder): BondOrder {
   const index = BOND_ORDERS.indexOf(order);
-  return BOND_ORDERS[Math.min(index + 1, BOND_ORDERS.length - 1)] ?? 'triple';
+  return BOND_ORDERS[Math.min(index + 1, BOND_ORDERS.length - 1)] ?? 'disulfide';
 }
 
 /* ── Heat and denaturing ───────────────────────────────────────────── */
@@ -123,12 +137,12 @@ export const DENATURE_MS = 30_000;
 /** Degrees the gauge climbs per learner action (or per press) in calm mode. */
 export const CALM_HEAT_STEP_C = 5;
 
-/** Temperature at which a bond of each order gives way. Triple bonds hold at every temperature here. */
+/** Temperature at which each interaction gives way. Disulfide bridges are covalent: heat alone never breaks them here (a reducing agent would), so they hold at every temperature. Real proteins unfold over a range; these steps are simplified. */
 export const BREAK_TEMPERATURES: Record<BondOrder, number> = {
   hydrogen: 40,
-  single: 60,
-  double: 80,
-  triple: Number.POSITIVE_INFINITY
+  hydrophobic: 60,
+  'salt-bridge': 80,
+  disulfide: Number.POSITIVE_INFINITY
 };
 
 /** The last temperature at which a bond can break. Past it, an intact molecule is finished early. */
@@ -150,7 +164,7 @@ export function temperatureAt(elapsedMs: number): number {
 
 /* ── Scoring ───────────────────────────────────────────────────────── */
 
-/** Highest strength sum one pair can contribute (a triple bond). */
+/** Highest strength sum one pair can contribute (a disulfide bridge). */
 const MAX_STRENGTH_PER_PAIR = 3;
 /** Points the strength sum scales to; the rest of the 0–1000 score is the speed bonus. */
 const STRENGTH_POINTS = 900;
@@ -185,7 +199,7 @@ export function stabilityPercent(orders: ReadonlyArray<BondOrder | null>): numbe
 
 /** How many pairs ended at each order, broken pairs counted apart. */
 export function bondCounts(orders: ReadonlyArray<BondOrder | null>): Record<BondOrder, number> & { broken: number } {
-  const counts: Record<BondOrder, number> & { broken: number } = { triple: 0, double: 0, single: 0, hydrogen: 0, broken: 0 };
+  const counts: Record<BondOrder, number> & { broken: number } = { hydrogen: 0, hydrophobic: 0, 'salt-bridge': 0, disulfide: 0, broken: 0 };
   for (const order of orders) {
     if (order) counts[order] += 1;
     else counts.broken += 1;
@@ -195,16 +209,8 @@ export function bondCounts(orders: ReadonlyArray<BondOrder | null>): Record<Bond
 
 /* ── Chemistry flavour: formulas and element tiles ─────────────────── */
 
-/** Element symbols a formula token may use. Keeps ordinary words ("Water", "Mercury") from reading as formulas. */
-const ELEMENTS = new Set([
-  'H', 'He', 'Li', 'Be', 'B', 'C', 'N', 'O', 'F', 'Ne',
-  'Na', 'Mg', 'Al', 'Si', 'P', 'S', 'Cl', 'Ar', 'K', 'Ca',
-  'Sc', 'Ti', 'V', 'Cr', 'Mn', 'Fe', 'Co', 'Ni', 'Cu', 'Zn',
-  'Ga', 'Ge', 'As', 'Se', 'Br', 'Kr', 'Rb', 'Sr', 'Y', 'Zr',
-  'Nb', 'Mo', 'Tc', 'Ru', 'Rh', 'Pd', 'Ag', 'Cd', 'In', 'Sn',
-  'Sb', 'Te', 'I', 'Xe', 'Cs', 'Ba', 'La', 'Ce', 'Pt', 'Au',
-  'Hg', 'Tl', 'Pb', 'Bi', 'Po', 'U'
-]);
+/** Element symbols a formula token may use (the shared full 118 list, so W, Ir, Np and the rest tokenise). Keeps ordinary words ("Water", "Mercury") from reading as formulas. */
+const ELEMENTS = ELEMENT_SYMBOLS;
 
 export type FormulaToken =
   | { kind: 'element'; symbol: string; subscript?: string }
@@ -229,10 +235,17 @@ function readElementToken(text: string, index: number): { symbol: string; subscr
     while (end < text.length && text[end]! >= '0' && text[end]! <= '9') end += 1;
     return { digits: text.slice(from, end), next: end };
   };
+  // Digits followed by a final + or - are a charge, not a subscript count:
+  // Fe3+ is iron with charge 3+, not Fe with three irons then a bare +.
+  const chargeFollows = (from: number): boolean => {
+    const sign = text[from] ?? '';
+    return (sign === '+' || sign === '-') && from === text.length - 1;
+  };
   if (second >= 'a' && second <= 'z') {
     const symbol = head + second;
     if (ELEMENTS.has(symbol)) {
       const { digits, next } = digitsAt(index + 2);
+      if (digits && chargeFollows(next)) return { symbol, next: index + 2 };
       return digits ? { symbol, subscript: digits, next } : { symbol, next };
     }
     // Not a two-letter element: a one-letter element followed by a lower-case
@@ -241,6 +254,7 @@ function readElementToken(text: string, index: number): { symbol: string; subscr
   }
   if (!ELEMENTS.has(head)) return null;
   const { digits, next } = digitsAt(index + 1);
+  if (digits && chargeFollows(next)) return { symbol: head, next: index + 1 };
   return digits ? { symbol: head, subscript: digits, next } : { symbol: head, next };
 }
 
@@ -319,7 +333,8 @@ const ELEMENT_TILE_COLORS: Record<string, { background: string; color: string }>
   S: { background: '#e6c200', color: '#26241f' },
   P: { background: '#f08c00', color: '#26241f' },
   Cl: { background: '#1d9e57', color: '#ffffff' },
-  F: { background: '#1d9e57', color: '#ffffff' },
+  // CPK fluorine is a pale green, chlorine a deeper one; keep them distinct.
+  F: { background: '#9be15d', color: '#26241f' },
   Na: { background: '#8a63d2', color: '#ffffff' },
   K: { background: '#8a63d2', color: '#ffffff' },
   Fe: { background: '#c2571b', color: '#ffffff' }
