@@ -1,0 +1,131 @@
+/* Helix: typed recall on a DNA strand. Colours come from styles.css
+   variables, so both themes keep contrast; rung states also carry their
+   base letters, never colour alone. */
+
+.helix-game { --c: var(--lime); }
+.helix-intro { display: flex; flex-direction: column; gap: 12px; }
+
+.helix-fork {
+  position: relative;
+  height: 10px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.helix-fork-fill {
+  display: block;
+  height: 100%;
+  background: var(--c, var(--lime));
+  transition: width 100ms linear;
+}
+.helix-fork-tip {
+  position: absolute;
+  top: -3px;
+  transform: translateX(-50%);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--c, var(--lime));
+}
+.helix-fork-text { color: var(--fg-3); margin: 0; }
+
+.helix-stage { display: flex; gap: 20px; align-items: flex-start; }
+.helix-visual { flex: none; width: 184px; perspective: 700px; }
+.helix-visual-note { text-align: center; color: var(--fg-3); }
+.helix-spin {
+  transform-style: preserve-3d;
+  transform-origin: 50% 50%;
+  animation: helix-sway 7s ease-in-out infinite alternate;
+}
+.helix-spin.is-static { animation: none; }
+@keyframes helix-sway {
+  from { transform: rotateY(-26deg); }
+  to { transform: rotateY(26deg); }
+}
+.helix-svg { display: block; width: 100%; height: auto; }
+.helix-backbone {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.helix-rung-line { stroke: var(--fg-2); stroke-width: 3; }
+.helix-rung.is-repaired .helix-rung-line { stroke: var(--ok); }
+.helix-rung.is-mutation .helix-rung-line { stroke: var(--bad); stroke-width: 4; }
+.helix-base { stroke: none; }
+.helix-base-a { fill: var(--mint); }
+.helix-base-t { fill: var(--rose); }
+.helix-base-g { fill: var(--violet); }
+.helix-base-c { fill: var(--sky); }
+.helix-rung.is-mutation .helix-base { stroke: var(--bad); stroke-width: 2.5; }
+.helix-base-letter {
+  fill: var(--on-mode);
+  font: 700 11px/1 var(--font-mono);
+  text-anchor: middle;
+}
+.helix-rung.is-new { animation: helix-zip 450ms ease; transform-box: fill-box; transform-origin: 50% 50%; }
+@keyframes helix-zip {
+  from { opacity: 0.25; transform: translateY(-7px) scale(0.85); }
+}
+.helix-game.is-calm .helix-spin,
+.helix-game.is-calm .helix-rung.is-new { animation: none; }
+
+.helix-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.helix-definition {
+  max-height: 11rem;
+  overflow-y: auto;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.helix-blanks { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 0; font: 600 15px/1.6 var(--font-mono); }
+.helix-blank-group { display: inline-flex; gap: 4px; margin-right: 14px; }
+.helix-blank {
+  min-width: 1.05em;
+  text-align: center;
+  color: var(--fg-3);
+  border-bottom: 2px solid var(--line-strong);
+}
+.helix-blank.is-revealed { color: var(--fg); border-bottom-color: var(--accent); }
+.helix-blank-pattern { color: var(--fg-3); font-size: 13px; }
+.helix-cue { margin: 0; }
+
+.helix-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.helix-input { flex: 1 1 220px; width: auto; min-height: 44px; font-size: 16px; }
+.helix-form-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+
+.helix-reveal { display: flex; flex-direction: column; gap: 8px; }
+.helix-reveal-text { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.helix-reveal .card-foot { margin-top: 2px; }
+
+.helix-missed ul { margin: 6px 0 0; padding-left: 18px; }
+.helix-missed li { margin: 4px 0; overflow-wrap: anywhere; }
+.helix-intro .helix-spin { align-self: center; width: 168px; max-width: 100%; }
+.helix-intro .helix-svg { max-height: 340px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .helix-spin,
+  .helix-rung.is-new { animation: none; }
+  .helix-fork-fill { transition: none; }
+}
+
+@media (max-width: 640px) {
+  .helix-stage { flex-direction: column; }
+  .helix-visual { width: 100%; }
+  .helix-spin { width: 168px; max-width: 100%; margin: 0 auto; }
+  .helix-svg { max-height: 150px; }
+  .helix-main { width: 100%; }
+  /* The answer bar sticks to the bottom of the screen area, so the field
+     stays visible above the phone keyboard without the page jumping. */
+  .helix-form {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
+    background: var(--stage);
+  }
+  .helix-input { flex-basis: 100%; }
+}
