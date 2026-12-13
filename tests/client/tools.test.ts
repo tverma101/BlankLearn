@@ -289,7 +289,13 @@ describe('read tools (AI-5)', () => {
 describe('write tools (AI-5)', () => {
   it('pass validated, trimmed input to the app paths and report what happened', async () => {
     const ctx = context();
-    expect(await runTool('create_set', { title: ' Cells ', cards: [{ term: ' ATP ', definition: 'energy' }] }, ctx)).toEqual({ setId: 'n3w5e7', title: 'Cells', cards: 1, folderId: null });
+    expect(await runTool('create_set', { title: ' Cells ', cards: [{ term: ' ATP ', definition: 'energy' }] }, ctx)).toEqual({
+      setId: 'n3w5e7',
+      title: 'Cells',
+      cards: 1,
+      folderId: null,
+      modesReady: []
+    });
     expect(ctx.createSet).toHaveBeenCalledWith([{ term: 'ATP', definition: 'energy' }], 'Cells', null);
     const pairs = [
       { term: 'ATP', definition: 'energy' },
@@ -297,7 +303,7 @@ describe('write tools (AI-5)', () => {
     ];
     expect(await runTool('add_cards', { setId: SAMPLE.id, cards: pairs }, ctx)).toEqual({ setId: SAMPLE.id, title: SAMPLE.title, added: 1, skipped: 1 });
     expect(ctx.addCards).toHaveBeenCalledWith(SAMPLE.id, pairs);
-    expect(await runTool('create_notes_set', { markdown: '# Cells\n\n**ATP** is energy.' }, ctx)).toEqual({ setId: 'n07e5', folderId: null });
+    expect(await runTool('create_notes_set', { markdown: '# Cells\n\n**ATP** is energy.' }, ctx)).toEqual({ setId: 'n07e5', folderId: null, modesReady: [] });
     expect(ctx.createNotesSet).toHaveBeenCalledWith('# Cells\n\n**ATP** is energy.', null);
   });
 
@@ -493,6 +499,49 @@ describe('study tools (screen parity)', () => {
     expect(ctx.openRoute).toHaveBeenCalledWith('#/review');
     expect(await runTool('open_screen', { destination: `#/set/${SAMPLE.id}/learn` }, ctx)).toMatchObject({ href: `#/set/${SAMPLE.id}/learn` });
     expect(await runTool('open_screen', { destination: '#/set/ffffffff/learn' }, ctx)).toMatchObject({ error: expect.stringContaining('Nothing saved has the id ffffffff') });
+  });
+
+  it('open_screen to a game mode reports the shortfall instead of opening, until the set can field it', async () => {
+    const twoCards = SAMPLE_CARDS.slice(0, 2);
+    const thin = context({ cards: vi.fn(async () => twoCards), openRoute: vi.fn(() => true) });
+    const refused = (await runTool('open_screen', { destination: `#/set/${SAMPLE.id}/memory` }, thin)) as Record<string, any>;
+    expect(refused.error).toContain('Memory needs 3 pairs with different terms and definitions; this set has 2');
+    expect(refused.error).toContain('add_cards');
+    expect(thin.openRoute).not.toHaveBeenCalled();
+    // Ungated modes still open on the same thin set.
+    expect(await runTool('open_screen', { destination: `#/set/${SAMPLE.id}/learn` }, thin)).toMatchObject({ href: `#/set/${SAMPLE.id}/learn` });
+    // And match, which needs only 2 pairs, opens too.
+    expect(await runTool('open_screen', { destination: `#/set/${SAMPLE.id}/match` }, thin)).toMatchObject({ href: `#/set/${SAMPLE.id}/match` });
+    // Once the set can field the game, memory opens.
+    const rich = context({ openRoute: vi.fn(() => true) });
+    expect(await runTool('open_screen', { destination: `#/set/${SAMPLE.id}/memory` }, rich)).toMatchObject({ href: `#/set/${SAMPLE.id}/memory` });
+  });
+
+  it('create_set and create_notes_set report which game modes the new set is ready for', async () => {
+    const ctx = context();
+    const small = (await runTool(
+      'create_set',
+      { title: 'Pets', cards: [{ term: 'Cat', definition: 'a pet' }, { term: 'Dog', definition: 'loyal animal' }] },
+      ctx
+    )) as Record<string, any>;
+    expect(small.modesReady).toEqual(['match']);
+    const big = (await runTool(
+      'create_set',
+      {
+        title: 'Animals',
+        cards: [
+          { term: 'Cat', definition: 'a pet' },
+          { term: 'Dog', definition: 'loyal animal' },
+          { term: 'Fish', definition: 'swims' },
+          { term: 'Bird', definition: 'flies' }
+        ]
+      },
+      ctx
+    )) as Record<string, any>;
+    expect(big.modesReady).toEqual(expect.arrayContaining(['match', 'memory', 'arcade', 'blocks', 'bonds', 'crossword', 'helix', 'truefalse', 'assemble']));
+    const fromNotes = (await runTool('create_notes_set', { markdown: SAMPLE_MARKDOWN }, ctx)) as Record<string, any>;
+    expect(fromNotes.setId).toBe('n07e5');
+    expect(fromNotes.modesReady).toContain('memory');
   });
 
   it('offer_choices shows checked choices and rejects unknown launch targets', async () => {

@@ -11,7 +11,8 @@
  * them with the learner first (AI-6).
  */
 import { z } from 'zod';
-import type { StudyCard } from '../../core/facts';
+import { extractCards, type StudyCard } from '../../core/facts';
+import { gameModesReady } from '../games';
 import { snapshotSet, suggestNext, summarizeActivity } from '../activity';
 import type { CardPair } from '../cardIO';
 import { summarize } from '../progress';
@@ -319,7 +320,7 @@ const createSet: RegisteredTool<{ title: string; cards: CardPair[]; folderId?: s
   handler: async ({ title, cards, folderId }, context) => {
     const folder = requireFolder(context, folderId);
     const { setId } = await context.createSet(cards, title, folder);
-    return { setId, title, cards: cards.length, folderId: folder };
+    return { setId, title, cards: cards.length, folderId: folder, modesReady: gameModesReady(cards) };
   }
 };
 
@@ -362,7 +363,9 @@ const createNotesSet: RegisteredTool<{ markdown: string; folderId?: string }> = 
   handler: async ({ markdown, folderId }, context) => {
     const folder = requireFolder(context, folderId);
     const { setId } = await context.createNotesSet(markdown, folder);
-    return { setId, folderId: folder };
+    // The set's cards are the engine's reading of these notes; naming the
+    // ready game modes now lets the model open one without guessing.
+    return { setId, folderId: folder, modesReady: gameModesReady(extractCards(markdown)) };
   }
 };
 

@@ -16,7 +16,9 @@ import {
   emptyBoard,
   filledCells,
   gameEligible,
-  landingRow
+  gameModesReady,
+  landingRow,
+  modeShortfall
 } from '../../src/client/games';
 import { mergeProgress, progressFrom, type SetProgress } from '../../src/client/studyStore';
 import { useState } from 'react';
@@ -532,5 +534,63 @@ describe('study mode wiring', () => {
     const asked = askedCard(cards);
     clickOption(cards.find((c) => c.id !== asked.id)!);
     expect(store.current.review[asked.id]).toMatchObject({ box: 1, misses: 1, seen: 1 });
+  });
+});
+
+describe('per-mode minimums (modeShortfall)', () => {
+  const pair = (term: string, definition: string) => ({ term, definition });
+  const two = [pair('Cat', 'a pet'), pair('Dog', 'loyal animal')];
+  const three = [...two, pair('Fish', 'swims')];
+  const four = [...three, pair('Bird', 'flies')];
+
+  it('match needs 2 distinct pairs and memory and bonds need 3', () => {
+    expect(modeShortfall('match', [pair('Cat', 'a pet')])).toBe('Match needs 2 pairs with different terms and definitions; this set has 1');
+    expect(modeShortfall('match', two)).toBeNull();
+    expect(modeShortfall('memory', two)).toBe('Memory needs 3 pairs with different terms and definitions; this set has 2');
+    expect(modeShortfall('memory', three)).toBeNull();
+    expect(modeShortfall('bonds', two)).toBe('Bonds needs 3 pairs with different terms and definitions; this set has 2');
+    expect(modeShortfall('bonds', three)).toBeNull();
+    // Duplicate-heavy sets count less: cards sharing a term or a definition
+    // collapse to the usable pairs the Memory deal would keep.
+    const shared = [pair('A', 'x'), pair('B', 'x'), pair('C', 'y')];
+    expect(modeShortfall('memory', shared)).toBe('Memory needs 3 pairs with different terms and definitions; this set has 2');
+  });
+
+  it('arcade, blocks and truefalse need a full gameEligible round of 4', () => {
+    expect(modeShortfall('arcade', three)).toBe('Arcade needs 4 cards with different terms and definitions; this set has 3');
+    expect(modeShortfall('arcade', four)).toBeNull();
+    expect(modeShortfall('blocks', four)).toBeNull();
+    expect(modeShortfall('truefalse', three)).toBe('True or false needs 4 cards with different terms and definitions; this set has 3');
+    const sharedDefs = [pair('A', 'x'), pair('B', 'x'), pair('C', 'x'), pair('D', 'x')];
+    expect(modeShortfall('arcade', sharedDefs)).toBe('Arcade needs 4 cards with different terms and definitions; this set has 1');
+  });
+
+  it('helix and assemble need 3 different cards', () => {
+    expect(modeShortfall('helix', two)).toBe('Helix needs 3 different cards; this set has 2');
+    expect(modeShortfall('helix', three)).toBeNull();
+    expect(modeShortfall('assemble', two)).toBe('Assemble needs 3 different cards; this set has 2');
+    expect(modeShortfall('assemble', [...two, pair('Cat', 'a pet')])).toBe('Assemble needs 3 different cards; this set has 2');
+    expect(modeShortfall('assemble', three)).toBeNull();
+  });
+
+  it('crossword needs 3 terms of 2-15 letters after removing spaces, hyphens and apostrophes', () => {
+    const ok = [pair('ice cap', 'frozen'), pair('well-known', 'famous'), pair("o'clock", 'time')];
+    expect(modeShortfall('crossword', ok)).toBeNull();
+    expect(modeShortfall('crossword', two)).toBe(
+      'Crossword needs 3 terms of 2-15 letters (letters only; spaces, hyphens and apostrophes are removed); this set has 2'
+    );
+    // Too long, too short and non-letter terms do not count.
+    const bad = [pair('a', 'one'), pair('abcdefghijklmnop', 'long'), pair('H2O', 'water'), pair('Cat', 'pet')];
+    expect(modeShortfall('crossword', bad)).toContain('this set has 1');
+    // The same word twice is one crossword term.
+    expect(modeShortfall('crossword', [pair('Cat', 'pet'), pair('cat', 'animal'), pair('Dog', 'loyal')])).toContain('this set has 2');
+  });
+
+  it('ungated modes always open, and gameModesReady lists only ready games', () => {
+    for (const mode of ['blanks', 'flashcards', 'learn', 'test', 'recall'] as const) expect(modeShortfall(mode, [])).toBeNull();
+    expect(gameModesReady(two)).toEqual(['match']);
+    expect(gameModesReady(four)).toEqual(expect.arrayContaining(['match', 'memory', 'arcade', 'blocks', 'bonds', 'helix', 'truefalse', 'assemble']));
+    expect(gameModesReady(four)).toContain('crossword');
+    expect(gameModesReady([])).toEqual([]);
   });
 });

@@ -10,6 +10,7 @@
  */
 
 import type { StudyCard } from '../core/facts';
+import type { StudyModeId } from './modes';
 
 /** Fewest cards a round needs: one answer plus three distinct distractors. */
 export const GAME_MIN_CARDS = 4;
@@ -129,6 +130,85 @@ export function distinctMemoryCards(cards: readonly StudyCard[]): StudyCard[] {
 /** Whether these cards can field a Memory deal: at least MEMORY_MIN_PAIRS usable pairs. */
 export function memoryEligible(cards: readonly StudyCard[]): boolean {
   return distinctMemoryCards(cards).length >= MEMORY_MIN_PAIRS;
+}
+
+/* ── Per-mode minimums ───────────────────────────────────────────────── */
+
+/** A card as the per-mode minimum checks need it: term and definition, plus id when cards carry one. StudyCards and plain pairs both fit. */
+export type ModeCard = { term: string; definition: string; id?: string };
+
+/** Modes with a card minimum; every other mode opens on any set. */
+export const GATED_GAME_MODES: readonly StudyModeId[] = ['match', 'memory', 'arcade', 'blocks', 'bonds', 'crossword', 'helix', 'truefalse', 'assemble'];
+
+const MODE_LABEL: Partial<Record<StudyModeId, string>> = {
+  match: 'Match',
+  memory: 'Memory',
+  arcade: 'Arcade',
+  blocks: 'Blocks',
+  bonds: 'Bonds',
+  crossword: 'Crossword',
+  helix: 'Helix',
+  truefalse: 'True or false',
+  assemble: 'Assemble'
+};
+
+/**
+ * Why `cards` cannot field `mode`, or null when it can. The AI reads this
+ * (from open_screen and create results) and tops the set up instead of
+ * opening a screen that can only refuse. Minimums mirror the screens:
+ * Match 2 distinct pairs, Memory and Bonds 3, Arcade, Blocks and True or
+ * false a full gameEligible round, Helix and Assemble 3 different cards,
+ * Crossword 3 terms of 2-15 letters (spaces, hyphens and apostrophes
+ * removed, letters only).
+ */
+export function modeShortfall(mode: StudyModeId, cards: readonly ModeCard[]): string | null {
+  const label = MODE_LABEL[mode] ?? mode;
+  // The eligibility helpers want StudyCards; only id, term and definition
+  // are read, so id-less pairs get a positional id each.
+  const list = cards.map((card, i) => ({ id: card.id ?? `mode-card-${i}`, term: card.term, definition: card.definition }));
+  const study = list as unknown as StudyCard[];
+  switch (mode) {
+    case 'match': {
+      const usable = distinctMemoryCards(study).length;
+      return usable >= 2 ? null : `${label} needs 2 pairs with different terms and definitions; this set has ${usable}`;
+    }
+    case 'memory':
+    case 'bonds': {
+      const usable = distinctMemoryCards(study).length;
+      return usable >= MEMORY_MIN_PAIRS ? null : `${label} needs ${MEMORY_MIN_PAIRS} pairs with different terms and definitions; this set has ${usable}`;
+    }
+    case 'arcade':
+    case 'blocks':
+    case 'truefalse': {
+      if (gameEligible(study)) return null;
+      const usable = Math.min(
+        new Set(list.map((c) => c.id)).size,
+        new Set(list.map((c) => c.term)).size,
+        new Set(list.map((c) => c.definition)).size
+      );
+      return `${label} needs ${GAME_MIN_CARDS} cards with different terms and definitions; this set has ${usable}`;
+    }
+    case 'helix':
+    case 'assemble': {
+      const usable = new Set(list.map((c) => JSON.stringify([c.term, c.definition]))).size;
+      return usable >= 3 ? null : `${label} needs 3 different cards; this set has ${usable}`;
+    }
+    case 'crossword': {
+      const terms = new Set<string>();
+      for (const card of list) {
+        const term = card.term.replace(/[\s'’\-]/g, '');
+        if (/^\p{L}{2,15}$/u.test(term)) terms.add(term.toLowerCase());
+      }
+      return terms.size >= 3 ? null : `Crossword needs 3 terms of 2-15 letters (letters only; spaces, hyphens and apostrophes are removed); this set has ${terms.size}`;
+    }
+    default:
+      return null;
+  }
+}
+
+/** The gated game modes these cards can already field, in mode order. */
+export function gameModesReady(cards: readonly ModeCard[]): StudyModeId[] {
+  return GATED_GAME_MODES.filter((mode) => modeShortfall(mode, cards) === null);
 }
 
 /**
