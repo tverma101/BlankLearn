@@ -7,7 +7,7 @@
  * the learner can cancel between pages, and progress is reported per page.
  */
 
-import { MAX_DOCUMENT_BYTES } from '../fileText';
+import { MAX_DOCUMENT_BYTES } from '../readNotes';
 import { blobToChatPart, MAX_IMAGE_EDGE, prepareChatImage } from './chatImages';
 import type { ChatImagePart } from './providers';
 

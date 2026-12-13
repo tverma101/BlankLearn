@@ -1,8 +1,9 @@
 /** Local notes-file extraction: the same rules for new sets and AI references. */
 
-import { FileTextError, MAX_DOCUMENT_BYTES, readDocxText, readPdfText } from './fileText';
 
 export const MAX_SOURCE_BYTES = 100 * 1024;
+/** Largest .pdf or .docx accepted; the extracted text still has to fit the notes limit. Lives here, not in fileText.ts, so the parser loads only when a document is opened. */
+export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 
 export function byteLength(text: string): number {
   return new TextEncoder().encode(text).length;
@@ -51,11 +52,15 @@ async function readDocumentFile(file: File, kind: 'pdf' | 'docx'): Promise<{ tex
     return { error: `${file.name} is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit for .${kind} files is 10 MB.` };
   }
   let text: string;
+  // The PDF and Word parser loads on first use, keeping it out of the first download.
+  let FileTextErrorCtor: typeof import('./fileText').FileTextError | undefined;
   try {
+    const { FileTextError, readDocxText, readPdfText } = await import('./fileText');
+    FileTextErrorCtor = FileTextError;
     const bytes = new Uint8Array(await file.arrayBuffer());
     text = kind === 'pdf' ? await readPdfText(bytes) : await readDocxText(bytes);
   } catch (err) {
-    if (err instanceof FileTextError) return { error: `${file.name} ${err.message}.` };
+    if (FileTextErrorCtor && err instanceof FileTextErrorCtor) return { error: `${file.name} ${err.message}.` };
     return { error: `Couldn't read ${file.name}. Paste its text instead.` };
   }
   if (!text.trim()) {

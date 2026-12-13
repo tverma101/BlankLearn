@@ -5,8 +5,9 @@
  * DecompressionStream and DOMParser.
  */
 
-/** Largest .pdf or .docx accepted; the extracted text still has to fit the notes limit. */
-export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+import { MAX_DOCUMENT_BYTES } from './readNotes';
+
+export { MAX_DOCUMENT_BYTES };
 export const MAX_PDF_PAGES = 300;
 /** Extraction stops past this many characters (the notes limit is 100 KB of bytes, always at most 100k chars). */
 const MAX_PDF_TEXT_CHARS = 150_000;
