@@ -156,6 +156,22 @@ describe('object/complement seeds', () => {
     }
   });
 
+  it('never seeds placeholder-shaped literal text as an object answer (#372)', () => {
+    const source = 'The sentence contains ⟦BL000001⟧ as literal text. Cells use **energy** to live.';
+    const parsed = parseMarkdownDocument(source);
+    const extracted = extractCandidates(parsed, { sourceMarkdown: source, difficulty: 45 });
+    const seeds = buildObjectSeeds(parsed, 4, extracted.candidates).candidates;
+    expect(seeds.map((candidate) => candidate.surface)).not.toContain('BL000001');
+
+    const generated = generateCloze({ sourceMarkdown: source, difficulty: 45 });
+    expect(generated.clozeMarkdown).toContain('⟦BL000001⟧ as literal text');
+    expect(generated.clozeMarkdown).not.toContain('⟦⟦');
+    expect(generated.blanks.every((blank) => blank.blankId !== 'BL000001')).toBe(true);
+    expect(
+      generated.blanks.map((blank) => source.slice(blank.range.start, blank.range.end)),
+    ).toContain('energy');
+  });
+
   it('is deterministic for identical input and difficulty', () => {
     const source = fixture('derivatives');
     expect(generateCloze({ sourceMarkdown: source, difficulty: 50 })).toEqual(

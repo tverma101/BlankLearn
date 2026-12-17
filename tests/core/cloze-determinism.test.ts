@@ -92,55 +92,61 @@ const DIFFICULTIES = [25, 50, 75, 100] as const;
  * plasma") become a blank. The 32-pair surface diff is empty: no fixture
  * has such a sentence, and v45 with only its version string changed gives
  * these same hashes.
+ *
+ * v47 reserves placeholder-shaped literals in object seeds, keeps corrupt
+ * inferred cards out of placeholder-shaped text, and narrows sentence-card
+ * predicate splits around prepositions and coordinated compounds. The 32-pair
+ * surface diff is empty; every hash changed because ALGORITHM_VERSION is part
+ * of the hashed response.
  */
 const GOLDEN: Record<string, string[]> = {
   "acid-base": [
-    "070d9805d701498e",
-    "61f69b7369d7d9df",
-    "3a25e28b219ebbad",
-    "893c9883293121c7"
+    "f56c3411d5e945d2",
+    "d9fac42daba1246e",
+    "37afeed8bc115e46",
+    "84367d6d48bc304a"
   ],
   "binary-search": [
-    "5ae2265602d4a6d2",
-    "204424f625eff3df",
-    "7432ffa1c0364697",
-    "86c36d4cbf1b65a4"
+    "d8786dc86a5d818b",
+    "710733ef1a4c65ea",
+    "14dbe29827d37916",
+    "f7d15b6e8b678349"
   ],
   "cell-energy": [
-    "cd2d262df9932a54",
-    "ba4bdc3b22dc9f75",
-    "67eaf781b2d97d82",
-    "503ab6d1ad993552"
+    "8d4b1eaa5e5b0a98",
+    "426857db9dc90adf",
+    "d0bf30a9616e0d44",
+    "ba6dc2b4d5fc36c1"
   ],
   "derivatives": [
-    "72b4795ee12ff715",
-    "a2874b0c6a72d9bd",
-    "8ecc658803ac12ad",
-    "6323b3e22de8ad86"
+    "8ac56e453b49f331",
+    "9dd3f7a53b82109c",
+    "0c59b3ccb25aca68",
+    "b9a463b0330c1085"
   ],
   "french-revolution": [
-    "02c6da4e7a688a82",
-    "4bd6d92acda81b2f",
-    "1f6e3b2078d0f334",
-    "c26812909703e74b"
+    "8b25a8d89e060150",
+    "d2a5e7992ca86bb8",
+    "f1687d9657f32c47",
+    "08af5a4108d29b39"
   ],
   "neural-synapse": [
-    "4c6f8e2a9f4ca89c",
-    "bd5815f071defce2",
-    "2a6fda5b5dce85bd",
-    "3dc2449be3d5af15"
+    "5882c5f8ff96b151",
+    "0273eef52e74ff05",
+    "82d5c1ac58a1edb1",
+    "03c424a4b2a1befc"
   ],
   "spanish-preterite": [
-    "740abe49efe03c67",
-    "55b4d32009b42849",
-    "fe1fcf05f565060d",
-    "c228dd8370665815"
+    "930aa8428cc29c25",
+    "a76f53e61df96e0f",
+    "e61cec712e36ed24",
+    "f9b349e5ea99059c"
   ],
   "thermodynamics": [
-    "0487c85ac703b109",
-    "a656ee56b687584f",
-    "17edfa1d9cd7a6db",
-    "c57646a624d4a193"
+    "c728aa18e0746692",
+    "d3191b8ba0cb2270",
+    "c155c5e47ba362d1",
+    "096a68a253cef700"
   ]
 };
 

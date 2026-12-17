@@ -413,6 +413,11 @@ export function buildObjectSeeds(
   const source = parsed.sourceMarkdown;
   const protectedIndex = buildRangeIndex(parsed.protectedSpans.map((span) => span.range));
   const illustrativeIndex = buildRangeIndex(parsed.illustrativeSpans.map((span) => span.range));
+  // Literal ⟦BL000001⟧ text is not one of our placeholders: seeding its
+  // inner code as an object answer would nest a generated marker inside it (#372).
+  const reservedPlaceholderIndex = buildRangeIndex(
+    [...source.matchAll(/⟦BL\d{6}⟧/g)].map((match) => ({ start: match.index, end: match.index + match[0].length })),
+  );
   const skippedBlocks = new Set(
     parsed.blocks
       .filter((block) => block.type === 'heading' || block.isTableHeader === true)
@@ -457,6 +462,7 @@ export function buildObjectSeeds(
         };
         if (range.start < 0 || range.end > source.length || range.end <= range.start) continue;
         if (protectedIndex.overlaps(range.start, range.end)) continue;
+        if (reservedPlaceholderIndex.overlaps(range.start, range.end)) continue;
         if (illustrativeIndex.overlaps(range.start, range.end)) continue;
         const normalizedSurface = normalizeAnswer(surface);
         if (!normalizedSurface || normalizedSurface === '') continue;

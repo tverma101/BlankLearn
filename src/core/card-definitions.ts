@@ -9,7 +9,7 @@ import { STOPWORDS, tokenizeNode } from './candidates.js';
 import { COMMON_CLAUSE_VERBS, isPointerDefinition, isPointerSentence } from './illustrative.js';
 import type { ParsedTextNode } from './internal.js';
 import { normalizeAnswer } from './normalize.js';
-import { enumerateNominalAmbiguityRuns, isProvablyFiniteVerbAt } from './term-proof.js';
+import { enumerateNominalAmbiguityRuns, isClausePredicateAt, isProvablyFiniteVerbAt } from './term-proof.js';
 import { hasUnsafe, plain, wordsIn } from './card-text.js';
 
 const DEFINITION_VERB =
@@ -314,12 +314,7 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
 
   let sentenceTokens: ReturnType<typeof tokenizeNode> | null = null;
   let ambiguityRuns: ReturnType<typeof enumerateNominalAmbiguityRuns> | null = null;
-  /** Split before the predicate of a plural-headed subject. The term-proof
-   * layer already marks a compound head's complete window
-   * (`… membrane proteins`); a plain head (`… glucose transporters`) needs a
-   * known base-form predicate to prove the next word is not its object.
-   * Nothing is split when neither signal is present. */
-  const subjectSplit = (i: number): DefinitionCandidate | null => {
+  const ensureTokens = (): NonNullable<typeof sentenceTokens> => {
     if (sentenceTokens === null) {
       const node: ParsedTextNode = {
         nodeId: 'sentence-fact',
@@ -338,13 +333,21 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
       sentenceTokens = tokenizeNode(node);
       ambiguityRuns = enumerateNominalAmbiguityRuns(node, sentenceTokens);
     }
-    const token = sentenceTokens.find(
-      (candidate) => candidate.start === words[i]?.start,
-    );
+    return sentenceTokens;
+  };
+  const tokenAtWord = (i: number) => ensureTokens().find((candidate) => candidate.start === words[i]?.start);
+  /** Split before the predicate of a plural-headed subject. The term-proof
+   * layer already marks a compound head's complete window
+   * (`… membrane proteins`); a plain head (`… glucose transporters`) needs a
+   * known base-form predicate to prove the next word is not its object.
+   * Nothing is split when neither signal is present. */
+  const subjectSplit = (i: number): DefinitionCandidate | null => {
+    const tokens = ensureTokens();
+    const token = tokenAtWord(i);
     if (token === undefined) return null;
     const run = ambiguityRuns?.find((candidate) => candidate.from === 0 && candidate.to >= token.idx);
     const end = run?.to ?? token.idx;
-    const predicate = sentenceTokens[end + 1];
+    const predicate = tokens[end + 1];
     if (predicate === undefined) return null;
     // A plain plural head needs a known base-form predicate (`transporters
     // move`); without one the following noun is more likely an object
@@ -403,9 +406,13 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
       const next = bare(i + 1);
       // `The readings were recorded`: a plural subject head, not a predicate.
       if (LINKING_VERBS.has(next)) continue;
-      // A preposition continues the subject (`Newton's laws of motion`), so the
-      // head is not where the term ends.
-      if (PREPOSITIONS.has(next)) continue;
+      // A preposition continues the subject (`Newton's laws of motion`), but
+      // only when this plural-looking word is not itself the proved finite
+      // predicate (`reaction depends on…`, `buffer resists at…`).
+      if (PREPOSITIONS.has(next)) {
+        const token = tokenAtWord(i);
+        if (token === undefined || !isClausePredicateAt(ensureTokens(), token.idx)) continue;
+      }
       // A plural head followed by a base-form predicate is the subject of that
       // predicate (`… proteins regulate…`, `… transporters move…`). Split
       // before the predicate so the seed keeps the complete subject instead
@@ -442,14 +449,17 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
     // (`Newton's laws of motion describe…`), even when the head before it is
     // not plural. A function word before it means it is part of the subject;
     // a content word after it means it may still be a compound noun
-    // (`… transport pump moves`), so only split when the next word is not one.
+    // (`… transport pump moves`), so only split when the next word is a real
+    // clause boundary. A coordinator is not one: `transport and storage system`
+    // is a coordinated compound, not `membrane` plus a predicate (#371).
     const nextWord = bare(i + 1);
+    const compoundContinuation = nextWord === 'and' || nextWord === 'or' || nextWord === 'nor' || nextWord === 'but';
     if (
       i > 1 &&
       COMMON_CLAUSE_VERBS.has(word) &&
       !STOPWORDS.has(bare(i - 1)) &&
       !NON_PREDICATE_BASE.has(word) &&
-      (nextWord === '' || NON_PREDICATE_BASE.has(nextWord))
+      (nextWord === '' || (NON_PREDICATE_BASE.has(nextWord) && !compoundContinuation))
     ) {
       return splitAt(i);
     }

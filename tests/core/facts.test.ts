@@ -476,6 +476,31 @@ describe('extractCards', () => {
     ).toEqual([['Photosynthesis', 'the conversion of light']]);
   });
 
+  it('does not infer a card whose text contains placeholder-shaped literals (#372)', () => {
+    const cards = extractCards('The sentence contains ⟦BL000001⟧ as literal text. Cells use **energy** to live.');
+    expect(cards.map((card) => [card.term, card.definition])).toEqual([
+      ['energy', 'Cells use \\_\\_\\_\\_ to live.'],
+    ]);
+  });
+
+  it('splits a proved finite verb before its prepositional complement', () => {
+    expect(extractCards('The reaction depends on temperature.').map((card) => [card.term, card.definition])).toEqual([
+      ['reaction', 'depends on temperature'],
+    ]);
+    expect(extractCards('The buffer resists at high pH.').map((card) => [card.term, card.definition])).toEqual([
+      ['buffer', 'resists at high pH'],
+    ]);
+  });
+
+  it('keeps a coordinated compound subject complete before its predicate', () => {
+    expect(
+      extractCards('The membrane transport and storage system moves ions.').map((card) => [
+        card.term,
+        card.definition,
+      ]),
+    ).toEqual([['membrane transport and storage system', 'moves ions']]);
+  });
+
   it('keeps complete multiword law names as terms (#371)', () => {
     const notes = [
       'The second law of thermodynamics states that entropy increases in an isolated system.',

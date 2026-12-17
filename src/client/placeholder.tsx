@@ -130,23 +130,24 @@ function isTextBearingElement(element: ReactElement): boolean {
  */
 export function transformChildren(
   children: ReactNode,
-  renderBlank: (part: BlankToken) => ReactNode
+  renderBlank: (part: BlankToken) => ReactNode,
+  tokenize: (value: string) => TokenizedPart[] = tokenizeText
 ): ReactNode {
   if (typeof children === 'string') {
-    const parts = tokenizeText(children);
+    const parts = tokenize(children);
     if (parts.length === 1 && parts[0].type === 'text') return children;
     return parts.map((part, i) =>
       part.type === 'text' ? part.value : withKey(renderBlank(part), i)
     );
   }
   if (Array.isArray(children)) {
-    return children.map((child) => transformChildren(child, renderBlank));
+    return children.map((child) => transformChildren(child, renderBlank, tokenize));
   }
   if (isValidElement(children)) {
     if (!isTextBearingElement(children)) return children;
     const childProps = children.props as { children?: ReactNode };
     if (childProps.children === undefined || childProps.children === null) return children;
-    const transformed = transformChildren(childProps.children, renderBlank);
+    const transformed = transformChildren(childProps.children, renderBlank, tokenize);
     return cloneElement(children, undefined, transformed);
   }
   return children;

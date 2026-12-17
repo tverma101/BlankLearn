@@ -61,6 +61,13 @@ describe('cloze gaps in card text', () => {
     expect(container.textContent).not.toContain('example.com');
   });
 
+  it('shows placeholder-shaped card text as text, not as a blank (#372)', async () => {
+    const { container } = render(<Md>{'The marker ⟦BL000001⟧ is literal example text.'}</Md>);
+    await vi.waitFor(() => expect(container.textContent).toContain('⟦BL000001⟧'));
+    expect(container.querySelector('.gap')).toBeNull();
+    expect(container.textContent).toContain('The marker ⟦BL000001⟧ is literal example text.');
+  });
+
   it('keeps an emphasised sentence with a blank inside it emphasised, without stray asterisks', async () => {
     const text = `*In plants, ${CLOZE_GAP} converts sunlight.*`;
     const { container } = render(<Md>{text}</Md>);

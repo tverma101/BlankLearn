@@ -141,6 +141,10 @@ function extractCardRecords(
     termRange: SourceRange,
     definitionRange: SourceRange,
   ): boolean => {
+    // Placeholder-shaped text is literal user text, not engine structure. An
+    // inferred card whose grammar depends on it is too corrupt to trust; an
+    // explicit card remains the author's deliberate text and is rendered as text.
+    if (def.explicit !== true && /⟦BL\d{6}⟧/u.test(`${def.term}\0${def.definition}`)) return false;
     if (def.explicit === true) {
       return isExplicitTerm(def.term) && wordsIn(def.definition).length >= 1;
     }
