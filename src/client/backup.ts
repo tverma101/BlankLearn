@@ -1,3 +1,5 @@
+import { clearAllQuizDrafts } from './quizDrafts';
+import { clearAllQuizSittings } from './quizSittings';
 /**
  * Everything BlankLearn keeps in this browser, as one file the learner can
  * download and restore on another device. Work is saved in this browser's IndexedDB
@@ -450,6 +452,8 @@ export async function restoreFullBackup(backup: FullBackup, store: StorageLike |
   if (store === clientStorage) {
     try {
       await replaceClientStorageEntries(backup.entries);
+      clearAllQuizDrafts();
+      clearAllQuizSittings();
       await sweepChatMedia(chatMedia);
       return true;
     } catch {
@@ -508,6 +512,8 @@ async function sweepChatMedia(keep: ReadonlySet<string> | null): Promise<void> {
 
 /** Remove every BlankLearn key from this browser. */
 export function deleteAllData(store: StorageLike | null = storage()): void {
+  clearAllQuizDrafts();
+  clearAllQuizSittings();
   if (store === clientStorage) {
     // Journaled clear (#11): the wipe is durable from this line on, even if
     // the tab closes before its queued commit lands. Other tabs' pending

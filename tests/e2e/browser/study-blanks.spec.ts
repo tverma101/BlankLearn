@@ -147,10 +147,34 @@ test('the generate response carries no answers', async ({ page }) => {
   }
 });
 
-test('Reset answers clears every blank', async ({ page }) => {
+test('Reset answers keeps typed blanks until the learner confirms', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const { setId, blankAnswers } = await createSetViaHome(page);
   await openBlanks(page, setId);
-  await blankInput(page, blankAnswers[0]!.blankId).fill(blankAnswers[0]!.answer);
-  await page.getByRole('button', { name: 'Reset answers' }).click();
-  await expect(blankInput(page, blankAnswers[0]!.blankId)).toHaveValue('');
+  const first = blankInput(page, blankAnswers[0]!.blankId);
+  const second = blankInput(page, blankAnswers[1]!.blankId);
+  await first.fill('First answer');
+  await second.fill('Second answer');
+
+  const reset = page.getByRole('button', { name: 'Reset answers', exact: true });
+  const confirmation = page.getByRole('alertdialog', { name: 'Reset answers?' });
+  await reset.click();
+  await expect(confirmation).toBeVisible();
+  await expect(first).toHaveValue('First answer');
+  const cancel = confirmation.getByRole('button', { name: 'Cancel' });
+  await expect(cancel).toBeFocused();
+  await cancel.click();
+  await expect(confirmation).toHaveCount(0);
+  await expect(reset).toBeFocused();
+  await page.reload();
+  await expect(first).toHaveValue('First answer');
+  await expect(second).toHaveValue('Second answer');
+
+  await reset.click();
+  await confirmation.getByRole('button', { name: 'Clear answers' }).click();
+  await expect(first).toHaveValue('');
+  await expect(second).toHaveValue('');
+  await page.reload();
+  await expect(first).toHaveValue('');
+  await expect(second).toHaveValue('');
 });

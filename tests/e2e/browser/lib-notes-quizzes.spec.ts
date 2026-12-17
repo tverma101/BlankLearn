@@ -324,6 +324,38 @@ test('quiz: taken in order with shuffle off, wrong then right feedback, results 
   await expect(page.locator('.quiz-results')).toContainText('Missed questions only — this score was not saved');
 });
 
+test('quiz: reload and leaving preserve the unfinished sitting, choices and options', async ({ page }) => {
+  await seedRich(page);
+  await page.goto('/#/quiz/quizlib0001');
+  await page.getByLabel(/Shuffle questions/).uncheck();
+  await page.getByLabel(/Check at the end/).check();
+  await page.getByRole('button', { name: 'Start quiz' }).click();
+  await page.locator('.quiz-choice', { hasText: 'Sunlight' }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByText('Question 2 of 3')).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText('Question 2 of 3')).toBeVisible();
+  await expect(page.getByText('Checked at the end')).toBeVisible();
+  await page.getByRole('button', { name: 'Previous' }).click();
+  await expect(page.getByRole('button', { name: /Sunlight.*Selected/ })).toBeVisible();
+  await expect(page.locator('.quiz-feedback')).toHaveCount(0);
+
+  await page.locator('.quiz-back').click();
+  await expect(page).not.toHaveURL(/quizlib0001/);
+  await page.goto('/#/quiz/quizlib0001');
+  await expect(page.getByRole('button', { name: /Sunlight.*Selected/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.locator('.quiz-choice', { hasText: 'Mitochondria' }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.locator('.quiz-choice', { hasText: 'Energy in bonds' }).click();
+  await page.getByRole('button', { name: 'See results' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'You got 3 of 3' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Start quiz' })).toBeVisible();
+  await expect(page.getByText(/Best: 3\/3/)).toBeVisible();
+});
+
 test('quiz: check-at-end hides feedback until the results, and allows going back', async ({ page }) => {
   await seedRich(page);
   await page.goto('/#/quiz/quizlib0001');
@@ -389,9 +421,10 @@ test('quiz: edit questions — fix a prompt, change the right answer, add a choi
   await page.locator('.quiz-choice', { hasText: 'Moonlight' }).click();
   await expect(page.locator('.quiz-feedback')).toContainText('Right.');
 
-  // Removing a question persists too. (Reload: goto to the same hash would
-  // leave the in-progress sitting untouched.)
-  await page.reload();
+  // An unfinished sitting can be deliberately discarded before editing.
+  await page.getByRole('button', { name: 'Discard attempt' }).click();
+  await page.getByRole('button', { name: 'Discard answers' }).click();
+  // Removing a question persists too.
   await page.getByRole('button', { name: 'Edit questions' }).click();
   await page.getByRole('region', { name: 'Question 4' }).getByRole('button', { name: 'Remove question' }).click();
   await page.getByRole('button', { name: 'Save questions' }).click();

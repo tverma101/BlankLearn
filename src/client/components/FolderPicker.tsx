@@ -36,6 +36,8 @@ export default function FolderPicker({
   const [picked, setPicked] = useState(false);
   const showPlaceholder = placeholder !== undefined && !picked && !adding;
   const [name, setName] = useState('');
+  const [duplicateName, setDuplicateName] = useState<string | null>(null);
+  const errorId = `${selectId}-name-error`;
   const nameRef = useRef<HTMLInputElement>(null);
   const selectRef = useRef<HTMLSelectElement>(null);
 
@@ -45,16 +47,24 @@ export default function FolderPicker({
     const clean = name.trim();
     if (!clean) return;
     // A new folder goes inside the folder currently picked, when there is one.
+    const existing = folderStore.all();
     const folder = createFolder(clean, current);
+    if (!folder) return;
+    if (existing.some((item) => item.id === folder.id)) {
+      setDuplicateName(folder.name);
+      nameRef.current?.focus();
+      return;
+    }
     setAdding(false);
     setName('');
-    if (folder) onChange(folder.id);
+    onChange(folder.id);
     // The field the focus was in is about to unmount; return it to the list.
     afterFrame(() => selectRef.current?.focus());
   };
   const cancel = () => {
     setAdding(false);
     setName('');
+    setDuplicateName(null);
     afterFrame(() => selectRef.current?.focus());
   };
 
@@ -76,6 +86,7 @@ export default function FolderPicker({
           if (event.target.value === NEW) {
             setAdding(true);
             setName('');
+            setDuplicateName(null);
             afterFrame(() => nameRef.current?.focus());
           } else {
             onChange(event.target.value || null);
@@ -102,10 +113,15 @@ export default function FolderPicker({
             ref={nameRef}
             className="text-input folder-picker-name"
             aria-label="New folder name"
+            aria-invalid={duplicateName ? true : undefined}
+            aria-describedby={duplicateName ? errorId : undefined}
             value={name}
             placeholder="Folder name"
             maxLength={60}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              setName(event.target.value);
+              setDuplicateName(null);
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault();
@@ -123,6 +139,11 @@ export default function FolderPicker({
           <button type="button" className="btn btn-link" onClick={cancel}>
             Cancel
           </button>
+          {duplicateName && (
+            <span id={errorId} className="field-error" role="alert">
+              There is already a folder called {duplicateName} here.
+            </span>
+          )}
         </span>
       )}
     </span>

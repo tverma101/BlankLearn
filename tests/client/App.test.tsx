@@ -671,8 +671,23 @@ describe('BlankLearn App flow', () => {
     await reopen('Cellular');
     expect(((await screen.findByLabelText('Blank 1')) as HTMLInputElement).value).toBe('mitochondria');
 
-    // Reset answers clears the stored copy too, so it stays cleared.
+    // Accidental Reset is harmless. Escape returns focus to the action.
+    const reset = screen.getByRole('button', { name: 'Reset answers' });
+    fireEvent.click(reset);
+    expect(screen.getByLabelText('Blank 1')).toHaveProperty('value', 'mitochondria');
+    const warning = screen.getByRole('alertdialog', { name: 'Reset answers?' });
+    const cancelReset = within(warning).getByRole('button', { name: 'Cancel' });
+    expect(document.activeElement).toBe(cancelReset);
+    fireEvent.keyDown(cancelReset, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog', { name: 'Reset answers?' })).toBeNull();
+    expect(document.activeElement).toBe(reset);
+    await reopen('Other notes');
+    await reopen('Cellular');
+    expect(screen.getByLabelText('Blank 1')).toHaveProperty('value', 'mitochondria');
+
+    // Explicitly clearing removes the stored copy too.
     fireEvent.click(screen.getByRole('button', { name: 'Reset answers' }));
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Reset answers?' })).getByRole('button', { name: 'Clear answers' }));
     await reopen('Other notes');
     await reopen('Cellular');
     expect(((await screen.findByLabelText('Blank 1')) as HTMLInputElement).value).toBe('');

@@ -14,8 +14,8 @@ import {
   colorFolder,
   createFolder,
   createFolderPath,
+  effectiveParentIds,
   effectiveParentOf,
-  folderOptions,
   folderPath,
   folderStore,
   FOLDER_COLORS,
@@ -38,6 +38,7 @@ import EmptyState from './EmptyState';
 import FolderArt, { itemsText } from './FolderArt';
 import FolderPicker from './FolderPicker';
 import HoverCard, { SetPeek } from './HoverCard';
+import SearchResultsMore, { SEARCH_RESULT_BATCH } from './SearchResultsMore';
 import ImportPanel from './ImportPanel';
 import ItemLead from './ItemRow';
 import { MoreMenu } from './PopMenu';
@@ -190,12 +191,18 @@ export default function LibraryPage(props: LibraryPageProps) {
   const decks = deckStore.useAll();
 
   const [search, setSearch] = useState('');
+  const [searchLimit, setSearchLimit] = useState(SEARCH_RESULT_BATCH);
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    setSearchLimit(SEARCH_RESULT_BATCH);
+  };
   const [sort, setSortState] = useState<LibrarySort>(readLibrarySort);
   const [tab, setTabState] = useState<Tab>(readLibraryFilter);
   // The filter is a view preference like the sort: remembered on this device,
   // and only ever a word like "note" (see libraryFilter.ts).
   const setTab = (next: Tab) => {
     setTabState(next);
+    setSearchLimit(SEARCH_RESULT_BATCH);
     try {
       clientStorage.setItem(LIBRARY_FILTER_KEY, next);
     } catch {
@@ -339,15 +346,27 @@ export default function LibraryPage(props: LibraryPageProps) {
     return [...setRows, ...rest];
   })();
 
-  const itemCount = (id: string): number =>
-    allItems.filter((i) => i.folderId === id).length + childFolders(folders, id).length;
+  // Aggregate direct contents once, rather than scanning the library for every folder card.
+  const countsByFolder = new Map<string, number>();
+  const countIn = (id: string | null) => {
+    if (id) countsByFolder.set(id, (countsByFolder.get(id) ?? 0) + 1);
+  };
+  for (const item of allItems) countIn(item.folderId);
+  const parentsWithChildren = new Set<string>();
+  for (const parentId of effectiveParentIds(folders).values()) {
+    if (parentId) parentsWithChildren.add(parentId);
+    countIn(parentId);
+  }
+  // Build destinations only for the open picker. At two levels, a folder
+  // with children can only go to the root; a leaf can also go inside a top-level folder.
+  const moveOptions = movingFolderId && !parentsWithChildren.has(movingFolderId)
+    ? childFolders(folders, null).filter((option) => option.id !== movingFolderId)
+    : [];
 
   const totalDue = sets.reduce((n, s) => n + dueCount(loadProgress(s.id), day), 0) + quizzesDueCount(quizzes, day);
   const setsMemorized = sets.reduce((n, s) => n + activeReviewItems(loadProgress(s.id)).filter(([, r]) => r.box === TOP_BOX).length, 0);
   const libraryEmpty = sets.length === 0 && notes.length === 0 && quizzes.length === 0 && decks.length === 0 && folders.length === 0;
   const totalItems = sets.length + notes.length + quizzes.length + decks.length;
-  const selectedSets = sets.filter((s) => selected.includes(s.id));
-  const visibleSets = shown.filter((i) => i.kind === 'set').map((i) => i.set!);
 
   const setSort = (next: LibrarySort) => {
     setSortState(next);
@@ -537,13 +556,6 @@ export default function LibraryPage(props: LibraryPageProps) {
     });
   };
 
-  const descendants = (id: string): Set<string> => {
-    const found = new Set<string>();
-    const walk = (parent: string) => childFolders(folders, parent).forEach((f) => { found.add(f.id); walk(f.id); });
-    walk(id);
-    return found;
-  };
-
   const payloadOf = (event: DragEvent, payload: Payload) => {
     dragRef.current = payload;
     try {
@@ -636,19 +648,11 @@ export default function LibraryPage(props: LibraryPageProps) {
   };
 
   const folderCard = (folder: Folder): ReactNode => {
-    const count = itemCount(folder.id);
+    const count = countsByFolder.get(folder.id) ?? 0;
     const countText = itemsText(count);
-    const parentName = folderPath(folders, folder.parentId)[0] ? folderName(inFolder(folder.parentId)) : '';
-    const metaText = searching && parentName ? `${parentName} · ${countText}` : countText;
+    const parentName = searching && folder.parentId ? folderName(folder.parentId) : '';
+    const metaText = parentName ? `${parentName} · ${countText}` : countText;
     const menuOpen = folderMenuId === folder.id;
-    const inside = descendants(folder.id);
-    const hidden = new Set([folder.id, ...inside]);
-    // A folder that holds folders brings them along, so it can only go where
-    // they still fit within MAX_FOLDER_DEPTH (in practice: the top level).
-    const levels = inside.size ? 2 : 1;
-    const moveOptions = folderOptions(folders).filter(
-      (o) => !hidden.has(o.id) && folderPath(folders, o.id).length + levels <= MAX_FOLDER_DEPTH
-    );
     return (
       <li key={folder.id} className="lib-folder-li">
         <div
@@ -814,7 +818,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                 <option value="">Top level</option>
                 {moveOptions.map((option) => (
                   <option key={option.id} value={option.id}>
-                    {option.label}
+                    {option.name}
                   </option>
                 ))}
               </select>
@@ -876,6 +880,13 @@ export default function LibraryPage(props: LibraryPageProps) {
   if (!currentFolder && sets.length) summaryParts.push(`${totalDue} due today`, `${setsMemorized} memorized`);
 
   const shownFoldersVisible = effTab === 'all' || !searching ? shownFolders : [];
+  const renderedFolders = searching ? shownFoldersVisible.slice(0, searchLimit) : shownFoldersVisible;
+  const renderedItems = searching ? shown.slice(0, Math.max(0, searchLimit - renderedFolders.length)) : shown;
+  const matchCount = shownFoldersVisible.length + shown.length;
+  const renderedCount = renderedFolders.length + renderedItems.length;
+  const visibleSets = renderedItems.filter((i) => i.kind === 'set').map((i) => i.set!);
+  const visibleSetIds = new Set(visibleSets.map((s) => s.id));
+  const selectedSets = sets.filter((s) => selected.includes(s.id) && (!searching || visibleSetIds.has(s.id)));
 
   return (
     <section className="library lib-page" aria-labelledby="library-heading">
@@ -1097,7 +1108,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                 type="search"
                 value={search}
                 placeholder="Search titles and notes"
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => changeSearch(event.target.value)}
               />
               {searching && (
                 <span className="meta">
@@ -1151,14 +1162,14 @@ export default function LibraryPage(props: LibraryPageProps) {
           ) : (
             <>Nothing matches “{search.trim()}”.</>
           )}{' '}
-          <button type="button" className="btn btn-link" onClick={() => setSearch('')}>
+          <button type="button" className="btn btn-link" onClick={() => changeSearch('')}>
             Clear search
           </button>
         </p>
       )}
       {shownFoldersVisible.length > 0 && (
         <ul className="lib-folders" aria-label="Folders">
-          {shownFoldersVisible.map(folderCard)}
+          {renderedFolders.map(folderCard)}
         </ul>
       )}
       {libraryEmpty ? (
@@ -1211,9 +1222,9 @@ export default function LibraryPage(props: LibraryPageProps) {
         </EmptyState>
       ) : (
         <>
-          {shown.length > 0 && (
+          {renderedItems.length > 0 && (
             <ul className="item-list">
-              {shown.map((item) => {
+              {renderedItems.map((item) => {
                 const isSet = item.kind === 'set';
                 const progress = isSet ? loadProgress(item.id) : null;
                 const mastered = progress ? Object.values(progress.mastery).filter((level) => level === 3).length : 0;
@@ -1253,7 +1264,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                     key={key}
                     className={`library-row item-row${ticked ? ' is-selected' : ''}`}
                     draggable
-                    onDragStart={(event) => payloadOf(event, { kind: item.kind, id: item.id, ids: isSet && ticked ? [...selected] : [item.id] })}
+                    onDragStart={(event) => payloadOf(event, { kind: item.kind, id: item.id, ids: isSet && ticked ? selectedSets.map((s) => s.id) : [item.id] })}
                     onDragEnd={() => {
                       dragRef.current = null;
                       setDropOn(null);
@@ -1270,7 +1281,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                         }
                       />
                     ) : (
-                      shown.some((other) => other.kind === 'set') && <span className="item-row-gap" aria-hidden="true" />
+                      visibleSets.length > 0 && <span className="item-row-gap" aria-hidden="true" />
                     )}
                     {isSet && progress ? (
                       <HoverCard
@@ -1402,6 +1413,9 @@ export default function LibraryPage(props: LibraryPageProps) {
           )}
         </>
       )}
+      {searching && (
+        <SearchResultsMore shown={renderedCount} total={matchCount} onMore={() => setSearchLimit((limit) => limit + SEARCH_RESULT_BATCH)} />
+      )}
       {selectedSets.length > 0 && (
         <>
           <div className="bulk-bar" role="toolbar" aria-label="Selected sets">
@@ -1410,7 +1424,7 @@ export default function LibraryPage(props: LibraryPageProps) {
             </span>
             {selectedSets.length < visibleSets.length && (
               <button type="button" className="btn btn-link" onClick={() => setSelected(visibleSets.map((s) => s.id))}>
-                Select all
+                {searching && renderedCount < matchCount ? 'Select shown' : 'Select all'}
               </button>
             )}
             <span className="grow" />
