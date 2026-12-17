@@ -4,7 +4,7 @@ import type { Command } from './components/CommandPalette';
 import type { CardPair } from './cardIO';
 import { MODES, type Mode, type StudySetState } from './components/StudySet';
 import { useToast } from './components/Toast';
-import { canNestFolder, createFolder, type Folder } from './folders';
+import { canNestFolder, createFolder, folderOptions, type Folder } from './folders';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { createBlankQuiz, isPristineQuiz, quizStore, type Quiz } from './quizzes';
 import { savedQuizDraftHasContent } from './quizDraftContent';
@@ -408,7 +408,11 @@ export function useNavigation(deps: UseNavigationDeps) {
               }))
             : [];
         })(),
-        ...folders.map((f) => ({ id: `folder-${f.id}`, label: f.name, group: 'Folders', run: () => openFolder(f.id) })),
+        ...(() => {
+          const paths = new Map(folderOptions(folders).map(({ id, label }) => [id, label]));
+          // The picker limits displayed depth, but the palette still needs to reach every saved folder.
+          return folders.map((f) => ({ id: `folder-${f.id}`, label: paths.get(f.id) ?? f.name, group: 'Folders', run: () => openFolder(f.id) }));
+        })(),
         ...notes.map((n) => ({ id: `note-${n.id}`, label: noteTitle(n), group: 'Notes', run: () => goTo('note', n.id) })),
         ...quizzes.map((q) => ({ id: `quiz-${q.id}`, label: q.title, group: 'Quizzes', run: () => goTo('quiz', q.id) })),
         ...deckStore.all().map((d) => ({ id: `deck-${d.id}`, label: d.title, group: 'Presentations', keywords: 'slides deck', run: () => goTo('deck', d.id) })),
@@ -422,9 +426,9 @@ export function useNavigation(deps: UseNavigationDeps) {
             run: () => openRoute({ view: 'set', setId: item.id, mode: m.id })
           }))
         ]),
-        { id: 'new-note', label: 'New note', group: 'Actions', keywords: 'write', run: () => newNote() },
-        { id: 'new-presentation', label: 'New presentation', group: 'Actions', keywords: 'slides deck blank', run: () => newDeck() },
-        { id: 'new-quiz', label: 'New quiz', group: 'Actions', keywords: 'questions multiple choice blank by hand', run: () => newQuiz() },
+        { id: 'new-note', label: 'New note', group: 'Actions', keywords: 'write', run: () => newNote(view === 'folder' ? itemId : null) },
+        { id: 'new-presentation', label: 'New presentation', group: 'Actions', keywords: 'slides deck blank', run: () => newDeck(view === 'folder' ? itemId : null) },
+        { id: 'new-quiz', label: 'New quiz', group: 'Actions', keywords: 'questions multiple choice blank by hand', run: () => newQuiz(view === 'folder' ? itemId : null) },
         { id: 'ask', label: 'Ask AI in the side panel', group: 'Actions', hint: `${MOD_KEY}J`, run: () => setAskOpen(true) },
         {
           id: 'import',

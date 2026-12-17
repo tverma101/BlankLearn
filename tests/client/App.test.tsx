@@ -4,9 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import { clearSavedSession, loadSession, saveSession } from '../../src/client/storage';
 import { loadRecent, RECENT_KEY, recentIdFor, saveRecent, upsertRecent } from '../../src/client/recent';
-import { createFolder } from '../../src/client/folders';
-import { createNote, noteMarkdown, noteStore } from '../../src/client/notes';
+import { deckStore } from '../../src/client/decks';
 import { quizStore } from '../../src/client/quizzes';
+import { createFolder, folderStore } from '../../src/client/folders';
+import { createNote, noteMarkdown, noteStore } from '../../src/client/notes';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { resetSaveHealth } from '../../src/client/saveHealth';
@@ -466,6 +467,44 @@ describe('BlankLearn App flow', () => {
     await waitFor(() => expect(progress().attempts).toHaveLength(2));
     expect(progress().attempts[1]).toMatchObject({ mode: 'notes', correct: 1, total: 1, missed: [] });
     expect(await screen.findByRole('heading', { name: '2 of 2 correct' })).toBeTruthy();
+  });
+
+  it('distinguishes same-named folders and creates palette items inside the open folder', async () => {
+    installFetch();
+    const biology = createFolder('Biology')!;
+    const child = createFolder('Unit 1', biology.id)!;
+    createFolder('Unit 1');
+    const putLegacy = (id: string, name: string, parentId: string) =>
+      folderStore.put({ id, name, parentId, color: 'cobalt', createdAt: 1, updatedAt: 1 });
+    putLegacy('legacy03', 'Legacy third level', child.id);
+    putLegacy('legacy04', 'Archived deep folder', 'legacy03');
+    render(<App />);
+    const search = async (query: string) => {
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+      const input = await screen.findByRole('combobox', { name: 'Go to a screen, set or action' });
+      fireEvent.change(input, { target: { value: query } });
+      return input;
+    };
+    await search('Archived deep folder');
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Go to' })).getByRole('option', { name: 'Archived deep folder' }));
+    await waitFor(() => expect(location.hash).toBe('#/folder/legacy04'));
+
+    const openChild = async () => {
+      await search('Unit 1');
+      const palette = within(screen.getByRole("dialog", { name: "Go to" }));
+      expect(palette.getByRole('option', { name: 'Unit 1' })).toBeTruthy();
+      fireEvent.click(palette.getByRole('option', { name: 'Biology / Unit 1' }));
+      await waitFor(() => expect(location.hash).toBe(`#/folder/${child.id}`));
+    };
+    for (const [command, store] of [
+      ['New note', noteStore],
+      ['New quiz', quizStore],
+      ['New presentation', deckStore]
+    ] as const) {
+      await openChild();
+      fireEvent.keyDown(await search(command), { key: 'Enter' });
+      await waitFor(() => expect(store.all().some((item) => item.folderId === child.id)).toBe(true));
+    }
   });
 
   it('starting the sample again does not replace edits made to the first sample set (#276)', async () => {
