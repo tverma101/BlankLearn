@@ -41,6 +41,25 @@ const editBlockKind = (block: HTMLElement): string => {
   return block.tagName.toLowerCase();
 };
 
+/** Text belonging to this rendered block itself, without nested lists or child blocks. */
+const directBlockText = (block: HTMLElement): string => {
+  let text = '';
+  const walk = (node: Node) => {
+    for (const child of node.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        const part = child.textContent ?? '';
+        // HTML indentation around a nested list is structural, not note text.
+        const structural = /^\s*$/.test(part) && /[\n\r\t]/.test(part);
+        if (!structural) text += part;
+      } else if (child instanceof Element && !child.matches(`${EDIT_BLOCK_SELECTOR},ul,ol,pre,figure`)) {
+        walk(child);
+      }
+    }
+  };
+  walk(block);
+  return text;
+};
+
 export type NotePageProps = {
   noteId: string;
   /** Titles of saved sets by id, to say which set this note made. */
@@ -304,10 +323,10 @@ export default function NotePage(props: NotePageProps) {
         const range = document.createRange();
         range.setStart(block, 0);
         range.setEnd(anchor, selection!.anchorOffset);
-        const text = block.textContent ?? '';
+        const text = directBlockText(block);
         const kind = editBlockKind(block);
         const matching = [...read.querySelectorAll<HTMLElement>(EDIT_BLOCK_SELECTOR)].filter(
-          (el) => el.tagName === block.tagName && editBlockKind(el) === kind && el.textContent === text
+          (el) => el.tagName === block.tagName && editBlockKind(el) === kind && directBlockText(el) === text
         );
         at = sourceOffset(body, text, range.toString().length, Math.max(0, matching.indexOf(block)), kind);
       }

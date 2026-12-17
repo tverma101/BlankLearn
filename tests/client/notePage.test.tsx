@@ -9,6 +9,14 @@ import { deckStore } from '../../src/client/decks';
 import { persist, resetSaveHealth } from '../../src/client/saveHealth';
 import { pickAsk, pickMore } from './moreMenu';
 
+// jsdom does not implement layout ranges; click-to-edit only needs a top for scroll correction.
+if (!Range.prototype.getBoundingClientRect) {
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => ({ top: 0 }) as DOMRect,
+  });
+}
+
 type Mocks = { [K in keyof NotePageProps]?: NotePageProps[K] };
 
 function setup(noteId: string, extra: Mocks = {}, opens: 'write' | 'as is' = 'write') {
@@ -145,6 +153,29 @@ describe('note page', () => {
     const area = screen.getByLabelText('Note body');
     await vi.waitFor(() => expect(document.activeElement).toBe(area));
     expect(noteStore.get(note.id)?.body).toBe(note.body);
+  });
+
+  it('puts the caret in the nested repeated list item that was clicked (#364)', async () => {
+    const body = '- Repeated line.\n  - Repeated line.';
+    const note = createNote({ title: 'Cells', body });
+    setup(note.id, {}, 'as is');
+    const inner = document.querySelector('li li');
+    expect(inner).toBeTruthy();
+    const text = inner?.firstChild;
+    expect(text?.textContent).toBe('Repeated line.');
+    window.getSelection()?.setBaseAndExtent(text as Node, 3, text as Node, 3);
+    fireEvent.click(inner as Element);
+    const area = (await screen.findByLabelText('Note body')) as HTMLTextAreaElement;
+    await vi.waitFor(() => expect(area.selectionStart).toBe(body.lastIndexOf('Repeated line.') + 3));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Read' }));
+    const outer = document.querySelector('li');
+    const outerText = outer?.firstChild;
+    expect(outerText?.textContent).toBe('Repeated line.');
+    window.getSelection()?.setBaseAndExtent(outerText as Node, 3, outerText as Node, 3);
+    fireEvent.click(outer as Element);
+    const areaAgain = (await screen.findByLabelText('Note body')) as HTMLTextAreaElement;
+    await vi.waitFor(() => expect(areaAgain.selectionStart).toBe(body.indexOf('Repeated line.') + 3));
   });
 
   it('styles the source without changing it', () => {

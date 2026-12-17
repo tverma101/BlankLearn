@@ -40,6 +40,12 @@ describe('note marks', () => {
     expect(sourceOffset(body, 'Repeated line.', 3, 0)).toBe(body.indexOf('Repeated line.') + 3);
   });
 
+  it('orders repeated nested list items in source order (#364)', () => {
+    const nested = '- Repeated line.\n  - Repeated line.';
+    expect(sourceOffset(nested, 'Repeated line.', 3, 0, 'li')).toBe(nested.indexOf('Repeated line.') + 3);
+    expect(sourceOffset(nested, 'Repeated line.', 3, 1, 'li')).toBe(nested.lastIndexOf('Repeated line.') + 3);
+  });
+
   it('keeps repeated text in different block kinds apart (#364)', () => {
     const listed = '- Repeated line.\n\nRepeated line.';
     expect(sourceOffset(listed, 'Repeated line.', 3, 0, 'li')).toBe(listed.indexOf('Repeated line.') + 3);
