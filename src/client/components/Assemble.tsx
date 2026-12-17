@@ -366,14 +366,17 @@ export default function Assemble({
     if (!pending || phase !== 'playing') return;
     if (locked) return;
     pendingFocus.current = null;
-    const buttons = Array.from(benchRef.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? []);
+    const benchButtons = Array.from(benchRef.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? []);
+    const railButtons = Array.from(railRef.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? []);
     let target: HTMLButtonElement | undefined;
-    if (pending.uid) target = buttons.find((button) => button.dataset.uid === pending.uid);
-    if (!target && buttons.length > 0) {
-      const at = Math.min(pending.index ?? 0, buttons.length - 1);
-      target = buttons[Math.max(0, at)];
+    // A uid can now be in either area: returned pieces are on the bench, while
+    // a drag-reordered piece stays on the rail and must keep focus there.
+    if (pending.uid) target = benchButtons.find((button) => button.dataset.uid === pending.uid) ?? railButtons.find((button) => button.dataset.uid === pending.uid);
+    if (!target && benchButtons.length > 0) {
+      const at = Math.min(pending.index ?? 0, benchButtons.length - 1);
+      target = benchButtons[Math.max(0, at)];
     }
-    if (!target) target = railRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])') ?? undefined;
+    if (!target) target = railButtons[0];
     target?.focus();
   }, [placed, index, locked, phase]);
 

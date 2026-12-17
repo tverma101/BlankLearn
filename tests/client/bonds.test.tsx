@@ -471,6 +471,32 @@ describe('Bond Lab denaturing', () => {
     expect(screen.getByText(/Synthesis · 0 \/ 3 bonded/)).toBeTruthy();
   });
 
+  it('schedules an unrebuilt weak card for review even without a wrong attempt', () => {
+    const onAnswered = vi.fn();
+    const onRoundDone = vi.fn();
+    render(
+      <Bonds cards={threeCards} best={null} reducedMotion random={mulberry32(41)} now={now} onAnswered={onAnswered} onRoundDone={onRoundDone} />
+    );
+    startGame();
+    // Calm first-try bonds are salt bridges. At 80 °C all three break.
+    bondCard('a');
+    bondCard('b');
+    bondCard('c');
+    raiseHeat(11);
+    expect(gaugeNow()).toBe('80');
+    expect(benchPieces()).toHaveLength(6);
+
+    // Rebuild two stronger; leave c broken until the heat peaks.
+    bondCard('a');
+    bondCard('b');
+    raiseHeat(2);
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
+    expect(screen.getByText(/Missed or weak interactions/)).toBeTruthy();
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+    expect(onAnswered).toHaveBeenCalledWith('c', 'missed');
+    expect(onRoundDone).toHaveBeenCalledWith({ correct: 2, total: 3, missed: ['c'] });
+  });
+
   it('on the clock, pauses the heat while the tab is hidden and ends at 100 °C', () => {
     const onFinish = vi.fn();
     const onRoundDone = vi.fn();

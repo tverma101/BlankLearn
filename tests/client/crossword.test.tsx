@@ -151,18 +151,21 @@ describe('Crossword play', () => {
     for (const label of labels) expect(label).not.toContain('planet');
   });
 
-  it('solves a typed word, announces it and reports correct exactly once', () => {
+  it('solves a typed word, announces it and reports correct exactly once when finished', () => {
     const puzzle = expectedPuzzle(WORD_CARDS);
     const { onAnswered } = renderGame();
     startGame();
     const entry = puzzle.entries[0]!;
     typeWord(puzzle, entry);
     expect(document.querySelector('.crossword-feedback')?.textContent).toContain(`${entry.number} ${entry.dir} solved`);
-    expect(onAnswered).toHaveBeenCalledTimes(1);
-    expect(onAnswered).toHaveBeenCalledWith(entry.cardId, 'correct');
+    // Outcomes are round-final: deleting before “I'm done” can still un-solve it.
+    expect(onAnswered).not.toHaveBeenCalled();
     // Typing the same word again does not report it twice.
     typeWord(puzzle, entry);
-    expect(onAnswered).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /done/ }));
+    const correctCalls = onAnswered.mock.calls.filter(([id, outcome]) => id === entry.cardId && outcome === 'correct');
+    expect(correctCalls).toHaveLength(1);
+    expect(onAnswered).toHaveBeenCalledTimes(puzzle.entries.length);
   });
 
   it('un-solves a word when a letter is deleted (#352)', () => {
@@ -311,6 +314,27 @@ describe('Crossword finishing', () => {
     expect(onFinish).toHaveBeenCalledTimes(1);
   });
 
+  it('a solved word that is deleted before finishing is reviewed as missed, not correct', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    const { onAnswered, onRoundDone } = renderGame();
+    startGame();
+    const entry = puzzle.entries[0]!;
+    typeWord(puzzle, entry);
+
+    const last = entry.cells[entry.cells.length - 1]!;
+    fireEvent.click(cellButton(last));
+    fireEvent.keyDown(activeCellButton(), { key: 'Backspace' });
+    fireEvent.click(screen.getByRole('button', { name: /done/ }));
+
+    expect(onAnswered).toHaveBeenCalledWith(entry.cardId, 'missed');
+    expect(onAnswered).not.toHaveBeenCalledWith(entry.cardId, 'correct');
+    expect(onRoundDone).toHaveBeenCalledWith({
+      correct: 0,
+      total: puzzle.entries.length,
+      missed: puzzle.entries.map((e) => e.cardId)
+    });
+  });
+
   it('calm mode drops the time bonus but keeps the same solve rules', () => {
     let fakeNow = 1000;
     const puzzle = expectedPuzzle(WORD_CARDS);
@@ -369,10 +393,10 @@ describe('Crossword accents', () => {
     const cafeEntry = puzzle.entries.find((e) => e.cardId === 'cafe')!;
     // typeWord types folded letters, so é is typed as plain "e".
     typeWord(puzzle, cafeEntry);
-    expect(onAnswered).toHaveBeenCalledWith('cafe', 'correct');
     expect(document.querySelector('.crossword-feedback')?.textContent).toContain('solved');
 
     fireEvent.click(screen.getByRole('button', { name: /done/ }));
+    expect(onAnswered).toHaveBeenCalledWith('cafe', 'correct');
     expect(onRoundDone).toHaveBeenCalledWith({ correct: 1, total: 3, missed: ['leaf', 'tea'] });
     const accentPos = cafeEntry.cells[cafeEntry.cells.length - 1]!;
     const doneLetter = document

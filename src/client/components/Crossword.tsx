@@ -109,7 +109,6 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
   const cellRefs = useRef(new Map<string, HTMLButtonElement | null>());
   const controlsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const reportedRef = useRef(new Set<string>());
   const finishedRef = useRef(false);
   const touchRef = useRef(false);
   const touchHandledRef = useRef<{ key: string; at: number } | null>(null);
@@ -195,7 +194,6 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     setCue('');
     setFinal(null);
     setElapsedMs(0);
-    reportedRef.current = new Set();
     finishedRef.current = false;
     bankedMs.current = 0;
     segmentStart.current = now();
@@ -237,7 +235,9 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
 
   /**
    * Latch any word through `atKey` that this fill just completed by typing
-   * (no reveal of its own letters): report it correct once and announce it.
+   * (no reveal of its own letters) and announce it. Review outcomes wait for
+   * the finished board: a later deletion can un-solve a word, so only the
+   * final state is a true recall outcome (#352).
    */
   const latchSolved = (nextFilled: ReadonlyMap<string, string>, atKey: string, tainted: ReadonlySet<string>): string | null => {
     if (!puzzle) return null;
@@ -247,10 +247,6 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
       if (nextSolved.has(entry.key) || tainted.has(entry.key)) continue;
       if (!entryIsCorrect(puzzle, entry, nextFilled)) continue;
       nextSolved.add(entry.key);
-      if (!reportedRef.current.has(entry.cardId)) {
-        reportedRef.current.add(entry.cardId);
-        onAnswered?.(entry.cardId, 'correct');
-      }
       announcements.push(`${entry.number} ${entry.dir} solved`);
     }
     if (announcements.length > 0) setSolvedKeys(nextSolved);
@@ -468,14 +464,10 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     segmentStart.current = null;
     const solved = solvedKeys.size;
     const missedEntries = puzzle.entries.filter((e) => !solvedKeys.has(e.key));
-    const missedIds: string[] = [];
-    for (const entry of missedEntries) {
-      if (!reportedRef.current.has(entry.cardId)) {
-        reportedRef.current.add(entry.cardId);
-        onAnswered?.(entry.cardId, 'missed');
-      }
-      missedIds.push(entry.cardId);
-    }
+    const missedIds = missedEntries.map((entry) => entry.cardId);
+    // The finished board is authoritative: exactly one outcome per entry, so
+    // deleting a previously solved word cannot leave a stale correct review.
+    for (const entry of puzzle.entries) onAnswered?.(entry.cardId, solvedKeys.has(entry.key) ? 'correct' : 'missed');
     const score = crosswordScore({ solved, revealedLetters, checks, elapsedMs: finalElapsed, calm });
     setFinal({ score, solved, total: puzzle.entries.length, missedEntries, record: score > (best ?? -1) });
     setPhase('done');

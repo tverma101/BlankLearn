@@ -162,9 +162,12 @@ export default function Bonds({ cards, best, onAnswered, onFinish, onRoundDone, 
     onFinish?.(score);
     // Every card the result screen calls weak goes to review, not only the
     // ones with a wrong attempt: broken/unrebuilt and hydrogen bonds too (#353).
-    // The attempted misses keep their order; the rest follow once each.
-    const missedIds = [...missed, ...weakCards.map((card) => card.id).filter((id) => !missed.includes(id))];
-    onRoundDone?.({ correct: total - missed.length, total, missed: missedIds });
+    // The attempted misses were reported when they happened; the rest are
+    // reported here, once each, so the Review queue matches the done screen.
+    const weakOnlyIds = weakCards.map((card) => card.id).filter((id) => !missed.includes(id));
+    for (const id of weakOnlyIds) onAnswered?.(id, 'missed');
+    const missedIds = [...missed, ...weakOnlyIds];
+    onRoundDone?.({ correct: total - missedIds.length, total, missed: missedIds });
   };
   const finishRef = useRef(finishGame);
   finishRef.current = finishGame;
