@@ -55,6 +55,27 @@ test('theme toggle, collapse and expand the rail, and the focus timer', async ({
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
 });
 
+test('Tab keeps focus and the typed name in the sidebar New folder dialog', async ({ page }) => {
+  await page.goto('/#/');
+  const trigger = page.getByRole('button', { name: 'New', exact: true });
+  await trigger.click();
+  await page.getByRole('menuitem', { name: /Folder/ }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'New folder' });
+  const name = dialog.getByRole('textbox', { name: 'Folder name' });
+  await expect(name).toBeFocused();
+  await name.fill('Cell biology');
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name: 'Create' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue('Cell biology');
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
 test('command palette: Go-to entries, Play entries and the typed set mode', async ({ page }) => {
   await watchWindowKeydown(page);
   await seedGamesLibrary(page);
