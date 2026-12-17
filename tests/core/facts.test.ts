@@ -492,6 +492,17 @@ describe('extractCards', () => {
     ]);
   });
 
+  it('keeps a verb-like compound noun head with its linking-verb predicate', () => {
+    const cases = [
+      ['The pressure increase is gradual.', 'pressure increase', 'is gradual'],
+      ['The membrane transport is active.', 'membrane transport', 'is active'],
+      ['The energy release is rapid.', 'energy release', 'is rapid'],
+    ] as const;
+    for (const [sentence, term, definition] of cases) {
+      expect(extractCards(sentence).map((card) => [card.term, card.definition]), sentence).toEqual([[term, definition]]);
+    }
+  });
+
   it('keeps a coordinated compound subject complete before its predicate', () => {
     expect(
       extractCards('The membrane transport and storage system moves ions.').map((card) => [

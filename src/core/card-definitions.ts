@@ -459,7 +459,7 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
       COMMON_CLAUSE_VERBS.has(word) &&
       !STOPWORDS.has(bare(i - 1)) &&
       !NON_PREDICATE_BASE.has(word) &&
-      (nextWord === '' || (NON_PREDICATE_BASE.has(nextWord) && !compoundContinuation))
+      (nextWord === '' || (NON_PREDICATE_BASE.has(nextWord) && !LINKING_VERBS.has(nextWord) && !compoundContinuation))
     ) {
       return splitAt(i);
     }
