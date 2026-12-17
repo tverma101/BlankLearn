@@ -37,6 +37,7 @@ import EmptyState from './EmptyState';
 import FolderArt, { itemsText } from './FolderArt';
 import FolderPicker from './FolderPicker';
 import HoverCard, { SetPeek } from './HoverCard';
+import SearchResultsMore, { SEARCH_RESULT_BATCH } from './SearchResultsMore';
 import ImportPanel from './ImportPanel';
 import ItemLead from './ItemRow';
 import { MoreMenu } from './PopMenu';
@@ -189,12 +190,18 @@ export default function LibraryPage(props: LibraryPageProps) {
   const decks = deckStore.useAll();
 
   const [search, setSearch] = useState('');
+  const [searchLimit, setSearchLimit] = useState(SEARCH_RESULT_BATCH);
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    setSearchLimit(SEARCH_RESULT_BATCH);
+  };
   const [sort, setSortState] = useState<LibrarySort>(readLibrarySort);
   const [tab, setTabState] = useState<Tab>(readLibraryFilter);
   // The filter is a view preference like the sort: remembered on this device,
   // and only ever a word like "note" (see libraryFilter.ts).
   const setTab = (next: Tab) => {
     setTabState(next);
+    setSearchLimit(SEARCH_RESULT_BATCH);
     try {
       clientStorage.setItem(LIBRARY_FILTER_KEY, next);
     } catch {
@@ -359,8 +366,6 @@ export default function LibraryPage(props: LibraryPageProps) {
   const setsMemorized = sets.reduce((n, s) => n + activeReviewItems(loadProgress(s.id)).filter(([, r]) => r.box === TOP_BOX).length, 0);
   const libraryEmpty = sets.length === 0 && notes.length === 0 && quizzes.length === 0 && decks.length === 0 && folders.length === 0;
   const totalItems = sets.length + notes.length + quizzes.length + decks.length;
-  const selectedSets = sets.filter((s) => selected.includes(s.id));
-  const visibleSets = shown.filter((i) => i.kind === 'set').map((i) => i.set!);
 
   const setSort = (next: LibrarySort) => {
     setSortState(next);
@@ -869,6 +874,13 @@ export default function LibraryPage(props: LibraryPageProps) {
   if (!currentFolder && sets.length) summaryParts.push(`${totalDue} due today`, `${setsMemorized} memorized`);
 
   const shownFoldersVisible = effTab === 'all' || !searching ? shownFolders : [];
+  const renderedFolders = searching ? shownFoldersVisible.slice(0, searchLimit) : shownFoldersVisible;
+  const renderedItems = searching ? shown.slice(0, Math.max(0, searchLimit - renderedFolders.length)) : shown;
+  const matchCount = shownFoldersVisible.length + shown.length;
+  const renderedCount = renderedFolders.length + renderedItems.length;
+  const visibleSets = renderedItems.filter((i) => i.kind === 'set').map((i) => i.set!);
+  const visibleSetIds = new Set(visibleSets.map((s) => s.id));
+  const selectedSets = sets.filter((s) => selected.includes(s.id) && (!searching || visibleSetIds.has(s.id)));
 
   return (
     <section className="library lib-page" aria-labelledby="library-heading">
@@ -1090,7 +1102,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                 type="search"
                 value={search}
                 placeholder="Search titles and notes"
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => changeSearch(event.target.value)}
               />
               {searching && (
                 <span className="meta">
@@ -1144,14 +1156,14 @@ export default function LibraryPage(props: LibraryPageProps) {
           ) : (
             <>Nothing matches “{search.trim()}”.</>
           )}{' '}
-          <button type="button" className="btn btn-link" onClick={() => setSearch('')}>
+          <button type="button" className="btn btn-link" onClick={() => changeSearch('')}>
             Clear search
           </button>
         </p>
       )}
       {shownFoldersVisible.length > 0 && (
         <ul className="lib-folders" aria-label="Folders">
-          {shownFoldersVisible.map(folderCard)}
+          {renderedFolders.map(folderCard)}
         </ul>
       )}
       {libraryEmpty ? (
@@ -1204,9 +1216,9 @@ export default function LibraryPage(props: LibraryPageProps) {
         </EmptyState>
       ) : (
         <>
-          {shown.length > 0 && (
+          {renderedItems.length > 0 && (
             <ul className="item-list">
-              {shown.map((item) => {
+              {renderedItems.map((item) => {
                 const isSet = item.kind === 'set';
                 const progress = isSet ? loadProgress(item.id) : null;
                 const mastered = progress ? Object.values(progress.mastery).filter((level) => level === 3).length : 0;
@@ -1246,7 +1258,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                     key={key}
                     className={`library-row item-row${ticked ? ' is-selected' : ''}`}
                     draggable
-                    onDragStart={(event) => payloadOf(event, { kind: item.kind, id: item.id, ids: isSet && ticked ? [...selected] : [item.id] })}
+                    onDragStart={(event) => payloadOf(event, { kind: item.kind, id: item.id, ids: isSet && ticked ? selectedSets.map((s) => s.id) : [item.id] })}
                     onDragEnd={() => {
                       dragRef.current = null;
                       setDropOn(null);
@@ -1263,7 +1275,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                         }
                       />
                     ) : (
-                      shown.some((other) => other.kind === 'set') && <span className="item-row-gap" aria-hidden="true" />
+                      visibleSets.length > 0 && <span className="item-row-gap" aria-hidden="true" />
                     )}
                     {isSet && progress ? (
                       <HoverCard
@@ -1395,6 +1407,9 @@ export default function LibraryPage(props: LibraryPageProps) {
           )}
         </>
       )}
+      {searching && (
+        <SearchResultsMore shown={renderedCount} total={matchCount} onMore={() => setSearchLimit((limit) => limit + SEARCH_RESULT_BATCH)} />
+      )}
       {selectedSets.length > 0 && (
         <>
           <div className="bulk-bar" role="toolbar" aria-label="Selected sets">
@@ -1403,7 +1418,7 @@ export default function LibraryPage(props: LibraryPageProps) {
             </span>
             {selectedSets.length < visibleSets.length && (
               <button type="button" className="btn btn-link" onClick={() => setSelected(visibleSets.map((s) => s.id))}>
-                Select all
+                {searching && renderedCount < matchCount ? 'Select shown' : 'Select all'}
               </button>
             )}
             <span className="grow" />

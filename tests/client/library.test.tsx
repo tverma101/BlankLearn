@@ -180,6 +180,28 @@ describe('library page', () => {
     void quiz;
   });
 
+  it('batches folders and items in search and only selects shown sets', () => {
+    createFolder('Course folder A');
+    createFolder('Course folder B');
+    const sets = Array.from({ length: 65 }, (_, i) => makeSet(`Course ${String(i).padStart(3, '0')}`, null, i));
+    setup({ sets });
+    const search = screen.getByRole('searchbox', { name: 'Search library' });
+    fireEvent.change(search, { target: { value: 'Course' } });
+
+    expect(screen.getByText(/Showing 50 of 67 matches/)).toBeTruthy();
+    expect(screen.getAllByRole('checkbox', { name: /^Select Course/ })).toHaveLength(48);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Course 064' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Select shown' }));
+    expect(screen.getByText('48 selected')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show 17 more' }));
+    expect(screen.getAllByRole('checkbox', { name: /^Select Course/ })).toHaveLength(65);
+    expect(screen.queryByRole('button', { name: /Show .* more/ })).toBeNull();
+    fireEvent.change(search, { target: { value: 'Course ' } });
+    expect(screen.getByText(/Showing 50 of 67 matches/)).toBeTruthy();
+    expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
+  });
+
   it('does not refold every note body on each search keystroke', () => {
     // A restored library can hold tens of megabytes of note text. Folding it
     // all again per keystroke made typing in search freeze; the folded text
