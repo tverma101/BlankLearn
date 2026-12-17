@@ -165,6 +165,24 @@ describe('Crossword play', () => {
     expect(onAnswered).toHaveBeenCalledTimes(1);
   });
 
+  it('un-solves a word when a letter is deleted (#352)', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    const entry = puzzle.entries[0]!;
+    typeWord(puzzle, entry);
+    const solvedCount = () =>
+      Number(/(\d+) \/ \d+ solved/.exec(document.querySelector('.game-bar .meta')?.textContent ?? '')?.[1] ?? -1);
+    expect(solvedCount()).toBe(1);
+    // Delete a letter of the solved word.
+    const last = entry.cells[entry.cells.length - 1]!;
+    fireEvent.click(cellButton(last));
+    fireEvent.keyDown(activeCellButton(), { key: 'Backspace' });
+    expect(solvedCount()).toBe(0);
+    const clues = [...document.querySelectorAll('.crossword-clue')];
+    expect(clues.some((clue) => clue.classList.contains('is-solved-entry'))).toBe(false);
+  });
+
   it('types through the hidden phone input', () => {
     const puzzle = expectedPuzzle(WORD_CARDS);
     renderGame();

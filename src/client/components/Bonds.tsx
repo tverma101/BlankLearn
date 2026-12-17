@@ -160,7 +160,11 @@ export default function Bonds({ cards, best, onAnswered, onFinish, onRoundDone, 
     setPhase('done');
     setSelected(null);
     onFinish?.(score);
-    onRoundDone?.({ correct: total - missed.length, total, missed });
+    // Every card the result screen calls weak goes to review, not only the
+    // ones with a wrong attempt: broken/unrebuilt and hydrogen bonds too (#353).
+    // The attempted misses keep their order; the rest follow once each.
+    const missedIds = [...missed, ...weakCards.map((card) => card.id).filter((id) => !missed.includes(id))];
+    onRoundDone?.({ correct: total - missed.length, total, missed: missedIds });
   };
   const finishRef = useRef(finishGame);
   finishRef.current = finishGame;
@@ -254,6 +258,9 @@ export default function Bonds({ cards, best, onAnswered, onFinish, onRoundDone, 
     setHoverKey(null);
     if (a.cardId === b.cardId) {
       const cardId = a.cardId;
+      // A correct bond clears an earlier wrong-pair warning, in every mode (#354).
+      if (wrongTimer.current) clearTimeout(wrongTimer.current);
+      setWrongKeys([]);
       let order: BondOrder;
       if (subphase === 'denature') {
         order = upgrade(brokenOrders[cardId] ?? 'hydrogen');
@@ -289,10 +296,8 @@ export default function Bonds({ cards, best, onAnswered, onFinish, onRoundDone, 
       onAnswered?.(missCardId, 'missed');
     }
     setWrongKeys([a.key, b.key]);
-    if (!calm) {
-      if (wrongTimer.current) clearTimeout(wrongTimer.current);
-      wrongTimer.current = setTimeout(() => setWrongKeys([]), REPEL_MS);
-    }
+    if (wrongTimer.current) clearTimeout(wrongTimer.current);
+    wrongTimer.current = setTimeout(() => setWrongKeys([]), REPEL_MS);
     setCue('Repelled — no stable bond there.');
     if (calm && subphase === 'denature') raiseHeat();
   };

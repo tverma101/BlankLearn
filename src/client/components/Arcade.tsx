@@ -215,7 +215,9 @@ export default function Arcade({
     const onVisibility = () => {
       const hidden = document.hidden === true || document.visibilityState === 'hidden';
       if (hidden) {
-        if (pausedRef.current || resolvedRef.current || autoPausedRef.current) return;
+        // Pause during feedback too: the feedback timer must not start the
+        // next question's clock while the tab is hidden (#355).
+        if (pausedRef.current || autoPausedRef.current) return;
         elapsedRef.current += now() - segmentStartRef.current;
         segmentStartRef.current = now();
         autoPausedRef.current = true;
@@ -232,10 +234,10 @@ export default function Arcade({
 
   /* Brief feedback, then the next question. */
   useEffect(() => {
-    if (phase !== 'playing' || !resolved) return;
+    if (phase !== 'playing' || !resolved || paused) return;
     const timer = setTimeout(advance, feedbackMs);
     return () => clearTimeout(timer);
-  }, [phase, resolved, advance, feedbackMs]);
+  }, [phase, resolved, advance, feedbackMs, paused]);
 
   /* Keep keyboard focus on the answers when a new question lands. */
   useEffect(() => {

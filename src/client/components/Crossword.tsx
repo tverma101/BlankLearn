@@ -296,6 +296,20 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     nextWrong.delete(key);
     setFilled(nextFilled);
     setWrongCells(nextWrong);
+    // Deleting a letter un-solves every word that needed it (#352).
+    if (puzzle) {
+      setSolvedKeys((prev) => {
+        const next = new Set(prev);
+        let changed = false;
+        for (const entry of entriesByCell.get(key) ?? []) {
+          if (next.has(entry.key) && !entryIsCorrect(puzzle, entry, nextFilled)) {
+            next.delete(entry.key);
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }
   };
 
   const backspace = (): void => {
