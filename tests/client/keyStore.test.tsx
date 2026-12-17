@@ -81,11 +81,20 @@ it('says the key is only in this tab when unticked or when the browser refuses',
   add();
   expect(await screen.findByText('Key saved on this device')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Forget key' }));
+  const cancel = screen.getByRole('button', { name: 'Cancel' });
+  expect(document.activeElement).toBe(cancel);
+  fireEvent.keyDown(cancel, { key: 'Escape' });
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.getByText('Key saved on this device')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Forget key' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Forget API key' }));
+  expect(document.activeElement).toBe(screen.getByLabelText('OpenAI API key'));
 
   refuse = true;
   add();
   expect(screen.getByText('Key added for this tab')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Forget key' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Forget API key' }));
 
   refuse = false;
   fireEvent.click(screen.getByRole('checkbox', { name: 'Remember on this device' }));

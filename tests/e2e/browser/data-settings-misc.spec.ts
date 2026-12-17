@@ -203,7 +203,14 @@ test('settings AI: a connection can be added, its model made default, and the co
 
   // Removing the connection clears it everywhere.
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  const confirmation = page.getByRole('alertdialog', { name: 'Remove this AI connection?' });
+  await confirmation.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByLabel('Connection name')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await confirmation.getByRole('button', { name: 'Remove connection' }).click();
   await expect(page.getByLabel('Connection name')).toHaveCount(0);
+  const providers = page.getByRole('group', { name: 'Add a connection' });
+  await expect(providers.getByRole('button').first()).toBeFocused();
   await expect(page.getByRole('button', { name: 'Local server' })).toBeVisible();
 });
 
@@ -228,8 +235,13 @@ test('settings AI: a remembered key lives in the vault, never in localStorage or
   expect(await storageDump(page)).not.toContain(secret);
 
   // Forgetting removes it again.
-  await page.getByRole('button', { name: 'Forget key' }).click();
-  await expect(page.getByLabel('API key')).toBeVisible();
+  await page.getByRole('button', { name: 'Forget key', exact: true }).click();
+  const confirmation = page.getByRole('alertdialog', { name: 'Forget this API key?' });
+  await confirmation.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('Key saved on this device')).toBeVisible();
+  await page.getByRole('button', { name: 'Forget key', exact: true }).click();
+  await confirmation.getByRole('button', { name: 'Forget API key' }).click();
+  await expect(page.getByLabel('API key')).toBeFocused();
   expect(await storageDump(page)).not.toContain(secret);
 });
 

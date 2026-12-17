@@ -37,6 +37,48 @@ export function isReady(connection: AiConnection, key: string): boolean {
   return (key !== '' || !info.keyRequired) && (!info.ownEndpoint || connection.baseUrl !== '');
 }
 
+function ConfirmConnectionChange({ trigger, title, detail, action, onConfirm }: {
+  trigger: string;
+  title: string;
+  detail: string;
+  action: string;
+  onConfirm: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  const cancel = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
+  return (
+    <>
+      <button ref={button} type="button" className="btn btn-link btn-danger" aria-expanded={open} aria-controls={open ? id : undefined}
+        onClick={() => open ? cancel() : setOpen(true)}>
+        {trigger}
+      </button>
+      {open && (
+        <span id={id} className="stale-note" role="alertdialog" aria-label={title} aria-describedby={`${id}-detail`}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            cancel();
+          }}>
+          <span id={`${id}-detail`}>{detail}</span>
+          <span className="btn-row">
+            <button type="button" className="btn btn-link" autoFocus onClick={cancel}>Cancel</button>
+            <button type="button" className="btn btn-primary btn-danger-fill" onClick={() => {
+              setOpen(false);
+              onConfirm();
+            }}>{action}</button>
+          </span>
+        </span>
+      )}
+    </>
+  );
+}
+
 /**
  * The key field, remembered on this device unless unticked. A group, not a form:
  * it sits inside the Create and Ask AI forms, so Enter here saves just the key
@@ -48,6 +90,13 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
   const [draft, setDraft] = useState('');
   const [remember, setRemember] = useState(true);
   const inputId = useId();
+  const keyInput = useRef<HTMLInputElement>(null);
+  const focusAfterForget = useRef(false);
+  useEffect(() => {
+    if (key || !focusAfterForget.current) return;
+    focusAfterForget.current = false;
+    keyInput.current?.focus();
+  }, [key]);
   useEffect(() => setDraft(''), [connection.id]);
   // On the AI pages the address is set in Settings, so say that's what is missing.
   if (onManage && info.ownEndpoint && !connection.baseUrl) {
@@ -64,9 +113,12 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
     return (
       <p className="ai-key-row">
         <span className="ai-key-ok">{isRemembered(connection.id) ? 'Key saved on this device' : 'Key added for this tab'}</span>
-        <button type="button" className="btn btn-link" onClick={() => setApiKey(connection.id, '')}>
-          Forget key
-        </button>
+        <ConfirmConnectionChange key={connection.id} trigger="Forget key" title="Forget this API key?"
+          detail="The key will be removed from BlankLearn. You’ll need to enter it again to use it."
+          action="Forget API key" onConfirm={() => {
+            focusAfterForget.current = true;
+            setApiKey(connection.id, '');
+          }} />
       </p>
     );
   }
@@ -82,6 +134,7 @@ export function KeyForm({ connection, onManage }: { connection: AiConnection; on
       </label>
       <input
         id={inputId}
+        ref={keyInput}
         className="text-input ai-key-input"
         type="password"
         value={draft}
@@ -334,7 +387,7 @@ function ModelList({
 }
 
 /** One connection: address, key, models and a connection test. */
-function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connection: AiConnection; onChange: (ai: AiSettings) => void }) {
+function ConnectionCard({ ai, connection, onChange, onRemove }: { ai: AiSettings; connection: AiConnection; onChange: (ai: AiSettings) => void; onRemove: (id: string) => void }) {
   const info = providerInfo(connection.type);
   const [status, setStatus] = useState<Status>({ state: 'idle' });
   const key = useApiKey(connection.id);
@@ -443,16 +496,9 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
             Make default
           </button>
         )}
-        <button
-          type="button"
-          className="btn btn-link btn-danger"
-          onClick={() => {
-            setApiKey(connection.id, '');
-            onChange(removeConnection(ai, connection.id));
-          }}
-        >
-          Remove
-        </button>
+        <ConfirmConnectionChange trigger="Remove" title="Remove this AI connection?"
+          detail={`This removes ${connection.name}, its settings, and any key stored in BlankLearn for it.`}
+          action="Remove connection" onConfirm={() => onRemove(connection.id)} />
       </div>
       {connection.type === 'cloudflare' && (
         <CloudflareAddress connection={connection} onChange={(baseUrl) => change((c) => ({ ...c, baseUrl }))} />
@@ -520,12 +566,29 @@ function ConnectionCard({ ai, connection, onChange }: { ai: AiSettings; connecti
 
 /** Settings → AI: every connection, and buttons to add more. */
 export default function AiConnections({ ai, onChange }: { ai: AiSettings; onChange: (ai: AiSettings) => void }) {
+  const region = useRef<HTMLDivElement>(null);
+  const focusAfterRemove = useRef<number | null>(null);
+  const remove = (id: string) => {
+    const index = ai.connections.findIndex((connection) => connection.id === id);
+    if (index < 0) return;
+    focusAfterRemove.current = index;
+    setApiKey(id, '');
+    onChange(removeConnection(ai, id));
+  };
+  useEffect(() => {
+    const index = focusAfterRemove.current;
+    if (index === null) return;
+    focusAfterRemove.current = null;
+    const remaining = region.current?.querySelectorAll<HTMLInputElement>('.conn-name');
+    const next = remaining?.[Math.min(index, remaining.length - 1)] ?? region.current?.querySelector<HTMLButtonElement>('.ai-add button');
+    next?.focus();
+  }, [ai.connections.length]);
   return (
-    <div className="ai-connections">
+    <div ref={region} className="ai-connections">
       {ai.connections.length > 0 && (
         <ul className="conn-list">
           {ai.connections.map((c) => (
-            <ConnectionCard key={c.id} ai={ai} connection={c} onChange={onChange} />
+            <ConnectionCard key={c.id} ai={ai} connection={c} onChange={onChange} onRemove={remove} />
           ))}
         </ul>
       )}
