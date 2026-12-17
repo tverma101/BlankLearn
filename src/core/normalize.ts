@@ -590,20 +590,19 @@ export function editDistance(a: string, b: string): number {
   return prev[bb.length] as number;
 }
 
-export function isAdjacentTransposition(a: string, b: string): boolean {
-  const aa = [...a];
-  const bb = [...b];
-  if (aa.length !== bb.length) return false;
-  const different: number[] = [];
-  for (let i = 0; i < aa.length; i += 1) {
-    if (aa[i] !== bb[i]) different.push(i);
-  }
-  return (
-    different.length === 2 &&
-    different[1] === (different[0] as number) + 1 &&
-    aa[different[0] as number] === bb[different[1] as number] &&
-    aa[different[1] as number] === bb[different[0] as number]
-  );
+/** Compare code points with one insertion, deletion, substitution, or (when enabled) an adjacent swap. */
+export function isSingleEditOrSwap(a: string, b: string, allowSwap = false): boolean {
+  let x = [...a];
+  let y = [...b];
+  if (x.length > y.length) [x, y] = [y, x];
+  const longer = y.length - x.length;
+  if (longer > 1) return false;
+  let i = 0;
+  while (i < x.length && x[i] === y[i]) i += 1;
+  if (longer) return x.slice(i).every((char, j) => char === y[i + j + 1]);
+  if (i === x.length) return true;
+  if (allowSwap && x[i] === y[i + 1] && x[i + 1] === y[i]) i += 1;
+  return x.slice(i + 1).every((char, j) => char === y[i + j + 1]);
 }
 
 /**
@@ -640,13 +639,7 @@ export function isConservativeTypoMatch(
     if (expectedChars.length < MIN_TYPO_TOLERANCE_TOKEN_LENGTH) return false;
     if (expectedChars[0] !== submittedChars[0]) return false;
 
-    const distance = editDistance(expected, submitted);
-    if (
-      distance > 1 &&
-      !(distance === 2 && expectedChars.length >= LONG_TOKEN_TYPO_TOLERANCE_LENGTH && isAdjacentTransposition(expected, submitted))
-    ) {
-      return false;
-    }
+    if (!isSingleEditOrSwap(expected, submitted, expectedChars.length >= LONG_TOKEN_TYPO_TOLERANCE_LENGTH)) return false;
   }
   return true;
 }

@@ -9,7 +9,7 @@
 
 import { MAX_CARDS, dedupeCards, type StudyCard } from './facts.js';
 import { computePrefixedId, sha256Hex } from './hash.js';
-import { editDistance, isAdjacentTransposition, normalizeAnswer } from './normalize.js';
+import { isSingleEditOrSwap, normalizeAnswer } from './normalize.js';
 import { STOPWORDS } from './candidates.js';
 import { recallsDefinition, stripMarkdownImages } from './card-text.js';
 
@@ -396,8 +396,7 @@ function typoMatch(expected: string, submitted: string): boolean {
     if (length < 5 || token[0] !== other[0]) return false;
     // Two independent edits often make a different term (`hyperglycemia` vs
     // `hypoglycemia`); an adjacent transposition remains a typo on long words (#370).
-    const distance = editDistance(token, other);
-    return distance <= 1 || (length >= 12 && distance === 2 && isAdjacentTransposition(token, other));
+    return isSingleEditOrSwap(token, other, length >= 9);
   });
 }
 

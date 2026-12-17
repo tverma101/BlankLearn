@@ -4,6 +4,7 @@ import {
   answersMatch,
   editDistance,
   isConservativeTypoMatch,
+  isSingleEditOrSwap,
   normalizeAnswer,
   resolveNormalizationProfile,
 } from '../../src/core/normalize.js';
@@ -335,5 +336,23 @@ describe('answersMatch: conservative typo tolerance', () => {
     expect(isConservativeTypoMatch('photosynthesis', 'photosyntesis')).toBe(true);
     expect(isConservativeTypoMatch('water', 'watr')).toBe(false);
     expect(isConservativeTypoMatch('same', 'same')).toBe(true);
+  });
+});
+
+describe('bounded typo comparator', () => {
+  it('agrees with the edit-distance reference and recognizes only one adjacent swap', () => {
+    const alphabet = ['a', 'é', '𐐀'];
+    let words = [''];
+    for (let len = 0; len < 3; len += 1) words = ['', ...words.flatMap((word) => alphabet.map((letter) => word + letter))];
+    for (const a of words) for (const b of words) {
+      const chars = [...a];
+      const swap = chars.some((letter, i) => letter !== chars[i + 1] &&
+        i + 1 < chars.length &&
+        [...chars.slice(0, i), chars[i + 1], letter, ...chars.slice(i + 2)].join('') === b);
+      const oneEdit = editDistance(a, b) <= 1;
+      expect(isSingleEditOrSwap(a, b)).toBe(oneEdit);
+      expect(isSingleEditOrSwap(a, b, true)).toBe(oneEdit || swap);
+    }
+    expect(isSingleEditOrSwap('abcdef', 'acbdfe', true)).toBe(false);
   });
 });

@@ -377,6 +377,14 @@ describe('typed answers', () => {
     expect(matchTypedAnswer('photosynthesis', 'photosyntehsis')).toEqual({ correct: true, close: true });
   });
 
+  it.each([
+    ['diffusion', 'diffuison'],
+    ['activation', 'activatoin'],
+    ['respiration', 'respiratoin']
+  ])('keeps adjacent swaps in Study terms of 9–11 letters: %s', (expected, typed) => {
+    expect(matchTypedAnswer(expected, typed)).toEqual({ correct: true, close: true });
+  });
+
   it('does not accept another card answer as a typo', () => {
     // Alpha and Alphb are both real cards in this deck; the one-letter edit is
     // a valid typo of the first only when it is not also the second's answer.

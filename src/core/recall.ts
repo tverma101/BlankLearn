@@ -5,7 +5,7 @@
  */
 import { recallsDefinition } from './card-text.js';
 import type { StudyCard } from './facts.js';
-import { editDistance, normalizeAnswer } from './normalize.js';
+import { isSingleEditOrSwap, normalizeAnswer } from './normalize.js';
 
 export type RecallResult = {
   /** Card ids whose term the text mentions, in card order. */
@@ -65,7 +65,7 @@ function wordMatches(want: string, have: string): boolean {
   for (const s of stems(have)) if (wantStems.has(s)) return true;
   const a = stem(want);
   const b = stem(have);
-  return a.length >= 8 && editDistance(a, b) <= 1;
+  return a.length >= 8 && isSingleEditOrSwap(a, b);
 }
 
 /** The term's spellings: "A / B", "A or B" and a trailing "(abbr)" each count on their own. */
