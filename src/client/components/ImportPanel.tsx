@@ -55,22 +55,36 @@ const hasLocalStudyData = (p: SetProgress) =>
   p.matchBest !== null ||
   Boolean(p.testDraft || p.recallDraft);
 
-/**
- * The existing set a library backup would land on (same notes, so the same
- * id), when restoring it would change progress or hand edits already in
- * this browser. Without local data there is nothing to lose, and a backup
- * that changes nothing just opens the set: both restore at once, as before.
- */
-function backupConflict(backup: SetBackup): { title: string } | null {
+type BackupConflict = { title: string; changes: string[] };
+
+/** Restoring matching notes can take the backup's settings even when it has no progress. */
+function backupConflict(backup: SetBackup): BackupConflict | null {
   const list = readRecent() ?? [];
   const setId = idForSource(list, backup.sourceMarkdown);
   const existing = list.find((row) => row.id === setId);
   if (!existing) return null;
+
+  const changes: string[] = [];
+  const difficultyDiffers = existing.difficulty !== backup.difficulty;
+  const overridesDiffer = JSON.stringify(existing.overrides) !== JSON.stringify(backup.overrides);
+  if (difficultyDiffers) changes.push(`Difficulty: ${existing.difficulty} → ${backup.difficulty}.`);
+  if (overridesDiffer) {
+    changes.push(backup.overrides
+      ? existing.overrides ? 'Replace the set’s manual blank choices.' : 'Apply the backup’s manual blank choices.'
+      : 'Remove the set’s manual blank choices.');
+  }
+  if (difficultyDiffers || overridesDiffer) changes.push('The number of blanks may change when they’re regenerated.');
+  // An older backup omitting an exam field leaves the set's stored value in place.
+  if (backup.examDate !== undefined && backup.examDate !== existing.examDate) changes.push(`New exam date: ${backup.examDate}.`);
+  if (backup.examCapacity !== undefined && backup.examCapacity !== existing.examCapacity) {
+    changes.push(`New exam review limit: ${backup.examCapacity} reviews per day.`);
+  }
+
   const local = loadProgress(setId);
-  if (!hasLocalStudyData(local)) return null;
   const editsDiffer = JSON.stringify(backup.edits) !== JSON.stringify(local.edits);
-  if (!backup.progress && !editsDiffer) return null;
-  return { title: existing.title };
+  return changes.length || (hasLocalStudyData(local) && (backup.progress || editsDiffer))
+    ? { title: existing.title, changes }
+    : null;
 }
 
 const cardCount = (n: number) => `${n} ${n === 1 ? 'card' : 'cards'}`;
@@ -93,7 +107,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
   const [options, setOptions] = useState<ImportOptions>({ term: 'tab', card: 'newline', customTerm: ' - ', customCard: '\n\n' });
   const [error, setError] = useState<string | null>(null);
   const [filePreview, setFilePreview] = useState<FilePreview | null>(null);
-  const [backupPreview, setBackupPreview] = useState<{ backup: SetBackup; existingTitle: string } | null>(null);
+  const [backupPreview, setBackupPreview] = useState<{ backup: SetBackup; conflict: BackupConflict } | null>(null);
   const [detectedNote, setDetectedNote] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const file = useRef<HTMLInputElement>(null);
@@ -215,11 +229,11 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
     if (backup) {
       if (onBackup) {
         // Library restore can land on a set already here. When that set has
-        // progress or hand edits the restore would change, preview it and
+        // settings, progress or hand edits the restore would change, preview it and
         // wait for a confirm instead of overwriting silently.
         const conflict = backupConflict(backup);
         if (conflict) {
-          setBackupPreview({ backup, existingTitle: conflict.title });
+          setBackupPreview({ backup, conflict });
           return;
         }
         onBackup(backup);
@@ -253,7 +267,13 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
 
   const confirmBackup = () => {
     if (!backupPreview) return;
-    const { backup } = backupPreview;
+    const { backup, conflict } = backupPreview;
+    const current = backupConflict(backup);
+    // A library edit in another tab can introduce an overwrite not shown in this preview.
+    if (current && JSON.stringify(current) !== JSON.stringify(conflict)) {
+      setBackupPreview({ backup, conflict: current });
+      return;
+    }
     setBackupPreview(null);
     onBackup?.(backup);
   };
@@ -373,16 +393,21 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
         <div className="import-preview" aria-live="polite">
           <p className="meta">
             Backup {'\u201C'}
-            {backupPreview.backup.title || backupPreview.existingTitle}
+            {backupPreview.backup.title || backupPreview.conflict.title}
             {'\u201D'} — {cardCount(backupPreview.backup.cards.length)}
             {backupPreview.backup.progress ? ' · saved progress included' : ''}
           </p>
           <p className="meta">
             A set with these notes ({'\u201C'}
-            {backupPreview.existingTitle}
+            {backupPreview.conflict.title}
             {'\u201D'}) already exists. Restoring merges progress and keeps hand edits that exist only here. Where the same card was
             edited in both copies, the backup’s version takes precedence.
           </p>
+          {backupPreview.conflict.changes.length > 0 && (
+            <ul className="meta">
+              {backupPreview.conflict.changes.map((change) => <li key={change}>{change}</li>)}
+            </ul>
+          )}
           <button type="button" className="btn btn-link" onClick={() => setBackupPreview(null)}>
             Keep existing set
           </button>

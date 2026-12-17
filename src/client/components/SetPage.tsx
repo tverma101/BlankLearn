@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { autoCapitals } from '../autoCapitals';
 import type { BlankMetadata, GenerateResponse, GenerationInput, GradeResponse, ManualOverrides } from '../../core/types';
 import { hasOverrides, removeBlank } from '../blankEdits';
@@ -157,6 +157,15 @@ export default function SetPage(props: SetPageProps) {
     .join(' · ');
   const answeredPct = blanks.length ? (answeredCount / blanks.length) * 100 : 0;
   const [shareOpen, setShareOpen] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const resetButton = useRef<HTMLButtonElement>(null);
+  const resetDialogId = useId();
+  // A confirmation is only for the currently shown set and blank layout.
+  useEffect(() => setConfirmReset(false), [mode, openSetId, exercise.exerciseId, isGenerating, isGrading]);
+  const cancelReset = () => {
+    setConfirmReset(false);
+    resetButton.current?.focus();
+  };
   const handleEditorText = (text: string) => {
     const capped = capTextGrowth(text, source, MAX_SOURCE_CHARS);
     setSource(capped);
@@ -463,7 +472,19 @@ export default function SetPage(props: SetPageProps) {
                     >
                       {isGrading ? 'Checking…' : grade ? 'Check again' : 'Check answers'}
                     </button>
-                    <button type="button" className="btn btn-link" onClick={handleRetryAll}>
+                    <button
+                      ref={resetButton}
+                      type="button"
+                      className="btn btn-link"
+                      aria-expanded={confirmReset}
+                      aria-controls={confirmReset ? resetDialogId : undefined}
+                      disabled={isGenerating || isGrading}
+                      onClick={() => {
+                        if (confirmReset) cancelReset();
+                        else if (Object.values(answers).some((answer) => answer.length > 0)) setConfirmReset(true);
+                        else handleRetryAll();
+                      }}
+                    >
                       Reset answers
                     </button>
                     <button type="button" className="btn btn-link" onClick={() => void handleCopyAnki()}>
@@ -473,6 +494,39 @@ export default function SetPage(props: SetPageProps) {
                       Download .txt
                     </button>
                   </div>
+                  {confirmReset && (
+                    <div
+                      id={resetDialogId}
+                      className="stale-note reset-answers-confirm"
+                      role="alertdialog"
+                      aria-label="Reset answers?"
+                      aria-describedby={`${resetDialogId}-text`}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Escape') return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        cancelReset();
+                      }}
+                    >
+                      <p id={`${resetDialogId}-text`}>Clear all the answers you typed for this set? You’ll need to enter them again.</p>
+                      <div className="btn-row">
+                        <button type="button" className="btn btn-link" autoFocus onClick={cancelReset}>
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-danger-fill"
+                          disabled={isGenerating || isGrading}
+                          onClick={() => {
+                            setConfirmReset(false);
+                            handleRetryAll();
+                          }}
+                        >
+                          Clear answers
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {exportStatus ? (
                     <p className="meta export-status" role="status">
                       {exportStatus}

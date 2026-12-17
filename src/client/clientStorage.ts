@@ -132,7 +132,8 @@ function storedEpoch(): EpochRecord | null {
   }
 }
 
-function storedEpochNumber(): number {
+/** Whole-library version for temporary local state that must not survive a replacement. */
+export function storedEpochNumber(): number {
   return storedEpoch()?.epoch ?? 0;
 }
 

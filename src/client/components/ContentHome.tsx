@@ -13,6 +13,7 @@ import { clientStorage } from '../clientStorage';
 import EmptyState from './EmptyState';
 import ItemLead, { KIND_ICON } from './ItemRow';
 import StudyMenu from './StudyMenu';
+import SearchResultsMore, { SEARCH_RESULT_BATCH } from './SearchResultsMore';
 import { shortfallFrom } from './StudyStrip';
 import '../styles/study.css';
 
@@ -87,6 +88,11 @@ export default function ContentHome(props: Props) {
   const quizzes = quizStore.useAll();
   const decks = deckStore.useAll();
   const [search, setSearch] = useState('');
+  const [searchLimit, setSearchLimit] = useState(SEARCH_RESULT_BATCH);
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    setSearchLimit(SEARCH_RESULT_BATCH);
+  };
   const [sort, setSortState] = useState<LibrarySort>(() => readLibrarySort());
   const setSort = (next: LibrarySort) => {
     setSortState(next);
@@ -162,6 +168,9 @@ export default function ContentHome(props: Props) {
     [decks, needle, activeSort]
   );
 
+  const matchCount =
+    kind === 'note' ? shownNotes.length : kind === 'set' ? shownSets.length : kind === 'quiz' ? shownQuizzes.length : shownDecks.length;
+  const rendered = <T,>(items: T[]): T[] => needle ? items.slice(0, searchLimit) : items;
   const count =
     kind === 'note' ? notes.length : kind === 'set' ? props.sets.length : kind === 'quiz' ? quizzes.length : decks.length;
   const newAction =
@@ -218,7 +227,7 @@ export default function ContentHome(props: Props) {
               type="search"
               value={search}
               placeholder={`Search ${meta.plural}`}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => changeSearch(event.target.value)}
             />
           </>
         )}
@@ -258,44 +267,47 @@ export default function ContentHome(props: Props) {
         >
           {meta.about} Ask AI can make one for you too, from a topic you give it.
         </EmptyState>
-      ) : needle && count > 0 && (kind === 'note' ? shownNotes : kind === 'set' ? shownSets : kind === 'quiz' ? shownQuizzes : shownDecks).length === 0 ? (
+      ) : needle && matchCount === 0 ? (
         <p className="meta">
           Nothing matches “{search.trim()}”.{' '}
-          <button type="button" className="btn btn-link" onClick={() => setSearch('')}>
+          <button type="button" className="btn btn-link" onClick={() => changeSearch('')}>
             Clear search
           </button>
         </p>
       ) : (
         <ul className="item-list" aria-label={meta.title}>
           {kind === 'set' &&
-            shownSets.map((set) => (
+            rendered(shownSets).map((set) => (
               <li key={set.id} className="item-row">
                 <ItemLead kind="set" title={set.title} meta={setMeta(set)} go="Open" onOpen={() => props.onOpenSet(set.id)} />
                 <StudyMenu label={`Study ${set.title}`} onOpen={(mode) => props.onOpenSetMode(set.id, mode)} />
               </li>
             ))}
           {kind === 'note' &&
-            shownNotes.map((note) => (
+            rendered(shownNotes).map((note) => (
               <li key={note.id} className="item-row">
                 <ItemLead kind="note" title={noteTitle(note)} meta={noteMeta(note)} go="Open" onOpen={() => props.onOpenNote(note.id)} />
                 <StudyMenu label={`Study ${noteTitle(note)}`} onOpen={(mode) => props.onOpenNoteMode(note, mode)} />
               </li>
             ))}
           {kind === 'quiz' &&
-            shownQuizzes.map((quiz) => (
+            rendered(shownQuizzes).map((quiz) => (
               <li key={quiz.id} className="item-row">
                 <ItemLead kind="quiz" title={quiz.title} meta={quizMeta(quiz)} go="Take quiz" onOpen={() => props.onOpenQuiz(quiz.id)} />
                 <StudyMenu label={`Study ${quiz.title}`} shortfallOf={shortfallFrom(() => quizToCards(quiz))} onOpen={(mode) => props.onOpenQuizMode(quiz, mode)} />
               </li>
             ))}
           {kind === 'deck' &&
-            shownDecks.map((deck) => (
+            rendered(shownDecks).map((deck) => (
               <li key={deck.id} className="item-row">
                 <ItemLead kind="deck" title={deck.title} meta={deckMeta(deck)} go="Present" onOpen={() => props.onOpenDeck(deck.id)} />
                 <StudyMenu label={`Study ${deck.title}`} shortfallOf={shortfallFrom(() => deckToCards(deck))} onOpen={(mode) => props.onOpenDeckMode(deck, mode)} />
               </li>
             ))}
         </ul>
+      )}
+      {needle && (
+        <SearchResultsMore shown={Math.min(searchLimit, matchCount)} total={matchCount} onMore={() => setSearchLimit((limit) => limit + SEARCH_RESULT_BATCH)} />
       )}
     </section>
   );
