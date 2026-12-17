@@ -7,6 +7,8 @@ import { fileStem } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
 import { printViaBrowser } from '../print';
 import { parseQuestion, quizStore, quizToCsv, recordQuiz, recordQuizOutcomes, replaceQuizQuestions, type Quiz, type QuizQuestion } from '../quizzes';
+import { storedEpochNumber } from '../clientStorage';
+import { clearQuizDraft, keepQuizDraft, loadQuizDraft, quizDraftBase, type DraftQuestion, type QuizDraft } from '../quizDrafts';
 import { correctPos, permFor, rng, shuffledIndices } from '../quizShuffle';
 import { PrintArea, QuizPrintSheet } from './PrintSheets';
 import type { ToastValue } from './Toast';
@@ -38,8 +40,6 @@ type Props = {
 };
 
 type Screen = 'start' | 'play' | 'results' | 'edit';
-/** `origin` is the question's index before editing (null for a newly added one), so its review history follows it. */
-type DraftQuestion = { prompt: string; choices: string[]; answer: number; why: string; origin: number | null };
 const blankQuestion = (origin: number | null): DraftQuestion => ({ prompt: '', choices: ['', ''], answer: 0, why: '', origin });
 
 const LETTERS = 'ABCDEF';
@@ -58,7 +58,8 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
   const quizzes = quizStore.useAll();
   const quiz = quizzes.find((q) => q.id === quizId) ?? null;
 
-  const [screen, setScreen] = useState<Screen>(startEditing ? 'edit' : 'start');
+  const [initialDraft] = useState(() => loadQuizDraft(quizId, storedEpochNumber()));
+  const [screen, setScreen] = useState<Screen>(startEditing || initialDraft ? 'edit' : 'start');
   const [shuffle, setShuffle] = useState(true);
   const [exam, setExam] = useState(false);
   const [sitting, setSitting] = useState<{ seed: number; order: number[]; kind: 'full' | 'missed' } | null>(null);
@@ -69,7 +70,28 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
   const titleDirty = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // The starter question a hand-made quiz is saved with is replaced by an empty one to fill in.
-  const [draft, setDraft] = useState<DraftQuestion[]>(() => (startEditing ? [blankQuestion(0)] : []));
+  const [quizDraft, setQuizDraft] = useState<QuizDraft | null>(() =>
+    initialDraft?.draft ?? (startEditing && quiz ? { base: quizDraftBase(quiz), epoch: storedEpochNumber(), questions: [blankQuestion(0)] } : null)
+  );
+  const [retained, setRetained] = useState<boolean | null>(initialDraft?.retained ?? null);
+  const draft = quizDraft?.questions ?? [];
+  const liveBase = useMemo(() => (quiz ? quizDraftBase(quiz) : null), [quiz?.createdAt, quiz?.questions]);
+  const draftConflict = Boolean(quizDraft && quizDraft.base !== liveBase);
+  const setDraft = (update: (questions: DraftQuestion[]) => DraftQuestion[]) => {
+    if (!quizDraft) return;
+    const next = { ...quizDraft, questions: update(quizDraft.questions) };
+    setRetained(keepQuizDraft(quizId, next));
+    setQuizDraft(next);
+  };
+  useEffect(() => {
+    if (screen !== 'edit' || retained !== false) return;
+    const warnBeforeReload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warnBeforeReload);
+    return () => window.removeEventListener('beforeunload', warnBeforeReload);
+  }, [screen, retained]);
   const [editError, setEditError] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
@@ -85,7 +107,10 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
   useEffect(() => {
     if (shownQuizId.current === quizId) return;
     shownQuizId.current = quizId;
-    setScreen('start');
+    const recovered = loadQuizDraft(quizId, storedEpochNumber());
+    setScreen(recovered ? 'edit' : 'start');
+    setQuizDraft(recovered?.draft ?? null);
+    setRetained(recovered?.retained ?? null);
     setSitting(null);
     setPos(0);
     setPicks({});
@@ -233,13 +258,31 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
 
   const openEdit = () => {
     if (!quiz) return;
-    setDraft(quiz.questions.map((q, i) => ({ ...q, choices: [...q.choices], origin: i })));
+    setQuizDraft({
+      base: quizDraftBase(quiz),
+      epoch: storedEpochNumber(),
+      questions: quiz.questions.map((q, i) => ({ ...q, choices: [...q.choices], origin: i }))
+    });
+    setRetained(null);
     setEditError(null);
     setScreen('edit');
   };
 
+  const closeEdit = () => {
+    clearQuizDraft(quizId);
+    setQuizDraft(null);
+    setRetained(null);
+    setEditError(null);
+    setScreen('start');
+  };
+
   const saveEdit = () => {
-    if (!quiz) return;
+    const fresh = quizStore.get(quizId);
+    if (!fresh || !quizDraft) return;
+    if (quizDraft.epoch !== storedEpochNumber() || quizDraft.base !== quizDraftBase(fresh)) {
+      setEditError('The saved questions changed elsewhere. Copy any edits you want to keep, then cancel and reopen the editor.');
+      return;
+    }
     if (!draft.length) {
       setEditError('A quiz needs at least one question. Add one back, or cancel.');
       return;
@@ -251,9 +294,9 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
       return;
     }
     const questions = parsed.filter((q): q is QuizQuestion => q !== null);
-    replaceQuizQuestions(quiz.id, questions, draft.map((d) => d.origin));
+    replaceQuizQuestions(fresh.id, questions, draft.map((d) => d.origin));
+    closeEdit();
     showToast({ text: 'Quiz saved.' });
-    setScreen('start');
   };
 
   /** Print the saved questions as a paper test, with the answer sheet after them. */
@@ -273,6 +316,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
     if (!quiz) return;
     const gone = quiz;
     showToast({ text: 'Quiz deleted.', undo: () => quizStore.put(gone) });
+    clearQuizDraft(quiz.id);
     quizStore.remove(quiz.id);
     onDeleted(gone);
   };
@@ -612,6 +656,9 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
           {titleField}
           <h3>Edit questions</h3>
           <p className="meta">Markdown works here: `code`, ```code blocks```, $math$ and tables.</p>
+          {retained === true && <p className="meta" role="status">Draft kept in this tab. Save questions to update the quiz, or Cancel to discard the draft.</p>}
+          {retained === false && <p className="alert alert-error" role="alert">The browser couldn’t keep this draft through a reload. Save the questions or copy your edits before closing this tab.</p>}
+          {draftConflict && <p className="alert alert-error" role="alert">The saved questions changed elsewhere. Copy any edits you want to keep, then cancel and reopen the editor.</p>}
           {editError && (
             <p className="alert alert-error" role="alert">
               {editError}
@@ -722,10 +769,10 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
             Add question
           </button>
           <div className="quiz-result-actions">
-            <button type="button" className="btn btn-primary" onClick={saveEdit}>
+            <button type="button" className="btn btn-primary" onClick={saveEdit} disabled={draftConflict}>
               Save questions
             </button>
-            <button type="button" className="btn btn-link" onClick={() => setScreen('start')}>
+            <button type="button" className="btn btn-link" onClick={closeEdit}>
               Cancel
             </button>
           </div>
