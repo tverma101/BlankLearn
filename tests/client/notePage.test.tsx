@@ -368,6 +368,30 @@ describe('FolderPicker', () => {
     expect(screen.queryByLabelText('New folder name')).toBeNull();
   });
 
+  it('keeps a note in its folder when a same-named child already exists', () => {
+    const biology = createFolder('Biology')!;
+    const unit = createFolder('Unit 1', biology.id)!;
+    const note = createNote({ title: 'Cells', body: '', folderId: biology.id });
+    setup(note.id);
+
+    const select = screen.getByLabelText('Folder');
+    fireEvent.change(select, { target: { value: '__new_folder__' } });
+    const input = screen.getByLabelText('New folder name');
+    fireEvent.change(input, { target: { value: ' unit  1 ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create folder' }));
+
+    expect(noteStore.get(note.id)?.folderId).toBe(biology.id);
+    expect(screen.getByRole('alert').textContent).toBe('There is already a folder called Unit 1 here.');
+    expect(input).toHaveProperty('value', ' unit  1 ');
+    expect(folderStore.all().map((folder) => folder.id)).toEqual([unit.id, biology.id]);
+
+    fireEvent.change(input, { target: { value: 'Unit 2' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const created = folderStore.get(noteStore.get(note.id)!.folderId!);
+    expect(created).toMatchObject({ name: 'Unit 2', parentId: biology.id });
+  });
+
   it('cancels a new folder on Escape', () => {
     const onChange = vi.fn();
     render(<FolderPicker id="fp3" value={null} onChange={onChange} />);

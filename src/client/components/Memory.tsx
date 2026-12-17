@@ -16,6 +16,9 @@ import '../styles/memory.css';
 
 /** How long a wrong pair stays face up before it flips back. */
 const FLIP_BACK_MS = 900;
+/** Visible play time in tenths, before the first preview and between previews. */
+const FIRST_PREVIEW_AT = 150;
+const NEXT_PREVIEW_DELAY = 200;
 /** Tiles per grid row when the layout can't be read (tests): ArrowUp and ArrowDown step one row. */
 const COLS = 4;
 /** The grid's columns as laid out (three on a phone, four wider). */
@@ -41,7 +44,7 @@ type Props = {
  * Memory: a face-down concentration board. Flip two tiles; a card's term
  * and its definition stay face up as a pair, anything else flips back.
  * Pairs are on the client by design (SEC-1: game mode, like Match), but a
- * face-down tile's name never reveals its text.
+ * face-down tile only exposes text when it has earned a definition preview.
  */
 export default function Memory({ cards, best, onFinish, random = Math.random }: Props) {
   const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
@@ -49,6 +52,7 @@ export default function Memory({ cards, best, onFinish, random = Math.random }: 
   const [tiles, setTiles] = useState<MemoryTile[]>([]);
   const [matched, setMatched] = useState<Set<string>>(new Set());
   const [flipped, setFlipped] = useState<string[]>([]);
+  const [previews, setPreviews] = useState<{ key: string; at: number }[]>([]);
   const [checking, setChecking] = useState(false);
   const [moves, setMoves] = useState(0);
   const [cue, setCue] = useState('');
@@ -77,6 +81,17 @@ export default function Memory({ cards, best, onFinish, random = Math.random }: 
   useEffect(() => {
     if (phase === 'playing') tileRefs.current[0]?.focus();
   }, [phase]);
+
+  useEffect(() => {
+    // Preview at most one definition on small boards and two on big boards.
+    // Wait for a clean turn so the board never changes under a selection.
+    const limit = pairs < MEMORY_DEFAULT_PAIRS ? 1 : 2;
+    const last = previews.at(-1);
+    const at = last ? last.at + NEXT_PREVIEW_DELAY : FIRST_PREVIEW_AT;
+    if (phase !== 'playing' || flipped.length || pairs - matched.size < 2 || previews.length >= limit || elapsed < at) return;
+    const tile = tiles.find((t) => t.side === 'definition' && !matched.has(t.cardId) && !previews.some((p) => p.key === t.key));
+    if (tile) setPreviews([...previews, { key: tile.key, at: elapsed }]);
+  }, [elapsed, flipped.length, matched, pairs, phase, previews, tiles]);
 
   const finish = (movesDone: number) => {
     if (finished.current) return;
@@ -137,6 +152,7 @@ export default function Memory({ cards, best, onFinish, random = Math.random }: 
     setTiles(dealMemory(cards, random, pairChoice));
     setMatched(new Set());
     setFlipped([]);
+    setPreviews([]);
     setChecking(false);
     setMoves(0);
     setCue('');
@@ -198,7 +214,8 @@ export default function Memory({ cards, best, onFinish, random = Math.random }: 
               How to play
             </h3>
             <p className="meta">
-              Flip two tiles at a time and find each term its definition. Tiles that do not match flip back.
+              Flip two tiles at a time to pair each term with its definition. Tiles that do not match flip back.
+              As you play, a few card backs may reveal their definitions.
               {best !== null && <> Best: {formatTenths(best)}.</>}
             </p>
           </>
@@ -247,20 +264,25 @@ export default function Memory({ cards, best, onFinish, random = Math.random }: 
       <p className="sr-only" aria-live="polite">
         {cue}
       </p>
+      <p className="sr-only" aria-live="polite">
+        {previews.length > 0 && `Card ${tiles.findIndex((tile) => tile.key === previews.at(-1)?.key) + 1} now shows its definition.`}
+      </p>
       <div className="memory-grid" onKeyDown={onGridKey}>
         {tiles.map((tile, i) => {
           const isMatched = matched.has(tile.cardId);
           const isUp = flipped.includes(tile.key);
           const faceUp = isUp || isMatched;
+          const preview = !faceUp && previews.some((p) => p.key === tile.key);
           const sideLabel = tile.side === 'term' ? 'Term' : 'Definition';
           const label = !faceUp
-            ? `Card ${i + 1}, face down`
+            ? `Card ${i + 1}, face down${preview ? `, definition preview: ${plainText(tile.text)}` : ''}`
             : isMatched
               ? `Card ${i + 1}, ${sideLabel}: ${plainText(tile.text)}, matched`
               : `Card ${i + 1}, ${sideLabel}: ${plainText(tile.text)}`;
           const className = [
             'memory-tile',
             faceUp ? 'is-flipped' : '',
+            preview ? 'has-preview' : '',
             isMatched ? 'is-matched' : '',
             checking && isUp ? 'is-wrong' : ''
           ]
@@ -276,7 +298,7 @@ export default function Memory({ cards, best, onFinish, random = Math.random }: 
               className={className}
               aria-label={label}
               aria-disabled={isMatched || undefined}
-              title={faceUp ? plainText(tile.text) : undefined}
+              title={faceUp || preview ? plainText(tile.text) : undefined}
               tabIndex={isMatched ? -1 : i === active ? 0 : -1}
               data-card-id={tile.cardId}
               data-side={tile.side}
@@ -286,7 +308,12 @@ export default function Memory({ cards, best, onFinish, random = Math.random }: 
             >
               <span className="memory-inner">
                 <span className="memory-face memory-back" aria-hidden="true">
-                  <span className="memory-back-mark">?</span>
+                  {preview ? (
+                    <>
+                      <span className="memory-side">Definition</span>
+                      <span className="memory-text"><Md>{tile.text}</Md></span>
+                    </>
+                  ) : <span className="memory-back-mark">?</span>}
                 </span>
                 <span className={`memory-face memory-front is-${tile.side}`} aria-hidden="true">
                   <span className="memory-side">{sideLabel}</span>

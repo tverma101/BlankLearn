@@ -148,20 +148,21 @@ describe('Markdown-export zip total cap', () => {
 });
 
 const SOURCE = '# Cells\n\nThe mitochondria makes glucose energy.';
-const backupJson = (edits: unknown) =>
+const backupJson = (edits: unknown, fields: Record<string, unknown> = {}) =>
   JSON.stringify({
     format: BACKUP_FORMAT,
     title: 'Cells',
     sourceMarkdown: SOURCE,
     difficulty: 45,
     edits,
-    cards: [{ term: 'Mitochondria', definition: 'Makes glucose energy' }]
+    cards: [{ term: 'Mitochondria', definition: 'Makes glucose energy' }],
+    ...fields
   });
 
-function seedExistingSet(withLocalEdits: boolean) {
+function seedExistingSet(withLocalEdits: boolean, fields: Record<string, unknown> = {}) {
   localStorage.setItem(
     'blanklearn:recent:v1',
-    JSON.stringify([{ id: 'setaa1234', title: 'Cells', sourceMarkdown: SOURCE, difficulty: 45, blankCount: 1, updatedAt: 1700000000000, score: null }])
+    JSON.stringify([{ id: 'setaa1234', title: 'Cells', sourceMarkdown: SOURCE, difficulty: 45, blankCount: 1, updatedAt: 1700000000000, score: null, ...fields }])
   );
   if (withLocalEdits) {
     localStorage.setItem(
@@ -188,9 +189,9 @@ describe('per-set backup restore over an existing set', () => {
     render(<ImportPanel actionLabel={(n) => `Create set with ${n} cards`} onImport={() => {}} onBackup={onBackup} onCancel={() => {}} />);
     return onBackup;
   };
-  const pickBackup = (edits: unknown) =>
+  const pickBackup = (edits: unknown, fields: Record<string, unknown> = {}) =>
     fireEvent.change(screen.getByLabelText('Cards file'), {
-      target: { files: [new File([backupJson(edits)], 'cells.blanklearn.json', { type: 'application/json' })] }
+      target: { files: [new File([backupJson(edits, fields)], 'cells.blanklearn.json', { type: 'application/json' })] }
     });
 
   it('previews a matching-set backup instead of silently overwriting local progress and hand edits', async () => {
@@ -214,6 +215,61 @@ describe('per-set backup restore over an existing set', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restore backup' }));
     expect(onBackup).toHaveBeenCalledTimes(1);
     expect(onBackup.mock.calls[0]![0]).toMatchObject({ title: 'Cells', sourceMarkdown: SOURCE });
+  });
+
+  it('previews changed settings and lost manual blanks when a backup contains no progress', async () => {
+    seedExistingSet(false, {
+      difficulty: 90, blankCount: 5, examDate: '2027-06-01', examCapacity: 4,
+      overrides: { include: [{ range: { start: 12, end: 24 } }] }
+    });
+    localStorage.setItem('blanklearn:set:v1:setaa1234', JSON.stringify({ testBest: 80 }));
+    const onBackup = panelWithBackup();
+    const backup = { difficulty: 15, examDate: '2027-12-31', examCapacity: 8 };
+
+    pickBackup({}, backup);
+    expect(await screen.findByText(/already exists/)).toBeTruthy();
+    expect(screen.getByText('Difficulty: 90 → 15.')).toBeTruthy();
+    expect(screen.getByText('Remove the set’s manual blank choices.')).toBeTruthy();
+    expect(screen.getByText('New exam date: 2027-12-31.')).toBeTruthy();
+    expect(screen.getByText('New exam review limit: 8 reviews per day.')).toBeTruthy();
+    expect(screen.getByText(/number of blanks may change/)).toBeTruthy();
+    expect(onBackup).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep existing set' }));
+    expect(onBackup).not.toHaveBeenCalled();
+    pickBackup({}, backup);
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore backup' }));
+    expect(onBackup).toHaveBeenCalledOnce();
+    expect(onBackup.mock.calls[0]![0]).toMatchObject(backup);
+  });
+
+  it('previews changed manual blanks even on an unstudied set', async () => {
+    seedExistingSet(false, { overrides: { include: [{ range: { start: 12, end: 24 } }] } });
+    const onBackup = panelWithBackup();
+    pickBackup({});
+    expect(await screen.findByText('Remove the set’s manual blank choices.')).toBeTruthy();
+    expect(onBackup).not.toHaveBeenCalled();
+  });
+
+  it('updates the preview before overwriting settings edited after upload', async () => {
+    seedExistingSet(false, { difficulty: 90 });
+    const onBackup = panelWithBackup();
+    pickBackup({}, { difficulty: 15 });
+    expect(await screen.findByText('Difficulty: 90 → 15.')).toBeTruthy();
+
+    seedExistingSet(false, { difficulty: 75 });
+    fireEvent.click(screen.getByRole('button', { name: 'Restore backup' }));
+    expect(screen.getByText('Difficulty: 75 → 15.')).toBeTruthy();
+    expect(onBackup).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Restore backup' }));
+    expect(onBackup).toHaveBeenCalledOnce();
+  });
+
+  it('does not warn about an exam plan the backup leaves unchanged', async () => {
+    seedExistingSet(false, { examDate: '2027-06-01', examCapacity: 4 });
+    const onBackup = panelWithBackup();
+    pickBackup({});
+    await waitFor(() => expect(onBackup).toHaveBeenCalledOnce());
   });
 
   it('restores at once when no set with these notes exists', async () => {

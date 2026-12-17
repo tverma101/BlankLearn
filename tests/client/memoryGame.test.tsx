@@ -221,6 +221,53 @@ describe('Memory component', () => {
     expect(screen.getByText(/0 \/ 3 pairs · 0 moves$/)).toBeTruthy();
   });
 
+  it('naturally reveals one board definition without flipping or matching it', () => {
+    render(<Memory cards={threeCards} best={null} onFinish={vi.fn()} random={mulberry32(11)} />);
+    startGame();
+    const previews = () => tileEls().filter((tile) => tile.classList.contains('has-preview'));
+    advance(14_900);
+    expect(previews()).toHaveLength(0);
+    advance(100);
+    expect(previews()).toHaveLength(1);
+    const tile = previews()[0]!;
+    expect(tile.dataset.side).toBe('definition');
+    const dealt = threeCards.find((card) => card.id === tile.dataset.cardId)!;
+    expect(tile.querySelector('.memory-back')?.textContent).toContain(dealt.definition);
+    expect(tile.getAttribute('aria-label')).toContain(`face down, definition preview: ${dealt.definition}`);
+    expect(tile.classList.contains('is-flipped')).toBe(false);
+    expect(mateOf(tile).getAttribute('aria-label')).not.toContain(dealt.term);
+    expect(screen.getByText(/0 \/ 3 pairs · 0 moves$/)).toBeTruthy();
+    advance(20_000);
+    expect(previews()).toEqual([tile]);
+    fireEvent.click(tile);
+    fireEvent.click(mateOf(tile));
+    expect(previews()).toHaveLength(0);
+    expect(screen.getByText(/1 \/ 3 pairs · 1 move$/)).toBeTruthy();
+    playAllPairs();
+    fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
+    expect(previews()).toHaveLength(0);
+  });
+
+  it('waits until a turn ends, then spaces and caps larger board previews', () => {
+    render(<Memory cards={eightCards} best={null} onFinish={vi.fn()} random={mulberry32(7)} />);
+    startGame();
+    const previews = () => tileEls().filter((tile) => tile.classList.contains('has-preview'));
+    const first = tileEls()[0]!;
+    fireEvent.click(first);
+    advance(40_000);
+    expect(previews()).toHaveLength(0);
+    fireEvent.click(strangerOf(first));
+    expect(previews()).toHaveLength(0);
+    advance(900);
+    expect(previews()).toHaveLength(1);
+    advance(19_900);
+    expect(previews()).toHaveLength(1);
+    advance(100);
+    expect(previews()).toHaveLength(2);
+    advance(30_000);
+    expect(previews()).toHaveLength(2);
+  });
+
   it('moves focus with the arrow keys under a roving tabindex', () => {
     render(<Memory cards={threeCards} best={null} onFinish={vi.fn()} random={mulberry32(13)} />);
     startGame();

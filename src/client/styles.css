@@ -837,6 +837,7 @@ kbd + kbd { margin-left: 2px; }
 /* Document sheet */
 .sheet { padding: 24px 32px 20px; }
 .sheet-foot { margin-left: -12px; margin-right: -12px; }
+.sheet-foot > .reset-answers-confirm { flex-basis: 100%; flex-wrap: wrap; margin: 0; }
 
 .cloze-document {
   font-size: 15px;
