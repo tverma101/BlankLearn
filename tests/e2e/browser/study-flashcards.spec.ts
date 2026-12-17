@@ -114,6 +114,34 @@ test('starred-only filter shows just the starred card', async ({ page }) => {
   await expect(flashCount(page)).toHaveText(/\/ 5/);
 });
 
+test('front and starred filter survive reload and returning to Flashcards', async ({ page }) => {
+  const { setId } = await createSetViaHome(page);
+  await openFlashcards(page, setId);
+  await page.getByRole('button', { name: 'Star this card' }).click();
+  await page.getByRole('button', { name: 'All cards' }).click();
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('button', { name: 'Front: term' }).click();
+
+  const checkPrefs = async () => {
+    await expect(page.getByRole('button', { name: 'Starred only' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(flashCount(page)).toHaveText('1 / 1');
+    await page.getByRole('button', { name: 'Options' }).click();
+    await expect(page.getByRole('button', { name: 'Front: definition' })).toBeVisible();
+  };
+  await page.reload();
+  await checkPrefs();
+  await page.goto(`/${setHash(setId)}`);
+  await openFlashcards(page, setId);
+  await checkPrefs();
+
+  await page.getByRole('button', { name: 'Starred only' }).click();
+  await page.getByRole('button', { name: 'Front: definition' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'All cards' })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Options' }).click();
+  await expect(page.getByRole('button', { name: 'Front: term' })).toBeVisible();
+});
+
 test('Listen records a speak() call for the showing side', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await openFlashcards(page, setId);

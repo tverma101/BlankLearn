@@ -364,6 +364,21 @@ describe('set backups', () => {
     expect(parsed?.progress).toEqual(progress);
   });
 
+  it('restores unset flashcard preferences but keeps explicit local choices', () => {
+    const empty = parseBackup(buildBackup({
+      title: 'T', sourceMarkdown: '# T', difficulty: 60, edits: {}, cards: [],
+      progress: { starred: [], known: [], learning: [], mastery: {}, testBest: null, matchBest: null,
+        cardCount: null, edits: {}, review: {}, attempts: [] }
+    }))!.progress!;
+    const backup = parseBackup(buildBackup({
+      title: 'T', sourceMarkdown: '# T', difficulty: 60, edits: {}, cards: [],
+      progress: { ...empty, termFirst: false, starredOnly: true }
+    }))!.progress!;
+    expect(mergeProgress(empty, backup)).toMatchObject({ termFirst: false, starredOnly: true });
+    expect(mergeProgress({ ...empty, termFirst: true, starredOnly: false }, backup))
+      .toMatchObject({ termFirst: true, starredOnly: false });
+  });
+
   it('drops out-of-range blank ranges and sanitizes progress in a backup', () => {
     const text = JSON.stringify({
       format: BACKUP_FORMAT,

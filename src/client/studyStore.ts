@@ -63,8 +63,12 @@ export type SetProgress = {
   recallDraft?: RecallDraft | null;
   /** Shuffled flashcards ranks per card (#222); null for note order. */
   flashcardOrder?: Record<string, number> | null;
+  /** Per-set flashcard presentation and filtering preferences. */
+  termFirst?: boolean;
+  starredOnly?: boolean;
 };
 
+const FLASH_FLAGS = ['termFirst', 'starredOnly'] as const;
 const PREFIX = 'blanklearn:set:v1:';
 const EMPTY: SetProgress = { starred: [], known: [], learning: [], mastery: {}, testBest: null, matchBest: null, cardCount: null, edits: {}, review: {}, attempts: [] };
 
@@ -300,6 +304,7 @@ export function progressFrom(value: unknown): SetProgress {
   if (recallDraft) progress.recallDraft = recallDraft;
   const flashcardOrder = flashcardOrderOf(value.flashcardOrder);
   if (flashcardOrder) progress.flashcardOrder = flashcardOrder;
+  for (const flag of FLASH_FLAGS) if (typeof value[flag] === 'boolean') progress[flag] = value[flag];
   return progress;
 }
 
@@ -408,8 +413,14 @@ export function mergeProgress(current: SetProgress, restored: SetProgress): SetP
   const attemptKey = (a: Attempt) => `${a.at}|${a.mode}|${a.correct}|${a.total}|${a.check ?? ''}|${a.missed.join(',')}`;
   const currentKeys = new Set(current.attempts.map(attemptKey));
   const fresh = restored.attempts.filter((a) => !currentKeys.has(attemptKey(a)));
+  const flags: Partial<SetProgress> = {};
+  for (const flag of FLASH_FLAGS) {
+    const choice = current[flag] ?? restored[flag];
+    if (choice !== undefined) flags[flag] = choice;
+  }
   return {
     ...current,
+    ...flags,
     starred: union(current.starred, restored.starred),
     known,
     learning,
