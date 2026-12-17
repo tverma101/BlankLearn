@@ -34,12 +34,15 @@ const ShareLinkDialog = lazy(() => import('./ShareLink'));
 /** Paste guard for the body box; a saved longer note can still be edited down. */
 const MAX_NOTE_BODY_CHARS = 1_000_000;
 const EDIT_BLOCK_SELECTOR = 'h1,h2,h3,h4,h5,h6,p,li,td,th,blockquote';
+const NESTED_BLOCK_SELECTOR = `${EDIT_BLOCK_SELECTOR},ul,ol,pre,figure`;
 
 const editBlockKind = (block: HTMLElement): string => {
   if (block.closest('li')) return 'li';
   if (block.closest('blockquote')) return 'blockquote';
   return block.tagName.toLowerCase();
 };
+
+const isNestedBlock = (node: Node | null): boolean => node instanceof Element && node.matches(NESTED_BLOCK_SELECTOR);
 
 /** Text belonging to this rendered block itself, without nested lists or child blocks. */
 const directBlockText = (block: HTMLElement): string => {
@@ -48,10 +51,12 @@ const directBlockText = (block: HTMLElement): string => {
     for (const child of node.childNodes) {
       if (child.nodeType === Node.TEXT_NODE) {
         const part = child.textContent ?? '';
-        // HTML indentation around a nested list is structural, not note text.
-        const structural = /^\s*$/.test(part) && /[\n\r\t]/.test(part);
+        // Only indentation next to a nested block is structural; a line break
+        // inside the block's own words must keep them apart from one-line text.
+        const structural = /^\s*$/.test(part) && /[\n\r\t]/.test(part) &&
+          (isNestedBlock(child.previousSibling) || isNestedBlock(child.nextSibling));
         if (!structural) text += part;
-      } else if (child instanceof Element && !child.matches(`${EDIT_BLOCK_SELECTOR},ul,ol,pre,figure`)) {
+      } else if (child instanceof Element && !child.matches(NESTED_BLOCK_SELECTOR)) {
         walk(child);
       }
     }

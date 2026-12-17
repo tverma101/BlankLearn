@@ -178,6 +178,32 @@ describe('note page', () => {
     await vi.waitFor(() => expect(areaAgain.selectionStart).toBe(body.indexOf('Repeated line.') + 3));
   });
 
+  it('does not merge a hard line break into a repeated paragraph (#364)', async () => {
+    const body = 'Repeated  \nline.\n\nRepeatedline.';
+    const note = createNote({ title: 'Cells', body });
+    setup(note.id, {}, 'as is');
+    const paragraph = document.querySelector('.chat-md p');
+    const text = paragraph?.firstChild;
+    expect(text?.textContent).toBe('Repeated');
+    window.getSelection()?.setBaseAndExtent(text as Node, 3, text as Node, 3);
+    fireEvent.click(paragraph as Element);
+    const area = (await screen.findByLabelText('Note body')) as HTMLTextAreaElement;
+    await vi.waitFor(() => expect(area.selectionStart).toBe(body.indexOf('Repeated') + 3));
+  });
+
+  it('does not merge a formatted soft line break into a repeated paragraph (#364)', async () => {
+    const body = '**Repeated**\n**line**.\n\nRepeatedline.';
+    const note = createNote({ title: 'Cells', body });
+    setup(note.id, {}, 'as is');
+    const strong = document.querySelector('.chat-md p strong');
+    const text = strong?.firstChild;
+    expect(text?.textContent).toBe('Repeated');
+    window.getSelection()?.setBaseAndExtent(text as Node, 3, text as Node, 3);
+    fireEvent.click(strong as Element);
+    const area = (await screen.findByLabelText('Note body')) as HTMLTextAreaElement;
+    await vi.waitFor(() => expect(area.selectionStart).toBe(body.indexOf('Repeated') + 3));
+  });
+
   it('styles the source without changing it', () => {
     const body = '# Light\n\n- **Glucose**: energy\n\n```\n**not bold**\n```\n';
     setup(createNote({ title: 'Cells', body }).id);
