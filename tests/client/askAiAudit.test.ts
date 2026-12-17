@@ -73,7 +73,7 @@ describe('audit probes: stream reader', () => {
     })();
     expect(text).toBe('Hel');
     expect(err).toBeInstanceOf(AiError);
-    expect((err as Error).message).toMatch(/Couldn't reach OpenAI/);
+    expect((err as Error).message).toBe('Connection dropped mid-reply.');
   });
 });
 
