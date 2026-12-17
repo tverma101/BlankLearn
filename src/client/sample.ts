@@ -1,33 +1,28 @@
-/** Starter feedback: rich biology Markdown with emphasis, lists and LaTeX math. */
-export const SAMPLE_TITLE = 'Cellular respiration — tutor feedback';
+/** Starter notes: a short biology topic with clear key terms, a formula and LaTeX math. */
+export const SAMPLE_TITLE = 'Cellular respiration';
 
-export const SAMPLE_MARKDOWN = `# Cellular respiration feedback
+export const SAMPLE_MARKDOWN = `# Cellular respiration
 
-First, notice what **did** stick: why $\\text{ATP}$ is unstable for long-term storage, the OIL RIG trick, how fermentation recycles $\\text{NADH}$ back to $\\text{NAD}^+$, and how anaerobic respiration differs from fermentation.
+Cellular respiration is how cells release the energy stored in glucose and save it as $\\text{ATP}$.
 
-## 1. Exergonic + catabolic vs. endergonic + anabolic
+## Key terms
 
-- **Exergonic** means energy is released.
-- **Catabolic** reactions break larger molecules into smaller pieces.
-- **Endergonic** means energy enters the process.
-- **Anabolic** reactions build larger molecules.
+- **ATP** is the molecule cells use to carry energy for immediate use.
+- **Glycolysis** is the first stage, splitting one glucose into two pyruvate in the cytoplasm.
+- **Pyruvate oxidation** is the step that turns pyruvate into acetyl-CoA inside the mitochondrion.
+- **Krebs cycle** is the loop that strips electrons from acetyl-CoA and releases carbon dioxide.
+- **Electron transport chain** is the set of membrane proteins that pass electrons along and pump protons.
+- **Oxidative phosphorylation** is the stage that makes most of the ATP, about 32 molecules per glucose.
+- **NADH** is the electron carrier that brings high-energy electrons to the chain.
+- **Oxygen** is the final electron acceptor, combining with hydrogen to form water.
+- **Fermentation** is the backup pathway that keeps glycolysis running when there is no oxygen.
+- **Catabolism** is the breaking of large molecules into smaller ones, releasing energy.
+- **Anabolism** is the building of large molecules from smaller ones, using energy.
+- **Mitochondria** are the organelles where the later stages of respiration happen.
 
-When a cell breaks down glucose during cellular respiration, the process is exergonic and catabolic. When a plant builds glucose from sunlight during photosynthesis, the process is endergonic and anabolic.
+## The overall equation
 
-## 2. $\\text{NADH}$ vs. $\\text{NADP}^+$
+$$\\text{C}_6\\text{H}_{12}\\text{O}_6 + 6\\,\\text{O}_2 \\rightarrow 6\\,\\text{CO}_2 + 6\\,\\text{H}_2\\text{O} + \\text{energy}$$
 
-Check for the **P**: it means **photosynthesis**. The plus sign means the carrier is missing electrons, while the H means it is holding electrons and hydrogen, so the full, high-energy carrier in cellular respiration is $\\text{NADH}$.
-
-## 3. ATP yield by stage
-
-1. Glycolysis splits glucose in half and makes about **2 ATP**.
-2. Pyruvate oxidation prepares pyruvate and makes **0 ATP** directly.
-3. The Krebs cycle finishes dismantling carbon fragments.
-4. Oxidative phosphorylation is the ATP jackpot, roughly **32–34 ATP**.
-
-## 4. What oxygen becomes
-
-Oxygen sits at the end of the electron transport chain as the final electron acceptor and forms **water** ($\\text{H}_2\\text{O}$).
-
-> Rule of thumb: if energy is released and molecules are broken down, say **exergonic and catabolic**; if energy is stored and molecules are built, say **endergonic and anabolic**.
+One glucose in, carbon dioxide and water out, with about 36 ATP saved in all.
 `;

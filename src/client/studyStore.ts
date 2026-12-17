@@ -24,7 +24,9 @@ export type RecallDraft = {
   recalled?: string[];
 };
 
-export type AttemptMode = 'notes' | 'learn' | 'test' | 'review' | 'recall' | 'arcade' | 'blocks' | ScoredGameId;
+/** Retired games: their past sittings stay in the history with their names. */
+export type RetiredGameId = 'arcade' | 'blocks' | 'bonds' | 'helix';
+export type AttemptMode = 'notes' | 'learn' | 'test' | 'review' | 'recall' | RetiredGameId | ScoredGameId;
 /** How a recall attempt was checked: deterministically, or with the learner's own AI. */
 export type AttemptCheck = 'local' | 'ai';
 /** One graded sitting. Missed holds card ids only, never answer text. */
@@ -47,7 +49,7 @@ export type SetProgress = {
   blocksBest?: number | null;
   /** Best memory game time, in tenths of a second. Optional so older stored progress keeps its exact shape. */
   memoryBest?: number | null;
-  /** Best score per newer game (Bonds, Crossword, …); a bigger score wins. Absent until one is played. */
+  /** Best score per newer game (Crossword, …); a bigger score wins. Absent until one is played. */
   gameBest?: Partial<Record<ScoredGameId, number>>;
   /** Number of cards when last opened, for the library's progress line. */
   cardCount: number | null;
@@ -124,7 +126,7 @@ function reviewOf(value: unknown): Record<string, ReviewItem> {
 
 function attemptsOf(value: unknown): Attempt[] {
   if (!Array.isArray(value)) return [];
-  const modes: AttemptMode[] = ['notes', 'learn', 'test', 'review', 'recall', 'arcade', 'blocks', ...SCORED_GAMES];
+  const modes: AttemptMode[] = ['notes', 'learn', 'test', 'review', 'recall', 'arcade', 'blocks', 'bonds', 'helix', ...SCORED_GAMES];
   return value
     .filter(
       (a): a is Attempt =>

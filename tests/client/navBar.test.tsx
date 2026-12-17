@@ -19,11 +19,7 @@ function sidebarProps(overrides: Partial<SidebarProps> = {}): SidebarProps {
     recent: [],
     totalDue: 0,
     reviewOpen: false,
-    generationInput: null,
-    quizTitle: '',
     showSet: false,
-    blanksLength: 0,
-    answeredCount: 0,
     apiOnline: true,
     theme: 'light',
     toggleTheme: vi.fn(),
@@ -36,9 +32,7 @@ function sidebarProps(overrides: Partial<SidebarProps> = {}): SidebarProps {
     openSettings: vi.fn(),
     setPaletteOpen: vi.fn(),
     goTo: vi.fn(),
-    openReview: vi.fn(),
     openFolder: vi.fn(),
-    openMode: vi.fn(),
     ...overrides
   };
 }
@@ -107,37 +101,32 @@ describe('the active rail button inside restored folder cycles (W3-10)', () => {
 });
 
 describe('the phone bottom bar', () => {
-  it('has Home, Study, Games, Library and Ask AI tabs; More opens a sheet that closes with Escape and gives focus back', async () => {
+  it('has Home, Study, Library and Ask AI tabs; More opens a sheet that closes with Escape and gives focus back', async () => {
     const props = sidebarProps({ phoneBar: true });
     render(<Sidebar {...props} />);
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    for (const name of ['Home', 'Study', 'Games', 'Library', 'Ask AI', 'More']) {
+    for (const name of ['Home', 'Study', 'Library', 'Ask AI', 'More']) {
       expect(within(nav).getByRole('button', { name })).toBeTruthy();
     }
     expect(within(nav).queryByRole('button', { name: 'Review' })).toBeNull();
+    expect(within(nav).queryByRole('button', { name: 'Games' })).toBeNull();
     expect(within(nav).queryByRole('button', { name: 'Progress' })).toBeNull();
     expect(within(nav).queryByRole('button', { name: 'Make with AI' })).toBeNull();
 
-    // The More sheet carries the rest: Review, Progress, the content homes, Settings and Go to….
+    // The More sheet carries the rest: Progress, Settings and Go to…. Review is on Study, and the
+    // per-type lists are filters on Library, so neither has a button of its own.
     const moreTab = within(nav).getByRole('button', { name: 'More' });
     fireEvent.click(moreTab);
     const moreSheet = screen.getByRole('dialog', { name: 'More' });
     expect(moreTab.getAttribute('aria-expanded')).toBe('true');
-    expect(within(moreSheet).getByRole('button', { name: 'Review' })).toBeTruthy();
-    expect(within(moreSheet).getByRole('button', { name: 'Progress' })).toBeTruthy();
-    expect(within(moreSheet).getByRole('button', { name: 'Notes' })).toBeTruthy();
-    expect(within(moreSheet).getByRole('button', { name: 'Flashcards' })).toBeTruthy();
-    expect(within(moreSheet).getByRole('button', { name: 'Quizzes' })).toBeTruthy();
-    expect(within(moreSheet).getByRole('button', { name: 'Presentations' })).toBeTruthy();
-    expect(within(moreSheet).getByRole('button', { name: 'Settings' })).toBeTruthy();
-    expect(within(moreSheet).getByRole('button', { name: 'Go to…' })).toBeTruthy();
-    await waitFor(() => expect(document.activeElement).toBe(within(moreSheet).getByRole('button', { name: 'Review' })));
+    expect([...moreSheet.querySelectorAll('[data-sheet-item]')].map((b) => b.textContent)).toEqual(['Progress', 'Settings', 'Go to…']);
+    await waitFor(() => expect(document.activeElement).toBe(within(moreSheet).getByRole('button', { name: 'Progress' })));
     // Tab wraps inside the sheet instead of leaving it.
     (within(moreSheet).getByRole('button', { name: 'Close' }) as HTMLElement).focus();
     fireEvent.keyDown(within(moreSheet).getByRole('button', { name: 'Close' }), { key: 'Tab' });
-    expect(document.activeElement).toBe(within(moreSheet).getByRole('button', { name: 'Review' }));
+    expect(document.activeElement).toBe(within(moreSheet).getByRole('button', { name: 'Progress' }));
     // Escape closes and focus returns to the More tab.
-    fireEvent.keyDown(within(moreSheet).getByRole('button', { name: 'Review' }), { key: 'Escape' });
+    fireEvent.keyDown(within(moreSheet).getByRole('button', { name: 'Progress' }), { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(moreTab);
 

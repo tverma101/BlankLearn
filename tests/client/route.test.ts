@@ -18,8 +18,7 @@ describe('hash routes', () => {
       { view: 'set', setId: 'be613332', mode: 'flashcards' },
       { view: 'set', setId: '0000abcd', mode: 'match' },
       { view: 'set', setId: '0000abcd', mode: 'memory' },
-      { view: 'set', setId: '0000abcd', mode: 'arcade' },
-      { view: 'set', setId: '0000abcd', mode: 'blocks' }
+      { view: 'set', setId: '0000abcd', mode: 'crossword' }
     ];
     for (const route of routes) expect(parseRoute(routeHash(route))).toEqual(route);
   });

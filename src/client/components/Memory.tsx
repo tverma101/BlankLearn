@@ -12,6 +12,7 @@ import {
 import Md from './Md';
 import { formatTenths } from '../modes';
 import { useVisibleStopwatch } from './useVisibleInterval';
+import { GameStart, RulesButton } from './GameRules';
 import '../styles/memory.css';
 
 /** How long a wrong pair stays face up before it flips back. */
@@ -28,7 +29,7 @@ const columnsOf = (grid: HTMLElement): number => {
   return tracks.length || COLS;
 };
 
-/** Card text as an accessible name, without Markdown markers (as Arcade names its options). */
+/** Card text as an accessible name, without Markdown markers. */
 const plainText = (text: string) => text.replace(/[*_`$]/g, '').replace(/\s+/g, ' ').trim();
 
 type Props = {
@@ -36,6 +37,8 @@ type Props = {
   /** Best time for this set, in tenths of a second. */
   best: number | null;
   onFinish: (tenths: number) => void;
+  /** Leave the game for the set's home. */
+  onExit?: () => void;
   /** Injected for tests; defaults to Math.random. */
   random?: () => number;
 };
@@ -46,7 +49,7 @@ type Props = {
  * Pairs are on the client by design (SEC-1: game mode, like Match), but a
  * face-down tile only exposes text when it has earned a definition preview.
  */
-export default function Memory({ cards, best, onFinish, random = Math.random }: Props) {
+export default function Memory({ cards, best, onFinish, onExit, random = Math.random }: Props) {
   const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
   const [pairChoice, setPairChoice] = useState(MEMORY_DEFAULT_PAIRS);
   const [tiles, setTiles] = useState<MemoryTile[]>([]);
@@ -193,54 +196,46 @@ export default function Memory({ cards, best, onFinish, random = Math.random }: 
     );
   }
 
-  if (phase === 'ready' || phase === 'done') {
+  const pairsChoice = canLarge && (
+    <fieldset className="memory-pairs">
+      <legend>Pairs</legend>
+      {[MEMORY_DEFAULT_PAIRS, MEMORY_MAX_PAIRS].map((count) => (
+        <label key={count}>
+          <input type="radio" name="memory-pairs" value={count} checked={pairChoice === count} onChange={() => setPairChoice(count)} />
+          {count} pairs
+        </label>
+      ))}
+    </fieldset>
+  );
+
+  if (phase === 'ready') {
+    return (
+      <GameStart game="memory" onStart={start} onExit={onExit} best={best === null ? null : formatTenths(best)}>
+        {pairsChoice}
+      </GameStart>
+    );
+  }
+
+  if (phase === 'done' && final) {
     return (
       <section className="memory-intro card sheet" aria-label="Memory">
-        {final ? (
-          <>
-            <p className="display-num" role="status">
-              {formatTenths(final.tenths)}
-            </p>
-            <h3 className="card-title">
-              {final.record ? 'New best time.' : `Best: ${formatTenths(best ?? final.tenths)}`}
-            </h3>
-            <p className="meta">
-              {final.moves} {final.moves === 1 ? 'move' : 'moves'} · {pairs} pairs
-            </p>
-          </>
-        ) : (
-          <>
-            <h3 className="card-title">
-              How to play
-            </h3>
-            <p className="meta">
-              Flip two tiles at a time to pair each term with its definition. Tiles that do not match flip back.
-              As you play, a few card backs may reveal their definitions.
-              {best !== null && <> Best: {formatTenths(best)}.</>}
-            </p>
-          </>
-        )}
-        {canLarge && (
-          <fieldset className="memory-pairs">
-            <legend>Pairs</legend>
-            {[MEMORY_DEFAULT_PAIRS, MEMORY_MAX_PAIRS].map((count) => (
-              <label key={count}>
-                <input
-                  type="radio"
-                  name="memory-pairs"
-                  value={count}
-                  checked={pairChoice === count}
-                  onChange={() => setPairChoice(count)}
-                />
-                {count} pairs
-              </label>
-            ))}
-          </fieldset>
-        )}
+        <p className="display-num" role="status">
+          {formatTenths(final.tenths)}
+        </p>
+        <h3 className="card-title">{final.record ? 'New best time.' : `Best: ${formatTenths(best ?? final.tenths)}`}</h3>
+        <p className="meta">
+          {final.moves} {final.moves === 1 ? 'move' : 'moves'} · {pairs} pairs
+        </p>
+        {pairsChoice}
         <div className="card-foot">
-          <button type="button" className="btn btn-primary" onClick={start} autoFocus={Boolean(final)}>
-            {final ? 'Play again' : 'Start game'}
+          <button type="button" className="btn btn-primary" onClick={start} autoFocus>
+            Play again
           </button>
+          {onExit && (
+            <button type="button" className="btn btn-outline" onClick={onExit}>
+              Done
+            </button>
+          )}
         </div>
       </section>
     );
@@ -259,6 +254,14 @@ export default function Memory({ cards, best, onFinish, random = Math.random }: 
         </span>
         <span className="meta">
           {matched.size} / {pairs} pairs · {moves} {moves === 1 ? 'move' : 'moves'}
+        </span>
+        <span className="game-bar-actions">
+          <RulesButton game="memory" />
+          {onExit && (
+            <button type="button" className="btn btn-outline btn-sm" onClick={onExit}>
+              Exit
+            </button>
+          )}
         </span>
       </div>
       <p className="sr-only" aria-live="polite">

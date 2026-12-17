@@ -118,13 +118,12 @@ describe('pickDefaultSetId', () => {
 describe('bestGameLabel', () => {
   it('reads the fastest time and the highest score across sets', () => {
     const progresses = [
-      progress({ matchBest: 52, gameBest: { bonds: 7 } as SetProgress['gameBest'], arcadeBest: 40 }),
-      progress({ matchBest: 41, gameBest: { bonds: 12 } as SetProgress['gameBest'], arcadeBest: 25 })
+      progress({ matchBest: 52, gameBest: { crossword: 7 } }),
+      progress({ matchBest: 41, gameBest: { crossword: 12 } })
     ];
     expect(bestGameLabel('match', progresses)).toBe('best 4.1s');
-    expect(bestGameLabel('bonds', progresses)).toBe('best 12');
-    expect(bestGameLabel('arcade', progresses)).toBe('best 40');
-    expect(bestGameLabel('blocks', progresses)).toBeNull();
+    expect(bestGameLabel('crossword', progresses)).toBe('best 12');
+    expect(bestGameLabel('assemble', progresses)).toBeNull();
     expect(bestGameLabel('flashcards', progresses)).toBeNull();
   });
 });

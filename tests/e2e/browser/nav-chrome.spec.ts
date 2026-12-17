@@ -6,16 +6,10 @@ test.use({ launchOptions: { args: ['--mute-audio'] } });
 
 const SIDEBAR: Array<[string, RegExp]> = [
   ['Home', /#\/$/],
-  ['Ask AI', /#\/ask$/],
-  ['Review', /#\/review$/],
   ['Study', /#\/study$/],
-  ['Games', /#\/games$/],
-  ['Progress', /#\/dashboard$/],
   ['Library', /#\/library$/],
-  ['Notes', /#\/notes$/],
-  ['Flashcards', /#\/sets$/],
-  ['Quizzes', /#\/quizzes$/],
-  ['Presentations', /#\/presentations$/],
+  ['Progress', /#\/dashboard$/],
+  ['Ask AI', /#\/ask$/],
   ['Settings', /#\/settings$/]
 ];
 
@@ -32,11 +26,14 @@ test('every sidebar item goes to its place and shows active', async ({ page }) =
   }
 });
 
-test('the Studying list in the sidebar returns to the open set', async ({ page }) => {
+test('an open set is reached through Library and the breadcrumb, not a floating sidebar item', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto(`/#/set/${BIG_SET_ID}/match`);
   const rail = page.getByRole('navigation', { name: 'Main' });
-  await rail.getByRole('button', { name: /Botany cards/ }).click();
+  await expect(rail.getByRole('button', { name: /Botany cards/ })).toHaveCount(0);
+  // The set's page lights Library, and the breadcrumb leads back to the set.
+  await expect(rail.getByRole('button', { name: /^Library/ })).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('button', { name: 'Botany cards' }).click();
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
 });
 
@@ -84,9 +81,9 @@ test('command palette: Go-to entries, Play entries and the typed set mode', asyn
   await page.keyboard.press('Control+K');
   const box = page.getByRole('combobox', { name: 'Go to a screen, set or action' });
   await expect(box).toBeVisible();
-  await box.fill('Games');
+  await box.fill('Study');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/#\/games$/);
+  await expect(page).toHaveURL(/#\/study$/);
 
   await page.getByRole('button', { name: 'Go to…' }).click();
   await box.fill('Play Memory');
@@ -136,11 +133,12 @@ test('deep links survive a reload on every main route and page titles update', a
   const routes: Array<[string, string]> = [
     ['#/library', 'Library · BlankLearn'],
     ['#/study', 'Study · BlankLearn'],
-    ['#/games', 'Games · BlankLearn'],
-    ['#/notes', 'Notes · BlankLearn'],
-    ['#/sets', 'Flashcards · BlankLearn'],
-    ['#/quizzes', 'Quizzes · BlankLearn'],
-    ['#/presentations', 'Presentations · BlankLearn'],
+    // The old Games address is Study now; the per-kind addresses are Library filters.
+    ['#/games', 'Study · BlankLearn'],
+    ['#/notes', 'Notes · Library · BlankLearn'],
+    ['#/sets', 'Flashcards · Library · BlankLearn'],
+    ['#/quizzes', 'Quizzes · Library · BlankLearn'],
+    ['#/presentations', 'Presentations · Library · BlankLearn'],
     ['#/dashboard', 'Progress · BlankLearn'],
     ['#/ask', 'Ask AI · BlankLearn'],
     [`#/set/${BIG_SET_ID}`, 'Botany cards · BlankLearn'],
@@ -163,15 +161,12 @@ test('the Progress tab title matches the Progress screen name', async ({ page })
   await expect(page).toHaveTitle('Progress · BlankLearn');
 });
 
-test('Library rows open each mode from the Study menu', async ({ page }) => {
+test('a Library row opens its set, and the set page opens each mode', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto('/#/library');
   await page.getByRole('button', { name: /Botany cards/ }).first().click();
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
-  await page.goto('/#/library');
-  await page.getByRole('button', { name: 'Study Botany cards', exact: true }).click();
-  await expect(page.getByRole('menu', { name: 'Study Botany cards', exact: true })).toBeVisible();
-  await page.getByRole('menuitem', { name: 'Memory' }).click();
+  await page.getByRole('main').getByRole('navigation', { name: 'Games' }).getByRole('button', { name: /^Memory\b/ }).click();
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/memory$`));
 });
 
@@ -212,9 +207,7 @@ test.describe('phone chrome', () => {
     await seedGamesLibrary(page);
     await page.goto('/#/');
     const bar = page.getByRole('navigation', { name: 'Main' });
-    await expect(bar.getByRole('button', { name: 'Games', exact: true })).toBeVisible();
-    await bar.getByRole('button', { name: 'Games', exact: true }).click();
-    await expect(page).toHaveURL(/#\/games$/);
+    await expect(bar.getByRole('button', { name: 'Games', exact: true })).toHaveCount(0);
     await bar.getByRole('button', { name: 'Study', exact: true }).click();
     await expect(page).toHaveURL(/#\/study$/);
     await bar.getByRole('button', { name: 'Library', exact: true }).click();
@@ -224,8 +217,8 @@ test.describe('phone chrome', () => {
     await bar.getByRole('button', { name: 'More', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'More' });
     await expect(sheet).toBeVisible();
-    await sheet.getByRole('button', { name: 'Presentations', exact: true }).click();
-    await expect(page).toHaveURL(/#\/presentations$/);
+    await sheet.getByRole('button', { name: 'Progress', exact: true }).click();
+    await expect(page).toHaveURL(/#\/dashboard$/);
   });
 
   test('primary actions stay tappable above the bottom bar', async ({ page }) => {

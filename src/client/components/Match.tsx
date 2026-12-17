@@ -3,6 +3,7 @@ import type { StudyCard } from '../../core/facts';
 import { formatTenths } from '../modes';
 import Md from './Md';
 import { useVisibleStopwatch } from './useVisibleInterval';
+import { GameStart, RulesButton } from './GameRules';
 
 export { formatTenths };
 
@@ -18,6 +19,8 @@ type Props = {
   /** Best time for this set, in tenths of a second. */
   best: number | null;
   onFinish: (tenths: number) => void;
+  /** Leave the game for the set's home. */
+  onExit?: () => void;
   /** Injected for tests; defaults to Math.random. */
   random?: () => number;
 };
@@ -56,7 +59,7 @@ function deal(cards: readonly StudyCard[], random: () => number): Tile[] {
  * Match: tap a term, then its definition. Right pairs disappear; a wrong pair
  * adds a second. Pairs are on the client by design (SEC-1: game mode).
  */
-export default function Match({ cards, best, onFinish, random = Math.random }: Props) {
+export default function Match({ cards, best, onFinish, onExit, random = Math.random }: Props) {
   const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
   const [tiles, setTiles] = useState<Tile[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -146,33 +149,26 @@ export default function Match({ cards, best, onFinish, random = Math.random }: P
     );
   }
 
-  if (phase === 'ready' || phase === 'done') {
+  if (phase === 'ready') {
+    return <GameStart game="match" onStart={start} onExit={onExit} best={best === null ? null : formatTenths(best)} />;
+  }
+
+  if (phase === 'done' && final) {
     return (
       <section className="match-intro card sheet" aria-label="Match">
-        {final ? (
-          <>
-            <p className="display-num" role="status">
-              {formatTenths(final.tenths)}
-            </p>
-            <h3 className="card-title">
-              {final.record ? 'New best time.' : `Best: ${formatTenths(best ?? final.tenths)}`}
-            </h3>
-          </>
-        ) : (
-          <>
-            <h3 className="card-title">
-              How to play
-            </h3>
-            <p className="meta">
-              Pair each term with its definition as fast as you can. A wrong pair adds one second.
-              {best !== null && <> Best: {formatTenths(best)}.</>}
-            </p>
-          </>
-        )}
+        <p className="display-num" role="status">
+          {formatTenths(final.tenths)}
+        </p>
+        <h3 className="card-title">{final.record ? 'New best time.' : `Best: ${formatTenths(best ?? final.tenths)}`}</h3>
         <div className="card-foot">
-          <button type="button" className="btn btn-primary" onClick={start} autoFocus={Boolean(final)}>
-            {final ? 'Play again' : 'Start game'}
+          <button type="button" className="btn btn-primary" onClick={start} autoFocus>
+            Play again
           </button>
+          {onExit && (
+            <button type="button" className="btn btn-outline" onClick={onExit}>
+              Done
+            </button>
+          )}
         </div>
       </section>
     );
@@ -186,6 +182,14 @@ export default function Match({ cards, best, onFinish, random = Math.random }: P
         </span>
         <span className="meta">
           {cleared.size} / {pairs} pairs{penalty > 0 && ` · +${penalty / 10}s`}
+        </span>
+        <span className="game-bar-actions">
+          <RulesButton game="match" />
+          {onExit && (
+            <button type="button" className="btn btn-outline btn-sm" onClick={onExit}>
+              Exit
+            </button>
+          )}
         </span>
       </div>
       <p className="sr-only" aria-live="polite">

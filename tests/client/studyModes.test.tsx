@@ -13,7 +13,7 @@ import { today } from '../../src/client/progress';
 import { loadRecent, saveRecent, upsertRecent } from '../../src/client/recent';
 import { clearSavedSession } from '../../src/client/storage';
 import { resetSaveHealth } from '../../src/client/saveHealth';
-import { SAMPLE_MARKDOWN } from '../../src/client/sample';
+import { FEEDBACK_MARKDOWN as SAMPLE_MARKDOWN } from '../fixtures/feedbackNotes';
 import { applyCardEdits, droppedEditCounts, extractCards } from '../../src/core/facts';
 import { buildTest, checkLearnAnswer, gradeTest, learnRound } from '../../src/core/study';
 import { makeGenerateResponse, makeGradeResponse } from './fixtures';
@@ -151,7 +151,7 @@ describe('study set page', () => {
     const modes = within(screen.getByRole('navigation', { name: 'Study modes' })).getAllByRole('button');
     expect(modes.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Fill in blanks', 'Flashcards', 'Learn', 'Test', 'Recall']);
     const games = within(screen.getByRole('navigation', { name: 'Games' })).getAllByRole('button');
-    expect(games.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Match', 'Memory', 'Bond Lab', 'Arcade', 'Blocks', 'True or false', 'Crossword', 'Helix', 'Assemble']);
+    expect(games.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Match', 'Memory', 'True or false', 'Crossword', 'Assemble']);
     // The cards and progress sit on the home, under the modes.
     expect(screen.getByRole('heading', { name: /^Cards/ })).toBeTruthy();
   });
@@ -402,7 +402,7 @@ describe('match game', () => {
     fireEvent.click(screen.getAllByRole('button').find((x) => x.textContent?.startsWith(a.definition.slice(0, 8)))!);
     expect(screen.getByText('1 / 2 pairs · +1s')).toBeTruthy();
     fireEvent.click(tile(b.term));
-    fireEvent.click(screen.getAllByRole('button').find((x) => !x.hasAttribute('disabled') && x !== tile(b.term))!);
+    fireEvent.click(screen.getAllByRole('button').find((x) => !x.hasAttribute('disabled') && x !== tile(b.term) && x.textContent !== 'How to play')!);
     expect(onFinish).toHaveBeenCalledTimes(1);
     expect(onFinish.mock.calls[0]![0]).toBeGreaterThanOrEqual(10);
     expect(screen.getByText('New best time.')).toBeTruthy();
@@ -681,8 +681,10 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     await openSet();
     const card = CARDS[1]!;
     updateStoredProgress(currentSetId(), (p) => ({ ...p, review: { [card.id]: { box: 2, due: 0, seen: 2, misses: 0 } } }));
+    // Review lives on Study: its due card leads there.
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    fireEvent.click(within(nav).getByRole('button', { name: /^Review/ }));
+    fireEvent.click(within(nav).getByRole('button', { name: /^Study/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review now' }));
     expect(await screen.findByText(/1 \/ 1 · Type the term/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/./, { selector: 'input.learn-input' }), { target: { value: plainTerm(card.term) } });
     await act(async () => {
@@ -695,16 +697,21 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     const progress = loadProgress(currentSetId());
     expect(progress.review[card.id]).toMatchObject({ box: 3, seen: 3 });
     expect(progress.attempts.at(-1)).toMatchObject({ mode: 'review', correct: 1, total: 1 });
-    // Done returns to where the learner was in the set.
+    // Done returns to where the learner came from: Study.
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.getByRole('button', { name: 'Back to Cellular respiration feedback' })).toBeTruthy();
+    await waitFor(() => expect(window.location.hash).toBe('#/study'));
   });
 
   it('says when nothing is due', async () => {
     installStudyFetch();
     render(<App />);
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Review/ }));
-    expect(await screen.findByText('Nothing due today.')).toBeTruthy();
+    act(() => {
+      window.location.hash = '#/review';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(await screen.findByText('Nothing to review yet.')).toBeTruthy();
+    // With nothing studied yet, the way on is to start studying.
+    expect(screen.getByRole('button', { name: 'Start studying' })).toBeTruthy();
   });
 });
 

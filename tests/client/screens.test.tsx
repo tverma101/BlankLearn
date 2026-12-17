@@ -11,7 +11,7 @@ import { dayOf } from '../../src/client/activity';
 import { loadRecent, recentIdFor, saveRecent, titleFromMarkdown, upsertRecent } from '../../src/client/recent';
 import { createNote, createNotes, noteStore } from '../../src/client/notes';
 import { quizStore } from '../../src/client/quizzes';
-import { SAMPLE_MARKDOWN } from '../../src/client/sample';
+import { FEEDBACK_MARKDOWN as SAMPLE_MARKDOWN } from '../fixtures/feedbackNotes';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { persist, resetSaveHealth } from '../../src/client/saveHealth';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
@@ -95,23 +95,24 @@ afterEach(cleanup);
 
 const nav = () => within(screen.getByRole('navigation', { name: 'Main' }));
 
-it('renders only the first batch of Notes search results until asked for more', async () => {
+it('renders only the first batch of library search results on the Notes filter until asked for more', async () => {
   installFetch();
   createNotes(Array.from({ length: 62 }, (_, i) => ({ title: `Biology note ${i}`, body: 'Photosynthesis review' })));
+  // #/notes is the library filtered to notes.
   history.replaceState(null, '', '/#/notes');
   render(<App />);
-  const search = await screen.findByRole('searchbox', { name: 'Search notes' });
+  const search = await screen.findByRole('searchbox', { name: 'Search library' });
   fireEvent.change(search, { target: { value: 'biology' } });
 
   expect(screen.getByText(/Showing 50 of 62 matches/)).toBeTruthy();
-  const list = screen.getByRole('list', { name: 'Notes' });
-  expect(within(list).getAllByRole('listitem')).toHaveLength(50);
+  const rows = () => document.querySelectorAll('.item-list > li');
+  expect(rows()).toHaveLength(50);
   fireEvent.click(screen.getByRole('button', { name: 'Show 12 more' }));
-  expect(within(list).getAllByRole('listitem')).toHaveLength(62);
+  expect(rows()).toHaveLength(62);
   fireEvent.change(search, { target: { value: 'biology note 61' } });
-  expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+  expect(rows()).toHaveLength(1);
   fireEvent.change(search, { target: { value: 'biology' } });
-  expect(within(list).getAllByRole('listitem')).toHaveLength(50);
+  expect(rows()).toHaveLength(50);
 });
 
 describe('dashboard', () => {

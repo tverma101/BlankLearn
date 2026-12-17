@@ -4,7 +4,7 @@ import { coerceToolArguments, describeIssues, findTool, LIMITS, prepareCall, run
 import { SET_MODE_IDS } from '../../src/client/modes';
 import { TOOLS_PROMPT } from '../../src/client/ai/chat';
 import { recentIdFor, titleFromMarkdown, type RecentQuiz } from '../../src/client/recent';
-import { SAMPLE_MARKDOWN } from '../../src/client/sample';
+import { FEEDBACK_MARKDOWN as SAMPLE_MARKDOWN } from '../fixtures/feedbackNotes';
 import type { Folder } from '../../src/client/folders';
 import type { Note } from '../../src/client/notes';
 import type { Quiz, QuizQuestion } from '../../src/client/quizzes';
@@ -619,7 +619,7 @@ describe('study tools (screen parity)', () => {
       },
       ctx
     )) as Record<string, any>;
-    expect(big.modesReady).toEqual(expect.arrayContaining(['match', 'memory', 'arcade', 'blocks', 'bonds', 'crossword', 'helix', 'truefalse', 'assemble']));
+    expect(big.modesReady).toEqual(expect.arrayContaining(['match', 'memory', 'crossword', 'truefalse', 'assemble']));
     const fromNotes = (await runTool('create_notes_set', { markdown: SAMPLE_MARKDOWN }, ctx)) as Record<string, any>;
     expect(fromNotes.setId).toBe('n07e5');
     expect(fromNotes.modesReady).toContain('memory');
@@ -845,9 +845,9 @@ describe('more AI tools', () => {
     expect(TOOLS_PROMPT).toContain('8+ distinct term/definition pairs');
     // Plain-word mappings name every game mode, and the Memory game is kept
     // apart from the memory notebook tool.
-    for (const words of ['"memory game"', '"matching game"', '"crossword"', '"chemistry bonds/puzzle pieces"', '"DNA or type the answers"', '"true or false"', '"unscramble or build the formula"'])
+    for (const words of ['"memory game"', '"matching game"', '"crossword"', '"true or false"', '"unscramble or build the formula"'])
       expect(TOOLS_PROMPT).toContain(words);
-    for (const mode of ['match', 'memory', 'crossword', 'bonds', 'helix', 'truefalse', 'assemble']) expect(TOOLS_PROMPT).toContain(mode);
+    for (const mode of ['match', 'memory', 'crossword', 'truefalse', 'assemble']) expect(TOOLS_PROMPT).toContain(mode);
     expect(TOOLS_PROMPT).toContain('not the memory notebook tool');
   });
 

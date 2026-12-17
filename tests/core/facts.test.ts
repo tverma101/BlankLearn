@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addedCardId, applyCardEdits, CLOZE_GAP, droppedEditCounts, extractCardFacts, extractCards, MAX_CARDS } from '../../src/core/facts';
-import { SAMPLE_MARKDOWN } from '../../src/client/sample';
+import { FEEDBACK_MARKDOWN as SAMPLE_MARKDOWN } from '../fixtures/feedbackNotes';
 
 describe('extractCards', () => {
   it('is deterministic: same notes, same cards, same order and ids', () => {

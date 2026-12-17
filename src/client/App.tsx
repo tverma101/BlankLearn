@@ -30,6 +30,7 @@ export { readNotesFile };
 import { modeLabel as labelForMode } from './components/StudySet';
 import PrivacyNote from './components/PrivacyNote';
 import { currentRoute, type Route } from './route';
+import { GAME_MODE_IDS } from './modes';
 import { loadProgress } from './studyStore';
 import { downloadTextFile } from './exportAnki';
 import { SAMPLE_MARKDOWN } from './sample';
@@ -42,6 +43,17 @@ import './styles/app.css';
 // Screens most visits never open load on demand, keeping the first screen's download small.
 const Assistant = lazy(() => import('./components/Assistant'));
 /** Ctrl+K's palette loads apart from the first screen, and is fetched soon after start so it opens at once. */
+/** Sidebar names for the pages Review can return to, so its exit button says where it goes. */
+const VIEW_NAME: Partial<Record<View, string>> = {
+  home: 'Home',
+  study: 'Study',
+  games: 'Study',
+  library: 'Library',
+  dashboard: 'Progress',
+  ask: 'Ask AI',
+  settings: 'Settings',
+};
+
 const loadPalette = () => import('./components/CommandPalette');
 const CommandPalette = lazy(loadPalette);
 /** The set screen also stays out of the first download and is fetched soon after start, so the first set opens at once. */
@@ -56,8 +68,6 @@ const SharedPage = lazy(() => import('./components/SharedPage'));
 const Review = lazy(() => import('./components/Review'));
 const Settings = lazy(() => import('./components/Settings'));
 const StudyHub = lazy(() => import('./components/StudyHub'));
-const GamesPage = lazy(() => import('./components/GamesPage'));
-const ContentHome = lazy(() => import('./components/ContentHome'));
 
 export default function App() {
   const [initialRoute] = useState<Route>(currentRoute);
@@ -191,7 +201,7 @@ export default function App() {
     const initialSetId = initialOpen.setId;
   const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current set';
   const modeLabel = labelForMode(mode);
-  const { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openFolder, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openQuizInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands } = useNavigation({ recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise: Boolean(initialOpen.session?.exercise), paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance });
+  const { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openFolder, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openQuizInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands } = useNavigation({ recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise: Boolean(initialOpen.session?.exercise), paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance });
   const reviewOpen = view === 'review';
   const hasExercise = Boolean(exercise);
   const showSet = view === 'set' && hasExercise;
@@ -262,6 +272,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
           ? [...libraryCrumbs(openDeck?.folderId ?? null), { label: openDeck?.title ?? 'Presentation' }]
           : [];
   /** One column for reading, writing and studying; screens you browse get more width. */
+  // A game takes the page's full width: boards and grids need room, unlike reading.
+  const inGame = showSet && (GAME_MODE_IDS as readonly string[]).includes(mode);
   const isReading = view === 'note' || view === 'quiz' || view === 'review' || (showSet && mode !== 'overview');
   const homeActive = view === 'home' || (view === 'set' && !hasExercise);
   const reviewExitLabel =
@@ -269,7 +281,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
       ? `Back to ${quizTitle}`
       : reviewReturn === 'ask'
         ? 'Back to Ask AI'
-        : `Back to ${reviewReturn === 'set' ? 'home' : reviewReturn}`;
+        : `Back to ${VIEW_NAME[reviewReturn] ?? 'Home'}`;
   // Only the first screen's summary line needs this, so skip the storage reads elsewhere.
   const activity =
     showHome && recent.length > 0 ? summarizeActivity(recent.flatMap((item) => loadProgress(item.id).attempts), day) : null;
@@ -294,10 +306,10 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
       </a>
       <div className={`stage${railOpen ? '' : ' is-rail-closed'}${iconRail ? ' is-icon-rail' : ''}${(askOpen || askRunning) && view !== 'ask' ? ' has-dock' : ''}`}>
         {/* ── Rail: brand and navigation only ─────────────────────────── */}
-        <Sidebar railOpen={railOpen} setRailOpen={setRailOpen} closeRailButtonRef={closeRailButton} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} itemId={itemId} recent={recent} totalDue={totalDue} reviewOpen={reviewOpen} generationInput={generationInput} quizTitle={quizTitle} showSet={showSet} blanksLength={blanks.length} answeredCount={answeredCount} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} newNote={newNote} newDeck={newDeck} newQuiz={newQuiz} newSet={newSet} newFolder={newFolder} notes={notes} quizzes={quizzes} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openReview={openReview} openFolder={openFolder} openMode={openMode} />
+        <Sidebar railOpen={railOpen} setRailOpen={setRailOpen} closeRailButtonRef={closeRailButton} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} itemId={itemId} recent={recent} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} newNote={newNote} newDeck={newDeck} newQuiz={newQuiz} newSet={newSet} newFolder={newFolder} notes={notes} quizzes={quizzes} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openFolder={openFolder} />
 
         {/* ── Main: one centred column ─────────────────────────────────── */}
-        <main className={view === 'ask' ? 'main is-chat' : isReading ? 'main' : 'main is-wide'} id="document-panel" tabIndex={-1}>
+        <main className={view === 'ask' ? 'main is-chat' : inGame ? 'main is-wide is-game' : isReading ? 'main' : 'main is-wide'} id="document-panel" tabIndex={-1}>
           {!railOpen && <h1 className="sr-only">BlankLearn</h1>}
           <CrumbRow crumbs={crumbs} railOpen={railOpen} openRailButtonRef={openRailButton} onOpenRail={() => setRailOpen(true)} />
 
@@ -334,9 +346,10 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               </section>
             }
           >
-            {(view === 'library' || view === 'folder') && (
+            {(view === 'library' || view === 'folder' || view === 'notes' || view === 'sets' || view === 'quizzes' || view === 'presentations') && (
               <LibraryPage
                 folderId={view === 'folder' ? itemId : null}
+                kindFilter={view === 'notes' ? 'note' : view === 'sets' ? 'set' : view === 'quizzes' ? 'quiz' : view === 'presentations' ? 'deck' : undefined}
                 sets={recent}
                 openSetId={openSetId}
                 day={day}
@@ -373,7 +386,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               />
             )}
 
-            {view === 'study' && (
+            {(view === 'study' || view === 'games') && (
               <StudyHub
                 sets={recent}
                 openSetId={openSetId}
@@ -382,50 +395,12 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 onOpenSetMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
                 onOpenNoteMode={(note, next) => void openNoteInMode(note, next)}
                 onOpenQuizMode={(quiz, next) => void openQuizInMode(quiz, next)}
+                onOpenMixMode={(source, next) => void openMixInMode(source, next)}
                 onGoReview={openReview}
-                onGoGames={() => goTo('games')}
                 onGoAsk={() => goTo('ask')}
                 onGoHome={() => goTo('home')}
-              />
-            )}
-
-            {view === 'games' && (
-              <GamesPage
-                sets={recent}
-                openSetId={openSetId}
-                day={day}
-                onOpenSetMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
-                onOpenNoteMode={(note, next) => void openNoteInMode(note, next)}
-                onOpenQuizMode={(quiz, next) => void openQuizInMode(quiz, next)}
-                onGoStudy={() => goTo('study')}
-                onGoHome={() => goTo('home')}
-                onGoAsk={() => goTo('ask')}
-              />
-            )}
-
-            {(view === 'notes' || view === 'sets' || view === 'quizzes' || view === 'presentations') && (
-              <ContentHome
-                kind={view === 'notes' ? 'note' : view === 'sets' ? 'set' : view === 'quizzes' ? 'quiz' : 'deck'}
-                sets={recent}
-                day={day}
-                onOpenNote={(id) => goTo('note', id)}
-                onOpenSet={openSet}
-                onOpenQuiz={(id) => goTo('quiz', id)}
-                onOpenDeck={(id) => goTo('deck', id)}
-                onOpenDeckMode={(deck, next) => void openDeckInMode(deck, next)}
-                onOpenSetMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
-                onOpenNoteMode={(note, next) => void openNoteInMode(note, next)}
-                onOpenQuizMode={(quiz, next) => void openQuizInMode(quiz, next)}
-                onNewNote={() => newNote()}
-                onNewSet={newSet}
-                onImport={() => {
-                  goTo('library');
-                  setImportOpen(true);
-                }}
-                onNewDeck={() => newDeck()}
-                onNewQuiz={() => newQuiz()}
-                onGoAsk={() => goTo('ask')}
-                onTrySample={() => void startQuiz(SAMPLE_MARKDOWN, DEFAULT_DIFFICULTY)}
+                onAskMake={hasAi ? ({ text, setId, context, ...attach }) => askAi(text, setId, context, { auto: true, ...attach }) : undefined}
+                onSetUpAi={() => openSettings('ai')}
               />
             )}
 
@@ -440,6 +415,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                   quizzes={quizzes}
                   onExit={closeReview}
                   exitLabel={reviewExitLabel}
+                  onPractice={() => goTo('study')}
                   onAsk={hasAi ? (text, context) => askAi(text, null, context) : undefined}
                   onOpenQuiz={(quizId) => openRoute({ view: 'quiz', quizId })}
                   onOpenSet={(set) => {
@@ -647,7 +623,6 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               onOpenQuizMode={(quiz, next) => void openQuizInMode(quiz, next)}
               onOpenDeckMode={(deck, next) => void openDeckInMode(deck, next)}
               onGoStudy={() => goTo('study')}
-              onGoGames={() => goTo('games')}
               onOpenNote={(id) => goTo('note', id)}
               onOpenQuiz={(id) => goTo('quiz', id)}
               onOpenDeck={(id) => goTo('deck', id)}

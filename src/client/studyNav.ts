@@ -122,12 +122,6 @@ export function bestGameLabel(mode: StudyModeId, progresses: readonly SetProgres
       .filter((tenths): tenths is number => tenths !== null && tenths !== undefined);
     return times.length ? `best ${formatTenths(Math.min(...times))}` : null;
   }
-  if (mode === 'arcade' || mode === 'blocks') {
-    const scores = progresses
-      .map((progress) => (mode === 'arcade' ? progress.arcadeBest : progress.blocksBest))
-      .filter((n): n is number => n !== null && n !== undefined);
-    return scores.length ? `best ${Math.max(...scores)}` : null;
-  }
   if (isScoredGame(mode)) {
     const game = mode as (typeof SCORED_GAMES)[number];
     const scores = progresses.map((progress) => progress.gameBest?.[game]).filter((n): n is number => n !== null && n !== undefined);

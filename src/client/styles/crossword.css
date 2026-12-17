@@ -38,7 +38,8 @@
    17-wide grid never pushes the page sideways on a phone. */
 .crossword-grid-wrap {
   position: relative;
-  width: min(100%, 540px);
+  /* As wide as the column allows, but short enough that the controls stay on screen. */
+  width: min(100%, 720px, max(300px, calc((100dvh - 400px) * var(--cw-ratio, 1))));
   max-width: 100%;
   margin: 0 auto;
   overflow-x: auto;

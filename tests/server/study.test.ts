@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildServer } from '../../src/server/app.js';
 import { addedCardId, extractCards, MAX_CARDS } from '../../src/core/facts.js';
 import type { LearnRound, TestAnswer, TestConfig, TestPaper, TestResult } from '../../src/core/study.js';
-import { SAMPLE_MARKDOWN } from '../../src/client/sample.js';
+import { FEEDBACK_MARKDOWN as SAMPLE_MARKDOWN } from '../fixtures/feedbackNotes.js';
 
 let app: FastifyInstance;
 const cards = extractCards(SAMPLE_MARKDOWN);

@@ -149,7 +149,7 @@ export default function SetPage(props: SetPageProps) {
   const setMeta = [
     `${setWords} ${setWords === 1 ? 'word' : 'words'}`,
     cardCount === null ? null : `${cardCount} ${cardCount === 1 ? 'card' : 'cards'}`,
-    cardCount ? `${masteredCount} mastered` : null,
+    masteredCount ? `${masteredCount} mastered` : null,
     study.progress.testBest === null ? null : `test best ${study.progress.testBest}%`,
     study.progress.matchBest === null ? null : `match best ${formatTenths(study.progress.matchBest)}`,
     study.progress.memoryBest == null ? null : `memory best ${formatTenths(study.progress.memoryBest)}`
@@ -182,7 +182,7 @@ export default function SetPage(props: SetPageProps) {
                   {quizTitle}
                 </h2>
                 <p className="meta set-meta">
-                  {cardCount ? <ProgressRing value={masteredCount} max={cardCount} /> : null}
+                  {cardCount && masteredCount ? <ProgressRing value={masteredCount} max={cardCount} /> : null}
                   {setMeta}
                 </p>
               </header>
@@ -209,7 +209,7 @@ export default function SetPage(props: SetPageProps) {
                   >
                     {editingSource ? 'Hide notes' : 'Edit notes'}
                   </button>
-                  {openSaved && <FolderPicker value={openSaved.folderId ?? null} onChange={(id) => moveSets([openSaved.id], id)} label="Folder" />}
+                  {openSaved && <FolderPicker value={openSaved.folderId ?? null} onChange={(id) => moveSets([openSaved.id], id)} />}
                   {/* Always offered: without a connection the form shows how to connect one. */}
                   <AskMenu
                     label="Ask AI about this set"
@@ -318,6 +318,7 @@ export default function SetPage(props: SetPageProps) {
                 onAsk={hasAi ? (text, context) => askAi(text, openSetId, context) : undefined}
                 ai={ai}
                 onOpenMode={openMode}
+                onExit={() => openMode('overview')}
               />
             )}
 

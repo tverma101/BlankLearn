@@ -172,44 +172,28 @@ export async function clickButtonWithText(group: Locator, text: string): Promise
   throw new Error(`no button with exact text “${text}”`);
 }
 
-/** Open a set mode from the set page's mode grid and press its start button. */
+/**
+ * Open a game on a set and start a round. The first time a game is played the
+ * rules dialog opens and its start button begins; after that (same browser)
+ * the round starts by itself.
+ */
 export async function startGameFromSetPage(page: Page, setId: string, mode: string, modeLabel: string, startLabel: RegExp): Promise<void> {
   await page.goto(`/#/set/${setId}/${mode}`);
-  const start = page.getByRole('button', { name: startLabel });
-  await expect(start, `${mode} intro start button`).toBeVisible();
-  await start.click();
+  await startRound(page, modeLabel, startLabel);
 }
 
-/** Read an Arcade/Blocks prompt term and click its definition option. Returns false when the round is over. */
-async function answerChoiceQuestion(page: Page, wrong = false): Promise<boolean> {
-  const prompt = page.locator('.game-prompt-text strong').first();
-  if ((await prompt.count()) === 0) return false;
-  const term = norm((await prompt.textContent()) ?? '');
-  const correct = DEF_BY_TERM.get(term);
-  if (!correct) throw new Error(`unknown prompt term “${term}”`);
-  const options = page.locator('.game-options button');
-  const count = await options.count();
-  if (count === 0) return false;
-  // During the feedback beat the options are disabled; wait them out instead of clicking through.
-  if (!(await options.first().isEnabled().catch(() => false))) {
-    await page.waitForTimeout(300);
-    return true;
+/** Press the first-time rules dialog's start button if it is open; a returning player's round has already begun. */
+export async function startRound(page: Page, modeLabel: string, startLabel: RegExp = /^Start (game|round)$/): Promise<void> {
+  const rules = page.getByRole('dialog', { name: modeLabel });
+  const game = page.getByRole('region', { name: modeLabel });
+  await expect(rules.or(game).first(), `${modeLabel} rules or round`).toBeVisible();
+  if (await rules.isVisible()) {
+    await rules.getByRole('button', { name: startLabel }).click();
+    await expect(rules).toBeHidden();
   }
-  let picked = -1;
-  for (let i = 0; i < count; i++) {
-    const label = (await options.nth(i).getAttribute('aria-label')) ?? '';
-    const text = norm(label.replace(/^Answer \d+: /, ''));
-    if (wrong ? text !== norm(correct) : text === norm(correct)) {
-      picked = i;
-      break;
-    }
-  }
-  if (picked < 0) throw new Error(`no ${wrong ? 'wrong' : 'right'} option for “${term}”`);
-  await options.nth(picked).click();
-  return true;
 }
 
-/* ── the nine game drivers: each plays a full round to the finish screen ── */
+/* ── the five game drivers: each plays a full round to the finish screen ── */
 
 /** Match: read each tile, tap the term then its definition. */
 export async function playMatch(page: Page): Promise<void> {
@@ -242,56 +226,6 @@ export async function playMemory(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible();
 }
 
-/** Arcade: read the falling term, pick its definition, for the whole round. */
-export async function playArcade(page: Page): Promise<void> {
-  for (let guard = 0; guard < 80; guard++) {
-    if (await page.getByRole('button', { name: 'Play again' }).isVisible().catch(() => false)) break;
-    if (!(await answerChoiceQuestion(page))) break;
-    await page.waitForTimeout(150);
-  }
-  await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible();
-}
-
-/** Blocks: answer right to earn a piece, then drop it in a cycling column. */
-export async function playBlocks(page: Page): Promise<void> {
-  let col = 0;
-  for (let guard = 0; guard < 120; guard++) {
-    if (await page.getByRole('button', { name: 'Play again' }).isVisible().catch(() => false)) break;
-    const dropBtn = page.getByRole('button', { name: new RegExp(`Drop piece in column ${col + 1}$`) });
-    if (await dropBtn.isVisible().catch(() => false)) {
-      await dropBtn.click();
-      col = (col + 1) % 8;
-      continue;
-    }
-    if (!(await answerChoiceQuestion(page))) break;
-    await page.waitForTimeout(120);
-  }
-  await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible();
-}
-
-/** Bond Lab (calm): join matching bench pieces by card id until the heat finishes the round. */
-export async function playBonds(page: Page): Promise<void> {
-  const bench = page.locator('.bond-piece');
-  const raiseHeat = page.getByRole('button', { name: /^Raise heat by / });
-  for (let guard = 0; guard < 120; guard++) {
-    if (await page.getByRole('button', { name: 'Play again' }).isVisible().catch(() => false)) break;
-    const ids = await bench.evaluateAll((els) => els.map((el) => el.getAttribute('data-card-id')));
-    if (ids.length < 2) {
-      // Calm mode waits for the learner to raise the heat, even with no loose pieces.
-      if (await raiseHeat.isVisible()) await raiseHeat.click();
-      else await page.waitForTimeout(200);
-      continue;
-    }
-    const firstId = ids[0];
-    const mate = ids.findIndex((id, i) => i > 0 && id === firstId);
-    if (mate < 0) throw new Error('bench piece without a mate');
-    await bench.nth(0).click();
-    await bench.nth(mate).click();
-    await page.waitForTimeout(80);
-  }
-  await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible();
-}
-
 /** Crossword: click each clue, type its known term, then finish. */
 export async function playCrossword(page: Page): Promise<void> {
   const clues = page.locator('.crossword-clue-list .crossword-clue');
@@ -308,25 +242,6 @@ export async function playCrossword(page: Page): Promise<void> {
     await page.waitForTimeout(60);
   }
   await page.getByRole('button', { name: "I'm done" }).click();
-  await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible();
-}
-
-/** Helix: read the definition, type its term, press Enter. */
-export async function playHelix(page: Page): Promise<void> {
-  const input = page.getByLabel('Type the term');
-  for (let guard = 0; guard < 40; guard++) {
-    if (await page.getByRole('button', { name: 'Play again' }).isVisible().catch(() => false)) break;
-    if (!(await input.isVisible().catch(() => false))) {
-      await page.waitForTimeout(200);
-      continue;
-    }
-    const def = await textOf(page.locator('.helix-definition'));
-    const term = TERM_BY_DEF.get(def);
-    if (!term) throw new Error(`unknown Helix definition “${def}”`);
-    await input.fill(term);
-    await page.keyboard.press('Enter');
-    await page.waitForTimeout(120);
-  }
   await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible();
 }
 
@@ -394,5 +309,3 @@ export async function playAssemble(page: Page): Promise<void> {
   }
   await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible();
 }
-
-export { answerChoiceQuestion };

@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Review, { type ReviewSet } from '../../src/client/components/Review';
-import { SAMPLE_MARKDOWN } from '../../src/client/sample';
+import { FEEDBACK_MARKDOWN as SAMPLE_MARKDOWN } from '../fixtures/feedbackNotes';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { today } from '../../src/client/progress';
 import { createQuiz, dueQuizQuestions, quizStore, recordQuizOutcomes, type Quiz } from '../../src/client/quizzes';
@@ -207,7 +207,7 @@ describe('review loading (#198)', () => {
   it('still says nothing is due when every request succeeds', async () => {
     installCardsFetch(new Set());
     renderReview([SET_A]);
-    expect(await screen.findByText('Nothing due today.')).toBeTruthy();
+    expect(await screen.findByText(/^(Nothing to review yet|All caught up)\.$/)).toBeTruthy();
     expect(screen.queryByText("Couldn't load your review cards.")).toBeNull();
   });
 });
@@ -309,7 +309,7 @@ describe('review quiz questions (#281)', () => {
     const quiz = makeDueQuiz(today());
     installCardsFetch(new Set());
     renderReview([SET_A], { quizzes: quizStore.all() });
-    expect(await screen.findByText('Next review tomorrow.')).toBeTruthy();
+    expect(await screen.findByText(/Your next review is tomorrow\./)).toBeTruthy();
     expect(screen.queryByText('Which organelle makes ATP?')).toBeNull();
   });
 
@@ -318,7 +318,7 @@ describe('review quiz questions (#281)', () => {
     quizStore.remove(quiz.id);
     installCardsFetch(new Set());
     renderReview([SET_A], { quizzes: quizStore.all() });
-    expect(await screen.findByText('Nothing due today.')).toBeTruthy();
+    expect(await screen.findByText(/^(Nothing to review yet|All caught up)\.$/)).toBeTruthy();
     expect(screen.queryByText('Which organelle makes ATP?')).toBeNull();
   });
 });
@@ -514,8 +514,8 @@ describe('review quiz shuffle, keys and override', () => {
       })
     );
     renderReview([prose]);
-    expect(await screen.findByText('Nothing due today.')).toBeTruthy();
-    expect(screen.queryByText(/Next review today/)).toBeNull();
+    expect(await screen.findByText(/^(Nothing to review yet|All caught up)\.$/)).toBeTruthy();
+    expect(screen.queryByText(/next review is today/)).toBeNull();
     // The orphaned row is retired, so the set no longer counts as due anywhere.
     expect(loadProgress(prose.id).review[CARDS[0]!.id]).toBeUndefined();
   });

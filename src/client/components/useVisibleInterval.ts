@@ -1,5 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 
+/** How many game-rules dialogs are open over a round: while any is, game clocks stop as if the tab were hidden. */
+let rulesOpen = 0;
+
+/**
+ * Whether a game's clock should stand still: the tab is hidden, or the
+ * learner is reading the rules mid-round. Games read this in place of
+ * document.visibilityState and listen for 'visibilitychange', which
+ * pauseGames also sends.
+ */
+export const gameHidden = (): boolean => (typeof document !== 'undefined' && document.visibilityState === 'hidden') || rulesOpen > 0;
+
+export function pauseGames(paused: boolean): void {
+  rulesOpen = Math.max(0, rulesOpen + (paused ? 1 : -1));
+  if (typeof document !== 'undefined') document.dispatchEvent(new Event('visibilitychange'));
+}
+
 /**
  * A repeating tick that only runs while the tab is visible. Hidden tabs
  * get no rendering anyway, so a 1s clock there only burns wakes (and in
@@ -48,7 +64,7 @@ export function useVisibleStopwatch(active: boolean) {
     return Math.floor((bankedMs.current + (started === null ? 0 : Math.max(0, performance.now() - started))) / 100);
   };
   const reset = () => {
-    segmentStartedAt.current = document.visibilityState === 'hidden' ? null : performance.now();
+    segmentStartedAt.current = gameHidden() ? null : performance.now();
     bankedMs.current = 0;
     setElapsed(0);
   };
@@ -56,7 +72,7 @@ export function useVisibleStopwatch(active: boolean) {
     if (!active) return;
     const onVisibility = () => {
       const started = segmentStartedAt.current;
-      if (document.visibilityState === 'hidden') {
+      if (gameHidden()) {
         if (started !== null) bankedMs.current += Math.max(0, performance.now() - started);
         segmentStartedAt.current = null;
       } else if (started === null) {

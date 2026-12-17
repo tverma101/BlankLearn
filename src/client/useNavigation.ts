@@ -14,6 +14,7 @@ import { clearProgress } from './studyStore';
 import { canonicalSetId, type RecentQuiz } from './recent';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
 import { SAMPLE_MARKDOWN } from './sample';
+import { loadMixes, mixItems, mixKey, mixMarkdown, mixTitle, rememberMix, type MixSource } from './studyMix';
 import { hasHash, idForSource, MOD_KEY, routeItem, SAMPLE_ID, type Theme, type View } from './appShared';
 import type { Appearance } from './settings';
 
@@ -230,6 +231,27 @@ export function useNavigation(deps: UseNavigationDeps) {
   };
   const makeSetFromNote = (note: Note) => openNoteInMode(note, 'overview');
   /**
+   * Study a whole folder or several picked notes and sets as one set: the
+   * set this same pick made before is refreshed in place (keeping its
+   * progress), otherwise a new one is saved, in the folder for a folder.
+   */
+  const openMixInMode = async (source: MixSource, target: Mode) => {
+    const items = mixItems(source, notes, recentRef.current, folders);
+    const built = mixMarkdown(mixTitle(source, items, folders), items);
+    if ('error' in built) {
+      showToast({ text: built.error });
+      return;
+    }
+    const remembered = loadMixes()[mixKey(source)];
+    const old = remembered ? recentRef.current.find((item) => item.id === canonicalSetId(recentRef.current, remembered)) : undefined;
+    const same = old && old.sourceMarkdown === built.markdown;
+    const setId = idForSource(recentRef.current, built.markdown, old?.id);
+    const isNew = !recentRef.current.some((item) => item.id === setId);
+    if (!(await startQuiz(built.markdown, old?.difficulty ?? DEFAULT_DIFFICULTY, same ? old?.overrides : undefined, target, setId))) return;
+    if (!old && isNew && source.kind === 'folder') moveSets([setId], source.folderId);
+    rememberMix(source, setId);
+  };
+  /**
    * Study a quiz as flashcards: reuse the card set already made from it when
    * there is one (the same conversion the AI's create_set_from_quiz uses),
    * otherwise make it on this first tap, then open the mode.
@@ -359,12 +381,11 @@ export function useNavigation(deps: UseNavigationDeps) {
   useEffect(() => {
     let title = 'BlankLearn';
     if (view === 'library') title = 'Library · BlankLearn';
-    else if (view === 'study') title = 'Study · BlankLearn';
-    else if (view === 'games') title = 'Games · BlankLearn';
-    else if (view === 'notes') title = 'Notes · BlankLearn';
-    else if (view === 'sets') title = 'Flashcards · BlankLearn';
-    else if (view === 'quizzes') title = 'Quizzes · BlankLearn';
-    else if (view === 'presentations') title = 'Presentations · BlankLearn';
+    else if (view === 'study' || view === 'games') title = 'Study · BlankLearn';
+    else if (view === 'notes') title = 'Notes · Library · BlankLearn';
+    else if (view === 'sets') title = 'Flashcards · Library · BlankLearn';
+    else if (view === 'quizzes') title = 'Quizzes · Library · BlankLearn';
+    else if (view === 'presentations') title = 'Presentations · Library · BlankLearn';
     else if (view === 'folder') title = `${folders.find((f) => f.id === itemId)?.name ?? 'Library'} · BlankLearn`;
     else if (view === 'note') {
       const found = notes.find((n) => n.id === itemId);
@@ -386,14 +407,13 @@ export function useNavigation(deps: UseNavigationDeps) {
     open ? [
         { id: 'go-home', label: 'Home', group: 'Go to', keywords: 'new set paste notes quiz', run: () => goTo('home') },
         { id: 'go-ask', label: 'Ask AI', group: 'Go to', keywords: 'chat assistant', run: () => goTo('ask') },
-        { id: 'go-study', label: 'Study', group: 'Go to', keywords: 'flashcards learn test recall blanks practise', run: () => goTo('study') },
-        { id: 'go-games', label: 'Games', group: 'Go to', keywords: 'play match memory arcade blocks crossword helix', run: () => goTo('games') },
+        { id: 'go-study', label: 'Study', group: 'Go to', hint: totalDue ? `${totalDue} due` : undefined, keywords: 'flashcards learn test recall blanks practise games play match memory crossword true false assemble', run: () => goTo('study') },
         { id: 'go-dashboard', label: 'Progress', group: 'Go to', keywords: 'dashboard streak goal stats', run: () => goTo('dashboard') },
         { id: 'go-library', label: 'Library', group: 'Go to', hint: recent.length ? `${recent.length} sets` : undefined, run: () => goTo('library') },
-        { id: 'go-notes', label: 'Notes', group: 'Go to', keywords: 'write saved notes', run: () => goTo('notes') },
-        { id: 'go-sets', label: 'Flashcards', group: 'Go to', keywords: 'card sets decks study sets', run: () => goTo('sets') },
-        { id: 'go-quizzes', label: 'Quizzes', group: 'Go to', keywords: 'multiple choice test questions', run: () => goTo('quizzes') },
-        { id: 'go-presentations', label: 'Presentations', group: 'Go to', keywords: 'slides deck present', run: () => goTo('presentations') },
+        { id: 'go-notes', label: 'Library: Notes', group: 'Go to', keywords: 'write saved notes', run: () => goTo('notes') },
+        { id: 'go-sets', label: 'Library: Flashcards', group: 'Go to', keywords: 'card sets decks study sets', run: () => goTo('sets') },
+        { id: 'go-quizzes', label: 'Library: Quizzes', group: 'Go to', keywords: 'multiple choice test questions', run: () => goTo('quizzes') },
+        { id: 'go-presentations', label: 'Library: Presentations', group: 'Go to', keywords: 'slides deck present', run: () => goTo('presentations') },
         { id: 'go-review', label: 'Review', group: 'Go to', hint: totalDue ? `${totalDue} due` : undefined, run: openReview },
         ...(() => {
           const current = (openSetId ? recent.find((item) => item.id === openSetId) : undefined) ?? recent[0];
@@ -469,5 +489,5 @@ export function useNavigation(deps: UseNavigationDeps) {
       ]
     : [];
 
-  return { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openFolder, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openQuizInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands };
+  return { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openFolder, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openQuizInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands };
 }

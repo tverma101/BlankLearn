@@ -85,16 +85,18 @@ test('library type chips carry counts, filter by keyboard, and are remembered', 
   await expect(page.getByText('Photosynthesis set', { exact: true })).toHaveCount(0);
 });
 
-test('the phone bar has Home, Study, Games, Library and Ask AI tabs plus a More sheet', async ({ page }) => {
+test('the phone bar has Home, Study, Library and Ask AI tabs plus a More sheet', async ({ page }) => {
   await stubAudio(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await seedLibrary(page);
   await page.goto('/#/');
 
   const nav = page.getByRole('navigation', { name: 'Main' });
-  for (const name of ['Home', 'Study', 'Games', 'Library', 'Ask AI', 'More']) {
+  for (const name of ['Home', 'Study', 'Library', 'Ask AI', 'More']) {
     await expect(nav.getByRole('button', { name, exact: true })).toBeVisible();
   }
+  // Games and Review live on Study; there is no tab of their own.
+  await expect(nav.getByRole('button', { name: 'Games', exact: true })).toHaveCount(0);
   await expect(nav.getByRole('button', { name: 'Review', exact: true })).toHaveCount(0);
   await expect(nav.getByRole('button', { name: 'Make with AI' })).toHaveCount(0);
   await expect(nav.getByRole('button', { name: 'Progress' })).toHaveCount(0);
@@ -104,14 +106,10 @@ test('the phone bar has Home, Study, Games, Library and Ask AI tabs plus a More 
   await moreTab.click();
   const moreSheet = page.getByRole('dialog', { name: 'More' });
   await expect(moreSheet).toBeVisible();
-  await expect(moreSheet.getByRole('button', { name: 'Review' })).toBeVisible();
   await expect(moreSheet.getByRole('button', { name: 'Progress' })).toBeVisible();
-  await expect(moreSheet.getByRole('button', { name: 'Notes' })).toBeVisible();
-  await expect(moreSheet.getByRole('button', { name: 'Flashcards' })).toBeVisible();
-  await expect(moreSheet.getByRole('button', { name: 'Quizzes' })).toBeVisible();
-  await expect(moreSheet.getByRole('button', { name: 'Presentations' })).toBeVisible();
   await expect(moreSheet.getByRole('button', { name: 'Settings' })).toBeVisible();
   await expect(moreSheet.getByRole('button', { name: 'Go to…' })).toBeVisible();
+  await expect(moreSheet.getByRole('button', { name: 'Review' })).toHaveCount(0);
   await expect(moreTab).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');
   await expect(moreSheet).toBeHidden();

@@ -218,14 +218,13 @@ test('everything: note, set, quiz and presentation land in their homes; Undo rem
   await expect(page.getByRole('group', { name: /Create 1 study pack/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Undo' }).first()).toBeVisible();
 
-  await page.goto('/#/notes');
-  await expect(page.getByText('Energy basics notes', { exact: true })).toBeVisible();
-  await page.goto('/#/sets');
-  await expect(page.getByText('Energy basics cards', { exact: true })).toBeVisible();
-  await page.goto('/#/quizzes');
-  await expect(page.getByText('Energy basics quiz', { exact: true })).toBeVisible();
-  await page.goto('/#/presentations');
-  await expect(page.getByText('Energy basics slides', { exact: true })).toBeVisible();
+  // The pack may sit in its own folder, so find it with Library search, which looks in every folder.
+  await page.goto('/#/library');
+  await page.getByLabel('Search library').fill('Energy basics');
+  for (const title of ['Energy basics notes', 'Energy basics cards', 'Energy basics quiz', 'Energy basics slides']) {
+    await expect(libraryRegion(page).getByText(title, { exact: true })).toBeVisible();
+  }
+  await page.getByLabel('Search library').fill('');
 
   // Undo on the pack card takes the whole pack back out of the library.
   await askPage(page);

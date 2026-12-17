@@ -5,92 +5,72 @@ import { BIG_SET_ID, CARDS, DECK_ID, NOTE_ID, QUIZ_ID, TINY_SET_ID, seedGamesLib
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
 async function setCount(page: import('@playwright/test').Page): Promise<string> {
-  await page.goto('/#/sets');
-  return (await page.locator('.content-home-head .meta').textContent()) ?? '';
+  await page.goto('/#/library');
+  return (await page.locator('.lib-page .set-meta').textContent()) ?? '';
 }
 
-test('Notes home: count, search, sort and New note', async ({ page }) => {
+const filterButton = (page: import('@playwright/test').Page, name: RegExp) =>
+  page.getByRole('group', { name: 'Filter by type' }).getByRole('button', { name });
+
+test('the old per-type addresses open the Library with that type filtered', async ({ page }) => {
   await seedGamesLibrary(page);
-  await page.goto('/#/notes');
-  await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
-  await expect(page.locator('.content-home-head')).toContainText('4 notes');
-  await expect(page.getByText('Botany note')).toBeVisible();
-
-  await page.getByPlaceholder('Search notes').fill('Marine');
-  await expect(page.getByText('Marine basics')).toBeVisible();
-  await expect(page.getByText('Botany note')).toHaveCount(0);
-  await page.getByPlaceholder('Search notes').fill('');
-  await expect(page.getByText('Botany note')).toBeVisible();
-
-  await page.locator('.content-home-tools select').selectOption('az');
-  await expect(page.locator('.item-list .lead-title').first()).toHaveText('Alpha topics');
-
-  await page.getByRole('button', { name: 'New note' }).first().click();
-  await expect(page).toHaveURL(/#\/note\/[a-z0-9]+$/);
+  const cases: Array<[string, RegExp, string, string]> = [
+    ['#/notes', /^Notes \d/, 'Botany note', 'Botany cards'],
+    ['#/sets', /^Study sets \d/, 'Botany cards', 'Botany note'],
+    ['#/quizzes', /^Quizzes \d/, 'Botany quiz', 'Botany note'],
+    ['#/presentations', /^Presentations \d/, 'Plant parts', 'Botany note']
+  ];
+  for (const [hash, filter, shown, hidden] of cases) {
+    await page.goto(`/${hash}`);
+    await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
+    await expect(filterButton(page, filter)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.item-list .lead-title', { hasText: shown }).first()).toBeVisible();
+    await expect(page.locator('.item-list .lead-title', { hasText: hidden })).toHaveCount(0);
+  }
 });
 
-test('Flashcards home: count, New set goes Home to paste, Import opens the importer', async ({ page }) => {
+test('Library: search, sort, and rows open each kind of item', async ({ page }) => {
   await seedGamesLibrary(page);
-  await page.goto('/#/sets');
-  await expect(page.getByRole('heading', { name: 'Flashcards', exact: true })).toBeVisible();
-  await expect(page.locator('.content-home-head')).toContainText('2 sets');
-  await page.getByRole('button', { name: 'New set' }).first().click();
-  await expect(page).toHaveURL(/#\/$/);
-  await expect(page.locator('#feedback-input')).toBeFocused();
+  await page.goto('/#/notes');
+  await page.getByLabel('Search library').fill('Marine');
+  await expect(page.locator('.item-list .lead-title', { hasText: 'Marine basics' })).toBeVisible();
+  await expect(page.locator('.item-list .lead-title', { hasText: 'Botany note' })).toHaveCount(0);
+  await page.getByLabel('Search library').fill('');
+  await page.locator('.lib-page .sort-pick select').selectOption('az');
+  await expect(page.locator('.item-list .lead-title').first()).toHaveText('Alpha topics');
 
   await page.goto('/#/sets');
-  await page.getByRole('button', { name: 'Import cards' }).first().click();
-  await expect(page).toHaveURL(/#\/library$/);
+  await page.locator('.item-list .lead').filter({ has: page.locator('.lead-title', { hasText: /^Tiny set$/ }) }).click();
+  await expect(page).toHaveURL(new RegExp(`#/set/${TINY_SET_ID}$`));
+  await page.goto('/#/presentations');
+  await page.locator('.item-list .lead').filter({ has: page.locator('.lead-title', { hasText: /^Plant parts$/ }) }).click();
+  await expect(page).toHaveURL(new RegExp(`#/deck/${DECK_ID}$`));
+});
+
+test('Library: the New menu makes each kind, and Import opens the importer', async ({ page }) => {
+  await seedGamesLibrary(page);
+  const pickNew = async (label: string) => {
+    await page.goto('/#/library');
+    const main = page.getByRole('main');
+    await main.getByRole('button', { name: 'New', exact: true }).click();
+    await main.getByRole('menu', { name: 'New' }).getByRole('menuitem', { name: label, exact: true }).click();
+  };
+  await pickNew('Note');
+  await expect(page).toHaveURL(/#\/note\/[a-z0-9]+$/);
+  await pickNew('Presentation');
+  await expect(page).toHaveURL(/#\/deck\/[a-z0-9]+$/);
+  await expect(page.locator('#deck-title')).toBeVisible();
+  await pickNew('Import');
   await expect(page.getByRole('button', { name: 'Import set' })).toHaveAttribute('aria-expanded', 'true');
 });
 
-test('Flashcards home: a row opens the set and its Study menu opens modes', async ({ page }) => {
-  await seedGamesLibrary(page);
-  await page.goto('/#/sets');
-  await pickMode(page, 'Study Botany cards', 'Crossword');
-  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/crossword$`));
-  await page.goBack();
-  // Reopening the set you are in resumes it where you were, so open the other set's row.
-  await page.getByRole('button', { name: /^Tiny set/ }).click();
-  await expect(page).toHaveURL(new RegExp(`#/set/${TINY_SET_ID}$`));
-});
-
-test('Quizzes home: count, search and the Ask AI new action', async ({ page }) => {
-  await seedGamesLibrary(page);
-  await page.goto('/#/quizzes');
-  await expect(page.getByRole('heading', { name: 'Quizzes', exact: true })).toBeVisible();
-  await expect(page.locator('.content-home-head')).toContainText('4 quizzes');
-  await page.getByPlaceholder('Search quizzes').fill('Cell');
-  await expect(page.getByText('Cell quiz')).toBeVisible();
-  await expect(page.getByText('Botany quiz')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Ask AI to make a quiz' }).first().click();
-  await expect(page).toHaveURL(/#\/ask$/);
-});
-
-test('Presentations home: count, Present opens the deck, New presentation creates one', async ({ page }) => {
-  await seedGamesLibrary(page);
-  await page.goto('/#/presentations');
-  await expect(page.getByRole('heading', { name: 'Presentations', exact: true })).toBeVisible();
-  await expect(page.locator('.content-home-head')).toContainText('2 presentations');
-  await page.getByRole('button', { name: /Plant parts/ }).first().click();
-  await expect(page).toHaveURL(new RegExp(`#/deck/${DECK_ID}$`));
-  await page.goto('/#/presentations');
-  await page.getByRole('button', { name: 'New presentation' }).first().click();
-  await expect(page).toHaveURL(/#\/deck\/[a-z0-9]+$/);
-  await expect(page.locator('#deck-title')).toBeVisible();
-});
-
-test('per-type homes show empty states with a way to start', async ({ page }) => {
+test('an empty Library offers ways to start, from any old per-type address', async ({ page }) => {
   await stubAudio(page);
-  await page.goto('/#/notes');
-  await expect(page.getByText(/No notes yet/)).toBeVisible();
-  await page.goto('/#/sets');
-  await expect(page.getByText(/No sets yet/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Try the sample' })).toBeVisible();
-  await page.goto('/#/quizzes');
-  await expect(page.getByText(/No quizzes yet/)).toBeVisible();
-  await page.goto('/#/presentations');
-  await expect(page.getByText(/No presentations yet/)).toBeVisible();
+  for (const hash of ['#/notes', '#/sets', '#/quizzes', '#/presentations']) {
+    await page.goto(`/${hash}`);
+    await expect(page.getByText('Nothing saved yet')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try the sample' })).toBeVisible();
+  }
 });
 
 test('item pages share one pattern: breadcrumb, title, meta, actions and a Study strip', async ({ page }) => {
@@ -176,18 +156,15 @@ test('a presentation: Study these slides makes a set once and reuses it', async 
   expect(await setCount(page)).toContain('3 sets');
 });
 
-test('Home: Continue shows the most recent item and its Games menu opens one', async ({ page }) => {
+test('Home: Continue shows the most recent item, its Games menu opens one, and Study opens every way', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto('/#/');
   await expect(page.getByRole('heading', { name: /Continue: Botany cards/ })).toBeVisible();
-  await page.getByRole('button', { name: /Flashcards, learn, test, recall and fill in blanks/ }).click();
+  await page.getByRole('navigation', { name: 'Ways to study' }).getByRole('button', { name: /^Study\b/ }).click();
   await expect(page).toHaveURL(/#\/study$/);
   await page.goto('/#/');
-  await page.getByRole('button', { name: /Nine games that drill the same cards/ }).click();
-  await expect(page).toHaveURL(/#\/games$/);
-  await page.goto('/#/');
-  await pickMode(page, 'Play Botany cards', 'Helix');
-  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/helix$`));
+  await pickMode(page, 'Play Botany cards', 'Crossword');
+  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/crossword$`));
 });
 
 test('Home: start tiles, Recent opening and Clear history', async ({ page }) => {

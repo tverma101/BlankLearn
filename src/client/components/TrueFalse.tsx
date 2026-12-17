@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Poin
 import { distinctMemoryCards, gameEligible } from '../games';
 import { fromField, useCalmMode, type GameProps } from '../gameShared';
 import Md from './Md';
+import { gameHidden } from './useVisibleInterval';
+import { GameStart, RulesButton } from './GameRules';
 import {
   TRUEFALSE_MIN_CARDS,
   TRUEFALSE_REVEAL_MS,
@@ -53,6 +55,7 @@ export default function TrueFalse({
   onAnswered,
   onFinish,
   onRoundDone,
+  onExit,
   random = Math.random,
   now = Date.now,
   reducedMotion,
@@ -236,6 +239,7 @@ export default function TrueFalse({
     setResolved(null);
     setFinal(null);
     setPhase('ready');
+    onExit?.();
   };
 
   /* The claim timer: requestAnimationFrame outside calm mode, paused while
@@ -254,7 +258,7 @@ export default function TrueFalse({
         resolveRef.current(null);
         return;
       }
-      // Whole half-percents only, as in Arcade: finer steps re-render for
+      // Whole half-percents only: finer steps re-render for
       // motion nobody can see.
       const step = Math.round((remaining / timeMs) * 200);
       if (step !== shownStep.current) {
@@ -275,7 +279,7 @@ export default function TrueFalse({
      run while hidden, so it restarts its delay on return. */
   useEffect(() => {
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') {
+      if (gameHidden()) {
         if (phaseRef.current === 'playing' && !resolvedRef.current && segmentActiveRef.current) {
           elapsedRef.current += nowRef.current() - segmentStartRef.current;
           segmentActiveRef.current = false;
@@ -367,59 +371,57 @@ export default function TrueFalse({
     );
   }
 
-  if (phase === 'ready' || phase === 'done') {
-    const accuracy = final && final.total > 0 ? Math.round((final.correct / final.total) * 100) : 0;
+  const calmToggle = (
+    <button type="button" className="btn btn-outline" aria-pressed={calm} onClick={handleToggleCalm}>
+      Calm mode{calm ? ': on' : ': off'}
+    </button>
+  );
+
+  if (phase === 'ready') {
+    return (
+      <GameStart game="truefalse" onStart={start} onExit={onExit} startLabel="Start round" best={best === null ? null : String(best)}>
+        {calmToggle}
+      </GameStart>
+    );
+  }
+
+  if (phase === 'done' && final) {
+    const accuracy = final.total > 0 ? Math.round((final.correct / final.total) * 100) : 0;
     return (
       <section className={`game-intro card sheet${calm ? ' is-calm' : ''}`} aria-label="True or false">
-        {final ? (
-          <>
-            <p className="display-num" role="status">
-              {final.score}
-            </p>
-            <h3 className="card-title">
-              {final.record ? 'New best score.' : `Best: ${best ?? final.score}`}
-            </h3>
-            <p className="meta">
-              {final.correct} of {final.total} right ({accuracy}%) · best streak {final.bestStreak}
-              {final.total - final.correct > 0 && ' · missed cards are in Review tomorrow.'}
-            </p>
-            {final.missedClaims.length > 0 && (
-              <div className="tf-missed">
-                <h4 className="tf-missed-title">Worth another look</h4>
-                <ul className="tf-missed-list">
-                  {final.missedClaims.map((missed) => (
-                    <li key={missed.cardId}>
-                      <strong>
-                        <Md>{missed.term}</Md>
-                      </strong>{' '}
-                      — <Md>{missed.correctDefinition}</Md>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </>
-        ) : (
-          <>
-            <h3 className="card-title">
-              How to play
-            </h3>
-            <p className="meta">
-              Judge each pairing: stamp it <strong>VALID</strong> when the definition really belongs to the term, <strong>INVALID</strong> when it
-              does not. About half are true — the false ones use a nearby wrong definition. 100 points per right judgement, +10 per streak step
-              (up to +50), plus a speed bonus. Keys <kbd>T</kbd> and <kbd>F</kbd>, the arrow keys, or swipe the claim. Seven seconds per claim; a
-              wrong judgement or a time-out sends the term's card to Review.
-              {best !== null && <> Best: {best}.</>}
-            </p>
-          </>
+        <p className="display-num" role="status">
+          {final.score}
+        </p>
+        <h3 className="card-title">{final.record ? 'New best score.' : `Best: ${best ?? final.score}`}</h3>
+        <p className="meta">
+          {final.correct} of {final.total} right ({accuracy}%) · best streak {final.bestStreak}
+          {final.total - final.correct > 0 && ' · missed cards are in Review tomorrow.'}
+        </p>
+        {final.missedClaims.length > 0 && (
+          <div className="tf-missed">
+            <h4 className="tf-missed-title">Worth another look</h4>
+            <ul className="tf-missed-list">
+              {final.missedClaims.map((missed) => (
+                <li key={missed.cardId}>
+                  <strong>
+                    <Md>{missed.term}</Md>
+                  </strong>{' '}
+                  — <Md>{missed.correctDefinition}</Md>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         <div className="card-foot">
-          <button type="button" className="btn btn-primary" onClick={start} autoFocus={Boolean(final)}>
-            {final ? 'Play again' : 'Start round'}
+          <button type="button" className="btn btn-primary" onClick={start} autoFocus>
+            Play again
           </button>
-          <button type="button" className="btn btn-outline" aria-pressed={calm} onClick={handleToggleCalm}>
-            Calm mode{calm ? ': on' : ': off'}
-          </button>
+          {calmToggle}
+          {onExit && (
+            <button type="button" className="btn btn-outline" onClick={onExit}>
+              Done
+            </button>
+          )}
         </div>
       </section>
     );
@@ -443,6 +445,7 @@ export default function TrueFalse({
           {streak > 1 && ` · streak ${streak}`}
         </span>
         <span className="game-bar-actions">
+          <RulesButton game="truefalse" />
           <button type="button" className="btn btn-outline btn-sm" aria-pressed={calm} onClick={handleToggleCalm}>
             Calm mode{calm ? ': on' : ': off'}
           </button>

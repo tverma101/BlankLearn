@@ -1,12 +1,12 @@
 import { MODES, MODE_COLOR } from '../modeInfo';
-import { GAME_GROUPS, STUDY_MODE_IDS, type StudyModeId } from '../modes';
+import { GAME_MODE_IDS, STUDY_MODE_IDS, type StudyModeId } from '../modes';
 import NavIcon from './NavIcon';
 import '../styles/tiles.css';
 
 /**
- * The mode tiles on a set's page, the Study hub and the Games page: five study
- * modes in a row, or the nine games in three labelled columns. One component,
- * so a mode looks and sits the same wherever it is offered.
+ * The mode tiles on a set's page and the Study page: the five study modes in
+ * a row, or the games in a row of their own. One component, so a mode looks
+ * and sits the same wherever it is offered.
  */
 export type TileState = {
   /** Why the mode cannot run yet; null when it can. */
@@ -45,24 +45,9 @@ export default function ModeTiles({ kind, stateOf, onOpen }: Props) {
       </button>
     );
   };
-  if (kind === 'study') {
-    return (
-      <nav className="mode-tiles is-study" aria-label="Study modes">
-        {STUDY_MODE_IDS.map(tile)}
-      </nav>
-    );
-  }
   return (
-    <nav className="mode-tiles is-games" aria-label="Games">
-      {GAME_GROUPS.map((group) => (
-        <div key={group.id} className="mode-col" role="group" aria-labelledby={`games-${group.id}`}>
-          <h3 className="mode-col-title" id={`games-${group.id}`}>
-            {group.title}
-          </h3>
-          <p className="mode-col-about">{group.about}</p>
-          {group.modes.map(tile)}
-        </div>
-      ))}
+    <nav className="mode-tiles is-study" aria-label={kind === 'study' ? 'Study modes' : 'Games'}>
+      {(kind === 'study' ? STUDY_MODE_IDS : GAME_MODE_IDS).map(tile)}
     </nav>
   );
 }

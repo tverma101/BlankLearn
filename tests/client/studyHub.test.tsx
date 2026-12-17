@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { progressFrom, saveProgress } from '../../src/client/studyStore';
 import type { RecentQuiz } from '../../src/client/recent';
@@ -10,7 +10,7 @@ vi.mock('../../src/client/api', async (importOriginal) => ({
   fetchCards: (...args: unknown[]) => fetchCards(...args)
 }));
 
-const { default: StudyHub } = await import('../../src/client/components/StudyHub');
+const { default: StudyHub, aiMakeRequest } = await import('../../src/client/components/StudyHub');
 
 const id = (n: number) => `card_${String(n).padStart(16, '0')}`;
 const cards = Array.from({ length: 9 }, (_, i) => ({ id: id(i + 1), term: `Term ${i + 1}`, definition: `Definition ${i + 1}` }));
@@ -44,11 +44,58 @@ describe('Study hub progress', () => {
         onOpenNoteMode={() => undefined}
         onOpenQuizMode={() => undefined}
         onGoReview={() => undefined}
-        onGoGames={() => undefined}
         onGoAsk={() => undefined}
         onGoHome={() => undefined}
       />
     );
     expect(await screen.findByText('1 of 9 known')).toBeTruthy();
+  });
+});
+
+const hub = (extra: Partial<Parameters<typeof StudyHub>[0]> = {}) =>
+  render(
+    <StudyHub
+      sets={[set]}
+      openSetId={set.id}
+      day={1}
+      totalDue={0}
+      onOpenSetMode={() => undefined}
+      onOpenNoteMode={() => undefined}
+      onOpenQuizMode={() => undefined}
+      onGoReview={() => undefined}
+      onGoAsk={() => undefined}
+      onGoHome={() => undefined}
+      {...extra}
+    />
+  );
+
+describe('Study hub AI box', () => {
+  it('asks AI for a set made from what is being studied, with the focus the learner typed', () => {
+    const onAskMake = vi.fn();
+    hub({ onAskMake });
+    fireEvent.change(screen.getByRole('textbox', { name: /focus on/ }), { target: { value: 'only terms 1 to 3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Make it with AI' }));
+    expect(onAskMake).toHaveBeenCalledTimes(1);
+    const request = onAskMake.mock.calls[0]![0];
+    expect(request.setId).toBe(set.id);
+    expect(request.text).toMatch(/create_set/);
+    expect(request.text).toMatch(/Focus on: only terms 1 to 3$/);
+  });
+
+  it('points to Settings instead while no AI model is connected, and studying still works', async () => {
+    const onSetUpAi = vi.fn();
+    hub({ onSetUpAi });
+    expect(screen.queryByRole('button', { name: 'Make it with AI' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Connect an AI model/ }));
+    expect(onSetUpAi).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('1 of 9 known')).toBeTruthy();
+  });
+
+  it('hands a whole folder to AI by id, to be read with the library tools and saved back in it', () => {
+    const folders = [{ id: 'bio', name: 'Biology', color: 'cobalt' as const, parentId: null, createdAt: 1, updatedAt: 1 }];
+    const request = aiMakeRequest({ kind: 'folder', folderId: 'bio' }, '', folders, () => '');
+    expect(request).toMatchObject({ setId: null, folderId: 'bio', context: { label: 'Folder: Biology' } });
+    expect(request.context?.text).toContain('id bio');
+    expect(request.text).toMatch(/Save it in that folder\.$/);
   });
 });

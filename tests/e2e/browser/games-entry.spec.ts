@@ -1,116 +1,108 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoHorizontalScroll, pickMode } from './helpers';
-import { BIG_SET_ID, TINY_SET_ID, playMatch, seedGamesLibrary, stubAudio } from './games-helpers';
+import { BIG_SET_ID, playMatch, seedGamesLibrary, startRound, stubAudio } from './games-helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
-/** A game card on the Games page: its name leads, then the blurb (or ": <why not>" when disabled). */
+/** A game card on the Study page: its name leads, then the blurb (or ": <why not>" when disabled). */
 const gameCard = (page: Page, name: string) =>
   page.getByRole('main').getByRole('navigation', { name: 'Games' }).getByRole('button', { name: new RegExp(`^${name}\\b`) });
-/** A study-mode card on the Study hub. */
+/** A study-mode card on the Study page. */
 const modeCard = (page: Page, name: string) =>
   page.getByRole('main').getByRole('navigation', { name: 'Study modes' }).getByRole('button', { name: new RegExp(`^${name}\\b`) });
 
-test('Games page: the chooser switches the item and disabled reasons follow it', async ({ page }) => {
+/** Open "Change", tick exactly these rows, and confirm. */
+async function studyThese(page: Page, ...titles: RegExp[]): Promise<void> {
+  await page.getByRole('main').getByRole('button', { name: 'Change' }).click();
+  const picker = page.getByRole('dialog', { name: 'What do you want to study?' });
+  const ticked = picker.getByRole('checkbox', { checked: true });
+  while ((await ticked.count()) > 0) await ticked.first().uncheck();
+  for (const title of titles) await picker.getByRole('checkbox', { name: title }).check();
+  await picker.getByRole('button', { name: /^Study (this|\d+ together)$/ }).click();
+  await expect(picker).toBeHidden();
+}
+
+test('Study page: changing what is studied switches the item, and disabled reasons follow it', async ({ page }) => {
   await seedGamesLibrary(page);
-  await page.goto('/#/games');
-  await expect(page.getByRole('heading', { name: 'Games', exact: true, level: 1 })).toBeVisible();
-  await expect(page.locator('#games-item')).toHaveValue(`set:${BIG_SET_ID}`);
+  await page.goto('/#/study');
+  await expect(page.getByRole('heading', { name: 'Study', exact: true, level: 1 })).toBeVisible();
+  await expect(page.locator('.study-source-name')).toHaveText('Botany cards');
   await expect(gameCard(page, 'Memory')).toBeEnabled();
 
-  await page.locator('#games-item').selectOption(`set:${TINY_SET_ID}`);
+  await studyThese(page, /^Tiny set/);
+  await expect(page.locator('.study-source-name')).toHaveText('Tiny set');
   await expect(page.getByRole('button', { name: /Memory: Memory needs/ })).toBeDisabled();
-  await expect(page.getByRole('button', { name: /Arcade: Arcade needs/ })).toBeDisabled();
   await expect(gameCard(page, 'Match')).toBeEnabled();
 
-  await page.locator('#games-item').selectOption(`set:${BIG_SET_ID}`);
+  await studyThese(page, /^Botany cards/);
   await expect(gameCard(page, 'Memory')).toBeEnabled();
 });
 
-test('Games page: cards open the right game for the chosen set', async ({ page }) => {
+test('Study page: game cards open the right game for the chosen set', async ({ page }) => {
   await seedGamesLibrary(page);
-  await page.goto('/#/games');
-  await gameCard(page, 'Helix').click();
-  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/helix$`));
-  await expect(page.getByRole('region', { name: 'Helix' })).toBeVisible();
-  await page.goBack();
+  await page.goto('/#/study');
   await gameCard(page, 'Assemble').click();
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/assemble$`));
-  await expect(page.getByRole('region', { name: 'Assemble' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Assemble' })).toBeVisible();
+  await page.goBack();
+  await gameCard(page, 'Crossword').click();
+  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/crossword$`));
+  await expect(page.getByRole('dialog', { name: 'Crossword' })).toBeVisible();
 });
 
-test('Games page: a quiz chosen there opens its game on a made set', async ({ page }) => {
+test('Study page: a quiz chosen there opens its game on a made set, with the rules the first time', async ({ page }) => {
   await seedGamesLibrary(page);
-  await page.goto('/#/games');
-  await page.locator('#games-item').selectOption('quiz:quize2e0100');
+  await page.goto('/#/study');
+  await studyThese(page, /^Botany quiz/);
   await gameCard(page, 'Memory').click();
   await expect(page).toHaveURL(/#\/set\/[a-z0-9]+\/memory$/);
-  await expect(page.getByRole('button', { name: 'Start game' })).toBeVisible();
+  const rules = page.getByRole('dialog', { name: 'Memory' });
+  await expect(rules.getByRole('button', { name: 'Start game' })).toBeVisible();
+  // Back leaves the game instead of stranding the learner on the rules.
+  await rules.getByRole('button', { name: 'Back' }).click();
+  await expect(page).toHaveURL(/#\/set\/[a-z0-9]+$/);
 });
 
-test('Games page shows the best score after a round, like the set page does', async ({ page }) => {
+test('Study page: notes picked together are studied as one set', async ({ page }) => {
+  await seedGamesLibrary(page);
+  await page.goto('/#/study');
+  await studyThese(page, /^Botany note\s*Note$/, /^Alpha topics\s*Note$/);
+  await expect(page.locator('.study-source-name')).toHaveText('Botany note + Alpha topics');
+  await modeCard(page, 'Flashcards').click();
+  await expect(page).toHaveURL(/#\/set\/[a-z0-9]+\/flashcards$/);
+  const setUrl = page.url();
+  // Picking the same notes again reopens that set, with its progress, instead of saving another.
+  await page.goto('/#/study');
+  await studyThese(page, /^Alpha topics\s*Note$/, /^Botany note\s*Note$/);
+  await modeCard(page, 'Flashcards').click();
+  await expect(page).toHaveURL(setUrl);
+});
+
+test('Study page shows the best score after a round, like the set page does', async ({ page }) => {
   test.setTimeout(90_000);
   await seedGamesLibrary(page);
   await page.goto(`/#/set/${BIG_SET_ID}/match`);
-  await page.getByRole('button', { name: 'Start game' }).click();
+  await startRound(page, 'Match');
   // The board holds a random subset of the cards, so play whatever is dealt.
   await playMatch(page);
-  await page.goto('/#/games');
+  await page.goto('/#/study');
   await expect(gameCard(page, 'Match')).toContainText(/best \d+\.\ds/);
-});
-
-test('Study hub: due row, chooser, mode cards and the link to Games', async ({ page }) => {
-  await seedGamesLibrary(page);
-  await page.goto('/#/study');
-  await expect(page.getByRole('heading', { name: 'Study', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Review due cards' })).toBeVisible();
-  await expect(page.locator('#study-item')).toBeVisible();
-  await expect(modeCard(page, 'Recall')).toBeVisible();
-  await page.getByRole('button', { name: /^All \d+ games/ }).click();
-  await expect(page).toHaveURL(/#\/games$/);
-  await page.getByRole('button', { name: /Back to studying/ }).click();
-  await expect(page).toHaveURL(/#\/study$/);
-});
-
-test('Study hub: choosing a note makes its set on the first mode tap', async ({ page }) => {
-  await seedGamesLibrary(page);
-  await page.goto('/#/study');
-  await page.locator('#study-item').selectOption('note:notee2e0100');
-  await modeCard(page, 'Flashcards').click();
-  await expect(page).toHaveURL(/#\/set\/[a-z0-9]+\/flashcards$/);
-  await expect(page.locator('button.flash-card')).toBeVisible();
 });
 
 test('empty library: every game opens and starts with the sample cards', async ({ page }) => {
   test.setTimeout(120_000);
   await stubAudio(page);
-  const games = ['Match', 'Memory', 'Bond Lab', 'Arcade', 'Blocks', 'True or false', 'Crossword', 'Helix', 'Assemble'];
-  await page.goto('/#/games');
-  await expect(page.getByText(/every game opens with sample biology cards/)).toBeVisible();
+  const games = ['Match', 'Memory', 'True or false', 'Crossword', 'Assemble'];
+  await page.goto('/#/study');
+  await expect(page.getByText(/these open with the sample biology cards/)).toBeVisible();
   for (const game of games) await expect(gameCard(page, game)).toBeEnabled();
   for (const game of games) {
-    await page.goto('/#/games');
+    await page.goto('/#/study');
     await gameCard(page, game).click();
     await expect(page).toHaveURL(/#\/set\/sample000\/[a-z]+$/);
-    const start = page.getByRole('main').getByRole('button', { name: /^(Start|Play|Build|Begin)/ }).first();
-    await expect(start, `${game} can start`).toBeEnabled();
-    await start.click();
-    await expect(start, `${game} started`).toHaveCount(0);
+    await startRound(page, game);
+    await expect(page.getByRole('region', { name: game })).toBeVisible();
   }
-  // The sample is one ordinary set now, not a copy per game.
-  await page.goto('/#/games');
-  await expect(page.locator('#games-item option')).toHaveCount(1);
-});
-
-test('a set too small for a game points to the sample cards', async ({ page }) => {
-  await seedGamesLibrary(page);
-  await page.goto('/#/games');
-  await expect(page.getByRole('button', { name: 'Play with sample cards' })).toHaveCount(0);
-  await page.locator('#games-item').selectOption(`set:${TINY_SET_ID}`);
-  await page.getByRole('button', { name: 'Play with sample cards' }).click();
-  await expect(page.locator('#games-item')).toHaveValue('set:sample000');
-  await gameCard(page, 'Arcade').click();
-  await expect(page).toHaveURL(/#\/set\/sample000\/arcade$/);
 });
 
 test('the Games menu on Home opens a game for the most recent item', async ({ page }) => {
@@ -118,14 +110,13 @@ test('the Games menu on Home opens a game for the most recent item', async ({ pa
   await page.goto('/#/');
   await pickMode(page, 'Play Botany cards', 'Memory');
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/memory$`));
-  await expect(page.getByRole('button', { name: 'Start game' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Memory' }).getByRole('button', { name: 'Start game' })).toBeVisible();
 });
 
-test('the Games page has no sideways scroll at phone width', async ({ page }) => {
+test('the old Games address opens Study, and it has no sideways scroll at phone width', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/games');
-  await expectNoHorizontalScroll(page, 'Games page');
-  await page.goto('/#/study');
-  await expectNoHorizontalScroll(page, 'Study hub');
+  await expect(page.getByRole('heading', { name: 'Study', exact: true, level: 1 })).toBeVisible();
+  await expectNoHorizontalScroll(page, 'Study page');
 });

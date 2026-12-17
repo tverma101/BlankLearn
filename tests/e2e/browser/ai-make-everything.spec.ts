@@ -135,19 +135,12 @@ test('Everything makes all types in one job, and every mode works on the set', a
   await page.getByRole('button', { name: 'Check what I recalled' }).click();
   await expect(page.getByText(/recalled/i).first()).toBeVisible({ timeout: 15_000 });
 
-  // Arcade: start a round and pick an answer before it lands.
-  await openMode('arcade');
+  // True or false: start a round and judge the first claim.
+  await openMode('truefalse');
   await page.getByRole('button', { name: 'Start round' }).click();
-  await page.getByRole('button', { name: /^Answer 1:/ }).click();
-  await expect(page.locator('.game-feedback')).toBeVisible({ timeout: 15_000 });
-
-  // Blocks: answer a card, then drop the earned piece.
-  await openMode('blocks');
-  await page.getByRole('button', { name: 'Start game' }).click();
-  await page.getByRole('button', { name: /^Answer 1:/ }).click();
-  const dropColumn = page.getByRole('button', { name: 'Drop piece in column 1' });
-  if (await dropColumn.isVisible().catch(() => false)) await dropColumn.click();
-  await expect(page.locator('.blocks .game-score')).toBeVisible();
+  await page.getByRole('group', { name: 'Judge this claim' }).getByRole('button', { name: 'True' }).click();
+  // A judged claim shows its stamp, or the round has already moved to the next one.
+  await expect(page.locator('.tf-stamp').or(page.getByLabel(/^Claim 2 of/)).first()).toBeVisible({ timeout: 15_000 });
 
   // Review renders over the new material.
   await page.goto('/#/review');

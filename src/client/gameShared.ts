@@ -4,7 +4,7 @@ import type { ReviewOutcome } from '../core/review';
 import { clientStorage } from './collection';
 
 /**
- * What every newer game (Bonds, Crossword, Helix, True or false, Assemble)
+ * What every scored game (Crossword, True or false, Assemble)
  * gets from the set screen. Pairs are on the client by design for games
  * (docs/SECURITY_MODEL.md, game modes), as in Match and Memory.
  */
@@ -12,12 +12,14 @@ export type GameProps = {
   cards: readonly StudyCard[];
   /** Best score for this set (bigger wins), shown on the intro and done screens. */
   best: number | null;
-  /** Called once per card answered, for spaced review. Games report misses ('missed'); only a game that asks for typed recall (Crossword, Helix) may also report 'correct'. */
+  /** Called once per card answered, for spaced review. Games report misses ('missed'); only a game that asks for typed recall (Crossword) may also report 'correct'. */
   onAnswered?: (cardId: string, outcome: ReviewOutcome) => void;
   /** Called once when a round finishes, with the final score. */
   onFinish?: (score: number) => void;
   /** Called once when a round finishes, for the progress history. Missed holds card ids only. */
   onRoundDone?: (round: { correct: number; total: number; missed: string[] }) => void;
+  /** Leave the game for the set's home (Exit, Done, or Back on the first-time rules). */
+  onExit?: () => void;
   /** Injected for tests; default Math.random and Date.now. */
   random?: () => number;
   now?: () => number;

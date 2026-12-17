@@ -15,7 +15,8 @@ import {
 } from '../assemble';
 import { fromField, moveFocus, useCalmMode, type GameProps } from '../gameShared';
 import Md from './Md';
-import { useTickWhenVisible } from './useVisibleInterval';
+import { gameHidden, useTickWhenVisible } from './useVisibleInterval';
+import { GameStart, RulesButton } from './GameRules';
 import '../styles/assemble.css';
 
 type Props = GameProps & {
@@ -66,8 +67,7 @@ const revealText = (term: string): string =>
     .replace(/^__(.+)__$/s, '$1')
     .trim();
 
-const isDocumentHidden = (): boolean =>
-  typeof document !== 'undefined' && document.visibilityState === 'hidden';
+const isDocumentHidden = gameHidden;
 
 /**
  * Assemble: read the definition, then snap the term's pieces into the
@@ -82,6 +82,7 @@ export default function Assemble({
   onAnswered,
   onFinish,
   onRoundDone,
+  onExit,
   random = Math.random,
   now = Date.now,
   feedbackMs = 1100,
@@ -196,8 +197,8 @@ export default function Assemble({
     }
     // Only cards actually attempted count: the ones answered right plus
     // the ones attempted and missed (the shown card included on timeout).
-    // Cards the clock never reached are neither correct nor missed, as
-    // in Helix, instead of inflating the miss list with unseen cards.
+    // Cards the clock never reached are neither correct nor missed,
+    // instead of inflating the miss list with unseen cards.
     const missedIds = [...t.missedIds];
     const attempted = t.correctIds.length + missedIds.length;
     setFinal({ score: t.score, correct: t.correct, total: attempted, missedIds, record: t.score > (bestRef.current ?? -1) });
@@ -303,6 +304,7 @@ export default function Assemble({
     setLocked(false);
     setCue('');
     setPhase('ready');
+    onExit?.();
   };
 
   const placeTile = (uid: string): void => {
@@ -514,63 +516,60 @@ export default function Assemble({
     );
   }
 
-  if (phase === 'ready' || phase === 'done') {
-    const missedCards = final
-      ? final.missedIds.map((id) => cards.find((card) => card.id === id)).filter((card) => Boolean(card))
-      : [];
-    const accuracy = final && final.total > 0 ? Math.round((final.correct / final.total) * 100) : 0;
+  const calmToggle = (
+    <button type="button" className="btn btn-outline" aria-pressed={calm} onClick={toggleCalm}>
+      Calm mode{calm ? ': on' : ': off'}
+    </button>
+  );
+
+  if (phase === 'ready') {
+    return (
+      <GameStart game="assemble" onStart={start} onExit={onExit} startLabel="Start round" best={best === null ? null : String(best)}>
+        {calmToggle}
+      </GameStart>
+    );
+  }
+
+  if (phase === 'done' && final) {
+    const missedCards = final.missedIds.map((id) => cards.find((card) => card.id === id)).filter((card) => Boolean(card));
+    const accuracy = final.total > 0 ? Math.round((final.correct / final.total) * 100) : 0;
     return (
       <section className={`game-intro assemble-intro card sheet${calm ? ' is-calm' : ''}`} aria-label="Assemble">
-        {final ? (
+        <p className="display-num" role="status">
+          {final.score}
+        </p>
+        <h3 className="card-title">{final.record ? 'New best score.' : `Best: ${best ?? final.score}`}</h3>
+        <p className="meta">
+          {final.correct} of {final.total} assembled · {accuracy}% accuracy
+          {final.total - final.correct > 0 && ' — the rest are in Review tomorrow.'}
+        </p>
+        {missedCards.length > 0 ? (
           <>
-            <p className="display-num" role="status">
-              {final.score}
-            </p>
-            <h3 className="card-title">
-              {final.record ? 'New best score.' : `Best: ${best ?? final.score}`}
-            </h3>
-            <p className="meta">
-              {final.correct} of {final.total} assembled · {accuracy}% accuracy
-              {final.total - final.correct > 0 && ' — the rest are in Review tomorrow.'}
-            </p>
-            {missedCards.length > 0 ? (
-              <>
-                <h4 className="assemble-missed-title">Cards to revisit</h4>
-                <ul className="assemble-missed">
-                  {missedCards.map((card) => (
-                    <li key={card!.id}>
-                      <strong>
-                        <Md>{card!.term}</Md>
-                      </strong>{' '}
-                      → <Md>{card!.definition}</Md>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <p className="meta">Every card assembled. A perfect round.</p>
-            )}
+            <h4 className="assemble-missed-title">Cards to revisit</h4>
+            <ul className="assemble-missed">
+              {missedCards.map((card) => (
+                <li key={card!.id}>
+                  <strong>
+                    <Md>{card!.term}</Md>
+                  </strong>{' '}
+                  → <Md>{card!.definition}</Md>
+                </li>
+              ))}
+            </ul>
           </>
         ) : (
-          <>
-            <h3 className="card-title">
-              How to play
-            </h3>
-            <p className="meta">
-              Read the definition, then snap the pieces of its term into the rail in the right order. Tap a placed piece to
-              send it back — later cards hide decoy pieces among the real ones. Two wrong tries reveal the answer and send
-              the card to Review.
-              {best !== null && <> Best: {best}.</>}
-            </p>
-          </>
+          <p className="meta">Every card assembled. A perfect round.</p>
         )}
         <div className="card-foot">
-          <button type="button" className="btn btn-primary" onClick={start} autoFocus={Boolean(final)}>
-            {final ? 'Play again' : 'Start round'}
+          <button type="button" className="btn btn-primary" onClick={start} autoFocus>
+            Play again
           </button>
-          <button type="button" className="btn btn-outline" aria-pressed={calm} onClick={toggleCalm}>
-            Calm mode{calm ? ': on' : ': off'}
-          </button>
+          {calmToggle}
+          {onExit && (
+            <button type="button" className="btn btn-outline" onClick={onExit}>
+              Done
+            </button>
+          )}
         </div>
       </section>
     );
@@ -600,6 +599,7 @@ export default function Assemble({
           Card {index + 1} / {deck.length}
         </span>
         <span className="game-bar-actions">
+          <RulesButton game="assemble" />
           <button type="button" className="btn btn-outline btn-sm" aria-pressed={calm} onClick={toggleCalm}>
             Calm mode{calm ? ': on' : ': off'}
           </button>

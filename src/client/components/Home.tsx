@@ -44,7 +44,6 @@ type Props = {
   onOpenQuizMode?: (quiz: Quiz, mode: StudyModeId) => void;
   onOpenDeckMode?: (deck: Deck, mode: StudyModeId) => void;
   onGoStudy?: () => void;
-  onGoGames?: () => void;
   onOpenNote: (id: string) => void;
   onOpenQuiz: (id: string) => void;
   onOpenDeck: (id: string) => void;
@@ -273,34 +272,19 @@ export default function Home(props: Props) {
                   <StudyMenu gamesOnly label={`Play ${top.title}`} onOpen={openMode} className="study-chip" />
                 </div>
               </section>
-              {(props.onGoStudy || props.onGoGames) && (
+              {props.onGoStudy && (
                 <nav className="home-ways" aria-label="Ways to study">
-                  {props.onGoStudy && (
-                    <button type="button" className="home-way" onClick={props.onGoStudy}>
-                      <span className="home-way-blocks" aria-hidden="true">
-                        {STUDY_MODE_IDS.map((id) => (
-                          <span key={id} className={`mode-block ${MODE_COLOR[id]}`}>
-                            <NavIcon name={id} />
-                          </span>
-                        ))}
-                      </span>
-                      <span className="home-way-name">Study</span>
-                      <span className="meta">Flashcards, learn, test, recall and fill in blanks</span>
-                    </button>
-                  )}
-                  {props.onGoGames && (
-                    <button type="button" className="home-way" onClick={props.onGoGames}>
-                      <span className="home-way-blocks" aria-hidden="true">
-                        {GAME_MODE_IDS.map((id) => (
-                          <span key={id} className={`mode-block ${MODE_COLOR[id]}`}>
-                            <NavIcon name={id} />
-                          </span>
-                        ))}
-                      </span>
-                      <span className="home-way-name">Games</span>
-                      <span className="meta">Nine games that drill the same cards</span>
-                    </button>
-                  )}
+                  <button type="button" className="home-way" onClick={props.onGoStudy}>
+                    <span className="home-way-blocks" aria-hidden="true">
+                      {[...STUDY_MODE_IDS, ...GAME_MODE_IDS].map((id) => (
+                        <span key={id} className={`mode-block ${MODE_COLOR[id]}`}>
+                          <NavIcon name={id} />
+                        </span>
+                      ))}
+                    </span>
+                    <span className="home-way-name">Study</span>
+                    <span className="meta">Flashcards, learn, test, recall, blanks and {GAME_MODE_IDS.length} games, from any note or folder</span>
+                  </button>
                 </nav>
               )}
             </>

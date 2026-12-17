@@ -305,7 +305,7 @@ describe('BlankLearn App flow', () => {
     expect(screen.queryByText('Blank density')).toBeNull();
     // Nothing to configure before there are blanks.
     expect(screen.queryByRole('radiogroup', { name: 'Difficulty' })).toBeNull();
-    expect(screen.getByRole('navigation', { name: 'Main' }).textContent).toMatch(/^HomeAsk AIStudyReviewStudyGamesProgressLibraryLibraryNotesFlashcardsQuizzesPresentations$/);
+    expect(screen.getByRole('navigation', { name: 'Main' }).textContent).toBe('HomeStudyLibraryProgressAsk AI');
     // With no history there is no "pick up" list, only the sample bar.
     expect(screen.queryByRole('heading', { name: 'Recent' })).toBeNull();
 
@@ -326,9 +326,11 @@ describe('BlankLearn App flow', () => {
     ]);
     expect(document.querySelector('.cloze-document')?.textContent).not.toContain('⟦BL');
     expect(screen.queryByLabelText('Your notes')).toBeNull();
-    expect(screen.getByRole('navigation', { name: 'Main' }).textContent).toContain('Cellular respiration feedback');
+    // The open set is named in the breadcrumb, not as a floating item in the main nav.
+    expect(screen.getByRole('navigation', { name: 'Main' }).textContent).not.toContain('Cellular respiration');
+    expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Cellular respiration')).toBeTruthy();
     // The sample is a set like any other: it is saved, so the library can find it again.
-    expect(loadRecent().map((item) => item.title)).toEqual(['Cellular respiration feedback']);
+    expect(loadRecent().map((item) => item.title)).toEqual(['Cellular respiration']);
 
     fireEvent.change(blank1, { target: { value: 'mitochondria' } });
     fireEvent.change(blank2, { target: { value: 'oxygen' } });

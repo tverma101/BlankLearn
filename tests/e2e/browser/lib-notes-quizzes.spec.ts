@@ -482,12 +482,19 @@ test('quiz: delete asks first, then Undo brings it back', async ({ page }) => {
   await expect(library.getByText('Cell quiz', { exact: true })).toBeVisible();
 });
 
-// A learner without AI can author a quiz: New quiz on the Quizzes home opens
+/** Library → New → Quiz, the hand-made path that needs no AI. */
+async function newQuizFromLibrary(page: import('@playwright/test').Page): Promise<void> {
+  await page.goto('/#/library');
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'New', exact: true }).click();
+  await main.getByRole('menu', { name: 'New' }).getByRole('menuitem', { name: 'Quiz', exact: true }).click();
+}
+
+// A learner without AI can author a quiz: Library → New → Quiz opens
 // the question editor on one empty question, and the saved quiz plays.
 test('quiz: a learner can start a new quiz by hand, without AI', async ({ page }) => {
   await seedRich(page);
-  await page.goto('/#/quizzes');
-  await page.getByRole('main').getByRole('button', { name: 'New quiz', exact: true }).click();
+  await newQuizFromLibrary(page);
   await expect(page).toHaveURL(/#\/quiz\/[a-z0-9]+$/);
   await expect(page.getByLabel('Quiz title')).toBeVisible();
   await expect(page.getByLabel('Prompt for question 1')).toHaveValue('');
@@ -502,15 +509,14 @@ test('quiz: a learner can start a new quiz by hand, without AI', async ({ page }
   await expect(page.getByLabel('Quiz title')).toHaveValue('Hand-made quiz');
   await expect(page.locator('.quiz-meta')).toContainText('1 question');
 
-  // It is listed on the Quizzes home and in the sidebar's New menu path.
+  // It is listed in the Library under Quizzes.
   await page.goto('/#/quizzes');
   await expect(page.getByRole('main').getByText('Hand-made quiz')).toBeVisible();
 });
 
 test('titles, quiz questions and flashcards get sentence capitals as they are typed', async ({ page }) => {
   await seedRich(page);
-  await page.goto('/#/quizzes');
-  await page.getByRole('main').getByRole('button', { name: 'New quiz', exact: true }).click();
+  await newQuizFromLibrary(page);
   const title = page.getByLabel('Quiz title');
   await title.fill('');
   await title.pressSequentially('plants');

@@ -15,7 +15,7 @@ describe('the Study menu', () => {
     render(<StudyMenu label="Study Rivers" onOpen={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Study Rivers' }));
     expect(screen.getAllByRole('menuitem')).toHaveLength(STUDY_MODE_IDS.length + GAME_MODE_IDS.length);
-    expect(new Set(GAME_MODE_IDS).size).toBe(9);
+    expect(new Set(GAME_MODE_IDS).size).toBe(5);
     for (const group of GAME_GROUPS) {
       const region = screen.getByRole('group', { name: `Games: ${group.title.toLowerCase()}` });
       expect(within(region).getAllByRole('menuitem')).toHaveLength(group.modes.length);
@@ -26,10 +26,10 @@ describe('the Study menu', () => {
     const onOpen = vi.fn();
     render(<StudyMenu label="Study Rivers" onOpen={onOpen} shortfallOf={shortfallFrom(() => cards)} />);
     fireEvent.click(screen.getByRole('button', { name: 'Study Rivers' }));
-    const arcade = screen.getByRole('menuitem', { name: /^Arcade: Arcade needs 4/ });
-    expect(arcade.getAttribute('aria-disabled')).toBe('true');
-    expect(arcade.textContent).toContain('Needs 4 cards');
-    fireEvent.click(arcade);
+    const trueFalse = screen.getByRole('menuitem', { name: /^True or false: True or false needs 4/ });
+    expect(trueFalse.getAttribute('aria-disabled')).toBe('true');
+    expect(trueFalse.textContent).toContain('Needs 4 cards');
+    fireEvent.click(trueFalse);
     expect(onOpen).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Match' }));
     expect(onOpen).toHaveBeenCalledWith('match');

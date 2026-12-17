@@ -133,6 +133,8 @@ type Props = {
   onExit: () => void;
   /** Names where onExit goes, e.g. "Back to library". */
   exitLabel?: string;
+  /** With nothing due: study the cards anyway, on the Study page. */
+  onPractice?: () => void;
   onOpenSet: (set: ReviewSet) => void;
   /** Open the quiz a due question came from; without it the quiz title is plain text. */
   onOpenQuiz?: (quizId: string) => void;
@@ -146,7 +148,7 @@ type Props = {
  * a quiz question is checked here, because the learner's own quiz already
  * holds its choices and answer in this browser.
  */
-export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back', onOpenSet, onOpenQuiz, onAsk }: Props) {
+export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back', onPractice, onOpenSet, onOpenQuiz, onAsk }: Props) {
   // No frozen "today" state: a sitting that crosses midnight schedules
   // each answer against the day it was answered on.
   const [queue, setQueue] = useState<Item[] | null>(null);
@@ -408,16 +410,23 @@ export default function Review({ sets, quizzes = [], onExit, exitLabel = 'Back',
       <section className="review-empty" role="status">
         <EmptyState
           icon="check"
-          title="Nothing due today."
+          title={next === null ? 'Nothing to review yet.' : 'All caught up.'}
           actions={
-            <button type="button" className="btn btn-outline" onClick={onExit}>
-              {exitLabel}
-            </button>
+            <>
+              {onPractice && (
+                <button type="button" className="btn btn-primary" onClick={onPractice}>
+                  {next === null ? 'Start studying' : 'Practise anyway'}
+                </button>
+              )}
+              <button type="button" className="btn btn-outline" onClick={onExit}>
+                {exitLabel}
+              </button>
+            </>
           }
         >
           {next === null
-            ? 'Cards you study in flashcards, learn, tests, recall or notes — and whatever you miss in Arcade, Blocks or a quiz — come back here on a schedule: tomorrow after a miss, then 2, 4, 8 and 16 days apart as you keep getting them right.'
-            : `Next review ${formatDay(next, today())}.`}
+            ? 'Review brings back cards you have studied, on a schedule: tomorrow after a miss, then 2, 4, 8 and 16 days apart as you keep getting them right. Study a set first and its cards show up here.'
+            : `Nothing is due today. Your next review is ${formatDay(next, today())}.`}
         </EmptyState>
       </section>
     );

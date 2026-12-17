@@ -3,7 +3,7 @@ import { fetchCards } from '../api';
 import { modeShortfall, type ModeCard } from '../games';
 import { STUDY_MODE_IDS, type StudyModeId } from '../modes';
 import type { Note } from '../notes';
-import { noteMarkdown, noteTitle } from '../notes';
+import { noteMarkdown } from '../notes';
 import { loadProgress } from '../studyStore';
 import type { Quiz } from '../quizzes';
 import type { RecentQuiz } from '../recent';
@@ -21,14 +21,6 @@ export type StudyItemChoice =
   | { kind: 'set'; id: string }
   | { kind: 'note'; id: string }
   | { kind: 'quiz'; id: string };
-
-export const choiceKey = (choice: StudyItemChoice): string => `${choice.kind}:${choice.id}`;
-
-export function parseChoiceKey(key: string): StudyItemChoice | null {
-  const [kind, id] = key.split(':');
-  if ((kind === 'set' || kind === 'note' || kind === 'quiz') && id) return { kind: kind as 'set' | 'note' | 'quiz', id };
-  return null;
-}
 
 /**
  * The cards an item would study with, for readiness checks: a set's own
@@ -141,71 +133,6 @@ export function StudyStrip({ title, subject, note, onOpen, shortfallOf, actions 
         <ModeChips modes={STUDY_MODE_IDS} label={`Study ${subject}`} shortfallOf={shortfallOf} onOpen={onOpen} />
         <StudyMenu gamesOnly label={`Play ${subject}`} shortfallOf={shortfallOf} onOpen={onOpen} className="study-chip" />
       </div>
-    </div>
-  );
-}
-
-type ChooserProps = {
-  sets: readonly RecentQuiz[];
-  notes: readonly Note[];
-  quizzes: readonly Quiz[];
-  /** The built-in sample, while it is not in the library yet. */
-  sample?: RecentQuiz | null;
-  value: StudyItemChoice | null;
-  onChange: (choice: StudyItemChoice) => void;
-  id?: string;
-  label?: string;
-};
-
-/** Which set, note or quiz to study, as one labelled list. */
-export function StudyItemChooser({ sets, notes, quizzes, sample, value, onChange, id = 'study-item', label = 'Studying' }: ChooserProps) {
-  return (
-    <div className="study-chooser">
-      <label className="meta" htmlFor={id}>
-        {label}
-      </label>
-      <select
-        id={id}
-        className="model-picker study-chooser-select"
-        value={value ? choiceKey(value) : ''}
-        onChange={(event) => {
-          const next = parseChoiceKey(event.target.value);
-          if (next) onChange(next);
-        }}
-      >
-        {sets.length > 0 && (
-          <optgroup label="Flashcard sets">
-            {sets.map((set) => (
-              <option key={set.id} value={`set:${set.id}`}>
-                {set.title}
-              </option>
-            ))}
-          </optgroup>
-        )}
-        {notes.length > 0 && (
-          <optgroup label="Notes">
-            {notes.map((note) => (
-              <option key={note.id} value={`note:${note.id}`}>
-                {noteTitle(note)}
-              </option>
-            ))}
-          </optgroup>
-        )}
-        {quizzes.length > 0 && (
-          <optgroup label="Quizzes">
-            {quizzes.map((quiz) => (
-              <option key={quiz.id} value={`quiz:${quiz.id}`}>
-                {quiz.title}
-              </option>
-            ))}
-          </optgroup>
-        )}
-        {sample && (
-          <optgroup label="Sample">
-            <option value={`set:${sample.id}`}>{sample.title}</option>
-          </optgroup>
-        )}
-      </select>
     </div>
   );
 }

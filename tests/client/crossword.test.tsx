@@ -228,7 +228,7 @@ describe('Crossword play', () => {
     expect(solvedCount()).toBe(1);
 
     focusEntry(entry);
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal word' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show word' }));
     expect(solvedCount()).toBe(0);
     fireEvent.click(screen.getByRole('button', { name: /done/ }));
     expect(onAnswered).toHaveBeenCalledWith(entry.cardId, 'missed');
@@ -333,7 +333,7 @@ describe('Crossword finishing', () => {
     startGame();
     const entry = puzzle.entries[0]!;
     focusEntry(entry);
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal letter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hint' }));
     const firstCell = puzzle.cells.find((c) => c.x === entry.start.x && c.y === entry.start.y)!;
     expect(letterOf(entry.start)).toBe(firstCell.letter);
     // Finish the word by typing its remaining letters: completed, but revealed.
@@ -402,13 +402,13 @@ describe('Crossword finishing', () => {
     expect(onFinish).toHaveBeenCalledWith(100);
   });
 
-  it('Reveal word fills the word and sends it to Review as missed', () => {
+  it('Show word fills the word and sends it to Review as missed', () => {
     const puzzle = expectedPuzzle(WORD_CARDS);
     const { onAnswered } = renderGame();
     startGame();
     const entry = puzzle.entries[0]!;
     focusEntry(entry);
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal word' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show word' }));
     for (const pos of entry.cells) expect(letterOf(pos)).not.toBe('');
     fireEvent.click(screen.getByRole('button', { name: /done/ }));
     expect(onAnswered).toHaveBeenCalledWith(entry.cardId, 'missed');
@@ -479,7 +479,7 @@ describe('Crossword Tab exit (F1 regression)', () => {
     expect(notPrevented || focusOutsideGrid).toBe(true);
     // The active clue must not wrap around to the first entry.
     expect(activeLabel()).toContain(`${last.number} ${last.dir}`);
-    for (const name of [/^Check$/, /^Reveal letter$/, /^Reveal word$/, /done/, /^Exit$/]) {
+    for (const name of [/^Check$/, /^Hint$/, /^Show word$/, /done/, /^Exit$/]) {
       expect(screen.getByRole('button', { name }).tabIndex).toBeGreaterThanOrEqual(0);
     }
   });

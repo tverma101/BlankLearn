@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it } from 'vitest';
+import { MAX_SOURCE_CHARS } from '../../src/client/appShared';
+import type { Folder } from '../../src/client/folders';
+import type { Note } from '../../src/client/notes';
+import type { RecentQuiz } from '../../src/client/recent';
+import { folderAndBelow, loadMixes, mixItems, mixKey, mixMarkdown, mixTitle, rememberMix } from '../../src/client/studyMix';
+
+const folder = (id: string, name: string, parentId: string | null = null): Folder => ({ id, name, color: 'cobalt', parentId, createdAt: 1, updatedAt: 1 });
+const note = (id: string, title: string, body: string, folderId: string | null = null, setId: string | null = null): Note => ({
+  id,
+  title,
+  body,
+  folderId,
+  createdAt: 1,
+  updatedAt: 1,
+  setId
+});
+const set = (id: string, title: string, sourceMarkdown: string, folderId: string | null = null): RecentQuiz => ({
+  id,
+  title,
+  sourceMarkdown,
+  difficulty: 45,
+  blankCount: 0,
+  updatedAt: 1,
+  score: null,
+  folderId
+});
+
+const FOLDERS = [folder('bio', 'Biology'), folder('cells', 'Cells', 'bio'), folder('chem', 'Chemistry')];
+const NOTES = [
+  note('n1', 'Photosynthesis', '- **Chlorophyll** is the green pigment.', 'bio', 's1'),
+  note('n2', 'Organelles', '- **Nucleus** holds the DNA.', 'cells'),
+  note('n3', 'Acids', '- **Acid** gives up protons.', 'chem'),
+  note('n4', '', '   ', 'bio')
+];
+const SETS = [
+  set('s1', 'Photosynthesis', '# Photosynthesis\n\n- **Chlorophyll** is the green pigment.', 'bio'),
+  set('s2', 'Respiration', '# Respiration\n\n- **ATP** carries energy.', 'bio'),
+  set('s3', 'Bases', '# Bases\n\n- **Base** takes protons.', 'chem')
+];
+
+beforeEach(() => localStorage.clear());
+
+describe('study mixes', () => {
+  it('keys a pick by what is in it, whatever order it was ticked in', () => {
+    const a = mixKey({ kind: 'picks', picks: [{ kind: 'note', id: 'n1' }, { kind: 'set', id: 's2' }] });
+    const b = mixKey({ kind: 'picks', picks: [{ kind: 'set', id: 's2' }, { kind: 'note', id: 'n1' }] });
+    expect(a).toBe(b);
+    expect(mixKey({ kind: 'folder', folderId: 'bio' })).toBe('folder:bio');
+  });
+
+  it('takes a folder with its subfolders, skipping empty notes and the set already made from a note in it', () => {
+    expect([...folderAndBelow(FOLDERS, 'bio')].sort()).toEqual(['bio', 'cells']);
+    const items = mixItems({ kind: 'folder', folderId: 'bio' }, NOTES, SETS, FOLDERS);
+    expect(items.notes.map((n) => n.id)).toEqual(['n1', 'n2']);
+    // s1 was made from n1, so its notes are already in.
+    expect(items.sets.map((s) => s.id)).toEqual(['s2']);
+    expect(mixTitle({ kind: 'folder', folderId: 'bio' }, items, FOLDERS)).toBe('Biology (whole folder)');
+  });
+
+  it('leaves sets made by earlier mixes out of a folder, so a mix never studies itself', () => {
+    rememberMix({ kind: 'folder', folderId: 'chem' }, 's3');
+    expect(loadMixes()).toEqual({ 'folder:chem': 's3' });
+    const items = mixItems({ kind: 'folder', folderId: 'chem' }, NOTES, SETS, FOLDERS);
+    expect(items.sets).toEqual([]);
+    expect(items.notes.map((n) => n.id)).toEqual(['n3']);
+  });
+
+  it('names a hand pick by its titles and joins the notes under one heading', () => {
+    const source = { kind: 'picks' as const, picks: [{ kind: 'note' as const, id: 'n3' }, { kind: 'set' as const, id: 's2' }] };
+    const items = mixItems(source, NOTES, SETS, FOLDERS);
+    const title = mixTitle(source, items, FOLDERS);
+    expect(title).toBe('Acids + Respiration');
+    const result = mixMarkdown(title, items);
+    expect('markdown' in result && result.markdown).toBe('# Acids + Respiration\n\n# Acids\n\n- **Acid** gives up protons.\n\n# Respiration\n\n- **ATP** carries energy.');
+    const three = { kind: 'picks' as const, picks: ['n1', 'n2', 'n3'].map((id) => ({ kind: 'note' as const, id })) };
+    expect(mixTitle(three, mixItems(three, NOTES, SETS, FOLDERS), FOLDERS)).toBe('Photosynthesis, Organelles + 1 more');
+  });
+
+  it('says why a pick cannot be studied instead of making an empty or oversized set', () => {
+    const empty = mixItems({ kind: 'picks', picks: [{ kind: 'note', id: 'n4' }] }, NOTES, SETS, FOLDERS);
+    expect(mixMarkdown('Mix', empty)).toEqual({ error: expect.stringMatching(/no notes or sets with text/) });
+    const huge = { notes: [note('big', 'Big', 'x'.repeat(MAX_SOURCE_CHARS))], sets: [] };
+    expect(mixMarkdown('Big', huge)).toEqual({ error: expect.stringMatching(/too long to study together/) });
+  });
+});

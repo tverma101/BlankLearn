@@ -94,15 +94,24 @@ sidebar, or pick System in Settings to follow your device.
 - Edit blanks: remove a blank or blank any word or phrase; answers you typed are kept.
 - Open .md, .txt, .pdf or .docx files; PDF and Word text is read in the browser.
 - Study sets: cards are extracted from your notes (definitions, `Term: definition`
-  lists, tables and bold key terms) and studied in nine modes, each built on a
+  lists, tables and bold key terms) and studied in five modes, each built on a
   well-tested learning method: notes (cloze deletion), flashcards (active
-  recall), learn (mastery learning), practice test (retrieval practice), a
-  timed match game (speed drill), a face-down memory game (flip tiles to find
-  each pair), an arcade round and a block puzzle where
-  right answers earn the pieces (misses in both games feed Review), and recall (free recall: pick a part of your notes,
-  read it, type over it like a typing tutor, then hide it and write what
-  you remember; re-read only what you left out and rewrite until nothing is
-  left; checked in the browser).
+  recall), learn (mastery learning), practice test (retrieval practice) and
+  recall (free recall: pick a part of your notes, read it, type over it like a
+  typing tutor, then hide it and write what you remember; re-read only what
+  you left out and rewrite until nothing is left; checked in the browser).
+- Five games on the same cards, full width: a timed match (speed drill), a
+  face-down memory game, true or false, a crossword (with Hint and Show word)
+  and assemble (put a term's pieces back in order). Misses feed Review. Each
+  game shows its short rules the first time you play it; after that it starts
+  straight away, with the rules one "How to play" tap away (the clock stops
+  while they are open).
+- One Study page for every mode and game: pick what to study (one note, set
+  or quiz, several notes and sets ticked together, or a whole folder with its
+  subfolders), and the modes and games follow it. Ticked notes and folders
+  become one saved set, reused the next time you pick the same things. With
+  an AI model connected, a box there asks it to write a clean set from the
+  same pick.
 - Edit, add and delete cards; import from a spreadsheet, Quizlet Export text
   (separators detected), an Anki `.apkg` deck (one set per deck, in folders),
   or an Obsidian/Notion Markdown zip (one note per file, folders kept — a

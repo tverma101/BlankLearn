@@ -10,36 +10,32 @@ export const SET_MODE_IDS = [
   'recall',
   'match',
   'memory',
-  'arcade',
-  'blocks',
-  'bonds',
   'crossword',
-  'helix',
   'truefalse',
   'assemble'
 ] as const;
 
 export type StudyModeId = (typeof SET_MODE_IDS)[number];
 
-/** The five ways to study a set; the other nine are games. */
+/** The five ways to study a set; the rest are games. */
 export const STUDY_MODE_IDS: readonly StudyModeId[] = ['blanks', 'flashcards', 'learn', 'test', 'recall'];
 /**
- * The nine games, sorted by what the learner does in them. The Games page,
- * the set page and every Study menu list them in this order.
+ * The games, sorted by what the learner does in them. The Study page, the set
+ * page and every Study menu list them in this order. (Arcade, Blocks, Bond Lab
+ * and Helix were retired: each was a theme over a quiz the modes above already
+ * give; their old addresses open the set's home.)
  */
 export const GAME_GROUPS: ReadonlyArray<{ id: string; title: string; about: string; modes: readonly StudyModeId[] }> = [
-  { id: 'pairs', title: 'Match pairs', about: 'Put each term with its meaning.', modes: ['match', 'memory', 'bonds'] },
-  { id: 'pick', title: 'Pick the answer', about: 'Spot the right answer among the wrong ones.', modes: ['arcade', 'blocks', 'truefalse'] },
-  { id: 'build', title: 'Type or build it', about: 'Produce the term yourself.', modes: ['crossword', 'helix', 'assemble'] }
+  { id: 'pairs', title: 'Match pairs', about: 'Put each term with its meaning.', modes: ['match', 'memory', 'truefalse'] },
+  { id: 'build', title: 'Spell it out', about: 'Produce the term yourself.', modes: ['crossword', 'assemble'] }
 ];
 export const GAME_MODE_IDS: readonly StudyModeId[] = GAME_GROUPS.flatMap((group) => group.modes);
 
 /**
  * Games whose best score is kept in SetProgress.gameBest, where a bigger
- * score wins. (Match and Memory keep fastest times; Arcade and Blocks have
- * their own older fields.)
+ * score wins. (Match and Memory keep fastest times.)
  */
-export const SCORED_GAMES = ['bonds', 'crossword', 'helix', 'truefalse', 'assemble'] as const;
+export const SCORED_GAMES = ['crossword', 'truefalse', 'assemble'] as const;
 export type ScoredGameId = (typeof SCORED_GAMES)[number];
 
 export const isScoredGame = (id: string): id is ScoredGameId => (SCORED_GAMES as readonly string[]).includes(id);

@@ -34,10 +34,13 @@ test('nothing due shows the empty state and no sidebar badge', async ({ page }) 
   const { setId } = await createSetViaHome(page);
   await page.goto(`/${setHash(setId)}`);
   await expect(dueToday(page)).toHaveText('0');
-  await expect(page.getByRole('button', { name: /Review \d+ due/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /\d+ due/ })).toHaveCount(0);
 
+  // Nothing studied yet: Review explains itself and points to studying, not back to a dashboard.
   await page.goto('/#/review');
-  await expect(page.getByRole('heading', { name: 'Nothing due today.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Nothing to review yet.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Start studying' }).click();
+  await expect(page).toHaveURL(/#\/study$/);
 });
 
 test('a card missed today is due when the learner returns, and clears when reviewed', async ({ page }) => {
@@ -54,7 +57,7 @@ test('a card missed today is due when the learner returns, and clears when revie
   await page.reload();
   await page.goto(`/${setHash(setId)}`);
   await expect(
-    page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /Review 1 due/ })
+    page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Study 1 due' })
   ).toBeVisible();
   await expect(dueToday(page)).toHaveText('1');
   await page.goto('/#/study');
@@ -70,7 +73,7 @@ test('a card missed today is due when the learner returns, and clears when revie
 
   await page.reload();
   await page.goto('/#/review');
-  await expect(page.getByRole('heading', { name: 'Nothing due today.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'All caught up.' })).toBeVisible();
 });
 
 test('a review answered wrong shows the answer and comes back tomorrow, not today', async ({ page }) => {
@@ -88,5 +91,5 @@ test('a review answered wrong shows the answer and comes back tomorrow, not toda
 
   await page.reload();
   await page.goto('/#/review');
-  await expect(page.getByRole('heading', { name: 'Nothing due today.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'All caught up.' })).toBeVisible();
 });

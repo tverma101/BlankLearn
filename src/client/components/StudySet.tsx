@@ -33,15 +33,11 @@ const PracticeTest = lazy(() => import('./PracticeTest'));
 // These games are boards of their own; lazily loaded like Recall and Practice
 // test so they stay out of the initial bundle.
 const Memory = lazy(() => import('./Memory'));
-const Arcade = lazy(() => import('./Arcade'));
-const Blocks = lazy(() => import('./Blocks'));
-const Bonds = lazy(() => import('./Bonds'));
 const Crossword = lazy(() => import('./Crossword'));
-const Helix = lazy(() => import('./Helix'));
 const TrueFalse = lazy(() => import('./TrueFalse'));
 const Assemble = lazy(() => import('./Assemble'));
 /** The newer games, all with the same props (gameShared.ts GameProps). */
-const SCORED_GAME_SCREENS: Record<ScoredGameId, typeof Bonds> = { bonds: Bonds, crossword: Crossword, helix: Helix, truefalse: TrueFalse, assemble: Assemble };
+const SCORED_GAME_SCREENS: Record<ScoredGameId, typeof Crossword> = { crossword: Crossword, truefalse: TrueFalse, assemble: Assemble };
 
 /** A set's home (overview) or one of its study modes, each on its own page. */
 export type Mode = 'overview' | StudyModeId;
@@ -202,6 +198,8 @@ type ModeProps = {
   mode: Exclude<StudyModeId, 'blanks'>;
   /** Open another of this set's modes (Recall hands its misses to flashcards). */
   onOpenMode?: (mode: StudyModeId) => void;
+  /** Back to the set's home: a game's Exit and Done. */
+  onExit?: () => void;
   title: string;
   difficulty: number;
   /** Hand-picked blanks, kept in a backup exported from the card list on this screen. */
@@ -327,10 +325,6 @@ function modeStat(id: StudyModeId, study: StudySetState, blanks: { answered: num
       return progress.matchBest === null ? null : `best ${formatTenths(progress.matchBest)}`;
     case 'memory':
       return progress.memoryBest == null ? null : `best ${formatTenths(progress.memoryBest)}`;
-    case 'arcade':
-      return progress.arcadeBest == null ? null : `best ${progress.arcadeBest}`;
-    case 'blocks':
-      return progress.blocksBest == null ? null : `best ${progress.blocksBest}`;
     case 'recall': {
       const best = recallBest(progress);
       return best === null ? null : `best ${best}%`;
@@ -393,7 +387,7 @@ export function ModeGrid({ study, blanks, onOpen, onReview, exam, onExamChange, 
 }
 
 /** The study screen for one card-based mode. */
-export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMode, overrides }: ModeProps) {
+export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMode, onExit, overrides }: ModeProps) {
   const { cards, cardsError, progress, updateProgress, source } = study;
   /** Recall's "study them as flashcards": the cards left out, for this flashcards visit only. */
   const [flashFocus, setFlashFocus] = useState<string[] | null>(null);
@@ -596,32 +590,6 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
       </Suspense>
     );
   }
-  if (mode === 'arcade') {
-    return (
-      <Suspense fallback={<CardsLoading />}>
-        <Arcade
-          cards={cards}
-          best={progress.arcadeBest ?? null}
-          onAnswered={(id, outcome) => answered(id, outcome)}
-          onFinish={(score) => updateProgress((p) => ({ ...p, arcadeBest: Math.max(p.arcadeBest ?? 0, score) }))}
-          onRoundDone={(round) => updateProgress((p) => addAttempt(p, { at: Date.now(), mode: 'arcade', ...round }))}
-        />
-      </Suspense>
-    );
-  }
-  if (mode === 'blocks') {
-    return (
-      <Suspense fallback={<CardsLoading />}>
-        <Blocks
-          cards={cards}
-          best={progress.blocksBest ?? null}
-          onAnswered={(id, outcome) => answered(id, outcome)}
-          onFinish={(score) => updateProgress((p) => ({ ...p, blocksBest: Math.max(p.blocksBest ?? 0, score) }))}
-          onRoundDone={(round) => updateProgress((p) => addAttempt(p, { at: Date.now(), mode: 'blocks', ...round }))}
-        />
-      </Suspense>
-    );
-  }
   if (isScoredGame(mode)) {
     const Game = SCORED_GAME_SCREENS[mode];
     return (
@@ -632,6 +600,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
           onAnswered={(id, outcome) => answered(id, outcome)}
           onFinish={(score) => updateProgress((p) => withGameBest(p, mode, score))}
           onRoundDone={(round) => updateProgress((p) => addAttempt(p, { at: Date.now(), mode, ...round }))}
+          onExit={onExit}
         />
       </Suspense>
     );
@@ -643,6 +612,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
           cards={cards}
           best={progress.memoryBest ?? null}
           onFinish={(tenths) => updateProgress((p) => ({ ...p, memoryBest: p.memoryBest == null ? tenths : Math.min(p.memoryBest, tenths) }))}
+          onExit={onExit}
         />
       </Suspense>
     );
@@ -653,6 +623,7 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
         cards={cards}
         best={progress.matchBest}
         onFinish={(tenths) => updateProgress((p) => ({ ...p, matchBest: p.matchBest === null ? tenths : Math.min(p.matchBest, tenths) }))}
+        onExit={onExit}
       />
     </Suspense>
   );
