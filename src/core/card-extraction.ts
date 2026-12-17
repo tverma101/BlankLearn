@@ -295,10 +295,10 @@ function extractCardRecords(
         if (isIllustrative(row.termRange) || isIllustrative(row.definitionRange)) return;
         if (isUnsafeContext(row.termRange) || isUnsafeContext(row.definitionRange)) return;
         if (isProtected(row.termRange) || entirelyProtected(row.definitionRange)) return;
-        // A table cell keeps its Markdown, but the term is the answer side:
-        // bold markers there would be studied, graded and paired in Crossword
-        // as literal "**" (#374). The definition keeps its markup, which renders.
-        const term = row.term.replace(/\*\*/g, '');
+        // The parser already reads emphasis, so the term uses its text without
+        // the markers; literal or escaped asterisks stay intact (#374). The
+        // definition keeps its markup, which renders.
+        const term = row.term;
         const definition = row.definition;
         if (
           isGoodTerm(term) &&

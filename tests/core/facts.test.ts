@@ -500,6 +500,14 @@ describe('extractCards', () => {
       '| **Stomata** | Leaf pores |',
     ].join('\n');
     expect(extractCards(notes).map((card) => card.term)).toEqual(['Chlorophyll', 'Glucose', 'Stomata']);
+
+    const literal = [
+      '| Term | Meaning |',
+      '| --- | --- |',
+      '| x ** y | Multiplication written with asterisks |',
+      '| \\*\\*escaped\\*\\* | Escaped marker text |',
+    ].join('\n');
+    expect(extractCards(literal).map((card) => card.term)).toEqual(['x ** y', '\\*\\*escaped\\*\\*']);
   });
 
   it('skips an Example table column but keeps an ordinary two-column table', () => {
