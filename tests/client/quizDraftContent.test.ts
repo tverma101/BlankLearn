@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { quizDraftKey, savedQuizDraftHasContent, type QuizDraft } from '../../src/client/quizDraftContent';
 import { clearAllQuizDrafts, keepQuizDraft } from '../../src/client/quizDrafts';
