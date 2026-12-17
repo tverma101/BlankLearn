@@ -186,6 +186,56 @@ describe('Crossword play', () => {
     expect(clues.some((clue) => clue.classList.contains('is-solved-entry'))).toBe(false);
   });
 
+  const solvedCount = () =>
+    Number(/(\d+) \/ \d+ solved/.exec(document.querySelector('.game-bar .meta')?.textContent ?? '')?.[1] ?? -1);
+
+  it('un-counts a solved word when overwriting one of its letters with a wrong one', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    const { onAnswered, onRoundDone } = renderGame();
+    startGame();
+    const entry = puzzle.entries[0]!;
+    typeWord(puzzle, entry);
+    expect(solvedCount()).toBe(1);
+
+    const last = entry.cells[entry.cells.length - 1]!;
+    const cell = puzzle.cells.find((c) => c.x === last.x && c.y === last.y)!;
+    fireEvent.click(cellButton(last));
+    fireEvent.keyDown(activeCellButton(), { key: cell.folded === 'q' ? 'z' : 'q' });
+    expect(solvedCount()).toBe(0);
+    const clues = [...document.querySelectorAll('.crossword-clue')];
+    expect(clues.some((clue) => clue.classList.contains('is-solved-entry'))).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: /done/ }));
+    expect(onAnswered).toHaveBeenCalledWith(entry.cardId, 'missed');
+    expect(onAnswered).not.toHaveBeenCalledWith(entry.cardId, 'correct');
+    expect(onRoundDone).toHaveBeenCalledWith({
+      correct: 0,
+      total: puzzle.entries.length,
+      missed: puzzle.entries.map((e) => e.cardId)
+    });
+  });
+
+  it('un-counts a solved word when it is revealed before finishing', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    const { onAnswered, onRoundDone } = renderGame();
+    startGame();
+    const entry = puzzle.entries[0]!;
+    typeWord(puzzle, entry);
+    expect(solvedCount()).toBe(1);
+
+    focusEntry(entry);
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal word' }));
+    expect(solvedCount()).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: /done/ }));
+    expect(onAnswered).toHaveBeenCalledWith(entry.cardId, 'missed');
+    expect(onAnswered).not.toHaveBeenCalledWith(entry.cardId, 'correct');
+    expect(onRoundDone).toHaveBeenCalledWith({
+      correct: 0,
+      total: puzzle.entries.length,
+      missed: puzzle.entries.map((e) => e.cardId)
+    });
+  });
+
   it('types through the hidden phone input', () => {
     const puzzle = expectedPuzzle(WORD_CARDS);
     renderGame();
