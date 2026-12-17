@@ -318,12 +318,13 @@ export function useLibrary(deps: UseLibraryDeps) {
   );
 
   /** Save cards as a set; its id, or null when it couldn't be made. */
-  /** The save in flight, so a second click joins it instead of saving the same cards twice. */
-  const savingCards = useRef<Promise<string | null> | null>(null);
+  /** An identical save already running is joined, not duplicated; different saves still run. */
+  const savingCards = useRef(new Map<string, Promise<string | null>>());
   const saveCards = useCallback(
     (pairs: CardPair[], title: string, folderId?: string | null): Promise<string | null> => {
-      const inFlight = savingCards.current;
-      if (inFlight) return inFlight;
+      const key = JSON.stringify({ pairs, title, folderId: folderId ?? null });
+      const existing = savingCards.current.get(key);
+      if (existing) return existing;
       const task = (async (): Promise<string | null> => {
         const markdown = notesFromCards(title || 'Imported cards', pairs);
         // Cards the notes don't produce on their own are kept as added cards.
@@ -340,9 +341,9 @@ export function useLibrary(deps: UseLibraryDeps) {
         if (missing.length) updateStoredProgress(setId, (p) => ({ ...p, edits: addCards(p.edits, missing) }));
         return setId;
       })();
-      savingCards.current = task;
+      savingCards.current.set(key, task);
       void task.finally(() => {
-        savingCards.current = null;
+        if (savingCards.current.get(key) === task) savingCards.current.delete(key);
       });
       return task;
     },

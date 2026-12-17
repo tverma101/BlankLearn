@@ -35,11 +35,20 @@ describe('full backup', () => {
       dropped: []
     };
     expect(await restoreFullBackup(backup)).toBe(true);
-    await vi.waitFor(async () => expect(await getChatImage(orphan.id)).toBeNull());
+    expect(await getChatImage(orphan.id)).toBeNull();
     expect(await getChatImage(kept.id)).not.toBeNull();
     // A backup with no chats at all leaves no media behind.
     expect(await restoreFullBackup({ ...backup, entries: {} })).toBe(true);
-    await vi.waitFor(async () => expect(await getChatImage(kept.id)).toBeNull());
+    expect(await getChatImage(kept.id)).toBeNull();
+
+    // A legacy chat keeps only its own migrated conversation's media.
+    const legacyImage = await putChatImage({ conversationId: 'legacy', name: 'legacy' }, { blob: new Blob(['c']), mime: 'image/png', width: 1, height: 1 });
+    const otherImage = await putChatImage({ conversationId: 'cother1234', name: 'other' }, { blob: new Blob(['d']), mime: 'image/png', width: 1, height: 1 });
+    const legacy = JSON.stringify([{ role: 'user', content: 'hi', at: 1 }]);
+    expect(await restoreFullBackup({ ...backup, entries: { 'blanklearn:chat:v1': legacy } })).toBe(true);
+    expect(await getChatImage(otherImage.id)).toBeNull();
+    expect(await getChatImage(legacyImage.id)).not.toBeNull();
+    expect(await restoreFullBackup({ ...backup, entries: {} })).toBe(true);
   });
 
   it('round-trips speech preferences in a full backup', async () => {

@@ -99,19 +99,25 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
   // An import saves asynchronously; keep it single-flight so a double-click
   // cannot create the set (or add the cards) twice.
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const startImport = (task: () => void | Promise<void>) => {
-    if (saving) return;
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     // Run the save now (the click's own work), and keep the guard until any
     // async part settles so a second click cannot start another.
+    const finish = () => {
+      savingRef.current = false;
+      setSaving(false);
+    };
     let result: void | Promise<void>;
     try {
       result = task();
     } catch (error) {
-      setSaving(false);
+      finish();
       throw error;
     }
-    void Promise.resolve(result).finally(() => setSaving(false));
+    void Promise.resolve(result).finally(finish);
   };
   const file = useRef<HTMLInputElement>(null);
   // Sequence of the newest file read / detection started here. Anything a
@@ -277,13 +283,12 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
 
   const importFilePreview = () => {
     if (!filePreview) return;
-    if (filePreview.kind === 'notes') {
-      onImportNotes?.(filePreview.notes);
-      return;
-    }
-    const groups = usableGroups.filter((g) => g.cards.length > 0);
-    if (onImportMany) onImportMany(groups.map(({ title, folderPath, cards }) => ({ title, folderPath, cards })));
-    else onImport(flatUsable.cards, title.trim());
+    startImport(() => {
+      if (filePreview.kind === 'notes') return onImportNotes?.(filePreview.notes);
+      const groups = usableGroups.filter((g) => g.cards.length > 0);
+      if (onImportMany) return onImportMany(groups.map(({ title, folderPath, cards }) => ({ title, folderPath, cards })));
+      return onImport(flatUsable.cards, title.trim());
+    });
   };
 
   return (
@@ -508,11 +513,11 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
               Restore backup
             </button>
           ) : filePreview?.kind === 'notes' ? (
-            <button type="button" className="btn btn-primary" disabled={filePreview.notes.length === 0} onClick={importFilePreview}>
+            <button type="button" className="btn btn-primary" disabled={saving || filePreview.notes.length === 0} onClick={importFilePreview}>
               Import {filePreview.notes.length} {filePreview.notes.length === 1 ? 'note' : 'notes'}
             </button>
           ) : filePreview?.kind === 'anki' ? (
-            <button type="button" className="btn btn-primary" disabled={groupCardTotal === 0 || Boolean(groupTooMany)} onClick={importFilePreview}>
+            <button type="button" className="btn btn-primary" disabled={saving || groupCardTotal === 0 || Boolean(groupTooMany)} onClick={importFilePreview}>
               {actionLabel(onImportMany ? groupCardTotal : flatUsable.cards.length)}
             </button>
           ) : (
