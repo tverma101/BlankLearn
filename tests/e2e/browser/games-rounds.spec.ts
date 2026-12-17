@@ -178,7 +178,11 @@ test('Crossword: typing every term finishes the grid with a score and the best s
   await expect(page.getByRole('group', { name: 'Crossword grid' })).toBeVisible();
   await expect(page.locator('[aria-label^="Score"]')).toBeVisible();
   await playCrossword(page);
-  await expect(page.getByText(/words solved|Every word solved/)).toBeVisible();
+  const solvedSummary = page.locator('.crossword-done .meta').filter({ hasText: 'words solved by typing' }).first();
+  await expect(solvedSummary).toBeVisible();
+  const counts = /(\d+) of (\d+) words solved by typing/.exec((await solvedSummary.textContent()) ?? '');
+  expect(counts, 'finished crossword summary').not.toBeNull();
+  expect(counts![1]).toBe(counts![2]);
   const best = await overviewBest(page, 'Crossword');
   expect(best).toMatch(/best \d+/);
 });
