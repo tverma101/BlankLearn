@@ -13,6 +13,9 @@ export function sanitizeClozeAnswer(value: string): string {
     .replace(/\}(?=\}|$)/g, '&#125;');
 }
 
+/** The learner's own `{{c1::...}}` text must show as text, not become a nested deletion (#373). */
+const escapeLiteralCloze = (text: string) => text.replace(/\{(?=\{)/g, '&#123;').replace(/\}(?=\}|$)/g, '&#125;');
+
 /**
  * Build Anki cloze text from public exercise data alone.
  *
@@ -31,7 +34,7 @@ export function buildAnkiClozeText(
   const pattern = new RegExp(PLACEHOLDER_SOURCE, 'g');
   let fallback = blanks.length;
 
-  return clozeMarkdown.replace(pattern, (token) => {
+  return escapeLiteralCloze(clozeMarkdown).replace(pattern, (token) => {
     const meta = lookup.get(token);
     if (!meta) return token;
     const n = numberByBlankId.get(meta.blankId) ?? ++fallback;

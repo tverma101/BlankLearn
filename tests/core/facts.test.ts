@@ -476,8 +476,18 @@ describe('extractCards', () => {
     ).toEqual([['Photosynthesis', 'the conversion of light']]);
   });
 
-  it('skips an Example table column but keeps an ordinary two-column table', () => {
+  it('strips bold markers from table terms so they study and pair cleanly (#374)', () => {
     const notes = [
+      '| Term | Meaning |',
+      '| --- | --- |',
+      '| **Chlorophyll** | Green pigment |',
+      '| **Glucose** | Sugar energy |',
+      '| **Stomata** | Leaf pores |',
+    ].join('\n');
+    expect(extractCards(notes).map((card) => card.term)).toEqual(['Chlorophyll', 'Glucose', 'Stomata']);
+  });
+
+  it('skips an Example table column but keeps an ordinary two-column table', () => {    const notes = [
       '| Process | Example |',
       '| --- | --- |',
       '| Osmosis | Water crosses a membrane. |',

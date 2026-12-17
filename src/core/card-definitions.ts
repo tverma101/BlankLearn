@@ -19,6 +19,12 @@ const LINKING_VERBS = new Set([
   'is', 'are', 'was', 'were', 'becomes', 'become', 'remains', 'remain', 'seems', 'seem',
 ]);
 
+/** Words that continue a subject noun phrase rather than starting its predicate. */
+const PREPOSITIONS = new Set([
+  'of', 'for', 'in', 'on', 'at', 'by', 'with', 'from', 'to', 'between', 'during', 'after',
+  'before', 'under', 'over', 'within', 'across', 'through', 'per', 'via', 'about', 'into',
+]);
+
 /** Irregular past forms a sentence-fact predicate may start with. Regular
  * `-ed` predicates are detected by shape. */
 const IRREGULAR_PAST = new Set([
@@ -183,7 +189,12 @@ function hasClauseBoundary(term: string): boolean {
   // prover's positional check (`Regular -ar verbs`), so only an internal
   // predicate proves the term is a clause.
   return tokens.some(
-    (_token, index) => index > 0 && index < tokens.length - 1 && isProvablyFiniteVerbAt(tokens, index),
+    (_token, index) =>
+      index > 0 &&
+      index < tokens.length - 1 &&
+      // A possessive (`Le Chatelier's`) is never the finite verb that ends a term.
+      !/['’]/u.test(_token.text) &&
+      isProvablyFiniteVerbAt(tokens, index),
   );
 }
 
@@ -266,11 +277,12 @@ function isPastPredicate(word: string): boolean {
 }
 
 /** A trailing `s` is not enough: `apparatus`, `analysis` and `glass` are
- * singular nouns whose spelling ends in the plural letter. These three
- * spelling classes are never English plural endings, so a multi-word subject
+ * singular nouns whose spelling ends in the plural letter, and `-ics` words
+ * (`thermodynamics`, `physics`) name one field. These spelling classes are
+ * never English plural endings, so a multi-word subject
  * (`Golgi apparatus modifies…`) keeps its head instead of splitting after it. */
 function isPluralLooking(word: string): boolean {
-  return /s$/u.test(word) && !/(?:us|is|ss)$/u.test(word);
+  return /s$/u.test(word) && !/(?:us|is|ss|ics)$/u.test(word);
 }
 
 /**
@@ -389,6 +401,9 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
       const next = bare(i + 1);
       // `The readings were recorded`: a plural subject head, not a predicate.
       if (LINKING_VERBS.has(next)) continue;
+      // A preposition continues the subject (`Newton's laws of motion`), so the
+      // head is not where the term ends.
+      if (PREPOSITIONS.has(next)) continue;
       // A plural head followed by a base-form predicate is the subject of that
       // predicate (`… proteins regulate…`, `… transporters move…`). Split
       // before the predicate so the seed keeps the complete subject instead
@@ -418,6 +433,21 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
       !NON_PREDICATE_BASE.has(word) &&
       i + 1 < words.length &&
       (OBJECT_STARTERS.has(bare(i + 1)) || PLURAL_SUBJECT_PREDICATES.has(word))
+    ) {
+      return splitAt(i);
+    }
+    // A listed base-form predicate after a content word is the sentence's verb
+    // (`Newton's laws of motion describe…`), even when the head before it is
+    // not plural. A function word before it means it is part of the subject;
+    // a content word after it means it may still be a compound noun
+    // (`… transport pump moves`), so only split when the next word is not one.
+    const nextWord = bare(i + 1);
+    if (
+      i > 1 &&
+      COMMON_CLAUSE_VERBS.has(word) &&
+      !STOPWORDS.has(bare(i - 1)) &&
+      !NON_PREDICATE_BASE.has(word) &&
+      (nextWord === '' || NON_PREDICATE_BASE.has(nextWord))
     ) {
       return splitAt(i);
     }

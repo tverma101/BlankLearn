@@ -268,6 +268,13 @@ describe('Anki .apkg import (issue #283)', () => {
     expect(ankiHtmlToText('[sound:a.mp3]word[sound:b.mp3]')).toBe('word');
   });
 
+  it('refuses a modern .anki21b package instead of importing its decoy collection.anki2 (#368)', async () => {
+    const zip = storedZip({ 'collection.anki2': 'SQLite format 3 decoy', 'collection.anki21b': 'zstd bytes' });
+    await expect(parseAnkiPackage(zip)).rejects.toThrow(/anki21b/);
+    await expect(parseAnkiPackage(zip)).rejects.toThrow(/Support older Anki versions/);
+    await expect(parseImportZip(zip)).rejects.toThrow(/anki21b/);
+  });
+
   it('fails safely on malformed files', async () => {
     await expect(parseImportZip(enc.encode('not a zip'))).rejects.toBeInstanceOf(ImportFileError);
     await expect(parseAnkiPackage(storedZip({ 'readme.txt': 'hello' }))).rejects.toThrow("isn't an Anki .apkg file");

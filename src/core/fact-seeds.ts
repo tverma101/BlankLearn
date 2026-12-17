@@ -40,6 +40,11 @@ export function buildFactSeeds(
   const source = parsed.sourceMarkdown;
   const protectedIndex = buildRangeIndex(parsed.protectedSpans.map((span) => span.range));
   const illustrativeIndex = buildRangeIndex(parsed.illustrativeSpans.map((span) => span.range));
+  // Literal ⟦BL000001⟧ text is not one of our placeholders: seeding it as a
+  // blank would replace it with a marker nested inside it (#372).
+  const reservedPlaceholderIndex = buildRangeIndex(
+    [...source.matchAll(/⟦BL\d{6}⟧/g)].map((match) => ({ start: match.index, end: match.index + match[0].length })),
+  );
   // A seed whose leading token the extractor already classified as a
   // predicate is an ambiguous sentence-initial subject (`Sodium ions flow
   // inward`), not a term; it must not resurrect that window as a blank. A
@@ -156,6 +161,7 @@ export function buildFactSeeds(
     const bareSubjectEnd = bareSubjectEnds.get(`${node.blockId}:${range.start}`);
     if (bareSubjectEnd !== undefined && range.end > bareSubjectEnd) continue;
     if (protectedIndex.overlaps(range.start, range.end)) continue;
+    if (reservedPlaceholderIndex.overlaps(range.start, range.end)) continue;
     if (illustrativeIndex.overlaps(range.start, range.end)) continue;
     // Exact extractor acceptance is the strongest evidence. At Gentle the
     // extractor emits no phrase rows, so also accept the same structural noun

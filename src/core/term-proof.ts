@@ -1202,7 +1202,9 @@ function isWeakPluralCompoundSubjectHead(
     return false;
   }
   const next = toks[index + 1];
-  if (!isWord(next) || !isBaseVerbShape(next) || !hasBaseObjectAhead(toks, index + 1)) {
+  // The next word must be the plural head's own base-form predicate, not a
+  // participle continuing a clause (`Krebs cycle finishes dismantling…`).
+  if (!isWord(next) || isVerbForm(next) || !isBaseVerbShape(next) || !hasBaseObjectAhead(toks, index + 1)) {
     return false;
   }
   // A potential noun head is still a predicate when its own spelling has a

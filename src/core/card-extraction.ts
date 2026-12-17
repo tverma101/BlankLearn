@@ -295,7 +295,10 @@ function extractCardRecords(
         if (isIllustrative(row.termRange) || isIllustrative(row.definitionRange)) return;
         if (isUnsafeContext(row.termRange) || isUnsafeContext(row.definitionRange)) return;
         if (isProtected(row.termRange) || entirelyProtected(row.definitionRange)) return;
-        const term = row.term;
+        // A table cell keeps its Markdown, but the term is the answer side:
+        // bold markers there would be studied, graded and paired in Crossword
+        // as literal "**" (#374). The definition keeps its markup, which renders.
+        const term = row.term.replace(/\*\*/g, '');
         const definition = row.definition;
         if (
           isGoodTerm(term) &&

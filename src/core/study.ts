@@ -394,7 +394,10 @@ function typoMatch(expected: string, submitted: string): boolean {
     if (!/^\p{L}+$/u.test(token) || !/^\p{L}+$/u.test(other)) return false;
     const length = [...token].length;
     if (length < 5 || token[0] !== other[0]) return false;
-    return editDistance(token, other) <= (length >= 9 ? 2 : 1);
+    // Two edits only on long words, as in the conservative profile: at nine
+    // letters, two changes are more likely a different term (`exergonic` vs
+    // `endergonic`) than a typo (#370).
+    return editDistance(token, other) <= (length >= 12 ? 2 : 1);
   });
 }
 

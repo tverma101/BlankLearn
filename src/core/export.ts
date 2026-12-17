@@ -93,6 +93,17 @@ function escapeAnkiClozeAnswer(answer: string): string {
   return s;
 }
 
+/**
+ * The learner's own text may itself contain Anki cloze syntax
+ * (`{{c1::target}}` as a syntax example). Left alone, Anki would parse it as a
+ * deletion, nesting it inside the one this export writes (#373). Escaping the
+ * brace pairs as HTML entities shows the literal text instead; the answer side
+ * gets the same treatment from escapeAnkiClozeAnswer.
+ */
+function escapeLiteralCloze(text: string): string {
+  return text.replace(/\{(?=\{)/g, '&#123;').replace(/\}(?=\}|$)/g, '&#125;');
+}
+
 function clozeForBlank(
   blank: AnkiExportBlank,
   answerText: string,
@@ -198,7 +209,7 @@ function exportFromClozeMarkdown(
 ): string {
   const lookup = buildPlaceholderLookup(clozeMarkdown, blanks);
 
-  return clozeMarkdown.replace(PLACEHOLDER_RE, (token) => {
+  return escapeLiteralCloze(clozeMarkdown).replace(PLACEHOLDER_RE, (token) => {
     const idx = lookup.get(token);
     if (idx === undefined) return token;
     return clozeForBlank(
@@ -233,7 +244,7 @@ function exportFromSourceRanges(
     // Overlapping later blanks are skipped: the earliest blank covering a
     // span wins, keeping the output deterministic.
     if (range.start < cursor) continue;
-    out += sourceMarkdown.slice(cursor, range.start);
+    out += escapeLiteralCloze(sourceMarkdown.slice(cursor, range.start));
     out += clozeForBlank(
       blank,
       answerTexts[i] as string,
@@ -242,7 +253,7 @@ function exportFromSourceRanges(
     );
     cursor = range.end;
   }
-  out += sourceMarkdown.slice(cursor);
+  out += escapeLiteralCloze(sourceMarkdown.slice(cursor));
   return out;
 }
 

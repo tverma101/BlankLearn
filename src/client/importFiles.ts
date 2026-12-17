@@ -542,6 +542,14 @@ export async function parseAnkiPackage(
   limits: ZipLimits = {}
 ): Promise<{ groups: ImportedCardGroup[]; skipped: SkippedItem[] }> {
   const entries = listZipEntries(bytes, limits);
+  // Newer Anki writes the real collection zstd-compressed as .anki21b and a
+  // small upgrade placeholder as .anki2. Importing the placeholder would
+  // silently give the learner the wrong deck, so refuse with the way out.
+  if (entries.some((e) => e.name === 'collection.anki21b')) {
+    throw new ImportFileError(
+      'is a newer Anki package (collection.anki21b, compressed). In Anki, export again with “Support older Anki versions” and import that file'
+    );
+  }
   const collection = entries.find((e) => e.name === 'collection.anki21') ?? entries.find((e) => e.name === 'collection.anki2');
   if (!collection) throw new ImportFileError("isn't an Anki .apkg file (no collection database inside)");
   const tables = readSqliteTables(await readZipEntryBytes(bytes, collection, limits.maxUnpackedBytes ?? MAX_IMPORT_UNPACKED_BYTES));
@@ -836,7 +844,7 @@ export async function parseImportZip(
   // declared total: the Markdown path bounds notes by actual inflated
   // bytes, while the Anki path re-lists with the full declared-total cap.
   const entries = listZipEntries(bytes, { ...limits, ignoreUnpackedTotal: true });
-  if (entries.some((e) => e.name === 'collection.anki2' || e.name === 'collection.anki21')) {
+  if (entries.some((e) => e.name === 'collection.anki2' || e.name === 'collection.anki21' || e.name === 'collection.anki21b')) {
     const { groups, skipped } = await parseAnkiPackage(bytes, fallbackTitle, limits);
     return { kind: 'anki', groups, skipped };
   }
