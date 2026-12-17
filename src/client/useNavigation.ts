@@ -7,7 +7,7 @@ import { useToast } from './components/Toast';
 import { canNestFolder, createFolder, type Folder } from './folders';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { createBlankQuiz, isPristineQuiz, quizStore, type Quiz } from './quizzes';
-import { loadQuizDraft, quizDraftHasContent } from './quizDrafts';
+import { savedQuizDraftHasContent } from './quizDraftContent';
 import { storedEpochNumber } from './clientStorage';
 import { createBlankDeck, deckStore, type Deck } from './decks';
 import { clearProgress } from './studyStore';
@@ -196,8 +196,7 @@ export function useNavigation(deps: UseNavigationDeps) {
     // Leaving the editor of a quiz that was never filled in leaves nothing
     // behind: the starter row is removed, not kept as "Untitled quiz" (#360).
     const quiz = quizStore.get(startEditingQuizId);
-    const draft = loadQuizDraft(startEditingQuizId, storedEpochNumber());
-    if (quiz && isPristineQuiz(quiz) && !(draft && quizDraftHasContent(draft.draft))) quizStore.remove(startEditingQuizId);
+    if (quiz && isPristineQuiz(quiz) && !savedQuizDraftHasContent(startEditingQuizId, storedEpochNumber())) quizStore.remove(startEditingQuizId);
     setStartEditingQuizId(null);
   }, [view, itemId, startEditingQuizId]);
   const newFolder = (name: string, parentId: string | null = null) => {
