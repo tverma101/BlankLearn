@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import FolderPicker from '../../src/client/components/FolderPicker';
 import LibraryPage, { type LibraryPageProps } from '../../src/client/components/LibraryPage';
+import * as folders from '../../src/client/folders';
 import { createFolder, folderStore } from '../../src/client/folders';
 import { LIBRARY_SORT_KEY } from '../../src/client/librarySort';
 import { createNote, noteStore, noteTitle } from '../../src/client/notes';
@@ -590,6 +591,27 @@ describe('folder cards', () => {
     expect(folderStore.get(biology.id)?.parentId).toBe(chemistry.id);
     pressUndo(props);
     expect(folderStore.get(biology.id)?.parentId).toBeNull();
+  });
+
+  it('does not look up children per card and only builds destinations for the active move picker', () => {
+    const biology = createFolder('Biology')!;
+    createFolder('Unit 1', biology.id);
+    createFolder('Chemistry');
+    createFolder('Physics');
+    const children = vi.spyOn(folders, 'childFolders');
+    const paths = vi.spyOn(folders, 'folderPath');
+    setup();
+
+    expect(children.mock.calls.every(([, id]) => id === null)).toBe(true);
+    expect(paths.mock.calls.every(([, id]) => id === null)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Physics' }));
+    expect(screen.queryByLabelText('Move Physics to folder')).toBeNull();
+    expect(paths.mock.calls.every(([, id]) => id === null)).toBe(true);
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to…' }));
+    const picker = screen.getByRole('combobox', { name: 'Move Physics to folder' });
+    expect(within(picker).getAllByRole('option').map((option) => option.textContent)).toEqual(['Top level', 'Biology', 'Chemistry']);
+    expect(paths.mock.calls.every(([, id]) => id === null)).toBe(true);
   });
 
   it('offers only the top level to a folder that holds folders', () => {

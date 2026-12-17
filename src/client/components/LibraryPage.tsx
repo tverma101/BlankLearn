@@ -13,8 +13,8 @@ import {
   colorFolder,
   createFolder,
   createFolderPath,
+  effectiveParentIds,
   effectiveParentOf,
-  folderOptions,
   folderPath,
   folderStore,
   FOLDER_COLORS,
@@ -338,8 +338,22 @@ export default function LibraryPage(props: LibraryPageProps) {
     return [...setRows, ...rest];
   })();
 
-  const itemCount = (id: string): number =>
-    allItems.filter((i) => i.folderId === id).length + childFolders(folders, id).length;
+  // Aggregate direct contents once, rather than scanning the library for every folder card.
+  const countsByFolder = new Map<string, number>();
+  const countIn = (id: string | null) => {
+    if (id) countsByFolder.set(id, (countsByFolder.get(id) ?? 0) + 1);
+  };
+  for (const item of allItems) countIn(item.folderId);
+  const parentsWithChildren = new Set<string>();
+  for (const parentId of effectiveParentIds(folders).values()) {
+    if (parentId) parentsWithChildren.add(parentId);
+    countIn(parentId);
+  }
+  // Build destinations only for the open picker. At two levels, a folder
+  // with children can only go to the root; a leaf can also go inside a top-level folder.
+  const moveOptions = movingFolderId && !parentsWithChildren.has(movingFolderId)
+    ? childFolders(folders, null).filter((option) => option.id !== movingFolderId)
+    : [];
 
   const totalDue = sets.reduce((n, s) => n + dueCount(loadProgress(s.id), day), 0) + quizzesDueCount(quizzes, day);
   const setsMemorized = sets.reduce((n, s) => n + activeReviewItems(loadProgress(s.id)).filter(([, r]) => r.box === TOP_BOX).length, 0);
@@ -536,13 +550,6 @@ export default function LibraryPage(props: LibraryPageProps) {
     });
   };
 
-  const descendants = (id: string): Set<string> => {
-    const found = new Set<string>();
-    const walk = (parent: string) => childFolders(folders, parent).forEach((f) => { found.add(f.id); walk(f.id); });
-    walk(id);
-    return found;
-  };
-
   const payloadOf = (event: DragEvent, payload: Payload) => {
     dragRef.current = payload;
     try {
@@ -630,19 +637,11 @@ export default function LibraryPage(props: LibraryPageProps) {
   };
 
   const folderCard = (folder: Folder): ReactNode => {
-    const count = itemCount(folder.id);
+    const count = countsByFolder.get(folder.id) ?? 0;
     const countText = itemsText(count);
-    const parentName = folderPath(folders, folder.parentId)[0] ? folderName(inFolder(folder.parentId)) : '';
-    const metaText = searching && parentName ? `${parentName} · ${countText}` : countText;
+    const parentName = searching && folder.parentId ? folderName(folder.parentId) : '';
+    const metaText = parentName ? `${parentName} · ${countText}` : countText;
     const menuOpen = folderMenuId === folder.id;
-    const inside = descendants(folder.id);
-    const hidden = new Set([folder.id, ...inside]);
-    // A folder that holds folders brings them along, so it can only go where
-    // they still fit within MAX_FOLDER_DEPTH (in practice: the top level).
-    const levels = inside.size ? 2 : 1;
-    const moveOptions = folderOptions(folders).filter(
-      (o) => !hidden.has(o.id) && folderPath(folders, o.id).length + levels <= MAX_FOLDER_DEPTH
-    );
     return (
       <li key={folder.id} className="lib-folder-li">
         <div
@@ -808,7 +807,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                 <option value="">Top level</option>
                 {moveOptions.map((option) => (
                   <option key={option.id} value={option.id}>
-                    {option.label}
+                    {option.name}
                   </option>
                 ))}
               </select>
