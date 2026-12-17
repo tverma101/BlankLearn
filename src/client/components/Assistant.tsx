@@ -1952,6 +1952,10 @@ export default function Assistant({
     setMakeOpen(false);
       setAttachedId(pick.setId ?? contextSetId ?? '');
       setEditing(null);
+      if (rewording !== null) {
+        setDraft('');
+        setRewording(null);
+      }
       setError(null);
     }
     setDeleteId(null);
