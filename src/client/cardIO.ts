@@ -292,15 +292,39 @@ const MAX_BACKUP_SOURCE_CHARS = 200_000;
 /** Edit lists in a real backup stay near the 200-card cap; count-capped here so applying them stays prompt. */
 const MAX_BACKUP_EDITS = 1_000;
 
+/** One card row from a backup, or null when it is not a pair of non-empty strings. Fields are clipped like an import. */
+function backupPair(value: unknown): CardPair | null {
+  if (!value || typeof value !== 'object') return null;
+  const pair = value as Partial<CardPair>;
+  if (typeof pair.term !== 'string' || typeof pair.definition !== 'string') return null;
+  const term = pair.term.trim();
+  const definition = pair.definition.trim();
+  if (!term || !definition) return null;
+  return { term: [...term].slice(0, MAX_CARD_FIELD).join(''), definition: [...definition].slice(0, MAX_CARD_FIELD).join('') };
+}
+
 function editsOf(value: unknown): CardEdits {
   if (!value || typeof value !== 'object') return {};
-  const edits = value as CardEdits;
+  const edits = value as Record<string, unknown>;
   const out: CardEdits = {};
-  if (Array.isArray(edits.added)) out.added = edits.added.slice(0, MAX_BACKUP_EDITS);
-  if (edits.changed && typeof edits.changed === 'object') {
-    out.changed = Object.fromEntries(Object.entries(edits.changed).slice(0, MAX_BACKUP_EDITS));
+  if (Array.isArray(edits.added)) {
+    out.added = edits.added
+      .map(backupPair)
+      .filter((pair): pair is CardPair => pair !== null)
+      .slice(0, MAX_BACKUP_EDITS);
   }
-  if (Array.isArray(edits.deleted)) out.deleted = edits.deleted.slice(0, MAX_BACKUP_EDITS);
+  if (edits.changed && typeof edits.changed === 'object' && !Array.isArray(edits.changed)) {
+    const changed = Object.entries(edits.changed as Record<string, unknown>)
+      .flatMap(([id, row]) => {
+        const pair = backupPair(row);
+        return pair ? [[id, pair] as const] : [];
+      })
+      .slice(0, MAX_BACKUP_EDITS);
+    out.changed = Object.fromEntries(changed);
+  }
+  if (Array.isArray(edits.deleted)) {
+    out.deleted = edits.deleted.filter((id): id is string => typeof id === 'string').slice(0, MAX_BACKUP_EDITS);
+  }
   return out;
 }
 
@@ -400,7 +424,13 @@ export function editCardProgress(progress: SetProgress, card: StudyCard, next: C
  * edit that states its own answer or reuses another card's term or definition
  * is caught before it is saved.
  */
+/** Terms and definitions the server accepts: at most MAX_CARD_FIELD characters each. */
+const overFieldLimit = (pair: CardPair) =>
+  [...pair.term].length > MAX_CARD_FIELD || [...pair.definition].length > MAX_CARD_FIELD;
+const FIELD_LIMIT_PROBLEM = `A term or definition is limited to ${MAX_CARD_FIELD.toLocaleString('en')} characters.`;
+
 export function editProblem(cards: readonly StudyCard[], card: StudyCard, next: CardPair): string | null {
+  if (overFieldLimit(next)) return FIELD_LIMIT_PROBLEM;
   const after = applyCardEdits(cards, { changed: { [card.id]: next } });
   if (after.length === cards.length && after.some((c) => c.id === card.id)) return null;
   const term = plain(next.term);
@@ -424,6 +454,7 @@ export function addProblem(cards: readonly StudyCard[], next: CardPair, room?: n
   const term = plain(next.term);
   const definition = plain(next.definition);
   if (!term.trim() || !definition.trim()) return 'A card needs a term and a definition.';
+  if (overFieldLimit(next)) return FIELD_LIMIT_PROBLEM;
   if (promptStatesAnswer(definition, term)) return 'The definition gives away the term.';
   if (promptStatesAnswer(term, definition)) return 'The term gives away the definition.';
   const key = (s: string) => normalizeAnswer(plain(s));

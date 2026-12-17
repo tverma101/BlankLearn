@@ -652,7 +652,15 @@ function mergeSessionText(base: string | null, current: string, next: string): s
     if (key in merged) continue;
     if (key === 'answers') {
       if ('answers' in nextObject || 'answers' in currentObject) {
-        merged.answers = mergeAnswersByBlank(asRecord(baseObject.answers), asRecord(currentObject.answers), asRecord(nextObject.answers));
+        // Blank ids restart at BL000001 in every set, so merging by id across
+        // two tabs studying different sets would copy one set's answer into
+        // the other (#375): merge only while both writes are for the same set.
+        const sameActiveSet = sameJson(nextObject.setId ?? null, currentObject.setId ?? null);
+        merged.answers = sameActiveSet
+          ? mergeAnswersByBlank(asRecord(baseObject.answers), asRecord(currentObject.answers), asRecord(nextObject.answers))
+          : 'answers' in nextObject
+            ? asRecord(nextObject.answers)
+            : asRecord(currentObject.answers);
       }
       continue;
     }

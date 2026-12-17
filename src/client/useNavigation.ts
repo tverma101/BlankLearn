@@ -4,9 +4,9 @@ import type { Command } from './components/CommandPalette';
 import type { CardPair } from './cardIO';
 import { MODES, type Mode, type StudySetState } from './components/StudySet';
 import { useToast } from './components/Toast';
-import { createFolder, type Folder } from './folders';
+import { canNestFolder, createFolder, type Folder } from './folders';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
-import { createBlankQuiz, type Quiz } from './quizzes';
+import { createBlankQuiz, isPristineQuiz, quizStore, type Quiz } from './quizzes';
 import { createBlankDeck, deckStore, type Deck } from './decks';
 import { clearProgress } from './studyStore';
 import { canonicalSetId, type RecentQuiz } from './recent';
@@ -189,9 +189,19 @@ export function useNavigation(deps: UseNavigationDeps) {
     goTo('quiz', quiz.id);
   };
   useEffect(() => {
-    if (startEditingQuizId && !(view === 'quiz' && itemId === startEditingQuizId)) setStartEditingQuizId(null);
+    if (!startEditingQuizId) return;
+    if (view === 'quiz' && itemId === startEditingQuizId) return;
+    // Leaving the editor of a quiz that was never filled in leaves nothing
+    // behind: the starter row is removed, not kept as "Untitled quiz" (#360).
+    const quiz = quizStore.get(startEditingQuizId);
+    if (quiz && isPristineQuiz(quiz)) quizStore.remove(startEditingQuizId);
+    setStartEditingQuizId(null);
   }, [view, itemId, startEditingQuizId]);
   const newFolder = (name: string, parentId: string | null = null) => {
+    if (!canNestFolder(parentId)) {
+      showToast({ text: 'Folders nest two levels deep. Open a top-level folder to add one inside it.' });
+      return;
+    }
     const folder = createFolder(name, parentId);
     if (folder) openFolder(folder.id);
   };

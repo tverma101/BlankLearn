@@ -326,8 +326,14 @@ export function useExerciseSession(deps: UseExerciseSessionDeps) {
       // brings back the incoming set's, when it has any stored. Clearing every
       // answer drops the stored copy too, so cleared answers stay cleared.
       const outgoing = generationInputRef.current;
+      const outgoingId = activeSetIdRef.current;
+      // Notes edited but not yet saved would vanish with the switch: keep them
+      // on the outgoing set first (#357).
+      if (outgoingId && outgoing && source !== outgoing.sourceMarkdown) {
+        const now = Date.now();
+        updateRecent((list) => list.map((item) => (item.id === outgoingId ? { ...item, sourceMarkdown: source, updatedAt: now } : item)));
+      }
       if (outgoing && exerciseRef.current) {
-        const outgoingId = activeSetIdRef.current;
         const hasAny = Object.values(answersRef.current).some((v) => v !== '');
         const entry: StoredSetAnswers = { answers: answersRef.current, blanks: exerciseRef.current.blanks };
         setAnswersBySet((prev) => {
@@ -352,7 +358,7 @@ export function useExerciseSession(deps: UseExerciseSessionDeps) {
       lastGenerate.current[4] = openMode;
       return opened;
     },
-    [difficulty, resetExercise, handleGenerate]
+    [difficulty, resetExercise, handleGenerate, source, updateRecent]
   );
 
   /** Regenerate the open set from its (possibly edited) notes, replacing that set instead of duplicating it. */

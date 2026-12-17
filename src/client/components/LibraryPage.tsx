@@ -9,6 +9,7 @@ import type { CardPair, SetBackup } from '../cardIO';
 import { LIBRARY_SORT_KEY, LIBRARY_SORTS, readLibrarySort, sortLibrary, type LibrarySort } from '../librarySort';
 import { LIBRARY_FILTER_KEY, readLibraryFilter, type LibraryFilter } from '../libraryFilter';
 import {
+  canNestFolder,
   childFolders,
   colorFolder,
   createFolder,
@@ -85,7 +86,7 @@ export type LibraryPageProps = {
   onDeleteSets: (ids: readonly string[]) => void;
   onMergeSets: (ids: readonly string[]) => void;
   onExportSets: (ids: readonly string[]) => void;
-  onImportSet: (cards: CardPair[], title: string, folderId: string | null) => void;
+  onImportSet: (cards: CardPair[], title: string, folderId: string | null) => void | Promise<void>;
   /** Anki decks: one set per deck, folders from the deck hierarchy, under the folder on screen when a deck has none. */
   onImportGroups?: (groups: ImportedCardGroup[], baseFolderId: string | null) => void;
   onRestoreSet: (backup: SetBackup) => void;
@@ -594,6 +595,11 @@ export default function LibraryPage(props: LibraryPageProps) {
   };
 
   const createNewFolder = () => {
+    if (!canNestFolder(currentId)) {
+      showToast({ text: 'Folders nest two levels deep. Open a top-level folder to add one inside it.' });
+      closeNewFolder();
+      return;
+    }
     const existing = new Set(folderStore.all().map((f) => f.id));
     const folder = createFolder(newFolderName, currentId);
     if (!folder) return;

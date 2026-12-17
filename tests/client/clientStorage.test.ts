@@ -141,8 +141,20 @@ describe('mergeStoredText', () => {
     });
   });
 
-  it('mergeAnswersByBlank keeps stored edits to blanks this side deleted (D1)', () => {
-    expect(mergeAnswersByBlank({ a: '1', b: '2' }, { a: 'changed', b: '2' }, { b: '2' })).toEqual({ a: 'changed', b: '2' });
+  it('does not merge top-level answers across tabs studying different sets (#375)', () => {
+    const sess = (setId: string, answers: Record<string, string>) =>
+      JSON.stringify({ version: 1, sourceMarkdown: 'notes', difficulty: 45, setId, answers, answersBySet: {}, draftMarkdown: '', grade: null, retryBlankIds: [] });
+    const base = sess('setA111111', {});
+    const current = sess('setA111111', { BL000001: 'answer from set A' });
+    const next = sess('setB222222', { BL000001: 'answer from set B' });
+    const merged = JSON.parse(mergeStoredText(base, current, next));
+    // Every set numbers its blanks from BL000001: set A's answer must not
+    // survive into set B's active session.
+    expect(merged.answers).toEqual({ BL000001: 'answer from set B' });
+    expect(merged.setId).toBe('setB222222');
+  });
+
+  it('mergeAnswersByBlank keeps stored edits to blanks this side deleted (D1)', () => {    expect(mergeAnswersByBlank({ a: '1', b: '2' }, { a: 'changed', b: '2' }, { b: '2' })).toEqual({ a: 'changed', b: '2' });
     // Deleting a blank the other side left alone still lands.
     expect(mergeAnswersByBlank({ a: '1', b: '2' }, { a: '1', b: '2' }, { b: '2' })).toEqual({ b: '2' });
     // Both sides changed the same blank: the outgoing (newer) write wins.

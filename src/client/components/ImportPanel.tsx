@@ -19,7 +19,7 @@ type Props = {
   actionLabel: (count: number) => string;
   /** Ask for a title (new sets only). */
   askTitle?: boolean;
-  onImport: (cards: CardPair[], title: string) => void;
+  onImport: (cards: CardPair[], title: string) => void | Promise<void>;
   /** A whole-set backup file (library only). */
   onBackup?: (backup: SetBackup) => void;
   /** Anki decks as one set per deck, in folders (library only; elsewhere decks flatten into onImport). */
@@ -96,6 +96,23 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
   const [backupPreview, setBackupPreview] = useState<{ backup: SetBackup; existingTitle: string } | null>(null);
   const [detectedNote, setDetectedNote] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
+  // An import saves asynchronously; keep it single-flight so a double-click
+  // cannot create the set (or add the cards) twice.
+  const [saving, setSaving] = useState(false);
+  const startImport = (task: () => void | Promise<void>) => {
+    if (saving) return;
+    setSaving(true);
+    // Run the save now (the click's own work), and keep the guard until any
+    // async part settles so a second click cannot start another.
+    let result: void | Promise<void>;
+    try {
+      result = task();
+    } catch (error) {
+      setSaving(false);
+      throw error;
+    }
+    void Promise.resolve(result).finally(() => setSaving(false));
+  };
   const file = useRef<HTMLInputElement>(null);
   // Sequence of the newest file read / detection started here. Anything a
   // slower earlier read finishes is stale once a newer pick, edit or
@@ -499,7 +516,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
               {actionLabel(onImportMany ? groupCardTotal : flatUsable.cards.length)}
             </button>
           ) : (
-            <button type="button" className="btn btn-primary" disabled={usable.cards.length === 0 || Boolean(tooMany)} onClick={() => onImport(usable.cards, title.trim())}>
+            <button type="button" className="btn btn-primary" disabled={saving || usable.cards.length === 0 || Boolean(tooMany)} onClick={() => startImport(() => onImport(usable.cards, title.trim()))}>
               {actionLabel(usable.cards.length)}
             </button>
           )}

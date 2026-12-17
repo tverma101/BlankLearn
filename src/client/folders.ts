@@ -192,6 +192,15 @@ export function createFolder(name: string, parentId: string | null = null, color
 }
 
 /**
+ * Whether another folder can go inside `parentId`: folders nest at most
+ * MAX_FOLDER_DEPTH deep, and createFolder would otherwise silently put a
+ * deeper one at the top level (#365).
+ */
+export function canNestFolder(parentId: string | null): boolean {
+  return !parentId || folderPath(folderStore.all(), parentId).length < MAX_FOLDER_DEPTH;
+}
+
+/**
  * The folder at the end of a path ("Biology / Unit 1"), creating each level
  * (reusing a same-named folder in the same place) — how an imported deck or
  * vault hierarchy becomes folders. Deeper paths fold their middle into the

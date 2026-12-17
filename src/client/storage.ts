@@ -252,7 +252,10 @@ function mergeWithStored(
     setId: pick('setId'),
     generationInput: pick('generationInput'),
     exercise: pick('exercise'),
-    answers: mergeAnswersByBlank(base.answers, stored.answers, outgoing.answers),
+    // Blank ids restart at BL000001 in every set: when the stored session is
+    // for another set (another tab studying it), merging by id would copy its
+    // answers into this one (#375). Only merge while both are for the same set.
+    answers: sameValue(stored.setId ?? null, outgoing.setId ?? null) ? mergeAnswersByBlank(base.answers, stored.answers, outgoing.answers) : outgoing.answers,
     answersBySet,
     draftMarkdown: pick('draftMarkdown'),
     grade: pick('grade'),

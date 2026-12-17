@@ -318,22 +318,33 @@ export function useLibrary(deps: UseLibraryDeps) {
   );
 
   /** Save cards as a set; its id, or null when it couldn't be made. */
+  /** The save in flight, so a second click joins it instead of saving the same cards twice. */
+  const savingCards = useRef<Promise<string | null> | null>(null);
   const saveCards = useCallback(
-    async (pairs: CardPair[], title: string, folderId?: string | null): Promise<string | null> => {
-      const markdown = notesFromCards(title || 'Imported cards', pairs);
-      // Cards the notes don't produce on their own are kept as added cards.
-      let made: string[] = [];
-      try {
-        made = (await fetchCards({ sourceMarkdown: markdown })).cards.map((c) => plainTerm(c.term));
-      } catch {
-        made = [];
-      }
-      const setId = await saveSet(markdown, folderId);
-      if (!setId) return null;
-      // The set keeps at most MAX_CARDS cards; extras past that are dropped on save.
-      const missing = fitFreshCards(pairs, new Set(made), made.length).fresh;
-      if (missing.length) updateStoredProgress(setId, (p) => ({ ...p, edits: addCards(p.edits, missing) }));
-      return setId;
+    (pairs: CardPair[], title: string, folderId?: string | null): Promise<string | null> => {
+      const inFlight = savingCards.current;
+      if (inFlight) return inFlight;
+      const task = (async (): Promise<string | null> => {
+        const markdown = notesFromCards(title || 'Imported cards', pairs);
+        // Cards the notes don't produce on their own are kept as added cards.
+        let made: string[] = [];
+        try {
+          made = (await fetchCards({ sourceMarkdown: markdown })).cards.map((c) => plainTerm(c.term));
+        } catch {
+          made = [];
+        }
+        const setId = await saveSet(markdown, folderId);
+        if (!setId) return null;
+        // The set keeps at most MAX_CARDS cards; extras past that are dropped on save.
+        const missing = fitFreshCards(pairs, new Set(made), made.length).fresh;
+        if (missing.length) updateStoredProgress(setId, (p) => ({ ...p, edits: addCards(p.edits, missing) }));
+        return setId;
+      })();
+      savingCards.current = task;
+      void task.finally(() => {
+        savingCards.current = null;
+      });
+      return task;
     },
     [saveSet]
   );

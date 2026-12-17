@@ -6,7 +6,7 @@ import { quizDueCount, today } from '../progress';
 import { fileStem } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
 import { printViaBrowser } from '../print';
-import { parseQuestion, quizStore, quizToCsv, recordQuiz, recordQuizOutcomes, replaceQuizQuestions, type Quiz, type QuizQuestion } from '../quizzes';
+import { isPristineQuiz, parseQuestion, quizStore, quizToCsv, recordQuiz, recordQuizOutcomes, replaceQuizQuestions, type Quiz, type QuizQuestion } from '../quizzes';
 import { correctPos, permFor, rng, shuffledIndices } from '../quizShuffle';
 import { PrintArea, QuizPrintSheet } from './PrintSheets';
 import type { ToastValue } from './Toast';
@@ -725,7 +725,18 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
             <button type="button" className="btn btn-primary" onClick={saveEdit}>
               Save questions
             </button>
-            <button type="button" className="btn btn-link" onClick={() => setScreen('start')}>
+            <button
+              type="button"
+              className="btn btn-link"
+              onClick={() => {
+                setScreen('start');
+                // A new quiz that was never filled in leaves nothing behind (#360).
+                if (quiz && startEditing && isPristineQuiz(quiz)) {
+                  quizStore.remove(quiz.id);
+                  onBack();
+                }
+              }}
+            >
               Cancel
             </button>
           </div>

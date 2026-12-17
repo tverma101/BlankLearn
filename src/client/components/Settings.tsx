@@ -345,7 +345,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   </p>
                   {!pendingContents && (
                     <>
-                      <p>This backup has no sets, notes, quizzes or folders. Restoring it leaves your library empty.</p>
+                      <p>This backup has no sets, notes, quizzes, presentations, folders or chats. Restoring it leaves your library empty.</p>
                       <label className="restore-ack">
                         <input type="checkbox" checked={restoreAck} onChange={(e) => setRestoreAck(e.target.checked)} />I understand —
                         empty my library

@@ -29,6 +29,23 @@ describe('paste size limit', () => {
 });
 
 describe('import capacity', () => {
+  it('saves once when the create button is double-clicked (#384)', async () => {
+    let release: (() => void) | undefined;
+    const onImport = vi.fn(() => new Promise<void>((resolve) => {
+      release = resolve;
+    }));
+    render(<ImportPanel actionLabel={(n) => `Add ${n} cards`} onImport={onImport} onCancel={() => {}} />);
+    fireEvent.change(box(), { target: { value: 'ATP\tenergy\nNADH\tcarrier' } });
+    const button = screen.getByRole('button', { name: 'Add 2 cards' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(onImport).toHaveBeenCalledTimes(1);
+    release?.();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Add 2 cards' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' }));
+    expect(onImport).toHaveBeenCalledTimes(2);
+  });
+
   it('counts only rows that survive saving: no answer stated in the prompt, no repeated term or definition', async () => {
     const onImport = panel();
     const text = [

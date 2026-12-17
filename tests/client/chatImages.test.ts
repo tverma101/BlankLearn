@@ -6,11 +6,13 @@ import {
   chatImageUsage,
   clearAllChatImages,
   deleteChatImages,
+  getChatImage,
   getChatImagePart,
   imageIdsToSend,
   imageRoomProblem,
   mentionsImage,
   prepareChatImage,
+  pruneChatImages,
   putChatImage,
   sniffImageSize,
   supportsImages
@@ -99,6 +101,19 @@ describe('budgets are honest', () => {
     await deleteChatImages('chat1');
     expect(await getChatImagePart(ref.id)).toBeNull();
     expect((await chatImageUsage('chat1')).totalBytes).toBe(0);
+  });
+
+  it('prunes only the media of conversations a restore no longer has (#382)', async () => {
+    await clearAllChatImages();
+    const prepared = await prepareChatImage(new Blob([pngHeader(10, 10)], { type: 'image/png' }), 'dot.png');
+    const kept = await putChatImage({ conversationId: 'chat1', name: 'kept.png' }, prepared);
+    const orphan = await putChatImage({ conversationId: 'chat2', name: 'orphan.png' }, prepared);
+    await pruneChatImages(new Set(['chat1']));
+    expect(await getChatImage(kept.id)).not.toBeNull();
+    expect(await getChatImage(orphan.id)).toBeNull();
+    // Null frees everything, like Delete everything.
+    await pruneChatImages(null);
+    expect(await getChatImage(kept.id)).toBeNull();
   });
 });
 
