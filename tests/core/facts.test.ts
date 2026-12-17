@@ -497,10 +497,42 @@ describe('extractCards', () => {
       ['The pressure increase is gradual.', 'pressure increase', 'is gradual'],
       ['The membrane transport is active.', 'membrane transport', 'is active'],
       ['The energy release is rapid.', 'energy release', 'is rapid'],
+      ['The end result is clear.', 'end result', 'is clear'],
+      ['The net change is small.', 'net change', 'is small'],
+      ['The test result is negative.', 'test result', 'is negative'],
+      ['The cell form is stable.', 'cell form', 'is stable'],
+      ['The blood flow increase is normal.', 'blood flow increase', 'is normal'],
     ] as const;
     for (const [sentence, term, definition] of cases) {
       expect(extractCards(sentence).map((card) => [card.term, card.definition]), sentence).toEqual([[term, definition]]);
     }
+  });
+
+  it('does not treat a relative or subordinate boundary as predicate evidence', () => {
+    for (const sentence of [
+      'The energy release that occurs in cells is rapid.',
+      'The energy release the cells produce is rapid.',
+      'The pressure increase, when exercising, is normal.',
+    ]) {
+      expect(extractCards(sentence), sentence).toEqual([]);
+    }
+  });
+
+  it('keeps a subject prepositional phrase with its real predicate', () => {
+    const cases = [
+      ['The membranes of cells regulate transport.', 'membranes of cells', 'regulate transport'],
+      ['The membranes of muscle cells regulate transport.', 'membranes of muscle cells', 'regulate transport'],
+      ['The proteins in membranes transmit signals.', 'proteins in membranes', 'transmit signals'],
+      ['The proteins in the membranes transmit signals.', 'proteins in the membranes', 'transmit signals'],
+      ['The proteins in biological membranes transmit signals.', 'proteins in biological membranes', 'transmit signals'],
+    ] as const;
+    for (const [sentence, term, definition] of cases) {
+      const extracted = extractCards(sentence).map((card) => [card.term, card.definition]);
+      expect(extracted, sentence).toEqual([[term, definition]]);
+      expect(extracted[0]?.[0]).not.toMatch(/\s(?:of|in)$/u);
+    }
+    expect(extractCards('The protein in membranes transmit signals.')).toEqual([]);
+    expect(extractCards('The protein in the membranes transmit signals.')).toEqual([]);
   });
 
   it('keeps a coordinated compound subject complete before its predicate', () => {

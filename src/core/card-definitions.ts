@@ -9,7 +9,7 @@ import { STOPWORDS, tokenizeNode } from './candidates.js';
 import { COMMON_CLAUSE_VERBS, isPointerDefinition, isPointerSentence } from './illustrative.js';
 import type { ParsedTextNode } from './internal.js';
 import { normalizeAnswer } from './normalize.js';
-import { enumerateNominalAmbiguityRuns, isClausePredicateAt, isProvablyFiniteVerbAt } from './term-proof.js';
+import { enumerateNominalAmbiguityRuns, hasPluralSubjectBeforePredicate, isClausePredicateAt, isProvablyFiniteVerbAt } from './term-proof.js';
 import { hasUnsafe, plain, wordsIn } from './card-text.js';
 
 const DEFINITION_VERB =
@@ -33,6 +33,14 @@ const IRREGULAR_PAST = new Set([
   'kept', 'knew', 'led', 'left', 'lost', 'made', 'meant', 'met', 'paid', 'ran', 'read',
   'rose', 'said', 'saw', 'sent', 'set', 'shone', 'showed', 'spoke', 'spent', 'stood',
   'told', 'took', 'understood', 'went', 'won', 'wore', 'wrote',
+]);
+
+/** Determiners and possessives that introduce a fresh noun phrase inside a
+ * would-be term unless a preposition licenses them (`derivative of a function`). */
+const INNER_DETERMINERS = new Set([
+  'a', 'an', 'the', 'this', 'that', 'these', 'those', 'its', 'their', 'his', 'her',
+  'our', 'your', 'my', 'some', 'any', 'each', 'every', 'most', 'many', 'several',
+  'both', 'all',
 ]);
 
 /** Determiners and possessives that commonly open a predicate's object. */
@@ -152,10 +160,12 @@ export function isGoodTerm(term: string): boolean {
   // `First` alone is a sequence marker, but in a noun phrase it is an ordinal
   // (`first law of thermodynamics`, as `second law…` already is) (#371).
   if (LEADING_SKIP.has(first) && !(first === 'first' && words.length > 1)) return false;
-  // A term ending in a coordinator is the tail of a clause, not a subject:
-  // `Mitochondria produce ATP, and` and `Enzymes lower activation energy, so`
-  // are sentence fragments the card must never create.
-  if (words.length > 1 && CLAUSE_CONNECTORS.has(words[words.length - 1] as string)) {
+  // A term ending in a coordinator or preposition is the tail of a clause or
+  // an incomplete noun phrase, not a subject: `Mitochondria produce ATP, and`,
+  // `Enzymes lower activation energy, so` and `membranes of` are fragments the
+  // card must never create.
+  const last = (words[words.length - 1] as string).toLowerCase();
+  if (words.length > 1 && (CLAUSE_CONNECTORS.has(last) || PREPOSITIONS.has(last))) {
     return false;
   }
   if (words.length === 1 && (STOPWORDS.has(first) || [...p].filter((c) => /\p{L}|\p{N}/u.test(c)).length < 2)) return false;
@@ -171,6 +181,22 @@ function hasClauseBoundary(term: string): boolean {
   const words = plain(term).split(' ').filter(Boolean);
   if (words.some((word, index) => index > 0 && CLAUSE_MARKERS.has(word.toLowerCase()))) {
     return true;
+  }
+  // A lowercase determiner after the first content word opens a fresh noun
+  // phrase, as in a zero relative (`energy release the cells produce`). One
+  // licensed by a preposition remains part of the term (`derivative of a
+  // function`); a capitalized epithet such as `Alexander the Great` does not.
+  for (let index = 1; index < words.length; index += 1) {
+    const word = (words[index] as string).replace(/[^\p{L}'-]/gu, '').toLowerCase();
+    const before = (words[index - 1] as string).replace(/[^\p{L}'-]/gu, '').toLowerCase();
+    const after = (words[index + 1] as string | undefined)?.replace(/[^\p{L}'-]/gu, '') ?? '';
+    if (
+      INNER_DETERMINERS.has(word) &&
+      !PREPOSITIONS.has(before) &&
+      (after === '' || /^\p{Ll}/u.test(after))
+    ) {
+      return true;
+    }
   }
   const node: ParsedTextNode = {
     nodeId: 'term-proof',
@@ -365,6 +391,18 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
 
   const bare = (i: number): string =>
     (words[i]?.text ?? '').replace(/[^\p{L}'-]/gu, '').toLowerCase();
+  /** Whether a plural-looking token is inside the subject's prepositional
+   * postmodifier rather than being the subject head itself. Adjectives and
+   * determiners can sit between the preposition and its object (`in biological
+   * membranes`, `in the membranes`), so look backward through the contiguous
+   * subject instead of checking only the immediately previous word. */
+  const insideSubjectPrepositionalPhrase = (index: number): boolean => {
+    for (let i = index - 1; i >= 0; i -= 1) {
+      if (/[,;:]/.test(words[i]?.text ?? '')) return false;
+      if (PREPOSITIONS.has(bare(i))) return true;
+    }
+    return false;
+  };
   const splitAt = (index: number): DefinitionCandidate | null => {
     const subjectText = text.slice(0, words[index]?.start ?? 0).trim();
     const predicateText = text.slice(words[index]?.start ?? 0).trim();
@@ -424,6 +462,16 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
         !isPluralLooking(next) &&
         !/ing$/u.test(next);
       if (nextIsBase) {
+        // A plural noun inside the subject's prepositional phrase is not the
+        // subject head (`protein in membranes transmit`). Leave it unsplit; the
+        // predicate iteration below can still keep the complete subject when
+        // its real head is plural.
+        if (
+          insideSubjectPrepositionalPhrase(i) &&
+          (COMMON_CLAUSE_VERBS.has(next) || PLURAL_SUBJECT_PREDICATES.has(next))
+        ) {
+          continue;
+        }
         const subject = subjectSplit(i);
         if (subject) return subject;
         // `Regular -ar verbs take a set`: the base predicate's determiner-led
@@ -433,6 +481,7 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
       }
       return splitAt(i);
     }
+    const token = tokenAtWord(i);
     // Present-tense plural subjects take a base-form predicate (`verbs take…`).
     // A listed predicate is enough even when its object is a bare content
     // word (`Neurons transmit electrical signals`); requiring a determiner
@@ -440,25 +489,34 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
     if (
       isPluralLooking(bare(i - 1)) &&
       !NON_PREDICATE_BASE.has(word) &&
+      !PREPOSITIONS.has(word) &&
       i + 1 < words.length &&
-      (OBJECT_STARTERS.has(bare(i + 1)) || PLURAL_SUBJECT_PREDICATES.has(word))
+      (OBJECT_STARTERS.has(bare(i + 1)) || PLURAL_SUBJECT_PREDICATES.has(word)) &&
+      token !== undefined &&
+      hasPluralSubjectBeforePredicate(ensureTokens(), token.idx)
     ) {
       return splitAt(i);
     }
     // A listed base-form predicate after a content word is the sentence's verb
-    // (`Newton's laws of motion describe…`), even when the head before it is
-    // not plural. A function word before it means it is part of the subject;
-    // a content word after it means it may still be a compound noun
-    // (`… transport pump moves`), so only split when the next word is a real
-    // clause boundary. A coordinator is not one: `transport and storage system`
-    // is a coordinated compound, not `membrane` plus a predicate (#371).
+    // (`Newton's laws of motion describe…`) only when the complete subject has
+    // a plural head. The word immediately before the predicate can be the
+    // object of a prepositional postmodifier (`motion` in `laws of motion`),
+    // so the term-proof layer decides subject-number agreement. A function word
+    // before the candidate means it is part of the subject; a content word
+    // after it means it may still be a compound noun (`… transport pump moves`),
+    // so only split when the next word is a real clause boundary. A coordinator
+    // is not one: `transport and storage system` is a coordinated compound,
+    // not `membrane` plus a predicate (#371).
     const nextWord = bare(i + 1);
-    const compoundContinuation = nextWord === 'and' || nextWord === 'or' || nextWord === 'nor' || nextWord === 'but';
+    const compoundContinuation =
+      nextWord === 'and' || nextWord === 'or' || nextWord === 'nor' || nextWord === 'but';
     if (
       i > 1 &&
       COMMON_CLAUSE_VERBS.has(word) &&
       !STOPWORDS.has(bare(i - 1)) &&
       !NON_PREDICATE_BASE.has(word) &&
+      token !== undefined &&
+      hasPluralSubjectBeforePredicate(ensureTokens(), token.idx) &&
       (nextWord === '' || (NON_PREDICATE_BASE.has(nextWord) && !LINKING_VERBS.has(nextWord) && !compoundContinuation))
     ) {
       return splitAt(i);
