@@ -122,6 +122,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
   /** The learner has seen which backup parts a restore will leave out. */
   const [restoreAck, setRestoreAck] = useState(false);
   const pendingContents = pending ? backupContents(pending) : '';
+  const needsRestoreAck = !pendingContents || Boolean(pending?.dropped.length || pending?.partial?.length);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [goalText, setGoalText] = useState(String(settings.dailyGoal));
   const goalRef = useRef<HTMLInputElement>(null);
@@ -344,13 +345,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                     {pendingContents ? ` (${pendingContents})` : ''}?
                   </p>
                   {!pendingContents && (
-                    <>
-                      <p>This backup has no sets, notes, quizzes, presentations, folders or chats. Restoring it leaves your library empty.</p>
-                      <label className="restore-ack">
-                        <input type="checkbox" checked={restoreAck} onChange={(e) => setRestoreAck(e.target.checked)} />I understand —
-                        empty my library
-                      </label>
-                    </>
+                    <p>This backup has no restorable sets, notes, quizzes, presentations, folders or chats. Restoring it leaves your library empty.</p>
                   )}
                   {pendingContents && !!pending.chatImagesOmitted && (
                     <p>
@@ -359,34 +354,28 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                     </p>
                   )}
                   {!!pending.partial?.length && (
-                    <>
-                      <p>
-                        Some items in this backup can’t be read and won’t be restored: {droppedEntryLabels(pending.partial).join('; ')}. The rest
-                        of those entries will be restored.
-                      </p>
-                      <label className="restore-ack">
-                        <input type="checkbox" checked={restoreAck} onChange={(e) => setRestoreAck(e.target.checked)} />I understand —
-                        restore the rest anyway
-                      </label>
-                    </>
+                    <p>
+                      Some items in this backup can’t be read and won’t be restored: {droppedEntryLabels(pending.partial).join('; ')}. The rest
+                      of those entries will be restored.
+                    </p>
                   )}
-                  {pendingContents && pending.dropped.length > 0 && (
-                    <>
-                      <p>
-                        These parts won’t be restored: {droppedEntryLabels(pending.dropped).join('; ')}. They are too large, or
-                        from a newer version of BlankLearn.
-                      </p>
-                      <label className="restore-ack">
-                        <input type="checkbox" checked={restoreAck} onChange={(e) => setRestoreAck(e.target.checked)} />I understand —
-                        restore the rest anyway
-                      </label>
-                    </>
+                  {pending.dropped.length > 0 && (
+                    <p>
+                      These parts won’t be restored: {droppedEntryLabels(pending.dropped).join('; ')}. They may be unreadable, too large, or
+                      unrecognised by this version of BlankLearn.
+                    </p>
+                  )}
+                  {needsRestoreAck && (
+                    <label className="restore-ack">
+                      <input type="checkbox" checked={restoreAck} onChange={(e) => setRestoreAck(e.target.checked)} />
+                      {pendingContents ? 'I understand — restore the rest anyway' : 'I understand — empty my library'}
+                    </label>
                   )}
                   <div className="btn-row">
                     <button
                       type="button"
                       className="btn btn-primary"
-                      disabled={(!pendingContents || pending.dropped.length > 0 || !!pending.partial?.length) && !restoreAck}
+                      disabled={needsRestoreAck && !restoreAck}
                       onClick={() => {
                         setConfirm(null);
                         setPending(null);
