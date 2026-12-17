@@ -114,9 +114,9 @@ export default function StudyHub(props: Props) {
     if (mode !== 'flashcards' || choice.kind !== 'set') return null;
     const progress = loadProgress(choice.id);
     // Same count as the set page: a current card the learner marked known (#358).
-    if (!progress.cardCount || cards === null) return null;
+    if (!cards?.length) return null;
     const known = progress.known.filter((id) => cards.some((card) => card.id === id)).length;
-    return `${known} of ${progress.cardCount} known`;
+    return `${known} of ${cards.length} known`;
   };
   const empty = !props.sets.length && !notes.length && !quizzes.length;
   return (

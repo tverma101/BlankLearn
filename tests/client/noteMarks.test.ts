@@ -40,6 +40,15 @@ describe('note marks', () => {
     expect(sourceOffset(body, 'Repeated line.', 3, 0)).toBe(body.indexOf('Repeated line.') + 3);
   });
 
+  it('keeps repeated text in different block kinds apart (#364)', () => {
+    const listed = '- Repeated line.\n\nRepeated line.';
+    expect(sourceOffset(listed, 'Repeated line.', 3, 0, 'li')).toBe(listed.indexOf('Repeated line.') + 3);
+    expect(sourceOffset(listed, 'Repeated line.', 3, 0, 'p')).toBe(listed.lastIndexOf('Repeated line.') + 3);
+    const headed = '# Repeated line.\n\nRepeated line.';
+    expect(sourceOffset(headed, 'Repeated line.', 3, 0, 'h1')).toBe(headed.indexOf('Repeated line.') + 3);
+    expect(sourceOffset(headed, 'Repeated line.', 3, 0, 'p')).toBe(headed.lastIndexOf('Repeated line.') + 3);
+  });
+
   it('maps formatted words through their Markdown marks', () => {
     const body = '- **Mitochondria**: makes ATP\n\nRepeated **bold** line.\n\nRepeated **bold** line.';
     expect(sourceOffset(body, 'Mitochondria: makes ATP', 3)).toBe(body.indexOf('Mitochondria') + 3);

@@ -50,14 +50,16 @@ describe('Memory settings', () => {
     expect(loadMemoryState().user).toContain('Goal: 20 cards a day');
   });
 
-  it('clears memory with a confirm, then Undo brings it back', () => {
+  it('clears memory with a confirm, then Undo brings it back', async () => {
     renderSettings();
     fireEvent.click(screen.getByRole('button', { name: 'Clear memory…' }));
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Clear memory' }));
     expect(loadMemoryState()).toMatchObject({ memory: [], user: [] });
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Undo' })));
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(loadMemoryState().user).toEqual(['Call me Sam', 'Exam on 12 June']);
     expect(screen.getByText('Undone.')).toBeTruthy();
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Clear memory…' })));
   });
 
   it('cancels the clear with Escape, keeps focus in it, and returns focus to its button (#377)', async () => {

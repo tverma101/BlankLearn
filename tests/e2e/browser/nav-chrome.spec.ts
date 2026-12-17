@@ -207,6 +207,28 @@ test.describe('phone chrome', () => {
     await expect(page).toHaveURL(/#\/presentations$/);
   });
 
+  test('primary actions stay tappable above the bottom bar', async ({ page }) => {
+    const centerHits = async (button: ReturnType<typeof page.getByRole>) =>
+      button.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return hit === el || Boolean(hit && el.contains(hit));
+      });
+
+    await page.goto('/#/');
+    const start = page.getByRole('button', { name: 'Start sample' });
+    await expect(start).toBeVisible();
+    expect(await centerHits(start)).toBe(true);
+    await start.click();
+    await expect(page).toHaveURL(/#\/set\/sample000$/);
+
+    await page.getByRole('button', { name: /Assemble/ }).click();
+    await page.getByRole('button', { name: 'Start round' }).click();
+    const check = page.getByRole('button', { name: 'Check assembly' });
+    await expect(check).toBeVisible();
+    expect(await centerHits(check)).toBe(true);
+  });
+
   test('Memory is playable by tap at phone width', async ({ page }) => {
     await seedGamesLibrary(page);
     await page.goto(`/#/set/${BIG_SET_ID}/memory`);

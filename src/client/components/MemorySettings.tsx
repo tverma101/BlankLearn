@@ -77,6 +77,7 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
   const [memoryLimitText, setMemoryLimitText] = useState(String(state.memoryLimit));
   const [userLimitText, setUserLimitText] = useState(String(state.userLimit));
   const clearButton = useRef<HTMLButtonElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (document.activeElement?.getAttribute('aria-label') !== 'Memory size in characters') setMemoryLimitText(String(state.memoryLimit));
@@ -151,8 +152,11 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
     saveMemoryState(clearedMemoryState(before));
     setConfirmClear(false);
     setEditing(null);
-    say(true, 'Memory cleared.', () => saveMemoryState(before));
-    requestAnimationFrame(() => clearButton.current?.focus());
+    say(true, 'Memory cleared.', () => {
+      saveMemoryState(before);
+      requestAnimationFrame(() => clearButton.current?.focus());
+    });
+    requestAnimationFrame(() => undoButton.current?.focus());
   };
 
   /** Close the clear confirmation and put focus back on the button that opened it. */
@@ -380,6 +384,7 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
           {status.text}{' '}
           {undoRun && (
             <button
+              ref={undoButton}
               type="button"
               className="btn btn-link btn-sm"
               onClick={() => {

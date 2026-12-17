@@ -35,6 +35,12 @@ const ShareLinkDialog = lazy(() => import('./ShareLink'));
 const MAX_NOTE_BODY_CHARS = 1_000_000;
 const EDIT_BLOCK_SELECTOR = 'h1,h2,h3,h4,h5,h6,p,li,td,th,blockquote';
 
+const editBlockKind = (block: HTMLElement): string => {
+  if (block.closest('li')) return 'li';
+  if (block.closest('blockquote')) return 'blockquote';
+  return block.tagName.toLowerCase();
+};
+
 export type NotePageProps = {
   noteId: string;
   /** Titles of saved sets by id, to say which set this note made. */
@@ -299,8 +305,11 @@ export default function NotePage(props: NotePageProps) {
         range.setStart(block, 0);
         range.setEnd(anchor, selection!.anchorOffset);
         const text = block.textContent ?? '';
-        const matching = [...read.querySelectorAll<HTMLElement>(EDIT_BLOCK_SELECTOR)].filter((el) => el.tagName === block.tagName && el.textContent === text);
-        at = sourceOffset(body, text, range.toString().length, Math.max(0, matching.indexOf(block)));
+        const kind = editBlockKind(block);
+        const matching = [...read.querySelectorAll<HTMLElement>(EDIT_BLOCK_SELECTOR)].filter(
+          (el) => el.tagName === block.tagName && editBlockKind(el) === kind && el.textContent === text
+        );
+        at = sourceOffset(body, text, range.toString().length, Math.max(0, matching.indexOf(block)), kind);
       }
       if (at < 0) at = sourceOffset(body, anchor.textContent ?? '', selection!.anchorOffset);
     }

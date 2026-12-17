@@ -2458,6 +2458,11 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
   .nav-extra { display: none; }
   .main { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
   .main:has(.flash-sort, .learn-actions) { padding-bottom: calc(156px + env(safe-area-inset-bottom)); }
+  .cta-bar {
+    position: sticky;
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    z-index: 25;
+  }
   .toast-region { bottom: calc(72px + env(safe-area-inset-bottom)); }
   .bulk-bar { bottom: calc(72px + env(safe-area-inset-bottom)); }
   .assistant-dock { z-index: 50; }

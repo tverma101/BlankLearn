@@ -187,5 +187,13 @@
   .assemble-slot { width: 34px; height: 48px; }
   .assemble-prompt { padding: 12px; }
   .assemble-definition { font-size: 15px; }
+  .assemble-actions {
+    position: sticky;
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    z-index: 25;
+    padding: 6px;
+    background: var(--card-strong);
+    box-shadow: 0 0 0 1px var(--line-strong), 0 12px 28px rgba(0, 0, 0, 0.4);
+  }
   .assemble-actions .btn { flex: 1 1 auto; }
 }

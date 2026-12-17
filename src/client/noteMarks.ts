@@ -75,13 +75,22 @@ function plainSourceMap(line: string): { plain: string; caret: number[] } {
   return { plain, caret };
 }
 
-export function sourceOffset(body: string, rendered: string, at: number, occurrence = 0): number {
+function sourceBlockTag(line: string): string | null {
+  const heading = /^\s{0,3}(#{1,6})(?=\s|$)/.exec(line);
+  if (heading) return `h${heading[1]?.length}`;
+  if (/^\s*(?:[-*+]|\d+[.)])\s+/.test(line)) return 'li';
+  if (/^\s*(?:>\s?)+/.test(line)) return 'blockquote';
+  if (line.trimStart().startsWith('|')) return null;
+  return 'p';
+}
+
+export function sourceOffset(body: string, rendered: string, at: number, occurrence = 0, blockTag?: string): number {
   if (!rendered.trim()) return -1;
   let lineStart = 0;
   let seen = 0;
   for (const line of body.split('\n')) {
     const { plain, caret } = plainSourceMap(line);
-    if (plain === rendered) {
+    if ((!blockTag || sourceBlockTag(line) === blockTag) && plain === rendered) {
       if (seen === occurrence) {
         const point = Math.max(0, Math.min(at, plain.length));
         return lineStart + (caret[point] ?? line.length);
