@@ -633,6 +633,37 @@ export function mergeAnswersByBlank<T>(
 }
 
 /**
+ * Merge the active answers of the set that lost a cross-set active-session
+ * merge into that set's stash. When the common base had that same set open,
+ * its active answers are the three-way base: untouched generated placeholders
+ * do not overwrite typing another tab already stashed, while a deliberate
+ * clear still differs from the base and lands. Without that base there is no
+ * way to tell an untouched empty placeholder from a deliberate clear, so only
+ * non-empty losing answers may add to the existing stash.
+ */
+function mergeLosingSetAnswers(
+  baseActiveAnswers: Readonly<Record<string, string>> | undefined,
+  stashedAnswers: Readonly<Record<string, string>> | undefined,
+  losingAnswers: Readonly<Record<string, string>>
+): Record<string, string> {
+  if (baseActiveAnswers !== undefined) {
+    const merged = mergeAnswersByBlank(baseActiveAnswers, stashedAnswers, losingAnswers);
+    // Unchanged active answers are still the losing set's state. Seed only
+    // keys the three-way merge did not resolve, so placeholders cannot cover
+    // an answer another tab already stashed.
+    for (const [id, value] of Object.entries(losingAnswers)) {
+      if (!Object.prototype.hasOwnProperty.call(merged, id)) merged[id] = value;
+    }
+    return merged;
+  }
+  const merged: Record<string, string> = { ...(stashedAnswers ?? {}) };
+  for (const [id, value] of Object.entries(losingAnswers)) {
+    if (value !== '') merged[id] = value;
+  }
+  return merged;
+}
+
+/**
  * Merge a study session another tab saved over ours (#2, D1). Fields this
  * write did not change since the base take the stored value, while `answers`
  * and each `answersBySet[setId].answers` merge per blank against the base
@@ -673,6 +704,17 @@ function mergeSessionText(base: string | null, current: string, next: string): s
       const storedBySet = asRecord(currentObject.answersBySet);
       const nextBySet = asRecord(nextObject.answersBySet);
       const bySet: Record<string, unknown> = {};
+      // Sessions in memory can hold full blank objects while the parsed base
+      // holds only id and range. Compare the stored identity, not the
+      // incidental object shape, so a reload does not look like a regeneration.
+      const blankPlaces = (value: unknown) =>
+        Array.isArray(value)
+          ? value.map((blank) => {
+              const row = asRecord(blank);
+              const range = asRecord(row.range);
+              return [row.blankId, range.start, range.end];
+            })
+          : undefined;
       for (const setId of new Set([...Object.keys(baseBySet), ...Object.keys(storedBySet), ...Object.keys(nextBySet)])) {
         const present = (map: Record<string, unknown>): boolean => Object.prototype.hasOwnProperty.call(map, setId);
         const baseEntry = present(baseBySet) ? asRecord(baseBySet[setId]) : undefined;
@@ -684,7 +726,7 @@ function mergeSessionText(base: string | null, current: string, next: string): s
           nextEntry ? asRecord(nextEntry.answers) : undefined
         );
         if (!Object.keys(answers).length && baseEntry && !nextEntry) continue;
-        const blanksFrom = nextEntry && !sameJson(nextEntry.blanks, baseEntry?.blanks) ? nextEntry : storedEntry;
+        const blanksFrom = nextEntry && !sameJson(blankPlaces(nextEntry.blanks), blankPlaces(baseEntry?.blanks)) ? nextEntry : storedEntry;
         const shaped: Record<string, unknown> = { ...(blanksFrom ?? nextEntry ?? storedEntry ?? {}), answers };
         const blanks = blanksFrom?.blanks ?? nextEntry?.blanks ?? storedEntry?.blanks ?? baseEntry?.blanks;
         if (blanks !== undefined) shaped.blanks = blanks;
@@ -697,17 +739,34 @@ function mergeSessionText(base: string | null, current: string, next: string): s
     if (chosen !== undefined) merged[key] = chosen;
   }
   if (!sameActiveSet) {
+    // The active open session is one coherent unit: set id, exact grading
+    // input, exercise, answers, grade, retry state, notes and difficulty all
+    // belong to the side whose set won. Only the draft and saved-set answers
+    // merge independently. Picking active fields one by one can grade one
+    // set with another set's answers or feedback (#375).
+    const winning = activeFromNext ? nextObject : currentObject;
+    const independent = { answersBySet: merged.answersBySet, draftMarkdown: merged.draftMarkdown };
+    Object.assign(merged, winning, independent);
     const losing = activeFromNext ? currentObject : nextObject;
     const losingSetId = typeof losing.setId === 'string' ? losing.setId : null;
     const typed = Object.fromEntries(
       Object.entries(asRecord(losing.answers)).filter(([, value]) => typeof value === 'string')
-    );
+    ) as Record<string, string>;
     if (losingSetId && Object.keys(typed).length) {
       const bySet = asRecord(merged.answersBySet);
       const existing = asRecord(bySet[losingSetId]);
       const exercise = asRecord(losing.exercise);
       const blanks = Array.isArray(exercise.blanks) ? exercise.blanks : existing.blanks;
-      const shaped: Record<string, unknown> = { ...existing, answers: { ...asRecord(existing.answers), ...typed } };
+      const baseStash = asRecord(asRecord(baseObject.answersBySet)[losingSetId]);
+      const baseAnswers = baseObject.setId === losingSetId
+        ? asRecord(baseObject.answers) as Record<string, string>
+        : Object.keys(baseStash).length
+          ? asRecord(baseStash.answers) as Record<string, string>
+          : undefined;
+      const shaped: Record<string, unknown> = {
+        ...existing,
+        answers: mergeLosingSetAnswers(baseAnswers, asRecord(existing.answers) as Record<string, string>, typed)
+      };
       shaped.blanks = blanks ?? [];
       bySet[losingSetId] = shaped;
       merged.answersBySet = bySet;

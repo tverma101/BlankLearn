@@ -76,7 +76,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
   const [confirmDelete, setConfirmDelete] = useState(false);
   // The starter question a hand-made quiz is saved with is replaced by an empty one to fill in.
   const [quizDraft, setQuizDraft] = useState<QuizDraft | null>(() =>
-    initialDraft?.draft ?? (startEditing && quiz ? { base: quizDraftBase(quiz), epoch: storedEpochNumber(), questions: [blankQuestion(0)] } : null)
+    initialDraft?.draft ?? (startEditing && quiz ? { base: quizDraftBase(quiz), epoch: storedEpochNumber(), questions: [blankQuestion(0)], handStarted: true } : null)
   );
   const [retained, setRetained] = useState<boolean | null>(initialDraft?.retained ?? null);
   const draft = quizDraft?.questions ?? [];
@@ -316,9 +316,11 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
   };
 
   const cancelEdit = () => {
+    const handStarted = startEditing || quizDraft?.handStarted === true;
     closeEdit();
-    // A new quiz that was never filled in leaves nothing behind (#360).
-    if (quiz && startEditing && isPristineQuiz(quiz)) {
+    // A hand-started quiz that was never filled in leaves nothing behind,
+    // including when its typed draft was recovered after leaving and is then cancelled (#360).
+    if (quiz && handStarted && isPristineQuiz(quiz)) {
       quizStore.remove(quiz.id);
       onBack();
     }

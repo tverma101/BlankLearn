@@ -475,6 +475,173 @@ describe('same-set concurrent edits merge per blank (D1)', () => {
     expect(loaded?.answersBySet.setA111111?.answers).toEqual({ BL000001: 'answer from set A' });
   });
 
+  it('keeps the winning set cohesive when the losing tab regenerated its own set (#375)', () => {
+    const { tabA, tabB } = sharedTabs();
+    const inputA = { ...GENERATION_INPUT, sourceMarkdown: 'notes A' };
+    const inputARegenerated = { ...GENERATION_INPUT, sourceMarkdown: 'notes A regenerated', difficulty: 60 };
+    const inputB = { ...GENERATION_INPUT, sourceMarkdown: 'notes B', difficulty: 45 };
+    const exerciseA = makeGenerateResponse({ exerciseId: 'exercise-a-original' });
+    const exerciseARegenerated = makeGenerateResponse({ exerciseId: 'exercise-a-regenerated' });
+    const exerciseB = makeGenerateResponse({ exerciseId: 'exercise-b' });
+    const base = {
+      ...baseSession(),
+      sourceMarkdown: 'notes A',
+      difficulty: 45,
+      setId: 'setA111111',
+      generationInput: inputA,
+      exercise: exerciseA,
+      answers: { BL000001: '' },
+      answersBySet: {},
+      grade: null,
+      retryBlankIds: []
+    };
+    saveSession(base, tabA);
+    loadSession(tabA);
+    loadSession(tabB);
+    // Tab B switches to set B. Tab A never switches; it only regenerates the
+    // already-open set A in place and then saves.
+    saveSession(
+      {
+        ...base,
+        sourceMarkdown: 'notes B',
+        setId: 'setB222222',
+        generationInput: inputB,
+        exercise: exerciseB,
+        answers: { BL000001: 'answer from set B' }
+      },
+      tabB
+    );
+    saveSession(
+      {
+        ...base,
+        sourceMarkdown: 'notes A regenerated',
+        difficulty: 60,
+        generationInput: inputARegenerated,
+        exercise: exerciseARegenerated,
+        answers: { BL000001: '' }
+      },
+      tabA
+    );
+    const loaded = loadSession(tabA);
+    expect(loaded?.setId).toBe('setB222222');
+    expect(loaded?.sourceMarkdown).toBe('notes B');
+    expect(loaded?.difficulty).toBe(45);
+    expect(loaded?.generationInput).toEqual(inputB);
+    expect(loaded?.exercise?.exerciseId).toBe('exercise-b');
+    expect(loaded?.answers).toEqual({ BL000001: 'answer from set B' });
+  });
+
+  it('keeps the winning set cohesive when both tabs grade different sets (#375)', () => {
+    const { tabA, tabB } = sharedTabs();
+    const inputA = { ...GENERATION_INPUT, sourceMarkdown: 'notes A' };
+    const inputB = { ...GENERATION_INPUT, sourceMarkdown: 'notes B', difficulty: 45 };
+    const exerciseA = makeGenerateResponse({ exerciseId: 'exercise-a' });
+    const exerciseB = makeGenerateResponse({ exerciseId: 'exercise-b' });
+    const gradeA = makeGradeResponse({ exerciseId: 'exercise-a' });
+    const gradeB = makeGradeResponse({ exerciseId: 'exercise-b' });
+    const base = {
+      ...baseSession(),
+      sourceMarkdown: 'notes A',
+      difficulty: 45,
+      setId: 'setA111111',
+      generationInput: inputA,
+      exercise: exerciseA,
+      answers: { BL000001: '' },
+      answersBySet: {},
+      grade: null,
+      retryBlankIds: []
+    };
+    saveSession(base, tabA);
+    loadSession(tabA);
+    loadSession(tabB);
+    saveSession(
+      {
+        ...base,
+        sourceMarkdown: 'notes B',
+        setId: 'setB222222',
+        generationInput: inputB,
+        exercise: exerciseB,
+        answers: { BL000001: 'answer from set B' },
+        grade: gradeB,
+        retryBlankIds: ['BL000002']
+      },
+      tabB
+    );
+    saveSession({ ...base, answers: { BL000001: 'answer from set A' }, grade: gradeA, retryBlankIds: ['BL000001'] }, tabA);
+    const loaded = loadSession(tabA);
+    expect(loaded?.setId).toBe('setB222222');
+    expect(loaded?.exercise?.exerciseId).toBe('exercise-b');
+    expect(loaded?.answers).toEqual({ BL000001: 'answer from set B' });
+    expect(loaded?.grade?.exerciseId).toBe('exercise-b');
+    expect(loaded?.retryBlankIds).toEqual(['BL000002']);
+  });
+
+  it('does not erase stashed typed answers with untouched placeholders from a stale tab (#375)', () => {
+    const { tabA, tabB } = sharedTabs();
+    const exerciseA = makeGenerateResponse({ exerciseId: 'exercise-a' });
+    const base = {
+      ...baseSession(),
+      setId: 'setA111111',
+      exercise: exerciseA,
+      answers: { BL000001: '', BL000002: '' },
+      answersBySet: {},
+      grade: null,
+      retryBlankIds: []
+    };
+    saveSession(base, tabA);
+    loadSession(tabA);
+    loadSession(tabB);
+    // Tab B typed in set A, then switched away: set A's typed answer now lives
+    // only in answersBySet. Tab A never saw that write and still holds the
+    // generated empty placeholders when it saves an unrelated draft keystroke.
+    saveSession(
+      {
+        ...base,
+        setId: 'setB222222',
+        answers: { BL000001: '', BL000002: '' },
+        answersBySet: {
+          setA111111: { answers: { BL000001: 'typed answer from set A', BL000002: '' }, blanks: exerciseA.blanks }
+        }
+      },
+      tabB
+    );
+    saveSession({ ...base, draftMarkdown: 'unrelated keystroke' }, tabA);
+    const loaded = loadSession(tabA);
+    expect(loaded?.setId).toBe('setB222222');
+    expect(loaded?.answersBySet.setA111111?.answers.BL000001).toBe('typed answer from set A');
+  });
+
+  it('still propagates a deliberate clear from the losing active set (#375)', () => {
+    const { tabA, tabB } = sharedTabs();
+    const exerciseA = makeGenerateResponse({ exerciseId: 'exercise-a' });
+    const base = {
+      ...baseSession(),
+      setId: 'setA111111',
+      exercise: exerciseA,
+      answers: { BL000001: 'typed answer from set A', BL000002: '' },
+      answersBySet: {},
+      grade: null,
+      retryBlankIds: []
+    };
+    saveSession(base, tabA);
+    loadSession(tabA);
+    loadSession(tabB);
+    saveSession(
+      {
+        ...base,
+        setId: 'setB222222',
+        answers: { BL000001: '', BL000002: '' },
+        answersBySet: {
+          setA111111: { answers: { BL000001: 'typed answer from set A', BL000002: '' }, blanks: exerciseA.blanks }
+        }
+      },
+      tabB
+    );
+    saveSession({ ...base, answers: { BL000001: '', BL000002: '' } }, tabA);
+    const loaded = loadSession(tabA);
+    expect(loaded?.answersBySet.setA111111?.answers.BL000001).toBe('');
+  });
+
   it('takes blanks metadata from the side that changed it', () => {
     const { tabA, tabB } = sharedTabs();
     const blankTemplate = makeGenerateResponse().blanks[0]!;

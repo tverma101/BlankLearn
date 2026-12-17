@@ -3,7 +3,7 @@ import type { QuizQuestion } from './quizzes';
 
 /** The original index lets a question keep its review history through an edit. */
 export type DraftQuestion = QuizQuestion & { origin: number | null };
-export type QuizDraft = { base: string; epoch: number; questions: DraftQuestion[] };
+export type QuizDraft = { base: string; epoch: number; questions: DraftQuestion[]; handStarted?: boolean };
 export const QUIZ_DRAFT_PREFIX = 'blanklearn:quiz-draft:v1:';
 const memoryDrafts = new Map<string, QuizDraft>();
 

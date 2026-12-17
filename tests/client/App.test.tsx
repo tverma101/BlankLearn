@@ -244,6 +244,27 @@ describe('BlankLearn App flow', () => {
     expect(screen.getByLabelText('Choice 2 for question 1')).toHaveProperty('value', 'Helium');
   });
 
+  it('removes the pristine hand-started quiz when a recovered draft is cancelled (#360)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Multiple-choice questions/ }));
+    expect(await screen.findByRole('heading', { name: 'Edit questions' })).toBeTruthy();
+    const quizId = quizStore.all()[0]?.id;
+    expect(quizId).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Prompt for question 1'), { target: { value: 'Which gas do plants take in?' } });
+    fireEvent.change(screen.getByLabelText('Choice 1 for question 1'), { target: { value: 'Carbon dioxide' } });
+    fireEvent.change(screen.getByLabelText('Choice 2 for question 1'), { target: { value: 'Helium' } });
+
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
+    await screen.findByRole('heading', { name: 'Library' });
+    fireEvent.click(within(screen.getByRole('region', { name: 'Library' })).getByRole('button', { name: /^Untitled quiz/ }));
+    expect((await screen.findByLabelText('Prompt for question 1'))).toHaveProperty('value', 'Which gas do plants take in?');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(quizStore.get(quizId!)).toBeUndefined());
+  });
+
   it('caps a giant paste into the home notes box instead of holding it all', async () => {
     installFetch();
     render(<App />);
