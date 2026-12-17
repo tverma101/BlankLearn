@@ -35,14 +35,15 @@ describe('note marks', () => {
   });
 
   it('maps a repeated line to the occurrence that was clicked (#364)', () => {
-    const rendered = 'First paragraph.\n\nRepeated line.\n\nRepeated line.';
     const body = 'First paragraph.\n\nRepeated line.\n\nRepeated line.';
-    expect(sourceOffset(body, rendered, rendered.lastIndexOf('Repeated line.') + 3)).toBe(
-      body.lastIndexOf('Repeated line.') + 3
-    );
-    expect(sourceOffset(body, rendered, rendered.indexOf('Repeated line.') + 3)).toBe(
-      body.indexOf('Repeated line.') + 3
-    );
+    expect(sourceOffset(body, 'Repeated line.', 3, 1)).toBe(body.lastIndexOf('Repeated line.') + 3);
+    expect(sourceOffset(body, 'Repeated line.', 3, 0)).toBe(body.indexOf('Repeated line.') + 3);
+  });
+
+  it('maps formatted words through their Markdown marks', () => {
+    const body = '- **Mitochondria**: makes ATP\n\nRepeated **bold** line.\n\nRepeated **bold** line.';
+    expect(sourceOffset(body, 'Mitochondria: makes ATP', 3)).toBe(body.indexOf('Mitochondria') + 3);
+    expect(sourceOffset(body, 'Repeated bold line.', 2, 1)).toBe(body.lastIndexOf('Repeated') + 2);
   });
 
   it('stays quick on a hostile line', () => {

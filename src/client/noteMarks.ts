@@ -56,17 +56,42 @@ export function fencedLines(lines: readonly string[]): boolean[] {
  * it is not there as written (maths, a diagram). When the same line appears
  * more than once, the occurrence the click is in is the one mapped (#364).
  */
-export function sourceOffset(body: string, rendered: string, at: number): number {
-  const line = rendered.slice(0, at).lastIndexOf('\n') + 1;
-  const end = rendered.indexOf('\n', at);
-  const words = rendered.slice(line, end === -1 ? undefined : end);
-  if (!words.trim()) return -1;
-  // How many times this line already appeared before the click.
-  const before = rendered.slice(0, line);
-  const step = Math.max(1, words.length);
-  let occurrence = 0;
-  for (let seen = before.indexOf(words); seen !== -1; seen = before.indexOf(words, seen + step)) occurrence += 1;
-  let found = body.indexOf(words);
-  for (let n = 0; n < occurrence && found !== -1; n += 1) found = body.indexOf(words, found + step);
-  return found === -1 ? -1 : found + (at - line);
+function plainSourceMap(line: string): { plain: string; caret: number[] } {
+  let plain = '';
+  let source = 0;
+  let end = 0;
+  const caret: number[] = [];
+  for (const run of markRuns(line)) {
+    if (run.kind === 'mark') {
+      source += run.text.length;
+      continue;
+    }
+    for (let i = 0; i < run.text.length; i += 1) caret[plain.length + i] = source + i;
+    plain += run.text;
+    end = source + run.text.length;
+    source += run.text.length;
+  }
+  caret[plain.length] = end;
+  return { plain, caret };
+}
+
+export function sourceOffset(body: string, rendered: string, at: number, occurrence = 0): number {
+  if (!rendered.trim()) return -1;
+  let lineStart = 0;
+  let seen = 0;
+  for (const line of body.split('\n')) {
+    const { plain, caret } = plainSourceMap(line);
+    if (plain === rendered) {
+      if (seen === occurrence) {
+        const point = Math.max(0, Math.min(at, plain.length));
+        return lineStart + (caret[point] ?? line.length);
+      }
+      seen += 1;
+    }
+    lineStart += line.length + 1;
+  }
+  const step = Math.max(1, rendered.length);
+  let found = body.indexOf(rendered);
+  for (let n = 0; n < occurrence && found !== -1; n += 1) found = body.indexOf(rendered, found + step);
+  return found === -1 ? -1 : found + at;
 }

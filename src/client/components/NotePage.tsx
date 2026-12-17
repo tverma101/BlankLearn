@@ -33,6 +33,7 @@ const ShareLinkDialog = lazy(() => import('./ShareLink'));
 
 /** Paste guard for the body box; a saved longer note can still be edited down. */
 const MAX_NOTE_BODY_CHARS = 1_000_000;
+const EDIT_BLOCK_SELECTOR = 'h1,h2,h3,h4,h5,h6,p,li,td,th,blockquote';
 
 export type NotePageProps = {
   noteId: string;
@@ -291,12 +292,17 @@ export default function NotePage(props: NotePageProps) {
     const isText = anchor?.nodeType === Node.TEXT_NODE && read?.contains(anchor);
     let at = -1;
     if (isText && anchor && read) {
-      // The offset is taken in the whole rendered note, not just this text
-      // node, so a repeated line maps to the occurrence that was clicked.
-      const range = document.createRange();
-      range.setStart(read, 0);
-      range.setEnd(anchor, selection!.anchorOffset);
-      at = sourceOffset(body, read.textContent ?? '', range.toString().length);
+      // Map within the clicked block, so a repeated paragraph uses the occurrence that was clicked.
+      const block = anchor.parentElement?.closest<HTMLElement>(EDIT_BLOCK_SELECTOR);
+      if (block && read.contains(block)) {
+        const range = document.createRange();
+        range.setStart(block, 0);
+        range.setEnd(anchor, selection!.anchorOffset);
+        const text = block.textContent ?? '';
+        const matching = [...read.querySelectorAll<HTMLElement>(EDIT_BLOCK_SELECTOR)].filter((el) => el.textContent === text);
+        at = sourceOffset(body, text, range.toString().length, Math.max(0, matching.indexOf(block)));
+      }
+      if (at < 0) at = sourceOffset(body, anchor.textContent ?? '', selection!.anchorOffset);
     }
     const top = event.clientY;
     setView('write');
