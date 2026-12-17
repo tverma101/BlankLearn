@@ -453,6 +453,28 @@ describe('same-set concurrent edits merge per blank (D1)', () => {
     expect(loadSession(tabA)?.answersBySet.set000001?.answers).toEqual({ B1000001: 'A-s1' });
   });
 
+  it('keys active answers to the stored set when only the other tab switched sets (#375)', () => {
+    const { tabA, tabB } = sharedTabs();
+    const base = {
+      ...baseSession(),
+      setId: 'setA111111',
+      answers: {},
+      answersBySet: {}
+    };
+    saveSession(base, tabA);
+    loadSession(tabA);
+    loadSession(tabB);
+    // Tab B switches to set B first. Tab A is still studying set A when its
+    // save merges over tab B's write, so set B must keep tab B's answer while
+    // tab A's typed answer is kept with set A.
+    saveSession({ ...base, setId: 'setB222222', answers: { BL000001: 'answer from set B' } }, tabB);
+    saveSession({ ...base, answers: { BL000001: 'answer from set A' } }, tabA);
+    const loaded = loadSession(tabA);
+    expect(loaded?.setId).toBe('setB222222');
+    expect(loaded?.answers).toEqual({ BL000001: 'answer from set B' });
+    expect(loaded?.answersBySet.setA111111?.answers).toEqual({ BL000001: 'answer from set A' });
+  });
+
   it('takes blanks metadata from the side that changed it', () => {
     const { tabA, tabB } = sharedTabs();
     const blankTemplate = makeGenerateResponse().blanks[0]!;

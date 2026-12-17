@@ -246,16 +246,36 @@ function mergeWithStored(
         : (storedEntry?.blanks ?? outgoingEntry?.blanks ?? baseEntry?.blanks ?? []);
     answersBySet[setId] = { answers, blanks };
   }
+  const mergedSetId = pick('setId');
+  const sameActiveSet = sameValue(stored.setId ?? null, outgoing.setId ?? null);
+  const activeFromOutgoing = sameValue(mergedSetId ?? null, outgoing.setId ?? null);
+  // Blank ids restart at BL000001 in every set: when the stored session is
+  // for another set (another tab studying it), merging by id would copy its
+  // answers into this one (#375). Only merge while both are for the same set;
+  // otherwise the active answers belong to the side whose set won the merge.
+  const answers = sameActiveSet
+    ? mergeAnswersByBlank(base.answers, stored.answers, outgoing.answers)
+    : activeFromOutgoing
+      ? outgoing.answers
+      : stored.answers;
+  if (!sameActiveSet) {
+    const losing = activeFromOutgoing ? stored : outgoing;
+    const typed = losing.answers;
+    if (losing.setId && Object.keys(typed).length) {
+      const existing = answersBySet[losing.setId];
+      answersBySet[losing.setId] = {
+        answers: { ...(existing?.answers ?? {}), ...typed },
+        blanks: losing.exercise?.blanks ?? existing?.blanks ?? []
+      };
+    }
+  }
   return {
     sourceMarkdown: pick('sourceMarkdown'),
     difficulty: pick('difficulty'),
-    setId: pick('setId'),
+    setId: mergedSetId,
     generationInput: pick('generationInput'),
     exercise: pick('exercise'),
-    // Blank ids restart at BL000001 in every set: when the stored session is
-    // for another set (another tab studying it), merging by id would copy its
-    // answers into this one (#375). Only merge while both are for the same set.
-    answers: sameValue(stored.setId ?? null, outgoing.setId ?? null) ? mergeAnswersByBlank(base.answers, stored.answers, outgoing.answers) : outgoing.answers,
+    answers,
     answersBySet,
     draftMarkdown: pick('draftMarkdown'),
     grade: pick('grade'),

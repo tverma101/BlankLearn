@@ -648,6 +648,9 @@ function mergeSessionText(base: string | null, current: string, next: string): s
   const baseObject = parseRecord(base) ?? {};
   const asRecord = (value: unknown): Record<string, unknown> =>
     value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  const mergedSetId = sameJson(nextObject.setId, baseObject.setId) ? currentObject.setId : nextObject.setId;
+  const sameActiveSet = sameJson(nextObject.setId ?? null, currentObject.setId ?? null);
+  const activeFromNext = sameJson(mergedSetId ?? null, nextObject.setId ?? null);
   const merged: Record<string, unknown> = {};
   for (const key of [...Object.keys(nextObject), ...Object.keys(currentObject), ...Object.keys(baseObject)]) {
     if (key in merged) continue;
@@ -655,11 +658,11 @@ function mergeSessionText(base: string | null, current: string, next: string): s
       if ('answers' in nextObject || 'answers' in currentObject) {
         // Blank ids restart at BL000001 in every set, so merging by id across
         // two tabs studying different sets would copy one set's answer into
-        // the other (#375): merge only while both writes are for the same set.
-        const sameActiveSet = sameJson(nextObject.setId ?? null, currentObject.setId ?? null);
+        // the other (#375): merge only while both writes are for the same set;
+        // otherwise the active answers belong to the side whose set won the merge.
         merged.answers = sameActiveSet
           ? mergeAnswersByBlank(asRecord(baseObject.answers), asRecord(currentObject.answers), asRecord(nextObject.answers))
-          : 'answers' in nextObject
+          : activeFromNext
             ? asRecord(nextObject.answers)
             : asRecord(currentObject.answers);
       }
@@ -692,6 +695,23 @@ function mergeSessionText(base: string | null, current: string, next: string): s
     }
     const chosen = sameJson(nextObject[key], baseObject[key]) ? currentObject[key] : nextObject[key];
     if (chosen !== undefined) merged[key] = chosen;
+  }
+  if (!sameActiveSet) {
+    const losing = activeFromNext ? currentObject : nextObject;
+    const losingSetId = typeof losing.setId === 'string' ? losing.setId : null;
+    const typed = Object.fromEntries(
+      Object.entries(asRecord(losing.answers)).filter(([, value]) => typeof value === 'string')
+    );
+    if (losingSetId && Object.keys(typed).length) {
+      const bySet = asRecord(merged.answersBySet);
+      const existing = asRecord(bySet[losingSetId]);
+      const exercise = asRecord(losing.exercise);
+      const blanks = Array.isArray(exercise.blanks) ? exercise.blanks : existing.blanks;
+      const shaped: Record<string, unknown> = { ...existing, answers: { ...asRecord(existing.answers), ...typed } };
+      shaped.blanks = blanks ?? [];
+      bySet[losingSetId] = shaped;
+      merged.answersBySet = bySet;
+    }
   }
   return JSON.stringify(merged);
 }

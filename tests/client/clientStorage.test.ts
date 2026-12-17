@@ -149,9 +149,24 @@ describe('mergeStoredText', () => {
     const next = sess('setB222222', { BL000001: 'answer from set B' });
     const merged = JSON.parse(mergeStoredText(base, current, next));
     // Every set numbers its blanks from BL000001: set A's answer must not
-    // survive into set B's active session.
+    // survive into set B's active session, but it is kept with set A.
     expect(merged.answers).toEqual({ BL000001: 'answer from set B' });
     expect(merged.setId).toBe('setB222222');
+    expect(merged.answersBySet.setA111111.answers).toEqual({ BL000001: 'answer from set A' });
+  });
+
+  it('keys active answers to the stored set when only the other tab switched sets (#375)', () => {
+    const sess = (setId: string, answers: Record<string, string>) =>
+      JSON.stringify({ version: 1, sourceMarkdown: 'notes', difficulty: 45, setId, answers, answersBySet: {}, draftMarkdown: '', grade: null, retryBlankIds: [] });
+    const base = sess('setA111111', {});
+    // The stored write is the other tab's new set B session; this write is
+    // still set A, so the merged active session must not take this write's answers.
+    const current = sess('setB222222', { BL000001: 'answer from set B' });
+    const next = sess('setA111111', { BL000001: 'answer from set A' });
+    const merged = JSON.parse(mergeStoredText(base, current, next));
+    expect(merged.setId).toBe('setB222222');
+    expect(merged.answers).toEqual({ BL000001: 'answer from set B' });
+    expect(merged.answersBySet.setA111111.answers).toEqual({ BL000001: 'answer from set A' });
   });
 
   it('mergeAnswersByBlank keeps stored edits to blanks this side deleted (D1)', () => {    expect(mergeAnswersByBlank({ a: '1', b: '2' }, { a: 'changed', b: '2' }, { b: '2' })).toEqual({ a: 'changed', b: '2' });

@@ -39,6 +39,19 @@ export function loadQuizDraft(id: string, epoch: number): { draft: QuizDraft; re
   }
 }
 
+export function quizDraftHasContent(draft: QuizDraft): boolean {
+  if (draft.questions.length !== 1) return true;
+  const question = draft.questions[0];
+  return Boolean(
+    question &&
+      (question.prompt.trim() !== '' ||
+        question.why.trim() !== '' ||
+        question.answer !== 0 ||
+        question.choices.length !== 2 ||
+        question.choices.some((choice) => choice.trim() !== ''))
+  );
+}
+
 export function keepQuizDraft(id: string, draft: QuizDraft): boolean {
   try {
     sessionStorage.setItem(key(id), JSON.stringify(draft));
