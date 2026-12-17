@@ -18,6 +18,7 @@ import type { ToastValue } from './Toast';
 import Markdown from './Markdown';
 import NoteEditor from './NoteEditor';
 import { sourceOffset } from '../noteMarks';
+import { aiMarkdown } from '../mathText';
 import { NotePrintSheet, PrintArea } from './PrintSheets';
 import { CITE_EVENT, clearPendingCitation, clearQuoteHighlight, highlightQuote, pendingCitation } from '../ai/citations';
 import { scriptFromMarkdown } from '../ai/audioOverview';
@@ -63,6 +64,89 @@ const directBlockText = (block: HTMLElement): string => {
   };
   walk(block);
   return text;
+};
+
+const textNodeOccurrence = (block: HTMLElement, anchor: Node): number => {
+  const needle = anchor.textContent ?? '';
+  let occurrence = 0;
+  let found = false;
+  const walk = (node: Node) => {
+    for (const child of node.childNodes) {
+      if (found) return;
+      if (child === anchor) {
+        found = true;
+        return;
+      }
+      if (child.nodeType === Node.TEXT_NODE) {
+        if (child.textContent === needle) occurrence += 1;
+      } else if (child instanceof Element && !(child !== block && isNestedBlock(child))) {
+        if (child.getAttribute('aria-hidden') === 'true' || child.classList.contains('katex-mathml')) continue;
+        walk(child);
+      }
+    }
+  };
+  walk(block);
+  return found ? occurrence : 0;
+};
+
+const indexOfOccurrence = (text: string, needle: string, occurrence: number): number => {
+  let index = -1;
+  let from = 0;
+  for (let n = 0; n <= occurrence; n += 1) {
+    index = text.indexOf(needle, from);
+    if (index < 0) return -1;
+    from = index + Math.max(1, needle.length);
+  }
+  return index;
+};
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const renderedTextOccurrence = (source: string, needle: string, occurrence: number): { index: number; matched: string } | null => {
+  const exact = indexOfOccurrence(source, needle, occurrence);
+  if (exact >= 0) return { index: exact, matched: needle };
+  if (!/\s/.test(needle)) return null;
+  const pattern = needle
+    .split(/(\s+)/)
+    .map((part) => (/^\s+$/.test(part) ? '\\s+' : escapeRegExp(part)))
+    .join('');
+  const search = new RegExp(pattern, 'g');
+  let match: RegExpExecArray | null;
+  for (let n = 0; (match = search.exec(source)); n += 1) {
+    if (n === occurrence) return { index: match.index, matched: match[0] };
+    if (match[0] === '') search.lastIndex += 1;
+  }
+  return null;
+};
+
+const renderedOffsetInMatch = (rendered: string, matched: string, at: number): number => {
+  let renderedAt = 0;
+  let sourceAt = 0;
+  const whitespace = (text: string, index: number) => /\s/.test(text[index] ?? '');
+  while (renderedAt < at && renderedAt < rendered.length && sourceAt < matched.length) {
+    if (whitespace(rendered, renderedAt) && whitespace(matched, sourceAt)) {
+      while (whitespace(rendered, renderedAt)) renderedAt += 1;
+      while (whitespace(matched, sourceAt)) sourceAt += 1;
+    } else {
+      renderedAt += 1;
+      sourceAt += 1;
+    }
+  }
+  return sourceAt;
+};
+
+const positionedSourceOffset = (body: string, block: HTMLElement, anchor: Node, at: number): number => {
+  if (aiMarkdown(body) !== body) return -1;
+  const start = Number(block.dataset.sourceStart);
+  const end = Number(block.dataset.sourceEnd);
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end > body.length) return -1;
+  const needle = anchor.textContent ?? '';
+  if (!needle.trim()) return -1;
+  const source = body.slice(start, end);
+  const occurrence = textNodeOccurrence(block, anchor);
+  const found = renderedTextOccurrence(source, needle, occurrence) ?? renderedTextOccurrence(source, needle, 0);
+  if (!found) return -1;
+  return start + found.index + renderedOffsetInMatch(needle, found.matched, Math.max(0, Math.min(at, needle.length)));
 };
 
 export type NotePageProps = {
@@ -324,18 +408,23 @@ export default function NotePage(props: NotePageProps) {
     if (isText && anchor && read) {
       // Map within the clicked block, so a repeated paragraph uses the occurrence that was clicked.
       const block = anchor.parentElement?.closest<HTMLElement>(EDIT_BLOCK_SELECTOR);
+      let occurrence = 0;
       if (block && read.contains(block)) {
-        const range = document.createRange();
-        range.setStart(block, 0);
-        range.setEnd(anchor, selection!.anchorOffset);
-        const text = directBlockText(block);
-        const kind = editBlockKind(block);
-        const matching = [...read.querySelectorAll<HTMLElement>(EDIT_BLOCK_SELECTOR)].filter(
-          (el) => el.tagName === block.tagName && editBlockKind(el) === kind && directBlockText(el) === text
-        );
-        at = sourceOffset(body, text, range.toString().length, Math.max(0, matching.indexOf(block)), kind);
+        at = positionedSourceOffset(body, block, anchor, selection!.anchorOffset);
+        if (at < 0) {
+          const range = document.createRange();
+          range.setStart(block, 0);
+          range.setEnd(anchor, selection!.anchorOffset);
+          const text = directBlockText(block);
+          const kind = editBlockKind(block);
+          const matching = [...read.querySelectorAll<HTMLElement>(EDIT_BLOCK_SELECTOR)].filter(
+            (el) => el.tagName === block.tagName && editBlockKind(el) === kind && directBlockText(el) === text
+          );
+          occurrence = Math.max(0, matching.indexOf(block));
+          at = sourceOffset(body, text, range.toString().length, occurrence, kind);
+        }
       }
-      if (at < 0) at = sourceOffset(body, anchor.textContent ?? '', selection!.anchorOffset);
+      if (at < 0) at = sourceOffset(body, anchor.textContent ?? '', selection!.anchorOffset, occurrence);
     }
     const top = event.clientY;
     setView('write');
@@ -566,7 +655,7 @@ export default function NotePage(props: NotePageProps) {
         />
       ) : body.trim() ? (
         <div className="note-read" ref={readRef} onClick={editHere}>
-          <Markdown text={body} images />
+          <Markdown text={body} images sourcePositions />
         </div>
       ) : (
         <p className="meta note-read-empty">Nothing written yet.</p>

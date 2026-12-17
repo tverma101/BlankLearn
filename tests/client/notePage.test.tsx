@@ -37,6 +37,25 @@ function setup(noteId: string, extra: Mocks = {}, opens: 'write' | 'as is' = 'wr
   return { props, view };
 }
 
+const renderedTextNodes = (filter: (text: string) => boolean): Text[] => {
+  const root = document.querySelector('.chat-md');
+  if (!root) return [];
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const out: Text[] = [];
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    if (filter(node.textContent ?? '')) out.push(node as Text);
+  }
+  return out;
+};
+
+const clickRenderedText = async (node: Text, offset: number): Promise<HTMLTextAreaElement> => {
+  window.getSelection()?.setBaseAndExtent(node, offset, node, offset);
+  fireEvent.click(node.parentElement as Element);
+  const area = (await screen.findByLabelText('Note body')) as HTMLTextAreaElement;
+  await vi.waitFor(() => expect(document.activeElement).toBe(area));
+  return area;
+};
+
 beforeEach(() => {
   localStorage.clear();
   resetSaveHealth();
@@ -202,6 +221,78 @@ describe('note page', () => {
     fireEvent.click(strong as Element);
     const area = (await screen.findByLabelText('Note body')) as HTMLTextAreaElement;
     await vi.waitFor(() => expect(area.selectionStart).toBe(body.indexOf('Repeated') + 3));
+  });
+
+  it('puts the caret in a repeated loose nested list item (#364)', async () => {
+    const body = '- Repeated line.\n\n  - Repeated line.';
+    setup(createNote({ title: 'Cells', body }).id, {}, 'as is');
+    const nodes = renderedTextNodes((text) => text === 'Repeated line.');
+    expect(nodes.length).toBeGreaterThan(1);
+    const area = await clickRenderedText(nodes[nodes.length - 1], 3);
+    await vi.waitFor(() => expect(area.selectionStart).toBe(body.lastIndexOf('Repeated line.') + 3));
+  });
+
+  it('puts the caret in a repeated loose sibling list item (#364)', async () => {
+    const body = '- Repeated line.\n\nInterlude.\n\n- Repeated line.\n\n- Other.';
+    setup(createNote({ title: 'Cells', body }).id, {}, 'as is');
+    const nodes = renderedTextNodes((text) => text === 'Repeated line.');
+    expect(nodes.length).toBeGreaterThan(1);
+    const area = await clickRenderedText(nodes[nodes.length - 1], 3);
+    await vi.waitFor(() => expect(area.selectionStart).toBe(body.lastIndexOf('Repeated line.') + 3));
+  });
+
+  it('puts the caret in the second repeated hard-break paragraph (#364)', async () => {
+    const body = 'Repeated  \nline.\n\nRepeated  \nline.';
+    setup(createNote({ title: 'Cells', body }).id, {}, 'as is');
+    const nodes = renderedTextNodes((text) => text === 'Repeated');
+    expect(nodes.length).toBe(2);
+    const area = await clickRenderedText(nodes[1], 3);
+    await vi.waitFor(() => expect(area.selectionStart).toBe(body.lastIndexOf('Repeated') + 3));
+  });
+
+  it('puts the caret in the second repeated formatted soft-break paragraph (#364)', async () => {
+    const body = '**Repeated**\n**line**.\n\n**Repeated**\n**line**.';
+    setup(createNote({ title: 'Cells', body }).id, {}, 'as is');
+    const nodes = renderedTextNodes((text) => text === 'Repeated');
+    expect(nodes.length).toBe(2);
+    const area = await clickRenderedText(nodes[1], 3);
+    await vi.waitFor(() => expect(area.selectionStart).toBe(body.lastIndexOf('Repeated') + 3));
+  });
+
+  it('puts the caret in a nested repeated hard-break list item (#364)', async () => {
+    const body = '- Repeated  \n  line.\n\n  - Repeated  \n  line.';
+    setup(createNote({ title: 'Cells', body }).id, {}, 'as is');
+    const nodes = renderedTextNodes((text) => text === 'Repeated');
+    expect(nodes.length).toBe(2);
+    const area = await clickRenderedText(nodes[1], 3);
+    await vi.waitFor(() => expect(area.selectionStart).toBe(body.lastIndexOf('Repeated') + 3));
+  });
+
+  it('maps repeated soft-break list text across source indentation (#364)', async () => {
+    const body = '- Repeated\n  line.\n\n- Repeated\n  line.';
+    setup(createNote({ title: 'Cells', body }).id, {}, 'as is');
+    const nodes = renderedTextNodes((text) => text === 'Repeated\nline.');
+    expect(nodes.length).toBe(2);
+    const area = await clickRenderedText(nodes[1], 10);
+    await vi.waitFor(() => expect(area.selectionStart).toBe(body.lastIndexOf('line.') + 1));
+  });
+
+  it('ignores internal-link decorations when mapping repeated list items (#364)', async () => {
+    const body = '- [Repeated line.](#/library) tail.\n  - [Repeated line.](#/library) tail.';
+    setup(createNote({ title: 'Cells', body }).id, {}, 'as is');
+    const nodes = renderedTextNodes((text) => text.includes('tail.'));
+    expect(nodes.length).toBe(2);
+    const area = await clickRenderedText(nodes[1], 2);
+    await vi.waitFor(() => expect(area.selectionStart).toBe(body.lastIndexOf('tail.') + 1));
+  });
+
+  it('maps repeated paragraphs around inline math by source position (#364)', async () => {
+    const body = 'Repeated $x$ line.\n\nRepeated $x$ line.';
+    setup(createNote({ title: 'Cells', body }).id, {}, 'as is');
+    const nodes = renderedTextNodes((text) => text === 'Repeated ');
+    expect(nodes.length).toBe(2);
+    const area = await clickRenderedText(nodes[1], 3);
+    await vi.waitFor(() => expect(area.selectionStart).toBe(body.lastIndexOf('Repeated') + 3));
   });
 
   it('styles the source without changing it', () => {
