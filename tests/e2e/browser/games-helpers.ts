@@ -379,6 +379,8 @@ export async function playAssemble(page: Page): Promise<void> {
     if (await check.isVisible().catch(() => false)) {
       await expect(check).toBeEnabled();
       await check.click();
+      const next = page.getByRole('button', { name: 'Next', exact: true });
+      if (await next.isVisible()) await next.click();
       // The finished card stays on screen through its feedback beat; wait for the next card (or the end).
       for (let wait = 0; wait < 30; wait++) {
         if (await page.getByRole('button', { name: 'Play again' }).isVisible().catch(() => false)) break;

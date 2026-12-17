@@ -18,7 +18,7 @@ type Props = {
   /** Injected for tests; defaults to Math.random and Date.now. */
   random?: () => number;
   now?: () => number;
-  /** Start in calm mode (no falling prompt). Defaults to the system setting. */
+  /** Start in calm mode (no countdown or falling prompt). Defaults to the system setting. */
   reducedMotion?: boolean;
   /** Milliseconds per question. */
   timeMs?: number;
@@ -78,6 +78,7 @@ export default function Arcade({
   /** The current pause came from the tab being hidden, so showing the tab again resumes it. */
   const autoPausedRef = useRef(false);
   const optionsRef = useRef<HTMLDivElement>(null);
+  const nextButtonRef = useRef<HTMLButtonElement>(null);
 
   const question = questions[index];
 
@@ -103,7 +104,7 @@ export default function Arcade({
     (kind: Resolved['kind'], chosenId: string | null) => {
       if (resolvedRef.current || !question) return;
       resolvedRef.current = true;
-      const remaining = Math.max(0, timeMs - (elapsedRef.current + (now() - segmentStartRef.current)));
+      const remaining = calm ? 0 : Math.max(0, timeMs - (elapsedRef.current + (now() - segmentStartRef.current)));
       const correct = kind === 'correct';
       const points = arcadePoints(correct, remaining, timeMs);
       tally.current.score += points;
@@ -126,7 +127,7 @@ export default function Arcade({
       );
       setResolved({ kind, chosenId });
     },
-    [question, timeMs, now, onAnswered]
+    [question, timeMs, now, onAnswered, calm]
   );
   const resolveRef = useRef(resolve);
   resolveRef.current = resolve;
@@ -161,10 +162,20 @@ export default function Arcade({
     setPhase('ready');
   };
 
+  const handleToggleCalm = () => {
+    if (phase === 'playing' && !paused && !resolved) {
+      if (calm) segmentStartRef.current = now();
+      else elapsedRef.current += Math.max(0, now() - segmentStartRef.current);
+    }
+    toggleCalm();
+  };
+
   const togglePause = () => {
     if (resolved) return;
-    if (!paused) elapsedRef.current += now() - segmentStartRef.current;
-    else segmentStartRef.current = now();
+    if (!calm) {
+      if (!paused) elapsedRef.current += Math.max(0, now() - segmentStartRef.current);
+      else segmentStartRef.current = now();
+    }
     // A manual resume takes over from any hidden-tab pause.
     autoPausedRef.current = false;
     setPaused((p) => !p);
@@ -172,7 +183,7 @@ export default function Arcade({
 
   /* The countdown: requestAnimationFrame while the question is live. */
   useEffect(() => {
-    if (phase !== 'playing' || paused || resolved) return;
+    if (phase !== 'playing' || paused || resolved || calm) return;
     let raf = 0;
     let live = true;
     const tick = () => {
@@ -201,7 +212,7 @@ export default function Arcade({
       live = false;
       cancelFrame(raf);
     };
-  }, [phase, paused, resolved, index, now, timeMs]);
+  }, [phase, paused, resolved, index, now, timeMs, calm]);
 
   /*
    * A hidden tab runs no animation frames, so the wall clock keeps the time
@@ -211,7 +222,7 @@ export default function Arcade({
    * time the question out instantly and record a miss never seen.
    */
   useEffect(() => {
-    if (phase !== 'playing') return;
+    if (phase !== 'playing' || calm) return;
     const onVisibility = () => {
       const hidden = document.hidden === true || document.visibilityState === 'hidden';
       if (hidden) {
@@ -230,19 +241,21 @@ export default function Arcade({
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [phase, now]);
+  }, [phase, now, calm]);
 
   /* Brief feedback, then the next question. */
   useEffect(() => {
-    if (phase !== 'playing' || !resolved || paused) return;
+    if (phase !== 'playing' || !resolved || paused || calm) return;
     const timer = setTimeout(advance, feedbackMs);
     return () => clearTimeout(timer);
-  }, [phase, resolved, advance, feedbackMs, paused]);
+  }, [phase, resolved, advance, feedbackMs, paused, calm]);
 
   /* Keep keyboard focus on the answers when a new question lands. */
   useEffect(() => {
-    if (phase === 'playing' && !resolved && !paused) optionsRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
-  }, [phase, index, resolved, paused]);
+    if (phase !== 'playing' || paused) return;
+    if (!resolved) optionsRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
+    else if (calm) nextButtonRef.current?.focus();
+  }, [phase, index, resolved, paused, calm]);
 
   const pick = (optionIndex: number) => {
     if (phase !== 'playing' || paused || resolved || !question) return;
@@ -296,7 +309,9 @@ export default function Arcade({
               How to play
             </h3>
             <p className="meta">
-              A term drops toward four answers — pick its definition before it lands. Faster answers score more. A wrong pick or a timeout sends the card to Review.
+              {calm
+                ? 'Pick the matching definition at your own pace. Wrong picks go to Review.'
+                : 'A term drops toward four answers — pick its definition before it lands. Faster answers score more. A wrong pick or a timeout sends the card to Review.'}
               {best !== null && <> Best: {best}.</>}
             </p>
           </>
@@ -305,7 +320,7 @@ export default function Arcade({
           <button type="button" className="btn btn-primary" onClick={start} autoFocus={Boolean(final)}>
             {final ? 'Play again' : 'Start round'}
           </button>
-          <button type="button" className="btn btn-outline" aria-pressed={calm} onClick={toggleCalm}>
+          <button type="button" className="btn btn-outline" aria-pressed={calm} onClick={handleToggleCalm}>
             Calm mode{calm ? ': on' : ': off'}
           </button>
         </div>
@@ -330,7 +345,7 @@ export default function Arcade({
           <button type="button" className="btn btn-outline btn-sm" aria-pressed={paused} disabled={paused || Boolean(resolved)} onClick={togglePause}>
             Pause
           </button>
-          <button type="button" className="btn btn-outline btn-sm" aria-pressed={calm} onClick={toggleCalm}>
+          <button type="button" className="btn btn-outline btn-sm" aria-pressed={calm} onClick={handleToggleCalm}>
             Calm mode{calm ? ': on' : ': off'}
           </button>
           <button type="button" className="btn btn-outline btn-sm" onClick={exit}>
@@ -338,11 +353,13 @@ export default function Arcade({
           </button>
         </span>
       </div>
-      <div className="game-timer" role="progressbar" aria-label="Time left for this question" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
-        <span className="game-timer-fill" style={{ width: `${fraction * 100}%` }} />
-      </div>
+      {!calm && (
+        <div className="game-timer" role="progressbar" aria-label="Time left for this question" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
+          <span className="game-timer-fill" style={{ width: `${fraction * 100}%` }} />
+        </div>
+      )}
       <p className="meta game-seconds" aria-hidden="true">
-        {seconds}s · keys <kbd>1</kbd>–<kbd>4</kbd> answer, <kbd>P</kbd> pauses
+        {calm ? 'Calm mode: no clock' : `${seconds}s`} · keys <kbd>1</kbd>–<kbd>4</kbd> answer, <kbd>P</kbd> pauses
       </p>
       <div className="arcade-zone" aria-hidden="true">
         <div
@@ -366,7 +383,7 @@ export default function Arcade({
       {paused ? (
         <div className="game-paused card sheet">
           <h3 className="card-title">Paused</h3>
-          <p className="meta">The timer is stopped. Nothing is recorded while you are away.</p>
+          <p className="meta">{!calm && 'The timer is stopped. '}Nothing is recorded while you are away.</p>
           <div className="card-foot">
             <button type="button" className="btn btn-primary" onClick={togglePause} autoFocus>
               Resume
@@ -403,6 +420,11 @@ export default function Arcade({
               </button>
             );
           })}
+        </div>
+      )}
+      {calm && resolved && !paused && (
+        <div className="card-foot">
+          <button type="button" ref={nextButtonRef} className="btn btn-primary" onClick={advance}>Next</button>
         </div>
       )}
     </section>

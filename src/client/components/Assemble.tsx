@@ -108,7 +108,7 @@ export default function Assemble({
   const tally = useRef({ score: 0, correct: 0, correctIds: [] as string[], missedIds: [] as string[] });
   const finishedRef = useRef(false);
   const missedRecordedRef = useRef(false);
-  const feedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const feedbackButtonRef = useRef<HTMLButtonElement>(null);
   const benchRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<{ uid?: string; index?: number } | null>(null);
@@ -135,12 +135,6 @@ export default function Assemble({
   const tileByUid = useMemo(() => new Map((current?.tiles ?? []).map((tile) => [tile.uid, tile])), [current]);
   const placedTiles = placed.map((uid) => tileByUid.get(uid)).filter((t): t is AssembleTile => Boolean(t));
   const benchTiles = (current?.tiles ?? []).filter((tile) => !placed.includes(tile.uid));
-
-  const clearFeedbackTimer = (): void => {
-    if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
-    feedbackTimer.current = undefined;
-  };
-  useEffect(() => clearFeedbackTimer, []);
 
   const clearClickSuppression = (): void => {
     suppressClick.current = false;
@@ -195,7 +189,6 @@ export default function Assemble({
   const finishRound = (timedOut: boolean): void => {
     if (finishedRef.current) return;
     finishedRef.current = true;
-    clearFeedbackTimer();
     const t = tally.current;
     if (timedOut) {
       const shown = deck[indexRef.current];
@@ -243,24 +236,43 @@ export default function Assemble({
     setDrag(null);
   };
 
-  const scheduleAfter = (delayMs: number, run: () => void): void => {
-    clearFeedbackTimer();
-    feedbackTimer.current = setTimeout(() => {
-      feedbackTimer.current = undefined;
-      run();
-    }, delayMs);
+  const continueFeedback = (): void => {
+    if (phase !== 'playing' || !locked || finishedRef.current) return;
+    if (resolved) {
+      advance();
+      return;
+    }
+    pendingFocus.current = { index: 0 };
+    setPlaced([]);
+    setWrongPos([]);
+    setLocked(false);
+    setCue('');
   };
+  const continueFeedbackRef = useRef(continueFeedback);
+  continueFeedbackRef.current = continueFeedback;
+
+  useEffect(() => {
+    if (phase !== 'playing' || !locked || calm) return;
+    const timer = setTimeout(
+      () => continueFeedbackRef.current(),
+      resolved ? feedbackMs : Math.max(1, Math.round(feedbackMs * 0.6))
+    );
+    return () => clearTimeout(timer);
+  }, [phase, locked, resolved, calm, feedbackMs, index]);
+
+  useEffect(() => {
+    if (phase === 'playing' && locked && calm) feedbackButtonRef.current?.focus();
+  }, [phase, locked, calm]);
 
   const start = (): void => {
     if (!assembleEligible(cards)) return;
     const dealt = buildAssembleRound(cards, random, ASSEMBLE_ROUND);
     if (dealt.length < ASSEMBLE_MIN_CARDS) return;
-    clearFeedbackTimer();
     tally.current = { score: 0, correct: 0, correctIds: [], missedIds: [] };
     finishedRef.current = false;
     missedRecordedRef.current = false;
     clockAccum.current = 0;
-    segmentStart.current = clockNow();
+    segmentStart.current = calm ? null : clockNow();
     cardClockStart.current = 0;
     pendingFocus.current = null;
     dragRef.current = null;
@@ -282,7 +294,6 @@ export default function Assemble({
   };
 
   const exit = (): void => {
-    clearFeedbackTimer();
     clearClickSuppression();
     dragRef.current = null;
     setDrag(null);
@@ -330,7 +341,6 @@ export default function Assemble({
     );
     setLocked(true);
     setCue(`The answer was: ${revealText(current.card.term)}`);
-    scheduleAfter(feedbackMs, advance);
   };
 
   const check = (): void => {
@@ -346,7 +356,6 @@ export default function Assemble({
       setResolved('correct');
       setLocked(true);
       setCue(`Assembled! +${points} points.`);
-      scheduleAfter(feedbackMs, advance);
       return;
     }
     if (attempts === 0) {
@@ -358,15 +367,6 @@ export default function Assemble({
           ? 'Not quite — the highlighted pieces are out of place. Have another try.'
           : 'Not quite — the shaking pieces are out of place. Have another try.'
       );
-      // Wrong pieces shake (never in calm mode), then pop back to the bench.
-      scheduleAfter(Math.max(1, Math.round(feedbackMs * 0.6)), () => {
-        pendingFocus.current = { index: 0 };
-        setPlaced([]);
-        setWrongPos([]);
-        setAttempts(1);
-        setLocked(false);
-        setCue('');
-      });
       return;
     }
     revealMissed();
@@ -726,6 +726,11 @@ export default function Assemble({
         <button type="button" className="btn btn-outline" disabled={locked} onClick={showAnswer}>
           Show answer
         </button>
+        {calm && locked && (
+          <button type="button" ref={feedbackButtonRef} className="btn btn-primary" onClick={continueFeedback}>
+            {resolved ? 'Next' : 'Try again'}
+          </button>
+        )}
       </div>
 
       {drag && dragTile && (

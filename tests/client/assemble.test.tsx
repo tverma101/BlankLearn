@@ -346,6 +346,8 @@ const advanceTimers = (ms: number) =>
   });
 /** Run any feedback pause (correct/reveal 20ms here, wrong pop-back 12ms). */
 const settleFeedback = () => advanceTimers(30);
+const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+const retry = () => fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
 describe('Assemble component', () => {
   beforeEach(() => {
@@ -387,7 +389,11 @@ describe('Assemble component', () => {
     expect(document.querySelector('.assemble-rail')?.classList.contains('is-correct')).toBe(true);
     expect(onAnswered).not.toHaveBeenCalled();
 
-    settleFeedback();
+    advanceTimers(5_000);
+    expect(screen.getByText(/Card 1 \/ 4/)).toBeTruthy();
+    expect(screen.getByText('Assembled! +100 points.')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next' }));
+    next();
     expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
     expect(railButtons()).toHaveLength(0);
   });
@@ -404,7 +410,7 @@ describe('Assemble component', () => {
     expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
   });
 
-  it('shakes wrong pieces back to the bench, then scores a second try at 50', () => {
+  it('waits for Try again in calm mode, then scores a second try at 50', () => {
     const onAnswered = vi.fn();
     renderGame(chemCards, { reducedMotion: true, onAnswered });
     startRound();
@@ -415,7 +421,9 @@ describe('Assemble component', () => {
     expect(document.querySelectorAll('.assemble-rail-tile.is-wrong').length).toBeGreaterThan(0);
     expect(onAnswered).not.toHaveBeenCalled();
 
-    settleFeedback();
+    advanceTimers(5_000);
+    expect(screen.getByText(/Not quite/)).toBeTruthy();
+    retry();
     expect(railButtons()).toHaveLength(0);
     expect(benchButtons().length).toBeGreaterThan(0);
     expect(screen.queryByText(/Not quite/)).toBeNull();
@@ -424,7 +432,7 @@ describe('Assemble component', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
     expect(screen.getByText('Assembled! +50 points.')).toBeTruthy();
     expect(onAnswered).not.toHaveBeenCalled();
-    settleFeedback();
+    next();
     expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
   });
 
@@ -434,7 +442,7 @@ describe('Assemble component', () => {
     startRound();
     const asked = placeReversed(chemCards);
     fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
-    settleFeedback();
+    retry();
 
     placeReversed(chemCards);
     fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
@@ -443,7 +451,7 @@ describe('Assemble component', () => {
     expect(onAnswered).toHaveBeenCalledTimes(1);
     expect(onAnswered).toHaveBeenCalledWith(asked.id, 'missed');
 
-    settleFeedback();
+    next();
     expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
     expect(onAnswered).toHaveBeenCalledTimes(1);
   });
@@ -461,7 +469,10 @@ describe('Assemble component', () => {
     // Locked during the reveal: another press records nothing more.
     fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
     expect(onAnswered).toHaveBeenCalledTimes(1);
-    settleFeedback();
+    advanceTimers(5_000);
+    expect(screen.getByText(`The answer was: ${asked.term}`)).toBeTruthy();
+    expect(screen.getByText(/Card 1 \/ 4/)).toBeTruthy();
+    next();
     expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
   });
 
@@ -601,15 +612,15 @@ describe('Assemble component', () => {
 
     const missedAsked = currentCard(threeChemCards);
     fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
-    settleFeedback();
+    next();
 
     placeCorrect(threeChemCards);
     fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
-    settleFeedback();
+    next();
 
     placeCorrect(threeChemCards);
     fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
-    settleFeedback();
+    next();
 
     expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
     expect(document.querySelector('.display-num')?.textContent).toBe('200');
@@ -791,7 +802,7 @@ describe('Assemble timeout and decoys (F9/F14 regression)', () => {
     for (let i = 0; i < 3; i += 1) {
       placeCorrect(chemCards);
       fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
-      settleFeedback();
+      next();
     }
     expect(screen.getByText(/Card 4 \/ 4/)).toBeTruthy();
     expect(benchButtons().length).toBeGreaterThan(0);
