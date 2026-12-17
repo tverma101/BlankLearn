@@ -136,6 +136,7 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
   useEffect(() => {
     setTyped('');
     setSpellResult(null);
+    if (mode === 'spell') spellInputRef.current?.focus();
   }, [card?.id, mode]);
 
   // Stop talking when this screen goes away. Card and flip changes cancel in

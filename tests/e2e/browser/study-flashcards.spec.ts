@@ -128,18 +128,21 @@ test('Spell mode speaks the term and grades the typing', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' }).catch(() => undefined);
   const { setId } = await createSetViaHome(page);
   await openFlashcards(page, setId);
-  await page.getByRole('button', { name: 'Spell' }).click();
+  await page.getByRole('button', { name: 'Spell' }).press('Enter');
   const input = page.locator('#spell-input');
-  await expect(input).toBeVisible();
+  await expect(input).toBeFocused();
   // Entering Spell speaks the answer side aloud (recorded, never heard).
   await expect.poll(async () => (await spokenTexts(page)).length).toBeGreaterThan(0);
   const heard = (await spokenTexts(page)).at(-1) ?? '';
-  await input.fill('definitely-not-it');
+  await page.keyboard.type('definitely-not-it');
   await page.getByRole('button', { name: 'Check', exact: true }).click();
   await expect(page.locator('.learn-feedback')).toContainText('The');
   expect(heard.length).toBeGreaterThan(0);
-  await page.getByRole('button', { name: 'Next' }).click();
-  await expect(input).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(input).toBeFocused();
+  await page.keyboard.type('second');
+  await expect(input).toHaveValue('second');
 });
 
 test('shuffle toggle flips its pressed state', async ({ page }) => {
