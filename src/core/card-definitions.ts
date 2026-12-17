@@ -83,6 +83,18 @@ const PLURAL_SUBJECT_PREDICATES = new Set([
   'supply', 'support', 'synthesize', 'take', 'transfer', 'transmit', 'transport',
   'trigger', 'use', 'work',
 ]);
+
+/** Verb bases whose noun-like stems can hide a common 3sg predicate from the
+ * positional finite proof (`law of thermodynamics states`). */
+const FINITE_PREDICATE_BASES = new Set(['state']);
+
+/** Best-effort singular stem used only to distinguish a 3sg predicate from a
+ * plural noun object; it is not a general morphology layer. */
+const pluralBase = (word: string): string => {
+  if (/ies$/u.test(word)) return `${word.slice(0, -3)}y`;
+  if (/(?:ches|shes|sses|xes|zes)$/u.test(word)) return word.slice(0, -2);
+  return word.replace(/s$/u, '');
+};
 const LEADING_SKIP = new Set([
   'it', 'this', 'that', 'these', 'those', 'there', 'here', 'they', 'he', 'she', 'we', 'you', 'i',
   'when', 'if', 'while', 'because', 'although', 'so', 'but', 'and', 'or', 'then', 'first', 'next',
@@ -451,6 +463,34 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
         const token = tokenAtWord(i);
         if (token === undefined || !isClausePredicateAt(ensureTokens(), token.idx)) continue;
       }
+      // A plural noun inside the subject's prepositional phrase is not the
+      // subject head (`protein in membranes transmit`). A plural outer head
+      // also cannot take this `-s` form as its predicate. Leave those objects
+      // unsplit; the predicate iteration below can still keep the complete
+      // subject when its real head is plural. A singular outer head can take
+      // the form as a 3sg predicate, but only with lexical or positional
+      // predicate evidence (`law of thermodynamics states`, not `cells that`).
+      const currentToken = tokenAtWord(i);
+      const base = pluralBase(word);
+      const finitePredicate =
+        COMMON_CLAUSE_VERBS.has(base) ||
+        PLURAL_SUBJECT_PREDICATES.has(base) ||
+        FINITE_PREDICATE_BASES.has(base) ||
+        (currentToken !== undefined && isProvablyFiniteVerbAt(ensureTokens(), currentToken.idx));
+      const afterBoundary = bare(i + 2);
+      const relativeObjectBoundary =
+        (next === 'that' || next === 'which' || next === 'who') &&
+        (COMMON_CLAUSE_VERBS.has(afterBoundary) || PLURAL_SUBJECT_PREDICATES.has(afterBoundary));
+      const pluralOuterSubject =
+        currentToken !== undefined &&
+        hasPluralSubjectBeforePredicate(ensureTokens(), currentToken.idx);
+      const followedByBasePredicate =
+        COMMON_CLAUSE_VERBS.has(next) || PLURAL_SUBJECT_PREDICATES.has(next);
+      const suppressPrepositionalObject =
+        pluralOuterSubject || !finitePredicate || relativeObjectBoundary || followedByBasePredicate;
+      if (insideSubjectPrepositionalPhrase(i) && suppressPrepositionalObject) {
+        continue;
+      }
       // A plural head followed by a base-form predicate is the subject of that
       // predicate (`… proteins regulate…`, `… transporters move…`). Split
       // before the predicate so the seed keeps the complete subject instead
@@ -462,16 +502,10 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
         !isPluralLooking(next) &&
         !/ing$/u.test(next);
       if (nextIsBase) {
-        // A plural noun inside the subject's prepositional phrase is not the
-        // subject head (`protein in membranes transmit`). Leave it unsplit; the
-        // predicate iteration below can still keep the complete subject when
-        // its real head is plural.
-        if (
-          insideSubjectPrepositionalPhrase(i) &&
-          (COMMON_CLAUSE_VERBS.has(next) || PLURAL_SUBJECT_PREDICATES.has(next))
-        ) {
-          continue;
-        }
+        // `the energy release cells produce is rapid`: a base-form word
+        // directly before the real linking predicate belongs to a zero
+        // relative clause, not to the main clause.
+        if (LINKING_VERBS.has(bare(i + 2))) return null;
         const subject = subjectSplit(i);
         if (subject) return subject;
         // `Regular -ar verbs take a set`: the base predicate's determiner-led

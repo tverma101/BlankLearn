@@ -512,7 +512,9 @@ describe('extractCards', () => {
     for (const sentence of [
       'The energy release that occurs in cells is rapid.',
       'The energy release the cells produce is rapid.',
+      'The energy release cells produce is rapid.',
       'The pressure increase, when exercising, is normal.',
+      'The proteins in biological membranes that regulate transport are important.',
     ]) {
       expect(extractCards(sentence), sentence).toEqual([]);
     }
@@ -525,6 +527,7 @@ describe('extractCards', () => {
       ['The proteins in membranes transmit signals.', 'proteins in membranes', 'transmit signals'],
       ['The proteins in the membranes transmit signals.', 'proteins in the membranes', 'transmit signals'],
       ['The proteins in biological membranes transmit signals.', 'proteins in biological membranes', 'transmit signals'],
+      ['The membrane of cells stores energy.', 'membrane of cells', 'stores energy'],
     ] as const;
     for (const [sentence, term, definition] of cases) {
       const extracted = extractCards(sentence).map((card) => [card.term, card.definition]);
