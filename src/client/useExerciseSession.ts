@@ -331,7 +331,11 @@ export function useExerciseSession(deps: UseExerciseSessionDeps) {
       // on the outgoing set first (#357).
       if (outgoingId && outgoing && source !== outgoing.sourceMarkdown) {
         const now = Date.now();
-        updateRecent((list) => list.map((item) => (item.id === outgoingId ? { ...item, sourceMarkdown: source, updatedAt: now } : item)));
+        updateRecent((list) =>
+          list.map((item) =>
+            item.id === outgoingId ? { ...item, sourceMarkdown: source, updatedAt: now, score: item.sourceMarkdown === source ? item.score : null } : item
+          )
+        );
       }
       if (outgoing && exerciseRef.current) {
         const hasAny = Object.values(answersRef.current).some((v) => v !== '');

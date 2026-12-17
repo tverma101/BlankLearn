@@ -476,17 +476,25 @@ export async function restoreFullBackup(backup: FullBackup, store: StorageLike |
 }
 
 /**
- * Which chat media a restore keeps: the conversation ids in the backup, or
- * null to free all of it. Pictures and audio live
- * in their own database and never travel in a backup, so media of replaced
- * or removed chats would otherwise stay on the device (#382).
+ * Which chat media a restore keeps: the attachment ids still referenced by
+ * the restored messages, or null to free all of it. Pictures and audio live
+ * in their own database and never travel in a backup, so unreferenced media —
+ * including media attached after the backup was exported — would otherwise
+ * stay on the device (#382).
  */
 function restoredChatMedia(entries: Readonly<Record<string, string>>): ReadonlySet<string> | null {
   const v2 = entries['blanklearn:chat:v2'];
-  if (v2 !== undefined) return new Set(parseConversations(v2).map((c) => c.id));
   const v1 = entries['blanklearn:chat:v1'];
-  if (v1 !== undefined) return new Set(parseConversations(null, v1).map((c) => c.id));
-  return null;
+  if (v2 === undefined && v1 === undefined) return null;
+  const conversations = v2 !== undefined ? parseConversations(v2) : parseConversations(null, v1 ?? null);
+  const keep = new Set<string>();
+  for (const conversation of conversations) {
+    for (const message of conversation.messages) {
+      message.images?.forEach((image) => keep.add(image.id));
+      message.audio?.forEach((audio) => keep.add(audio.id));
+    }
+  }
+  return keep;
 }
 
 async function sweepChatMedia(keep: ReadonlySet<string> | null): Promise<void> {

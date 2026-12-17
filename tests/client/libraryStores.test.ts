@@ -545,13 +545,18 @@ describe('AI undo of a folder', () => {
 describe('AI append quiz questions', () => {
   const q = (prompt: string) => ({ prompt, choices: ['a', 'b'], answer: 0, why: '' });
 
-  it('appends to the end, and undo removes only that tail', () => {
+  it('appends to the end, clears stale scores, and undo removes only that tail', () => {
     const quiz = createQuiz({ title: 'Append me', questions: [q('First?')] })!;
+    recordQuiz(quiz.id, { correct: 1, total: 1 }, 1000);
     const made = libraryTools.appendQuizQuestions!(quiz.id, [q('Second?'), q('Third?')])!;
     expect(made).toMatchObject({ quizId: quiz.id, added: 2, total: 3 });
     expect(quizStore.get(quiz.id)?.questions.map((x) => x.prompt)).toEqual(['First?', 'Second?', 'Third?']);
+    expect(quizStore.get(quiz.id)).toMatchObject({ best: null, last: null });
+
+    recordQuiz(quiz.id, { correct: 3, total: 3 }, 2000);
     expect(libraryTools.undoAppendQuizQuestions!(quiz.id, made.appended)).toBe(true);
     expect(quizStore.get(quiz.id)?.questions.map((x) => x.prompt)).toEqual(['First?']);
+    expect(quizStore.get(quiz.id)).toMatchObject({ best: null, last: null });
   });
 
   it('undo refuses when the quiz grew after, or its tail changed', () => {

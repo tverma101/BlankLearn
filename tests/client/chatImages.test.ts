@@ -103,12 +103,12 @@ describe('budgets are honest', () => {
     expect((await chatImageUsage('chat1')).totalBytes).toBe(0);
   });
 
-  it('prunes only the media of conversations a restore no longer has (#382)', async () => {
+  it('prunes only the media a restore no longer references (#382)', async () => {
     await clearAllChatImages();
     const prepared = await prepareChatImage(new Blob([pngHeader(10, 10)], { type: 'image/png' }), 'dot.png');
     const kept = await putChatImage({ conversationId: 'chat1', name: 'kept.png' }, prepared);
-    const orphan = await putChatImage({ conversationId: 'chat2', name: 'orphan.png' }, prepared);
-    await pruneChatImages(new Set(['chat1']));
+    const orphan = await putChatImage({ conversationId: 'chat1', name: 'orphan.png' }, prepared);
+    await pruneChatImages(new Set([kept.id]));
     expect(await getChatImage(kept.id)).not.toBeNull();
     expect(await getChatImage(orphan.id)).toBeNull();
     // Null frees everything, like Delete everything.
