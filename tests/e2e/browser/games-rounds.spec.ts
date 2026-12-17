@@ -117,6 +117,25 @@ test('Arcade: a full round finishes with a score and the best score is kept', as
   expect(best).toMatch(/best \d+/);
 });
 
+test('Calm Mode follows the learner across games and reloads', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await seedGamesLibrary(page);
+  const go = (game: string) => page.goto(`/#/set/${BIG_SET_ID}/${game}`);
+  const calm = page.getByRole('button', { name: /^Calm mode:/ });
+  await go('arcade');
+  await expect(calm).toHaveAttribute('aria-pressed', 'false');
+  await calm.click();
+  await go('truefalse');
+  await expect(calm).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(calm).toHaveAttribute('aria-pressed', 'true');
+  await calm.click();
+  await go('arcade');
+  await expect(calm).toHaveAttribute('aria-pressed', 'false');
+  await page.reload();
+  await expect(calm).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('Arcade: calm play neither times out nor advances feedback without Next', async ({ page }) => {
   await page.clock.install();
   await seedGamesLibrary(page);

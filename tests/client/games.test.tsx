@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StudyCard } from '../../src/core/facts';
+import { clientStorage } from '../../src/client/clientStorage';
 import Arcade from '../../src/client/components/Arcade';
 import Blocks from '../../src/client/components/Blocks';
 import { StudyMode, type StudySetState } from '../../src/client/components/StudySet';
@@ -93,6 +94,7 @@ function fakeFrames() {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  clientStorage.removeItem('blanklearn:calm-mode:v1');
 });
 
 describe('game questions (pure logic)', () => {
