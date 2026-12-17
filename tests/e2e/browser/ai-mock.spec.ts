@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { MOCK_BASE_URL, expectNoHorizontalScroll } from './helpers';
+import { connectMock, MOCK_BASE_URL, expectNoHorizontalScroll } from './helpers';
 
 const MOCK = MOCK_BASE_URL;
 /** The mock server's own origin, for its /__requests log. */
@@ -28,6 +28,7 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
   await page.getByRole('checkbox', { name: 'mock-tool' }).check();
   await page.getByRole('button', { name: 'Make mock-tool the default' }).click();
   await openAsk();
+  await page.getByRole('button', { name: 'New chat' }).click();
   await page.getByLabel('Message').fill('What sets do I have?');
   await page.getByRole('button', { name: 'Send' }).click();
   // Ask AI reopens the last chat, which already shows the first "Mock reply.",
@@ -48,11 +49,75 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
     await page.getByRole('checkbox', { name: model }).check();
     await page.getByRole('button', { name: `Make ${model} the default` }).click();
     await openAsk();
+    await page.getByRole('button', { name: 'New chat' }).click();
     await page.getByLabel('Message').fill('Hello');
     await page.getByRole('button', { name: 'Send' }).click();
     const alert = page.getByRole('alert');
     await expect(alert).toContainText(`(${status})`);
   }
+});
+
+test('Ask AI uses the Settings default for new chats without changing a previously chosen model', async ({ page }) => {
+  await connectMock(page, 'mock-text');
+  await page.goto('/#/ask');
+  const model = page.getByRole('combobox', { name: 'Model' });
+  const pick = async (name: string) => {
+    await model.click();
+    await page.getByRole('option', { name: new RegExp(name) }).click();
+  };
+
+  // An explicit pick and send leave both a per-thread model and a recent choice.
+  await pick('mock-text');
+  await page.getByLabel('Message').fill('Keep my first model');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('Mock reply.', { exact: true })).toBeVisible();
+
+  await page.goto('/#/settings/ai');
+  await page.getByRole('checkbox', { name: 'mock-tool', exact: true }).check();
+  await page.getByRole('button', { name: 'Make mock-tool the default' }).click();
+  await page.goto('/#/ask');
+  await expect(model).toHaveValue(/mock-text$/);
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await expect(model).toHaveValue(/mock-tool$/);
+
+  // New chat from an already empty chat also drops a temporary override.
+  await pick('mock-text');
+  await page.getByRole('button', { name: 'New chat' }).click();
+  await expect(model).toHaveValue(/mock-tool$/);
+
+  // Local-only commands write a transcript without choosing a provider.
+  // Reload must not use the stale global choice saved by the other chat.
+  await page.getByLabel('Message').fill('stop explainer');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('Explainer off for this chat.', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Explainer off for this chat.', { exact: true })).toBeVisible();
+  await expect(model).toHaveValue(/mock-tool$/);
+
+  await page.getByRole('button', { name: 'Keep my first model' }).first().click();
+  await expect(model).toHaveValue(/mock-text$/);
+});
+
+test('Ask AI labels a prior model failure and retries on the newly selected model', async ({ page }) => {
+  await connectMock(page, 'mock-text');
+  await page.getByRole('checkbox', { name: 'mock-401', exact: true }).check();
+  await page.goto('/#/ask');
+
+  const model = page.getByRole('combobox', { name: 'Model' });
+  await model.click();
+  await page.getByRole('option', { name: /mock-401/ }).click();
+  await page.getByLabel('Message').fill('Retry this turn');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('(401)');
+
+  await model.click();
+  await page.getByRole('option', { name: /mock-text/ }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '(401)' })).toHaveCount(0);
+  const prior = page.getByRole('status').filter({ hasText: 'Previous request with mock-401:' });
+  await expect(prior).toContainText('(401)');
+  await prior.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText('Mock reply.', { exact: true })).toBeVisible();
+  await expect(prior).toHaveCount(0);
 });
 
 test('Ask AI draws a streamed diagram, chart, graph and progress view without loading anything else', async ({ page }) => {

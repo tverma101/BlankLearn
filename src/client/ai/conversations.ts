@@ -29,8 +29,8 @@ export type Conversation = {
   setId?: string;
   createdAt: number;
   updatedAt: number;
-  /** The model picked for this conversation; Settings keeps the default. */
-  model?: AiChoice;
+  /** A picked model, null to follow Settings, or absent in legacy conversations. */
+  model?: AiChoice | null;
   messages: ChatMessage[];
   /** What the AI gets in place of the oldest messages once the chat is long. */
   summary?: ChatSummary;
@@ -83,7 +83,7 @@ export function newConversation(input: { setId?: string | null; model?: AiChoice
     updatedAt: now,
     messages: [],
     ...(input.setId ? { setId: input.setId } : {}),
-    ...(input.model ? { model: input.model } : {})
+    model: input.model ?? null
   };
 }
 
@@ -117,7 +117,7 @@ function parseConversation(value: unknown): Conversation | null {
     createdAt: v.createdAt,
     updatedAt: v.updatedAt,
     ...(typeof v.setId === 'string' && ID_PATTERN.test(v.setId) ? { setId: v.setId } : {}),
-    ...(isChoice(v.model) ? { model: v.model } : {}),
+    ...(v.model === null || isChoice(v.model) ? { model: v.model } : {}),
     ...(summary ? { summary } : {}),
     ...(v.explainerOff === true || v.explainerOff === false ? { explainerOff: v.explainerOff } : {}),
     ...(v.memoryOff === true ? { memoryOff: true } : {}),
