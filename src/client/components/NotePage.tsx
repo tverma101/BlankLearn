@@ -299,7 +299,7 @@ export default function NotePage(props: NotePageProps) {
         range.setStart(block, 0);
         range.setEnd(anchor, selection!.anchorOffset);
         const text = block.textContent ?? '';
-        const matching = [...read.querySelectorAll<HTMLElement>(EDIT_BLOCK_SELECTOR)].filter((el) => el.textContent === text);
+        const matching = [...read.querySelectorAll<HTMLElement>(EDIT_BLOCK_SELECTOR)].filter((el) => el.tagName === block.tagName && el.textContent === text);
         at = sourceOffset(body, text, range.toString().length, Math.max(0, matching.indexOf(block)));
       }
       if (at < 0) at = sourceOffset(body, anchor.textContent ?? '', selection!.anchorOffset);
