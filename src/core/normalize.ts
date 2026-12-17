@@ -590,6 +590,22 @@ export function editDistance(a: string, b: string): number {
   return prev[bb.length] as number;
 }
 
+export function isAdjacentTransposition(a: string, b: string): boolean {
+  const aa = [...a];
+  const bb = [...b];
+  if (aa.length !== bb.length) return false;
+  const different: number[] = [];
+  for (let i = 0; i < aa.length; i += 1) {
+    if (aa[i] !== bb[i]) different.push(i);
+  }
+  return (
+    different.length === 2 &&
+    different[1] === (different[0] as number) + 1 &&
+    aa[different[0] as number] === bb[different[1] as number] &&
+    aa[different[1] as number] === bb[different[0] as number]
+  );
+}
+
 /**
  * Conservative typo test on already-normalized strings.
  *
@@ -598,7 +614,7 @@ export function editDistance(a: string, b: string): number {
  * - both tokens are letters only (no digits, symbols, or internal punctuation);
  * - expected token has at least 8 code points (short answers never tolerate typos);
  * - first letters are identical;
- * - edit distance is at most 1, or at most 2 for expected tokens of 12+ code points.
+ * - edit distance is at most 1, or an adjacent transposition for expected tokens of 12+ code points.
  */
 export function isConservativeTypoMatch(
   normalizedExpected: string,
@@ -625,9 +641,12 @@ export function isConservativeTypoMatch(
     if (expectedChars[0] !== submittedChars[0]) return false;
 
     const distance = editDistance(expected, submitted);
-    const maxDistance =
-      expectedChars.length >= LONG_TOKEN_TYPO_TOLERANCE_LENGTH ? 2 : 1;
-    if (distance > maxDistance) return false;
+    if (
+      distance > 1 &&
+      !(distance === 2 && expectedChars.length >= LONG_TOKEN_TYPO_TOLERANCE_LENGTH && isAdjacentTransposition(expected, submitted))
+    ) {
+      return false;
+    }
   }
   return true;
 }

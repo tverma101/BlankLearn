@@ -370,8 +370,11 @@ describe('typed answers', () => {
   it('does not mark the opposite term as a typo (#370)', () => {
     expect(matchTypedAnswer('exergonic', 'endergonic')).toEqual({ correct: false, close: false });
     expect(matchTypedAnswer('endergonic', 'exergonic')).toEqual({ correct: false, close: false });
-    // One edit in the same word is still a typo.
+    expect(matchTypedAnswer('hyperglycemia', 'hypoglycemia')).toEqual({ correct: false, close: false });
+    expect(matchTypedAnswer('hypertension', 'hypotension')).toEqual({ correct: false, close: false });
+    // One edit in the same word, and a transposition in a long word, are still typos.
     expect(matchTypedAnswer('exergonic', 'exergonc')).toEqual({ correct: true, close: true });
+    expect(matchTypedAnswer('photosynthesis', 'photosyntehsis')).toEqual({ correct: true, close: true });
   });
 
   it('does not accept another card answer as a typo', () => {

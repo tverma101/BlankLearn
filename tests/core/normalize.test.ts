@@ -294,6 +294,11 @@ describe('answersMatch: conservative typo tolerance', () => {
     expect(answersMatch('respiration', 'respiratoin', conservative)).toBe(false);
   });
 
+  it('does not treat an opposite long term as a transposition typo (#370)', () => {
+    expect(answersMatch('hyperglycemia', 'hypoglycemia', conservative)).toBe(false);
+    expect(answersMatch('hypertension', 'hypotension', conservative)).toBe(false);
+  });
+
   it('accepts a single-edit typo at the 8-char boundary', () => {
     expect(answersMatch('cellular', 'celular', conservative)).toBe(true);
   });

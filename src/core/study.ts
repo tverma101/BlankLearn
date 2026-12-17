@@ -9,7 +9,7 @@
 
 import { MAX_CARDS, dedupeCards, type StudyCard } from './facts.js';
 import { computePrefixedId, sha256Hex } from './hash.js';
-import { editDistance, normalizeAnswer } from './normalize.js';
+import { editDistance, isAdjacentTransposition, normalizeAnswer } from './normalize.js';
 import { STOPWORDS } from './candidates.js';
 import { recallsDefinition, stripMarkdownImages } from './card-text.js';
 
@@ -394,10 +394,10 @@ function typoMatch(expected: string, submitted: string): boolean {
     if (!/^\p{L}+$/u.test(token) || !/^\p{L}+$/u.test(other)) return false;
     const length = [...token].length;
     if (length < 5 || token[0] !== other[0]) return false;
-    // Two edits only on long words, as in the conservative profile: at nine
-    // letters, two changes are more likely a different term (`exergonic` vs
-    // `endergonic`) than a typo (#370).
-    return editDistance(token, other) <= (length >= 12 ? 2 : 1);
+    // Two independent edits often make a different term (`hyperglycemia` vs
+    // `hypoglycemia`); an adjacent transposition remains a typo on long words (#370).
+    const distance = editDistance(token, other);
+    return distance <= 1 || (length >= 12 && distance === 2 && isAdjacentTransposition(token, other));
   });
 }
 
