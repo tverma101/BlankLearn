@@ -152,7 +152,35 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
     setConfirmClear(false);
     setEditing(null);
     say(true, 'Memory cleared.', () => saveMemoryState(before));
-    clearButton.current?.focus();
+    requestAnimationFrame(() => clearButton.current?.focus());
+  };
+
+  /** Close the clear confirmation and put focus back on the button that opened it. */
+  const cancelClear = () => {
+    setConfirmClear(false);
+    // The button is disabled while the dialog is open, and a disabled button
+    // cannot take focus: wait for the re-render that enables it.
+    requestAnimationFrame(() => clearButton.current?.focus());
+  };
+  const onClearKey = (event: React.KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelClear();
+      return;
+    }
+    // Keep Tab inside the confirmation: focus that can leave it strands the learner.
+    if (event.key !== 'Tab') return;
+    const focusables = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')];
+    if (focusables.length === 0) return;
+    const first = focusables[0]!;
+    const last = focusables[focusables.length - 1]!;
+    if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    } else if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    }
   };
 
   const snapshotChars = buildSnapshot(state).length;
@@ -372,13 +400,13 @@ export default function MemorySettings({ ai, onAiChange }: Props) {
         </button>
       </Row>
       {confirmClear && (
-        <div className="stale-note" role="alertdialog" aria-label="Clear memory">
+        <div className="stale-note" role="alertdialog" aria-label="Clear memory" onKeyDown={onClearKey}>
           <p>Clear all memory entries? The AI will start every new chat blank.</p>
           <div className="btn-row">
             <button type="button" className="btn btn-primary btn-danger-fill" autoFocus onClick={clearAll}>
               Clear memory
             </button>
-            <button type="button" className="btn btn-link" onClick={() => setConfirmClear(false)}>
+            <button type="button" className="btn btn-link" onClick={cancelClear}>
               Cancel
             </button>
           </div>

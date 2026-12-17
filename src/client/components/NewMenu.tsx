@@ -68,7 +68,25 @@ export default function NewMenu({ onNote, onSet, onFolder, onPresentation, onQui
       close();
       return;
     }
-    if (event.key === 'Tab') return close(false);
+    if (event.key === 'Tab') {
+      // While naming a folder, Tab moves between the name field and Create;
+      // it must not close the dialog and throw the typed name away (#376).
+      if (!naming) return close(false);
+      const fields = [...(panel.current?.querySelectorAll<HTMLElement>('input, button') ?? [])].filter(
+        (field) => !(field as HTMLButtonElement).disabled
+      );
+      if (fields.length === 0) return;
+      const first = fields[0]!;
+      const last = fields[fields.length - 1]!;
+      if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      }
+      return;
+    }
     if (naming || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     const list = [...(panel.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];

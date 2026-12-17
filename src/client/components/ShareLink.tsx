@@ -18,6 +18,7 @@ export default function ShareLink({ item, onClose }: { item: ShareableItem; onCl
   const result = useMemo(() => encodeShareItem(item), [item]);
   const inputRef = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const kind = SHARE_KIND_LABEL[item.kind];
   const hasMedia = sharedItemHasMedia(item);
 
@@ -27,19 +28,26 @@ export default function ShareLink({ item, onClose }: { item: ShareableItem; onCl
 
   const copy = async () => {
     if (!result.ok) return;
+    let ok = true;
     try {
       await navigator.clipboard.writeText(result.url);
     } catch {
       const input = inputRef.current;
-      if (!input) return;
-      input.select();
-      try {
-        document.execCommand('copy');
-      } catch {
-        return;
+      if (input) {
+        input.select();
+        try {
+          // The fallback reports whether it worked; say so instead of
+          // claiming the link was copied when it wasn't (#379).
+          ok = document.execCommand('copy');
+        } catch {
+          ok = false;
+        }
+      } else {
+        ok = false;
       }
     }
-    setCopied(true);
+    setCopied(ok);
+    setCopyFailed(!ok);
   };
 
   return (
@@ -61,6 +69,11 @@ export default function ShareLink({ item, onClose }: { item: ShareableItem; onCl
           {copied && (
             <p className="meta share-copied" role="status">
               Copied. Send it to whoever should get this {kind}.
+            </p>
+          )}
+          {copyFailed && (
+            <p className="meta" role="alert">
+              Copying didn’t work in this browser. The link is selected above: copy it with your keyboard or right-click.
             </p>
           )}
         </>

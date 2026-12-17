@@ -8,7 +8,8 @@ import type { Quiz } from '../quizzes';
 import { quizStore } from '../quizzes';
 import { deckToCards, quizToCards } from '../studyNav';
 import type { RecentQuiz } from '../recent';
-import { LIBRARY_SORTS, readLibrarySort, sortLibrary, type LibrarySort } from '../librarySort';
+import { LIBRARY_SORT_KEY, LIBRARY_SORTS, readLibrarySort, sortLibrary, type LibrarySort } from '../librarySort';
+import { clientStorage } from '../clientStorage';
 import EmptyState from './EmptyState';
 import ItemLead, { KIND_ICON } from './ItemRow';
 import StudyMenu from './StudyMenu';
@@ -86,7 +87,22 @@ export default function ContentHome(props: Props) {
   const quizzes = quizStore.useAll();
   const decks = deckStore.useAll();
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<LibrarySort>(() => readLibrarySort());
+  const [sort, setSortState] = useState<LibrarySort>(() => readLibrarySort());
+  const setSort = (next: LibrarySort) => {
+    setSortState(next);
+    try {
+      clientStorage.setItem(LIBRARY_SORT_KEY, next);
+    } catch {
+      // Private window refusing storage: the order still applies this visit.
+    }
+  };
+  // Only the orders this kind can honour are offered; the rest would leave the
+  // list unchanged (#363).
+  const sorts = LIBRARY_SORTS.filter(
+    ([id]) =>
+      id === 'recent' || id === 'az' || (id === 'due' && (kind === 'quiz' || kind === 'set')) || (id === 'mastery' && kind === 'set')
+  );
+  const activeSort: LibrarySort = sorts.some(([id]) => id === sort) ? sort : 'recent';
 
   const setMeta = (set: RecentQuiz): string => {
     const progress = loadProgress(set.id);
@@ -117,31 +133,33 @@ export default function ContentHome(props: Props) {
     [`${deck.slides.length} slide${deck.slides.length === 1 ? '' : 's'}`, formatDate(deck.updatedAt)].filter(Boolean).join(' · ');
 
   const needle = search.trim().toLowerCase();
-  const matches = (title: string) => !needle || title.toLowerCase().includes(needle);
-  const bySort = <T extends { title: string; updatedAt: number }>(items: T[]): T[] => {
-    if (sort === 'az') return [...items].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }));
+  const matches = (text: string) => !needle || text.toLowerCase().includes(needle);
+  const bySort = <T extends { title: string; updatedAt: number }>(items: T[], dueOf?: (item: T) => number): T[] => {
+    if (activeSort === 'az') return [...items].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }));
+    if (activeSort === 'due' && dueOf) return [...items].sort((a, b) => dueOf(b) - dueOf(a) || b.updatedAt - a.updatedAt);
     return [...items].sort((a, b) => b.updatedAt - a.updatedAt);
   };
 
   const shownSets = useMemo(
-    () => sortLibrary(props.sets.filter((set) => matches(set.title)), sort, props.day),
+    () => sortLibrary(props.sets.filter((set) => matches(set.title)), activeSort, props.day),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [props.sets, needle, sort, props.day]
+    [props.sets, needle, activeSort, props.day]
   );
   const shownNotes = useMemo(
-    () => bySort(notes.filter((note) => matches(noteTitle(note)))).map((note) => note),
+    // Search reads the note body too, not just its title (#362).
+    () => bySort(notes.filter((note) => matches(noteTitle(note)) || matches(note.body))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [notes, needle, sort]
+    [notes, needle, activeSort]
   );
   const shownQuizzes = useMemo(
-    () => bySort(quizzes.filter((quiz) => matches(quiz.title))),
+    () => bySort(quizzes.filter((quiz) => matches(quiz.title)), (quiz) => quizDueCount(quiz, props.day)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [quizzes, needle, sort]
+    [quizzes, needle, activeSort, props.day]
   );
   const shownDecks = useMemo(
     () => bySort(decks.filter((deck) => matches(deck.title))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [decks, needle, sort]
+    [decks, needle, activeSort]
   );
 
   const count =
@@ -189,7 +207,7 @@ export default function ContentHome(props: Props) {
       <p className="hero-sub">{meta.about}</p>
       <div className="content-home-tools">
         {newAction}
-        {(count > 3 || needle) && (
+        {(count > 0 || needle) && (
           <>
             <label className="sr-only" htmlFor={`content-home-${kind}-search`}>
               Search {meta.plural}
@@ -207,8 +225,8 @@ export default function ContentHome(props: Props) {
         {count > 1 && (
           <label className="sort-pick">
             <span className="meta">Sort</span>
-            <select className="model-picker" value={sort} onChange={(event) => setSort(event.target.value as LibrarySort)}>
-              {LIBRARY_SORTS.map(([id, label]) => (
+            <select className="model-picker" value={activeSort} onChange={(event) => setSort(event.target.value as LibrarySort)}>
+              {sorts.map(([id, label]) => (
                 <option key={id} value={id}>
                   {label}
                 </option>

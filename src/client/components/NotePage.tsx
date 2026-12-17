@@ -286,8 +286,18 @@ export default function NotePage(props: NotePageProps) {
     if ((event.target as Element).closest('a, button, input, select, summary, figure, pre, .katex')) return;
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed) return;
-    const words = selection?.anchorNode?.nodeType === Node.TEXT_NODE && readRef.current?.contains(selection.anchorNode) ? selection.anchorNode.textContent : null;
-    const at = words ? sourceOffset(body, words, selection!.anchorOffset) : -1;
+    const read = readRef.current;
+    const anchor = selection?.anchorNode;
+    const isText = anchor?.nodeType === Node.TEXT_NODE && read?.contains(anchor);
+    let at = -1;
+    if (isText && anchor && read) {
+      // The offset is taken in the whole rendered note, not just this text
+      // node, so a repeated line maps to the occurrence that was clicked.
+      const range = document.createRange();
+      range.setStart(read, 0);
+      range.setEnd(anchor, selection!.anchorOffset);
+      at = sourceOffset(body, read.textContent ?? '', range.toString().length);
+    }
     const top = event.clientY;
     setView('write');
     afterFrame(() => {

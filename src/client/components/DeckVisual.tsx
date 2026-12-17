@@ -8,6 +8,16 @@ const TYPE_LABEL: Record<ChartType, string> = { bar: 'Bars', line: 'Line', pie: 
 function ChartTable({ chart, onChange }: { chart: SimpleChart; onChange: (chart: SimpleChart) => void }) {
   // "1." and "-" aren't numbers yet: keep what was typed while its cell still stands for the stored value.
   const [typed, setTyped] = useState<Record<number, string>>({});
+  // What the slide stores for a typed cell: the number it reads as, or empty.
+  const storedValue = (text: string) => {
+    const clean = text.replace(/[,\s]/g, '');
+    const n = Number(clean);
+    return clean && Number.isFinite(n) ? String(n) : '';
+  };
+  // An override only counts while it still stands for the stored cell: after
+  // undo or reset the row holds a different value, so the field shows the
+  // restored number immediately instead of the stale typed text (#380).
+  const shownValue = (i: number, value: string) => (typed[i] !== undefined && storedValue(typed[i]) === value ? typed[i] : value);
   const setRow = (i: number, change: Partial<SimpleChart['rows'][number]>) => onChange({ ...chart, rows: chart.rows.map((r, j) => (j === i ? { ...r, ...change } : r)) });
   return (
     <>
@@ -48,7 +58,7 @@ function ChartTable({ chart, onChange }: { chart: SimpleChart; onChange: (chart:
                   aria-label={`Number ${i + 1}`}
                   inputMode="decimal"
                   maxLength={20}
-                  value={typed[i] ?? row.value}
+                  value={shownValue(i, row.value)}
                   onChange={(e) => {
                     setTyped({ ...typed, [i]: e.target.value });
                     setRow(i, { value: e.target.value });

@@ -2337,7 +2337,7 @@ export default function Assistant({
                 <button
                   type="button"
                   className="btn btn-paper"
-                  onClick={() => void send(lastUser.content, messages.slice(0, messages.lastIndexOf(lastUser)))}
+                  onClick={() => void send(lastUser.content, messages.slice(0, messages.lastIndexOf(lastUser)), undefined, lastUser.images ?? [], lastUser.audio ?? [])}
                 >
                   Try again
                 </button>

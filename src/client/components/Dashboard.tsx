@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { calendarDaysAgo, snapshotSet, suggestNext, summarizeActivity, type DayActivity } from '../activity';
 import { REPO_URL, STAR_ASK_AFTER_DAYS, markStarAskDone, starAskDone } from '../starAsk';
 import { loadProgress } from '../studyStore';
+import type { Attempt } from '../studyStore';
+import type { Quiz } from '../quizzes';
 import EmptyState from './EmptyState';
 import HoverCard, { SetPeek } from './HoverCard';
 import ProgressRing from './ProgressRing';
@@ -15,6 +17,8 @@ type Props = {
   dailyGoal: number;
   /** Due missed quiz questions (#281), counted in "Due now" alongside cards. */
   quizDue?: number;
+  /** Quizzes, so their finished sittings count as activity (#359). */
+  quizzes?: readonly Quiz[];
   onOpenSet: (id: string) => void;
   onOpenMode: (id: string, mode: Mode) => void;
   onReview: () => void;
@@ -40,11 +44,25 @@ function ago(at: number | null, now = Date.now()): string {
 }
 
 /** Study tracking across every set: today's goal, streak, a four-week calendar, what to do next and each set's standing. */
-export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, onOpenSet, onOpenMode, onReview, onNewSet, onSettings }: Props) {
+export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes = [], onOpenSet, onOpenMode, onReview, onNewSet, onSettings }: Props) {
   // Read once per render of this screen; storage is the source of truth.
   const progress = useMemo(() => sets.map((s) => [s, loadProgress(s.id)] as const), [sets]);
+  // Finished quiz sittings count as activity too: a learner with only quizzes
+  // has done real work, and each sitting is counted once.
+  const quizActivity = useMemo(() => {
+    const seen = new Set<number>();
+    const out: Attempt[] = [];
+    for (const quiz of quizzes) {
+      for (const score of [quiz.best, quiz.last]) {
+        if (!score || seen.has(score.at)) continue;
+        seen.add(score.at);
+        out.push({ at: score.at, mode: 'test', correct: score.correct, total: score.total, missed: [] });
+      }
+    }
+    return out;
+  }, [quizzes]);
   const activity = summarizeActivity(
-    progress.flatMap(([, p]) => p.attempts),
+    [...progress.flatMap(([, p]) => p.attempts), ...quizActivity],
     day
   );
   const rows = progress.map(([s, p]) => snapshotSet(s.id, s.title, p, day));
@@ -74,7 +92,7 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, onOpenSet
         </div>
       </div>
 
-      {sets.length === 0 ? (
+      {sets.length === 0 && quizActivity.length === 0 ? (
         <EmptyState
           icon="dashboard"
           title="Nothing to track yet"

@@ -549,7 +549,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
 
           {section === 'about' && (
             <section aria-label="About and privacy">
-              <Row label="BlankLearn" hint={`Version ${version}. Open source under the MIT licence.`}>
+              <Row label="BlankLearn" hint={`Version ${version}. Open source under the Apache-2.0 licence.`}>
                 <a className="btn btn-link" href={SOURCE_URL} target="_blank" rel="noreferrer noopener">
                   Source code
                 </a>

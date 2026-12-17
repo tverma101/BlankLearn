@@ -60,6 +60,23 @@ describe('Memory settings', () => {
     expect(screen.getByText('Undone.')).toBeTruthy();
   });
 
+  it('cancels the clear with Escape, keeps focus in it, and returns focus to its button (#377)', async () => {
+    renderSettings();
+    const clear = screen.getByRole('button', { name: 'Clear memory…' });
+    fireEvent.click(clear);
+    const dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getByRole('button', { name: 'Clear memory' })).toBe(document.activeElement);
+    // Tab wraps inside the dialog instead of leaving it.
+    const buttons = within(dialog).getAllByRole('button');
+    buttons[buttons.length - 1]!.focus();
+    fireEvent.keyDown(dialog, { key: 'Tab' });
+    expect(document.activeElement).toBe(buttons[0]);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(loadMemoryState().user).toEqual(['Call me Sam', 'Exam on 12 June']);
+    await vi.waitFor(() => expect(document.activeElement).toBe(clear));
+  });
+
   it('turns the switches off through the AI settings', () => {
     const onAiChange = renderSettings();
     fireEvent.click(screen.getByRole('switch', { name: 'Use memory' }));

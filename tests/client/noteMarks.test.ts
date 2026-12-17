@@ -34,6 +34,17 @@ describe('note marks', () => {
     expect(sourceOffset(body, 'rendered maths', 2)).toBe(-1);
   });
 
+  it('maps a repeated line to the occurrence that was clicked (#364)', () => {
+    const rendered = 'First paragraph.\n\nRepeated line.\n\nRepeated line.';
+    const body = 'First paragraph.\n\nRepeated line.\n\nRepeated line.';
+    expect(sourceOffset(body, rendered, rendered.lastIndexOf('Repeated line.') + 3)).toBe(
+      body.lastIndexOf('Repeated line.') + 3
+    );
+    expect(sourceOffset(body, rendered, rendered.indexOf('Repeated line.') + 3)).toBe(
+      body.indexOf('Repeated line.') + 3
+    );
+  });
+
   it('stays quick on a hostile line', () => {
     const start = performance.now();
     for (const line of ['*'.repeat(20_000), '**a'.repeat(7_000), '[a]('.repeat(5_000), '$a'.repeat(10_000), '`'.repeat(20_000), '_a '.repeat(7_000)]) markRuns(line);

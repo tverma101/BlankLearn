@@ -472,6 +472,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 day={day}
                 dailyGoal={settings.dailyGoal}
                 quizDue={quizDue}
+                quizzes={quizzes}
                 onOpenSet={(id) => openRoute({ view: 'set', setId: id, mode: 'overview' })}
                 onOpenMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
                 onReview={openReview}
