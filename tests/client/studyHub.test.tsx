@@ -2,6 +2,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { progressFrom, saveProgress } from '../../src/client/studyStore';
+import { SAMPLE_ID } from '../../src/client/appShared';
+import StudySourcePicker from '../../src/client/components/StudySourcePicker';
 import type { RecentQuiz } from '../../src/client/recent';
 
 const fetchCards = vi.fn();
@@ -50,6 +52,26 @@ describe('Study hub progress', () => {
     );
     expect(await screen.findByText('1 of 9 known')).toBeTruthy();
   });
+});
+
+it('switches from the built-in sample to a real set without mixing them', () => {
+  const onChange = vi.fn();
+  render(
+    <StudySourcePicker
+      sets={[set]}
+      notes={[]}
+      quizzes={[]}
+      folders={[]}
+      sample={{ ...set, id: SAMPLE_ID, title: 'Sample biology' }}
+      value={{ kind: 'item', choice: { kind: 'set', id: SAMPLE_ID } }}
+      onChange={onChange}
+      onClose={() => undefined}
+    />
+  );
+  fireEvent.click(screen.getByRole('checkbox', { name: /Hub set/ }));
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /Sample biology/ }).checked).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Study this' }));
+  expect(onChange).toHaveBeenCalledWith({ kind: 'item', choice: { kind: 'set', id: set.id } });
 });
 
 const hub = (extra: Partial<Parameters<typeof StudyHub>[0]> = {}) =>

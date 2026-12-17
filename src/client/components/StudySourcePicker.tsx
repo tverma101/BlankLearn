@@ -32,7 +32,7 @@ const fold = (text: string) => text.toLocaleLowerCase().normalize('NFKD').replac
 
 /**
  * The Study page's source chooser: search every note, set and quiz, tick
- * one or several (a quiz is studied on its own), or take a whole folder.
+ * one or several (a quiz or the built-in sample is studied on its own), or take a whole folder.
  */
 export default function StudySourcePicker({ sets, notes, quizzes, folders, sample, value, onChange, onClose }: Props) {
   const [query, setQuery] = useState('');
@@ -95,7 +95,11 @@ export default function StudySourcePicker({ sets, notes, quizzes, folders, sampl
       return;
     }
     const kind = row.kind;
-    const list = Array.isArray(picked) ? picked : [];
+    if (row.sample) {
+      setPicked(isPicked(row) ? [] : [{ kind, id: row.id }]);
+      return;
+    }
+    const list = Array.isArray(picked) ? picked.filter((p) => p.kind !== 'set' || p.id !== sample?.id) : [];
     setPicked(list.some((p) => p.kind === kind && p.id === row.id) ? list.filter((p) => !(p.kind === kind && p.id === row.id)) : [...list, { kind, id: row.id }]);
   };
   const count = Array.isArray(picked) ? picked.length : 1;
