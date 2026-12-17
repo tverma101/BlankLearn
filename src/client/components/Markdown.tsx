@@ -13,6 +13,7 @@ import { MarkdownSourceContext } from './visuals/context';
 type PositionedNode = {
   type?: string;
   tagName?: string;
+  value?: string;
   position?: {
     start?: { offset?: number };
     end?: { offset?: number };
@@ -21,24 +22,24 @@ type PositionedNode = {
   children?: PositionedNode[];
 };
 
-const POSITIONED_BLOCKS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'li', 'td', 'th', 'blockquote']);
-
+/** Attach source positions to the text the learner can click in a note. */
 const markdownSourcePositions = () => (tree: PositionedNode) => {
   const walk = (node: PositionedNode) => {
-    const start = node.position?.start?.offset;
-    const end = node.position?.end?.offset;
-    if (
-      node.type === 'element' &&
-      node.tagName !== undefined &&
-      POSITIONED_BLOCKS.has(node.tagName) &&
-      start !== undefined &&
-      end !== undefined
-    ) {
-      node.properties ??= {};
-      node.properties['data-source-start'] = start;
-      node.properties['data-source-end'] = end;
-    }
-    for (const child of node.children ?? []) walk(child);
+    if (!node.children || node.tagName === 'pre') return;
+    node.children = node.children.map((child) => {
+      const start = child.position?.start?.offset;
+      const end = child.position?.end?.offset;
+      if (child.type === 'text' && child.value?.trim() && start !== undefined && end !== undefined) {
+        return {
+          type: 'element',
+          tagName: 'span',
+          properties: { 'data-source-start': start, 'data-source-end': end },
+          children: [child]
+        };
+      }
+      walk(child);
+      return child;
+    });
   };
   walk(tree);
 };
@@ -95,7 +96,7 @@ export default function Markdown({ text, live = false, images = false, sourcePos
       <div className="chat-md">
         <ReactMarkdown
           remarkPlugins={[remarkGfm, remarkMath]}
-          rehypePlugins={sourcePositions ? [rehypeKatex, markdownSourcePositions] : [rehypeKatex]}
+          rehypePlugins={sourcePositions && source.text === text ? [rehypeKatex, markdownSourcePositions] : [rehypeKatex]}
           components={images ? withImages : components}
           urlTransform={(url) => (url.startsWith('media:') ? url : defaultUrlTransform(url))}
         >

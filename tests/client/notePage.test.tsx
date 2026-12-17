@@ -148,7 +148,7 @@ describe('note page', () => {
     const note = createNote({ title: 'Cells', body: '## Energy\n\nThe **mitochondria** makes energy.' });
     setup(note.id, {}, 'as is');
     expect(screen.queryByLabelText('Note body')).toBeNull();
-    expect(screen.getByText('mitochondria').tagName).toBe('STRONG');
+    expect(screen.getByText('mitochondria').closest('strong')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Energy' })).toBeTruthy();
     // The title is already the page's own field, so the note does not repeat it.
     expect(screen.queryByRole('heading', { name: 'Cells' })).toBeNull();
@@ -176,51 +176,28 @@ describe('note page', () => {
 
   it('puts the caret in the nested repeated list item that was clicked (#364)', async () => {
     const body = '- Repeated line.\n  - Repeated line.';
-    const note = createNote({ title: 'Cells', body });
-    setup(note.id, {}, 'as is');
-    const inner = document.querySelector('li li');
-    expect(inner).toBeTruthy();
-    const text = inner?.firstChild;
-    expect(text?.textContent).toBe('Repeated line.');
-    window.getSelection()?.setBaseAndExtent(text as Node, 3, text as Node, 3);
-    fireEvent.click(inner as Element);
-    const area = (await screen.findByLabelText('Note body')) as HTMLTextAreaElement;
-    await vi.waitFor(() => expect(area.selectionStart).toBe(body.lastIndexOf('Repeated line.') + 3));
+    setup(createNote({ title: 'Cells', body }).id, {}, 'as is');
+
+    let nodes = renderedTextNodes((text) => text === 'Repeated line.');
+    expect(nodes).toHaveLength(2);
+    const area = await clickRenderedText(nodes[1], 3);
+    expect(area.selectionStart).toBe(body.lastIndexOf('Repeated line.') + 3);
 
     fireEvent.click(screen.getByRole('button', { name: 'Read' }));
-    const outer = document.querySelector('li');
-    const outerText = outer?.firstChild;
-    expect(outerText?.textContent).toBe('Repeated line.');
-    window.getSelection()?.setBaseAndExtent(outerText as Node, 3, outerText as Node, 3);
-    fireEvent.click(outer as Element);
-    const areaAgain = (await screen.findByLabelText('Note body')) as HTMLTextAreaElement;
-    await vi.waitFor(() => expect(areaAgain.selectionStart).toBe(body.indexOf('Repeated line.') + 3));
+    nodes = renderedTextNodes((text) => text === 'Repeated line.');
+    const areaAgain = await clickRenderedText(nodes[0], 3);
+    expect(areaAgain.selectionStart).toBe(body.indexOf('Repeated line.') + 3);
   });
 
-  it('does not merge a hard line break into a repeated paragraph (#364)', async () => {
-    const body = 'Repeated  \nline.\n\nRepeatedline.';
-    const note = createNote({ title: 'Cells', body });
-    setup(note.id, {}, 'as is');
-    const paragraph = document.querySelector('.chat-md p');
-    const text = paragraph?.firstChild;
-    expect(text?.textContent).toBe('Repeated');
-    window.getSelection()?.setBaseAndExtent(text as Node, 3, text as Node, 3);
-    fireEvent.click(paragraph as Element);
-    const area = (await screen.findByLabelText('Note body')) as HTMLTextAreaElement;
-    await vi.waitFor(() => expect(area.selectionStart).toBe(body.indexOf('Repeated') + 3));
-  });
-
-  it('does not merge a formatted soft line break into a repeated paragraph (#364)', async () => {
-    const body = '**Repeated**\n**line**.\n\nRepeatedline.';
-    const note = createNote({ title: 'Cells', body });
-    setup(note.id, {}, 'as is');
-    const strong = document.querySelector('.chat-md p strong');
-    const text = strong?.firstChild;
-    expect(text?.textContent).toBe('Repeated');
-    window.getSelection()?.setBaseAndExtent(text as Node, 3, text as Node, 3);
-    fireEvent.click(strong as Element);
-    const area = (await screen.findByLabelText('Note body')) as HTMLTextAreaElement;
-    await vi.waitFor(() => expect(area.selectionStart).toBe(body.indexOf('Repeated') + 3));
+  it.each([
+    'Repeated  \nline.\n\nRepeatedline.',
+    '**Repeated**\n**line**.\n\nRepeatedline.',
+  ])('keeps the caret in the clicked paragraph with a line break in %j (#364)', async (body) => {
+    setup(createNote({ title: 'Cells', body }).id, {}, 'as is');
+    const nodes = renderedTextNodes((text) => text === 'Repeated');
+    expect(nodes).toHaveLength(1);
+    const area = await clickRenderedText(nodes[0], 3);
+    expect(area.selectionStart).toBe(body.indexOf('Repeated') + 3);
   });
 
   it('puts the caret in a repeated loose nested list item (#364)', async () => {
@@ -293,6 +270,19 @@ describe('note page', () => {
     expect(nodes.length).toBe(2);
     const area = await clickRenderedText(nodes[1], 3);
     await vi.waitFor(() => expect(area.selectionStart).toBe(body.lastIndexOf('Repeated') + 3));
+  });
+
+  it.each([
+    ['Repeated **Repeated** tail.', 'Repeated', 3],
+    ['Calcium **Cal**', 'Cal', 1],
+    ['Calcium ` Cal `', 'Cal', 1],
+    ['[Reference](https://example.com/Cal) **Cal**', 'Cal', 1],
+  ])('maps formatted text to its own source span in %s (#364)', async (body, word, offset) => {
+    setup(createNote({ title: 'Cells', body }).id, {}, 'as is');
+    const nodes = renderedTextNodes((text) => text === word);
+    expect(nodes).toHaveLength(1);
+    const area = await clickRenderedText(nodes[0], offset);
+    expect(area.selectionStart).toBe(body.lastIndexOf(word) + offset);
   });
 
   it('styles the source without changing it', () => {
