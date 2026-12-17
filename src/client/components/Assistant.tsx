@@ -1514,7 +1514,7 @@ export default function Assistant({
       if (err instanceof DOMException && err.name === 'AbortError') {
         finish(reply || thought ? joinText([reply, '*(stopped)*']) : '', actions);
       } else {
-        finish(reply, actions);
+        finish(reply ? joinText([reply, '*(Reply incomplete.)*']) : '', actions);
         setError({ message: err instanceof AiError ? err.message : 'The request failed. Please try again.', choice: sentChoice });
       }
     } finally {

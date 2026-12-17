@@ -22,6 +22,7 @@ function stream() {
     response,
     send: (chunk: string) => act(async () => controller.enqueue(new TextEncoder().encode(chunk))),
     end: () => act(async () => controller.close()),
+    drop: () => act(async () => controller.error(new TypeError('Network error'))),
     /** What a browser does to the body when the request is aborted. */
     abort: () => act(async () => controller.error(new DOMException('Aborted', 'AbortError')))
   };
@@ -360,5 +361,36 @@ describe('unterminated replies (D5)', () => {
     expect(await screen.findByText(/server ended this reply without saying it was finished/)).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(saved().messages[1]!.content).toContain('The server ended this reply without saying it was finished, so it may be cut off.');
+  });
+});
+
+describe('interrupted connections', () => {
+  it('keeps partial text marked incomplete even when the chat is reopened', async () => {
+    const reply = stream();
+    const sent = installAi([() => reply.response]);
+    open();
+    await ask('What is ATP?');
+    await reply.send(delta({ content: 'Energy is stored in' }));
+    await reply.drop();
+    expect((await screen.findByRole('alert')).textContent).toContain('Connection dropped mid-reply.');
+    expect(screen.getByText('Energy is stored in')).toBeTruthy();
+    expect(screen.getByText('(Reply incomplete.)')).toBeTruthy();
+    expect(sent).toHaveLength(1);
+    cleanup();
+    open();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Energy is stored in')).toBeTruthy();
+    expect(screen.getByText('(Reply incomplete.)')).toBeTruthy();
+  });
+
+  it('keeps a finished reply complete when the connection drops after the finish event', async () => {
+    const reply = stream();
+    installAi([() => reply.response]);
+    open();
+    await ask('What is ATP?');
+    await reply.send(delta({ content: 'Energy currency.' }, 'stop'));
+    await reply.drop();
+    expect(saved().messages[1]!.content).toBe('Energy currency.');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
