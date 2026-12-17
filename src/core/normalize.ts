@@ -590,6 +590,21 @@ export function editDistance(a: string, b: string): number {
   return prev[bb.length] as number;
 }
 
+/** Compare code points with one insertion, deletion, substitution, or (when enabled) an adjacent swap. */
+export function isSingleEditOrSwap(a: string, b: string, allowSwap = false): boolean {
+  let x = [...a];
+  let y = [...b];
+  if (x.length > y.length) [x, y] = [y, x];
+  const longer = y.length - x.length;
+  if (longer > 1) return false;
+  let i = 0;
+  while (i < x.length && x[i] === y[i]) i += 1;
+  if (longer) return x.slice(i).every((char, j) => char === y[i + j + 1]);
+  if (i === x.length) return true;
+  if (allowSwap && x[i] === y[i + 1] && x[i + 1] === y[i]) i += 1;
+  return x.slice(i + 1).every((char, j) => char === y[i + j + 1]);
+}
+
 /**
  * Conservative typo test on already-normalized strings.
  *
@@ -598,7 +613,7 @@ export function editDistance(a: string, b: string): number {
  * - both tokens are letters only (no digits, symbols, or internal punctuation);
  * - expected token has at least 8 code points (short answers never tolerate typos);
  * - first letters are identical;
- * - edit distance is at most 1, or at most 2 for expected tokens of 12+ code points.
+ * - edit distance is at most 1, or an adjacent transposition for expected tokens of 12+ code points.
  */
 export function isConservativeTypoMatch(
   normalizedExpected: string,
@@ -624,10 +639,7 @@ export function isConservativeTypoMatch(
     if (expectedChars.length < MIN_TYPO_TOLERANCE_TOKEN_LENGTH) return false;
     if (expectedChars[0] !== submittedChars[0]) return false;
 
-    const distance = editDistance(expected, submitted);
-    const maxDistance =
-      expectedChars.length >= LONG_TOKEN_TYPO_TOLERANCE_LENGTH ? 2 : 1;
-    if (distance > maxDistance) return false;
+    if (!isSingleEditOrSwap(expected, submitted, expectedChars.length >= LONG_TOKEN_TYPO_TOLERANCE_LENGTH)) return false;
   }
   return true;
 }

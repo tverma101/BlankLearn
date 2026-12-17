@@ -40,7 +40,7 @@ export const libraryTools: Pick<
     if (!quiz) return null;
     const fresh = parseQuestions(questions);
     if (!fresh.length || quiz.questions.length + fresh.length > MAX_QUESTIONS) return null;
-    quizStore.change(quizId, (q) => ({ ...q, questions: [...q.questions, ...fresh], updatedAt: Date.now() }));
+    quizStore.change(quizId, (q) => ({ ...q, questions: [...q.questions, ...fresh], best: null, last: null, updatedAt: Date.now() }));
     const saved = quizStore.get(quizId);
     if (!saved) return null;
     return { quizId, title: saved.title, added: fresh.length, total: saved.questions.length, appended: saved.questions.slice(-fresh.length) };
@@ -60,6 +60,8 @@ export const libraryTools: Pick<
       ...q,
       questions: q.questions.slice(0, keep),
       review: Object.fromEntries(Object.entries(q.review ?? {}).filter(([key]) => Number(key) < keep)),
+      best: null,
+      last: null,
       updatedAt: Date.now()
     }));
     return true;

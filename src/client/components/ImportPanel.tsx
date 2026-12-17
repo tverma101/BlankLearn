@@ -2,9 +2,10 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { autoCapitals } from '../autoCapitals';
 import { MAX_CARDS, type CardEdits } from '../../core/facts';
 import { idForSource } from '../appShared';
-import { MAX_SET_BACKUP_FILE_BYTES, parseBackup, parseImport, usableImportCards, type CardPair, type CardSeparator, type ImportOptions, type SetBackup, type TermSeparator } from '../cardIO';
+import { MAX_SET_BACKUP_FILE_BYTES, parseBackup, usableImportCards, type CardPair, type CardSeparator, type ImportOptions, type SetBackup, type TermSeparator } from '../cardIO';
 import type { ImportedCardGroup, ImportedNoteFile, SkippedItem } from '../importFiles';
 import { capTextGrowth } from '../capText';
+import { buildImportPreview } from '../importPreview';
 import { restoreMediaAssets } from '../media';
 import { readRecent } from '../recent';
 import { decodeTextFile } from '../readNotes';
@@ -19,7 +20,7 @@ type Props = {
   actionLabel: (count: number) => string;
   /** Ask for a title (new sets only). */
   askTitle?: boolean;
-  onImport: (cards: CardPair[], title: string) => void;
+  onImport: (cards: CardPair[], title: string) => void | Promise<void>;
   /** A whole-set backup file (library only). */
   onBackup?: (backup: SetBackup) => void;
   /** Anki decks as one set per deck, in folders (library only; elsewhere decks flatten into onImport). */
@@ -110,6 +111,29 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
   const [backupPreview, setBackupPreview] = useState<{ backup: SetBackup; conflict: BackupConflict } | null>(null);
   const [detectedNote, setDetectedNote] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
+  // An import saves asynchronously; keep it single-flight so a double-click
+  // cannot create the set (or add the cards) twice.
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const startImport = (task: () => void | Promise<void>) => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    // Run the save now (the click's own work), and keep the guard until any
+    // async part settles so a second click cannot start another.
+    const finish = () => {
+      savingRef.current = false;
+      setSaving(false);
+    };
+    let result: void | Promise<void>;
+    try {
+      result = task();
+    } catch (error) {
+      finish();
+      throw error;
+    }
+    void Promise.resolve(result).finally(finish);
+  };
   const file = useRef<HTMLInputElement>(null);
   // Sequence of the newest file read / detection started here. Anything a
   // slower earlier read finishes is stale once a newer pick, edit or
@@ -123,13 +147,50 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
   };
   const isCurrent = (op: number) => op === opRef.current;
   const id = useId();
-  const parsed = useMemo(() => parseImport(text, options), [text, options]);
-  // The preview counts only rows that survive saving (no answer stated in the
-  // prompt, no repeated term or definition), so it never overpromises.
-  const usable = useMemo(() => usableImportCards(parsed.cards, existing), [parsed.cards, existing]);
-  const skipped = parsed.skipped + usable.dropped;
-  const tooMany = overCapacity(usable.cards.length, room);
-  const left = room - usable.cards.length;
+  // Keep ordinary pastes immediate. Large inputs settle off the UI thread,
+  // once typing pauses, rather than re-filtering every row on every edit.
+  const input = useMemo(() => ({ text, options, existing }), [text, options, existing]);
+  const large = text.length > 16 * 1024;
+  const [asyncPreview, setAsyncPreview] = useState<{
+    input: typeof input;
+    preview: ReturnType<typeof buildImportPreview>;
+  } | null>(null);
+  const syncPreview = useMemo(() => large ? null : buildImportPreview(input), [input, large]);
+  const preview = large ? (asyncPreview?.input === input ? asyncPreview.preview : null) : syncPreview;
+  const cards = preview?.cards ?? [];
+  const skipped = preview?.skipped ?? 0;
+
+  useEffect(() => {
+    if (!large || filePreview || backupPreview) return;
+    let worker: Worker | undefined;
+    let current = true;
+    const fallback = () => {
+      if (!current) return;
+      worker?.terminate();
+      worker = undefined;
+      setAsyncPreview({ input, preview: buildImportPreview(input) });
+    };
+    const timer = setTimeout(() => {
+      try {
+        worker = new Worker(new URL('../importPreview.worker.ts', import.meta.url), { type: 'module' });
+        worker.onmessage = (event: MessageEvent<ReturnType<typeof buildImportPreview>>) => {
+          if (current) setAsyncPreview({ input, preview: event.data });
+          worker?.terminate();
+        };
+        worker.onerror = fallback;
+        worker.postMessage(input);
+      } catch {
+        fallback();
+      }
+    }, 180);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+      worker?.terminate();
+    };
+  }, [input, large, filePreview, backupPreview]);
+  const tooMany = overCapacity(cards.length, room);
+  const left = room - cards.length;
 
   // An Anki file: one group per deck, each filtered on its own (a new set per
   // deck drops its own repeats). Without onImportMany the decks flatten into
@@ -280,13 +341,12 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
 
   const importFilePreview = () => {
     if (!filePreview) return;
-    if (filePreview.kind === 'notes') {
-      onImportNotes?.(filePreview.notes);
-      return;
-    }
-    const groups = usableGroups.filter((g) => g.cards.length > 0);
-    if (onImportMany) onImportMany(groups.map(({ title, folderPath, cards }) => ({ title, folderPath, cards })));
-    else onImport(flatUsable.cards, title.trim());
+    startImport(() => {
+      if (filePreview.kind === 'notes') return onImportNotes?.(filePreview.notes);
+      const groups = usableGroups.filter((g) => g.cards.length > 0);
+      if (onImportMany) return onImportMany(groups.map(({ title, folderPath, cards }) => ({ title, folderPath, cards })));
+      return onImport(flatUsable.cards, title.trim());
+    });
   };
 
   return (
@@ -331,8 +391,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
           // Typing is newer than any file read or detection still pending.
           invalidatePending();
           setBackupPreview(null);
-          // Pasted text is parsed on every keystroke; cap it at the file
-          // limit so a huge paste cannot freeze the panel.
+          // Keep the same cap as card files before queueing the preview.
           const capped = capTextGrowth(e.target.value, text, MAX_FILE_BYTES);
           setText(capped);
           setError(
@@ -476,22 +535,23 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
         </div>
       )}
 
-      {text.trim() && !filePreview && !backupPreview && (
+      {!preview && !filePreview && !backupPreview && <p className="meta" role="status">Updating preview…</p>}
+      {preview && text.trim() && !filePreview && !backupPreview && (
         <div className="import-preview" aria-live="polite">
           <p className="meta">
-            {cardCount(usable.cards.length)}
-            {!tooMany && usable.cards.length > 0 && (left > 0 ? ` · room for ${left} more` : ' · fills the set')}
+            {cardCount(cards.length)}
+            {!tooMany && cards.length > 0 && (left > 0 ? ` · room for ${left} more` : ' · fills the set')}
             {skipped > 0 && ` · ${skipped} ${skipped === 1 ? 'line will' : 'lines will'} be skipped`}
           </p>
           <ul className="lead-list">
-            {usable.cards.slice(0, 6).map((card, i) => (
+            {cards.slice(0, 6).map((card, i) => (
               <li key={i} className="lead card-row is-plain">
                 <span className="lead-title">{card.term}</span>
                 <span className="card-def">{card.definition}</span>
               </li>
             ))}
           </ul>
-          {usable.cards.length > 6 && <p className="meta">and {usable.cards.length - 6} more</p>}
+          {cards.length > 6 && <p className="meta">and {cards.length - 6} more</p>}
         </div>
       )}
       {tooMany && !filePreview && !backupPreview && (text.trim() || room <= 0) && (
@@ -516,16 +576,16 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
               Restore backup
             </button>
           ) : filePreview?.kind === 'notes' ? (
-            <button type="button" className="btn btn-primary" disabled={filePreview.notes.length === 0} onClick={importFilePreview}>
+            <button type="button" className="btn btn-primary" disabled={saving || filePreview.notes.length === 0} onClick={importFilePreview}>
               Import {filePreview.notes.length} {filePreview.notes.length === 1 ? 'note' : 'notes'}
             </button>
           ) : filePreview?.kind === 'anki' ? (
-            <button type="button" className="btn btn-primary" disabled={groupCardTotal === 0 || Boolean(groupTooMany)} onClick={importFilePreview}>
+            <button type="button" className="btn btn-primary" disabled={saving || groupCardTotal === 0 || Boolean(groupTooMany)} onClick={importFilePreview}>
               {actionLabel(onImportMany ? groupCardTotal : flatUsable.cards.length)}
             </button>
           ) : (
-            <button type="button" className="btn btn-primary" disabled={usable.cards.length === 0 || Boolean(tooMany)} onClick={() => onImport(usable.cards, title.trim())}>
-              {actionLabel(usable.cards.length)}
+            <button type="button" className="btn btn-primary" disabled={saving || cards.length === 0 || Boolean(tooMany)} onClick={() => { if (preview) startImport(() => onImport(cards, title.trim())); }}>
+              {actionLabel(cards.length)}
             </button>
           )}
           <button type="button" className="btn btn-link" onClick={onCancel}>

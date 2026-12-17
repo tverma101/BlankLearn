@@ -141,6 +141,10 @@ function extractCardRecords(
     termRange: SourceRange,
     definitionRange: SourceRange,
   ): boolean => {
+    // Placeholder-shaped text is literal user text, not engine structure. An
+    // inferred card whose grammar depends on it is too corrupt to trust; an
+    // explicit card remains the author's deliberate text and is rendered as text.
+    if (def.explicit !== true && /⟦BL\d{6}⟧/u.test(`${def.term}\0${def.definition}`)) return false;
     if (def.explicit === true) {
       return isExplicitTerm(def.term) && wordsIn(def.definition).length >= 1;
     }
@@ -295,6 +299,9 @@ function extractCardRecords(
         if (isIllustrative(row.termRange) || isIllustrative(row.definitionRange)) return;
         if (isUnsafeContext(row.termRange) || isUnsafeContext(row.definitionRange)) return;
         if (isProtected(row.termRange) || entirelyProtected(row.definitionRange)) return;
+        // The parser already reads emphasis, so the term uses its text without
+        // the markers; literal or escaped asterisks stay intact (#374). The
+        // definition keeps its markup, which renders.
         const term = row.term;
         const definition = row.definition;
         if (

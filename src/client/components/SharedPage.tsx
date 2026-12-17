@@ -37,19 +37,22 @@ function withoutTitleHeading(text: string, title: string): string {
 
 export default function SharedPage({ payload, onSaveSet, onOpenItem, onHome }: Props) {
   const decoded = useMemo(() => decodeSharePayload(payload), [payload]);
-  const [savedId, setSavedId] = useState<string | null>(null);
+  // The saved copy belongs to the link it was saved from: opening another
+  // shared link on this page must not reuse the previous one's state (#366).
+  const [saved, setSaved] = useState<{ payload: string; id: string } | null>(null);
+  const savedId = saved !== null && saved.payload === payload ? saved.id : null;
 
   const save = (): string | null => {
     if (savedId || !decoded.ok) return savedId;
     if (decoded.item.kind === 'set') {
       const id = onSaveSet(decoded.item);
-      setSavedId(id);
+      setSaved({ payload, id });
       return id;
     }
-    const saved = saveSharedItem(decoded.item);
-    if (!saved) return null;
-    setSavedId(saved.id);
-    return saved.id;
+    const item = saveSharedItem(decoded.item);
+    if (!item) return null;
+    setSaved({ payload, id: item.id });
+    return item.id;
   };
 
   if (!decoded.ok) {

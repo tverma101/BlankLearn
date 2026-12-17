@@ -2,10 +2,10 @@ import { lazy, Suspense, useEffect, useId, useRef, useState, type Dispatch, type
 import { autoCapitals } from '../autoCapitals';
 import type { BlankMetadata, GenerateResponse, GenerationInput, GradeResponse, ManualOverrides } from '../../core/types';
 import { hasOverrides, removeBlank } from '../blankEdits';
-import { capTextGrowth } from '../capText';
+import { capTextByteGrowth } from '../capText';
 import type { ExamSettings } from '../exam';
 import type { Folder } from '../folders';
-import { MAX_SOURCE_CHARS, MOD_KEY, NEXT_BLANK_LEVEL, PASTE_CUT_NOTICE, wordCount } from '../appShared';
+import { MOD_KEY, NEXT_BLANK_LEVEL, PASTE_BYTE_CUT_NOTICE, wordCount } from '../appShared';
 import type { RecentQuiz } from '../recent';
 import type { Settings as SettingsValue } from '../settings';
 import type { AskContext } from '../ai/ask';
@@ -13,6 +13,7 @@ import BlankLevel from './BlankLevel';
 import ChunkBoundary from './ChunkBoundary';
 import FolderPicker from './FolderPicker';
 import { formatTenths } from '../modes';
+import { MAX_SOURCE_BYTES } from '../readNotes';
 import { modeShortfall } from '../games';
 import ProgressRing from './ProgressRing';
 import ScorePanel from './ScorePanel';
@@ -167,9 +168,9 @@ export default function SetPage(props: SetPageProps) {
     resetButton.current?.focus();
   };
   const handleEditorText = (text: string) => {
-    const capped = capTextGrowth(text, source, MAX_SOURCE_CHARS);
+    const capped = capTextByteGrowth(text, source, MAX_SOURCE_BYTES);
     setSource(capped);
-    if (capped !== text) setNotice(PASTE_CUT_NOTICE);
+    if (capped !== text) setNotice(PASTE_BYTE_CUT_NOTICE);
     else if (notice) setNotice(null);
   };
 

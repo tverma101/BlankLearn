@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from 'react';
 import type { StudyCard } from '../core/facts';
 import type { ReviewOutcome } from '../core/review';
+import { clientStorage } from './collection';
 
 /**
  * What every newer game (Bonds, Crossword, Helix, True or false, Assemble)
@@ -31,15 +32,28 @@ export function prefersReducedMotion(): boolean {
   }
 }
 
-/**
- * Calm mode for the games: no falling prompt, no drop or shake animation,
- * the timer shown as numbers — the same rules with the motion taken out.
- * Starts from the system setting (or the caller's override, for tests) and
- * can be switched in the game bar.
- */
+const CALM_MODE_KEY = 'blanklearn:calm-mode:v1';
+
+/** One preference across games. Without a saved choice, follow reduced motion. */
 export function useCalmMode(initial?: boolean): [boolean, () => void] {
-  const [calm, setCalm] = useState(() => initial ?? prefersReducedMotion());
-  return [calm, () => setCalm((c) => !c)];
+  const [calm, setCalm] = useState(() => {
+    try {
+      const saved = clientStorage.getItem(CALM_MODE_KEY);
+      if (saved === 'on' || saved === 'off') return saved === 'on';
+    } catch {
+      // Storage may be unavailable; the current game can still play.
+    }
+    return initial ?? prefersReducedMotion();
+  });
+  return [calm, () => {
+    const next = !calm;
+    setCalm(next);
+    try {
+      clientStorage.setItem(CALM_MODE_KEY, next ? 'on' : 'off');
+    } catch {
+      // The toggle still works in this game when persistence is unavailable.
+    }
+  }];
 }
 
 /** Move focus between buttons with the arrow keys, wrapping at the ends (as Match does). */

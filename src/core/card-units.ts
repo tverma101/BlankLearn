@@ -219,7 +219,7 @@ function tableRows(
   const starts = lineStartsOf(parsed.sourceMarkdown);
   const rowsByLine = new Map<
     number,
-    Array<{ header: boolean; text: MappedText; range: SourceRange }>
+    Array<{ header: boolean; text: MappedText; range: SourceRange; plainText: string }>
   >();
   for (const block of parsed.blocks) {
     if (block.type !== 'table-cell') continue;
@@ -232,7 +232,7 @@ function tableRows(
     if (!range || mapped.text.trim() === '') continue;
     const line = lineAt(starts, block.range.start);
     const row = rowsByLine.get(line) ?? [];
-    row.push({ header: block.isTableHeader === true, text: mapped, range });
+    row.push({ header: block.isTableHeader === true, text: mapped, range, plainText: nodes.map((node) => node.text).join('') });
     rowsByLine.set(line, row);
   }
 
@@ -242,6 +242,7 @@ function tableRows(
       header: boolean;
       text: MappedText;
       range: SourceRange;
+      plainText: string;
     }>;
     if (cells.length !== 2 || cells.some((cell) => cell.header)) continue;
     const [termCell, definitionCell] = cells as [
@@ -249,7 +250,7 @@ function tableRows(
       (typeof cells)[number],
     ];
     rows.push({
-      term: termCell.text.text,
+      term: termCell.plainText,
       definition: definitionCell.text.text,
       termRange: termCell.range,
       definitionRange: definitionCell.range,

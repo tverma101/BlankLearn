@@ -4,9 +4,11 @@ import type { Command } from './components/CommandPalette';
 import type { CardPair } from './cardIO';
 import { MODES, type Mode, type StudySetState } from './components/StudySet';
 import { useToast } from './components/Toast';
-import { createFolder, type Folder } from './folders';
+import { canNestFolder, createFolder, folderOptions, type Folder } from './folders';
 import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
-import { createBlankQuiz, type Quiz } from './quizzes';
+import { createBlankQuiz, isPristineQuiz, quizStore, type Quiz } from './quizzes';
+import { savedQuizDraftHasContent } from './quizDraftContent';
+import { storedEpochNumber } from './clientStorage';
 import { createBlankDeck, deckStore, type Deck } from './decks';
 import { clearProgress } from './studyStore';
 import { canonicalSetId, type RecentQuiz } from './recent';
@@ -189,9 +191,19 @@ export function useNavigation(deps: UseNavigationDeps) {
     goTo('quiz', quiz.id);
   };
   useEffect(() => {
-    if (startEditingQuizId && !(view === 'quiz' && itemId === startEditingQuizId)) setStartEditingQuizId(null);
+    if (!startEditingQuizId) return;
+    if (view === 'quiz' && itemId === startEditingQuizId) return;
+    // Leaving the editor of a quiz that was never filled in leaves nothing
+    // behind: the starter row is removed, not kept as "Untitled quiz" (#360).
+    const quiz = quizStore.get(startEditingQuizId);
+    if (quiz && isPristineQuiz(quiz) && !savedQuizDraftHasContent(startEditingQuizId, storedEpochNumber())) quizStore.remove(startEditingQuizId);
+    setStartEditingQuizId(null);
   }, [view, itemId, startEditingQuizId]);
   const newFolder = (name: string, parentId: string | null = null) => {
+    if (!canNestFolder(parentId)) {
+      showToast({ text: 'Folders nest two levels deep. Open a top-level folder to add one inside it.' });
+      return;
+    }
     const folder = createFolder(name, parentId);
     if (folder) openFolder(folder.id);
   };
@@ -396,7 +408,11 @@ export function useNavigation(deps: UseNavigationDeps) {
               }))
             : [];
         })(),
-        ...folders.map((f) => ({ id: `folder-${f.id}`, label: f.name, group: 'Folders', run: () => openFolder(f.id) })),
+        ...(() => {
+          const paths = new Map(folderOptions(folders).map(({ id, label }) => [id, label]));
+          // The picker limits displayed depth, but the palette still needs to reach every saved folder.
+          return folders.map((f) => ({ id: `folder-${f.id}`, label: paths.get(f.id) ?? f.name, group: 'Folders', run: () => openFolder(f.id) }));
+        })(),
         ...notes.map((n) => ({ id: `note-${n.id}`, label: noteTitle(n), group: 'Notes', run: () => goTo('note', n.id) })),
         ...quizzes.map((q) => ({ id: `quiz-${q.id}`, label: q.title, group: 'Quizzes', run: () => goTo('quiz', q.id) })),
         ...deckStore.all().map((d) => ({ id: `deck-${d.id}`, label: d.title, group: 'Presentations', keywords: 'slides deck', run: () => goTo('deck', d.id) })),
@@ -410,9 +426,9 @@ export function useNavigation(deps: UseNavigationDeps) {
             run: () => openRoute({ view: 'set', setId: item.id, mode: m.id })
           }))
         ]),
-        { id: 'new-note', label: 'New note', group: 'Actions', keywords: 'write', run: () => newNote() },
-        { id: 'new-presentation', label: 'New presentation', group: 'Actions', keywords: 'slides deck blank', run: () => newDeck() },
-        { id: 'new-quiz', label: 'New quiz', group: 'Actions', keywords: 'questions multiple choice blank by hand', run: () => newQuiz() },
+        { id: 'new-note', label: 'New note', group: 'Actions', keywords: 'write', run: () => newNote(view === 'folder' ? itemId : null) },
+        { id: 'new-presentation', label: 'New presentation', group: 'Actions', keywords: 'slides deck blank', run: () => newDeck(view === 'folder' ? itemId : null) },
+        { id: 'new-quiz', label: 'New quiz', group: 'Actions', keywords: 'questions multiple choice blank by hand', run: () => newQuiz(view === 'folder' ? itemId : null) },
         { id: 'ask', label: 'Ask AI in the side panel', group: 'Actions', hint: `${MOD_KEY}J`, run: () => setAskOpen(true) },
         {
           id: 'import',

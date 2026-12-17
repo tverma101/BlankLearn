@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_FORMAT, notesFromCards, parseImport } from '../../src/client/cardIO';
 import ImportPanel from '../../src/client/components/ImportPanel';
@@ -28,7 +28,59 @@ describe('paste size limit', () => {
   });
 });
 
+it('disables saving while a large preview is pending and ignores obsolete worker replies', () => {
+  vi.useFakeTimers();
+  const workers: FakeWorker[] = [];
+  class FakeWorker {
+    onmessage?: (event: { data: { cards: { term: string; definition: string }[]; skipped: number } }) => void;
+    postMessage = vi.fn();
+    terminate = vi.fn();
+    constructor() { workers.push(this); }
+  }
+  vi.stubGlobal('Worker', FakeWorker);
+  try {
+    const save = panel();
+    const advance = () => act(() => { vi.advanceTimersByTime(200); });
+    fireEvent.change(box(), { target: { value: 'first\tvalue\n'.repeat(2_000) } });
+    advance();
+    fireEvent.click(screen.getByRole('button', { name: 'Comma' }));
+    advance();
+    expect(workers[0]?.terminate).toHaveBeenCalled();
+    expect(workers[1]?.postMessage).toHaveBeenCalledWith(expect.objectContaining({ options: expect.objectContaining({ term: 'comma' }) }));
+    act(() => workers[0]?.onmessage?.({ data: { cards: [{ term: 'first', definition: 'old' }], skipped: 0 } }));
+    const disabled = screen.getByRole('button', { name: 'Add 0 cards' }) as HTMLButtonElement;
+    expect(disabled.disabled).toBe(true);
+    fireEvent.click(disabled);
+    expect(save).not.toHaveBeenCalled();
+    const latest = [{ term: 'latest', definition: 'new' }];
+    act(() => workers[1]?.onmessage?.({ data: { cards: latest, skipped: 0 } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 cards' }));
+    expect(save).toHaveBeenCalledWith(latest, '');
+  } finally {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
+
 describe('import capacity', () => {
+  it('saves once when the create button is double-clicked (#384)', async () => {
+    let release: (() => void) | undefined;
+    const onImport = vi.fn(() => new Promise<void>((resolve) => {
+      release = resolve;
+    }));
+    render(<ImportPanel actionLabel={(n) => `Add ${n} cards`} onImport={onImport} onCancel={() => {}} />);
+    fireEvent.change(box(), { target: { value: 'ATP\tenergy\nNADH\tcarrier' } });
+    const button = screen.getByRole('button', { name: 'Add 2 cards' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(onImport).toHaveBeenCalledTimes(1);
+    release?.();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Add 2 cards' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' }));
+    expect(onImport).toHaveBeenCalledTimes(2);
+  });
+
   it('counts only rows that survive saving: no answer stated in the prompt, no repeated term or definition', async () => {
     const onImport = panel();
     const text = [

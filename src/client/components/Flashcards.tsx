@@ -35,6 +35,10 @@ type Props = {
   /** Shuffle ranks saved with the set, restored on open (#222); null for note order. */
   order?: Record<string, number> | null;
   onOrderChange?: (order: Record<string, number> | null) => void;
+  savedTermFirst?: boolean;
+  savedStarredOnly?: boolean;
+  onTermFirstChange?: (value: boolean) => void;
+  onStarredOnlyChange?: (value: boolean) => void;
   /** Only these cards, for this visit (Recall's "study what you left out"); null for the whole set. */
   focus?: readonly string[] | null;
   /** Go back to the whole set. */
@@ -49,9 +53,12 @@ const spoken = spokenText;
  * S stars, Z undoes. A pass goes through every unsorted card; a new pass keeps
  * only the Again/Hard cards in its learning pile.
  */
-export default function Flashcards({ cards, totalCards, starred, known, learning, onSort, onToggleStar, onRestart, onAsk, order: savedOrder, onOrderChange, focus = null, onClearFocus }: Props) {
-  const [termFirst, setTermFirst] = useState(true);
-  const [starredOnly, setStarredOnly] = useState(false);
+export default function Flashcards({ cards, totalCards, starred, known, learning, onSort, onToggleStar, onRestart, onAsk, order: savedOrder, onOrderChange, savedTermFirst, savedStarredOnly, onTermFirstChange, onStarredOnlyChange, focus = null, onClearFocus }: Props) {
+  const [localTermFirst, setLocalTermFirst] = useState(true);
+  const [localStarredOnly, setLocalStarredOnly] = useState(false);
+  const termFirst = savedTermFirst ?? localTermFirst;
+  // A targeted recall visit starts from its explicit selection, not the saved starred filter.
+  const starredOnly = focus ? localStarredOnly : savedStarredOnly ?? localStarredOnly;
   const [flipped, setFlipped] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
   /** Shuffle order: a random rank per card, or null for note order. */
@@ -136,6 +143,7 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
   useEffect(() => {
     setTyped('');
     setSpellResult(null);
+    if (mode === 'spell') spellInputRef.current?.focus();
   }, [card?.id, mode]);
 
   // Stop talking when this screen goes away. Card and flip changes cancel in
@@ -313,7 +321,7 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
         <button
           type="button"
           className="btn btn-outline btn-sm"
-          onClick={() => setStarredOnly((s) => !s)}
+          onClick={() => (focus ? setLocalStarredOnly : onStarredOnlyChange ?? setLocalStarredOnly)(!starredOnly)}
           aria-pressed={starredOnly}
           disabled={!starredOnly && !cards.some((c) => starred.includes(c.id))}
           title={!starredOnly && !cards.some((c) => starred.includes(c.id)) ? 'Star a card to study only those' : undefined}
@@ -339,7 +347,7 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
           <button
             type="button"
             className="btn btn-outline btn-sm"
-            onClick={() => setTermFirst((t) => !t)}
+            onClick={() => (onTermFirstChange ?? setLocalTermFirst)(!termFirst)}
             aria-pressed={!termFirst}
             title="Fill-in-the-blank cards always start on the sentence."
           >

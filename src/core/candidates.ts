@@ -659,6 +659,13 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
   const illustrativeIndex = buildRangeIndex(
     (parsed.illustrativeSpans ?? []).map((span) => span.range),
   );
+  // Literal ⟦BL000001⟧ text in the learner's notes is not one of our
+  // placeholders: never blank it automatically, or the replacement nests
+  // markers inside it (#372). An explicit include can still select it, and
+  // the exporter then handles the literal safely.
+  const reservedPlaceholderIndex = buildRangeIndex(
+    [...source.matchAll(/⟦BL\d{6}⟧/g)].map((match) => ({ start: match.index, end: match.index + match[0].length })),
+  );
   const blockById = new Map(parsed.blocks.map((block) => [block.blockId, block]));
   const tableHeaderBlockIds = new Set(
     parsed.blocks
@@ -1074,6 +1081,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
     const pushTokenCandidate = (tok: Tok, kind: CandidateKind, rangeStart: number, rangeEnd: number, score: number, reasons: string[], extraIneligible: string[] = []) => {
       const ineligibleReasons = [...extraIneligible];
       if (protectedIndex.overlaps(rangeStart, rangeEnd)) ineligibleReasons.push('protected-overlap');
+      if (reservedPlaceholderIndex.overlaps(rangeStart, rangeEnd)) ineligibleReasons.push('protected-overlap');
       if (illustrativeIndex.overlaps(rangeStart, rangeEnd)) {
         ineligibleReasons.push('illustrative-example');
       }
@@ -1231,6 +1239,7 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         ineligible.push('predicate-verb');
       }
       if (protectedIndex.overlaps(tok.start, tok.end)) ineligible.push('protected-overlap');
+      if (reservedPlaceholderIndex.overlaps(tok.start, tok.end)) ineligible.push('protected-overlap');
       if (illustrativeIndex.overlaps(tok.start, tok.end)) ineligible.push('illustrative-example');
       // Headings are navigation, not recall content; `nonSubstantiveReason`
       // already marks words and phrases. Manual includes remain the explicit
@@ -1292,6 +1301,9 @@ export function extractCandidates(parsed: ParsedDocument, input: GenerationInput
         }
         const ineligibleReasons: string[] = [];
         if (protectedIndex.overlaps(first.start, lastTok.end)) {
+          ineligibleReasons.push('protected-overlap');
+        }
+        if (reservedPlaceholderIndex.overlaps(first.start, lastTok.end)) {
           ineligibleReasons.push('protected-overlap');
         }
         if (illustrativeIndex.overlaps(first.start, lastTok.end)) {

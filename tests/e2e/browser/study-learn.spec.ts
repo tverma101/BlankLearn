@@ -151,7 +151,7 @@ test('a one-letter typo in a written answer is credited as close', async ({ page
   while (guard++ < 12) {
     const prompt = await promptText(page);
     if (prompt.trim().toLowerCase() === targetPrompt.toLowerCase()) {
-      await answerWritten(page, 'Chloropat');
+      await answerWritten(page, 'Chloroplas');
       await expect(feedback(page)).toContainText('Right, with a typo.');
       await expect(feedback(page)).toContainText('Chloroplast');
       return;

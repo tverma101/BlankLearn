@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StudyCard } from '../../src/core/facts';
 import {
   HELIX_MIN_CARDS,
@@ -25,6 +25,10 @@ import {
   withRepairQueued
 } from '../../src/client/helix';
 import Helix from '../../src/client/components/Helix';
+import { clientStorage } from '../../src/client/clientStorage';
+
+// A prior round may have saved a choice; each scenario starts with its own default.
+beforeEach(() => clientStorage.removeItem('blanklearn:calm-mode:v1'));
 
 /** A seeded random, so deals are exact in tests. */
 function mulberry32(seed: number) {

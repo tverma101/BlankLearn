@@ -203,7 +203,14 @@ test('settings AI: a connection can be added, its model made default, and the co
 
   // Removing the connection clears it everywhere.
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  const confirmation = page.getByRole('alertdialog', { name: 'Remove this AI connection?' });
+  await confirmation.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByLabel('Connection name')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await confirmation.getByRole('button', { name: 'Remove connection' }).click();
   await expect(page.getByLabel('Connection name')).toHaveCount(0);
+  const providers = page.getByRole('group', { name: 'Add a connection' });
+  await expect(providers.getByRole('button').first()).toBeFocused();
   await expect(page.getByRole('button', { name: 'Local server' })).toBeVisible();
 });
 
@@ -228,8 +235,13 @@ test('settings AI: a remembered key lives in the vault, never in localStorage or
   expect(await storageDump(page)).not.toContain(secret);
 
   // Forgetting removes it again.
-  await page.getByRole('button', { name: 'Forget key' }).click();
-  await expect(page.getByLabel('API key')).toBeVisible();
+  await page.getByRole('button', { name: 'Forget key', exact: true }).click();
+  const confirmation = page.getByRole('alertdialog', { name: 'Forget this API key?' });
+  await confirmation.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('Key saved on this device')).toBeVisible();
+  await page.getByRole('button', { name: 'Forget key', exact: true }).click();
+  await confirmation.getByRole('button', { name: 'Forget API key' }).click();
+  await expect(page.getByLabel('API key')).toBeFocused();
   expect(await storageDump(page)).not.toContain(secret);
 });
 
@@ -319,6 +331,29 @@ test('misc: the focus timer counts down and stops; the command palette jumps; th
   await expect(timer).toContainText(/focus 25:00/);
   await expect(timer).toContainText(/24:5[0-9]/, { timeout: 4_000 });
   await timer.getByRole('button', { name: 'Stop' }).click();
+  await expect(timer.getByRole('button', { name: /^Focus 25m/ })).toBeVisible();
+});
+
+test('the current focus or break timer survives reload until stopped or finished', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-17T12:00:00Z') });
+  await page.goto('/');
+  const timer = page.getByRole('group', { name: 'Focus timer' });
+  await timer.getByRole('button', { name: /^Focus 25m/ }).click();
+  await page.clock.fastForward(60_000);
+  await page.reload();
+  await expect(timer).toContainText(/focus 2[34]:[05][0-9]/);
+
+  // The clock can pass the deadline while the page isn't running.
+  await page.clock.setSystemTime(new Date('2026-12-17T12:26:00Z'));
+  await page.reload();
+  await expect(timer.getByText('Focus done')).toBeVisible();
+
+  await timer.getByRole('button', { name: '5m break' }).click();
+  await page.clock.fastForward(60_000);
+  await page.reload();
+  await expect(timer).toContainText(/break [34]:[05][0-9]/);
+  await timer.getByRole('button', { name: 'Stop' }).click();
+  await page.reload();
   await expect(timer.getByRole('button', { name: /^Focus 25m/ })).toBeVisible();
 });
 

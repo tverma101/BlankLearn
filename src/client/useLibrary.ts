@@ -318,22 +318,34 @@ export function useLibrary(deps: UseLibraryDeps) {
   );
 
   /** Save cards as a set; its id, or null when it couldn't be made. */
+  /** An identical save already running is joined, not duplicated; different saves still run. */
+  const savingCards = useRef(new Map<string, Promise<string | null>>());
   const saveCards = useCallback(
-    async (pairs: CardPair[], title: string, folderId?: string | null): Promise<string | null> => {
-      const markdown = notesFromCards(title || 'Imported cards', pairs);
-      // Cards the notes don't produce on their own are kept as added cards.
-      let made: string[] = [];
-      try {
-        made = (await fetchCards({ sourceMarkdown: markdown })).cards.map((c) => plainTerm(c.term));
-      } catch {
-        made = [];
-      }
-      const setId = await saveSet(markdown, folderId);
-      if (!setId) return null;
-      // The set keeps at most MAX_CARDS cards; extras past that are dropped on save.
-      const missing = fitFreshCards(pairs, new Set(made), made.length).fresh;
-      if (missing.length) updateStoredProgress(setId, (p) => ({ ...p, edits: addCards(p.edits, missing) }));
-      return setId;
+    (pairs: CardPair[], title: string, folderId?: string | null): Promise<string | null> => {
+      const key = JSON.stringify({ pairs, title, folderId: folderId ?? null });
+      const existing = savingCards.current.get(key);
+      if (existing) return existing;
+      const task = (async (): Promise<string | null> => {
+        const markdown = notesFromCards(title || 'Imported cards', pairs);
+        // Cards the notes don't produce on their own are kept as added cards.
+        let made: string[] = [];
+        try {
+          made = (await fetchCards({ sourceMarkdown: markdown })).cards.map((c) => plainTerm(c.term));
+        } catch {
+          made = [];
+        }
+        const setId = await saveSet(markdown, folderId);
+        if (!setId) return null;
+        // The set keeps at most MAX_CARDS cards; extras past that are dropped on save.
+        const missing = fitFreshCards(pairs, new Set(made), made.length).fresh;
+        if (missing.length) updateStoredProgress(setId, (p) => ({ ...p, edits: addCards(p.edits, missing) }));
+        return setId;
+      })();
+      savingCards.current.set(key, task);
+      void task.finally(() => {
+        if (savingCards.current.get(key) === task) savingCards.current.delete(key);
+      });
+      return task;
     },
     [saveSet]
   );

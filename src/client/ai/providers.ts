@@ -1031,7 +1031,13 @@ export async function describeFailure(
   return redact(detail ? `${lead} ${detail.slice(0, 300)}${hint}` : `${lead}${hint}`, req.apiKey);
 }
 
-/** A failure to reach the provider at all, before (or while) answering; retryable only before anything was yielded. */
+function unreachableMessage(info: ProviderInfo, baseUrl = ''): string {
+  return info.ownEndpoint
+    ? `Couldn't reach ${trimSlash(baseUrl)}. Check the server is running and allows requests from this site.`
+    : `Couldn't reach ${info.label}. Check your connection, and that the provider allows direct browser requests.`;
+}
+
+/** A transport failure, retryable only before anything was yielded. */
 class UnreachableError extends AiError {}
 
 /** Retries before the first byte: a rate limit or a gateway blip should not lose the turn. */
@@ -1135,10 +1141,7 @@ async function* streamEventsWithRetry(
   }
   let { url, init } = buildRequest(req);
   let tokenRetried = false;
-  const unreachable =
-    info.ownEndpoint
-      ? `Couldn't reach ${trimSlash(req.baseUrl ?? '')}. Check the server is running and allows requests from this site.`
-      : `Couldn't reach ${info.label}. Check your connection, and that the provider allows direct browser requests.`;
+  const unreachable = unreachableMessage(info, req.baseUrl);
   const sleep = retrySleep ?? ((ms: number) => waitMs(ms, signal));
   let yielded = false;
   const noteYield = () => {
@@ -1186,8 +1189,8 @@ async function* streamEventsWithRetry(
       return;
     } catch (err) {
       // A drop before the first event is a reply that never started; give it
-      // the same bounded retry as a failed fetch. Anything later already
-      // reached the learner, so it fails as it did before.
+      // the same bounded retry as a failed fetch. Don't replay a stream
+      // that already yielded output.
       if (!yielded && attempt < STREAM_RETRIES && err instanceof UnreachableError) {
         await sleep(retryDelayMs(attempt, null));
         continue;
@@ -1258,10 +1261,11 @@ async function* streamResponse(
       try {
         ({ value, done } = await body.read());
       } catch (err) {
-        // A connection that drops mid-reply fails the same way one that
-        // never answered does; a Stop still surfaces as the abort it is.
         if (signal?.aborted || (err as { name?: string } | null)?.name === 'AbortError') throw err;
-        throw new UnreachableError(unreachable);
+        // A finish event already confirmed the reply, even if the transport
+        // didn't close cleanly afterward.
+        if (finished) return;
+        throw new UnreachableError(arrived ? 'Connection dropped mid-reply.' : unreachable);
       }
       buffer += decoder.decode(value, { stream: !done });
       const { events, rest } = parseSse(done ? `${buffer}\n\n` : buffer);
@@ -1463,11 +1467,7 @@ export async function listModels(provider: ProviderId, apiKey: string, baseUrl =
     res = await fetchImpl(url, { method: 'GET', headers, signal });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
-    throw new AiError(
-      info.ownEndpoint
-        ? `Couldn't reach ${trimSlash(baseUrl)}. Check the server is running and allows requests from this site.`
-        : `Couldn't reach ${info.label}. Check your connection, and that the provider allows direct browser requests.`
-    );
+    throw new AiError(unreachableMessage(info, baseUrl));
   }
   if (!res.ok) throw new AiError(await describeFailure(res, { provider, apiKey }), res.status);
   let body: unknown;

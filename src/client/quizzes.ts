@@ -155,6 +155,28 @@ export function createBlankQuiz(folderId: string | null = null): Quiz | null {
   });
 }
 
+/**
+ * The untouched starter `createBlankQuiz` saves. Leaving its editor before
+ * adding anything should leave nothing in the library (#360).
+ */
+export function isPristineQuiz(quiz: Quiz): boolean {
+  const starter = quiz.questions[0];
+  return (
+    quiz.title === 'Untitled quiz' &&
+    quiz.questions.length === 1 &&
+    starter !== undefined &&
+    starter.prompt === 'Write your question here' &&
+    starter.choices.length === 2 &&
+    starter.choices[0] === 'The right answer' &&
+    starter.choices[1] === 'A wrong answer' &&
+    starter.answer === 0 &&
+    starter.why === '' &&
+    quiz.best === null &&
+    quiz.last === null &&
+    Object.keys(quiz.review ?? {}).length === 0
+  );
+}
+
 // A cell starting with = + - or @ runs as a formula when the CSV is opened
 // in a spreadsheet (CSV injection); the standard mitigation is a leading
 // apostrophe, which spreadsheets read as plain text. Kept in sync with the
@@ -284,5 +306,28 @@ export function replaceQuizQuestions(
   origins: readonly (number | null)[],
   now = Date.now()
 ): void {
-  quizStore.change(id, (quiz) => ({ ...quiz, questions: [...questions], review: remappedReview(quiz.review, origins), updatedAt: now }));
+  quizStore.change(id, (quiz) => {
+    const same =
+      quiz.questions.length === questions.length &&
+      origins.every((origin, index) => origin === index) &&
+      questions.every((q, i) => {
+        const before = quiz.questions[i] as QuizQuestion;
+        return (
+          q.prompt === before.prompt &&
+          q.answer === before.answer &&
+          q.why === before.why &&
+          q.choices.length === before.choices.length &&
+          q.choices.every((choice, j) => choice === before.choices[j])
+        );
+      });
+    return {
+      ...quiz,
+      questions: [...questions],
+      review: remappedReview(quiz.review, origins),
+      // A best or last from a different question list would show impossible
+      // scores (2/2 on a one-question quiz), so it is cleared with the edit (#361).
+      ...(same ? {} : { best: null, last: null }),
+      updatedAt: now
+    };
+  });
 }

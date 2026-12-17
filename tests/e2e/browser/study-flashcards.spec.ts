@@ -114,6 +114,34 @@ test('starred-only filter shows just the starred card', async ({ page }) => {
   await expect(flashCount(page)).toHaveText(/\/ 5/);
 });
 
+test('front and starred filter survive reload and returning to Flashcards', async ({ page }) => {
+  const { setId } = await createSetViaHome(page);
+  await openFlashcards(page, setId);
+  await page.getByRole('button', { name: 'Star this card' }).click();
+  await page.getByRole('button', { name: 'All cards' }).click();
+  await page.getByRole('button', { name: 'Options' }).click();
+  await page.getByRole('button', { name: 'Front: term' }).click();
+
+  const checkPrefs = async () => {
+    await expect(page.getByRole('button', { name: 'Starred only' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(flashCount(page)).toHaveText('1 / 1');
+    await page.getByRole('button', { name: 'Options' }).click();
+    await expect(page.getByRole('button', { name: 'Front: definition' })).toBeVisible();
+  };
+  await page.reload();
+  await checkPrefs();
+  await page.goto(`/${setHash(setId)}`);
+  await openFlashcards(page, setId);
+  await checkPrefs();
+
+  await page.getByRole('button', { name: 'Starred only' }).click();
+  await page.getByRole('button', { name: 'Front: definition' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'All cards' })).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Options' }).click();
+  await expect(page.getByRole('button', { name: 'Front: term' })).toBeVisible();
+});
+
 test('Listen records a speak() call for the showing side', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await openFlashcards(page, setId);
@@ -128,18 +156,21 @@ test('Spell mode speaks the term and grades the typing', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' }).catch(() => undefined);
   const { setId } = await createSetViaHome(page);
   await openFlashcards(page, setId);
-  await page.getByRole('button', { name: 'Spell' }).click();
+  await page.getByRole('button', { name: 'Spell' }).press('Enter');
   const input = page.locator('#spell-input');
-  await expect(input).toBeVisible();
+  await expect(input).toBeFocused();
   // Entering Spell speaks the answer side aloud (recorded, never heard).
   await expect.poll(async () => (await spokenTexts(page)).length).toBeGreaterThan(0);
   const heard = (await spokenTexts(page)).at(-1) ?? '';
-  await input.fill('definitely-not-it');
+  await page.keyboard.type('definitely-not-it');
   await page.getByRole('button', { name: 'Check', exact: true }).click();
   await expect(page.locator('.learn-feedback')).toContainText('The');
   expect(heard.length).toBeGreaterThan(0);
-  await page.getByRole('button', { name: 'Next' }).click();
-  await expect(input).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(input).toBeFocused();
+  await page.keyboard.type('second');
+  await expect(input).toHaveValue('second');
 });
 
 test('shuffle toggle flips its pressed state', async ({ page }) => {

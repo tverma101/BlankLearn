@@ -25,11 +25,10 @@ test.use({ launchOptions: { args: ['--mute-audio'] } });
 
 /** Turn calm mode on when the intro offers it (no clocks, no falling pieces). */
 async function calmOn(page: Page): Promise<void> {
-  const calm = page.getByRole('button', { name: 'Calm mode: off' });
-  if (await calm.isVisible().catch(() => false)) {
-    await calm.click();
-    await expect(page.getByRole('button', { name: 'Calm mode: on' })).toBeVisible();
-  }
+  const calm = page.getByRole('button', { name: /^Calm mode:/ });
+  await expect(calm).toBeVisible();
+  if ((await calm.getAttribute('aria-pressed')) !== 'true') await calm.click();
+  await expect(calm).toHaveAttribute('aria-pressed', 'true');
 }
 
 /** Back to the set overview from a mode head, and read the saved best for one mode card. */
@@ -118,15 +117,60 @@ test('Arcade: a full round finishes with a score and the best score is kept', as
   expect(best).toMatch(/best \d+/);
 });
 
-test('Arcade: a wrong pick shows the answer and moves on', async ({ page }) => {
-  test.setTimeout(60_000);
+test('Calm Mode follows the learner across games and reloads', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await seedGamesLibrary(page);
+  const go = (game: string) => page.goto(`/#/set/${BIG_SET_ID}/${game}`);
+  const calm = page.getByRole('button', { name: /^Calm mode:/ });
+  await go('arcade');
+  await expect(calm).toHaveAttribute('aria-pressed', 'false');
+  await calm.click();
+  await go('truefalse');
+  await expect(calm).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(calm).toHaveAttribute('aria-pressed', 'true');
+  await calm.click();
+  await go('arcade');
+  await expect(calm).toHaveAttribute('aria-pressed', 'false');
+  await page.reload();
+  await expect(calm).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('Arcade: calm play neither times out nor advances feedback without Next', async ({ page }) => {
+  await page.clock.install();
   await seedGamesLibrary(page);
   await page.goto(`/#/set/${BIG_SET_ID}/arcade`);
   await calmOn(page);
   await page.getByRole('button', { name: 'Start round' }).click();
+  await page.clock.fastForward(12_000);
+  await expect(page.getByRole('progressbar', { name: 'Time left for this question' })).toHaveCount(0);
+  await expect(page.getByText(/Question 1 \/ \d+/)).toBeVisible();
+  await expect(page.locator('.game-feedback')).toHaveCount(0);
   await answerChoiceQuestion(page, true);
   await expect(page.locator('.game-feedback')).toContainText(/Not that one/);
-  await expect(page.locator('.game-prompt-text')).toBeVisible();
+  await page.clock.fastForward(1_500);
+  await expect(page.getByText(/Question 1 \/ \d+/)).toBeVisible();
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  await expect(next).toBeFocused();
+  await next.press('Enter');
+  await expect(page.getByText(/Question 2 \/ \d+/)).toBeVisible();
+});
+
+test('Blocks: calm wrong-answer feedback waits for Next', async ({ page }) => {
+  await page.clock.install();
+  await seedGamesLibrary(page);
+  await page.goto(`/#/set/${BIG_SET_ID}/blocks`);
+  await calmOn(page);
+  await page.getByRole('button', { name: 'Start game' }).click();
+  await answerChoiceQuestion(page, true);
+  await page.clock.fastForward(1_500);
+  await expect(page.getByText(/Card 1 \/ \d+/)).toBeVisible();
+  await expect(page.locator('.game-feedback')).toContainText(/Not that one/);
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  await expect(next).toBeFocused();
+  await next.press('Enter');
+  await expect(page.getByText(/Card 2 \/ \d+/)).toBeVisible();
+  await expect(page.locator('.game-feedback')).toHaveCount(0);
 });
 
 test('Blocks: a full round finishes with a score, replay works and the best score is kept', async ({ page }) => {
@@ -178,7 +222,11 @@ test('Crossword: typing every term finishes the grid with a score and the best s
   await expect(page.getByRole('group', { name: 'Crossword grid' })).toBeVisible();
   await expect(page.locator('[aria-label^="Score"]')).toBeVisible();
   await playCrossword(page);
-  await expect(page.getByText(/words solved|Every word solved/)).toBeVisible();
+  const solvedSummary = page.locator('.crossword-done .meta').filter({ hasText: 'words solved by typing' }).first();
+  await expect(solvedSummary).toBeVisible();
+  const counts = /(\d+) of (\d+) words solved by typing/.exec((await solvedSummary.textContent()) ?? '');
+  expect(counts, 'finished crossword summary').not.toBeNull();
+  expect(counts![1]).toBe(counts![2]);
   const best = await overviewBest(page, 'Crossword');
   expect(best).toMatch(/best \d+/);
 });
@@ -232,6 +280,22 @@ test('Assemble: snapping every term together finishes the round with a score and
   await expect(page.getByText(/of \d+ assembled/)).toBeVisible();
   const best = await overviewBest(page, 'Assemble');
   expect(best).toMatch(/best \d+/);
+});
+
+test('Assemble: calm Show answer stays visible until Next', async ({ page }) => {
+  await page.clock.install();
+  await seedGamesLibrary(page);
+  await page.goto(`/#/set/${BIG_SET_ID}/assemble`);
+  await calmOn(page);
+  await page.getByRole('button', { name: 'Start round' }).click();
+  await page.getByRole('button', { name: 'Show answer' }).click();
+  await page.clock.fastForward(2_000);
+  await expect(page.getByText(/Card 1 \/ \d+/)).toBeVisible();
+  await expect(page.locator('.game-feedback')).toContainText(/The answer was/);
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  await expect(next).toBeFocused();
+  await next.press('Enter');
+  await expect(page.getByText(/Card 2 \/ \d+/)).toBeVisible();
 });
 
 test('Assemble: pieces in the wrong order fail the check', async ({ page }) => {

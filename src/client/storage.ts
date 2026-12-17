@@ -5,7 +5,7 @@ import type {
   GenerationInput,
   GradeResponse
 } from '../core/types';
-import { clientStorage, mergeAnswersByBlank } from './clientStorage';
+import { clientStorage, mergeStoredText } from './clientStorage';
 import { forgetWrite, persist } from './saveHealth';
 
 export const STORAGE_KEY = 'blanklearn:v1';
@@ -207,62 +207,8 @@ export function loadSession(storage: StorageLike | null = defaultStorage()): Per
   }
 }
 
-const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-
-/** A set's blanks as storage keeps them: id and range only. */
-const blankPlaces = (blanks: readonly BlankMetadata[] | undefined) =>
-  (blanks ?? []).map((b) => [b.blankId, b.range.start, b.range.end]);
-
-/**
- * Three-way merge of our outgoing session with what is stored now, using the
- * session this tab last saved as the base: fields we did not change take the
- * stored value, and deletions we made since our last save still land. The
- * `answers` maps merge per blank against the base (D1, via
- * mergeAnswersByBlank — the same helper the IndexedDB-path merge uses), so
- * two tabs studying the same set keep both tabs' typed answers; an
- * `answersBySet` entry whose answers end up empty and that we deleted is
- * removed, and its `blanks` metadata takes ours when we changed it, else
- * the stored entry's.
- */
-function mergeWithStored(
-  base: PersistedSession,
-  stored: PersistedSession,
-  outgoing: Omit<PersistedSession, 'version'>
-): Omit<PersistedSession, 'version'> {
-  const pick = <K extends keyof Omit<PersistedSession, 'version'>>(field: K) =>
-    sameValue(outgoing[field], base[field]) ? stored[field] : outgoing[field];
-  const answersBySet: Record<string, StoredSetAnswers> = {};
-  for (const setId of new Set([...Object.keys(base.answersBySet), ...Object.keys(stored.answersBySet), ...Object.keys(outgoing.answersBySet)])) {
-    const baseEntry = base.answersBySet[setId];
-    const storedEntry = stored.answersBySet[setId];
-    const outgoingEntry = outgoing.answersBySet[setId];
-    const answers = mergeAnswersByBlank(baseEntry?.answers, storedEntry?.answers, outgoingEntry?.answers);
-    if (!Object.keys(answers).length && baseEntry && !outgoingEntry) continue;
-    // Compare only what storage keeps of a blank (id and range): the outgoing
-    // session holds full blank objects, the parsed base only those two fields.
-    const blanks =
-      outgoingEntry && !sameValue(blankPlaces(outgoingEntry.blanks), blankPlaces(baseEntry?.blanks))
-        ? outgoingEntry.blanks
-        : (storedEntry?.blanks ?? outgoingEntry?.blanks ?? baseEntry?.blanks ?? []);
-    answersBySet[setId] = { answers, blanks };
-  }
-  return {
-    sourceMarkdown: pick('sourceMarkdown'),
-    difficulty: pick('difficulty'),
-    setId: pick('setId'),
-    generationInput: pick('generationInput'),
-    exercise: pick('exercise'),
-    answers: mergeAnswersByBlank(base.answers, stored.answers, outgoing.answers),
-    answersBySet,
-    draftMarkdown: pick('draftMarkdown'),
-    grade: pick('grade'),
-    retryBlankIds: pick('retryBlankIds')
-  };
-}
-
 /** The session a tab that loaded nothing starts from: every field empty. */
-const EMPTY_SESSION: PersistedSession = {
-  version: SESSION_VERSION,
+const EMPTY_SESSION: Omit<PersistedSession, 'version'> = {
   sourceMarkdown: '',
   difficulty: 45,
   setId: null,
@@ -286,14 +232,14 @@ export function saveSession(
       const storedRaw = storage.getItem(STORAGE_KEY);
       // No recorded load counts as loading nothing: the empty session is the
       // base, so a stored session that changed since (or that this tab never
-      // loaded) merges instead of being overwritten by this first save.
+      // loaded) merges instead of being overwritten by this first save. Use
+      // the same session merge as the IndexedDB write path, so localStorage
+      // and IndexedDB cannot diverge on cross-set active-session state (#375).
       const lastRaw = lastSessionByStorage.get(storage) ?? null;
       if (storedRaw !== null && storedRaw !== lastRaw) {
-        const stored = parsePersistedSession(storedRaw);
-        if (stored) {
-          const base = parsePersistedSession(lastRaw) ?? EMPTY_SESSION;
-          outgoing = mergeWithStored(base, stored, session);
-        }
+        outgoing = JSON.parse(
+          mergeStoredText(lastRaw ?? serializeSession(EMPTY_SESSION), storedRaw, serializeSession(session))
+        ) as Omit<PersistedSession, 'version'>;
       }
     } catch {
       // A refused re-read leaves the outgoing session to save as it was.

@@ -763,6 +763,60 @@ function isStandaloneNameWord(tok: TermToken | undefined): boolean {
   return !/(?:ate|ite|ide|ase|zyme|ose|gen|ium)$/u.test(tok.normalized);
 }
 
+/** Plural subject heads that neither end in `-s` nor belong to the proof's
+ * Latin/Greek irregular list. The base-form agreement proof uses these only
+ * for sentence splitting; it does not make every unmarked collective plural. */
+const UNINFLECTED_PLURAL_SUBJECTS = new Set(
+  'people men women children mice lice feet teeth geese oxen sheep deer fish cattle police clergy poultry offspring personnel'.split(
+    ' ',
+  ),
+);
+
+/** True when the complete noun phrase before a base-form predicate has a
+ * plural head. The head can sit before one or more prepositional postmodifiers
+ * (`laws of motion describe`), so looking only at the token immediately before
+ * the predicate reads the object of the preposition as the subject. The scan
+ * stays inside the whitespace-joined subject run; punctuation or another
+ * clause boundary ends it. */
+export function hasPluralSubjectBeforePredicate(
+  toks: readonly TermToken[],
+  index: number,
+): boolean {
+  if (
+    index <= 0 ||
+    !isWord(toks[index]) ||
+    !gapIsWhitespace(toks[index]!.node, toks[index - 1] as TermToken, toks[index] as TermToken)
+  ) {
+    return false;
+  }
+  let start = index - 1;
+  while (
+    start > 0 &&
+    gapIsWhitespace(toks[start]!.node, toks[start - 1] as TermToken, toks[start] as TermToken)
+  ) {
+    start -= 1;
+  }
+  let head = -1;
+  for (let i = start; i < index; i += 1) {
+    if (
+      isPreposition(toks[i]) &&
+      i > start &&
+      !isBareFunctionWord(toks[i - 1])
+    ) {
+      head = i - 1;
+      break;
+    }
+  }
+  if (head < 0) head = index - 1;
+  if (head < start) return false;
+  const headTok = toks[head];
+  if (!isWord(headTok)) return false;
+  if (isPluralLike(headTok) || UNINFLECTED_PLURAL_SUBJECTS.has(headTok.normalized)) return true;
+  // Coordinated singular heads are plural as a subject (`import and export`).
+  const before = toks[head - 1];
+  return head - 1 > start && isCoordinator(before);
+}
+
 /** True when the token before `index` is a name compound's head, not a plural
  * subject. This is the same `nameCompoundAt` verdict the modifier and phrase
  * paths consume; it only looks backwards for the start of the name run. */
@@ -1202,7 +1256,9 @@ function isWeakPluralCompoundSubjectHead(
     return false;
   }
   const next = toks[index + 1];
-  if (!isWord(next) || !isBaseVerbShape(next) || !hasBaseObjectAhead(toks, index + 1)) {
+  // The next word must be the plural head's own base-form predicate, not a
+  // participle continuing a clause (`Krebs cycle finishes dismantling…`).
+  if (!isWord(next) || isVerbForm(next) || !isBaseVerbShape(next) || !hasBaseObjectAhead(toks, index + 1)) {
     return false;
   }
   // A potential noun head is still a predicate when its own spelling has a

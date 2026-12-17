@@ -405,3 +405,19 @@ export async function clearAllChatImages(): Promise<void> {
     t.onabort = () => resolve();
   });
 }
+
+/**
+ * Free pictures and audio whose attachment id is not in `keep` (null: free
+ * all), after a backup restore replaced the chats. Bytes never travel in a
+ * backup, so media left behind by replaced or removed messages is orphaned.
+ */
+export async function pruneChatImages(keep: ReadonlySet<string> | null): Promise<void> {
+  if (keep === null) return clearAllChatImages();
+  const db = await openDb();
+  const all = db ? await allFromDb(db).catch(() => [...memory.values()]) : [...memory.values()];
+  for (const record of all) {
+    if (keep.has(record.id)) continue;
+    memory.delete(record.id);
+    if (db) await tx(db, 'readwrite', (store) => store.delete(record.id)).catch(() => undefined);
+  }
+}

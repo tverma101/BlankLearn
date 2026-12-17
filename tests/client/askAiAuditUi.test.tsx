@@ -129,6 +129,47 @@ describe('audit probes: assistant chrome', () => {
     expect(await screen.findByText('Stream finished.')).toBeTruthy();
   });
 
+  it('clears the edit and its draft when deleting the conversation being edited (#389)', async () => {
+    seedTwo();
+    vi.stubGlobal('fetch', vi.fn(async () => say('New reply in the surviving chat.')));
+    renderAssistant();
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Conversations' })).getByRole('button', { name: /^Newest chat/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit$/ }));
+    fireEvent.change(box(), { target: { value: 'Edited question' } });
+    expect(screen.getByText('Editing your last question')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Newest chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete Newest chat' }));
+    expect(screen.getByText('Older answer')).toBeTruthy();
+    expect(screen.queryByText('Editing your last question')).toBeNull();
+    expect(box().value).toBe('');
+
+    await ask('A new question');
+    expect(await screen.findByText('New reply in the surviving chat.')).toBeTruthy();
+    expect(screen.getByText('Older answer')).toBeTruthy();
+  });
+
+  it('keeps unrelated draft text while deleting chats (#389)', () => {
+    seedTwo();
+    renderAssistant();
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Conversations' })).getByRole('button', { name: /^Newest chat/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Older chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete Older chat' }));
+    expect(screen.getByText('Editing your last question')).toBeTruthy();
+    expect(box().value).toBe('Newest question');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop editing your last question' }));
+    fireEvent.change(box(), { target: { value: 'Unrelated draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Newest chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete Newest chat' }));
+    expect(box().value).toBe('Unrelated draft');
+    expect(screen.queryByText('Editing your last question')).toBeNull();
+  });
+
   it('New chat keeps the draft being written', async () => {
     seedTwo();
     renderAssistant();

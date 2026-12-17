@@ -364,7 +364,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 onDeleteSets={deleteSets}
                 onMergeSets={(ids) => void mergeSets(setsById(ids))}
                 onExportSets={(ids) => exportSets(setsById(ids))}
-                onImportSet={(cards, title, folderId) => void importSet(cards, title, folderId)}
+                onImportSet={(cards, title, folderId) => importSet(cards, title, folderId)}
                 onImportGroups={(groups, folderId) => void importGroups(groups, folderId)}
                 onRestoreSet={restoreBackup}
                 importOpen={importOpen}

@@ -141,8 +141,217 @@ describe('mergeStoredText', () => {
     });
   });
 
-  it('mergeAnswersByBlank keeps stored edits to blanks this side deleted (D1)', () => {
-    expect(mergeAnswersByBlank({ a: '1', b: '2' }, { a: 'changed', b: '2' }, { b: '2' })).toEqual({ a: 'changed', b: '2' });
+  it('does not merge top-level answers across tabs studying different sets (#375)', () => {
+    const sess = (setId: string, answers: Record<string, string>) =>
+      JSON.stringify({ version: 1, sourceMarkdown: 'notes', difficulty: 45, setId, answers, answersBySet: {}, draftMarkdown: '', grade: null, retryBlankIds: [] });
+    const base = sess('setA111111', {});
+    const current = sess('setA111111', { BL000001: 'answer from set A' });
+    const next = sess('setB222222', { BL000001: 'answer from set B' });
+    const merged = JSON.parse(mergeStoredText(base, current, next));
+    // Every set numbers its blanks from BL000001: set A's answer must not
+    // survive into set B's active session, but it is kept with set A.
+    expect(merged.answers).toEqual({ BL000001: 'answer from set B' });
+    expect(merged.setId).toBe('setB222222');
+    expect(merged.answersBySet.setA111111.answers).toEqual({ BL000001: 'answer from set A' });
+  });
+
+  it('keys active answers to the stored set when only the other tab switched sets (#375)', () => {
+    const sess = (setId: string, answers: Record<string, string>) =>
+      JSON.stringify({ version: 1, sourceMarkdown: 'notes', difficulty: 45, setId, answers, answersBySet: {}, draftMarkdown: '', grade: null, retryBlankIds: [] });
+    const base = sess('setA111111', {});
+    // The stored write is the other tab's new set B session; this write is
+    // still set A, so the merged active session must not take this write's answers.
+    const current = sess('setB222222', { BL000001: 'answer from set B' });
+    const next = sess('setA111111', { BL000001: 'answer from set A' });
+    const merged = JSON.parse(mergeStoredText(base, current, next));
+    expect(merged.setId).toBe('setB222222');
+    expect(merged.answers).toEqual({ BL000001: 'answer from set B' });
+    expect(merged.answersBySet.setA111111.answers).toEqual({ BL000001: 'answer from set A' });
+  });
+
+  it('keeps the winning set cohesive when the losing write regenerated its own set (#375)', () => {
+    const session = (overrides: Record<string, unknown>) =>
+      JSON.stringify({
+        version: 1,
+        sourceMarkdown: 'notes A',
+        difficulty: 45,
+        setId: 'setA111111',
+        generationInput: { sourceMarkdown: 'notes A', difficulty: 45 },
+        exercise: { exerciseId: 'exercise-a-original' },
+        answers: { BL000001: '' },
+        answersBySet: {},
+        draftMarkdown: '',
+        grade: null,
+        retryBlankIds: [],
+        ...overrides
+      });
+    const base = session({});
+    const current = session({
+      sourceMarkdown: 'notes B',
+      setId: 'setB222222',
+      generationInput: { sourceMarkdown: 'notes B', difficulty: 45 },
+      exercise: { exerciseId: 'exercise-b' },
+      answers: { BL000001: 'answer from set B' }
+    });
+    const next = session({
+      sourceMarkdown: 'notes A regenerated',
+      difficulty: 60,
+      generationInput: { sourceMarkdown: 'notes A regenerated', difficulty: 60 },
+      exercise: { exerciseId: 'exercise-a-regenerated' }
+    });
+    const merged = JSON.parse(mergeStoredText(base, current, next));
+    expect(merged.setId).toBe('setB222222');
+    expect(merged.sourceMarkdown).toBe('notes B');
+    expect(merged.difficulty).toBe(45);
+    expect(merged.generationInput).toEqual({ sourceMarkdown: 'notes B', difficulty: 45 });
+    expect(merged.exercise).toEqual({ exerciseId: 'exercise-b' });
+    expect(merged.answers).toEqual({ BL000001: 'answer from set B' });
+  });
+
+  it('keeps the winning set cohesive when both writes grade different sets (#375)', () => {
+    const session = (overrides: Record<string, unknown>) =>
+      JSON.stringify({
+        version: 1,
+        sourceMarkdown: 'notes A',
+        difficulty: 45,
+        setId: 'setA111111',
+        generationInput: { sourceMarkdown: 'notes A', difficulty: 45 },
+        exercise: { exerciseId: 'exercise-a' },
+        answers: { BL000001: '' },
+        answersBySet: {},
+        draftMarkdown: '',
+        grade: null,
+        retryBlankIds: [],
+        ...overrides
+      });
+    const base = session({});
+    const current = session({
+      sourceMarkdown: 'notes B',
+      setId: 'setB222222',
+      generationInput: { sourceMarkdown: 'notes B', difficulty: 45 },
+      exercise: { exerciseId: 'exercise-b' },
+      answers: { BL000001: 'answer from set B' },
+      grade: { exerciseId: 'exercise-b' },
+      retryBlankIds: ['BL000002']
+    });
+    const next = session({
+      answers: { BL000001: 'answer from set A' },
+      grade: { exerciseId: 'exercise-a' },
+      retryBlankIds: ['BL000001']
+    });
+    const merged = JSON.parse(mergeStoredText(base, current, next));
+    expect(merged.setId).toBe('setB222222');
+    expect(merged.exercise).toEqual({ exerciseId: 'exercise-b' });
+    expect(merged.answers).toEqual({ BL000001: 'answer from set B' });
+    expect(merged.grade).toEqual({ exerciseId: 'exercise-b' });
+    expect(merged.retryBlankIds).toEqual(['BL000002']);
+  });
+
+  it('does not erase stashed typed answers with untouched placeholders from a stale write (#375)', () => {
+    const session = (overrides: Record<string, unknown>) =>
+      JSON.stringify({
+        version: 1,
+        sourceMarkdown: 'notes',
+        difficulty: 45,
+        setId: 'setA111111',
+        generationInput: null,
+        exercise: null,
+        answers: { BL000001: '', BL000002: '' },
+        answersBySet: {},
+        draftMarkdown: '',
+        grade: null,
+        retryBlankIds: [],
+        ...overrides
+      });
+    const base = session({});
+    const current = session({
+      setId: 'setB222222',
+      answersBySet: { setA111111: { answers: { BL000001: 'typed answer from set A', BL000002: '' }, blanks: [] } }
+    });
+    const next = session({ draftMarkdown: 'unrelated keystroke' });
+    const merged = JSON.parse(mergeStoredText(base, current, next));
+    expect(merged.setId).toBe('setB222222');
+    expect(merged.answersBySet.setA111111.answers.BL000001).toBe('typed answer from set A');
+  });
+
+  it('stashes unchanged typed answers when the winning write has no copy of them (#375)', () => {
+    const session = (overrides: Record<string, unknown>) =>
+      JSON.stringify({
+        version: 1,
+        sourceMarkdown: 'notes',
+        difficulty: 45,
+        setId: 'setA111111',
+        generationInput: null,
+        exercise: null,
+        answers: { BL000001: 'typed answer from set A', BL000002: '' },
+        answersBySet: {},
+        draftMarkdown: '',
+        grade: null,
+        retryBlankIds: [],
+        ...overrides
+      });
+    const base = session({});
+    const current = session({ setId: 'setB222222', answers: { BL000001: '', BL000002: '' } });
+    const next = session({ draftMarkdown: 'unrelated keystroke' });
+    const merged = JSON.parse(mergeStoredText(base, current, next));
+    expect(merged.answersBySet.setA111111.answers.BL000001).toBe('typed answer from set A');
+  });
+
+  it('does not erase stashed typed answers when the stale write is the stored one (#375)', () => {
+    const session = (overrides: Record<string, unknown>) =>
+      JSON.stringify({
+        version: 1,
+        sourceMarkdown: 'notes',
+        difficulty: 45,
+        setId: 'setA111111',
+        generationInput: null,
+        exercise: null,
+        answers: { BL000001: '', BL000002: '' },
+        answersBySet: {},
+        draftMarkdown: '',
+        grade: null,
+        retryBlankIds: [],
+        ...overrides
+      });
+    const base = session({});
+    const current = session({ draftMarkdown: 'stored unrelated keystroke' });
+    const next = session({
+      setId: 'setB222222',
+      answersBySet: { setA111111: { answers: { BL000001: 'typed answer from set A', BL000002: '' }, blanks: [] } }
+    });
+    const merged = JSON.parse(mergeStoredText(base, current, next));
+    expect(merged.setId).toBe('setB222222');
+    expect(merged.answersBySet.setA111111.answers.BL000001).toBe('typed answer from set A');
+  });
+
+  it('still propagates a deliberate clear from the losing active set (#375)', () => {
+    const session = (overrides: Record<string, unknown>) =>
+      JSON.stringify({
+        version: 1,
+        sourceMarkdown: 'notes',
+        difficulty: 45,
+        setId: 'setA111111',
+        generationInput: null,
+        exercise: null,
+        answers: { BL000001: 'typed answer from set A', BL000002: '' },
+        answersBySet: {},
+        draftMarkdown: '',
+        grade: null,
+        retryBlankIds: [],
+        ...overrides
+      });
+    const base = session({});
+    const current = session({
+      setId: 'setB222222',
+      answers: { BL000001: '', BL000002: '' },
+      answersBySet: { setA111111: { answers: { BL000001: 'typed answer from set A', BL000002: '' }, blanks: [] } }
+    });
+    const next = session({ answers: { BL000001: '', BL000002: '' } });
+    const merged = JSON.parse(mergeStoredText(base, current, next));
+    expect(merged.answersBySet.setA111111.answers.BL000001).toBe('');
+  });
+
+  it('mergeAnswersByBlank keeps stored edits to blanks this side deleted (D1)', () => {    expect(mergeAnswersByBlank({ a: '1', b: '2' }, { a: 'changed', b: '2' }, { b: '2' })).toEqual({ a: 'changed', b: '2' });
     // Deleting a blank the other side left alone still lands.
     expect(mergeAnswersByBlank({ a: '1', b: '2' }, { a: '1', b: '2' }, { b: '2' })).toEqual({ b: '2' });
     // Both sides changed the same blank: the outgoing (newer) write wins.
@@ -489,6 +698,49 @@ describe('clientStorage verification (#275, #286)', () => {
     expect(new Set(durable.map((r) => r.id))).toEqual(new Set(['tab-a', 'tab-b']));
     tabA.clientStorage.removeItem(KEY);
     await tabA.flushClientStorage();
+  });
+
+  it('preserves stashed typed answers through the real IndexedDB write-time merge (#375)', async () => {
+    vi.resetModules();
+    const storage = await import('../../src/client/clientStorage');
+    await storage.initClientStorage();
+    const KEY = 'blanklearn:v1';
+    const session = (overrides: Record<string, unknown>) =>
+      JSON.stringify({
+        version: 1,
+        sourceMarkdown: 'notes',
+        difficulty: 45,
+        setId: 'setA111111',
+        generationInput: null,
+        exercise: null,
+        answers: { BL000001: '', BL000002: '' },
+        answersBySet: {},
+        draftMarkdown: '',
+        grade: null,
+        retryBlankIds: [],
+        ...overrides
+      });
+    const base = session({});
+    const stored = session({
+      setId: 'setB222222',
+      answersBySet: { setA111111: { answers: { BL000001: 'typed answer from set A', BL000002: '' }, blanks: [] } }
+    });
+    const outgoing = session({ draftMarkdown: 'unrelated keystroke' });
+    try {
+      storage.clientStorage.setItem(KEY, base);
+      await storage.flushClientStorage();
+      // Another tab commits its switch to set B after this tab's durable base
+      // was taken, without this stale tab observing the committed value first.
+      await putRaw(KEY, stored);
+      storage.clientStorage.setItem(KEY, outgoing);
+      await storage.flushClientStorage();
+      const merged = JSON.parse((await rawValue(KEY))!);
+      expect(merged.setId).toBe('setB222222');
+      expect(merged.answersBySet.setA111111.answers.BL000001).toBe('typed answer from set A');
+    } finally {
+      storage.clientStorage.removeItem(KEY);
+      await storage.flushClientStorage();
+    }
   });
 
   it('round-trips a card image through a full backup in IndexedDB mode (#286)', async () => {
@@ -941,6 +1193,16 @@ describe('mergeStoredText session merges per blank (D1)', () => {
     // left alone takes this write's deletion.
     expect(result.answersBySet.set000001.answers).toEqual({ B1: 'A-one' });
     expect(result.answersBySet.set000002.answers).toEqual({ B1: 'A-t1', B2: 'B-t2' });
+  });
+
+  it('compares blank identity rather than incidental full-or-parsed object shape', () => {
+    const fullBase = [{ blankId: 'B1', range: { start: 0, end: 2 }, displayLength: 8 }];
+    const parsedBase = [{ blankId: 'B1', range: { start: 0, end: 2 } }];
+    const moved = [{ blankId: 'B1', range: { start: 5, end: 9 }, displayLength: 8 }];
+    const base = sessText({}, { set000001: setEntry({ B1: 'one' }, fullBase) });
+    const current = sessText({}, { set000001: setEntry({ B1: 'one' }, moved) });
+    const next = sessText({}, { set000001: setEntry({ B1: 'one' }, parsedBase) });
+    expect(merged(base, current, next).answersBySet.set000001.blanks).toEqual(moved);
   });
 
   it('takes blanks metadata from the side that changed it', () => {

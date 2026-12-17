@@ -109,7 +109,6 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
   const cellRefs = useRef(new Map<string, HTMLButtonElement | null>());
   const controlsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const reportedRef = useRef(new Set<string>());
   const finishedRef = useRef(false);
   const touchRef = useRef(false);
   const touchHandledRef = useRef<{ key: string; at: number } | null>(null);
@@ -151,15 +150,31 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     return set;
   }, [activeEntry]);
 
+  /**
+   * The solved latch means “this word was completed by typing”. It only
+   * counts while the finished/current board still proves that recall: every
+   * letter is right and no letter in the word was revealed. Overwriting a
+   * letter or revealing the word therefore un-counts it everywhere, without
+   * erasing the latch needed if the learner immediately types it right again.
+   */
+  const validSolvedKeys = useMemo(() => {
+    const valid = new Set<string>();
+    if (!puzzle) return valid;
+    for (const entry of puzzle.entries) {
+      if (solvedKeys.has(entry.key) && !taintedKeys.has(entry.key) && entryIsCorrect(puzzle, entry, filled)) valid.add(entry.key);
+    }
+    return valid;
+  }, [puzzle, solvedKeys, taintedKeys, filled]);
+
   const solvedCellKeys = useMemo(() => {
     const set = new Set<string>();
     if (!puzzle) return set;
     for (const entry of puzzle.entries) {
-      if (!solvedKeys.has(entry.key)) continue;
+      if (!validSolvedKeys.has(entry.key)) continue;
       for (const cell of entry.cells) set.add(posKey(cell.x, cell.y));
     }
     return set;
-  }, [puzzle, solvedKeys]);
+  }, [puzzle, validSolvedKeys]);
 
   const elapsedNow = useCallback(
     (n: number): number => bankedMs.current + (segmentStart.current === null ? 0 : Math.max(0, n - segmentStart.current)),
@@ -195,7 +210,6 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     setCue('');
     setFinal(null);
     setElapsedMs(0);
-    reportedRef.current = new Set();
     finishedRef.current = false;
     bankedMs.current = 0;
     segmentStart.current = now();
@@ -237,7 +251,9 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
 
   /**
    * Latch any word through `atKey` that this fill just completed by typing
-   * (no reveal of its own letters): report it correct once and announce it.
+   * (no reveal of its own letters) and announce it. Review outcomes wait for
+   * the finished board: a later deletion can un-solve a word, so only the
+   * final state is a true recall outcome (#352).
    */
   const latchSolved = (nextFilled: ReadonlyMap<string, string>, atKey: string, tainted: ReadonlySet<string>): string | null => {
     if (!puzzle) return null;
@@ -247,10 +263,6 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
       if (nextSolved.has(entry.key) || tainted.has(entry.key)) continue;
       if (!entryIsCorrect(puzzle, entry, nextFilled)) continue;
       nextSolved.add(entry.key);
-      if (!reportedRef.current.has(entry.cardId)) {
-        reportedRef.current.add(entry.cardId);
-        onAnswered?.(entry.cardId, 'correct');
-      }
       announcements.push(`${entry.number} ${entry.dir} solved`);
     }
     if (announcements.length > 0) setSolvedKeys(nextSolved);
@@ -296,6 +308,20 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     nextWrong.delete(key);
     setFilled(nextFilled);
     setWrongCells(nextWrong);
+    // Deleting a letter un-solves every word that needed it (#352).
+    if (puzzle) {
+      setSolvedKeys((prev) => {
+        const next = new Set(prev);
+        let changed = false;
+        for (const entry of entriesByCell.get(key) ?? []) {
+          if (next.has(entry.key) && !entryIsCorrect(puzzle, entry, nextFilled)) {
+            next.delete(entry.key);
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }
   };
 
   const backspace = (): void => {
@@ -452,16 +478,12 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     finishedRef.current = true;
     const finalElapsed = elapsedNow(now());
     segmentStart.current = null;
-    const solved = solvedKeys.size;
-    const missedEntries = puzzle.entries.filter((e) => !solvedKeys.has(e.key));
-    const missedIds: string[] = [];
-    for (const entry of missedEntries) {
-      if (!reportedRef.current.has(entry.cardId)) {
-        reportedRef.current.add(entry.cardId);
-        onAnswered?.(entry.cardId, 'missed');
-      }
-      missedIds.push(entry.cardId);
-    }
+    const solved = validSolvedKeys.size;
+    const missedEntries = puzzle.entries.filter((e) => !validSolvedKeys.has(e.key));
+    const missedIds = missedEntries.map((entry) => entry.cardId);
+    // The finished board is authoritative: exactly one outcome per entry, so
+    // deleting a previously solved word cannot leave a stale correct review.
+    for (const entry of puzzle.entries) onAnswered?.(entry.cardId, validSolvedKeys.has(entry.key) ? 'correct' : 'missed');
     const score = crosswordScore({ solved, revealedLetters, checks, elapsedMs: finalElapsed, calm });
     setFinal({ score, solved, total: puzzle.entries.length, missedEntries, record: score > (best ?? -1) });
     setPhase('done');
@@ -653,7 +675,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
   };
 
   if (phase === 'playing' && puzzle && activeEntry) {
-    const provisional = crosswordScore({ solved: solvedKeys.size, revealedLetters, checks, elapsedMs: calm ? 0 : elapsedMs, calm });
+    const provisional = crosswordScore({ solved: validSolvedKeys.size, revealedLetters, checks, elapsedMs: calm ? 0 : elapsedMs, calm });
     return (
       <section className={`game crossword${calm ? ' is-calm' : ''}`} aria-label="Crossword" onKeyDown={onSectionKey}>
         <div className="game-bar">
@@ -661,7 +683,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
             {provisional}
           </span>
           <span className="meta">
-            {solvedKeys.size} / {entries.length} solved{calm ? ' · calm mode' : ` · ${formatClock(elapsedMs)}`}
+            {validSolvedKeys.size} / {entries.length} solved{calm ? ' · calm mode' : ` · ${formatClock(elapsedMs)}`}
           </span>
           <span className="game-bar-actions">
             <button type="button" className="btn btn-outline btn-sm" aria-pressed={calm} onClick={toggleCalm}>
@@ -757,7 +779,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
                           <li key={entry.key}>
                             <button
                               type="button"
-                              className={`crossword-clue${entry.key === activeEntry.key ? ' is-active-entry' : ''}${solvedKeys.has(entry.key) ? ' is-solved-entry' : ''}`}
+                              className={`crossword-clue${entry.key === activeEntry.key ? ' is-active-entry' : ''}${validSolvedKeys.has(entry.key) ? ' is-solved-entry' : ''}`}
                               aria-current={entry.key === activeEntry.key ? 'true' : undefined}
                               onPointerDown={(event) => {
                                 if (event.pointerType === 'touch') touchRef.current = true;
@@ -769,7 +791,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
                                 <ClueText text={entry.clue} />
                               </span>
                               <span className="crossword-clue-enum">{entry.enumeration}</span>
-                              {solvedKeys.has(entry.key) && (
+                              {validSolvedKeys.has(entry.key) && (
                                 <>
                                   <span aria-hidden="true"> ✓</span>
                                   <span className="sr-only"> solved</span>

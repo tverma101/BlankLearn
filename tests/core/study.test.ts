@@ -367,6 +367,24 @@ describe('typed answers', () => {
     expect(matchTypedAnswer('2 ATP', '3 ATP').correct).toBe(false);
   });
 
+  it('does not mark the opposite term as a typo (#370)', () => {
+    expect(matchTypedAnswer('exergonic', 'endergonic')).toEqual({ correct: false, close: false });
+    expect(matchTypedAnswer('endergonic', 'exergonic')).toEqual({ correct: false, close: false });
+    expect(matchTypedAnswer('hyperglycemia', 'hypoglycemia')).toEqual({ correct: false, close: false });
+    expect(matchTypedAnswer('hypertension', 'hypotension')).toEqual({ correct: false, close: false });
+    // One edit in the same word, and a transposition in a long word, are still typos.
+    expect(matchTypedAnswer('exergonic', 'exergonc')).toEqual({ correct: true, close: true });
+    expect(matchTypedAnswer('photosynthesis', 'photosyntehsis')).toEqual({ correct: true, close: true });
+  });
+
+  it.each([
+    ['diffusion', 'diffuison'],
+    ['activation', 'activatoin'],
+    ['respiration', 'respiratoin']
+  ])('keeps adjacent swaps in Study terms of 9–11 letters: %s', (expected, typed) => {
+    expect(matchTypedAnswer(expected, typed)).toEqual({ correct: true, close: true });
+  });
+
   it('does not accept another card answer as a typo', () => {
     // Alpha and Alphb are both real cards in this deck; the one-letter edit is
     // a valid typo of the first only when it is not also the second's answer.

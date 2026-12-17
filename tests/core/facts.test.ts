@@ -476,6 +476,111 @@ describe('extractCards', () => {
     ).toEqual([['Photosynthesis', 'the conversion of light']]);
   });
 
+  it('does not infer a card whose text contains placeholder-shaped literals (#372)', () => {
+    const cards = extractCards('The sentence contains ⟦BL000001⟧ as literal text. Cells use **energy** to live.');
+    expect(cards.map((card) => [card.term, card.definition])).toEqual([
+      ['energy', 'Cells use \\_\\_\\_\\_ to live.'],
+    ]);
+  });
+
+  it('splits a proved finite verb before its prepositional complement', () => {
+    expect(extractCards('The reaction depends on temperature.').map((card) => [card.term, card.definition])).toEqual([
+      ['reaction', 'depends on temperature'],
+    ]);
+    expect(extractCards('The buffer resists at high pH.').map((card) => [card.term, card.definition])).toEqual([
+      ['buffer', 'resists at high pH'],
+    ]);
+  });
+
+  it('keeps a verb-like compound noun head with its linking-verb predicate', () => {
+    const cases = [
+      ['The pressure increase is gradual.', 'pressure increase', 'is gradual'],
+      ['The membrane transport is active.', 'membrane transport', 'is active'],
+      ['The energy release is rapid.', 'energy release', 'is rapid'],
+      ['The end result is clear.', 'end result', 'is clear'],
+      ['The net change is small.', 'net change', 'is small'],
+      ['The test result is negative.', 'test result', 'is negative'],
+      ['The cell form is stable.', 'cell form', 'is stable'],
+      ['The blood flow increase is normal.', 'blood flow increase', 'is normal'],
+    ] as const;
+    for (const [sentence, term, definition] of cases) {
+      expect(extractCards(sentence).map((card) => [card.term, card.definition]), sentence).toEqual([[term, definition]]);
+    }
+  });
+
+  it('does not treat a relative or subordinate boundary as predicate evidence', () => {
+    for (const sentence of [
+      'The energy release that occurs in cells is rapid.',
+      'The energy release the cells produce is rapid.',
+      'The energy release cells produce is rapid.',
+      'The pressure increase, when exercising, is normal.',
+      'The proteins in biological membranes that regulate transport are important.',
+    ]) {
+      expect(extractCards(sentence), sentence).toEqual([]);
+    }
+  });
+
+  it('keeps a subject prepositional phrase with its real predicate', () => {
+    const cases = [
+      ['The membranes of cells regulate transport.', 'membranes of cells', 'regulate transport'],
+      ['The membranes of muscle cells regulate transport.', 'membranes of muscle cells', 'regulate transport'],
+      ['The proteins in membranes transmit signals.', 'proteins in membranes', 'transmit signals'],
+      ['The proteins in the membranes transmit signals.', 'proteins in the membranes', 'transmit signals'],
+      ['The proteins in biological membranes transmit signals.', 'proteins in biological membranes', 'transmit signals'],
+      ['The membrane of cells stores energy.', 'membrane of cells', 'stores energy'],
+    ] as const;
+    for (const [sentence, term, definition] of cases) {
+      const extracted = extractCards(sentence).map((card) => [card.term, card.definition]);
+      expect(extracted, sentence).toEqual([[term, definition]]);
+      expect(extracted[0]?.[0]).not.toMatch(/\s(?:of|in)$/u);
+    }
+    expect(extractCards('The protein in membranes transmit signals.')).toEqual([]);
+    expect(extractCards('The protein in the membranes transmit signals.')).toEqual([]);
+  });
+
+  it('keeps a coordinated compound subject complete before its predicate', () => {
+    expect(
+      extractCards('The membrane transport and storage system moves ions.').map((card) => [
+        card.term,
+        card.definition,
+      ]),
+    ).toEqual([['membrane transport and storage system', 'moves ions']]);
+  });
+
+  it('keeps complete multiword law names as terms (#371)', () => {
+    const notes = [
+      'The second law of thermodynamics states that entropy increases in an isolated system.',
+      "Newton's laws of motion describe how forces change objects.",
+      'The first law of thermodynamics states that energy is conserved.',
+      "Le Chatelier's principle predicts how equilibrium responds to stress.",
+    ].join('\n');
+    expect(extractCards(notes).map((card) => card.term)).toEqual([
+      'second law of thermodynamics',
+      "Newton's laws of motion",
+      'first law of thermodynamics',
+      "Le Chatelier's principle",
+    ]);
+  });
+
+  it('strips bold markers from table terms so they study and pair cleanly (#374)', () => {
+    const notes = [
+      '| Term | Meaning |',
+      '| --- | --- |',
+      '| **Chlorophyll** | Green pigment |',
+      '| **Glucose** | Sugar energy |',
+      '| **Stomata** | Leaf pores |',
+    ].join('\n');
+    expect(extractCards(notes).map((card) => card.term)).toEqual(['Chlorophyll', 'Glucose', 'Stomata']);
+
+    const literal = [
+      '| Term | Meaning |',
+      '| --- | --- |',
+      '| x ** y | Multiplication written with asterisks |',
+      '| \\*\\*escaped\\*\\* | Escaped marker text |',
+    ].join('\n');
+    expect(extractCards(literal).map((card) => card.term)).toEqual(['x ** y', '\\*\\*escaped\\*\\*']);
+  });
+
   it('skips an Example table column but keeps an ordinary two-column table', () => {
     const notes = [
       '| Process | Example |',

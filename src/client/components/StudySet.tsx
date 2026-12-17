@@ -514,6 +514,10 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
           onRestart={(keepKnown, keepLearning) => updateProgress((p) => ({ ...p, known: keepKnown, learning: keepLearning }))}
           onAsk={onAsk}
           order={progress.flashcardOrder ?? null}
+          savedTermFirst={progress.termFirst ?? true}
+          savedStarredOnly={progress.starredOnly ?? false}
+          onTermFirstChange={(value) => updateProgress((p) => ({ ...p, termFirst: value }))}
+          onStarredOnlyChange={(value) => updateProgress((p) => ({ ...p, starredOnly: value }))}
           onOrderChange={(order) => updateProgress((p) => ({ ...p, flashcardOrder: order }))}
           focus={flashFocus}
           onClearFocus={() => setFlashFocus(null)}

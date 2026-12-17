@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { backupContents, buildFullBackup, deleteAllData, droppedEntryLabels, formatBytes, ownKeys, parseFullBackup, restoreFullBackup, usedBytes } from '../../src/client/backup';
+import { BACKUP_ALL_FORMAT, backupContents, buildFullBackup, deleteAllData, droppedEntryLabels, formatBytes, ownKeys, parseFullBackup, restoreFullBackup, usedBytes, type FullBackup } from '../../src/client/backup';
+import { getChatImage, putChatAudio, putChatImage } from '../../src/client/ai/chatImages';
 import { currentSaveProblem, resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
 import { DEFAULT_GOAL, parseSettings, saveSettings, SETTINGS_KEY } from '../../src/client/settings';
 import { createQuiz, quizStore, recordQuizOutcomes } from '../../src/client/quizzes';
@@ -21,6 +22,47 @@ describe('full backup', () => {
     expect(await restoreFullBackup(backup!)).toBe(true);
     expect(ownKeys()).toEqual(['blanklearn:recent:v1', 'blanklearn:set:v1:abcd1234']);
     expect(localStorage.getItem('other-app')).toBe('x');
+  });
+
+  it('frees chat media the restored backup no longer references (#382)', async () => {
+    const conversationId = 'cwarm1234';
+    const kept = await putChatImage({ conversationId, name: 'kept' }, { blob: new Blob(['a']), mime: 'image/png', width: 1, height: 1 });
+    const keptAudio = await putChatAudio({ conversationId, name: 'kept audio' }, { blob: new Blob(['w']), seconds: 1 });
+    const unreferenced = await putChatImage({ conversationId, name: 'unreferenced' }, { blob: new Blob(['x']), mime: 'image/png', width: 1, height: 1 });
+    const orphan = await putChatImage({ conversationId: 'ccold1234', name: 'orphan' }, { blob: new Blob(['b']), mime: 'image/png', width: 1, height: 1 });
+    const conversation = {
+      id: conversationId,
+      title: 'Chat',
+      createdAt: 1,
+      updatedAt: 2,
+      messages: [{ role: 'user', content: 'look and listen', at: 2, images: [kept], audio: [keptAudio] }]
+    };
+    const backup: FullBackup = {
+      format: BACKUP_ALL_FORMAT,
+      exportedAt: '',
+      entries: { 'blanklearn:chat:v2': JSON.stringify([conversation]) },
+      dropped: []
+    };
+    expect(await restoreFullBackup(backup)).toBe(true);
+    expect(await getChatImage(orphan.id)).toBeNull();
+    expect(await getChatImage(unreferenced.id)).toBeNull();
+    expect(await getChatImage(kept.id)).not.toBeNull();
+    expect(await getChatImage(keptAudio.id)).not.toBeNull();
+    // A backup with no chats at all leaves no media behind.
+    expect(await restoreFullBackup({ ...backup, entries: {} })).toBe(true);
+    expect(await getChatImage(kept.id)).toBeNull();
+    expect(await getChatImage(keptAudio.id)).toBeNull();
+
+    // A legacy chat keeps only the media its restored messages reference.
+    const legacyImage = await putChatImage({ conversationId: 'legacy', name: 'legacy' }, { blob: new Blob(['c']), mime: 'image/png', width: 1, height: 1 });
+    const legacyUnreferenced = await putChatImage({ conversationId: 'legacy', name: 'legacy extra' }, { blob: new Blob(['e']), mime: 'image/png', width: 1, height: 1 });
+    const otherImage = await putChatImage({ conversationId: 'cother1234', name: 'other' }, { blob: new Blob(['d']), mime: 'image/png', width: 1, height: 1 });
+    const legacy = JSON.stringify([{ role: 'user', content: 'hi', at: 1, images: [legacyImage] }]);
+    expect(await restoreFullBackup({ ...backup, entries: { 'blanklearn:chat:v1': legacy } })).toBe(true);
+    expect(await getChatImage(otherImage.id)).toBeNull();
+    expect(await getChatImage(legacyUnreferenced.id)).toBeNull();
+    expect(await getChatImage(legacyImage.id)).not.toBeNull();
+    expect(await restoreFullBackup({ ...backup, entries: {} })).toBe(true);
   });
 
   it('round-trips speech preferences in a full backup', async () => {
@@ -199,6 +241,14 @@ describe('backup contents', () => {
       ])
     };
     expect(backupContents({ entries })).toBe('1 note');
+  });
+
+  it('counts chats, so a chat-only backup is not called empty (#381)', () => {
+    const conversation = { id: 'cwarm1234', title: 'Chat', createdAt: 1, updatedAt: 2, messages: [] };
+    expect(backupContents({ entries: { 'blanklearn:chat:v2': JSON.stringify([conversation]) } })).toBe('1 chat');
+    // A legacy v1 thread counts as the one chat it becomes.
+    const legacy = JSON.stringify([{ role: 'user', content: 'hi', at: 1 }]);
+    expect(backupContents({ entries: { 'blanklearn:chat:v1': legacy } })).toBe('1 chat');
   });
 });
 

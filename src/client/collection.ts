@@ -7,6 +7,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { clientStorage } from './clientStorage';
+export { clientStorage };
 import { persist } from './saveHealth';
 
 type Row = { id: string };

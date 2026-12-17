@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StudyCard } from '../../src/core/facts';
+import { clientStorage } from '../../src/client/clientStorage';
 import Arcade from '../../src/client/components/Arcade';
 import Blocks from '../../src/client/components/Blocks';
 import { StudyMode, type StudySetState } from '../../src/client/components/StudySet';
@@ -93,6 +94,7 @@ function fakeFrames() {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  clientStorage.removeItem('blanklearn:calm-mode:v1');
 });
 
 describe('game questions (pure logic)', () => {
@@ -326,19 +328,50 @@ describe('arcade game', () => {
     expect(await screen.findByText('Paused')).toBeTruthy();
   });
 
-  it('calm mode keeps the prompt still and shows the countdown as numbers', () => {
+  it('Arcade calm mode has no countdown, timeout miss or automatic advance', () => {
+    vi.useFakeTimers();
+    try {
+      const frames = fakeFrames();
+      const onAnswered = vi.fn();
+      render(<Arcade cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} feedbackMs={20} reducedMotion onAnswered={onAnswered} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+      frames.set(2000);
+      frames.pump();
+      expect(document.querySelector<HTMLElement>('.arcade-fall')?.style.top).toBe('0%');
+      expect(screen.queryByRole('progressbar')).toBeNull();
+      expect(screen.getByText(/Question 1 \/ 5/)).toBeTruthy();
+      expect(onAnswered).not.toHaveBeenCalled();
+
+      clickOption(askedCard());
+      expect(screen.getByText('Right. +100 points.')).toBeTruthy();
+      act(() => vi.advanceTimersByTime(1000));
+      expect(screen.getByText(/Question 1 \/ 5/)).toBeTruthy();
+      const next = screen.getByRole('button', { name: 'Next' });
+      expect(document.activeElement).toBe(next);
+      fireEvent.click(next);
+      expect(screen.getByText(/Question 2 \/ 5/)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Arcade resumes the timed question without charging time spent in calm mode', () => {
     const frames = fakeFrames();
-    render(<Arcade cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} feedbackMs={20} reducedMotion />);
+    const onAnswered = vi.fn();
+    render(<Arcade cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} feedbackMs={20} onAnswered={onAnswered} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
-    frames.set(500);
+    frames.set(400);
     frames.pump();
-    const fall = document.querySelector<HTMLElement>('.arcade-fall')!;
-    expect(fall.style.top).toBe('0%');
-    expect(document.querySelector('.arcade')?.classList.contains('is-calm')).toBe(true);
-    expect(screen.getByText(/1s · keys/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Calm mode: off' }));
+    frames.set(15_000);
+    frames.pump();
     fireEvent.click(screen.getByRole('button', { name: 'Calm mode: on' }));
+    frames.set(15_500);
     frames.pump();
-    expect(fall.style.top).toBe('50%');
+    expect(onAnswered).not.toHaveBeenCalled();
+    frames.set(15_601);
+    frames.pump();
+    expect(onAnswered).toHaveBeenCalledTimes(1);
   });
 
   it('exit returns to the intro without finishing the round', async () => {
@@ -385,6 +418,29 @@ describe('blocks game', () => {
     expect(onAnswered).toHaveBeenCalledWith(asked.id, 'missed');
     expect(screen.queryByRole('button', { name: /Drop piece in column/ })).toBeNull();
     await waitFor(() => expect(screen.getByText(/Card 2 \/ 5/)).toBeTruthy());
+    expect(screen.queryByText(/Not that one\. The answer was:/)).toBeNull();
+  });
+
+  it('Blocks calm mode waits for Next and clears wrong feedback on advancing', () => {
+    vi.useFakeTimers();
+    try {
+      const onAnswered = vi.fn();
+      render(<Blocks cards={CARDS} best={null} random={mulberry32(11)} feedbackMs={20} reducedMotion onAnswered={onAnswered} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+      const asked = askedCard();
+      clickOption(CARDS.find((c) => c.id !== asked.id)!);
+      act(() => vi.advanceTimersByTime(1000));
+      expect(screen.getByText(/Card 1 \/ 5/)).toBeTruthy();
+      expect(screen.getByText(/Not that one\. The answer was:/)).toBeTruthy();
+      expect(onAnswered).toHaveBeenCalledExactlyOnceWith(asked.id, 'missed');
+      const next = screen.getByRole('button', { name: 'Next' });
+      expect(document.activeElement).toBe(next);
+      fireEvent.click(next);
+      expect(screen.getByText(/Card 2 \/ 5/)).toBeTruthy();
+      expect(screen.queryByText(/Not that one\. The answer was:/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('arrows aim the ghost piece and Enter drops it; digits answer', async () => {

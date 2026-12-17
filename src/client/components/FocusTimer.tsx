@@ -5,7 +5,23 @@ import { useTickWhenVisible } from './useVisibleInterval';
 const FOCUS_MIN = 25;
 const BREAK_MIN = 5;
 
-type Phase = { kind: 'focus' | 'break'; endsAt: number } | null;
+const STORAGE_KEY = 'blanklearn:focus-timer:v1';
+
+// Session storage preserves a reload without sharing the timer across tabs.
+type Kind = 'focus' | 'break';
+type Timer = { kind: Kind; endsAt: number | null } | null;
+
+function restoreTimer(now: number): Timer {
+  try {
+    const timer = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null') as Timer;
+    if (!timer || (timer.kind !== 'focus' && timer.kind !== 'break')) return null;
+    if (timer.endsAt === null) return timer;
+    if (!Number.isSafeInteger(timer.endsAt) || timer.endsAt <= 0) return null;
+    return timer.endsAt <= now ? { kind: timer.kind, endsAt: null } : timer;
+  } catch {
+    return null;
+  }
+}
 
 const systemNow = () => Date.now();
 
@@ -16,34 +32,39 @@ const clock = (ms: number) => {
 
 /** A plain 25/5 focus timer: study in short, timed blocks with breaks between. Lives in the sidebar so it keeps running on every screen. */
 export default function FocusTimer({ now = systemNow }: { now?: () => number }) {
-  const [phase, setPhase] = useState<Phase>(null);
+  const [timer, setTimer] = useState<Timer>(() => restoreTimer(now()));
   const [, tick] = useState(0);
-  const [finished, setFinished] = useState<'focus' | 'break' | null>(null);
+  const endsAt = timer?.endsAt ?? null;
+  const finished = endsAt === null ? timer?.kind : null;
+  const changeTimer = (next: Timer) => {
+    setTimer(next);
+    try {
+      if (next) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      else sessionStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // The timer still works in this tab if browser storage is unavailable.
+    }
+  };
 
   // Ticks only while a phase runs and the tab is visible; the remaining
   // time is derived from endsAt, so a hidden stretch needs no catching up.
-  useTickWhenVisible(Boolean(phase), 1000, () => {
-    if (!phase) return;
-    if (now() >= phase.endsAt) {
-      setFinished(phase.kind);
-      setPhase(null);
-    } else tick((n) => n + 1);
+  useTickWhenVisible(endsAt !== null, 1000, () => {
+    if (!timer || endsAt === null) return;
+    if (now() >= endsAt) changeTimer({ kind: timer.kind, endsAt: null });
+    else tick((n) => n + 1);
   });
 
-  const start = (kind: 'focus' | 'break') => {
-    setFinished(null);
-    setPhase({ kind, endsAt: now() + (kind === 'focus' ? FOCUS_MIN : BREAK_MIN) * 60_000 });
-  };
+  const start = (kind: Kind) => changeTimer({ kind, endsAt: now() + (kind === 'focus' ? FOCUS_MIN : BREAK_MIN) * 60_000 });
 
   return (
     <div className="focus-timer" role="group" aria-label="Focus timer">
-      {phase ? (
+      {timer && endsAt !== null ? (
         <>
           <span className="focus-time" aria-live="off">
-            <span className="timer-kind">{phase.kind} </span>
-            {clock(phase.endsAt - now())}
+            <span className="timer-kind">{timer.kind} </span>
+            {clock(endsAt - now())}
           </span>
-          <button type="button" className="btn btn-link" onClick={() => setPhase(null)}>
+          <button type="button" className="btn btn-link" onClick={() => changeTimer(null)}>
             Stop
           </button>
         </>
@@ -55,7 +76,7 @@ export default function FocusTimer({ now = systemNow }: { now?: () => number }) 
           <button type="button" className="btn btn-link" onClick={() => start('break')}>
             {BREAK_MIN}m break
           </button>
-          <button type="button" className="btn btn-link" onClick={() => setFinished(null)}>
+          <button type="button" className="btn btn-link" onClick={() => changeTimer(null)}>
             Skip
           </button>
         </>

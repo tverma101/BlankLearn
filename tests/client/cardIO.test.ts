@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addCards,
+  addProblem,
   BACKUP_FORMAT,
   buildBackup,
   cleanCardField,
@@ -300,8 +301,30 @@ describe('set backups', () => {
     expect(parseBackup(text)).toBeNull();
   });
 
-  it('round-trips exam settings and drops malformed ones', () => {
-    const input = { title: 'T', sourceMarkdown: '# T\n', difficulty: 60, edits: {}, cards: [], examDate: '2026-03-01', examCapacity: 12 };
+  it('drops malformed edit rows instead of crashing the restore (#367)', () => {
+    const parsed = parseBackup(
+      JSON.stringify({
+        format: BACKUP_FORMAT,
+        title: 'T',
+        sourceMarkdown: '# T\n',
+        difficulty: 60,
+        edits: {
+          added: [null, { term: 'ATP' }, { term: 'ATP', definition: 'energy' }, { term: '', definition: 'x' }],
+          changed: { card_0000000000000001: null, card_0000000000000002: { term: 'A', definition: 'B' } },
+          deleted: ['card_0000000000000003', 7, null]
+        },
+        cards: [null, { term: 3, definition: 'x' }]
+      })
+    );
+    expect(parsed?.edits).toEqual({
+      added: [{ term: 'ATP', definition: 'energy' }],
+      changed: { card_0000000000000002: { term: 'A', definition: 'B' } },
+      deleted: ['card_0000000000000003']
+    });
+    expect(parsed?.cards).toEqual([]);
+  });
+
+  it('round-trips exam settings and drops malformed ones', () => {    const input = { title: 'T', sourceMarkdown: '# T\n', difficulty: 60, edits: {}, cards: [], examDate: '2026-03-01', examCapacity: 12 };
     expect(parseBackup(buildBackup(input))).toMatchObject({ examDate: '2026-03-01', examCapacity: 12 });
     const malformed = JSON.stringify({ ...input, format: BACKUP_FORMAT, examDate: '2026-02-29', examCapacity: 0 });
     const parsedMalformed = parseBackup(malformed);
@@ -339,6 +362,21 @@ describe('set backups', () => {
     const parsed = parseBackup(text);
     expect(parsed?.overrides).toEqual({ include: [{ range: { start: 2, end: 3 } }] });
     expect(parsed?.progress).toEqual(progress);
+  });
+
+  it('restores unset flashcard preferences but keeps explicit local choices', () => {
+    const empty = parseBackup(buildBackup({
+      title: 'T', sourceMarkdown: '# T', difficulty: 60, edits: {}, cards: [],
+      progress: { starred: [], known: [], learning: [], mastery: {}, testBest: null, matchBest: null,
+        cardCount: null, edits: {}, review: {}, attempts: [] }
+    }))!.progress!;
+    const backup = parseBackup(buildBackup({
+      title: 'T', sourceMarkdown: '# T', difficulty: 60, edits: {}, cards: [],
+      progress: { ...empty, termFirst: false, starredOnly: true }
+    }))!.progress!;
+    expect(mergeProgress(empty, backup)).toMatchObject({ termFirst: false, starredOnly: true });
+    expect(mergeProgress({ ...empty, termFirst: true, starredOnly: false }, backup))
+      .toMatchObject({ termFirst: true, starredOnly: false });
   });
 
   it('drops out-of-range blank ranges and sanitizes progress in a backup', () => {
@@ -544,6 +582,14 @@ describe('card edits', () => {
     // Ordinary edits, including a no-op, are fine.
     expect(editProblem(cards, first, { term: 'Glycolysis', definition: 'Splits glucose in two.' })).toBeNull();
     expect(editProblem(cards, first, { term: first.term, definition: first.definition })).toBeNull();
+  });
+
+  it('rejects edits past the 1,000-character field limit the server enforces (#383)', () => {
+    const long = 'x'.repeat(1001);
+    expect(editProblem(cards, first, { term: long, definition: 'Splits glucose.' })).toContain('1,000 characters');
+    expect(addProblem(cards, { term: 'ATP', definition: long })).toContain('1,000 characters');
+    expect(editProblem(cards, first, { term: 'x'.repeat(1000), definition: 'Splits glucose.' })).toBeNull();
+    expect(addProblem(cards, { term: 'ATP', definition: 'x'.repeat(1000) })).toBeNull();
   });
 
   it('merged edits reproduce the union of both sets\' effective cards', () => {

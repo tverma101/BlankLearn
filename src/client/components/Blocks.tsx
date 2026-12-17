@@ -94,16 +94,18 @@ export default function Blocks({
     [onFinish, onRoundDone]
   );
 
+  const nextButtonRef = useRef<HTMLButtonElement>(null);
   const nextQuestion = useCallback(() => {
     if (index + 1 >= questions.length) {
       finish(false);
       return;
     }
+    if (sub === 'feedback') setCue('');
     setWrongId(null);
     setEarned(null);
     setSub('asking');
     setIndex(index + 1);
-  }, [index, questions.length, finish]);
+  }, [index, questions.length, finish, sub]);
 
   const start = useCallback(() => {
     const dealt = buildQuestions(cards, random, BLOCKS_ROUND);
@@ -176,19 +178,20 @@ export default function Blocks({
 
   /* Wrong-answer feedback, then the next question. */
   useEffect(() => {
-    if (phase !== 'playing' || sub !== 'feedback' || paused) return;
+    if (phase !== 'playing' || sub !== 'feedback' || paused || calm) return;
     const timer = setTimeout(nextQuestion, feedbackMs);
     return () => clearTimeout(timer);
-  }, [phase, sub, paused, nextQuestion, feedbackMs]);
+  }, [phase, sub, paused, nextQuestion, feedbackMs, calm]);
 
   /* Focus follows the phase: answers, then the drop columns. */
   useEffect(() => {
     if (phase !== 'playing' || paused) return;
+    if (sub === 'feedback' && calm) nextButtonRef.current?.focus();
     if (sub === 'asking') optionsRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
     if (sub === 'placing') columnsRef.current?.querySelector<HTMLButtonElement>(`button[data-col="${ghostCol}"]`)?.focus();
     // Arrow presses move focus within the column group themselves; ghostCol is
     // absent here so aiming cannot steal focus from the game-bar controls.
-  }, [phase, sub, paused, index]);
+  }, [phase, sub, paused, index, calm]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (fromField(event) || phase !== 'playing' || paused) return;
@@ -417,6 +420,11 @@ export default function Blocks({
                   </button>
                 );
               })}
+            </div>
+          )}
+          {calm && sub === 'feedback' && (
+            <div className="card-foot">
+              <button type="button" ref={nextButtonRef} className="btn btn-primary" onClick={nextQuestion}>Next</button>
             </div>
           )}
         </>

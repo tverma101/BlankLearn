@@ -332,6 +332,13 @@ export default function TrueFalse({
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (resolved || hiddenPaused) return;
     if ((event.target as HTMLElement).closest('button')) return;
+    // Capture the pointer so a release outside the card still ends the drag
+    // instead of leaving it stuck tilted (#356).
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // A pointer the browser no longer knows: the drag still works inside the card.
+    }
     dragRef.current = { pointerId: event.pointerId, startX: event.clientX };
     setDragX(0);
   };

@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import { clearSavedSession, loadSession, saveSession } from '../../src/client/storage';
 import { loadRecent, RECENT_KEY, recentIdFor, saveRecent, upsertRecent } from '../../src/client/recent';
-import { createFolder } from '../../src/client/folders';
+import { deckStore } from '../../src/client/decks';
+import { quizStore } from '../../src/client/quizzes';
+import { createFolder, folderStore } from '../../src/client/folders';
 import { createNote, noteMarkdown, noteStore } from '../../src/client/notes';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
@@ -205,6 +207,63 @@ describe('BlankLearn App flow', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: /Write something down/ }));
     await waitFor(() => expect(screen.getByLabelText('Note title')).toBeTruthy());
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById('document-panel')));
+  });
+
+  it('removes a hand-started quiz left blank when its editor is left (#360)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Multiple-choice questions/ }));
+    expect(await screen.findByRole('heading', { name: 'Edit questions' })).toBeTruthy();
+    const quizId = quizStore.all()[0]?.id;
+    expect(quizId).toBeTruthy();
+
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
+    await screen.findByRole('heading', { name: 'Library' });
+    expect(quizStore.get(quizId!)).toBeUndefined();
+  });
+
+  it('keeps a hand-started quiz with typed questions when leaving and returning to it', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Multiple-choice questions/ }));
+    expect(await screen.findByRole('heading', { name: 'Edit questions' })).toBeTruthy();
+    const quizId = quizStore.all()[0]?.id;
+    expect(quizId).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Prompt for question 1'), { target: { value: 'Which gas do plants take in?' } });
+    fireEvent.change(screen.getByLabelText('Choice 1 for question 1'), { target: { value: 'Carbon dioxide' } });
+    fireEvent.change(screen.getByLabelText('Choice 2 for question 1'), { target: { value: 'Helium' } });
+
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
+    await screen.findByRole('heading', { name: 'Library' });
+    expect(quizStore.get(quizId!)).toBeTruthy();
+
+    fireEvent.click(within(screen.getByRole('region', { name: 'Library' })).getByRole('button', { name: /^Untitled quiz/ }));
+    expect(await screen.findByLabelText('Prompt for question 1')).toHaveProperty('value', 'Which gas do plants take in?');
+    expect(screen.getByLabelText('Choice 1 for question 1')).toHaveProperty('value', 'Carbon dioxide');
+    expect(screen.getByLabelText('Choice 2 for question 1')).toHaveProperty('value', 'Helium');
+  });
+
+  it('removes the pristine hand-started quiz when a recovered draft is cancelled (#360)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Multiple-choice questions/ }));
+    expect(await screen.findByRole('heading', { name: 'Edit questions' })).toBeTruthy();
+    const quizId = quizStore.all()[0]?.id;
+    expect(quizId).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Prompt for question 1'), { target: { value: 'Which gas do plants take in?' } });
+    fireEvent.change(screen.getByLabelText('Choice 1 for question 1'), { target: { value: 'Carbon dioxide' } });
+    fireEvent.change(screen.getByLabelText('Choice 2 for question 1'), { target: { value: 'Helium' } });
+
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
+    await screen.findByRole('heading', { name: 'Library' });
+    fireEvent.click(within(screen.getByRole('region', { name: 'Library' })).getByRole('button', { name: /^Untitled quiz/ }));
+    expect((await screen.findByLabelText('Prompt for question 1'))).toHaveProperty('value', 'Which gas do plants take in?');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(quizStore.get(quizId!)).toBeUndefined());
   });
 
   it('caps a giant paste into the home notes box instead of holding it all', async () => {
@@ -410,6 +469,44 @@ describe('BlankLearn App flow', () => {
     expect(await screen.findByRole('heading', { name: '2 of 2 correct' })).toBeTruthy();
   });
 
+  it('distinguishes same-named folders and creates palette items inside the open folder', async () => {
+    installFetch();
+    const biology = createFolder('Biology')!;
+    const child = createFolder('Unit 1', biology.id)!;
+    createFolder('Unit 1');
+    const putLegacy = (id: string, name: string, parentId: string) =>
+      folderStore.put({ id, name, parentId, color: 'cobalt', createdAt: 1, updatedAt: 1 });
+    putLegacy('legacy03', 'Legacy third level', child.id);
+    putLegacy('legacy04', 'Archived deep folder', 'legacy03');
+    render(<App />);
+    const search = async (query: string) => {
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+      const input = await screen.findByRole('combobox', { name: 'Go to a screen, set or action' });
+      fireEvent.change(input, { target: { value: query } });
+      return input;
+    };
+    await search('Archived deep folder');
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Go to' })).getByRole('option', { name: 'Archived deep folder' }));
+    await waitFor(() => expect(location.hash).toBe('#/folder/legacy04'));
+
+    const openChild = async () => {
+      await search('Unit 1');
+      const palette = within(screen.getByRole("dialog", { name: "Go to" }));
+      expect(palette.getByRole('option', { name: 'Unit 1' })).toBeTruthy();
+      fireEvent.click(palette.getByRole('option', { name: 'Biology / Unit 1' }));
+      await waitFor(() => expect(location.hash).toBe(`#/folder/${child.id}`));
+    };
+    for (const [command, store] of [
+      ['New note', noteStore],
+      ['New quiz', quizStore],
+      ['New presentation', deckStore]
+    ] as const) {
+      await openChild();
+      fireEvent.keyDown(await search(command), { key: 'Enter' });
+      await waitFor(() => expect(store.all().some((item) => item.folderId === child.id)).toBe(true));
+    }
+  });
+
   it('starting the sample again does not replace edits made to the first sample set (#276)', async () => {
     installFetch();
     render(<App />);
@@ -471,6 +568,49 @@ describe('BlankLearn App flow', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Fill in blanks/ }));
     expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
     expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(3);
+  });
+
+  it('caps set note edits by UTF-8 bytes, so they cannot become notes the set cannot reopen (#357)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit notes' }));
+    const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
+    fireEvent.change(editingTextarea, { target: { value: 'é'.repeat(60_000) } });
+    expect(editingTextarea.value).toBe('é'.repeat(51_200));
+    expect(new TextEncoder().encode(editingTextarea.value)).toHaveLength(100 * 1024);
+    expect(screen.getByText(/That paste was cut at 100 KB/)).toBeTruthy();
+  });
+
+  it('switching sets with unsaved edited notes clears the old text’s score (#357)', async () => {
+    installFetch();
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start sample' }));
+    await openBlanks();
+    fireEvent.change(await screen.findByLabelText('Blank 1'), { target: { value: 'mitochondria' } });
+    fireEvent.change(screen.getByLabelText('Blank 2'), { target: { value: 'glucose' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Check answers' })[0]);
+    expect(await screen.findByRole('heading', { name: '2 of 2 correct' })).toBeTruthy();
+    const sampleId = loadRecent().find((row) => row.sourceMarkdown === SAMPLE_MARKDOWN)!.id;
+    expect(loadRecent().find((row) => row.id === sampleId)?.score).toEqual({ correct: 2, total: 2 });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
+    const editingTextarea = screen.getByLabelText('Your notes') as HTMLTextAreaElement;
+    const edited = `${editingTextarea.value}\nExtra line.`;
+    fireEvent.change(editingTextarea, { target: { value: edited } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    fireEvent.change(screen.getByLabelText('Your notes'), {
+      target: { value: '# Other notes\n\nVolcanoes erupt when pressure builds underground.' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    await openBlanks();
+    expect(await screen.findByLabelText('Blank 1')).toBeTruthy();
+
+    const sample = loadRecent().find((row) => row.id === sampleId);
+    expect(sample?.sourceMarkdown).toBe(edited);
+    expect(sample?.score).toBeNull();
   });
 
   it('regenerating edited notes keeps the set id, address and progress (#276)', async () => {

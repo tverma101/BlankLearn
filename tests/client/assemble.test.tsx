@@ -17,6 +17,10 @@ import {
   type AssembleToken
 } from '../../src/client/assemble';
 import Assemble from '../../src/client/components/Assemble';
+import { clientStorage } from '../../src/client/clientStorage';
+
+// A prior round may have saved a choice; each scenario starts with its own default.
+beforeEach(() => clientStorage.removeItem('blanklearn:calm-mode:v1'));
 
 /** A seeded random, so deals are exact in tests (the helper games.test.tsx uses). */
 function mulberry32(seed: number) {
@@ -346,6 +350,8 @@ const advanceTimers = (ms: number) =>
   });
 /** Run any feedback pause (correct/reveal 20ms here, wrong pop-back 12ms). */
 const settleFeedback = () => advanceTimers(30);
+const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+const retry = () => fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
 describe('Assemble component', () => {
   beforeEach(() => {
@@ -387,7 +393,11 @@ describe('Assemble component', () => {
     expect(document.querySelector('.assemble-rail')?.classList.contains('is-correct')).toBe(true);
     expect(onAnswered).not.toHaveBeenCalled();
 
-    settleFeedback();
+    advanceTimers(5_000);
+    expect(screen.getByText(/Card 1 \/ 4/)).toBeTruthy();
+    expect(screen.getByText('Assembled! +100 points.')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next' }));
+    next();
     expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
     expect(railButtons()).toHaveLength(0);
   });
@@ -404,7 +414,7 @@ describe('Assemble component', () => {
     expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
   });
 
-  it('shakes wrong pieces back to the bench, then scores a second try at 50', () => {
+  it('waits for Try again in calm mode, then scores a second try at 50', () => {
     const onAnswered = vi.fn();
     renderGame(chemCards, { reducedMotion: true, onAnswered });
     startRound();
@@ -415,7 +425,9 @@ describe('Assemble component', () => {
     expect(document.querySelectorAll('.assemble-rail-tile.is-wrong').length).toBeGreaterThan(0);
     expect(onAnswered).not.toHaveBeenCalled();
 
-    settleFeedback();
+    advanceTimers(5_000);
+    expect(screen.getByText(/Not quite/)).toBeTruthy();
+    retry();
     expect(railButtons()).toHaveLength(0);
     expect(benchButtons().length).toBeGreaterThan(0);
     expect(screen.queryByText(/Not quite/)).toBeNull();
@@ -424,7 +436,7 @@ describe('Assemble component', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
     expect(screen.getByText('Assembled! +50 points.')).toBeTruthy();
     expect(onAnswered).not.toHaveBeenCalled();
-    settleFeedback();
+    next();
     expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
   });
 
@@ -434,7 +446,7 @@ describe('Assemble component', () => {
     startRound();
     const asked = placeReversed(chemCards);
     fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
-    settleFeedback();
+    retry();
 
     placeReversed(chemCards);
     fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
@@ -443,7 +455,7 @@ describe('Assemble component', () => {
     expect(onAnswered).toHaveBeenCalledTimes(1);
     expect(onAnswered).toHaveBeenCalledWith(asked.id, 'missed');
 
-    settleFeedback();
+    next();
     expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
     expect(onAnswered).toHaveBeenCalledTimes(1);
   });
@@ -461,7 +473,10 @@ describe('Assemble component', () => {
     // Locked during the reveal: another press records nothing more.
     fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
     expect(onAnswered).toHaveBeenCalledTimes(1);
-    settleFeedback();
+    advanceTimers(5_000);
+    expect(screen.getByText(`The answer was: ${asked.term}`)).toBeTruthy();
+    expect(screen.getByText(/Card 1 \/ 4/)).toBeTruthy();
+    next();
     expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
   });
 
@@ -529,6 +544,69 @@ describe('Assemble component', () => {
     expect(railButtons()).toHaveLength(1);
   });
 
+  it('keeps focus on a rail piece after drag-reordering it', () => {
+    renderGame(chemCards, { reducedMotion: true });
+    startRound();
+    const asked = currentCard(chemCards);
+    const tokens = tokenizeTerm(asked.term);
+    fireEvent.click(benchTileWithText(tokens[0]!.text));
+    fireEvent.click(benchTileWithText(tokens[1]!.text));
+    expect(railButtons()).toHaveLength(2);
+
+    const rail = document.querySelector<HTMLElement>('.assemble-rail')!;
+    vi.spyOn(rail, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, right: 500, bottom: 200, width: 500, height: 200, x: 0, y: 0, toJSON: () => ({})
+    } as DOMRect);
+    const first = railButtons()[0]!;
+    const movedUid = first.dataset.uid;
+    first.focus();
+    fireEvent.pointerDown(first, { clientX: 10, clientY: 10, pointerId: 7 });
+    fireEvent.pointerMove(first, { clientX: 120, clientY: 90, pointerId: 7 });
+    fireEvent.pointerUp(first, { clientX: 120, clientY: 90, pointerId: 7 });
+
+    expect(railButtons().at(-1)?.dataset.uid).toBe(movedUid);
+    expect(document.activeElement).toBe(railButtons().at(-1));
+  });
+
+  it('does not swallow a deliberate click after a drag-reorder or drag-return', () => {
+    renderGame(chemCards, { reducedMotion: true });
+    startRound();
+    for (let count = 0; count < 3; count += 1) fireEvent.click(benchButtons()[0]!);
+    expect(railButtons()).toHaveLength(3);
+
+    const rail = document.querySelector<HTMLElement>('.assemble-rail')!;
+    vi.spyOn(rail, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, right: 500, bottom: 200, width: 500, height: 200, x: 0, y: 0, toJSON: () => ({})
+    } as DOMRect);
+    const first = railButtons()[0]!;
+    const movedUid = first.dataset.uid;
+    fireEvent.pointerDown(first, { clientX: 10, clientY: 10, pointerId: 8 });
+    fireEvent.pointerMove(first, { clientX: 120, clientY: 90, pointerId: 8 });
+    fireEvent.pointerUp(first, { clientX: 120, clientY: 90, pointerId: 8 });
+    expect(railButtons().at(-1)?.dataset.uid).toBe(movedUid);
+
+    advanceTimers(1);
+    fireEvent.click(railButtons()[0]!);
+    expect(railButtons()).toHaveLength(2);
+
+    const bench = document.querySelector<HTMLElement>('.assemble-bench')!;
+    vi.spyOn(bench, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, right: 500, bottom: 200, width: 500, height: 200, x: 0, y: 0, toJSON: () => ({})
+    } as DOMRect);
+    const returned = railButtons()[0]!;
+    const returnedUid = returned.dataset.uid;
+    fireEvent.pointerDown(returned, { clientX: 10, clientY: 10, pointerId: 9 });
+    fireEvent.pointerMove(returned, { clientX: 120, clientY: 90, pointerId: 9 });
+    fireEvent.pointerUp(returned, { clientX: 120, clientY: 90, pointerId: 9 });
+    expect(railButtons()).toHaveLength(1);
+    const benchReturned = benchButtons().find((button) => button.dataset.uid === returnedUid);
+    expect(benchReturned).toBeTruthy();
+
+    advanceTimers(1);
+    fireEvent.click(benchReturned!);
+    expect(railButtons()).toHaveLength(2);
+  });
+
   it('finishes a round once: score, accuracy, missed cards, and Play again', () => {
     const onFinish = vi.fn();
     const onRoundDone = vi.fn();
@@ -538,15 +616,15 @@ describe('Assemble component', () => {
 
     const missedAsked = currentCard(threeChemCards);
     fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
-    settleFeedback();
+    next();
 
     placeCorrect(threeChemCards);
     fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
-    settleFeedback();
+    next();
 
     placeCorrect(threeChemCards);
     fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
-    settleFeedback();
+    next();
 
     expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
     expect(document.querySelector('.display-num')?.textContent).toBe('200');
@@ -728,7 +806,7 @@ describe('Assemble timeout and decoys (F9/F14 regression)', () => {
     for (let i = 0; i < 3; i += 1) {
       placeCorrect(chemCards);
       fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
-      settleFeedback();
+      next();
     }
     expect(screen.getByText(/Card 4 \/ 4/)).toBeTruthy();
     expect(benchButtons().length).toBeGreaterThan(0);

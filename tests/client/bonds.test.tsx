@@ -24,6 +24,10 @@ import {
 } from '../../src/client/bonds';
 import * as bondsLib from '../../src/client/bonds';
 import Bonds from '../../src/client/components/Bonds';
+import { clientStorage } from '../../src/client/clientStorage';
+
+// A prior round may have saved a choice; each scenario starts with its own default.
+beforeEach(() => clientStorage.removeItem('blanklearn:calm-mode:v1'));
 
 /** A seeded random, so deals are exact in tests (the helper other game tests use). */
 function mulberry32(seed: number) {
@@ -469,6 +473,32 @@ describe('Bond Lab denaturing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
     expect(benchPieces()).toHaveLength(6);
     expect(screen.getByText(/Synthesis · 0 \/ 3 bonded/)).toBeTruthy();
+  });
+
+  it('schedules an unrebuilt weak card for review even without a wrong attempt', () => {
+    const onAnswered = vi.fn();
+    const onRoundDone = vi.fn();
+    render(
+      <Bonds cards={threeCards} best={null} reducedMotion random={mulberry32(41)} now={now} onAnswered={onAnswered} onRoundDone={onRoundDone} />
+    );
+    startGame();
+    // Calm first-try bonds are salt bridges. At 80 °C all three break.
+    bondCard('a');
+    bondCard('b');
+    bondCard('c');
+    raiseHeat(11);
+    expect(gaugeNow()).toBe('80');
+    expect(benchPieces()).toHaveLength(6);
+
+    // Rebuild two stronger; leave c broken until the heat peaks.
+    bondCard('a');
+    bondCard('b');
+    raiseHeat(2);
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
+    expect(screen.getByText(/Missed or weak interactions/)).toBeTruthy();
+    expect(onAnswered).toHaveBeenCalledTimes(1);
+    expect(onAnswered).toHaveBeenCalledWith('c', 'missed');
+    expect(onRoundDone).toHaveBeenCalledWith({ correct: 2, total: 3, missed: ['c'] });
   });
 
   it('on the clock, pauses the heat while the tab is hidden and ends at 100 °C', () => {

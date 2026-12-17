@@ -9,7 +9,7 @@ import { STOPWORDS, tokenizeNode } from './candidates.js';
 import { COMMON_CLAUSE_VERBS, isPointerDefinition, isPointerSentence } from './illustrative.js';
 import type { ParsedTextNode } from './internal.js';
 import { normalizeAnswer } from './normalize.js';
-import { enumerateNominalAmbiguityRuns, isProvablyFiniteVerbAt } from './term-proof.js';
+import { enumerateNominalAmbiguityRuns, hasPluralSubjectBeforePredicate, isClausePredicateAt, isProvablyFiniteVerbAt } from './term-proof.js';
 import { hasUnsafe, plain, wordsIn } from './card-text.js';
 
 const DEFINITION_VERB =
@@ -17,6 +17,12 @@ const DEFINITION_VERB =
 
 const LINKING_VERBS = new Set([
   'is', 'are', 'was', 'were', 'becomes', 'become', 'remains', 'remain', 'seems', 'seem',
+]);
+
+/** Words that continue a subject noun phrase rather than starting its predicate. */
+const PREPOSITIONS = new Set([
+  'of', 'for', 'in', 'on', 'at', 'by', 'with', 'from', 'to', 'between', 'during', 'after',
+  'before', 'under', 'over', 'within', 'across', 'through', 'per', 'via', 'about', 'into',
 ]);
 
 /** Irregular past forms a sentence-fact predicate may start with. Regular
@@ -27,6 +33,14 @@ const IRREGULAR_PAST = new Set([
   'kept', 'knew', 'led', 'left', 'lost', 'made', 'meant', 'met', 'paid', 'ran', 'read',
   'rose', 'said', 'saw', 'sent', 'set', 'shone', 'showed', 'spoke', 'spent', 'stood',
   'told', 'took', 'understood', 'went', 'won', 'wore', 'wrote',
+]);
+
+/** Determiners and possessives that introduce a fresh noun phrase inside a
+ * would-be term unless a preposition licenses them (`derivative of a function`). */
+const INNER_DETERMINERS = new Set([
+  'a', 'an', 'the', 'this', 'that', 'these', 'those', 'its', 'their', 'his', 'her',
+  'our', 'your', 'my', 'some', 'any', 'each', 'every', 'most', 'many', 'several',
+  'both', 'all',
 ]);
 
 /** Determiners and possessives that commonly open a predicate's object. */
@@ -69,6 +83,18 @@ const PLURAL_SUBJECT_PREDICATES = new Set([
   'supply', 'support', 'synthesize', 'take', 'transfer', 'transmit', 'transport',
   'trigger', 'use', 'work',
 ]);
+
+/** Verb bases whose noun-like stems can hide a common 3sg predicate from the
+ * positional finite proof (`law of thermodynamics states`). */
+const FINITE_PREDICATE_BASES = new Set(['state']);
+
+/** Best-effort singular stem used only to distinguish a 3sg predicate from a
+ * plural noun object; it is not a general morphology layer. */
+const pluralBase = (word: string): string => {
+  if (/ies$/u.test(word)) return `${word.slice(0, -3)}y`;
+  if (/(?:ches|shes|sses|xes|zes)$/u.test(word)) return word.slice(0, -2);
+  return word.replace(/s$/u, '');
+};
 const LEADING_SKIP = new Set([
   'it', 'this', 'that', 'these', 'those', 'there', 'here', 'they', 'he', 'she', 'we', 'you', 'i',
   'when', 'if', 'while', 'because', 'although', 'so', 'but', 'and', 'or', 'then', 'first', 'next',
@@ -143,11 +169,15 @@ export function isGoodTerm(term: string): boolean {
   const words = p.split(' ');
   if (words.length > 5 || p.length > 60) return false;
   const first = (words[0] as string).toLowerCase();
-  if (LEADING_SKIP.has(first)) return false;
-  // A term ending in a coordinator is the tail of a clause, not a subject:
-  // `Mitochondria produce ATP, and` and `Enzymes lower activation energy, so`
-  // are sentence fragments the card must never create.
-  if (words.length > 1 && CLAUSE_CONNECTORS.has(words[words.length - 1] as string)) {
+  // `First` alone is a sequence marker, but in a noun phrase it is an ordinal
+  // (`first law of thermodynamics`, as `second law…` already is) (#371).
+  if (LEADING_SKIP.has(first) && !(first === 'first' && words.length > 1)) return false;
+  // A term ending in a coordinator or preposition is the tail of a clause or
+  // an incomplete noun phrase, not a subject: `Mitochondria produce ATP, and`,
+  // `Enzymes lower activation energy, so` and `membranes of` are fragments the
+  // card must never create.
+  const last = (words[words.length - 1] as string).toLowerCase();
+  if (words.length > 1 && (CLAUSE_CONNECTORS.has(last) || PREPOSITIONS.has(last))) {
     return false;
   }
   if (words.length === 1 && (STOPWORDS.has(first) || [...p].filter((c) => /\p{L}|\p{N}/u.test(c)).length < 2)) return false;
@@ -163,6 +193,22 @@ function hasClauseBoundary(term: string): boolean {
   const words = plain(term).split(' ').filter(Boolean);
   if (words.some((word, index) => index > 0 && CLAUSE_MARKERS.has(word.toLowerCase()))) {
     return true;
+  }
+  // A lowercase determiner after the first content word opens a fresh noun
+  // phrase, as in a zero relative (`energy release the cells produce`). One
+  // licensed by a preposition remains part of the term (`derivative of a
+  // function`); a capitalized epithet such as `Alexander the Great` does not.
+  for (let index = 1; index < words.length; index += 1) {
+    const word = (words[index] as string).replace(/[^\p{L}'-]/gu, '').toLowerCase();
+    const before = (words[index - 1] as string).replace(/[^\p{L}'-]/gu, '').toLowerCase();
+    const after = (words[index + 1] as string | undefined)?.replace(/[^\p{L}'-]/gu, '') ?? '';
+    if (
+      INNER_DETERMINERS.has(word) &&
+      !PREPOSITIONS.has(before) &&
+      (after === '' || /^\p{Ll}/u.test(after))
+    ) {
+      return true;
+    }
   }
   const node: ParsedTextNode = {
     nodeId: 'term-proof',
@@ -183,7 +229,12 @@ function hasClauseBoundary(term: string): boolean {
   // prover's positional check (`Regular -ar verbs`), so only an internal
   // predicate proves the term is a clause.
   return tokens.some(
-    (_token, index) => index > 0 && index < tokens.length - 1 && isProvablyFiniteVerbAt(tokens, index),
+    (_token, index) =>
+      index > 0 &&
+      index < tokens.length - 1 &&
+      // A possessive (`Le Chatelier's`) is never the finite verb that ends a term.
+      !/['’]/u.test(_token.text) &&
+      isProvablyFiniteVerbAt(tokens, index),
   );
 }
 
@@ -266,11 +317,12 @@ function isPastPredicate(word: string): boolean {
 }
 
 /** A trailing `s` is not enough: `apparatus`, `analysis` and `glass` are
- * singular nouns whose spelling ends in the plural letter. These three
- * spelling classes are never English plural endings, so a multi-word subject
+ * singular nouns whose spelling ends in the plural letter, and `-ics` words
+ * (`thermodynamics`, `physics`) name one field. These spelling classes are
+ * never English plural endings, so a multi-word subject
  * (`Golgi apparatus modifies…`) keeps its head instead of splitting after it. */
 function isPluralLooking(word: string): boolean {
-  return /s$/u.test(word) && !/(?:us|is|ss)$/u.test(word);
+  return /s$/u.test(word) && !/(?:us|is|ss|ics)$/u.test(word);
 }
 
 /**
@@ -300,12 +352,7 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
 
   let sentenceTokens: ReturnType<typeof tokenizeNode> | null = null;
   let ambiguityRuns: ReturnType<typeof enumerateNominalAmbiguityRuns> | null = null;
-  /** Split before the predicate of a plural-headed subject. The term-proof
-   * layer already marks a compound head's complete window
-   * (`… membrane proteins`); a plain head (`… glucose transporters`) needs a
-   * known base-form predicate to prove the next word is not its object.
-   * Nothing is split when neither signal is present. */
-  const subjectSplit = (i: number): DefinitionCandidate | null => {
+  const ensureTokens = (): NonNullable<typeof sentenceTokens> => {
     if (sentenceTokens === null) {
       const node: ParsedTextNode = {
         nodeId: 'sentence-fact',
@@ -324,13 +371,21 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
       sentenceTokens = tokenizeNode(node);
       ambiguityRuns = enumerateNominalAmbiguityRuns(node, sentenceTokens);
     }
-    const token = sentenceTokens.find(
-      (candidate) => candidate.start === words[i]?.start,
-    );
+    return sentenceTokens;
+  };
+  const tokenAtWord = (i: number) => ensureTokens().find((candidate) => candidate.start === words[i]?.start);
+  /** Split before the predicate of a plural-headed subject. The term-proof
+   * layer already marks a compound head's complete window
+   * (`… membrane proteins`); a plain head (`… glucose transporters`) needs a
+   * known base-form predicate to prove the next word is not its object.
+   * Nothing is split when neither signal is present. */
+  const subjectSplit = (i: number): DefinitionCandidate | null => {
+    const tokens = ensureTokens();
+    const token = tokenAtWord(i);
     if (token === undefined) return null;
     const run = ambiguityRuns?.find((candidate) => candidate.from === 0 && candidate.to >= token.idx);
     const end = run?.to ?? token.idx;
-    const predicate = sentenceTokens[end + 1];
+    const predicate = tokens[end + 1];
     if (predicate === undefined) return null;
     // A plain plural head needs a known base-form predicate (`transporters
     // move`); without one the following noun is more likely an object
@@ -348,6 +403,18 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
 
   const bare = (i: number): string =>
     (words[i]?.text ?? '').replace(/[^\p{L}'-]/gu, '').toLowerCase();
+  /** Whether a plural-looking token is inside the subject's prepositional
+   * postmodifier rather than being the subject head itself. Adjectives and
+   * determiners can sit between the preposition and its object (`in biological
+   * membranes`, `in the membranes`), so look backward through the contiguous
+   * subject instead of checking only the immediately previous word. */
+  const insideSubjectPrepositionalPhrase = (index: number): boolean => {
+    for (let i = index - 1; i >= 0; i -= 1) {
+      if (/[,;:]/.test(words[i]?.text ?? '')) return false;
+      if (PREPOSITIONS.has(bare(i))) return true;
+    }
+    return false;
+  };
   const splitAt = (index: number): DefinitionCandidate | null => {
     const subjectText = text.slice(0, words[index]?.start ?? 0).trim();
     const predicateText = text.slice(words[index]?.start ?? 0).trim();
@@ -389,6 +456,41 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
       const next = bare(i + 1);
       // `The readings were recorded`: a plural subject head, not a predicate.
       if (LINKING_VERBS.has(next)) continue;
+      // A preposition continues the subject (`Newton's laws of motion`), but
+      // only when this plural-looking word is not itself the proved finite
+      // predicate (`reaction depends on…`, `buffer resists at…`).
+      if (PREPOSITIONS.has(next)) {
+        const token = tokenAtWord(i);
+        if (token === undefined || !isClausePredicateAt(ensureTokens(), token.idx)) continue;
+      }
+      // A plural noun inside the subject's prepositional phrase is not the
+      // subject head (`protein in membranes transmit`). A plural outer head
+      // also cannot take this `-s` form as its predicate. Leave those objects
+      // unsplit; the predicate iteration below can still keep the complete
+      // subject when its real head is plural. A singular outer head can take
+      // the form as a 3sg predicate, but only with lexical or positional
+      // predicate evidence (`law of thermodynamics states`, not `cells that`).
+      const currentToken = tokenAtWord(i);
+      const base = pluralBase(word);
+      const finitePredicate =
+        COMMON_CLAUSE_VERBS.has(base) ||
+        PLURAL_SUBJECT_PREDICATES.has(base) ||
+        FINITE_PREDICATE_BASES.has(base) ||
+        (currentToken !== undefined && isProvablyFiniteVerbAt(ensureTokens(), currentToken.idx));
+      const afterBoundary = bare(i + 2);
+      const relativeObjectBoundary =
+        (next === 'that' || next === 'which' || next === 'who') &&
+        (COMMON_CLAUSE_VERBS.has(afterBoundary) || PLURAL_SUBJECT_PREDICATES.has(afterBoundary));
+      const pluralOuterSubject =
+        currentToken !== undefined &&
+        hasPluralSubjectBeforePredicate(ensureTokens(), currentToken.idx);
+      const followedByBasePredicate =
+        COMMON_CLAUSE_VERBS.has(next) || PLURAL_SUBJECT_PREDICATES.has(next);
+      const suppressPrepositionalObject =
+        pluralOuterSubject || !finitePredicate || relativeObjectBoundary || followedByBasePredicate;
+      if (insideSubjectPrepositionalPhrase(i) && suppressPrepositionalObject) {
+        continue;
+      }
       // A plural head followed by a base-form predicate is the subject of that
       // predicate (`… proteins regulate…`, `… transporters move…`). Split
       // before the predicate so the seed keeps the complete subject instead
@@ -400,6 +502,10 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
         !isPluralLooking(next) &&
         !/ing$/u.test(next);
       if (nextIsBase) {
+        // `the energy release cells produce is rapid`: a base-form word
+        // directly before the real linking predicate belongs to a zero
+        // relative clause, not to the main clause.
+        if (LINKING_VERBS.has(bare(i + 2))) return null;
         const subject = subjectSplit(i);
         if (subject) return subject;
         // `Regular -ar verbs take a set`: the base predicate's determiner-led
@@ -409,6 +515,7 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
       }
       return splitAt(i);
     }
+    const token = tokenAtWord(i);
     // Present-tense plural subjects take a base-form predicate (`verbs take…`).
     // A listed predicate is enough even when its object is a bare content
     // word (`Neurons transmit electrical signals`); requiring a determiner
@@ -416,8 +523,35 @@ export function sentenceFact(sentence: string): DefinitionCandidate | null {
     if (
       isPluralLooking(bare(i - 1)) &&
       !NON_PREDICATE_BASE.has(word) &&
+      !PREPOSITIONS.has(word) &&
       i + 1 < words.length &&
-      (OBJECT_STARTERS.has(bare(i + 1)) || PLURAL_SUBJECT_PREDICATES.has(word))
+      (OBJECT_STARTERS.has(bare(i + 1)) || PLURAL_SUBJECT_PREDICATES.has(word)) &&
+      token !== undefined &&
+      hasPluralSubjectBeforePredicate(ensureTokens(), token.idx)
+    ) {
+      return splitAt(i);
+    }
+    // A listed base-form predicate after a content word is the sentence's verb
+    // (`Newton's laws of motion describe…`) only when the complete subject has
+    // a plural head. The word immediately before the predicate can be the
+    // object of a prepositional postmodifier (`motion` in `laws of motion`),
+    // so the term-proof layer decides subject-number agreement. A function word
+    // before the candidate means it is part of the subject; a content word
+    // after it means it may still be a compound noun (`… transport pump moves`),
+    // so only split when the next word is a real clause boundary. A coordinator
+    // is not one: `transport and storage system` is a coordinated compound,
+    // not `membrane` plus a predicate (#371).
+    const nextWord = bare(i + 1);
+    const compoundContinuation =
+      nextWord === 'and' || nextWord === 'or' || nextWord === 'nor' || nextWord === 'but';
+    if (
+      i > 1 &&
+      COMMON_CLAUSE_VERBS.has(word) &&
+      !STOPWORDS.has(bare(i - 1)) &&
+      !NON_PREDICATE_BASE.has(word) &&
+      token !== undefined &&
+      hasPluralSubjectBeforePredicate(ensureTokens(), token.idx) &&
+      (nextWord === '' || (NON_PREDICATE_BASE.has(nextWord) && !LINKING_VERBS.has(nextWord) && !compoundContinuation))
     ) {
       return splitAt(i);
     }

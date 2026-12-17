@@ -855,6 +855,37 @@ describe('settings', () => {
     expect(getApiKey('openai')).toBe('');
   });
 
+  it.each(['empty', 'damaged', 'unknown', 'mixed'])('warns before replacing from a %s backup', async (kind) => {
+    installFetch();
+    const note = { id: 'existing01', title: 'Existing note', body: 'Keep until confirmed', folderId: null, createdAt: 1, updatedAt: 1 };
+    localStorage.setItem('blanklearn:notes:v1', JSON.stringify([note]));
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    await screen.findByRole('button', { name: 'Download backup' });
+    const entries: Record<string, string> = {};
+    if (kind === 'damaged' || kind === 'mixed') entries['blanklearn:notes:v1'] = 'not json';
+    if (kind === 'unknown') entries['blanklearn:mystery:v9'] = '{}';
+    if (kind === 'mixed') entries['blanklearn:folders:v1'] = JSON.stringify([
+      { id: 'folder01', name: 'Restored folder', color: 'cobalt', parentId: null, createdAt: 1 }
+    ]);
+    const file = new File([JSON.stringify({ format: 'blanklearn-backup-v1', entries })], 'backup.json', { type: 'application/json' });
+    fireEvent.change(screen.getByLabelText('Backup file'), { target: { files: [file] } });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Restore backup' });
+    const controls = within(dialog);
+    if (kind === 'empty') expect(controls.queryByText(/These parts won’t be restored/)).toBeNull();
+    if (kind === 'damaged' || kind === 'mixed') expect(controls.getByText(/These parts won’t be restored: notes/)).toBeTruthy();
+    if (kind === 'unknown') expect(controls.getByText(/These parts won’t be restored:.*unrecogn/i)).toBeTruthy();
+    expect(controls.getAllByRole('checkbox')).toHaveLength(1);
+    const replace = controls.getByRole('button', { name: 'Replace my data' }) as HTMLButtonElement;
+    expect(replace.disabled).toBe(true);
+    expect(localStorage.getItem('blanklearn:notes:v1')).toContain('Existing note');
+    fireEvent.click(controls.getByRole('checkbox', { name: kind === 'mixed' ? /restore the rest anyway/ : /empty my library/ }));
+    expect(replace.disabled).toBe(false);
+    fireEvent.click(replace);
+    await waitFor(() => expect(localStorage.getItem('blanklearn:notes:v1')).toBeNull());
+    if (kind === 'mixed') expect(localStorage.getItem('blanklearn:folders:v1')).toContain('Restored folder');
+  });
+
   it('gates Replace behind the acknowledgement when a quiz backup would lose a question (W3-02)', async () => {
     installFetch();
     history.replaceState(null, '', '/#/settings/data');

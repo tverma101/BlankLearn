@@ -5,19 +5,35 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { CLOZE_GAP } from '../../core/facts';
 import { keepMoney } from '../mathText';
-import { transformChildren } from '../placeholder';
+import { transformChildren, type TokenizedPart } from '../placeholder';
 import { Highlight } from './CodeBlock';
 import { fenceOf } from './fenceOf';
 import { LocalMarkdownImage } from './MediaImage';
 
-/** Placeholder token standing in for the cloze gap while Markdown parses, so a gap inside a link or emphasis stays inside it. */
-const GAP_TOKEN = '⟦BL000001⟧';
+/** Object-replacement character standing in for the cloze gap while Markdown parses.
+ * Unlike the public `⟦BLnnnnnn⟧` exercise shape, this sentinel is not text a
+ * learner can write accidentally or mistake for an engine placeholder, so
+ * literal placeholder-shaped card text stays visible instead of becoming a blank (#372). */
+const GAP_TOKEN = '\uFFFC';
 const gap = () => <span className="gap" role="img" aria-label="blank" />;
+
+/** Split only the internal gap sentinel; real exercise placeholders are not special in card text. */
+const tokenizeGaps = (value: string): TokenizedPart[] => {
+  const chunks = value.split(GAP_TOKEN);
+  if (chunks.length === 1) return [{ type: 'text' as const, value }];
+  const parts: TokenizedPart[] = [];
+  chunks.forEach((chunk, index) => {
+    if (chunk) parts.push({ type: 'text', value: chunk });
+    if (index < chunks.length - 1) parts.push({ type: 'blank', token: GAP_TOKEN, code: 'GAP', digits: '', index: 0 });
+  });
+  return parts.length > 0 ? parts : [{ type: 'text' as const, value }];
+};
+const transformGaps = (children: ReactNode) => transformChildren(children, gap, tokenizeGaps);
 
 type TextProps = { children?: ReactNode };
 
 /** A text-bearing element that swaps gap tokens in its children for blank spans. */
-const textComponent = (render: (children: ReactNode) => ReactNode) => ({ children }: TextProps) => render(transformChildren(children, gap));
+const textComponent = (render: (children: ReactNode) => ReactNode) => ({ children }: TextProps) => render(transformGaps(children));
 
 const components = {
   p: textComponent((children) => <>{children}</>),
@@ -33,7 +49,7 @@ const components = {
   strong: textComponent((children) => <strong>{children}</strong>),
   em: textComponent((children) => <em>{children}</em>),
   a: ({ children, href, title }: TextProps & { href?: string; title?: string }) => {
-    const content = transformChildren(children, gap);
+    const content = transformGaps(children);
     return href ? (
       <a href={href} title={title}>
         {content}

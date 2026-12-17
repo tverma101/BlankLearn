@@ -221,6 +221,12 @@ const undos = new Map<string, { run: () => boolean | Promise<boolean> }>();
 /** The conversation the panel was on when it closed, so reopening resumes it. */
 let lastActiveId: string | null = null;
 
+/** New chats follow Settings until the learner picks or sends with a model. */
+function chatChoice(conversation: Conversation): AiChoice | null {
+  if (conversation.model !== undefined) return conversation.model;
+  return conversation.messages.length > 0 ? loadChatChoice() : null;
+}
+
 /** Text of a run's replies so far, one paragraph per step. */
 const joinText = (parts: readonly string[]) => parts.filter((t) => t.trim()).join('\n\n');
 
@@ -576,7 +582,7 @@ export default function Assistant({
   const messages = active.messages;
   const [draft, setDraft] = useState(kept.draft);
   const [streaming, setStreaming] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; choice: AiChoice } | null>(null);
   const [attachedId, setAttachedId] = useState<string>(active.setId ?? contextSetId ?? '');
   const [attachedNoteId, setAttachedNoteId] = useState(kept.attachedNoteId);
   const [attachedQuizId, setAttachedQuizId] = useState(kept.attachedQuizId);
@@ -595,7 +601,7 @@ export default function Assistant({
   const [editing, setEditing] = useState<number | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [toolsHintOff, setToolsHintOff] = useState(false);
-  const [choice, setChoice] = useState<AiChoice | null>(active.model ?? loadChatChoice());
+  const [choice, setChoice] = useState<AiChoice | null>(() => chatChoice(active));
   const [references, setReferences] = useState<AiReference[]>(kept.references);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -754,6 +760,9 @@ export default function Assistant({
   useKeys();
 
   const resolved = resolveChoice(ai, choice);
+  const previousModelError = Boolean(
+    error && resolved && (error.choice.connectionId !== resolved.connection.id || error.choice.model !== resolved.model)
+  );
   const ready = resolved ? isReady(resolved.connection, getApiKey(resolved.connection.id)) : false;
   const attached = sets.find((s) => s.id === attachedId) ?? null;
   const savedNotes = noteStore.all();
@@ -900,7 +909,9 @@ export default function Assistant({
     return () => document.removeEventListener('visibilitychange', onHidden);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => saveChatChoice(choice), [choice]);
+  useEffect(() => {
+    if (choice) saveChatChoice(choice);
+  }, [choice]);
   useEffect(() => {
     if (!choice) return;
     setThreads((list) => list.map((c) => (c.id === activeId ? { ...c, model: choice } : c)));
@@ -1297,6 +1308,8 @@ export default function Assistant({
       setDraft('');
       return;
     }
+    const sentChoice = { connectionId: resolved.connection.id, model: resolved.model };
+    if (!choice) setChoice(sentChoice);
     const next: ChatMessage[] = [
       ...history,
       { role: 'user', content, at: Date.now(), ...(images.length ? { images } : {}), ...(audio.length ? { audio } : {}) }
@@ -1481,7 +1494,7 @@ export default function Assistant({
         stopNote(result.stopped) ? `*${stopNote(result.stopped)}*` : '',
         unsummarized ? `*${UNSUMMARIZED_NOTE}*` : ''
       ]);
-      if (!body && !liveRef.current.length) setError('The provider sent an empty reply. Try again.');
+      if (!body && !liveRef.current.length) setError({ message: 'The provider sent an empty reply. Try again.', choice: sentChoice });
       finish(body, liveRef.current);
       // The media reached the model with this message; detach it here so later turns don't resend it.
       if (refMediaIds.length) setReferences((list) => list.filter((r) => !refMediaIds.includes(r.id)));
@@ -1501,8 +1514,8 @@ export default function Assistant({
       if (err instanceof DOMException && err.name === 'AbortError') {
         finish(reply || thought ? joinText([reply, '*(stopped)*']) : '', actions);
       } else {
-        finish(reply, actions);
-        setError(err instanceof AiError ? err.message : 'The request failed. Please try again.');
+        finish(reply ? joinText([reply, '*(Reply incomplete.)*']) : '', actions);
+        setError({ message: err instanceof AiError ? err.message : 'The request failed. Please try again.', choice: sentChoice });
       }
     } finally {
       flushSaveSoon();
@@ -1848,16 +1861,19 @@ export default function Assistant({
       setEditing(null);
       setError(null);
       setContext(null);
+      setChoice(null);
+      setThreads((list) => list.map((c) => (c.id === activeId ? { ...c, model: null } : c)));
       return;
     }
     if (threads.length >= 60) {
       setStorageWarning('There are too many conversations. Delete one before starting another.');
       return;
     }
-    const made = newConversation({ setId: attachedId || null, model: choice });
+    const made = newConversation({ setId: attachedId || null });
     detachAllPending();
     setThreads((list) => [made, ...list]);
     setActiveId(made.id);
+    setChoice(null);
     // The draft stays: switching conversations keeps it, and New chat is no
     // different to the person still typing. Attachments do not: they were
     // gathered for the conversation just left.
@@ -1880,7 +1896,7 @@ export default function Assistant({
     abort.current?.abort();
     detachAllPending();
     setActiveId(next.id);
-    setChoice(next.model ?? loadChatChoice());
+    setChoice(chatChoice(next));
     // Materials attached for the last conversation stay behind (see startNew).
     setReferences([]);
     setAttachedNoteId('');
@@ -1922,13 +1938,13 @@ export default function Assistant({
     // Deleting a chat frees its pictures and clips.
     void deleteChatImages(id).catch(() => undefined);
     const rest = threads.filter((c) => c.id !== id);
-    const made = rest.length ? null : newConversation({ setId: attachedId || null, model: choice });
+    const made = rest.length ? null : newConversation({ setId: attachedId || null });
     const next = made ? [made, ...rest] : rest;
     setThreads(next);
     if (id === activeId) {
       const pick = next[0]!;
       setActiveId(pick.id);
-      setChoice(pick.model ?? loadChatChoice());
+      setChoice(chatChoice(pick));
       setReferences([]);
       setAttachedNoteId('');
     setAttachedQuizId('');
@@ -1936,6 +1952,10 @@ export default function Assistant({
     setMakeOpen(false);
       setAttachedId(pick.setId ?? contextSetId ?? '');
       setEditing(null);
+      if (rewording !== null) {
+        setDraft('');
+        setRewording(null);
+      }
       setError(null);
     }
     setDeleteId(null);
@@ -2330,8 +2350,8 @@ export default function Assistant({
             );
           })()}
         {error && (
-          <div className="alert alert-error" role="alert">
-            <span>{error}</span>
+          <div className={previousModelError ? "alert" : "alert alert-error"} role={previousModelError ? "status" : "alert"}>
+            <span>{previousModelError ? `Previous request with ${error.choice.model}: ` : ''}{error.message}</span>
             <div className="alert-actions">
               {lastUser && askAgain && (
                 <button
@@ -2342,9 +2362,11 @@ export default function Assistant({
                   Try again
                 </button>
               )}
-              <button type="button" className="btn btn-outline" onClick={onManage}>
-                Check connection
-              </button>
+              {!previousModelError && (
+                <button type="button" className="btn btn-outline" onClick={onManage}>
+                  Check connection
+                </button>
+              )}
             </div>
           </div>
         )}

@@ -6,7 +6,7 @@ import { quizDueCount, today } from '../progress';
 import { fileStem } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
 import { printViaBrowser } from '../print';
-import { parseQuestion, quizStore, quizToCsv, recordQuiz, recordQuizOutcomes, replaceQuizQuestions, type Quiz, type QuizQuestion } from '../quizzes';
+import { isPristineQuiz, parseQuestion, quizStore, quizToCsv, recordQuiz, recordQuizOutcomes, replaceQuizQuestions, type Quiz, type QuizQuestion } from '../quizzes';
 import { storedEpochNumber } from '../clientStorage';
 import { clearQuizDraft, keepQuizDraft, loadQuizDraft, quizDraftBase, type DraftQuestion, type QuizDraft } from '../quizDrafts';
 import { clearQuizSitting, keepQuizSitting, loadQuizSitting, quizSittingBase, type QuizSitting } from '../quizSittings';
@@ -76,7 +76,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
   const [confirmDelete, setConfirmDelete] = useState(false);
   // The starter question a hand-made quiz is saved with is replaced by an empty one to fill in.
   const [quizDraft, setQuizDraft] = useState<QuizDraft | null>(() =>
-    initialDraft?.draft ?? (startEditing && quiz ? { base: quizDraftBase(quiz), epoch: storedEpochNumber(), questions: [blankQuestion(0)] } : null)
+    initialDraft?.draft ?? (startEditing && quiz ? { base: quizDraftBase(quiz), epoch: storedEpochNumber(), questions: [blankQuestion(0)], handStarted: true } : null)
   );
   const [retained, setRetained] = useState<boolean | null>(initialDraft?.retained ?? null);
   const draft = quizDraft?.questions ?? [];
@@ -313,6 +313,17 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
     setRetained(null);
     setEditError(null);
     setScreen('start');
+  };
+
+  const cancelEdit = () => {
+    const handStarted = startEditing || quizDraft?.handStarted === true;
+    closeEdit();
+    // A hand-started quiz that was never filled in leaves nothing behind,
+    // including when its typed draft was recovered after leaving and is then cancelled (#360).
+    if (quiz && handStarted && isPristineQuiz(quiz)) {
+      quizStore.remove(quiz.id);
+      onBack();
+    }
   };
 
   const saveEdit = () => {
@@ -821,7 +832,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
             <button type="button" className="btn btn-primary" onClick={saveEdit} disabled={draftConflict}>
               Save questions
             </button>
-            <button type="button" className="btn btn-link" onClick={closeEdit}>
+            <button type="button" className="btn btn-link" onClick={cancelEdit}>
               Cancel
             </button>
           </div>

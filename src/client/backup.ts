@@ -282,7 +282,7 @@ function isUnreadableJsonEntry(key: string, value: string): boolean {
   return !isRecordValue(parsed);
 }
 
-/** What a backup holds, as "3 sets, 1 note"; empty when it has no sets, notes, quizzes or folders. */
+/** What a backup holds, as "3 sets, 1 note"; empty when it has no sets, notes, quizzes, presentations, folders or chats. */
 export function backupContents(backup: Pick<FullBackup, 'entries'>): string {
   const count = (key: string): number => {
     const text = backup.entries[key];
@@ -291,12 +291,16 @@ export function backupContents(backup: Pick<FullBackup, 'entries'>): string {
     // promises notes a restore would silently drop.
     return survivingRows(key, text)?.rows.length ?? 0;
   };
+  const chatText = backup.entries['blanklearn:chat:v2'];
+  const legacyChat = chatText === undefined ? backup.entries['blanklearn:chat:v1'] : undefined;
+  const chatCount = parseConversations(chatText ?? null, legacyChat ?? null).length;
   const parts: Array<[number, string, string]> = [
     [count('blanklearn:recent:v1'), 'set', 'sets'],
     [count('blanklearn:notes:v1'), 'note', 'notes'],
     [count('blanklearn:quizzes:v1'), 'quiz', 'quizzes'],
     [count('blanklearn:decks:v1'), 'presentation', 'presentations'],
-    [count('blanklearn:folders:v1'), 'folder', 'folders']
+    [count('blanklearn:folders:v1'), 'folder', 'folders'],
+    [chatCount, 'chat', 'chats']
   ];
   return parts
     .filter(([n]) => n > 0)
@@ -444,11 +448,13 @@ export async function restoreFullBackup(backup: FullBackup, store: StorageLike |
     }
     if (isValidatedJsonKey(key) && (typeof value !== 'string' || isUnreadableJsonEntry(key, value))) return false;
   }
+  const chatMedia = restoredChatMedia(backup.entries);
   if (store === clientStorage) {
     try {
       await replaceClientStorageEntries(backup.entries);
       clearAllQuizDrafts();
       clearAllQuizSittings();
+      await sweepChatMedia(chatMedia);
       return true;
     } catch {
       return false;
@@ -458,6 +464,7 @@ export async function restoreFullBackup(backup: FullBackup, store: StorageLike |
   try {
     for (const key of Object.keys(before)) store.removeItem(key);
     for (const [key, value] of Object.entries(backup.entries)) store.setItem(key, value);
+    await sweepChatMedia(chatMedia);
     return true;
   } catch {
     for (const key of ownKeys(store)) store.removeItem(key);
@@ -469,6 +476,37 @@ export async function restoreFullBackup(backup: FullBackup, store: StorageLike |
       }
     }
     return false;
+  }
+}
+
+/**
+ * Which chat media a restore keeps: the attachment ids still referenced by
+ * the restored messages, or null to free all of it. Pictures and audio live
+ * in their own database and never travel in a backup, so unreferenced media —
+ * including media attached after the backup was exported — would otherwise
+ * stay on the device (#382).
+ */
+function restoredChatMedia(entries: Readonly<Record<string, string>>): ReadonlySet<string> | null {
+  const v2 = entries['blanklearn:chat:v2'];
+  const v1 = entries['blanklearn:chat:v1'];
+  if (v2 === undefined && v1 === undefined) return null;
+  const conversations = v2 !== undefined ? parseConversations(v2) : parseConversations(null, v1 ?? null);
+  const keep = new Set<string>();
+  for (const conversation of conversations) {
+    for (const message of conversation.messages) {
+      message.images?.forEach((image) => keep.add(image.id));
+      message.audio?.forEach((audio) => keep.add(audio.id));
+    }
+  }
+  return keep;
+}
+
+async function sweepChatMedia(keep: ReadonlySet<string> | null): Promise<void> {
+  try {
+    const m = await import('./ai/chatImages');
+    await m.pruneChatImages(keep);
+  } catch {
+    // Media cleanup is best-effort after the library itself has restored.
   }
 }
 

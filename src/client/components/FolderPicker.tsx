@@ -4,7 +4,7 @@
  * a form, so it never submits the screen it sits on.
  */
 import { useId, useRef, useState } from 'react';
-import { createFolder, folderOptions, folderStore } from '../folders';
+import { canNestFolder, createFolder, folderOptions, folderStore } from '../folders';
 import '../styles/library.css';
 
 const NEW = '__new_folder__';
@@ -104,7 +104,8 @@ export default function FolderPicker({
             {option.label}
           </option>
         ))}
-        <option value={NEW}>New folder…</option>
+        {/* Folders nest two levels deep: inside a level-2 folder there is nowhere to put a new one. */}
+        {canNestFolder(current) && <option value={NEW}>New folder…</option>}
       </select>
       {adding && (
         <span className="folder-picker-new">
