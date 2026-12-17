@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { seedLibrary, SEED } from './helpers';
+import { encodeShareItem } from '../../../src/client/share';
 
 /**
  * Sharing a set by link (#291): the set page makes a link with the content
@@ -79,3 +80,23 @@ test('shares a set by link; a fresh context previews, saves a copy and studies i
 
   await fresh.close();
 });
+
+for (const width of [390, 1280]) {
+  test(`shared note keeps long unbroken text within a ${width}px viewport`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const title = 'W'.repeat(120);
+    const body = 'longword'.repeat(180);
+    const encoded = encodeShareItem({ kind: 'note', title, body }, '');
+    if (!encoded.ok) throw new Error('Expected an encodable sample note');
+    await page.goto(encoded.url);
+    await expect(page.getByRole('heading', { name: title })).toBeVisible();
+    await expect(page.getByText(body, { exact: true })).toBeVisible();
+    const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth
+    }));
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+    await page.getByRole('button', { name: 'Save to my library' }).click();
+    await expect(page.getByRole('button', { name: 'Saved to your library' })).toBeVisible();
+  });
+}
