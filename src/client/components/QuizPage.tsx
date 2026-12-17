@@ -9,6 +9,7 @@ import { printViaBrowser } from '../print';
 import { parseQuestion, quizStore, quizToCsv, recordQuiz, recordQuizOutcomes, replaceQuizQuestions, type Quiz, type QuizQuestion } from '../quizzes';
 import { storedEpochNumber } from '../clientStorage';
 import { clearQuizDraft, keepQuizDraft, loadQuizDraft, quizDraftBase, type DraftQuestion, type QuizDraft } from '../quizDrafts';
+import { clearQuizSitting, keepQuizSitting, loadQuizSitting, quizSittingBase, type QuizSitting } from '../quizSittings';
 import { correctPos, permFor, rng, shuffledIndices } from '../quizShuffle';
 import { PrintArea, QuizPrintSheet } from './PrintSheets';
 import type { ToastValue } from './Toast';
@@ -59,12 +60,16 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
   const quiz = quizzes.find((q) => q.id === quizId) ?? null;
 
   const [initialDraft] = useState(() => loadQuizDraft(quizId, storedEpochNumber()));
-  const [screen, setScreen] = useState<Screen>(startEditing || initialDraft ? 'edit' : 'start');
-  const [shuffle, setShuffle] = useState(true);
-  const [exam, setExam] = useState(false);
-  const [sitting, setSitting] = useState<{ seed: number; order: number[]; kind: 'full' | 'missed' } | null>(null);
-  const [pos, setPos] = useState(0);
-  const [picks, setPicks] = useState<Record<number, number>>({});
+  const [initialSitting] = useState(() => quiz && !startEditing && !initialDraft ? loadQuizSitting(quiz, storedEpochNumber()) : null);
+  const [screen, setScreen] = useState<Screen>(startEditing || initialDraft ? 'edit' : initialSitting ? 'play' : 'start');
+  const [shuffle, setShuffle] = useState(initialSitting?.shuffle ?? true);
+  const [exam, setExam] = useState(initialSitting?.exam ?? false);
+  const [sitting, setSitting] = useState<QuizSitting | null>(initialSitting?.sitting ?? null);
+  const [pos, setPos] = useState(initialSitting?.pos ?? 0);
+  const [picks, setPicks] = useState<Record<number, number>>(initialSitting?.picks ?? {});
+  const [sittingRetained, setSittingRetained] = useState(true);
+  const [confirmDiscardSitting, setConfirmDiscardSitting] = useState(false);
+  const liveSittingBase = useMemo(() => quiz ? quizSittingBase(quiz) : null, [quiz?.createdAt, quiz?.questions]);
   const [recorded, setRecorded] = useState(false);
   const [titleDraft, setTitleDraft] = useState(() => quizStore.get(quizId)?.title ?? '');
   const titleDirty = useRef(false);
@@ -108,18 +113,51 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
     if (shownQuizId.current === quizId) return;
     shownQuizId.current = quizId;
     const recovered = loadQuizDraft(quizId, storedEpochNumber());
-    setScreen(recovered ? 'edit' : 'start');
+    const nextQuiz = quizStore.get(quizId);
+    const attempt = nextQuiz && !recovered ? loadQuizSitting(nextQuiz, storedEpochNumber()) : null;
+    setScreen(recovered ? 'edit' : attempt ? 'play' : 'start');
     setQuizDraft(recovered?.draft ?? null);
     setRetained(recovered?.retained ?? null);
-    setSitting(null);
-    setPos(0);
-    setPicks({});
+    setSitting(attempt?.sitting ?? null);
+    setPos(attempt?.pos ?? 0);
+    setPicks(attempt?.picks ?? {});
+    setShuffle(attempt?.shuffle ?? true);
+    setExam(attempt?.exam ?? false);
+    setSittingRetained(true);
+    setConfirmDiscardSitting(false);
     setRecorded(false);
     setConfirmDelete(false);
     setEditError(null);
     setTitleDraft(quizStore.get(quizId)?.title ?? '');
     titleDirty.current = false;
   }, [quizId]);
+
+  const sittingQuizId = useRef(quizId);
+  useEffect(() => {
+    // When this component is reused for another quiz, skip the stale render.
+    if (sittingQuizId.current !== quizId) {
+      sittingQuizId.current = quizId;
+      return;
+    }
+    if (screen !== 'play' || !sitting) return;
+    if (sitting.base !== liveSittingBase || sitting.epoch !== storedEpochNumber()) {
+      clearQuizSitting(quizId);
+      resetSitting();
+      showToast({ text: 'The saved quiz changed. Start again with its current questions.' });
+      return;
+    }
+    setSittingRetained(keepQuizSitting(quizId, { sitting, pos, picks, shuffle, exam }));
+  }, [quizId, screen, sitting, liveSittingBase, pos, picks, shuffle, exam, showToast]);
+
+  const resetSitting = () => {
+    clearQuizSitting(quizId);
+    setSitting(null);
+    setPos(0);
+    setPicks({});
+    setRecorded(false);
+    setConfirmDiscardSitting(false);
+    setScreen('start');
+  };
 
   const missedOf = (order: readonly number[], seed: number, answers: Record<number, number>): number[] =>
     quiz ? order.filter((qi) => answers[qi] !== correctPos(quiz.questions[qi] as QuizQuestion, qi, seed)) : [];
@@ -142,14 +180,14 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
       order = shuffle ? shuffledIndices(quiz.questions.length, rng(seed)) : [...quiz.questions.keys()];
     }
     if (!order.length) return;
-    setSitting({ seed, order, kind });
+    setSitting({ seed, order, kind, base: quizSittingBase(quiz), epoch: storedEpochNumber() });
     setPicks({});
     setPos(0);
     setRecorded(false);
     setScreen('play');
   };
 
-  const currentQi = sitting && screen === 'play' ? (sitting.order[pos] as number) : null;
+  const currentQi = sitting && sitting.base === liveSittingBase && screen === 'play' ? (sitting.order[pos] as number) : null;
   const current = currentQi !== null && quiz ? (quiz.questions[currentQi] as QuizQuestion | undefined) : undefined;
   const perm = useMemo(
     () => (sitting && current && currentQi !== null ? permFor(sitting.seed, currentQi, current) : []),
@@ -173,7 +211,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
   };
 
   const finish = () => {
-    if (!quiz || !sitting) return;
+    if (!quiz || !sitting || sitting.base !== liveSittingBase || sitting.epoch !== storedEpochNumber()) return;
     const correct = sitting.order.filter(
       (qi) => picks[qi] === correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed)
     ).length;
@@ -188,6 +226,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
       );
       setRecorded(true);
     }
+    clearQuizSitting(quiz.id);
     setScreen('results');
   };
 
@@ -317,13 +356,14 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
     const gone = quiz;
     showToast({ text: 'Quiz deleted.', undo: () => quizStore.put(gone) });
     clearQuizDraft(quiz.id);
+    clearQuizSitting(quiz.id);
     quizStore.remove(quiz.id);
     onDeleted(gone);
   };
 
-  const resultCorrect = quiz && sitting ? sitting.order.filter((qi) => picks[qi] === correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed)).length : 0;
+  const resultCorrect = quiz && sitting && sitting.base === liveSittingBase ? sitting.order.filter((qi) => picks[qi] === correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed)).length : 0;
   const resultMissed =
-    quiz && sitting
+    quiz && sitting && sitting.base === liveSittingBase
       ? sitting.order
           .filter((qi) => picks[qi] !== correctPos(quiz.questions[qi] as QuizQuestion, qi, sitting.seed))
           .map((qi) => {
@@ -480,6 +520,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
 
       {screen === 'play' && sitting && current && currentQi !== null && (
         <div className="quiz-play">
+          {!sittingRetained && <p className="field-error" role="alert">This browser cannot save the in-progress quiz. Finish before leaving or reloading.</p>}
           <div className="quiz-progress-row">
             <span className="meta">
               Question {pos + 1} of {sitting.order.length}
@@ -577,6 +618,14 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
               <button type="button" className="btn btn-link" onClick={askCurrent}>
                 Ask AI
               </button>
+            )}
+            {confirmDiscardSitting ? (
+              <span>
+                <button type="button" className="btn btn-link" onClick={resetSitting}>Discard answers</button>
+                <button type="button" className="btn btn-link" onClick={() => setConfirmDiscardSitting(false)}>Keep playing</button>
+              </span>
+            ) : (
+              <button type="button" className="btn btn-link" onClick={() => setConfirmDiscardSitting(true)}>Discard attempt</button>
             )}
             <p className="meta quiz-keys">
               <kbd>1</kbd>–<kbd>{perm.length}</kbd> or <kbd>A</kbd>–<kbd>{LETTERS[perm.length - 1]}</kbd> to answer · <kbd>Enter</kbd> next

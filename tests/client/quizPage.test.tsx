@@ -120,6 +120,34 @@ describe('QuizPage playing with instant feedback', () => {
     expect(is(quiz.id)?.last).toMatchObject({ correct: 1, total: 3 });
   });
 
+  it('explicitly discards a sitting without recording a score or resurrecting it', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    startQuiz();
+    clickChoice('Nucleus');
+    fireEvent.click(screen.getByRole('button', { name: 'Discard attempt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep playing' }));
+    expect(screen.getByText(/Not quite/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard attempt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard answers' }));
+    cleanup();
+    renderPage(quiz.id);
+    expect(screen.getByRole('button', { name: 'Start quiz' })).toBeTruthy();
+    expect(is(quiz.id)?.last).toBeNull();
+  });
+
+  it('does not restore selections against questions changed by another tab', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    startQuiz();
+    clickChoice('Nucleus');
+    cleanup();
+    quizStore.change(quiz.id, (old) => ({ ...old, questions: old.questions.slice(1) }));
+    renderPage(quiz.id);
+    expect(screen.getByRole('button', { name: 'Start quiz' })).toBeTruthy();
+    expect(screen.queryByText(/Not quite/)).toBeNull();
+  });
+
   it('answers with number and letter keys and advances with Enter', async () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
