@@ -322,6 +322,29 @@ test('misc: the focus timer counts down and stops; the command palette jumps; th
   await expect(timer.getByRole('button', { name: /^Focus 25m/ })).toBeVisible();
 });
 
+test('the current focus or break timer survives reload until stopped or finished', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-17T12:00:00Z') });
+  await page.goto('/');
+  const timer = page.getByRole('group', { name: 'Focus timer' });
+  await timer.getByRole('button', { name: /^Focus 25m/ }).click();
+  await page.clock.fastForward(60_000);
+  await page.reload();
+  await expect(timer).toContainText(/focus 2[34]:[05][0-9]/);
+
+  // The clock can pass the deadline while the page isn't running.
+  await page.clock.setSystemTime(new Date('2026-12-17T12:26:00Z'));
+  await page.reload();
+  await expect(timer.getByText('Focus done')).toBeVisible();
+
+  await timer.getByRole('button', { name: '5m break' }).click();
+  await page.clock.fastForward(60_000);
+  await page.reload();
+  await expect(timer).toContainText(/break [34]:[05][0-9]/);
+  await timer.getByRole('button', { name: 'Stop' }).click();
+  await page.reload();
+  await expect(timer.getByRole('button', { name: /^Focus 25m/ })).toBeVisible();
+});
+
 test('misc: the manifest is linked; a service worker registers only in production builds (documented, skipped in dev)', async ({ page }) => {
   await silence(page);
   await page.goto('/');
