@@ -149,7 +149,9 @@ export function isGoodTerm(term: string): boolean {
   const words = p.split(' ');
   if (words.length > 5 || p.length > 60) return false;
   const first = (words[0] as string).toLowerCase();
-  if (LEADING_SKIP.has(first)) return false;
+  // `First` alone is a sequence marker, but in a noun phrase it is an ordinal
+  // (`first law of thermodynamics`, as `second law…` already is) (#371).
+  if (LEADING_SKIP.has(first) && !(first === 'first' && words.length > 1)) return false;
   // A term ending in a coordinator is the tail of a clause, not a subject:
   // `Mitochondria produce ATP, and` and `Enzymes lower activation energy, so`
   // are sentence fragments the card must never create.

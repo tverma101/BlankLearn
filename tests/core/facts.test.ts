@@ -476,6 +476,21 @@ describe('extractCards', () => {
     ).toEqual([['Photosynthesis', 'the conversion of light']]);
   });
 
+  it('keeps complete multiword law names as terms (#371)', () => {
+    const notes = [
+      'The second law of thermodynamics states that entropy increases in an isolated system.',
+      "Newton's laws of motion describe how forces change objects.",
+      'The first law of thermodynamics states that energy is conserved.',
+      "Le Chatelier's principle predicts how equilibrium responds to stress.",
+    ].join('\n');
+    expect(extractCards(notes).map((card) => card.term)).toEqual([
+      'second law of thermodynamics',
+      "Newton's laws of motion",
+      'first law of thermodynamics',
+      "Le Chatelier's principle",
+    ]);
+  });
+
   it('strips bold markers from table terms so they study and pair cleanly (#374)', () => {
     const notes = [
       '| Term | Meaning |',
@@ -487,7 +502,8 @@ describe('extractCards', () => {
     expect(extractCards(notes).map((card) => card.term)).toEqual(['Chlorophyll', 'Glucose', 'Stomata']);
   });
 
-  it('skips an Example table column but keeps an ordinary two-column table', () => {    const notes = [
+  it('skips an Example table column but keeps an ordinary two-column table', () => {
+    const notes = [
       '| Process | Example |',
       '| --- | --- |',
       '| Osmosis | Water crosses a membrane. |',
