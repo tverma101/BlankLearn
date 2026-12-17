@@ -114,6 +114,7 @@ export default function Assemble({
   const pendingFocus = useRef<{ uid?: string; index?: number } | null>(null);
   const dragRef = useRef<{ uid: string; startX: number; startY: number; moved: boolean; from: 'bench' | 'rail' } | null>(null);
   const suppressClick = useRef(false);
+  const suppressClickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const nowRef = useRef(now);
   nowRef.current = now;
   const clockNow = (): number => nowRef.current();
@@ -140,6 +141,28 @@ export default function Assemble({
     feedbackTimer.current = undefined;
   };
   useEffect(() => clearFeedbackTimer, []);
+
+  const clearClickSuppression = (): void => {
+    suppressClick.current = false;
+    if (suppressClickTimer.current !== undefined) clearTimeout(suppressClickTimer.current);
+    suppressClickTimer.current = undefined;
+  };
+  useEffect(() => clearClickSuppression, []);
+
+  /** The drag's own click comes directly after pointer-up; absent that, do not suppress the learner's next click. */
+  const releaseClickSuppression = (): void => {
+    if (suppressClickTimer.current !== undefined) clearTimeout(suppressClickTimer.current);
+    suppressClickTimer.current = setTimeout(() => {
+      suppressClick.current = false;
+      suppressClickTimer.current = undefined;
+    }, 0);
+  };
+
+  const consumeSuppressedClick = (): boolean => {
+    if (!suppressClick.current) return false;
+    clearClickSuppression();
+    return true;
+  };
 
   /* The tab going hidden pauses the clock (banked time stays banked). */
   useEffect(() => {
@@ -241,7 +264,7 @@ export default function Assemble({
     cardClockStart.current = 0;
     pendingFocus.current = null;
     dragRef.current = null;
-    suppressClick.current = false;
+    clearClickSuppression();
     setDeck(dealt);
     setIndex(0);
     setPlaced([]);
@@ -260,6 +283,7 @@ export default function Assemble({
 
   const exit = (): void => {
     clearFeedbackTimer();
+    clearClickSuppression();
     dragRef.current = null;
     setDrag(null);
     setFinal(null);
@@ -405,6 +429,7 @@ export default function Assemble({
    * back to the bench (pointer events, so touch works). A press that barely
    * moves is a tap and goes through the click. */
   const onTilePointerDown = (event: ReactPointerEvent<HTMLButtonElement>, uid: string, from: 'bench' | 'rail' = 'bench'): void => {
+    clearClickSuppression();
     if (phase !== 'playing' || locked || !current) return;
     if (from === 'bench' && (placed.includes(uid) || placed.length >= current.answer.length)) return;
     if (from === 'rail' && !placed.includes(uid)) return;
@@ -453,6 +478,7 @@ export default function Assemble({
     dragRef.current = null;
     setDrag(null);
     if (!dragState || dragState.uid !== uid || !dragState.moved) return;
+    releaseClickSuppression();
     if (dragState.from === 'rail') {
       if (overElement(benchRef.current, event)) {
         removePlacedTile(uid);
@@ -468,15 +494,12 @@ export default function Assemble({
 
   const onTilePointerCancel = (): void => {
     dragRef.current = null;
-    suppressClick.current = false;
+    clearClickSuppression();
     setDrag(null);
   };
 
   const onBenchTileClick = (uid: string): void => {
-    if (suppressClick.current) {
-      suppressClick.current = false;
-      return;
-    }
+    if (consumeSuppressedClick()) return;
     placeTile(uid);
   };
 
@@ -645,10 +668,7 @@ export default function Assemble({
             disabled={locked}
             aria-label={`Placed piece ${slot + 1}: ${spokenPiece(tile)}. Activate to return it to the bench, or drag to reorder.`}
             onClick={() => {
-              if (suppressClick.current) {
-                suppressClick.current = false;
-                return;
-              }
+              if (consumeSuppressedClick()) return;
               removePlacedTile(tile.uid);
             }}
             onPointerDown={(event) => onTilePointerDown(event, tile.uid, 'rail')}

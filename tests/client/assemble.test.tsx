@@ -553,6 +553,45 @@ describe('Assemble component', () => {
     expect(document.activeElement).toBe(railButtons().at(-1));
   });
 
+  it('does not swallow a deliberate click after a drag-reorder or drag-return', () => {
+    renderGame(chemCards, { reducedMotion: true });
+    startRound();
+    for (let count = 0; count < 3; count += 1) fireEvent.click(benchButtons()[0]!);
+    expect(railButtons()).toHaveLength(3);
+
+    const rail = document.querySelector<HTMLElement>('.assemble-rail')!;
+    vi.spyOn(rail, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, right: 500, bottom: 200, width: 500, height: 200, x: 0, y: 0, toJSON: () => ({})
+    } as DOMRect);
+    const first = railButtons()[0]!;
+    const movedUid = first.dataset.uid;
+    fireEvent.pointerDown(first, { clientX: 10, clientY: 10, pointerId: 8 });
+    fireEvent.pointerMove(first, { clientX: 120, clientY: 90, pointerId: 8 });
+    fireEvent.pointerUp(first, { clientX: 120, clientY: 90, pointerId: 8 });
+    expect(railButtons().at(-1)?.dataset.uid).toBe(movedUid);
+
+    advanceTimers(1);
+    fireEvent.click(railButtons()[0]!);
+    expect(railButtons()).toHaveLength(2);
+
+    const bench = document.querySelector<HTMLElement>('.assemble-bench')!;
+    vi.spyOn(bench, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, right: 500, bottom: 200, width: 500, height: 200, x: 0, y: 0, toJSON: () => ({})
+    } as DOMRect);
+    const returned = railButtons()[0]!;
+    const returnedUid = returned.dataset.uid;
+    fireEvent.pointerDown(returned, { clientX: 10, clientY: 10, pointerId: 9 });
+    fireEvent.pointerMove(returned, { clientX: 120, clientY: 90, pointerId: 9 });
+    fireEvent.pointerUp(returned, { clientX: 120, clientY: 90, pointerId: 9 });
+    expect(railButtons()).toHaveLength(1);
+    const benchReturned = benchButtons().find((button) => button.dataset.uid === returnedUid);
+    expect(benchReturned).toBeTruthy();
+
+    advanceTimers(1);
+    fireEvent.click(benchReturned!);
+    expect(railButtons()).toHaveLength(2);
+  });
+
   it('finishes a round once: score, accuracy, missed cards, and Play again', () => {
     const onFinish = vi.fn();
     const onRoundDone = vi.fn();
