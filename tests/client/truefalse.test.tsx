@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StudyCard } from '../../src/core/facts';
 import TrueFalse from '../../src/client/components/TrueFalse';
 import {
@@ -13,6 +13,10 @@ import {
   trueFalsePoints,
   type TrueFalseClaim
 } from '../../src/client/truefalse';
+import { clientStorage } from '../../src/client/clientStorage';
+
+// A prior round may have saved a choice; each scenario starts with its own default.
+beforeEach(() => clientStorage.removeItem('blanklearn:calm-mode:v1'));
 
 /** Deterministic random for seeded deals. */
 function mulberry32(seed: number): () => number {

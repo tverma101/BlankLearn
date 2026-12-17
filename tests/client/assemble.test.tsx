@@ -17,6 +17,10 @@ import {
   type AssembleToken
 } from '../../src/client/assemble';
 import Assemble from '../../src/client/components/Assemble';
+import { clientStorage } from '../../src/client/clientStorage';
+
+// A prior round may have saved a choice; each scenario starts with its own default.
+beforeEach(() => clientStorage.removeItem('blanklearn:calm-mode:v1'));
 
 /** A seeded random, so deals are exact in tests (the helper games.test.tsx uses). */
 function mulberry32(seed: number) {

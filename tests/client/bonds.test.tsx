@@ -24,6 +24,10 @@ import {
 } from '../../src/client/bonds';
 import * as bondsLib from '../../src/client/bonds';
 import Bonds from '../../src/client/components/Bonds';
+import { clientStorage } from '../../src/client/clientStorage';
+
+// A prior round may have saved a choice; each scenario starts with its own default.
+beforeEach(() => clientStorage.removeItem('blanklearn:calm-mode:v1'));
 
 /** A seeded random, so deals are exact in tests (the helper other game tests use). */
 function mulberry32(seed: number) {

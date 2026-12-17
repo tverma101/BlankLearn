@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StudyCard } from '../../src/core/facts';
 import Crossword from '../../src/client/components/Crossword';
 import {
@@ -11,6 +11,10 @@ import {
   type CrosswordEntry,
   type CrosswordPuzzle
 } from '../../src/client/crossword';
+import { clientStorage } from '../../src/client/clientStorage';
+
+// A prior round may have saved a choice; each scenario starts with its own default.
+beforeEach(() => clientStorage.removeItem('blanklearn:calm-mode:v1'));
 
 /** Deterministic random for seeded layouts (the helper other game tests use). */
 function mulberry32(seed: number): () => number {
