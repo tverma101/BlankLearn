@@ -298,7 +298,10 @@ export async function playCrossword(page: Page): Promise<void> {
     const card = CARDS.find((c) => clueText.toLowerCase().includes(c.definition.toLowerCase()));
     if (!card) continue;
     await clues.nth(i).click();
-    await page.keyboard.type(card.term);
+    const activeLabel = (await page.locator('.crossword-cell.is-active').getAttribute('aria-label')) ?? '';
+    const letterMatch = /letter (\d+) of/.exec(activeLabel);
+    const startIndex = letterMatch ? Number(letterMatch[1]) - 1 : 0;
+    await page.keyboard.type([...card.term].slice(startIndex).join(''));
     await page.waitForTimeout(60);
   }
   await page.getByRole('button', { name: "I'm done" }).click();
