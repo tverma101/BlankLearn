@@ -60,6 +60,7 @@ const is = (id: string) => quizStore.get(id);
 
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
 });
 afterEach(() => {
   cleanup();
@@ -117,6 +118,34 @@ describe('QuizPage playing with instant feedback', () => {
     expect(screen.getByText(/Which organelle makes ATP\?/)).toBeTruthy();
     expect(is(quiz.id)?.best).toMatchObject({ correct: 1, total: 3 });
     expect(is(quiz.id)?.last).toMatchObject({ correct: 1, total: 3 });
+  });
+
+  it('explicitly discards a sitting without recording a score or resurrecting it', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    startQuiz();
+    clickChoice('Nucleus');
+    fireEvent.click(screen.getByRole('button', { name: 'Discard attempt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep playing' }));
+    expect(screen.getByText(/Not quite/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard attempt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard answers' }));
+    cleanup();
+    renderPage(quiz.id);
+    expect(screen.getByRole('button', { name: 'Start quiz' })).toBeTruthy();
+    expect(is(quiz.id)?.last).toBeNull();
+  });
+
+  it('does not restore selections against questions changed by another tab', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    startQuiz();
+    clickChoice('Nucleus');
+    cleanup();
+    quizStore.change(quiz.id, (old) => ({ ...old, questions: old.questions.slice(1) }));
+    renderPage(quiz.id);
+    expect(screen.getByRole('button', { name: 'Start quiz' })).toBeTruthy();
+    expect(screen.queryByText(/Not quite/)).toBeNull();
   });
 
   it('answers with number and letter keys and advances with Enter', async () => {
@@ -324,6 +353,91 @@ describe('QuizPage editing and deleting', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save questions' }));
     expect(screen.getByRole('alert').textContent).toMatch(/One question needs/);
     expect(is(quiz.id)?.questions[0]?.prompt).toBe('What makes ATP?');
+  });
+
+  it('recovers unfinished questions after leaving and clears the draft on Save', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    fireEvent.change(screen.getByLabelText('Prompt for question 1'), { target: { value: 'An unfinished prompt' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add question' }));
+    fireEvent.change(screen.getByLabelText('Prompt for question 4'), { target: { value: 'New question' } });
+    fireEvent.change(screen.getByLabelText('Choice 1 for question 4'), { target: { value: 'First choice' } });
+    cleanup(); // App unmounts QuizPage on sidebar and browser navigation.
+    expect(is(quiz.id)?.questions).toEqual(QUESTIONS);
+
+    renderPage(quiz.id);
+    expect(screen.getByLabelText('Prompt for question 1')).toHaveProperty('value', 'An unfinished prompt');
+    expect(screen.getByLabelText('Choice 1 for question 4')).toHaveProperty('value', 'First choice');
+    expect(screen.getByLabelText('Choice 2 for question 4')).toHaveProperty('value', '');
+    fireEvent.change(screen.getByLabelText('Choice 2 for question 4'), { target: { value: 'Second choice' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save questions' }));
+    cleanup();
+
+    renderPage(quiz.id);
+    expect(screen.getByRole('button', { name: 'Start quiz' })).toBeTruthy();
+    expect(is(quiz.id)?.questions).toHaveLength(4);
+    expect(is(quiz.id)?.questions[3]?.prompt).toBe('New question');
+  });
+
+  it('keeps quiz drafts separate and clears only the cancelled draft', () => {
+    const first = seedQuiz();
+    const second = seedQuiz();
+    renderPage(first.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    fireEvent.change(screen.getByLabelText('Prompt for question 1'), { target: { value: 'Only in the first quiz' } });
+    cleanup();
+
+    renderPage(second.id);
+    expect(screen.getByRole('button', { name: 'Start quiz' })).toBeTruthy();
+    cleanup();
+    renderPage(first.id);
+    expect(screen.getByLabelText('Prompt for question 1')).toHaveProperty('value', 'Only in the first quiz');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    cleanup();
+    renderPage(first.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    expect(screen.getByLabelText('Prompt for question 1')).toHaveProperty('value', QUESTIONS[0]!.prompt);
+  });
+
+  it('warns when browser storage is denied and keeps the draft through app navigation', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    const original = Storage.prototype.setItem;
+    const mock = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (this === sessionStorage) throw new DOMException('No space', 'QuotaExceededError');
+      return original.call(this, key, value);
+    });
+    try {
+      fireEvent.change(screen.getByLabelText('Prompt for question 1'), { target: { value: 'Preserved in memory' } });
+      expect(screen.getByRole('alert').textContent).toContain('through a reload');
+      expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+      cleanup();
+      renderPage(quiz.id);
+      expect(screen.getByLabelText('Prompt for question 1')).toHaveProperty('value', 'Preserved in memory');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    } finally {
+      mock.mockRestore();
+    }
+  });
+
+  it('preserves a draft for copying without overwriting questions changed elsewhere', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    fireEvent.change(screen.getByLabelText('Prompt for question 1'), { target: { value: 'Old local draft' } });
+    cleanup();
+    quizStore.change(quiz.id, (q) => ({ ...q, questions: [{ ...QUESTIONS[0]!, prompt: 'Newer saved prompt' }, ...QUESTIONS.slice(1)] }));
+
+    renderPage(quiz.id);
+    expect(screen.getByLabelText('Prompt for question 1')).toHaveProperty('value', 'Old local draft');
+    expect(screen.getByRole('alert').textContent).toContain('changed elsewhere');
+    expect((screen.getByRole('button', { name: 'Save questions' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(is(quiz.id)?.questions[0]?.prompt).toBe('Newer saved prompt');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    expect(screen.getByLabelText('Prompt for question 1')).toHaveProperty('value', 'Newer saved prompt');
   });
 
   it('moving a quiz to a folder does not make it look freshly edited', () => {

@@ -28,9 +28,10 @@ the cards you miss most.
 
 ![Memory: two pairs found, and a wrong pair about to flip back](docs/screenshots/memory-game.png)
 
-**Memory** (concentration): every card is a face-down pair, a term tile and a
-definition tile, each labelled so you know which side you turned over. Find
-all the pairs in as few moves as you can; arrow keys move between tiles.
+**Memory** (concentration): each pair starts face down as a term tile and a
+definition tile. As the round goes on, a few tile backs can reveal their
+definitions without flipping. Find all the pairs in as few moves as you can;
+arrow keys move between tiles.
 
 | | |
 |---|---|
