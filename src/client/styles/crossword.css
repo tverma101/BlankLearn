@@ -1,4 +1,4 @@
-/* Crossword: a newspaper grid in the app's mode colour (violet).
+/* Crossword: a newspaper grid in the app's mode colour (teal).
    Colours come from styles.css variables, so light and dark themes keep
    the same contrast; states also carry text (labels, announcements),
    never colour alone. */
@@ -172,75 +172,112 @@
   .crossword-cell.is-peek .crossword-letter { animation: none; }
 }
 
-/* ---- Paper puzzle: the board is a printed sheet; warm "night paper" by default, cream in light mode. ---- */
+/* ---- Puzzle book: the whole game is one printed page, so the HUD, the
+   clue bar, the grid and the clue list read as a single sheet rather than a
+   card dropped on the page. Dark mode is graphite cut from the app's own
+   greens (not a foreign brown) with outline-free tiles, the way dark
+   crossword apps keep the chrome quieter than the letters; light mode is
+   warm newsprint with inked squares. A yellow cursor marks the square you
+   type into, a teal tint the word around it. ---- */
 .game.crossword {
-  --paper: #201d18;
-  --paper-edge: #3b3529;
-  --paper-cell: #2a261f;
-  --paper-ink: #7a6f5c;
-  --paper-letter: #f3ead6;
-  --paper-num: #a99d86;
-  --paper-active: rgba(45, 212, 191, 0.16);
+  --paper-top: #111915;
+  --paper-bottom: #0c110f;
+  --paper-solid: #101713;
+  --paper-edge: #1f2a24;
+  --paper-dot: rgba(239, 243, 240, 0.055);
+  --paper-rule: #233029;
+  --paper-cell: #1a231e;
+  --paper-cell-edge: rgba(255, 255, 255, 0.035);
+  --paper-cell-radius: 6px;
+  --paper-letter: #eff3f0;
+  --paper-num: #8a978f;
+  --paper-active: #0f3a33;
+  --paper-cursor: #f5c84c;
+  --paper-cursor-ink: #14110a;
   --paper-solved: #5eead4;
-  --paper-grain: 0.07;
-  --paper-ring: rgba(210, 160, 90, 0.13);
+  --paper-hover: rgba(239, 243, 240, 0.04);
+  position: relative;
+  isolation: isolate;
+  padding: 16px 18px 20px;
+  border-radius: 16px;
+  background:
+    radial-gradient(circle, var(--paper-dot) 1px, transparent 1.5px) 0 0 / 18px 18px,
+    linear-gradient(180deg, var(--paper-top), var(--paper-bottom));
+  box-shadow: inset 0 0 0 1px var(--paper-edge), 0 20px 50px rgba(0, 0, 0, 0.35);
 }
 :root[data-theme='light'] .game.crossword {
-  --paper: #f6f1e4;
-  --paper-edge: #ddd4bf;
-  --paper-cell: #fffdf7;
-  --paper-ink: #2b2b2b;
-  --paper-letter: #1a1a1a;
-  --paper-num: #5c5546;
-  --paper-active: #d9f7f1;
+  --paper-top: #fcfbf7;
+  --paper-bottom: #f6f3ea;
+  --paper-solid: #fbfaf5;
+  --paper-edge: #e5e0d2;
+  --paper-dot: rgba(10, 14, 12, 0.07);
+  --paper-rule: #e4dfd1;
+  --paper-cell: #ffffff;
+  --paper-cell-edge: #22262a;
+  --paper-cell-radius: 2px;
+  --paper-letter: #121212;
+  --paper-num: #565b57;
+  --paper-active: #d3f4ee;
+  --paper-cursor: #ffd95a;
+  --paper-cursor-ink: #121212;
   --paper-solved: #0f766e;
-  --paper-grain: 0.05;
-  --paper-ring: rgba(140, 95, 40, 0.16);
+  --paper-hover: rgba(10, 14, 12, 0.04);
+  box-shadow: inset 0 0 0 1px var(--paper-edge), 0 12px 32px rgba(60, 45, 20, 0.08);
 }
-.crossword-sheet { position: relative; margin: 60px 22px 50px; padding: 18px 14px; isolation: isolate; }
-/* The sheet itself sits a touch askew behind the grid, so the letters stay straight and sharp. */
-.crossword-sheet::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: 6px;
-  background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .45 0 0 0 0 .35 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),
-    var(--paper);
-  background-blend-mode: soft-light, normal;
-  box-shadow: inset 0 0 0 1px var(--paper-edge), 0 18px 40px rgba(0, 0, 0, 0.45), 0 2px 0 var(--paper-edge);
-  transform: rotate(-0.8deg);
+
+/* Bright teal is too faint as text on newsprint: labels take a deeper ink there. */
+:root[data-theme='light'] .game.crossword :is(.crossword-active-label, .crossword-clue-num),
+:root[data-theme='light'] .crossword-sheet .crossword-cell.is-peek .crossword-letter { color: var(--paper-solved); }
+
+/* The clue bar and clue list are printed on the same page: rules, not cards. */
+.game.crossword .crossword-active {
+  border-radius: 10px;
+  background: var(--paper-solid);
+  box-shadow: inset 3px 0 0 var(--c), inset 0 0 0 1px var(--paper-rule), 0 6px 16px rgba(0, 0, 0, 0.18);
 }
-/* A faint coffee ring on the paper's corner: lived-in, never over the cells' text (it sits under them). */
-.crossword-sheet::after {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  right: -18px;
-  bottom: 26%;
-  width: 92px;
-  height: 92px;
-  border-radius: 50%;
-  background: radial-gradient(circle, transparent 58%, var(--paper-ring) 61%, transparent 64%, transparent 68%, var(--paper-ring) 70%, transparent 73%);
-  pointer-events: none;
+.game.crossword .crossword-progress { background: var(--paper-rule); }
+.game.crossword .crossword-clues-title { padding-bottom: 6px; border-bottom: 1px solid var(--paper-rule); }
+.game.crossword .crossword-clue-list { gap: 1px; }
+.game.crossword .crossword-clue { border-radius: 8px; padding: 7px 10px; background: transparent; box-shadow: none; }
+.game.crossword .crossword-clue:hover { background: var(--paper-hover); box-shadow: none; }
+.game.crossword .crossword-clue.is-active-entry { background: var(--paper-active); box-shadow: inset 3px 0 0 var(--c); }
+.game.crossword .crossword-clue.is-solved-entry { color: var(--fg-3); }
+@media (min-width: 761px) {
+  .game.crossword .crossword-clues { padding-left: 16px; border-left: 1px solid var(--paper-rule); }
 }
-:root[data-theme='light'] .crossword-sheet::before { box-shadow: inset 0 0 0 1px var(--paper-edge), 0 14px 30px rgba(60, 45, 20, 0.16), 0 2px 0 var(--paper-edge); }
-.crossword-sheet .crossword-grid-wrap { padding: 2px; }
+
+/* The grid: tiles on the page, room around it for the pals. */
+.crossword-sheet { position: relative; margin: 56px 18px 46px; padding: 4px; }
+.crossword-sheet .crossword-grid-wrap { padding: 2px; scrollbar-width: thin; scrollbar-color: var(--paper-rule) transparent; }
 .crossword-sheet .crossword-cell {
-  border-radius: 2px;
+  border-radius: var(--paper-cell-radius);
   background: var(--paper-cell);
-  box-shadow: inset 0 0 0 1.5px var(--paper-ink);
+  box-shadow: inset 0 0 0 1px var(--paper-cell-edge), 0 1px 0 rgba(0, 0, 0, 0.3);
   color: var(--paper-letter);
   font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
   font-weight: 700;
 }
+:root[data-theme='light'] .crossword-sheet .crossword-cell { box-shadow: inset 0 0 0 1.5px var(--paper-cell-edge); }
 .crossword-sheet .crossword-num { color: var(--paper-num); font-family: var(--font-sans); }
 .crossword-sheet .crossword-cell.is-active-word { background: var(--paper-active); }
-.crossword-sheet .crossword-cell.is-active { background: var(--paper-active); box-shadow: inset 0 0 0 2.5px var(--c); }
-.crossword-sheet .crossword-cell.is-solved { background: var(--paper-cell); color: var(--paper-solved); box-shadow: inset 0 0 0 1.5px var(--paper-ink); }
+.crossword-sheet .crossword-cell.is-active { background: var(--paper-cursor); color: var(--paper-cursor-ink); }
+.crossword-sheet .crossword-cell.is-active .crossword-num { color: var(--paper-cursor-ink); }
+.crossword-sheet .crossword-cell.is-solved { color: var(--paper-solved); }
 .crossword-sheet .crossword-cell.is-wrong { background: var(--bad-bg); color: var(--bad-ink); }
 .crossword-sheet .crossword-cell.is-peek .crossword-letter { color: var(--c); }
+/* A faint coffee ring by the light page's corner; it sits under the tiles. */
+:root[data-theme='light'] .crossword-sheet::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  right: -26px;
+  bottom: 22%;
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  background: radial-gradient(circle, transparent 58%, rgba(140, 95, 40, 0.14) 61%, transparent 64%, transparent 68%, rgba(140, 95, 40, 0.14) 70%, transparent 73%);
+  pointer-events: none;
+}
 
 /* ---- The pals: small characters sitting on and peeking around the sheet. ---- */
 .crossword-pals { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
@@ -260,12 +297,12 @@
 .pal-boot { fill: #4a3b2c; }
 .pal-shadow { fill: rgba(0, 0, 0, 0.28); }
 .pal-ink { fill: #15130f; }
-:root:not([data-theme="light"]) .pal-ink { fill: #0b0a08; stroke: #4b4436; stroke-width: 0.8; }
+:root:not([data-theme="light"]) .pal-ink { fill: #070908; stroke: #7f8c84; stroke-width: 1.1; }
 .pal-mouth { fill: none; stroke: #fff; stroke-width: 1.4; stroke-linecap: round; }
 .pal-stem { fill: #f4efe4; }
 .pal-dot { fill: #fff7ea; }
 .pal-lens { fill: rgba(180, 230, 255, 0.35); stroke: #8d6e4c; stroke-width: 2; }
-.pal-tile-face { fill: var(--paper-cell); stroke: var(--paper-ink); stroke-width: 1.2; }
+.pal-tile-face { fill: var(--paper-cell); stroke: var(--paper-num); stroke-width: 1.2; }
 .pal-tile-letter { font: 700 10px/1 'Iowan Old Style', Georgia, serif; fill: var(--paper-letter); }
 
 /* Near the pointer they perk up; on a solve they jump; a wrong Check makes them wince. */
@@ -283,13 +320,14 @@
 
 /* Narrow screens: two pals, smaller, and nothing hanging off the side. */
 @media (max-width: 560px) {
-  .crossword-sheet { margin: 50px 2px 44px; padding: 12px 8px; }
+  .main > .game.crossword { width: calc(100% + 24px); max-width: none; margin-inline: -12px; padding: 12px 10px 16px; border-radius: 12px; }
+  .crossword-sheet { margin: 50px 0 44px; padding: 2px; }
   .pal { width: 36px; }
   .pal-pencil { top: -46px; }
   .pal-tile { bottom: -42px; }
   .pal-glass, .pal-blot { display: none; }
   .pal-shroom { width: 26px; bottom: -24px; }
-  .crossword-sheet::after { display: none; }
+  :root[data-theme='light'] .crossword-sheet::after { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pal, .pal.is-near, .pal.is-cheer, .is-worried .pal { animation: none; }
