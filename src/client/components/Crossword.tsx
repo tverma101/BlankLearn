@@ -767,6 +767,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
           activeEntryCells.has(key) ? 'is-active-word' : '',
           isActive ? 'is-active' : '',
           wrongCells.has(key) ? 'is-wrong' : '',
+          filled.get(key) ? 'is-filled' : '',
           revealedCells.has(key) ? 'is-revealed' : '',
           solvedCellKeys.has(key) ? 'is-solved' : '',
           flashKeys.has(key) ? 'is-flash' : '',
@@ -877,40 +878,40 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
         </div>
         <div className="crossword-layout">
           <div className="crossword-play-col">
-            <div className="crossword-sheet">
-            <CrosswordPals cheer={cheers} tile={palTile} worried={worried} />
-            <div className="crossword-grid-wrap" style={{ '--cw-grid-min': gridStyle.minWidth, '--cw-ratio': puzzle.width / puzzle.height } as CSSProperties}>
-              <div
-                className="crossword-grid"
-                role="group"
-                aria-label="Crossword grid"
-                style={gridStyle}
-                onKeyUp={(event) => {
-                  if (event.key === ' ') event.preventDefault();
-                }}
-              >
-                {gridPositions(false)}
+            <div className="crossword-sheet" style={{ '--cw-grid-min': gridStyle.minWidth, '--cw-ratio': puzzle.width / puzzle.height } as CSSProperties}>
+              <CrosswordPals cheer={cheers} tile={palTile} worried={worried} />
+              <div className="crossword-grid-wrap">
+                <div
+                  className="crossword-grid"
+                  role="group"
+                  aria-label="Crossword grid"
+                  style={gridStyle}
+                  onKeyUp={(event) => {
+                    if (event.key === ' ') event.preventDefault();
+                  }}
+                >
+                  {gridPositions(false)}
+                </div>
+                {/* One hidden input takes phone keystrokes, so the mobile keyboard opens on a tap. */}
+                <input
+                  ref={inputRef}
+                  type="text"
+                  className="crossword-input"
+                  aria-label="Crossword letter input"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  tabIndex={-1}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    event.currentTarget.value = '';
+                    if (!value) return;
+                    const ch = [...value.normalize('NFC')].pop();
+                    if (ch) typeLetter(ch);
+                  }}
+                />
               </div>
-              {/* One hidden input takes phone keystrokes, so the mobile keyboard opens on a tap. */}
-              <input
-                ref={inputRef}
-                type="text"
-                className="crossword-input"
-                aria-label="Crossword letter input"
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                tabIndex={-1}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-                  event.currentTarget.value = '';
-                  if (!value) return;
-                  const ch = [...value.normalize('NFC')].pop();
-                  if (ch) typeLetter(ch);
-                }}
-              />
-            </div>
             </div>
             <div className="crossword-controls" ref={controlsRef}>
               <button type="button" className="btn btn-outline" onClick={check}>
