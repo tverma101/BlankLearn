@@ -36,7 +36,7 @@ const action = (over: Partial<ActionRecord>): ActionRecord => ({
 
 describe('work log summary', () => {
   it('formats durations in words', () => {
-    expect(formatWorkMs(0)).toBe('under a second');
+    expect(formatWorkMs(0)).toBe('1s');
     expect(formatWorkMs(9000)).toBe('9s');
     expect(formatWorkMs(64_000)).toBe('1m 4s');
   });
@@ -75,7 +75,9 @@ describe('WorkLog', () => {
     expect(screen.getByText('Create set “Cells” with 12 cards')).toBeTruthy();
     expect(screen.getByText('Read note “Lecture 3”')).toBeTruthy();
     // Reasoning stays behind its own toggle inside the expanded log.
-    fireEvent.click(screen.getByRole('button', { name: /^Thought for 4s/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Thought$/ }));
+    // No per-step or thinking durations: only the turn's one total.
+    expect(screen.queryByText(/under a second|Thought for/)).toBeNull();
     expect(screen.getByText('First the cells.')).toBeTruthy();
     // Keyboard: the toggle is a real button, so Enter activates it.
     fireEvent.keyDown(toggle, { key: 'Enter' });

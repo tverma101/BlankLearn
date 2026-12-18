@@ -130,6 +130,12 @@ export type AskRequest = {
    * slides or tricks from it. Nothing is sent until a choice or a message.
    */
   make?: boolean;
+  /**
+   * A ready-made request shown as one removable "Suggested prompt" chip, not
+   * pasted into the box: the learner can type their own words beside it or
+   * press × to drop it. Its full text goes to the model; the chat shows the label.
+   */
+  suggestion?: { label: string; text: string };
 };
 
 type Props = {
@@ -356,7 +362,22 @@ const MessageRow = memo(
         <article className={`chat-msg is-user${props.dimmed ? ' is-rewording' : ''}`} aria-label="You">
           {m.images?.map((img) => <ChatImageThumb key={img.id} image={img} />)}
           {m.audio?.map((clip) => <ChatAudioClip key={clip.id} clip={clip} />)}
-          {m.content && <p className="chat-user-text">{m.content}</p>}
+          {m.display ? (
+            <>
+              {m.display.text && <p className="chat-user-text">{m.display.text}</p>}
+              {m.display.chips.length > 0 && (
+                <ul className="as-chips chat-user-chips" aria-label="Sent with this message">
+                  {m.display.chips.map((chip) => (
+                    <li key={chip} className="as-chip">
+                      <span className="as-chip-text">{chip}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : (
+            m.content && <p className="chat-user-text">{m.content}</p>
+          )}
           {props.showReword && (
             <button type="button" className="btn btn-link btn-sm chat-reword" onClick={() => h.reword()}>
               Edit
@@ -469,7 +490,6 @@ const MessageRow = memo(
               Try again
             </button>
           )}
-          {m.model && <span className="meta chat-model">{m.model}</span>}
         </div>
       </article>
     );
@@ -611,6 +631,18 @@ export default function Assistant({
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   /** Context from a study screen (a card, a missed answer), sent with the next message unless removed. */
   const [context, setContext] = useState<AskContext | null>(kept.context);
+  const [suggestion, setSuggestion] = useState<{ label: string; text: string } | null>(null);
+  /**
+   * What a send carries: the suggested prompt, the typed words and any
+   * context go to the model as one message, while the chat shows only the
+   * typed words and a chip for each of the others (never pasted Markdown).
+   */
+  const outgoing = (words: string, ctx: AskContext | null = context, sug = suggestion): { text: string; display?: ChatMessage['display'] } => {
+    const typed = words.trim();
+    const text = [sug?.text ?? '', withContext(typed, ctx)].filter((part) => part.trim()).join('\n\n');
+    const chips = [sug ? `Suggested prompt: ${sug.label}` : '', ctx?.label ?? ''].filter(Boolean);
+    return chips.length ? { text, display: { text: typed, chips } } : { text };
+  };
   /** Tool calls in the reply being written. */
   const [live, setLive] = useState<ActionRecord[]>([]);
   /** Writes waiting for the learner, by call id (only when confirmSaves is on). */
@@ -803,7 +835,7 @@ export default function Assistant({
   /** The snapshot this chat carries: the frozen one, or what a first send would capture now. */
   const memorySnapshotText = active.memorySnapshot ?? buildSnapshot(memoryState);
   const memoryPromptNow = memoryOn ? buildMemoryPromptFromSnapshot(memorySnapshotText, memoryWriteOn) : '';
-  const asked = withContext(draft, context).trim();
+  const asked = outgoing(draft).text.trim();
   const useTools = Boolean(tools) && resolved ? toolSupport(resolved.connection, resolved.model) : false;
   // The public Pollinations endpoint has a small prompt budget. Spend it on
   // the learner’s question and any material they chose to attach.
@@ -1287,7 +1319,8 @@ export default function Assistant({
     history: ChatMessage[] = messages,
     notes = attachedNotes,
     images: ChatImageRef[] = [],
-    audio: ChatAudioRef[] = []
+    audio: ChatAudioRef[] = [],
+    display?: ChatMessage['display']
   ) => {
     const content = text.trim();
     // Media attached in the references panel travels with this message only (never saved with it).
@@ -1312,7 +1345,7 @@ export default function Assistant({
     if (!choice) setChoice(sentChoice);
     const next: ChatMessage[] = [
       ...history,
-      { role: 'user', content, at: Date.now(), ...(images.length ? { images } : {}), ...(audio.length ? { audio } : {}) }
+      { role: 'user', content, at: Date.now(), ...(images.length ? { images } : {}), ...(audio.length ? { audio } : {}), ...(display ? { display } : {}) }
     ];
     if (images.length) setPendingImages([]);
     if (audio.length) setPendingAudio([]);
@@ -1561,6 +1594,7 @@ export default function Assistant({
     if (request.tutor) setTutor(true);
     setDraft(request.text);
     setContext(request.context ?? folderContext);
+    setSuggestion(request.suggestion ?? null);
     inputRef.current?.focus();
     if (request.auto) {
       const note = request.noteId ? noteStore.get(request.noteId) : null;
@@ -1575,9 +1609,11 @@ export default function Assistant({
             : deck
               ? { title: deck.title, sourceMarkdown: deckSourceText(deck) }
               : undefined;
-      const text = withContext(request.text, request.context ?? null);
+      const { text, display } = outgoing(request.text, request.context ?? null, request.suggestion ?? null);
+      setContext(null);
+      setSuggestion(null);
       // Next frame: the attachment and tutor state above have settled into send's closure.
-      requestAnimationFrame(() => void sendRef.current(text, undefined, sendNotes));
+      requestAnimationFrame(() => void sendRef.current(text, undefined, sendNotes, [], [], display));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request, sets]);
@@ -1586,7 +1622,7 @@ export default function Assistant({
     ready &&
     streaming === null &&
     !readingAudio &&
-    (draft.trim() !== '' || context !== null || pendingImages.length > 0 || pendingAudio.length > 0 || hasTurnMedia(turnMediaOf(sentReferences))) &&
+    (draft.trim() !== '' || context !== null || suggestion !== null || pendingImages.length > 0 || pendingAudio.length > 0 || hasTurnMedia(turnMediaOf(sentReferences))) &&
     !estimate?.over;
   /** Drop not-yet-sent pictures and/or clips and free their stored bytes. */
   const detachAllPending = (kinds: { images: boolean; audio: boolean } = { images: true, audio: true }) => {
@@ -1718,11 +1754,12 @@ export default function Assistant({
       return;
     }
     setMediaBlocked(null);
-    const typed = withContext(draft, context);
+    const { text: typed, display } = outgoing(draft);
     // A source with no words of its own still becomes a transcript note, study notes, cards and a quiz.
     const text = typed.trim() ? typed : hasTurnMedia(turnMediaOf(sentReferences)) ? MEDIA_ASK_PROMPT : typed;
     setContext(null);
-    void send(text, threadSoFar, undefined, refs, clips);
+    setSuggestion(null);
+    void send(text, threadSoFar, undefined, refs, clips, display);
   };
 
   /**
@@ -1753,9 +1790,11 @@ export default function Assistant({
     }
     setMediaBlocked(null);
     setMakeOpen(false);
-    const typed = withContext(text, context);
+    const { text: typed } = outgoing(text, context, null);
+    const display: ChatMessage['display'] = { text: QUICK_MAKE.find((q) => q.id === id)?.label ?? '', chips: [context?.label ?? ''].filter(Boolean) };
     setContext(null);
-    void send(typed, threadSoFar, undefined, refs, clips);
+    setSuggestion(null);
+    void send(typed, threadSoFar, undefined, refs, clips, display);
   };
 
   const quickMakeChips = (
@@ -1861,6 +1900,7 @@ export default function Assistant({
       setEditing(null);
       setError(null);
       setContext(null);
+      setSuggestion(null);
       setChoice(null);
       setThreads((list) => list.map((c) => (c.id === activeId ? { ...c, model: null } : c)));
       return;
@@ -1887,6 +1927,7 @@ export default function Assistant({
     setRewording(null);
     setError(null);
     setContext(null);
+    setSuggestion(null);
     setHistoryOpen(false);
   };
 
@@ -1908,6 +1949,7 @@ export default function Assistant({
     setRewording(null);
     setError(null);
     setContext(null);
+    setSuggestion(null);
     setHistoryOpen(false);
     setRenameId(null);
     setDeleteId(null);
@@ -2438,7 +2480,7 @@ export default function Assistant({
           {overageMessage(estimate)}
         </p>
       )}
-      {(attached || attachedNote || attachedQuiz || attachedDeck || context || tutorOn || rewording !== null) && (
+      {(attached || attachedNote || attachedQuiz || attachedDeck || context || suggestion || tutorOn || rewording !== null) && (
         <ul className="as-chips" aria-label="Sent with your message">
           {rewording !== null && (
             <li className="as-chip">
@@ -2456,6 +2498,14 @@ export default function Assistant({
               </button>
             </li>
           )}
+          {suggestion && (
+            <li className="as-chip as-chip-suggestion" title={suggestion.text}>
+              <span className="as-chip-text">Suggested prompt: {suggestion.label}</span>
+              <button type="button" className="as-chip-x" aria-label="Remove the suggested prompt" onClick={() => setSuggestion(null)}>
+                ×
+              </button>
+            </li>
+          )}
           {tutorOn && (
             <li className="as-chip">
               <span className="as-chip-text">Tutor mode: questions, not answers</span>
@@ -2466,8 +2516,8 @@ export default function Assistant({
           )}
           {attached && (
             <li className="as-chip">
-              <span className="as-chip-text">Notes: {attached.title}</span>
-              <button type="button" className="as-chip-x" aria-label={`Don't send the notes “${attached.title}”`} onClick={() => setAttachedId('')}>
+              <span className="as-chip-text">Set: {attached.title}</span>
+              <button type="button" className="as-chip-x" aria-label={`Don't send the set “${attached.title}”`} onClick={() => setAttachedId('')}>
                 ×
               </button>
             </li>
@@ -2556,7 +2606,7 @@ export default function Assistant({
               className="btn btn-primary btn-sm"
               // With no words and nothing the model can take, there is nothing left to send.
               disabled={
-                withContext(draft, context).trim() === '' &&
+                outgoing(draft).text.trim() === '' &&
                 (mediaBlocked.images || pendingImages.length === 0) &&
                 (mediaBlocked.audio || pendingAudio.length === 0)
               }
@@ -2566,9 +2616,10 @@ export default function Assistant({
                 const clips = kinds.audio ? [] : pendingAudioRef.current;
                 detachAllPending(kinds);
                 setMediaBlocked(null);
-                const text = withContext(draft, context);
+                const { text, display } = outgoing(draft);
                 setContext(null);
-                void send(text, threadSoFar, undefined, images, clips);
+                setSuggestion(null);
+                void send(text, threadSoFar, undefined, images, clips, display);
               }}
             >
               {mediaBlocked.images && mediaBlocked.audio ? 'Send without them' : mediaBlocked.images ? 'Send without pictures' : 'Send without audio'}

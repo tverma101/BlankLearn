@@ -403,7 +403,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 onGoReview={openReview}
                 onGoAsk={() => goTo('ask')}
                 onGoHome={() => goTo('home')}
-                onAskMake={hasAi ? ({ text, setId, context, ...attach }) => askAi(text, setId, context, { auto: true, ...attach }) : undefined}
+                onAskMake={hasAi ? ({ text, setId, context, ...attach }) => askAi(text, setId, context, attach) : undefined}
                 onSetUpAi={() => openSettings('ai')}
               />
             )}

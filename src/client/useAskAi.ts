@@ -63,7 +63,7 @@ export function useAskAi(deps: UseAskAiDeps) {
       text: string,
       setId: string | null,
       context?: AskContext,
-      opts?: { auto?: boolean; tutor?: boolean; noteId?: string; quizId?: string; deckId?: string; folderId?: string; make?: boolean }
+      opts?: { auto?: boolean; tutor?: boolean; noteId?: string; quizId?: string; deckId?: string; folderId?: string; make?: boolean; suggestion?: { label: string; text: string } }
     ) => {
       askRequestId.current += 1;
       setAskRequest({ id: askRequestId.current, text, setId, context, ...opts });

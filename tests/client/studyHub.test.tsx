@@ -101,8 +101,8 @@ describe('Study hub AI box', () => {
     expect(onAskMake).toHaveBeenCalledTimes(1);
     const request = onAskMake.mock.calls[0]![0];
     expect(request.setId).toBe(set.id);
-    expect(request.text).toMatch(/create_set/);
-    expect(request.text).toMatch(/Focus on: only terms 1 to 3$/);
+    expect(request.suggestion).toMatchObject({ label: 'Make a clean flashcard set', text: expect.stringMatching(/create_set/) });
+    expect(request.text).toBe('Focus on: only terms 1 to 3');
   });
 
   it('points to Settings instead while no AI model is connected, and studying still works', async () => {
@@ -119,7 +119,7 @@ describe('Study hub AI box', () => {
     const request = aiMakeRequest({ kind: 'folder', folderId: 'bio' }, '', folders, () => '');
     expect(request).toMatchObject({ setId: null, folderId: 'bio', context: { label: 'Folder: Biology' } });
     expect(request.context?.text).toContain('id bio');
-    expect(request.text).toMatch(/Save it in that folder\.$/);
+    expect(request.suggestion.text).toMatch(/Save it in that folder\.$/);
   });
 
   it('hands Ask AI the sample text when the sample is not a saved set', async () => {

@@ -22,6 +22,44 @@ type PositionedNode = {
   children?: PositionedNode[];
 };
 
+type MdNode = { type: string; value?: string; url?: string; children?: MdNode[] };
+
+const BARE_ROUTE = /#\/(?:set|note|quiz|deck|folder)\/[A-Za-z0-9_-]+(?:\/[a-z-]+)?/g;
+const ROUTE_LABEL: Record<string, string> = { set: 'Open set', note: 'Open note', quiz: 'Open quiz', deck: 'Open presentation', folder: 'Open folder' };
+
+/**
+ * A reply that names an app screen as bare text ("Saved set: #/set/ab12/flashcards")
+ * gets a link the learner can press instead of a raw hash. Code and existing
+ * links are left alone, and only routes the app can open are linked.
+ */
+const remarkBareRoutes = () => (tree: MdNode) => {
+  const walk = (node: MdNode) => {
+    if (!node.children || node.type === 'link' || node.type === 'linkReference') return;
+    const next: MdNode[] = [];
+    for (const child of node.children) {
+      if (child.type !== 'text' || !child.value || !child.value.includes('#/')) {
+        walk(child);
+        next.push(child);
+        continue;
+      }
+      const value = child.value;
+      let last = 0;
+      for (const match of value.matchAll(BARE_ROUTE)) {
+        const href = match[0];
+        const at = match.index ?? 0;
+        if (!internalRoute(href)) continue;
+        if (at > last) next.push({ type: 'text', value: value.slice(last, at) });
+        const kind = href.split('/')[1] ?? 'set';
+        next.push({ type: 'link', url: href, children: [{ type: 'text', value: ROUTE_LABEL[kind] ?? 'Open' }] });
+        last = at + href.length;
+      }
+      if (last < value.length) next.push({ type: 'text', value: value.slice(last) });
+    }
+    node.children = next;
+  };
+  walk(tree);
+};
+
 /** Attach source positions to the text the learner can click in a note. */
 const markdownSourcePositions = () => (tree: PositionedNode) => {
   const walk = (node: PositionedNode) => {
@@ -95,7 +133,7 @@ export default function Markdown({ text, live = false, images = false, sourcePos
     <MarkdownSourceContext.Provider value={source}>
       <div className="chat-md">
         <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkMath]}
+          remarkPlugins={[remarkGfm, remarkMath, remarkBareRoutes]}
           rehypePlugins={sourcePositions && source.text === text ? [rehypeKatex, markdownSourcePositions] : [rehypeKatex]}
           components={images ? withImages : components}
           urlTransform={(url) => (url.startsWith('media:') ? url : defaultUrlTransform(url))}

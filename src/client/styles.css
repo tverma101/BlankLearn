@@ -2037,6 +2037,11 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .refs-sets { display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
 .refs-check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .refs-paste { width: 100%; resize: vertical; }
+.refs-drop { align-items: center; padding: 14px 10px; border: 1px dashed var(--line-strong, var(--line)); text-align: center; transition: background-color 120ms, border-color 120ms; }
+.refs-drop.is-dragging { border-color: var(--accent); background: var(--card-strong); }
+.refs-drop-title { margin: 0; font-weight: 600; font-size: 13px; }
+.refs-drop-actions { justify-content: center; }
+.refs-paste-box { align-items: flex-end; }
 .refs-error { margin: 0; padding: 6px 8px; }
 .as-storage { margin: 8px 12px 0; }
 .as-history { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); max-height: 45vh; overflow-y: auto; }
@@ -2080,6 +2085,9 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .as-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; padding: 0; list-style: none; }
 .as-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; padding: 2px 2px 2px 8px; font-size: 12px; color: var(--fg-2); background: var(--card-strong); }
 .as-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-chip-suggestion { color: var(--fg); box-shadow: inset 2px 0 0 var(--accent); }
+.chat-user-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; justify-content: flex-end; }
+.chat-user-chips .as-chip { padding-right: 8px; }
 .as-chip-x { flex: none; width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: var(--fg-3); font-size: 14px; line-height: 1; cursor: pointer; }
 .as-chip-x:hover, .as-chip-x:focus-visible { color: var(--fg); background: var(--card); }
 .as-bar .model-picker, .as-bar .model-combo { min-width: 0; flex: 0 1 auto; }
