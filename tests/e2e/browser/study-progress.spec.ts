@@ -63,6 +63,36 @@ test('an exam date on the set page produces a revision plan', async ({ page }) =
   await expect(page.locator('.exam-ok')).toContainText(/\/day average/);
 });
 
+test('past exam dates are rejected on sets and folders (#386)', async ({ page }) => {
+  const { setId } = await createSetViaHome(page);
+  await page.goto(`/${setHash(setId)}`);
+  const date = page.getByLabel('Exam date', { exact: true });
+  await date.fill('2020-01-01');
+  await expect(date).toHaveValue('');
+  await expect(page.getByRole('alert')).toContainText('Choose today or a future exam date.');
+  const today = await date.getAttribute('min');
+  expect(today).toBeTruthy();
+  await date.fill(today!);
+  await page.reload();
+  await expect(date).toHaveValue(today!);
+  await date.fill('');
+
+  await page.getByLabel('Folder', { exact: true }).selectOption({ label: 'New folder…' });
+  await page.getByLabel('New folder name').fill('Biology');
+  await page.getByRole('button', { name: 'Create folder' }).click();
+  await page.goto('/#/library');
+  await page.getByRole('button', { name: /Biology/ }).first().click();
+  const folderDate = page.getByLabel('Folder exam date');
+  await folderDate.fill('2020-01-01');
+  await expect(folderDate).toHaveValue('');
+  await expect(page.getByRole('alert')).toContainText('Choose today or a future exam date.');
+  await page.reload();
+  await expect(folderDate).toHaveValue('');
+  await page.goto(`/${setHash(setId)}`);
+  await expect(date).toHaveValue('');
+  await expect(page.getByText(/Exam day has arrived/)).toHaveCount(0);
+});
+
 test('the difficulty choice persists into the blanks hints', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await openMode(page, setId, 'blanks');

@@ -65,17 +65,26 @@ export function todayInputValue(now = new Date()): string {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
+export const PAST_EXAM_DATE_MESSAGE = 'Choose today or a future exam date.';
+
+/** Validate a new or active plan without changing historical dates in saved data. */
+export function activeExamDate(value: unknown, today = todayInputValue()): string | undefined {
+  const date = validExamDate(value);
+  return date && date >= today ? date : undefined;
+}
+
 /** The effective exam settings for a set: its own first, then the nearest folder above it. */
 export function examSettingsForSet(
   set: { examDate?: string; examCapacity?: number; folderId?: string | null },
-  folders: readonly Folder[]
+  folders: readonly Folder[],
+  today = todayInputValue()
 ): ExamSettings & { inheritedFrom?: string } {
-  let examDate = validExamDate(set.examDate);
+  let examDate = activeExamDate(set.examDate, today);
   let examCapacity = validExamCapacity(set.examCapacity);
   let inheritedFrom: string | undefined;
   if ((!examDate || !examCapacity) && set.folderId) {
     for (const folder of [...pathOf(folders, set.folderId)].reverse()) {
-      const folderDate = validExamDate(folder.examDate);
+      const folderDate = activeExamDate(folder.examDate, today);
       const folderCapacity = validExamCapacity(folder.examCapacity);
       if (!examDate && folderDate) {
         examDate = folderDate;

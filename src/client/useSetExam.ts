@@ -1,4 +1,4 @@
-import { examSettingsForSet, validExamCapacity, validExamDate } from './exam';
+import { examSettingsForSet, validExamCapacity, activeExamDate } from './exam';
 import type { Folder } from './folders';
 import type { RecentQuiz } from './recent';
 
@@ -19,7 +19,7 @@ export function useSetExam(recent: readonly RecentQuiz[], openSetId: string | nu
         const next = { ...row };
         if (change.examDate === null) delete next.examDate;
         else {
-          const examDate = validExamDate(change.examDate);
+          const examDate = activeExamDate(change.examDate);
           if (examDate) next.examDate = examDate;
         }
         if (change.examCapacity === null) delete next.examCapacity;

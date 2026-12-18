@@ -29,7 +29,7 @@ import type { ImportedCardGroup, ImportedNoteFile } from '../importFiles';
 import { quizStore, type Quiz } from '../quizzes';
 import { deckStore, deckText, type Deck } from '../decks';
 import { activeReviewItems, dueCount, quizDueCount, quizzesDueCount } from '../progress';
-import { DEFAULT_EXAM_CAPACITY, MAX_EXAM_CAPACITY, todayInputValue, validExamCapacity, validExamDate } from '../exam';
+import { DEFAULT_EXAM_CAPACITY, MAX_EXAM_CAPACITY, PAST_EXAM_DATE_MESSAGE, activeExamDate, todayInputValue, validExamCapacity } from '../exam';
 import { loadRecent, type RecentQuiz } from '../recent';
 import { loadProgress } from '../studyStore';
 import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
@@ -222,6 +222,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   // While focused, the Reviews/day field shows the learner's draft (even an
   // empty or unfinished one); the stored value returns on blur.
   const [capacityDraft, setCapacityDraft] = useState<string | null>(null);
+  const [examDateErrorFolder, setExamDateErrorFolder] = useState<string | null>(null);
   const [capacityFocused, setCapacityFocused] = useState(false);
   useEffect(() => {
     setCapacityFocused(false);
@@ -269,7 +270,7 @@ export default function LibraryPage(props: LibraryPageProps) {
       const next = { ...folder };
       if (change.examDate === null) delete next.examDate;
       else {
-        const examDate = validExamDate(change.examDate);
+        const examDate = activeExamDate(change.examDate);
         if (examDate) next.examDate = examDate;
       }
       if (change.examCapacity === null) delete next.examCapacity;
@@ -1004,7 +1005,13 @@ export default function LibraryPage(props: LibraryPageProps) {
                 type="date"
                 min={todayInputValue()}
                 value={currentFolder.examDate ?? ''}
-                onChange={(event) => changeFolderExam({ examDate: event.target.value || null })}
+                aria-invalid={examDateErrorFolder === currentFolder.id || undefined}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  const invalid = !!value && !activeExamDate(value);
+                  setExamDateErrorFolder(invalid ? currentFolder.id : null);
+                  if (!invalid) changeFolderExam({ examDate: value || null });
+                }}
               />
             </label>
             <label>
@@ -1033,7 +1040,10 @@ export default function LibraryPage(props: LibraryPageProps) {
               />
             </label>
           </div>
-          {currentFolder.examDate && <p className="meta">Sets in this folder use it unless they have their own exam date.</p>}
+          {examDateErrorFolder === currentFolder.id && <p className="field-error" role="alert">{PAST_EXAM_DATE_MESSAGE}</p>}
+          {currentFolder.examDate && <p className="meta">{activeExamDate(currentFolder.examDate)
+            ? 'Sets in this folder use it unless they have their own exam date.'
+            : 'This exam date has passed and is not used for study plans.'}</p>}
         </div>
       )}
       {props.importOpen && (
