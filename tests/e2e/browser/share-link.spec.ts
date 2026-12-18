@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
 import { seedLibrary, SEED } from './helpers';
-import { extractCardFacts } from '../../../src/core/facts';
 import { encodeShareItem } from '../../../src/client/share';
 
 /**
@@ -84,23 +83,26 @@ test('shares a set by link; a fresh context previews, saves a copy and studies i
 
 test('a fresh signed-out copy preserves added, corrected and removed cards after reload', async ({ page }) => {
   await seedLibrary(page);
-  const markdown = '# Photosynthesis set\n\n- **Chlorophyll**: absorbs sunlight\n- **Glucose**: stores energy\n- **Oxygen**: released from water';
-  const cards = extractCardFacts(markdown).cards;
-  const first = cards.find((card) => card.term === 'Chlorophyll');
-  const removed = cards.find((card) => card.term === 'Oxygen');
-  if (!first || !removed) throw new Error('Expected source-derived fixture cards');
-  await page.evaluate(({ setId, first, removed }) => {
-    localStorage.setItem(`blanklearn:set:v1:${setId}`, JSON.stringify({
-      edits: {
-        changed: { [first]: { term: 'Chlorophyll', definition: 'Corrected study text' } },
-        deleted: [removed],
-        added: [{ term: 'Thylakoid', definition: 'Membranous compartment' }]
-      },
-      starred: [first]
-    }));
-  }, { setId: SEED.setId, first: first.id, removed: removed.id });
   await page.goto(`/#/set/${SEED.setId}`);
-  await expect(page.getByText('Thylakoid', { exact: true })).toBeVisible();
+  const cards = page.locator('.set-cards');
+  await expect(cards.getByRole('button', { name: 'Edit Oxygen' })).toBeVisible();
+
+  // Persist changes through the real editor; the study store can use IndexedDB.
+  await cards.getByRole('button', { name: 'Star Chlorophyll' }).click();
+  await cards.getByRole('button', { name: 'Edit Chlorophyll' }).click();
+  await cards.getByRole('textbox', { name: 'Definition' }).fill('Corrected study text');
+  await cards.getByRole('button', { name: 'Save', exact: true }).click();
+  await cards.getByRole('button', { name: 'Edit Oxygen' }).click();
+  await cards.getByRole('button', { name: 'Delete', exact: true }).click();
+  await cards.getByRole('button', { name: 'Delete card', exact: true }).click();
+  await cards.getByRole('button', { name: 'Add card', exact: true }).click();
+  await cards.getByRole('textbox', { name: 'Term' }).fill('Thylakoid');
+  await cards.getByRole('textbox', { name: 'Definition' }).fill('Membranous compartment');
+  await cards.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(cards.getByText('Thylakoid', { exact: true })).toBeVisible();
+  await expect(cards.getByText('Corrected study text', { exact: true })).toBeVisible();
+  await expect(cards.getByRole('button', { name: 'Edit Oxygen' })).toHaveCount(0);
+  await expect(cards.getByRole('button', { name: 'Star Chlorophyll' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Share link', exact: true }).click();
   const url = await page.getByRole('textbox', { name: 'Share link' }).inputValue();
   const fresh = await page.context().browser()!.newContext();
@@ -115,7 +117,7 @@ test('a fresh signed-out copy preserves added, corrected and removed cards after
     await expect(list.getByText('Corrected study text', { exact: true })).toBeVisible();
     await expect(list.getByText('Thylakoid', { exact: true })).toBeVisible();
     await expect(list.getByText('Oxygen', { exact: true })).toHaveCount(0);
-    await expect(list.getByText(/\d+ starred/)).toHaveCount(0);
+    await expect(list.getByRole('button', { name: 'Star Chlorophyll' })).toHaveAttribute('aria-pressed', 'false');
     await visitor.getByRole('main').getByRole('button', { name: /^Flashcards/ }).click();
     await expect(visitor.getByRole('region', { name: 'Flashcards' })).toBeVisible();
     await expect(visitor.locator('.flash-count')).toHaveText('1 / 3');
