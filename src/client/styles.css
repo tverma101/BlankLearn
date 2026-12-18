@@ -2014,7 +2014,7 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
   right: 5px;
   bottom: 5px;
   z-index: 40;
-  width: min(420px, calc(100vw - 10px));
+  width: min(520px, calc(100vw - 10px));
   display: flex;
   background: var(--stage);
   box-shadow: -1px 0 0 var(--line), -12px 0 32px rgba(0, 0, 0, 0.35);
@@ -2280,6 +2280,9 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .model-combo .combo-input {
   width: 24ch; min-height: 30px; padding: 4px 24px 4px 8px; background: var(--card-strong); box-shadow: none; font: 500 12px/1.2 var(--font-sans);
 }
+.combo-icon { position: relative; z-index: 1; display: inline-flex; flex: none; width: 16px; margin: 0 -26px 0 8px; pointer-events: none; }
+.combo.has-icon .combo-input { padding-left: 30px; }
+.model-combo .combo-input { field-sizing: content; min-width: 14ch; max-width: 30ch; }
 .model-combo .combo-input:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .model-combo .combo-input:focus { box-shadow: inset 0 0 0 1px var(--fg); }
 

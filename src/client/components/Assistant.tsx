@@ -77,6 +77,7 @@ import { useScrollFade } from './useScrollFade';
 import PrivacyNote from './PrivacyNote';
 import { Waiting } from './Thinking';
 import ReferencePicker from './ReferencePicker';
+import ContextMeter from './ContextMeter';
 import { VisualHostContext, type VisualHost } from './visuals/context';
 import { firstVisibleIndex, prefixSums, windowFor } from './chatWindow';
 import ChatImageThumb from './ChatImageThumb';
@@ -632,6 +633,7 @@ export default function Assistant({
   /** Context from a study screen (a card, a missed answer), sent with the next message unless removed. */
   const [context, setContext] = useState<AskContext | null>(kept.context);
   const [suggestion, setSuggestion] = useState<{ label: string; text: string } | null>(null);
+  const [attachOpen, setAttachOpen] = useState(false);
   /**
    * What a send carries: the suggested prompt, the typed words and any
    * context go to the model as one message, while the chat shows only the
@@ -884,6 +886,28 @@ export default function Assistant({
         info: modelInfo(resolved.connection, resolved.model)
       })
     : null;
+  /** The ring by Send: the same request plus the turns a summary doesn't cover. */
+  const meterEstimate: ContextEstimate | null =
+    estimate && resolved
+      ? {
+          ...estimate,
+          ...(() => {
+            const history = estimateContext({ system: '', messages: messagesAfter(threadSoFar, summary).map((m) => ({ role: m.role, content: m.content })) }).inputTokens;
+            const inputTokens = estimate.inputTokens + history;
+            return { inputTokens, totalTokens: inputTokens + estimate.outputTokens };
+          })()
+        }
+      : null;
+  const meterNotes = [
+    ...(active.memoryOff ? ['Memory is off for this chat: nothing is read from or saved to memory here.'] : []),
+    ...(memoryOn && memorySnapshotText
+      ? [
+          active.memorySnapshot === undefined
+            ? `Memory: ${memorySnapshotText.length} characters go with your first message.`
+            : `Memory snapshot for this chat: ${memorySnapshotText.length} characters.`
+        ]
+      : []),
+  ];
 
   useEffect(() => {
     lastActiveId = activeId;
@@ -2447,24 +2471,15 @@ export default function Assistant({
           </button>
         </p>
       )}
-      {active.memoryOff && (
-        <p className="meta as-notice" role="status">
-          Memory is off for this chat: nothing is read from or saved to memory here.
-        </p>
-      )}
-      {memoryOn && memorySnapshotText && (
-        <p className="meta as-notice" role="status">
-          {active.memorySnapshot === undefined
-            ? `Memory: ${memorySnapshotText.length} characters will be sent with your first message in this chat.`
-            : `Memory snapshot frozen for this chat: ${memorySnapshotText.length} characters.`}
-        </p>
-      )}
       {!ready && <KeyForm key={resolved.connection.id} connection={resolved.connection} onManage={onManage} />}
       <ReferencePicker
         sets={sets}
         value={references}
         onChange={setReferences}
         label="Attach materials"
+        hideOpener
+        open={attachOpen}
+        onOpenChange={setAttachOpen}
         guard={resolved ? { provider: resolved.connection.type, model: resolved.model } : undefined}
       />
       {rubricOpen && (
@@ -2729,9 +2744,10 @@ export default function Assistant({
           type="button"
           className="as-plus-btn as-icon-btn icon-btn"
           disabled={!ready}
-          aria-label="Attach a picture or audio clip"
-          title="Attach a picture or audio clip"
-          onClick={() => imageInputRef.current?.click()}
+          aria-label={`Attach materials${references.length ? ` (${references.length})` : ''}`}
+          title="Attach files, pictures, audio, text or a YouTube link"
+          aria-expanded={attachOpen}
+          onClick={() => setAttachOpen((o) => !o)}
         >
           <BarIcon d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />
         </button>
@@ -2766,6 +2782,7 @@ export default function Assistant({
           up
         />
         <span className="grow" />
+        <ContextMeter estimate={meterEstimate} notes={meterNotes} />
         {streaming !== null ? (
           <button type="button" className="btn btn-outline btn-sm" onClick={() => abort.current?.abort()}>
             Stop

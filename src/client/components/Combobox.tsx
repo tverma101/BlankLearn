@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useScrollFade } from './useScrollFade';
 
 export type ComboOption = {
@@ -10,6 +10,10 @@ export type ComboOption = {
   badges?: readonly string[];
   /** What the closed box shows when this is chosen, if not the label. */
   display?: string;
+  /** A small picture before the closed box's text (a provider logo). */
+  icon?: ReactNode;
+  /** The closed box's tooltip when this is chosen. */
+  detail?: string;
 };
 
 type Props = {
@@ -71,7 +75,12 @@ export default function Combobox({ id, label, options, value, onChange, placehol
 
   const optionId = (i: number) => `${listId}-${i}`;
   return (
-    <div className={`combo${open ? ' is-open' : ''}${up ? ' is-up' : ''}${className ? ` ${className}` : ''}`}>
+    <div className={`combo${open ? ' is-open' : ''}${up ? ' is-up' : ''}${selected?.icon && !open ? ' has-icon' : ''}${className ? ` ${className}` : ''}`}>
+      {selected?.icon && !open && (
+        <span className="combo-icon" aria-hidden="true">
+          {selected.icon}
+        </span>
+      )}
       <input
         ref={input}
         id={inputId}
@@ -84,7 +93,7 @@ export default function Combobox({ id, label, options, value, onChange, placehol
         aria-activedescendant={open && shown[active] ? optionId(active) : undefined}
         autoComplete="off"
         spellCheck={false}
-        title={title}
+        title={title ?? selected?.detail}
         value={open ? query : (selected?.display ?? selected?.label ?? '')}
         placeholder={open ? (selected?.display ?? selected?.label ?? placeholder) : placeholder}
         onFocus={openList}

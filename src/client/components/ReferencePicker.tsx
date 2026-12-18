@@ -35,6 +35,11 @@ type Props = {
   label?: string;
   /** The chosen model, so unsupported media says so here, before anything is sent. */
   guard?: { provider: ProviderId; model: string };
+  /** Controlled open state, for a composer that opens the panel from its own button. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Leave out the text opener (the composer's paperclip opens the panel). */
+  hideOpener?: boolean;
 };
 
 const ACCEPT = [
@@ -52,9 +57,15 @@ const MAX_ATTACH_FILES = 20;
  * removable references with one combined size cap. Nothing is persisted and
  * nothing is sent until the learner sends the request.
  */
-export default function ReferencePicker({ sets, value, onChange, label = 'References', guard }: Props) {
+export default function ReferencePicker({ sets, value, onChange, label = 'References', guard, open: openProp, onOpenChange, hideOpener = false }: Props) {
   const id = useId();
-  const [open, setOpen] = useState(false);
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = (next: boolean | ((was: boolean) => boolean)) => {
+    const value = typeof next === 'function' ? next(open) : next;
+    setOpenState(value);
+    onOpenChange?.(value);
+  };
   const [error, setError] = useState<string | null>(null);
   const [pasteText, setPasteText] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -303,7 +314,7 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
         }
       }}
     >
-      <div className="refs-head">
+      <div className="refs-head" hidden={hideOpener}>
         <button type="button" className="btn btn-link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           {label}
           {value.length > 0 ? ` (${value.length})` : ''}

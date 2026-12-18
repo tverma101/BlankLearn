@@ -118,9 +118,10 @@ describe('thinking', () => {
     // Finished, the whole turn folds to one work-log summary line.
     expect(screen.queryByText('The learner asks about energy.')).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: /^Worked for/ }));
-    fireEvent.click(screen.getByRole('button', { name: /^Thought for/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Thought$/ }));
     expect(screen.getByText('The learner asks about energy.')).toBeTruthy();
-    expect(screen.getByText('gpt-4.1-mini', { selector: '.chat-model' })).toBeTruthy();
+    // The model's name isn't repeated under every reply.
+    expect(document.querySelector('.chat-model')).toBeNull();
     expect(saved().messages[1]!.thinking!.text).toBe('The learner asks about energy.');
 
     // It is never part of the next question.

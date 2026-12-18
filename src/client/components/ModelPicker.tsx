@@ -2,6 +2,30 @@ import { enabledConnections, SHORT_NAMES, toolSupport, type AiChoice, type AiSet
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { isReady } from './AiConnections';
 import Combobox, { type ComboOption } from './Combobox';
+import ProviderLogo from './ProviderLogo';
+
+const ACRONYMS = new Set(['gpt', 'glm', 'oss', 'ai', 'llm', 'qwq', 'r1', 'v3', 'vl', 'tts']);
+
+/**
+ * A model id as people say it: "nvidia/nemotron-3.5-lightning:free" →
+ * "Nemotron 3.5 Lightning", "claude-sonnet-4-5" → "Claude Sonnet 4.5".
+ * The full id stays in the picker's list and tooltip.
+ */
+export function modelDisplayName(model: string): string {
+  const base = (model.split('/').pop() ?? model).replace(/:[a-z-]+$/i, '');
+  const words = base.split(/[-_\s]+/).filter(Boolean);
+  const out: string[] = [];
+  for (const word of words) {
+    const prev = out[out.length - 1];
+    // "4-5" is a version: 4.5.
+    if (/^\d+$/.test(word) && prev && /^\d+(\.\d+)?$/.test(prev) && !/\./.test(prev)) {
+      out[out.length - 1] = `${prev}.${word}`;
+      continue;
+    }
+    out.push(ACRONYMS.has(word.toLowerCase()) ? word.toUpperCase() : /^[a-z]/.test(word) ? `${word[0]!.toUpperCase()}${word.slice(1)}` : word);
+  }
+  return out.join(' ') || model;
+}
 
 const SEP = '\u0000';
 
@@ -34,7 +58,9 @@ export default function ModelPicker({ ai, value, onChange, onManage, up }: Props
       label: m,
       group,
       badges: toolSupport(c, m) ? ['tools'] : [],
-      display: `${c.name} › ${m}`
+      display: modelDisplayName(m),
+      detail: `${c.name} › ${m}`,
+      icon: <ProviderLogo id={c.type} size={16} />
     }));
   });
   return (
