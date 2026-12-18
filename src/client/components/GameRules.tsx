@@ -18,7 +18,7 @@ const RULES: Record<RulesGameId, readonly ReactNode[]> = {
   memory: [
     'Flip two tiles at a time to find a term and its definition.',
     'Tiles that do not match flip back over.',
-    'Clear the board in as few moves and as little time as you can.'
+    'Clear the board in as few moves as you can. With Timer on, try to beat your best time.'
   ],
   truefalse: [
     'Each claim pairs a term with a definition. Decide if the definition really belongs to it.',

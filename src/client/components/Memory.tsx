@@ -38,6 +38,7 @@ type Props = {
   cards: readonly StudyCard[];
   /** Best time for this set, in tenths of a second. */
   best: number | null;
+  /** Report a completed round only when the timer is on. */
   onFinish: (tenths: number) => void;
   /** Leave the game for the set's home. */
   onExit?: () => void;
@@ -62,7 +63,7 @@ export default function Memory({ cards, best, onFinish, onExit, random = Math.ra
   const [moves, setMoves] = useState(0);
   const [cue, setCue] = useState('');
   const [active, setActive] = useState(0);
-  const [final, setFinal] = useState<{ tenths: number; moves: number; record: boolean } | null>(null);
+  const [final, setFinal] = useState<{ tenths: number | null; moves: number; record: boolean } | null>(null);
   const { elapsed, reset, tenths: elapsedTenths } = useVisibleStopwatch(phase === 'playing');
   const [settings, updateSettings] = useGameSettings();
   const finished = useRef(false);
@@ -102,10 +103,10 @@ export default function Memory({ cards, best, onFinish, onExit, random = Math.ra
   const finish = (movesDone: number) => {
     if (finished.current) return;
     finished.current = true;
-    const tenths = elapsedTenths();
-    setFinal({ tenths, moves: movesDone, record: best === null || tenths < best });
+    const tenths = settings.timer ? elapsedTenths() : null;
+    setFinal({ tenths, moves: movesDone, record: tenths !== null && (best === null || tenths < best) });
     setPhase('done');
-    onFinish(tenths);
+    if (tenths !== null) onFinish(tenths);
   };
 
   const flip = (tile: MemoryTile) => {
@@ -213,8 +214,9 @@ export default function Memory({ cards, best, onFinish, onExit, random = Math.ra
 
   if (phase === 'ready') {
     return (
-      <GameStart game="memory" onStart={start} onExit={onExit} best={best === null ? null : formatTenths(best)}>
+      <GameStart game="memory" onStart={start} onExit={onExit} best={!settings.timer || best === null ? null : formatTenths(best)}>
         {pairsChoice}
+        <TimerToggle settings={settings} onChange={updateSettings} />
       </GameStart>
     );
   }
@@ -222,10 +224,14 @@ export default function Memory({ cards, best, onFinish, onExit, random = Math.ra
   if (phase === 'done' && final) {
     return (
       <section className="memory-intro card sheet" aria-label="Memory">
-        <p className="display-num" role="status">
-          {formatTenths(final.tenths)}
-        </p>
-        <h3 className="card-title">{final.record ? 'New best time.' : `Best: ${formatTenths(best ?? final.tenths)}`}</h3>
+        {final.tenths === null ? (
+          <h3 className="card-title" role="status">All pairs matched.</h3>
+        ) : (
+          <>
+            <p className="display-num" role="status">{formatTenths(final.tenths)}</p>
+            <h3 className="card-title">{final.record ? 'New best time.' : `Best: ${formatTenths(best ?? final.tenths)}`}</h3>
+          </>
+        )}
         <p className="meta">
           {final.moves} {final.moves === 1 ? 'move' : 'moves'} · {pairs} pairs
         </p>

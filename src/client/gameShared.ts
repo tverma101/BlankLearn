@@ -34,6 +34,7 @@ export function prefersReducedMotion(): boolean {
   }
 }
 
+const LEGACY_CALM_MODE_KEY = 'blanklearn:calm-mode:v1';
 const GAME_SETTINGS_KEY = 'blanklearn:game-settings:v1';
 
 /** One set of game preferences, shared by every game and remembered on this device. */
@@ -70,6 +71,17 @@ function readSaved(): Partial<GameSettings> | null {
   }
 }
 
+function readLegacyTimer(): boolean | undefined {
+  try {
+    const calm = clientStorage.getItem(LEGACY_CALM_MODE_KEY);
+    if (calm === 'off') return true;
+    if (calm === 'on') return false;
+  } catch {
+    // Use the current defaults when storage is unavailable.
+  }
+  return undefined;
+}
+
 /**
  * The learner's game settings, kept in step across every game on screen.
  * Without a saved choice the timer is off; a test or caller may pass
@@ -78,7 +90,7 @@ function readSaved(): Partial<GameSettings> | null {
 export function useGameSettings(initialCalm?: boolean): [GameSettings, (patch: Partial<GameSettings>) => void] {
   const [settings, setSettings] = useState<GameSettings>(() => {
     const saved = readSaved();
-    const timer = saved?.timer ?? (initialCalm === undefined ? DEFAULT_GAME_SETTINGS.timer : !initialCalm);
+    const timer = saved?.timer ?? readLegacyTimer() ?? (initialCalm === undefined ? DEFAULT_GAME_SETTINGS.timer : !initialCalm);
     return { ...DEFAULT_GAME_SETTINGS, ...saved, timer };
   });
   useEffect(() => {
