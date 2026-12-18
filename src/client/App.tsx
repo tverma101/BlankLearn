@@ -594,7 +594,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 recent.length > 0 ? (
                   <p className="today-strip">
                     <span>
-                      {totalDue} due · {activity?.streak ?? 0}-day streak · {activity?.todayAnswers ?? 0}/{settings.dailyGoal} today
+                      {totalDue} due · {activity?.streak ?? 0}-day streak · {activity?.todayAnswers ?? 0}{settings.dailyGoal > 0 ? `/${settings.dailyGoal}` : ' checked'} today
                     </span>
                     {totalDue > 0 && (
                       <button type="button" className="btn btn-link is-strong" onClick={openReview}>

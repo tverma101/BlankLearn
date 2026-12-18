@@ -33,7 +33,7 @@ const SECTIONS = SETTINGS_SECTIONS.map((id) => ({ id, label: SETTINGS_LABELS[id]
 const SOURCE_URL = 'https://github.com/tverma101/BlankLearn';
 
 /** One setting: name and a one-line hint on the left, the control on the right. */
-function Row({ label, hint, htmlFor, danger, children }: { label: string; hint?: ReactNode; htmlFor?: string; danger?: boolean; children: ReactNode }) {
+function Row({ label, hint, hintId, htmlFor, danger, children }: { label: string; hint?: ReactNode; hintId?: string; htmlFor?: string; danger?: boolean; children: ReactNode }) {
   return (
     <div className={`settings-row${danger ? ' is-danger' : ''}`}>
       <div className="settings-text">
@@ -44,7 +44,7 @@ function Row({ label, hint, htmlFor, danger, children }: { label: string; hint?:
         ) : (
           <span className="settings-label">{label}</span>
         )}
-        {hint && <p className="settings-hint">{hint}</p>}
+        {hint && <p className="settings-hint" id={hintId}>{hint}</p>}
       </div>
       <div className="settings-control">{children}</div>
     </div>
@@ -171,29 +171,30 @@ export default function Settings({ section, onSection, settings, onChange, setCo
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        const goal = Math.round(Number(goalText));
-        if (!Number.isFinite(goal) || goal < 1 || goal > 500) {
+        const goal = Number(goalText);
+        if (!goalText.trim() || !Number.isInteger(goal) || goal < 0 || goal > 500) {
           // Say why nothing saved, instead of silently snapping the field back.
           // (noValidate above: the input's min/max would otherwise block the
           // submit and swallow this message in some browsers, never show in others.)
           setGoalText(String(settings.dailyGoal));
           focusStatus.current = true;
-          setStatus({ ok: false, text: 'Enter a whole number from 1 to 500.' });
+          setStatus({ ok: false, text: 'Enter a whole number from 0 to 500.' });
           return;
         }
         onChange({ ...settings, dailyGoal: goal });
         // Saving disables the Save button (nothing left to save); if it held
         // focus, the status line takes it instead of dropping focus to the body.
         focusStatus.current = true;
-        setStatus({ ok: true, text: `Daily goal set to ${goal} answers.` });
+        setStatus({ ok: true, text: goal === 0 ? 'Daily goal turned off.' : `Daily goal set to ${goal} answers.` });
       }}
     >
       <input
         ref={goalRef}
         id="daily-goal"
+        aria-describedby="daily-goal-hint"
         className="text-input settings-num"
         type="number"
-        min={1}
+        min={0}
         max={500}
         value={goalText}
         onChange={(event) => {
@@ -271,7 +272,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
 
           {section === 'study' && (
             <section aria-label="Study">
-              <Row label="Daily goal" hint="Checked answers per day; the dashboard tracks it." htmlFor="daily-goal">
+              <Row label="Daily goal" hint="Checked answers per day. Enter 0 to turn the goal off." hintId="daily-goal-hint" htmlFor="daily-goal">
                 {goalForm}
               </Row>
               <Row label="Show focus timer" htmlFor="show-focus-timer" hint="Show the timer in the sidebar. Hiding it does not stop a running countdown.">

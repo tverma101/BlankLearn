@@ -31,6 +31,7 @@ const WEEKDAY = (day: number) =>
 
 function level(day: DayActivity, goal: number): 0 | 1 | 2 | 3 | 4 {
   if (!day.sittings) return 0;
+  if (!goal) return 2;
   const share = day.answers / goal;
   return share >= 1 ? 4 : share >= 0.5 ? 3 : share >= 0.2 ? 2 : 1;
 }
@@ -69,7 +70,7 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
   const totalDue = rows.reduce((n, r) => n + r.due, 0) + quizDue;
   const memorized = rows.reduce((n, r) => n + r.memorized, 0);
   const totalCards = rows.reduce((n, r) => n + (r.cards ?? 0), 0);
-  const goalPct = Math.min(100, Math.round((activity.todayAnswers / dailyGoal) * 100));
+  const goalPct = dailyGoal > 0 ? Math.min(100, Math.round((activity.todayAnswers / dailyGoal) * 100)) : 0;
   const suggestions = suggestNext(rows, totalDue);
   const sorted = [...rows].sort((a, b) => b.due - a.due || (b.lastStudied ?? 0) - (a.lastStudied ?? 0));
   // Asked once, only after real use, and never again whichever way the learner answers.
@@ -102,7 +103,7 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
             </button>
           }
         >
-          Your daily goal, streak and each set's progress show up here once you start studying.
+          Your streak and each set's progress show up here once you start studying.
         </EmptyState>
       ) : (
         <>
@@ -110,7 +111,7 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
             <div>
               <dt>Today</dt>
               <dd>
-                {activity.todayAnswers} <span className="meta">/ {dailyGoal}</span>
+                {activity.todayAnswers}{dailyGoal > 0 && <> <span className="meta">/ {dailyGoal}</span></>}
               </dd>
             </div>
             <div>
@@ -134,22 +135,24 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
               <dd>{activity.weekAccuracy === null ? '—' : `${activity.weekAccuracy}%`}</dd>
             </div>
           </dl>
-          <div
-            className="meter"
-            role="progressbar"
-            aria-label="Daily goal"
-            aria-valuemin={0}
-            aria-valuemax={dailyGoal}
-            aria-valuenow={Math.min(activity.todayAnswers, dailyGoal)}
-          >
-            <div className={`meter-fill${goalPct >= 100 ? ' is-done' : ''}`} style={{ width: `${goalPct}%` }} />
-          </div>
-          <p className="meta dash-goal">
-            {goalPct >= 100 ? 'Daily goal met. ' : `${dailyGoal - activity.todayAnswers} more checked answers to meet today's goal. `}
-            <button type="button" className="btn btn-link" onClick={onSettings}>
-              Change goal
-            </button>
-          </p>
+          {dailyGoal > 0 && <>
+            <div
+              className="meter"
+              role="progressbar"
+              aria-label="Daily goal"
+              aria-valuemin={0}
+              aria-valuemax={dailyGoal}
+              aria-valuenow={Math.min(activity.todayAnswers, dailyGoal)}
+            >
+              <div className={`meter-fill${goalPct >= 100 ? ' is-done' : ''}`} style={{ width: `${goalPct}%` }} />
+            </div>
+            <p className="meta dash-goal">
+              {goalPct >= 100 ? 'Daily goal met. ' : `${dailyGoal - activity.todayAnswers} more checked answers to meet today's goal. `}
+              <button type="button" className="btn btn-link" onClick={onSettings}>
+                Change goal
+              </button>
+            </p>
+          </>}
 
           <div className="dash-grid">
             <figure className="dash-block">
@@ -174,8 +177,12 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
                 ))}
               </ol>
               <p className="meta heat-legend" aria-hidden="true">
-                less <span className="heat-cell l1" /> <span className="heat-cell l2" /> <span className="heat-cell l3" />{' '}
-                <span className="heat-cell l4" /> goal
+                {dailyGoal > 0 ? (
+                  <>less <span className="heat-cell l1" /> <span className="heat-cell l2" /> <span className="heat-cell l3" />{' '}
+                    <span className="heat-cell l4" /> goal</>
+                ) : (
+                  <><span className="heat-cell l0" /> Not studied <span className="heat-cell l2" /> Studied</>
+                )}
               </p>
             </figure>
 
