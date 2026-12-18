@@ -479,7 +479,20 @@ export default function Assemble({
     const dragState = dragRef.current;
     dragRef.current = null;
     setDrag(null);
-    if (!dragState || dragState.uid !== uid || !dragState.moved) return;
+    if (!dragState || dragState.uid !== uid) return;
+    const moved = dragState.moved || Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY) > 7;
+    if (!moved) {
+      // If a successful touch drag removed its original button, Chromium
+      // can omit the next tap's click even though both pointer events fire.
+      if (event.pointerType === 'touch' && overElement(event.currentTarget, event)) {
+        suppressClick.current = true;
+        releaseClickSuppression();
+        if (dragState.from === 'rail') removePlacedTile(uid);
+        else placeTile(uid);
+      }
+      return;
+    }
+    suppressClick.current = true;
     releaseClickSuppression();
     if (dragState.from === 'rail') {
       if (overElement(benchRef.current, event)) {
