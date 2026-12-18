@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { seedLibrary, SEED } from './helpers';
+import { extractCardFacts } from '../../../src/core/facts';
 import { encodeShareItem } from '../../../src/client/share';
 
 /**
@@ -79,6 +80,48 @@ test('shares a set by link; a fresh context previews, saves a copy and studies i
   await expect(visitor.getByText(/damaged or incomplete/)).toBeVisible();
 
   await fresh.close();
+});
+
+test('a fresh signed-out copy preserves added, corrected and removed cards after reload', async ({ page }) => {
+  await seedLibrary(page);
+  const markdown = '# Photosynthesis set\n\n- **Chlorophyll**: absorbs sunlight\n- **Glucose**: stores energy\n- **Oxygen**: released from water';
+  const cards = extractCardFacts(markdown).cards;
+  const first = cards.find((card) => card.term === 'Chlorophyll');
+  const removed = cards.find((card) => card.term === 'Oxygen');
+  if (!first || !removed) throw new Error('Expected source-derived fixture cards');
+  await page.evaluate(({ setId, first, removed }) => {
+    localStorage.setItem(`blanklearn:set:v1:${setId}`, JSON.stringify({
+      edits: {
+        changed: { [first]: { term: 'Chlorophyll', definition: 'Corrected study text' } },
+        deleted: [removed],
+        added: [{ term: 'Thylakoid', definition: 'Membranous compartment' }]
+      },
+      starred: [first]
+    }));
+  }, { setId: SEED.setId, first: first.id, removed: removed.id });
+  await page.goto(`/#/set/${SEED.setId}`);
+  await expect(page.getByText('Thylakoid', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Share link', exact: true }).click();
+  const url = await page.getByRole('textbox', { name: 'Share link' }).inputValue();
+  const fresh = await page.context().browser()!.newContext();
+  try {
+    const visitor = await fresh.newPage();
+    await visitor.goto(url);
+    await visitor.getByRole('button', { name: 'Save to my library' }).click();
+    await visitor.getByRole('button', { name: 'Study now' }).click();
+    await visitor.waitForURL(new RegExp(`#/set/(?!${SEED.setId})[a-z0-9]{6,24}$`));
+    await visitor.reload();
+    const list = visitor.locator('.set-cards');
+    await expect(list.getByText('Corrected study text', { exact: true })).toBeVisible();
+    await expect(list.getByText('Thylakoid', { exact: true })).toBeVisible();
+    await expect(list.getByText('Oxygen', { exact: true })).toHaveCount(0);
+    await expect(list.getByText(/\d+ starred/)).toHaveCount(0);
+    await visitor.getByRole('main').getByRole('button', { name: /^Flashcards/ }).click();
+    await expect(visitor.getByRole('region', { name: 'Flashcards' })).toBeVisible();
+    await expect(visitor.locator('.flash-count')).toHaveText('1 / 3');
+  } finally {
+    await fresh.close();
+  }
 });
 
 for (const width of [390, 1280]) {

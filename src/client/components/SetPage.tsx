@@ -237,6 +237,7 @@ export default function SetPage(props: SetPageProps) {
                         kind: 'set',
                         sourceMarkdown: generationInput.sourceMarkdown,
                         difficulty: generationInput.difficulty,
+                        ...(study.source?.edits ? { cardEdits: study.source.edits } : {}),
                         ...(generationInput.overrides ? { overrides: generationInput.overrides } : {})
                       }}
                       onClose={() => setShareOpen(false)}

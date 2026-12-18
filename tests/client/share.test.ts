@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { deflateSync, strToU8 } from 'fflate';
+import { applyCardEdits, extractCardFacts } from '../../src/core/facts';
 import {
   decodeSharePayload,
   encodeShareItem,
@@ -86,6 +87,59 @@ describe('share links', () => {
       expect(encoded.url).toBe(`http://localhost:5173#/shared/${encoded.payload}`);
       expect(decodeSharePayload(encoded.payload)).toEqual({ ok: true, item });
     }
+  });
+
+  it('round-trips only the card edits in copied sets and warns about local pictures in edit text', () => {
+    const item: SharedSet = { ...SET, cardEdits: {
+      added: [{ term: 'Révision', definition: 'Edited text ![Diagram](media:abcd1234)' }],
+      changed: { card_0123456789abcdef: { term: 'Definition', definition: 'Corrected' } },
+      deleted: ['card_fedcba9876543210']
+    } };
+    const encoded = encodeShareItem(item, '');
+    if (!encoded.ok) throw new Error(encoded.message);
+    expect(decodeSharePayload(encoded.payload)).toEqual({ ok: true, item });
+    expect(sharedItemHasMedia(item)).toBe(true);
+  });
+
+  it('keeps the exact study cards that came from edits even when Markdown cannot generate them', () => {
+    const sourceMarkdown =
+      '# Photosynthesis set\n\n- **Chlorophyll**: absorbs sunlight\n- **Glucose**: stores energy\n- **Oxygen**: released from water';
+    const { cards } = extractCardFacts(sourceMarkdown);
+    const edited = cards.find((card) => card.term === 'Chlorophyll')!;
+    const removed = cards.find((card) => card.term === 'Oxygen')!;
+    const cardEdits = {
+      changed: { [edited.id]: { term: 'Chlorophyll', definition: 'Corrected study text' } },
+      deleted: [removed.id],
+      added: [{ term: 'Thylakoid', definition: 'Membranous compartment' }]
+    };
+    const copy = (item: SharedSet) => {
+      const encoded = encodeShareItem(item, '');
+      if (!encoded.ok) throw new Error(encoded.message);
+      const decoded = decodeSharePayload(encoded.payload);
+      if (!decoded.ok || decoded.item.kind !== 'set') throw new Error('Missing shared set');
+      return applyCardEdits(extractCardFacts(decoded.item.sourceMarkdown).cards, decoded.item.cardEdits)
+        .map(({ term, definition }) => ({ term, definition }));
+    };
+    // A previously issued notes-only link re-extracts the old definitions.
+    expect(copy({ kind: 'set', sourceMarkdown, difficulty: 45 })).toContainEqual({ term: 'Oxygen', definition: 'released from water' });
+    expect(copy({ kind: 'set', sourceMarkdown, difficulty: 45, cardEdits })).toEqual([
+      { term: 'Chlorophyll', definition: 'Corrected study text' },
+      { term: 'Glucose', definition: 'stores energy' },
+      { term: 'Thylakoid', definition: 'Membranous compartment' }
+    ]);
+    // Import-only sets can need edits for pairs the generated notes cannot express.
+    expect(copy({ kind: 'set', sourceMarkdown: '# Imported cards', difficulty: 45, cardEdits: { added: cardEdits.added } }))
+      .toEqual(cardEdits.added);
+  });
+
+  it('rejects malformed card edits as a whole rather than silently dropping them', () => {
+    for (const cardEdits of [
+      { changed: { '__proto__': {}, constructor: { term: 'x', definition: 'y' } } },
+      { deleted: ['wrong'] },
+      { added: [{ term: 'x', definition: 'x'.repeat(1001) }] },
+      { added: [{ term: 'x', definition: 'y', starred: true }] },
+      { attempts: [] }
+    ]) expect(decodeSharePayload(craft({ v: 1, ...SET, cardEdits }))).toMatchObject({ ok: false, problem: 'invalid-content' });
   });
 
   it('keeps raw HTML as inert text', () => {

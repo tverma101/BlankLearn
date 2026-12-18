@@ -8,7 +8,7 @@ import { encodeShareItem, SHARE_KIND_LABEL, sharedItemHasMedia, type ShareableIt
 import '../styles/share.css';
 
 const EXPORT_HINT: Record<ShareableItem['kind'], string> = {
-  set: 'Download a file instead: use “Download notes” in the Library, or copy the notes text.',
+  set: 'Download a file instead: use “Download set backup .json” under Export cards to include your notes and card edits.',
   note: 'Download a file instead: use “Export .md” on the note page.',
   quiz: 'Download a file instead: use “Download .csv” on the quiz page.',
   deck: 'Download a file instead: use “Download PowerPoint” on the presentation page.'
