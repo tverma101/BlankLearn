@@ -17,10 +17,16 @@ import { clientStorageKind, flushClientStorage } from '../clientStorage';
 import { unsavedEntries } from '../saveHealth';
 import { downloadTextFile } from '../exportAnki';
 import { routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from '../route';
-import type { Appearance, NavStyle, Settings as SettingsValue } from '../settings';
+import { BREAK_MAX_MINUTES, DEFAULT_FOCUS_TIMER, FOCUS_MAX_MINUTES, type Appearance, type NavStyle, type Settings as SettingsValue } from '../settings';
 import AiConnections from './AiConnections';
 import MemorySettings from './MemorySettings';
 import PrivacyNote from './PrivacyNote';
+
+const minuteOptions = (max: number) => Array.from({ length: max }, (_, index) => (
+  <option key={index + 1} value={index + 1}>{index + 1} min</option>
+));
+const FOCUS_DURATIONS = minuteOptions(FOCUS_MAX_MINUTES);
+const BREAK_DURATIONS = minuteOptions(BREAK_MAX_MINUTES);
 
 const SECTIONS = SETTINGS_SECTIONS.map((id) => ({ id, label: SETTINGS_LABELS[id] }));
 
@@ -75,6 +81,7 @@ type Props = {
 
 /** Preferences, this browser's saved data, AI connections and how privacy works, one section at a time. */
 export default function Settings({ section, onSection, settings, onChange, setCount, appearance, onAppearance, onDataReplaced, onDeleteAllSets }: Props) {
+  const focusTimer = settings.focusTimer ?? DEFAULT_FOCUS_TIMER;
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState<'restore' | 'delete' | 'delete-sets' | null>(null);
   const [typedDelete, setTypedDelete] = useState('');
@@ -267,8 +274,18 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               <Row label="Daily goal" hint="Checked answers per day; the dashboard tracks it." htmlFor="daily-goal">
                 {goalForm}
               </Row>
-              <Row label="Focus timer" hint="25 minutes of study, then a 5 minute break. Start it from the sidebar.">
-                <span className="meta">25m / 5m</span>
+              <Row label="Show focus timer" htmlFor="show-focus-timer" hint="Show the timer in the sidebar. Hiding it does not stop a running countdown.">
+                <input id="show-focus-timer" type="checkbox" checked={focusTimer.visible} onChange={(event) => onChange({ ...settings, focusTimer: { ...focusTimer, visible: event.target.checked } })} />
+              </Row>
+              <Row label="Focus duration" htmlFor="focus-duration" hint="Applies the next time you start a focus session.">
+                <select id="focus-duration" className="model-picker" value={focusTimer.focusMinutes} onChange={(event) => onChange({ ...settings, focusTimer: { ...focusTimer, focusMinutes: Number(event.target.value) } })}>
+                  {FOCUS_DURATIONS}
+                </select>
+              </Row>
+              <Row label="Break duration" htmlFor="break-duration" hint="Applies the next time you start a break.">
+                <select id="break-duration" className="model-picker" value={focusTimer.breakMinutes} onChange={(event) => onChange({ ...settings, focusTimer: { ...focusTimer, breakMinutes: Number(event.target.value) } })}>
+                  {BREAK_DURATIONS}
+                </select>
               </Row>
               {statusLine}
             </section>

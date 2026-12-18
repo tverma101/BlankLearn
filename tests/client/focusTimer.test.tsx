@@ -56,3 +56,19 @@ it('still starts and stops if the browser blocks session storage', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
   expect(screen.getByRole('button', { name: /^Focus 25m/ })).toBeTruthy();
 });
+
+it('retains the deadline when hidden, shown, or reconfigured', () => {
+  let time = 100_000;
+  const now = () => time;
+  const prefs = { focusMinutes: 20, breakMinutes: 7, visible: true };
+  const { rerender } = render(<FocusTimer now={now} preferences={prefs} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Focus 20m/ }));
+  expect(screen.getByText('20:00')).toBeTruthy();
+  rerender(<FocusTimer now={now} preferences={{ ...prefs, focusMinutes: 30, visible: false }} />);
+  expect(screen.queryByRole('group', { name: 'Focus timer' })).toBeNull();
+  time += 60_000;
+  rerender(<FocusTimer now={now} preferences={{ ...prefs, focusMinutes: 30 }} />);
+  expect(screen.getByText('19:00')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  expect(screen.getByRole('button', { name: /^Focus 30m/ })).toBeTruthy();
+});
