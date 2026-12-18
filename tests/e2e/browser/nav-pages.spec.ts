@@ -29,6 +29,21 @@ test('the old per-type addresses open the Library with that type filtered', asyn
   }
 });
 
+test('Review names the filtered Library it returns to', async ({ page }) => {
+  await seedGamesLibrary(page);
+  await page.goto('/#/notes');
+  await expect(filterButton(page, /^Notes \d/)).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('button', { name: 'Go to…' }).click();
+  await page.getByRole('combobox', { name: 'Go to a screen, set or action' }).fill('Review');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/review$/);
+  await page.getByRole('button', { name: 'Back to Library' }).click();
+
+  await expect(page).toHaveURL(/#\/notes$/);
+  await expect(filterButton(page, /^Notes \d/)).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('Library: search, sort, and rows open each kind of item', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto('/#/notes');
