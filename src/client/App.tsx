@@ -31,7 +31,7 @@ import { modeLabel as labelForMode } from './modeInfo';
 import PrivacyNote from './components/PrivacyNote';
 import { currentRoute, type Route } from './route';
 import { GAME_MODE_IDS } from './modes';
-import { loadProgress } from './studyStore';
+import { loadProgress, updateStoredProgress } from './studyStore';
 import { SAMPLE_MARKDOWN } from './sample';
 import { closeOpenSet, loadSession } from './storage';
 import { retryUnsaved, unsavedEntries, useLibraryReplaced, useOversizeKind, useSaveProblem } from './saveHealth';
@@ -228,6 +228,8 @@ export default function App() {
         score: null,
         ...(item.overrides && (item.overrides.include?.length || item.overrides.exclude?.length) ? { overrides: item.overrides } : {})
       };
+      const { cardEdits } = item;
+      if (cardEdits) updateStoredProgress(id, (progress) => ({ ...progress, edits: cardEdits }));
       updateRecent((list) => [row, ...list]);
       return id;
     },
