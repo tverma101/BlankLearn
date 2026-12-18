@@ -407,6 +407,9 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
               multiple
               accept={ACCEPT}
               aria-label="Choose files"
+              // The visible Choose files button opens it; one control, not two, for a screen reader.
+              aria-hidden="true"
+              tabIndex={-1}
               onChange={(event) => void attachAny(event.target.files)}
             />
             <p className="refs-drop-title">Drop files here</p>

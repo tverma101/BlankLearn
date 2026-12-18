@@ -409,14 +409,21 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     if (latched) {
       const bonus = reward(latched.entries, latched.solved, nextFilled);
       setCue(`${latched.announcement}.${bonus ? ` ${bonus}` : ''}`);
-      const next = activeEntry && latched.entries.some((e) => e.key === activeEntry.key) ? nextOpenEntry(activeEntry, latched.solved, nextFilled) : null;
-      if (next) {
-        const target = next.cells.find((c) => !nextFilled.get(posKey(c.x, c.y))) ?? next.cells[0]!;
-        setDir(next.dir);
-        setActivePos(target);
-        focusAfterMove(target);
-        return;
-      }
+    }
+    // Move on to the next open word only from the word's last square. A word
+    // finished early (its later squares already filled by crossings) keeps the
+    // cursor, so someone typing the whole word straight through never spills
+    // its last letters into another word.
+    const last = activeEntry?.cells[activeEntry.cells.length - 1];
+    const atEnd = last !== undefined && last.x === activePos.x && last.y === activePos.y;
+    const solvedNow = latched?.solved ?? validSolvedKeys;
+    const next = activeEntry && atEnd && solvedNow.has(activeEntry.key) && entryIsCorrect(puzzle, activeEntry, nextFilled) ? nextOpenEntry(activeEntry, solvedNow, nextFilled) : null;
+    if (next) {
+      const target = next.cells.find((c) => !nextFilled.get(posKey(c.x, c.y))) ?? next.cells[0]!;
+      setDir(next.dir);
+      setActivePos(target);
+      focusAfterMove(target);
+      return;
     }
     advanceInEntry(activeEntry, activePos);
   };

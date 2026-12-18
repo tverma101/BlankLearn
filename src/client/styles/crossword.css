@@ -38,8 +38,8 @@
    17-wide grid never pushes the page sideways on a phone. */
 .crossword-grid-wrap {
   position: relative;
-  /* Use the available height to size the board, but keep room for every column when it fits. */
-  width: min(100%, 720px, max(300px, var(--cw-grid-min, 0px), calc((100dvh - 400px) * var(--cw-ratio, 1))));
+  /* Use the available height to size the board, but keep room for every column (and the 2px frame) when it fits. */
+  width: min(100%, 720px, max(300px, calc(var(--cw-grid-min, 0px) + 4px), calc((100dvh - 400px) * var(--cw-ratio, 1))));
   max-width: 100%;
   margin: 0 auto;
   overflow-x: auto;
@@ -247,7 +247,7 @@
 }
 
 /* The grid: tiles on the page, room around it for the pals. */
-.crossword-sheet { position: relative; margin: 56px 18px 46px; padding: 4px; }
+.crossword-sheet { position: relative; margin: 56px 10px 46px; padding: 2px; }
 .crossword-sheet .crossword-grid-wrap { padding: 2px; scrollbar-width: thin; scrollbar-color: var(--paper-rule) transparent; }
 .crossword-sheet .crossword-cell {
   border-radius: var(--paper-cell-radius);
@@ -285,7 +285,7 @@
 .pal-svg { display: block; width: 100%; height: auto; overflow: visible; }
 .pal-pencil { top: -58px; left: 8%; }
 .pal-blot { top: -30px; right: 10%; width: 40px; }
-.pal-glass { left: -30px; bottom: 28%; width: 40px; transform: rotate(-8deg); }
+.pal-glass { left: -26px; bottom: 28%; width: 40px; transform: rotate(-8deg); }
 .pal-tile { bottom: -50px; right: 7%; }
 .pal-shroom { bottom: -30px; left: 14%; width: 34px; }
 .pal-pupil { transform: translate(var(--px), var(--py)); transition: transform 90ms linear; }

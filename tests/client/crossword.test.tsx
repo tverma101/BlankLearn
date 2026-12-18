@@ -585,6 +585,27 @@ describe('Crossword solve rewards', () => {
     expect(document.querySelectorAll('.pal.is-cheer').length).toBeGreaterThan(0);
   });
 
+  it('keeps the cursor in a word finished early, so typing it straight through never spills into another word', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    const lastKey = (e: CrosswordEntry) => posKey(e.cells[e.cells.length - 1]!.x, e.cells[e.cells.length - 1]!.y);
+    // A word whose last square another word crosses: solving that one first fills it.
+    const pair = puzzle.entries
+      .map((word) => ({ word, crossing: puzzle.entries.find((o) => o.key !== word.key && o.cells.some((c) => posKey(c.x, c.y) === lastKey(word))) }))
+      .find((p) => p.crossing);
+    expect(pair, 'a word with a crossed last square').toBeDefined();
+    const { word, crossing } = pair as { word: CrosswordEntry; crossing: CrosswordEntry };
+    renderGame();
+    startGame();
+    typeWord(puzzle, crossing);
+    typeWord(puzzle, word);
+    const mine = new Set([...word.cells, ...crossing.cells].map((c) => posKey(c.x, c.y)));
+    for (const cell of puzzle.cells) {
+      // Read the typed state, not the face: a reward peek may show a letter in an empty square.
+      if (!mine.has(posKey(cell.x, cell.y))) expect(cellButton(cell).getAttribute('aria-label'), `square ${posKey(cell.x, cell.y)}`).toMatch(/, empty$/);
+    }
+    expect(screen.getByRole('progressbar', { name: 'Words solved' }).getAttribute('aria-valuenow')).toBe('2');
+  });
+
   it('names word lengths in plain words', () => {
     renderGame();
     startGame();

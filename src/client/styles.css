@@ -2027,6 +2027,7 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .as-head .rail-toggle { margin-left: 0; }
 .refs { display: flex; flex-direction: column; gap: 4px; }
 .refs-head { display: flex; align-items: center; gap: 8px; }
+.refs-head[hidden] { display: none; }
 .refs-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .ref-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; padding: 2px 2px 2px 8px; background: var(--card-strong); font-size: 12px; }
 .ref-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

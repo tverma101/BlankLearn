@@ -129,7 +129,8 @@ test('YouTube link goes to a Gemini model as a video part, with a transcript not
 test('a microphone recording becomes a transcript note plus notes, cards and a quiz', async ({ page }) => {
   await setup(page, 'mock-omni-create');
   await openAttach(page);
-  await page.getByRole('region', { name: 'Audio' }).getByRole('button', { name: 'Record audio' }).click();
+  // Recording lives in the one drop zone, next to Choose files.
+  await page.getByRole('region', { name: 'Files' }).getByRole('button', { name: 'Record audio' }).click();
   await expect(page.getByRole('button', { name: 'Stop and attach' })).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(1_500);
   await page.getByRole('button', { name: 'Stop and attach' }).click();

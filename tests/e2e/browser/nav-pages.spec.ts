@@ -98,7 +98,8 @@ test('item pages share one pattern: breadcrumb, title, meta, actions and a Study
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Botany cards');
   await expect(page.locator('h2.page-title')).toHaveText('Botany cards');
   await expect(page.locator('.set-meta')).toContainText(/cards/);
-  await expect(page.getByRole('button', { name: 'Edit notes' })).toBeVisible();
+  // A set made only of cards edits them as cards.
+  await expect(page.getByRole('button', { name: 'Edit cards' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Study', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Games', exact: true })).toBeVisible();
 

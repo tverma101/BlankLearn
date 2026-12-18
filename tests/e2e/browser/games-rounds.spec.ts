@@ -39,6 +39,9 @@ test('Match: a full round finishes, the time is shown, replay works and the best
   await seedGamesLibrary(page);
   await startGameFromSetPage(page, BIG_SET_ID, 'match', 'Match', /Start game/);
   await expect(page.locator('.match-grid button').first()).toBeVisible();
+  // The timer is off by default: the bar counts pairs until it is switched on.
+  await expect(page.locator('.match-time')).toHaveText(/^0 \/ \d+$/);
+  await page.getByRole('button', { name: 'Timer: off' }).click();
   await expect(page.locator('.match-time')).toHaveText(/^\d+\.\d?s$/);
   await playMatch(page);
   await expect(page.getByText(/New best time|Best:/)).toBeVisible();

@@ -249,6 +249,12 @@ export async function playCrossword(page: Page): Promise<void> {
 export async function playTrueFalse(page: Page): Promise<void> {
   for (let guard = 0; guard < 140; guard++) {
     if (await page.getByRole('button', { name: 'Play again' }).isVisible().catch(() => false)) break;
+    // A break between claims (a streak or every few claims) waits for Keep going.
+    const keepGoing = page.getByRole('button', { name: 'Keep going' });
+    if (await keepGoing.isVisible().catch(() => false)) {
+      await keepGoing.click();
+      continue;
+    }
     const trueBtn = page.getByRole('button', { name: 'True', exact: true });
     // The round can end between these two checks; without a limit this waits for a button that is gone.
     if (!(await trueBtn.isEnabled({ timeout: 1_000 }).catch(() => false))) {
