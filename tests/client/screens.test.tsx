@@ -515,13 +515,34 @@ describe('settings', () => {
     expect((await screen.findByText('Today', { selector: 'dt' })).nextElementSibling?.textContent).toBe('0 / 35');
   });
 
+  it('describes how to turn the goal off and then shows a binary activity legend', async () => {
+    installFetch();
+    const id = saveSet(NOTES);
+    updateStoredProgress(id, (p) => ({
+      ...p, attempts: [{ at: Date.now(), mode: 'learn', correct: 1, total: 1, missed: [] }]
+    }));
+    history.replaceState(null, '', '/#/settings/study');
+    render(<App />);
+    const input = await screen.findByRole('spinbutton', {
+      name: 'Daily goal', description: 'Checked answers per day. Enter 0 to turn the goal off.'
+    });
+    fireEvent.change(input, { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(nav().getByRole('button', { name: 'Progress' }));
+    await screen.findByRole('region', { name: 'Progress' });
+    const legend = screen.getByText(/Not studied/, { selector: '.heat-legend' });
+    expect(legend.textContent).toMatch(/Not studied.*Studied/);
+    expect(legend.textContent).not.toMatch(/goal/i);
+    expect([...legend.querySelectorAll('.heat-cell')].map((cell) => cell.className)).toEqual(['heat-cell l0', 'heat-cell l2']);
+  });
+
   it('explains an out-of-range daily goal instead of silently reverting it', async () => {
     installFetch();
     history.replaceState(null, '', '/#/settings/study');
     render(<App />);
-    fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '0' } });
+    fireEvent.change(await screen.findByLabelText(/Daily goal/), { target: { value: '501' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Enter a whole number from 1 to 500.')).toBeTruthy();
+    expect(await screen.findByText('Enter a whole number from 0 to 500.')).toBeTruthy();
     expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').dailyGoal).toBeUndefined();
   });
 

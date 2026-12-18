@@ -140,12 +140,25 @@ test('settings: daily goal saves, shows on the dashboard, and refuses nonsense',
   await page.goto('/#/settings');
   await page.goto('/#/settings/study');
   await expect(page.getByLabel('Daily goal')).toHaveValue('42');
+  await page.getByLabel('Daily goal').fill('501');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Enter a whole number from 0 to 500.')).toBeVisible();
   await page.getByLabel('Daily goal').fill('0');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Enter a whole number from 1 to 500.')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Daily goal turned off.' })).toBeVisible();
   await page.reload();
+  await expect(page.getByLabel('Daily goal')).toHaveValue('0');
+  await page.goto('/#/');
+  await expect(page.getByRole('main').getByText(/\/\s*(?:0|42)\b/)).toHaveCount(0);
+  await page.goto('/#/dashboard');
+  await expect(page.getByRole('progressbar', { name: 'Daily goal' })).toHaveCount(0);
+  await expect(page.getByText(/meet today's goal|Daily goal met|Change goal/)).toHaveCount(0);
+  await expect(page.locator('main').getByText('Streak', { exact: true })).toBeVisible();
   await page.goto('/#/settings/study');
-  await expect(page.getByLabel('Daily goal')).toHaveValue('42');
+  await page.getByLabel('Daily goal').fill('10');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.goto('/#/dashboard');
+  await expect(page.getByRole('progressbar', { name: 'Daily goal' })).toHaveAttribute('aria-valuemax', '10');
 });
 
 test('settings: read-aloud language choice in Flashcards persists and Listen speaks the card', async ({ page }) => {

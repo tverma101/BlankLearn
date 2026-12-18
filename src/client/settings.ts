@@ -71,7 +71,7 @@ export const FOCUS_MAX_MINUTES = 120;
 export const BREAK_MAX_MINUTES = 60;
 
 export type Settings = {
-  /** Answers checked per day that count as "goal met". */
+  /** Answers checked per day that count as "goal met"; 0 turns off the target. */
   dailyGoal: number;
   focusTimer?: FocusTimerSettings;
   /** The first-visit note about where work is saved was dismissed. */
@@ -107,7 +107,7 @@ export function parseSettings(raw: string | null): Settings {
   if (!isRecord(value)) return { ...DEFAULT_SETTINGS, ai: { connections: [], active: null } };
   const goal = typeof value.dailyGoal === 'number' && Number.isFinite(value.dailyGoal) ? Math.round(value.dailyGoal) : DEFAULT_GOAL;
   return {
-    dailyGoal: Math.min(500, Math.max(1, goal)),
+    dailyGoal: value.dailyGoal === 0 ? 0 : Math.min(500, Math.max(1, goal)),
     ...(isRecord(value.focusTimer) ? { focusTimer: {
       focusMinutes: timerMinutes(value.focusTimer.focusMinutes, DEFAULT_FOCUS_TIMER.focusMinutes, FOCUS_MAX_MINUTES),
       breakMinutes: timerMinutes(value.focusTimer.breakMinutes, DEFAULT_FOCUS_TIMER.breakMinutes, BREAK_MAX_MINUTES),
