@@ -210,6 +210,7 @@ const DECK_CONF = {
   id: 1,
   lapse: { delays: [10], leechAction: 0, leechFails: 8, minInt: 1, mult: 0 },
   maxAge: 365,
+  maxTaken: 60,
   mod: 0,
   name: 'Default',
   new: { bury: false, delays: [1, 10], initialFactor: 2500, ints: [1, 4, 7], order: 1, perDay: 20 },
@@ -266,6 +267,7 @@ function deckEntry(deckId: number, deckName: string, nowMs: number) {
       filtered: false,
       id: deckId,
       lapse: DECK_CONF.lapse,
+      lrnToday: [0, 0],
       mod: nowMs,
       name: deckName,
       new: DECK_CONF.new,
@@ -416,9 +418,9 @@ export async function buildApkg(
     db.run(SCHEMA);
     const models = JSON.stringify(basicModel(nowMs));
     // Every Anki-written collection carries the built-in Default deck next to
-    // the custom ones; importers expect key "1" to exist.
+    // the custom ones; Anki decodes it as a full legacy deck, not a stub.
     const decks = JSON.stringify({
-      1: { id: 1, name: 'Default', usn: -1, collapsed: false },
+      ...deckEntry(1, 'Default', 0),
       ...deckEntry(deckId, deckName, nowMs)
     });
     const dconf = JSON.stringify({ 1: { ...DECK_CONF, mod: nowMs } });
