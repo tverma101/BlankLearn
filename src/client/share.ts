@@ -15,6 +15,7 @@
  */
 
 import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
+import { MAX_CARDS, type CardEdits } from '../core/card-model';
 import type { ManualOverrides } from '../core/types';
 import { newId } from './collection';
 import { DECK_LAYOUTS, DECK_MAX_POINTS, DECK_SLIDE_CAPS, DECK_THEMES, MAX_DECK_SLIDES, deckStore, parseDeck, parseDeckSlide } from './decks';
@@ -33,7 +34,7 @@ const MAX_NOTE_BODY_CHARS = 1_000_000;
 const MAX_SET_OVERRIDES = 200;
 const MAX_ITEM_TITLE = 120;
 
-export type SharedSet = { kind: 'set'; sourceMarkdown: string; difficulty: number; overrides?: ManualOverrides };
+export type SharedSet = { kind: 'set'; sourceMarkdown: string; difficulty: number; overrides?: ManualOverrides; cardEdits?: CardEdits };
 export type SharedNote = { kind: 'note'; title: string; body: string };
 export type SharedQuiz = { kind: 'quiz'; title: string; questions: QuizQuestion[] };
 export type SharedDeck = { kind: 'deck'; title: string; theme: Theme; slides: Slide[] };
@@ -82,6 +83,44 @@ function validOverrides(value: unknown, sourceLength: number): ManualOverrides |
   const exclude = list(value.exclude);
   if (include === null || exclude === null) return null;
   return { ...(include?.length ? { include } : {}), ...(exclude?.length ? { exclude } : {}) };
+}
+
+// Card text and ids only: no attempts, stars, selections, or device media blobs.
+function validCardEdits(value: unknown): CardEdits | null {
+  if (!isRecord(value) || !onlyKeys(value, ['added', 'changed', 'deleted'])) return null;
+  const cardId = /^card_[0-9a-f]{16}$/;
+  const pair = (raw: unknown) => {
+    if (!isRecord(raw) || !onlyKeys(raw, ['term', 'definition'])) return null;
+    const term = strWithin(raw.term, 1000);
+    const definition = strWithin(raw.definition, 1000);
+    return term?.trim() && definition?.trim() ? { term, definition } : null;
+  };
+  const out: CardEdits = {};
+  if (value.added !== undefined) {
+    if (!Array.isArray(value.added) || value.added.length > MAX_CARDS) return null;
+    const rows = value.added.map(pair);
+    if (rows.some((row) => row === null)) return null;
+    const added = rows.filter((row) => row !== null);
+    if (added.length) out.added = added;
+  }
+  if (value.changed !== undefined) {
+    if (!isRecord(value.changed)) return null;
+    const rows = Object.entries(value.changed);
+    if (rows.length > 1000) return null;
+    const changed: NonNullable<CardEdits['changed']> = {};
+    for (const [id, raw] of rows) {
+      const row = pair(raw);
+      if (!cardId.test(id) || !row) return null;
+      changed[id] = row;
+    }
+    if (rows.length) out.changed = changed;
+  }
+  if (value.deleted !== undefined) {
+    if (!Array.isArray(value.deleted) || value.deleted.length > 1000 ||
+        !value.deleted.every((id): id is string => typeof id === 'string' && cardId.test(id))) return null;
+    if (value.deleted.length) out.deleted = [...value.deleted];
+  }
+  return out;
 }
 
 function validQuestions(value: unknown): QuizQuestion[] | null {
@@ -143,16 +182,18 @@ export function validateSharedItem(value: unknown): SharedItem | null {
   if (!isRecord(value) || value.v !== SHARE_VERSION) return null;
   switch (value.kind) {
     case 'set': {
-      if (!onlyKeys(value, ['v', 'kind', 'sourceMarkdown', 'difficulty', 'overrides'])) return null;
+      if (!onlyKeys(value, ['v', 'kind', 'sourceMarkdown', 'difficulty', 'overrides', 'cardEdits'])) return null;
       const sourceMarkdown = strWithin(value.sourceMarkdown, Number.MAX_SAFE_INTEGER);
       if (sourceMarkdown === null || !sourceMarkdown.trim() || byteLength(sourceMarkdown) > MAX_SOURCE_BYTES) return null;
       if (typeof value.difficulty !== 'number' || !Number.isFinite(value.difficulty) || value.difficulty < 0 || value.difficulty > 100) return null;
       const overrides = validOverrides(value.overrides, sourceMarkdown.length);
-      if (overrides === null) return null;
+      const cardEdits = value.cardEdits === undefined ? {} : validCardEdits(value.cardEdits);
+      if (overrides === null || cardEdits === null) return null;
       return {
         kind: 'set',
         sourceMarkdown,
         difficulty: Math.round(value.difficulty),
+        ...(Object.keys(cardEdits).length ? { cardEdits } : {}),
         ...(overrides && (overrides.include?.length || overrides.exclude?.length) ? { overrides } : {})
       };
     }
@@ -289,7 +330,8 @@ export function sharedItemHasMedia(item: SharedItem): boolean {
   const has = (text: string): boolean => pattern.test(withoutCode(text));
   switch (item.kind) {
     case 'set':
-      return has(item.sourceMarkdown);
+      return has(item.sourceMarkdown) ||
+        [...(item.cardEdits?.added ?? []), ...Object.values(item.cardEdits?.changed ?? {})].some(({ term, definition }) => has(term) || has(definition));
     case 'note':
       return has(item.body);
     case 'quiz':
