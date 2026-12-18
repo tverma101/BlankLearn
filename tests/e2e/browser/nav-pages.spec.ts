@@ -12,8 +12,11 @@ async function setCount(page: import('@playwright/test').Page): Promise<string> 
 const filterButton = (page: import('@playwright/test').Page, name: RegExp) =>
   page.getByRole('group', { name: 'Filter by type' }).getByRole('button', { name });
 
-test('the old per-type addresses open the Library with that type filtered', async ({ page }) => {
-  await seedGamesLibrary(page);
+test('the old per-type addresses show their type across Library folders', async ({ page }) => {
+  await seedGamesLibrary(page, 'botanyfolder');
+  await page.goto('/#/library');
+  await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
+  await expect(page.locator('.item-list .lead-title', { hasText: 'Botany note' })).toHaveCount(0);
   const cases: Array<[string, RegExp, string, string]> = [
     ['#/notes', /^Notes \d/, 'Botany note', 'Botany cards'],
     ['#/sets', /^Study sets \d/, 'Botany cards', 'Botany note'],

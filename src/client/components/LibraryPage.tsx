@@ -218,7 +218,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   // them, so the bulk bar and drags never act on sets the learner cannot see.
   useEffect(() => {
     setSelected([]);
-  }, [folderId, search, tab]);
+  }, [folderId, props.kindFilter, search, tab]);
   // While focused, the Reviews/day field shows the learner's draft (even an
   // empty or unfinished one); the stored value returns on blur.
   const [capacityDraft, setCapacityDraft] = useState<string | null>(null);
@@ -283,6 +283,8 @@ export default function LibraryPage(props: LibraryPageProps) {
 
   const query = fold(search);
   const searching = query.length > 0;
+  // The old per-type pages listed items from every folder.
+  const acrossFolders = searching || Boolean(props.kindFilter);
 
   const allItems: Item[] = [
     ...sets.map((set) => ({ kind: 'set' as const, id: set.id, title: set.title, folderId: inFolder(set.folderId), updatedAt: set.updatedAt, set })),
@@ -307,7 +309,7 @@ export default function LibraryPage(props: LibraryPageProps) {
     const folded = foldedById.get(item.id);
     return Boolean(folded && (folded.title.includes(query) || folded.body.includes(query)));
   };
-  const scoped = searching ? allItems.filter(matches) : allItems.filter((i) => i.folderId === currentId);
+  const scoped = allItems.filter((item) => (!searching || matches(item)) && (acrossFolders || item.folderId === currentId));
   const shownFolders = searching
     ? folders.filter((f) => fold(f.name).includes(query))
     : childFolders(folders, currentId);
@@ -836,7 +838,7 @@ export default function LibraryPage(props: LibraryPageProps) {
     );
   };
 
-  const folderMeta = (item: Item): string | null => (searching && item.folderId ? folderName(item.folderId) : null);
+  const folderMeta = (item: Item): string | null => (acrossFolders && item.folderId ? folderName(item.folderId) : null);
   const setMeta = (item: Item): string => {
     const progress = loadProgress(item.id);
     const mastered = Object.values(progress.mastery).filter((level) => level === 3).length;

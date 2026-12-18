@@ -68,18 +68,18 @@ const bigMarkdown = `# Botany cards\n\n${CARDS.map((c) => `- **${c.term}**: ${c.
 const tinyMarkdown = '# Tiny set\n\n- **Alpha**: first letter\n- **Beta**: second letter';
 
 /** One big 8-card set, one tiny 2-card set, a botany note (plus fillers), four quizzes and two decks. */
-export async function seedGamesLibrary(page: Page): Promise<void> {
+export async function seedGamesLibrary(page: Page, folderId: string | null = null): Promise<void> {
   await stubAudio(page);
   await page.goto('/');
   const now = Date.now();
   await page.evaluate(
-    ({ now, bigMd, tinyMd }) => {
+    ({ now, bigMd, tinyMd, folderId }) => {
     const notes = [
       {
         id: 'notee2e0100',
         title: 'Botany note',
         body: '- **Roots**: anchor the plant\n- **Stem**: lifts the leaves\n- **Leaves**: catch the light\n- **Flowers**: make the seeds\n- **Seeds**: grow new plants\n- **Pollen**: carried by bees',
-        folderId: null,
+        folderId,
         createdAt: now - 5_000,
         updatedAt: now - 5_000,
         setId: null
@@ -91,7 +91,7 @@ export async function seedGamesLibrary(page: Page): Promise<void> {
     const mkQuiz = (id: string, title: string, at: number) => ({
       id,
       title,
-      folderId: null,
+      folderId,
       questions: [
         { prompt: 'What does chlorophyll absorb?', choices: ['Sunlight', 'Moonlight', 'Sound waves'], answer: 0, why: 'Chlorophyll absorbs sunlight.' },
         { prompt: 'Which gas do plants release?', choices: ['Carbon dioxide', 'Oxygen', 'Nitrogen'], answer: 1, why: 'Plants release oxygen.' },
@@ -119,7 +119,7 @@ export async function seedGamesLibrary(page: Page): Promise<void> {
     const mkDeck = (id: string, title: string, at: number) => ({
       id,
       title,
-      folderId: null,
+      folderId,
       theme: 'auto',
       slides: [
         slide('Roots', ['anchor the plant', 'drink from the soil']),
@@ -132,10 +132,10 @@ export async function seedGamesLibrary(page: Page): Promise<void> {
       updatedAt: at
     });
     const recent = [
-      { id: 'setbig0001', title: 'Botany cards', sourceMarkdown: bigMd, difficulty: 45, blankCount: 8, updatedAt: now - 1_000, score: null, folderId: null },
+      { id: 'setbig0001', title: 'Botany cards', sourceMarkdown: bigMd, difficulty: 45, blankCount: 8, updatedAt: now - 1_000, score: null, folderId },
       { id: 'settiny001', title: 'Tiny set', sourceMarkdown: tinyMd, difficulty: 45, blankCount: 2, updatedAt: now - 2_000, score: null, folderId: null }
     ];
-    localStorage.setItem('blanklearn:folders:v1', '[]');
+    localStorage.setItem('blanklearn:folders:v1', JSON.stringify(folderId ? [{ id: folderId, name: 'Botany folder', color: 'cobalt', createdAt: now, updatedAt: now }] : []));
     localStorage.setItem('blanklearn:notes:v1', JSON.stringify(notes));
     localStorage.setItem(
       'blanklearn:quizzes:v1',
@@ -144,7 +144,7 @@ export async function seedGamesLibrary(page: Page): Promise<void> {
     localStorage.setItem('blanklearn:decks:v1', JSON.stringify([mkDeck('deckbig001', 'Plant parts', now - 1_800), mkDeck('deckalt001', 'Plant parts two', now - 2_800)]));
     localStorage.setItem('blanklearn:recent:v1', JSON.stringify(recent));
     },
-    { now, bigMd: bigMarkdown, tinyMd: tinyMarkdown }
+    { now, bigMd: bigMarkdown, tinyMd: tinyMarkdown, folderId }
   );
   await page.reload();
 }
