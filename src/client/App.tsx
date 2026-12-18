@@ -27,12 +27,11 @@ import { COARSE_POINTER, LABELLED_FROM_PX, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_
 
 // Kept as an App export for existing callers and tests.
 export { readNotesFile };
-import { modeLabel as labelForMode } from './components/StudySet';
+import { modeLabel as labelForMode } from './modeInfo';
 import PrivacyNote from './components/PrivacyNote';
 import { currentRoute, type Route } from './route';
 import { GAME_MODE_IDS } from './modes';
 import { loadProgress } from './studyStore';
-import { downloadTextFile } from './exportAnki';
 import { SAMPLE_MARKDOWN } from './sample';
 import { closeOpenSet, loadSession } from './storage';
 import { retryUnsaved, unsavedEntries, useLibraryReplaced, useOversizeKind, useSaveProblem } from './saveHealth';
@@ -162,7 +161,7 @@ export default function App() {
   }, [saveProblem]);
   const exportUnsavedBackup = () => {
     // Loaded on demand: the first screen should not carry the backup builder.
-    void import('./backup').then(({ buildFullBackup }) => {
+    void Promise.all([import('./backup'), import('./exportAnki')]).then(([{ buildFullBackup }, { downloadTextFile }]) => {
       const day = new Date().toISOString().slice(0, 10);
       const ok = downloadTextFile(`blanklearn-backup-${day}.json`, buildFullBackup(new Date(), undefined, unsavedEntries()));
       showToast({ text: ok ? 'Backup downloaded.' : 'The browser blocked the download.' });

@@ -4,7 +4,6 @@ import type { ReviewOutcome } from '../core/review';
 import { ApiError, gradeAnswers } from './api';
 import { addBlank, findInSource } from './blankEdits';
 import type { BlankMetadata } from '../core/types';
-import { buildAnkiClozeText, buildAnkiTsv, copyText, downloadTextFile } from './exportAnki';
 import type { StudySetState } from './components/StudySet';
 import { focusBlankById, type KeepAnswers } from './appShared';
 import { cardsForAnswers, recordOutcomes, today } from './progress';
@@ -213,17 +212,19 @@ export function useGrading(deps: UseGradingDeps) {
       setExportStatus('Check your answers first — Anki export needs the checked answers.');
       return;
     }
+    const { buildAnkiClozeText, copyText } = await import('./exportAnki');
     const text = buildAnkiClozeText(exercise.clozeMarkdown, exercise.blanks, expectedByBlankId);
     const ok = await copyText(text);
     setExportStatus(ok ? 'Anki cloze copied to the clipboard.' : 'Copy was blocked — use Download .txt instead.');
   }, [exercise, grade, expectedByBlankId]);
 
-  const handleDownloadAnki = useCallback(() => {
+  const handleDownloadAnki = useCallback(async () => {
     if (!exercise) return;
     if (!grade) {
       setExportStatus('Check your answers first — Anki export needs the checked answers.');
       return;
     }
+    const { buildAnkiTsv, downloadTextFile } = await import('./exportAnki');
     const text = buildAnkiTsv(exercise.clozeMarkdown, exercise.blanks, expectedByBlankId);
     const ok = downloadTextFile('blanklearn-anki.txt', text);
     setExportStatus(ok ? 'Downloaded blanklearn-anki.txt — import it into Anki.' : 'Download was blocked by the browser.');

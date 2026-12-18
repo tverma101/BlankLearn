@@ -4,7 +4,6 @@ import type { ManualOverrides } from '../../core/types';
 import { scheduleReview, type ReviewItem, type ReviewOutcome } from '../../core/review';
 import { ApiError, fetchCards, type StudySource } from '../api';
 import { addCards, buildBackup, editCardProgress, fileStem, setBackupSizeProblem, toCsv, toTsv, undoDelete } from '../cardIO';
-import { downloadTextFile } from '../exportAnki';
 import { reconcileProgressCards, recordOutcomes, today } from '../progress';
 import type { ExamSettings } from '../exam';
 import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
@@ -270,6 +269,7 @@ export function SetCardList({
         onExport={async (format) => {
           const stem = fileStem(title);
           const blocked = 'The browser blocked the download.';
+          const { downloadTextFile } = await import('../exportAnki');
           if (format === 'csv') return downloadTextFile(`${stem}.csv`, toCsv(cards)) ? null : blocked;
           if (format === 'tsv') return downloadTextFile(`${stem}.txt`, toTsv(cards)) ? null : blocked;
           if (format === 'apkg') {
