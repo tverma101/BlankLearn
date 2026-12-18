@@ -99,8 +99,9 @@ function mermaidType(source: string): string | null {
   return first ? (MERMAID_TYPES.find(([re]) => re.test(first))?.[1] ?? null) : null;
 }
 
-function parseBlock(kind: BlockKind, source: string): Checked<Parsed> {
-  if (source.length > MAX_SOURCE_CHARS) return { ok: false, error: 'This is too large to draw' };
+function parseBlock(kind: BlockKind, source: string, savedDeck: boolean): Checked<Parsed> {
+  // Library decks are already bounded by slide count and per-field limits.
+  if (source.length > MAX_SOURCE_CHARS && !(savedDeck && kind === 'slides')) return { ok: false, error: 'This is too large to draw' };
   if (isArtifact(kind)) return { ok: true, value: { kind: 'artifact', title: artifactTitle(source) } };
   switch (kind) {
     case 'mermaid':
@@ -297,9 +298,9 @@ function Expanded({ title, onClose, onDownload, children }: { title: string; onC
  * (data table, source, expand, save as SVG). While the reply is still being
  * written the card waits instead of flashing half-finished source.
  */
-export default function VisualBlock({ kind, source, writing }: { kind: BlockKind; source: string; writing: boolean }) {
+export default function VisualBlock({ kind, source, writing, savedDeck = false }: { kind: BlockKind; source: string; writing: boolean; savedDeck?: boolean }) {
   const host = useVisualHost();
-  const parsed = useMemo(() => (writing ? null : parseBlock(kind, source)), [kind, source, writing]);
+  const parsed = useMemo(() => (writing ? null : parseBlock(kind, source, savedDeck)), [kind, source, writing, savedDeck]);
   const [failure, setFailure] = useState<{ source: string; error: string } | null>(null);
   const [panel, setPanel] = useState<'visual' | 'source' | 'data'>('visual');
   const [expanded, setExpanded] = useState(false);

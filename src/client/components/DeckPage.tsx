@@ -262,7 +262,7 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, onAskMake, 
               </Suspense>
             )}
             <div className="deck-stage">
-              <VisualBlock kind="slides" source={source} writing={false} />
+              <VisualBlock savedDeck kind="slides" source={source} writing={false} />
             </div>
 
             {onStudyDeck && (
