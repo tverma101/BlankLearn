@@ -923,7 +923,9 @@ export default function Assistant({
   streamingRef.current = streaming;
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveDirtyRef = useRef(false);
+  const unmountedRef = useRef(false);
   const flushSave = () => {
+    if (unmountedRef.current) return;
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
@@ -957,6 +959,7 @@ export default function Assistant({
   }, [threads]);
   /** Land the pending save on the next tick, once the finished reply has rendered. */
   const flushSaveSoon = () => {
+    if (unmountedRef.current) return;
     saveDirtyRef.current = true;
     setTimeout(() => flushSave(), 0);
   };
@@ -988,6 +991,7 @@ export default function Assistant({
   // and keeps what it did so far in the transcript. The save is synchronous,
   // so it lands before the page goes.
   useEffect(() => {
+    unmountedRef.current = false;
     const keep = (why: string) => {
       if (replyRef.current === null) return;
       abort.current?.abort();
@@ -1004,18 +1008,19 @@ export default function Assistant({
       const current = conversations.find((c) => c.id === id);
       if (current) {
         const messages = [...messagesRef.current, stopped];
-        saveConversations(
-          conversations.map((c) =>
-            c.id === id
-              ? {
-                  ...c,
-                  messages,
-                  title: c.title === 'New conversation' || c.title === 'Earlier conversation' ? conversationTitle(messages) : c.title,
-                  updatedAt: Date.now()
-                }
-              : c
-          )
+        const next = conversations.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                messages,
+                title: c.title === 'New conversation' || c.title === 'Earlier conversation' ? conversationTitle(messages) : c.title,
+                updatedAt: Date.now()
+              }
+            : c
         );
+        saveConversations(next);
+        threadsRef.current = next;
+        saveDirtyRef.current = false;
       }
       replyRef.current = null;
     };
@@ -1027,6 +1032,7 @@ export default function Assistant({
     return () => {
       window.removeEventListener('pagehide', onPageHide);
       flushSave();
+      unmountedRef.current = true;
       keep('Stopped: Ask AI was closed before this finished.');
     };
   }, []);

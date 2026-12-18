@@ -205,6 +205,36 @@ describe('audit probes: assistant chrome', () => {
     expect(screen.queryByRole('button', { name: "Don't send Card: Mitochondria" })).toBeNull();
   });
 
+  it('keeps the stopped partial reply when unmounted mid-stream after the aborted send settles', async () => {
+    const encoder = new TextEncoder();
+    const first = `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'Still writing' } }] })}\n\n`;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: unknown, init?: { signal?: AbortSignal }) => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(c) {
+            c.enqueue(encoder.encode(first));
+            init?.signal?.addEventListener('abort', () => c.error(new DOMException('Stopped', 'AbortError')), { once: true });
+          }
+        });
+        return Promise.resolve(new Response(stream, { status: 200 }));
+      })
+    );
+    const { unmount } = renderAssistant();
+    await ask('Explain slowly');
+    expect(await screen.findByText('Still writing')).toBeTruthy();
+    unmount();
+    // Let the aborted send's catch/finally and any queued flushSaveSoon timer fire.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    const saved = JSON.parse(localStorage.getItem(CONVERSATIONS_KEY) ?? '[]');
+    const last = saved[0]?.messages?.at(-1);
+    expect(last?.role).toBe('assistant');
+    expect(last?.content).toContain('Still writing');
+    expect(last?.content).toContain('(stopped)');
+  });
+
   it('New chat keeps the draft being written', async () => {
     seedTwo();
     renderAssistant();
