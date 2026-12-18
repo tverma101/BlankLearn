@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { examDay, examSettingsForSet, validExamDate } from '../../src/client/exam';
+import { activeExamDate, examDay, examSettingsForSet as resolveExam, validExamDate } from '../../src/client/exam';
 import { parseFolder } from '../../src/client/folders';
 import { parseRecent, upsertRecent } from '../../src/client/recent';
 
@@ -14,7 +14,23 @@ const setRow = {
   score: null,
 };
 
+const examSettingsForSet = (set: Parameters<typeof resolveExam>[0], folders: Parameters<typeof resolveExam>[1]) =>
+  resolveExam(set, folders, '2026-02-01');
+
 describe('exam settings', () => {
+  it('keeps historical values in storage but skips them in active exam plans', () => {
+    const saved = parseRecent(JSON.stringify([{ ...setRow, examDate: '2026-01-01' }]))[0]!;
+    const folder = parseFolder({ id: 'folder1', name: 'Biology', examDate: saved.examDate })!;
+    expect(saved.examDate).toBe('2026-01-01');
+    expect(folder.examDate).toBe('2026-01-01');
+    expect(examSettingsForSet({ ...saved, folderId: folder.id }, [folder])).toEqual({});
+    expect(examSettingsForSet({ ...saved, folderId: folder.id }, [{ ...folder, examDate: '2026-02-01' }])).toMatchObject({
+      examDate: '2026-02-01', inheritedFrom: 'Biology'
+    });
+    expect(activeExamDate('2026-01-31', '2026-02-01')).toBeUndefined();
+    expect(activeExamDate('2026-02-01', '2026-02-01')).toBe('2026-02-01');
+  });
+
   it('validates real local calendar dates', () => {
     expect(validExamDate('2026-02-28')).toBe('2026-02-28');
     expect(validExamDate('2026-02-29')).toBeUndefined();
