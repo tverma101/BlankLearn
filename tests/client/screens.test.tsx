@@ -625,10 +625,13 @@ describe('settings', () => {
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeTruthy();
   });
 
-  it('deletes all sets and progress only after typing DELETE, keeping settings (#216)', async () => {
+  it.each([
+    [1, '1 set and its study progress'],
+    [3, '3 sets and their study progress'],
+  ])('deletes all %i sets and progress only after typing DELETE, keeping settings (#216, #391)', async (count, summary) => {
     installFetch();
     let list = loadRecent();
-    for (const n of [1, 2, 3]) {
+    for (let n = 1; n <= count; n += 1) {
       const notes = `# Topic ${n}\n\nNotes ${n}.`;
       list = upsertRecent(list, { sourceMarkdown: notes, difficulty: 45, blankCount: 1 }, n);
       updateStoredProgress(list[0]!.id, (p) => ({ ...p, starred: ['card_0000000000000001'] }));
@@ -640,7 +643,7 @@ describe('settings', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Delete all sets…' }));
     const dialog = within(screen.getByRole('alertdialog', { name: 'Delete all sets and progress' }));
-    expect(dialog.getByText("Delete 3 sets and their study progress. This can't be undone.")).toBeTruthy();
+    expect(dialog.getByText(`Delete ${summary}. This can't be undone.`)).toBeTruthy();
     expect(dialog.getByRole('button', { name: 'Export backup first' })).toBeTruthy();
     const destroy = dialog.getByRole('button', { name: 'Delete sets and progress' }) as HTMLButtonElement;
     expect(destroy.disabled).toBe(true);
@@ -648,7 +651,7 @@ describe('settings', () => {
     fireEvent.change(typed, { target: { value: 'delete' } });
     expect(destroy.disabled).toBe(true);
     // Nothing is deleted before confirming.
-    expect(loadRecent()).toHaveLength(3);
+    expect(loadRecent()).toHaveLength(count);
     fireEvent.change(typed, { target: { value: 'DELETE' } });
     expect(destroy.disabled).toBe(false);
     fireEvent.click(destroy);
@@ -656,7 +659,7 @@ describe('settings', () => {
     expect(loadRecent()).toEqual([]);
     expect(Object.keys(localStorage).filter((k) => k.startsWith('blanklearn:set:v1:'))).toEqual([]);
     expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1')!).dailyGoal).toBe(33);
-    const status = screen.getByText('Deleted 3 sets and their study progress.');
+    const status = screen.getByText(`Deleted ${summary}.`);
     expect(document.activeElement).toBe(status);
     expect(screen.queryByRole('alertdialog', { name: 'Delete all sets and progress' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Delete all sets…' }) as HTMLButtonElement).disabled).toBe(true);

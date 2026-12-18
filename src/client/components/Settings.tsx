@@ -471,7 +471,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                         setConfirm(null);
                         // The confirm box goes and its button is disabled with no sets left.
                         focusStatus.current = true;
-                        setStatus({ ok: true, text: `Deleted ${count} ${count === 1 ? 'set' : 'sets'} and their study progress.` });
+                        setStatus({ ok: true, text: `Deleted ${count} ${count === 1 ? 'set and its' : 'sets and their'} study progress.` });
                       }}
                     >
                       Delete sets and progress
