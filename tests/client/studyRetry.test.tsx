@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/client/App';
 import Learn, { isLearnShortcutTarget } from '../../src/client/components/Learn';
@@ -65,6 +66,25 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('retry after a failed first request (#199)', () => {
+  it('ignores the first Learn round response after Strict Mode restarts the effect', async () => {
+    const pending: Array<(response: Response) => void> = [];
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => pending.push(resolve))));
+    render(
+      <StrictMode>
+        <Learn source={{ sourceMarkdown: NOTES }} cards={CARDS} mastery={{}} onMastery={() => {}} />
+      </StrictMode>
+    );
+    expect(pending).toHaveLength(2);
+
+    const response = (prompt: string) => fakeResponse({
+      questions: [{ cardId: CARDS[0]!.id, type: 'written', prompt }], counts: [CARDS.length, 0, 0, 0], done: false
+    });
+    await act(async () => pending[0]!(response('Superseded question')));
+    expect(screen.queryByText('Superseded question')).toBeNull();
+    await act(async () => pending[1]!(response('Current question')));
+    expect(screen.getByText('Current question')).toBeTruthy();
+  });
+
   it('Learn offers Retry when the first round fails, and Retry asks again', async () => {
     const fail = new Map([['/api/learn/round', 503]]);
     const calls = installFetch(fail);

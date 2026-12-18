@@ -38,6 +38,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
   const [missed, setMissed] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const roundRequest = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
   const promptRef = useRef<HTMLParagraphElement>(null);
@@ -68,10 +69,14 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
   const fail = (err: unknown) => setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
 
   const nextRound = useCallback(async () => {
+    roundRequest.current?.abort();
+    const controller = new AbortController();
+    roundRequest.current = controller;
     setBusy(true);
     setError(null);
     try {
-      const next = await fetchLearnRound({ ...source, mastery: masteryRef.current, seed: String(Date.now()) });
+      const next = await fetchLearnRound({ ...source, mastery: masteryRef.current, seed: String(Date.now()) }, controller.signal);
+      if (controller.signal.aborted) return;
       setRound(next.questions);
       setDone(next.done);
       setIndex(0);
@@ -79,14 +84,18 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
       setCheck(null);
       setTyped('');
     } catch (err) {
-      fail(err);
+      if (!controller.signal.aborted) fail(err);
     } finally {
-      setBusy(false);
+      if (!controller.signal.aborted) {
+        roundRequest.current = null;
+        setBusy(false);
+      }
     }
   }, [source]);
 
   useEffect(() => {
     void nextRound();
+    return () => roundRequest.current?.abort();
   }, [nextRound]);
 
   const [retrying, setRetrying] = useState(false);
