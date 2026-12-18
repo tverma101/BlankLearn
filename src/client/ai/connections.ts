@@ -238,7 +238,11 @@ export function updateConnection(ai: AiSettings, id: string, change: (c: AiConne
 
 export function removeConnection(ai: AiSettings, id: string): AiSettings {
   const connections = ai.connections.filter((c) => c.id !== id);
-  return { connections, active: ai.active?.connectionId === id ? null : ai.active };
+  const next = { ...ai, connections };
+  if (ai.active?.connectionId !== id) return next;
+  // Make the implicit Ask AI fallback visible without changing which model it uses.
+  const fallback = resolveChoice({ ...next, active: null });
+  return { ...next, active: fallback ? { connectionId: fallback.connection.id, model: fallback.model } : null };
 }
 
 /** Add a model to the picker (and make it the default when asked). */
