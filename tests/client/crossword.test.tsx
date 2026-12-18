@@ -14,7 +14,7 @@ import {
 import { clientStorage } from '../../src/client/clientStorage';
 
 // A prior round may have saved a choice; each scenario starts with its own default.
-beforeEach(() => clientStorage.removeItem('blanklearn:calm-mode:v1'));
+beforeEach(() => clientStorage.removeItem('blanklearn:game-settings:v1'));
 
 /** Deterministic random for seeded layouts (the helper other game tests use). */
 function mulberry32(seed: number): () => number {
@@ -68,6 +68,7 @@ function renderGame(cards: readonly StudyCard[] = WORD_CARDS, options: { seed?: 
       onRoundDone={onRoundDone}
       random={mulberry32(options.seed ?? SEED)}
       now={options.now}
+      reducedMotion={false}
     />
   );
   return { onAnswered, onFinish, onRoundDone };
@@ -393,8 +394,8 @@ describe('Crossword finishing', () => {
     let fakeNow = 1000;
     const puzzle = expectedPuzzle(WORD_CARDS);
     const { onFinish } = renderGame(WORD_CARDS, { now: () => fakeNow });
-    fireEvent.click(screen.getByRole('button', { name: /Calm mode/ }));
-    expect(screen.getByRole('button', { name: /Calm mode: on/ }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: /Timer/ }));
+    expect(screen.getByRole('button', { name: /Timer: off/ }).getAttribute('aria-pressed')).toBe('false');
     startGame();
     typeWord(puzzle, puzzle.entries[0]!);
     fakeNow = 11_000;

@@ -13,6 +13,8 @@ import Md from './Md';
 import { formatTenths } from '../modes';
 import { useVisibleStopwatch } from './useVisibleInterval';
 import { GameStart, RulesButton } from './GameRules';
+import { TimerToggle } from './GameSettingsMenu';
+import { useGameSettings } from '../gameShared';
 import '../styles/memory.css';
 
 /** How long a wrong pair stays face up before it flips back. */
@@ -62,6 +64,7 @@ export default function Memory({ cards, best, onFinish, onExit, random = Math.ra
   const [active, setActive] = useState(0);
   const [final, setFinal] = useState<{ tenths: number; moves: number; record: boolean } | null>(null);
   const { elapsed, reset, tenths: elapsedTenths } = useVisibleStopwatch(phase === 'playing');
+  const [settings, updateSettings] = useGameSettings();
   const finished = useRef(false);
   const flipTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -250,13 +253,14 @@ export default function Memory({ cards, best, onFinish, onExit, random = Math.ra
     <section className="memory-game" aria-label="Memory">
       <div className="memory-bar">
         <span className="display-num memory-time" aria-hidden="true">
-          {formatTenths(elapsed)}
+          {settings.timer ? formatTenths(elapsed) : <>{matched.size} / {pairs}</>}
         </span>
         <span className="meta">
           {matched.size} / {pairs} pairs · {moves} {moves === 1 ? 'move' : 'moves'}
         </span>
         <span className="game-bar-actions">
           <RulesButton game="memory" />
+          <TimerToggle settings={settings} onChange={updateSettings} />
           {onExit && (
             <button type="button" className="btn btn-outline btn-sm" onClick={onExit}>
               Exit

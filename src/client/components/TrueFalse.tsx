@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { distinctMemoryCards, gameEligible } from '../games';
-import { fromField, useCalmMode, type GameProps } from '../gameShared';
+import { fromField, useGameSettings, type GameProps, type GameSettings } from '../gameShared';
+import GameSettingsMenu, { TimerToggle } from './GameSettingsMenu';
+import GameBreak from './GameBreak';
 import Md from './Md';
 import { gameHidden } from './useVisibleInterval';
 import { GameStart, RulesButton } from './GameRules';
@@ -9,7 +11,6 @@ import {
   TRUEFALSE_REVEAL_MS,
   TRUEFALSE_STAMP_MS,
   TRUEFALSE_SWIPE_PX,
-  TRUEFALSE_TIME_MS,
   buildClaims,
   trueFalsePoints,
   type TrueFalseClaim
@@ -59,7 +60,7 @@ export default function TrueFalse({
   random = Math.random,
   now = Date.now,
   reducedMotion,
-  timeMs = TRUEFALSE_TIME_MS,
+  timeMs: timeMsProp,
   revealMs = TRUEFALSE_REVEAL_MS,
   stampMs = TRUEFALSE_STAMP_MS
 }: Props) {
@@ -77,7 +78,15 @@ export default function TrueFalse({
   const [expandTerm, setExpandTerm] = useState(false);
   const [expandDefinition, setExpandDefinition] = useState(false);
   const [dragX, setDragX] = useState(0);
-  const [calm, toggleCalm] = useCalmMode(reducedMotion);
+  const [settings, updateSettings] = useGameSettings(reducedMotion);
+  const calm = !settings.timer;
+  const timeMs = timeMsProp ?? settings.seconds * 1000;
+  /** A break screen is up between stretches of the round; nothing is timed. */
+  const [onBreak, setOnBreak] = useState(false);
+  const onBreakRef = useRef(onBreak);
+  onBreakRef.current = onBreak;
+  const breaksRef = useRef(settings.breaks);
+  breaksRef.current = settings.breaks;
 
   const tally = useRef({ score: 0, correct: 0, missed: [] as string[], missedSet: new Set<string>(), bestStreak: 0, missedClaims: [] as MissedClaim[] });
   const streakRef = useRef(0);
@@ -125,7 +134,10 @@ export default function TrueFalse({
     resolvedRef.current = false;
     elapsedRef.current = 0;
     segmentStartRef.current = nowRef.current();
-    segmentActiveRef.current = !calmRef.current;
+    // Every fifth claim, a short break first (the clock starts when it ends).
+    const takeBreak = breaksRef.current && (index + 1) % 5 === 0;
+    segmentActiveRef.current = !calmRef.current && !takeBreak;
+    if (takeBreak) setOnBreak(true);
     shownStep.current = 200;
     setFraction(1);
     setResolved(null);
@@ -189,7 +201,7 @@ export default function TrueFalse({
   );
 
   const start = useCallback(() => {
-    const dealt = buildClaims(cards, random);
+    const dealt = buildClaims(cards, random, settings.roundSize);
     if (dealt.length < TRUEFALSE_MIN_CARDS) return;
     tally.current = { score: 0, correct: 0, missed: [], missedSet: new Set(), bestStreak: 0, missedClaims: [] };
     streakRef.current = 0;
@@ -212,12 +224,24 @@ export default function TrueFalse({
     setExpandTerm(false);
     setExpandDefinition(false);
     setDragX(0);
+    setOnBreak(false);
     setPhase('playing');
-  }, [cards, random, now]);
+  }, [cards, random, now, settings.roundSize]);
 
-  /* Toggling calm mode banks the time spent on this claim, so switching
-     back to timed mode resumes the clock instead of timing out at once. */
-  const handleToggleCalm = () => {
+  const endBreak = () => {
+    segmentStartRef.current = nowRef.current();
+    elapsedRef.current = 0;
+    segmentActiveRef.current = !calmRef.current;
+    setOnBreak(false);
+  };
+
+  /* Turning the timer off banks the time spent on this claim, so turning
+     it back on resumes the clock instead of timing out at once. */
+  const changeSettings = (patch: Partial<GameSettings>) => {
+    if (patch.timer === undefined || patch.timer === settings.timer) {
+      updateSettings(patch);
+      return;
+    }
     const t = nowRef.current();
     if (phaseRef.current === 'playing' && !resolvedRef.current) {
       if (!calmRef.current && segmentActiveRef.current) {
@@ -228,7 +252,7 @@ export default function TrueFalse({
         segmentActiveRef.current = true;
       }
     }
-    toggleCalm();
+    updateSettings(patch);
   };
 
   const exit = () => {
@@ -245,7 +269,7 @@ export default function TrueFalse({
   /* The claim timer: requestAnimationFrame outside calm mode, paused while
      the tab is hidden so time away never counts against the learner. */
   useEffect(() => {
-    if (phase !== 'playing' || calm || resolved || hiddenPaused) return;
+    if (phase !== 'playing' || calm || resolved || hiddenPaused || onBreak) return;
     let raf = 0;
     let live = true;
     const tick = () => {
@@ -272,7 +296,7 @@ export default function TrueFalse({
       live = false;
       cancelFrame(raf);
     };
-  }, [phase, calm, resolved, hiddenPaused, index, now, timeMs]);
+  }, [phase, calm, resolved, hiddenPaused, onBreak, index, now, timeMs]);
 
   /* Pause every clock while the tab is hidden; on return, resume the claim
      timer from where it stopped. The reveal timer below simply does not
@@ -287,7 +311,7 @@ export default function TrueFalse({
         setHiddenPaused(true);
         return;
       }
-      if (phaseRef.current === 'playing' && !resolvedRef.current && !calmRef.current) {
+      if (phaseRef.current === 'playing' && !resolvedRef.current && !calmRef.current && !onBreakRef.current) {
         segmentStartRef.current = nowRef.current();
         segmentActiveRef.current = true;
       }
@@ -310,16 +334,16 @@ export default function TrueFalse({
   /* New claim: focus the card so its term is announced. In calm mode after
      an answer: focus Next so Enter or Space moves on. */
   useEffect(() => {
-    if (phase !== 'playing') return;
+    if (phase !== 'playing' || onBreak) return;
     if (resolved) {
       if (calm) nextButtonRef.current?.focus();
       return;
     }
     if (!hiddenPaused) claimCardRef.current?.focus();
-  }, [phase, index, resolved, calm, hiddenPaused]);
+  }, [phase, index, resolved, calm, hiddenPaused, onBreak]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (fromField(event) || phase !== 'playing' || hiddenPaused || resolved) return;
+    if (fromField(event) || phase !== 'playing' || hiddenPaused || resolved || onBreak) return;
     const key = event.key.toLowerCase();
     if (key === 'arrowright' || key === 't') {
       event.preventDefault();
@@ -371,11 +395,13 @@ export default function TrueFalse({
     );
   }
 
-  const calmToggle = (
-    <button type="button" className="btn btn-outline" aria-pressed={calm} onClick={handleToggleCalm}>
-      Calm mode{calm ? ': on' : ': off'}
-    </button>
+  const settingsMenu = (size: 'sm' | 'md') => (
+    <>
+      <TimerToggle settings={settings} onChange={changeSettings} size={size} />
+      <GameSettingsMenu settings={settings} onChange={changeSettings} perQuestion unit="claim" rounds breaks nextRoundNote={phase === 'playing'} size={size} />
+    </>
   );
+  const calmToggle = settingsMenu('md');
 
   if (phase === 'ready') {
     return (
@@ -446,14 +472,16 @@ export default function TrueFalse({
         </span>
         <span className="game-bar-actions">
           <RulesButton game="truefalse" />
-          <button type="button" className="btn btn-outline btn-sm" aria-pressed={calm} onClick={handleToggleCalm}>
-            Calm mode{calm ? ': on' : ': off'}
-          </button>
+          {settingsMenu('sm')}
           <button type="button" className="btn btn-outline btn-sm" onClick={exit}>
             Exit
           </button>
         </span>
       </div>
+      {onBreak ? (
+        <GameBreak answered={index} total={claims.length} correct={tally.current.correct} streak={streak} onContinue={endBreak} random={random} />
+      ) : (
+      <>
       {!calm && (
         <>
           <div
@@ -473,7 +501,7 @@ export default function TrueFalse({
       )}
       {calm && (
         <p className="meta game-seconds" aria-hidden="true">
-          No timer in calm mode · keys <kbd>T</kbd> true, <kbd>F</kbd> false, or swipe the claim
+          No timer · keys <kbd>T</kbd> true, <kbd>F</kbd> false, or swipe the claim
         </p>
       )}
       {hiddenPaused && (
@@ -571,7 +599,8 @@ export default function TrueFalse({
           </button>
         </div>
       )}
+      </>
+      )}
     </section>
   );
 }
-

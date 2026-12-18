@@ -517,8 +517,8 @@ export default function Assemble({
   }
 
   const calmToggle = (
-    <button type="button" className="btn btn-outline" aria-pressed={calm} onClick={toggleCalm}>
-      Calm mode{calm ? ': on' : ': off'}
+    <button type="button" className="btn btn-outline" aria-pressed={!calm} onClick={toggleCalm}>
+      Timer: {calm ? 'off' : 'on'}
     </button>
   );
 
@@ -600,8 +600,8 @@ export default function Assemble({
         </span>
         <span className="game-bar-actions">
           <RulesButton game="assemble" />
-          <button type="button" className="btn btn-outline btn-sm" aria-pressed={calm} onClick={toggleCalm}>
-            Calm mode{calm ? ': on' : ': off'}
+          <button type="button" className="btn btn-outline btn-sm" aria-pressed={!calm} onClick={toggleCalm}>
+            Timer: {calm ? 'off' : 'on'}
           </button>
           <button type="button" className="btn btn-outline btn-sm" onClick={exit}>
             Exit
@@ -629,7 +629,7 @@ export default function Assemble({
       )}
       {calm && (
         <p className="meta game-seconds" aria-hidden="true">
-          Calm mode: no clock. Arrows move between pieces, <kbd>Enter</kbd> places, <kbd>Backspace</kbd> takes the last
+          No timer. Arrows move between pieces, <kbd>Enter</kbd> places, <kbd>Backspace</kbd> takes the last
           piece back
         </p>
       )}

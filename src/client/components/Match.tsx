@@ -4,6 +4,8 @@ import { formatTenths } from '../modes';
 import Md from './Md';
 import { useVisibleStopwatch } from './useVisibleInterval';
 import { GameStart, RulesButton } from './GameRules';
+import { TimerToggle } from './GameSettingsMenu';
+import { useGameSettings } from '../gameShared';
 
 export { formatTenths };
 
@@ -69,6 +71,7 @@ export default function Match({ cards, best, onFinish, onExit, random = Math.ran
   const [cue, setCue] = useState('');
   const [final, setFinal] = useState<{ tenths: number; record: boolean } | null>(null);
   const { elapsed, reset, tenths: elapsedTenths } = useVisibleStopwatch(phase === 'playing');
+  const [settings, updateSettings] = useGameSettings();
   const grid = useRef<HTMLDivElement>(null);
   const sideId = useId();
 
@@ -178,13 +181,14 @@ export default function Match({ cards, best, onFinish, onExit, random = Math.ran
     <section className="match-game" aria-label="Match">
       <div className="match-bar">
         <span className="display-num match-time" aria-hidden="true">
-          {formatTenths(elapsed + penalty)}
+          {settings.timer ? formatTenths(elapsed + penalty) : <>{cleared.size} / {pairs}</>}
         </span>
         <span className="meta">
           {cleared.size} / {pairs} pairs{penalty > 0 && ` · +${penalty / 10}s`}
         </span>
         <span className="game-bar-actions">
           <RulesButton game="match" />
+          <TimerToggle settings={settings} onChange={updateSettings} />
           {onExit && (
             <button type="button" className="btn btn-outline btn-sm" onClick={onExit}>
               Exit

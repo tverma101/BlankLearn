@@ -698,12 +698,12 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
             {provisional}
           </span>
           <span className="meta">
-            {validSolvedKeys.size} / {entries.length} solved{calm ? ' · calm mode' : ` · ${formatClock(elapsedMs)}`}
+            {validSolvedKeys.size} / {entries.length} solved{calm ? '' : ` · ${formatClock(elapsedMs)}`}
           </span>
           <span className="game-bar-actions">
             <RulesButton game="crossword" />
-            <button type="button" className="btn btn-outline btn-sm" aria-pressed={calm} onClick={toggleCalm}>
-              Calm mode{calm ? ': on' : ': off'}
+            <button type="button" className="btn btn-outline btn-sm" aria-pressed={!calm} onClick={toggleCalm}>
+              Timer: {calm ? 'off' : 'on'}
             </button>
             <button type="button" className="btn btn-outline btn-sm" onClick={exit}>
               Exit
@@ -901,8 +901,8 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
             {candidates.length} cards can play. {skippedSummary(skipped)}.
           </p>
         )}
-        <button type="button" className="btn btn-outline" aria-pressed={calm} onClick={toggleCalm}>
-          Calm mode{calm ? ': on' : ': off'}
+        <button type="button" className="btn btn-outline" aria-pressed={!calm} onClick={toggleCalm}>
+          Timer: {calm ? 'off' : 'on'}
         </button>
       </GameStart>
     );
@@ -932,8 +932,8 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
             {buildError ? 'Try a different grid' : 'Start game'}
           </button>
         )}
-        <button type="button" className="btn btn-outline" aria-pressed={calm} onClick={toggleCalm}>
-          Calm mode{calm ? ': on' : ': off'}
+        <button type="button" className="btn btn-outline" aria-pressed={!calm} onClick={toggleCalm}>
+          Timer: {calm ? 'off' : 'on'}
         </button>
       </div>
     </section>

@@ -1,0 +1,25 @@
+/* Game settings panel (timer, seconds, round length, breaks) and the break screen. */
+.gs { position: relative; display: inline-flex; }
+.gs-panel { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; display: flex; flex-direction: column; gap: 10px; min-width: 260px; padding: 12px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-strong), 0 12px 32px rgba(0, 0, 0, 0.35); text-align: left; }
+.gs-row { display: flex; flex-direction: column; gap: 6px; }
+.gs-label { font-size: 12px; font-weight: 600; color: var(--fg-2); }
+.gs-options { display: flex; flex-wrap: wrap; gap: 4px; }
+.gs-option { min-width: 40px; min-height: 32px; padding: 4px 10px; border: 0; background: var(--card-strong); box-shadow: inset 0 0 0 1px var(--line); color: var(--fg-2); font: inherit; font-size: 13px; cursor: pointer; }
+.gs-option:hover { color: var(--fg); }
+.gs-option.is-on { background: var(--fg); color: var(--stage); box-shadow: none; font-weight: 600; }
+.gs-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.gs-note { margin: 0; }
+
+.game-break { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 8px 0; padding: 32px 16px; text-align: center; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); animation: game-break-in 260ms ease-out; }
+.game-break-art { margin: 0; font-size: 64px; line-height: 1.1; animation: game-break-bounce 900ms ease-in-out infinite alternate; }
+.game-break-title { margin: 0; font: 700 26px/1.15 var(--font-display); }
+.game-break-line { margin: 0; color: var(--fg-2); }
+.game-break-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; color: var(--fg-2); font-size: 14px; }
+.game-break-stats strong { color: var(--fg); font-size: 18px; }
+.game-break-progress { width: min(320px, 100%); height: 6px; background: var(--card-strong); }
+.game-break-progress span { display: block; height: 100%; background: var(--accent); transition: width 400ms ease-out; }
+@keyframes game-break-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes game-break-bounce { from { transform: translateY(0) rotate(-4deg); } to { transform: translateY(-8px) rotate(4deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .game-break, .game-break-art { animation: none; }
+}

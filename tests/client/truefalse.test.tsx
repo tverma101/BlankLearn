@@ -16,7 +16,7 @@ import {
 import { clientStorage } from '../../src/client/clientStorage';
 
 // A prior round may have saved a choice; each scenario starts with its own default.
-beforeEach(() => clientStorage.removeItem('blanklearn:calm-mode:v1'));
+beforeEach(() => clientStorage.removeItem('blanklearn:game-settings:v1'));
 
 /** Deterministic random for seeded deals. */
 function mulberry32(seed: number): () => number {
@@ -258,7 +258,7 @@ describe('true or false game', () => {
 
   it('a right judgement scores, records no miss, and moves on', async () => {
     const onAnswered = vi.fn();
-    render(<TrueFalse cards={CARDS} best={null} random={mulberry32(3)} timeMs={60_000} revealMs={20} stampMs={20} onAnswered={onAnswered} />);
+    render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(3)} timeMs={60_000} revealMs={20} stampMs={20} onAnswered={onAnswered} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
     expect(screen.getByText(/Claim 1 \/ 5/)).toBeTruthy();
     expect(screen.queryByText(/VALID/)).toBeNull();
@@ -272,7 +272,7 @@ describe('true or false game', () => {
 
   it('a wrong judgement records the term card once and shows the right pairing', async () => {
     const onAnswered = vi.fn();
-    render(<TrueFalse cards={CARDS} best={null} random={mulberry32(3)} timeMs={60_000} revealMs={20} stampMs={20} onAnswered={onAnswered} />);
+    render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(3)} timeMs={60_000} revealMs={20} stampMs={20} onAnswered={onAnswered} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
     const { card: asked, isTrue } = shownClaim();
     judgeWrongly();
@@ -291,7 +291,7 @@ describe('true or false game', () => {
 
   it('keys T and F and the arrow keys judge true and false', async () => {
     const onAnswered = vi.fn();
-    render(<TrueFalse cards={CARDS} best={null} random={mulberry32(4)} timeMs={60_000} revealMs={20} stampMs={20} onAnswered={onAnswered} />);
+    render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(4)} timeMs={60_000} revealMs={20} stampMs={20} onAnswered={onAnswered} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
     const first = shownClaim();
     fireEvent.keyDown(judgeButton(!first.isTrue), { key: 'ArrowRight' });
@@ -307,7 +307,7 @@ describe('true or false game', () => {
   });
 
   it('swiping the claim right judges true, left judges false, a short drag does neither', async () => {
-    render(<TrueFalse cards={CARDS} best={null} random={mulberry32(6)} timeMs={60_000} revealMs={20} stampMs={20} />);
+    render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(6)} timeMs={60_000} revealMs={20} stampMs={20} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
     const claimEl = () => document.querySelector('.tf-claim')!;
     const swipe = (from: number, to: number) => {
@@ -331,7 +331,7 @@ describe('true or false game', () => {
     const frames = fakeFrames();
     const onAnswered = vi.fn();
     render(
-      <TrueFalse cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} revealMs={20} stampMs={20} onAnswered={onAnswered} />
+      <TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} revealMs={20} stampMs={20} onAnswered={onAnswered} />
     );
     fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
     const { card: asked } = shownClaim();
@@ -349,7 +349,7 @@ describe('true or false game', () => {
     const frames = fakeFrames();
     const onAnswered = vi.fn();
     render(
-      <TrueFalse cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} revealMs={20} stampMs={20} onAnswered={onAnswered} />
+      <TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} revealMs={20} stampMs={20} onAnswered={onAnswered} />
     );
     fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
     frames.set(400);
@@ -373,16 +373,16 @@ describe('true or false game', () => {
     const frames = fakeFrames();
     const onAnswered = vi.fn();
     render(
-      <TrueFalse cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} revealMs={20} stampMs={20} onAnswered={onAnswered} />
+      <TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} revealMs={20} stampMs={20} onAnswered={onAnswered} />
     );
     fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
     frames.set(400);
     frames.pump();
-    fireEvent.click(screen.getByRole('button', { name: 'Calm mode: off' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Timer: on' }));
     frames.set(99_999);
     frames.pump();
     expect(onAnswered).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Calm mode: on' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Timer: off' }));
     frames.pump();
     expect(onAnswered).not.toHaveBeenCalled();
     frames.set(99_999 + 601);
@@ -398,7 +398,7 @@ describe('true or false game', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
     expect(screen.queryByRole('progressbar')).toBeNull();
-    expect(screen.getByText(/No timer in calm mode/)).toBeTruthy();
+    expect(screen.getByText(/No timer/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
     judgeCorrectly();
     expect(await screen.findByRole('button', { name: 'Next' })).toBeTruthy();
@@ -409,7 +409,7 @@ describe('true or false game', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText(/Claim 2 \/ 5/)).toBeTruthy();
     // Switching calm mode off in the bar brings the timer back.
-    fireEvent.click(screen.getByRole('button', { name: 'Calm mode: on' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Timer: off' }));
     expect(screen.getByRole('progressbar')).toBeTruthy();
   });
 
@@ -489,7 +489,7 @@ describe('true or false game', () => {
   it('exit returns to the intro without finishing the round', async () => {
     const onFinish = vi.fn();
     const onRoundDone = vi.fn();
-    render(<TrueFalse cards={CARDS} best={null} random={mulberry32(4)} timeMs={60_000} revealMs={20} stampMs={20} onFinish={onFinish} onRoundDone={onRoundDone} />);
+    render(<TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(4)} timeMs={60_000} revealMs={20} stampMs={20} onFinish={onFinish} onRoundDone={onRoundDone} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
     fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
     expect(await screen.findByRole('button', { name: 'Start round' })).toBeTruthy();
