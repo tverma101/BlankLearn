@@ -617,3 +617,17 @@ describe('Crossword solve rewards', () => {
     expect(activeLabel()).toMatch(/\d+ letters$/);
   });
 });
+
+describe('Crossword word breaks', () => {
+  it('rules a heavy line after each word of a multi-word answer, and nowhere else', () => {
+    const cards = [...WORD_CARDS, card('nova', 'red giant', 'A huge cool star late in its life')];
+    const puzzle = expectedPuzzle(cards);
+    const entry = puzzle.entries.find((e) => e.enumeration === '3 + 5 letters');
+    expect(entry, 'two-word answer placed').toBeTruthy();
+    renderGame(cards);
+    startGame();
+    const cls = entry!.dir === 'across' ? 'is-break-across' : 'is-break-down';
+    const marked = [...document.querySelectorAll<HTMLElement>(`.crossword-cell.${cls}`)].map((el) => el.dataset.pos);
+    expect(marked).toEqual([posKey(entry!.cells[2].x, entry!.cells[2].y)]);
+  });
+});

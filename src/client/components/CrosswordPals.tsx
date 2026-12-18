@@ -88,21 +88,6 @@ const PALS: Array<{ id: string; draw: (tile: string) => ReactNode }> = [
     )
   },
   {
-    id: 'shroom',
-    draw: () => (
-      <svg viewBox="0 0 40 40" className="pal-svg" aria-hidden="true" focusable="false">
-        <ellipse cx="20" cy="38" rx="10" ry="2" className="pal-shadow" />
-        <path d="M13 22h14l-1.5 13a3 3 0 0 1-3 2.5h-5a3 3 0 0 1-3-2.5z" className="pal-stem" />
-        <path d="M3 22C3 10 11 4 20 4s17 6 17 18c0 1.5-1 2.2-2.5 2.2H5.5C4 24.2 3 23.5 3 22z" fill="#e5484d" />
-        <circle cx="12" cy="13" r="2.6" className="pal-dot" />
-        <circle cx="24" cy="9" r="2" className="pal-dot" />
-        <circle cx="30" cy="17" r="2.4" className="pal-dot" />
-        <circle cx="19" cy="18" r="1.5" className="pal-dot" />
-        <Eyes cx={20} cy={29} gap={6} r={2.4} />
-      </svg>
-    )
-  },
-  {
     id: 'tile',
     draw: (tile) => (
       <Gnome

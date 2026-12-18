@@ -224,6 +224,23 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     return tints;
   }, [puzzle, validSolvedKeys, entryTint]);
 
+  /** Squares that end one word of a multi-word answer ("5 + 5 letters"): the grid rules a heavy line after them. */
+  const wordBreaks = useMemo(() => {
+    const breaks = new Map<string, Set<'across' | 'down'>>();
+    for (const entry of puzzle?.entries ?? []) {
+      const chunks = (entry.enumeration.match(/\d+/g) ?? []).map(Number);
+      let at = 0;
+      for (const chunk of chunks.slice(0, -1)) {
+        at += chunk;
+        const cell = entry.cells[at - 1];
+        if (!cell) break;
+        const key = posKey(cell.x, cell.y);
+        breaks.set(key, (breaks.get(key) ?? new Set()).add(entry.dir));
+      }
+    }
+    return breaks;
+  }, [puzzle]);
+
   const elapsedNow = useCallback(
     (n: number): number => bankedMs.current + (segmentStart.current === null ? 0 : Math.max(0, n - segmentStart.current)),
     []
@@ -771,7 +788,9 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
           revealedCells.has(key) ? 'is-revealed' : '',
           solvedCellKeys.has(key) ? 'is-solved' : '',
           flashKeys.has(key) ? 'is-flash' : '',
-          !filled.get(key) && peek.has(key) ? 'is-peek' : ''
+          !filled.get(key) && peek.has(key) ? 'is-peek' : '',
+          wordBreaks.get(key)?.has('across') ? 'is-break-across' : '',
+          wordBreaks.get(key)?.has('down') ? 'is-break-down' : ''
         ]
           .filter(Boolean)
           .join(' ');
