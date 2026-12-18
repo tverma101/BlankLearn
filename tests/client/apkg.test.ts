@@ -126,9 +126,13 @@ describe('buildApkg', () => {
       const deck = decks[String(deckIdFor('Cell biology'))];
       expect(deck?.name).toBe('Cell biology');
       // Anki always writes the built-in Default deck next to the custom one.
-      expect(decks['1']?.id).toBe(1);
-      expect(decks['1']?.name).toBe('Default');
-      expect(JSON.parse(String(col?.[3]))['1']?.name).toBe('Default');
+      for (const entry of [decks['1'], deck]) {
+        expect(entry).toMatchObject({
+          conf: 1, dyn: 0, lrnToday: [0, 0], newToday: [0, 0], revToday: [0, 0], timeToday: [0, 0]
+        });
+      }
+      expect(decks['1']).toMatchObject({ id: 1, name: 'Default' });
+      expect(JSON.parse(String(col?.[3]))['1']).toMatchObject({ name: 'Default', maxTaken: 60 });
 
       const notes = rowsOf(db, 'select id, guid, mid, tags, flds, sfld, csum from notes order by id');
       expect(notes).toHaveLength(3);
