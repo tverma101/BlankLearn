@@ -131,14 +131,14 @@ describe('foldLetter and foldText', () => {
 
 describe('analyseTerm', () => {
   it('accepts plain, multi-word, hyphenated, apostrophe and accented terms', () => {
-    expect(analyseTerm('  planet ')).toEqual({ letters: [...'planet'], enumeration: '(6)' });
-    expect(analyseTerm('black hole')).toEqual({ letters: [...'blackhole'], enumeration: '(5, 4)' });
-    expect(analyseTerm('mother-in-law')).toEqual({ letters: [...'motherinlaw'], enumeration: '(6-2-3)' });
-    expect(analyseTerm("don't")).toEqual({ letters: [...'dont'], enumeration: '(4)' });
-    expect(analyseTerm('café')).toEqual({ letters: [...'café'], enumeration: '(4)' });
-    expect(analyseTerm('Δv')).toEqual({ letters: ['Δ', 'v'], enumeration: '(2)' });
-    expect(analyseTerm('go')).toEqual({ letters: ['g', 'o'], enumeration: '(2)' });
-    expect(analyseTerm('abcdefghijklmno')).toMatchObject({ enumeration: '(15)' });
+    expect(analyseTerm('  planet ')).toEqual({ letters: [...'planet'], enumeration: '6 letters' });
+    expect(analyseTerm('black hole')).toEqual({ letters: [...'blackhole'], enumeration: '5 + 4 letters' });
+    expect(analyseTerm('mother-in-law')).toEqual({ letters: [...'motherinlaw'], enumeration: '6-2-3 letters' });
+    expect(analyseTerm("don't")).toEqual({ letters: [...'dont'], enumeration: '4 letters' });
+    expect(analyseTerm('café')).toEqual({ letters: [...'café'], enumeration: '4 letters' });
+    expect(analyseTerm('Δv')).toEqual({ letters: ['Δ', 'v'], enumeration: '2 letters' });
+    expect(analyseTerm('go')).toEqual({ letters: ['g', 'o'], enumeration: '2 letters' });
+    expect(analyseTerm('abcdefghijklmno')).toMatchObject({ enumeration: '15 letters' });
   });
 
   it('refuses formulas, numbers and code as symbols', () => {
@@ -380,7 +380,7 @@ describe('NFD accented terms in Crossword (F6 regression)', () => {
   const nfdCafe = 'cafe\u0301';
 
   it('analyseTerm accepts decomposed café as four letters, not symbols', () => {
-    expect(analyseTerm(nfdCafe)).toEqual({ letters: ['c', 'a', 'f', '\u00e9'], enumeration: '(4)' });
+    expect(analyseTerm(nfdCafe)).toEqual({ letters: ['c', 'a', 'f', '\u00e9'], enumeration: '4 letters' });
   });
 
   it('usableCandidates keeps the NFD term as a usable candidate', () => {
@@ -392,6 +392,6 @@ describe('NFD accented terms in Crossword (F6 regression)', () => {
     expect(candidates.map((c) => c.cardId)).toEqual(['a', 'b', 'c']);
     expect(skipped).toEqual([]);
     expect(candidates[0]?.folded).toBe('cafe');
-    expect(candidates[0]?.enumeration).toBe('(4)');
+    expect(candidates[0]?.enumeration).toBe('4 letters');
   });
 });

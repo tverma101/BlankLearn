@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StudyCard } from '../../src/core/facts';
 import Crossword from '../../src/client/components/Crossword';
@@ -533,5 +533,47 @@ describe('Crossword grid cell minimum size (F13 regression)', () => {
     fireEvent.click(screen.getByRole('button', { name: /done/ }));
     const doneGrid = screen.getByLabelText('Completed crossword grid') as HTMLElement;
     expect(minCellFloorPx(doneGrid)).toBeGreaterThanOrEqual(28);
+  });
+});
+
+describe('Crossword solve rewards', () => {
+  it('builds a combo, peeks a few letters of another word without filling them, and moves on', () => {
+    vi.useFakeTimers();
+    try {
+      const puzzle = expectedPuzzle(WORD_CARDS);
+      renderGame();
+      startGame();
+      const [first, second] = puzzle.entries as [CrosswordEntry, CrosswordEntry];
+      typeWord(puzzle, first);
+      const cue = document.querySelector('.crossword-feedback')?.textContent ?? '';
+      expect(cue).toContain(`${first.number} ${first.dir} solved`);
+      expect(cue).toMatch(/Peek: \d letters? of \d+ (across|down)/);
+      const peeked = [...document.querySelectorAll('.crossword-cell.is-peek')];
+      expect(peeked.length).toBeGreaterThan(0);
+      // A peek is shown, never typed in: the cell still reads as empty and nothing new is solved.
+      for (const cell of peeked) expect(cell.getAttribute('aria-label')).toContain('empty');
+      expect(screen.getByRole('progressbar', { name: 'Words solved' }).getAttribute('aria-valuenow')).toBe('1');
+      // Solving the active word jumps to a word still open.
+      expect(activeLabel().startsWith(`${first.number} ${first.dir}`)).toBe(false);
+
+      typeWord(puzzle, second);
+      expect(document.querySelector('.crossword-combo')?.textContent).toBe('Combo ×2');
+
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(document.querySelectorAll('.crossword-cell.is-peek')).toHaveLength(0);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Hint' }));
+      expect(document.querySelector('.crossword-combo')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('names word lengths in plain words', () => {
+    renderGame();
+    startGame();
+    expect(activeLabel()).toMatch(/\d+ letters$/);
   });
 });

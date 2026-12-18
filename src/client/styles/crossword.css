@@ -3,7 +3,7 @@
    the same contrast; states also carry text (labels, announcements),
    never colour alone. */
 
-.game.crossword { --c: var(--violet); --soft: var(--violet-soft); }
+.game.crossword { --c: var(--teal); --soft: var(--teal-soft); }
 
 .crossword-feedback { margin: 0; min-height: 22px; font-size: 14px; color: var(--fg-2); }
 .crossword-error { margin: 0; font-size: 14px; color: var(--bad-ink); }
@@ -43,10 +43,11 @@
   max-width: 100%;
   margin: 0 auto;
   overflow-x: auto;
-  background: var(--line-strong);
-  box-shadow: 0 0 0 1px var(--line-strong);
+  padding: 2px;
 }
-.crossword-grid { display: grid; background: var(--line-strong); }
+/* Only the words are drawn: the squares between them stay empty, so the shape of the puzzle reads at a glance. */
+.crossword-grid { display: grid; }
+.crossword-block { visibility: hidden; }
 .crossword-cell {
   position: relative;
   display: flex;
@@ -56,9 +57,11 @@
   min-width: 0;
   padding: 0;
   border: 0;
-  border-radius: 0;
-  background: var(--stage);
+  border-radius: 4px;
+  background: var(--card-strong);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
   color: var(--fg);
+  transition: background 160ms ease, box-shadow 160ms ease;
   font: 600 clamp(11px, 3.4vw, 19px)/1 var(--font-body);
   text-transform: uppercase;
   cursor: pointer;
@@ -66,7 +69,7 @@
 }
 .crossword-cell.is-done { cursor: default; }
 .crossword-cell.is-active-word { background: var(--soft); }
-.crossword-cell.is-solved { background: var(--ok-bg); }
+.crossword-cell.is-solved { background: var(--ok-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok-ink) 45%, transparent); }
 .crossword-cell.is-active { background: var(--soft); box-shadow: inset 0 0 0 2px var(--c); }
 .crossword-cell.is-wrong { background: var(--bad-bg); color: var(--bad-ink); }
 .crossword-cell.is-revealed .crossword-letter { text-decoration: underline dotted var(--c) 2px; text-underline-offset: 3px; }
@@ -127,7 +130,7 @@
 .crossword-clue:hover { box-shadow: inset 0 0 0 1px var(--fg-2); }
 .crossword-clue.is-active-entry { background: var(--soft); box-shadow: inset 0 0 0 2px var(--c); }
 .crossword-clue-num { font-family: var(--font-mono); font-weight: 600; color: var(--c); }
-.crossword-clue-enum { font-family: var(--font-mono); font-size: 12px; color: var(--fg-3); white-space: nowrap; }
+.crossword-clue-enum { font-size: 12px; color: var(--fg-3); white-space: nowrap; }
 .crossword-clue.is-solved-entry .crossword-clue-num { color: var(--ok-ink); }
 
 .crossword-done { display: flex; flex-direction: column; gap: 12px; }
@@ -152,4 +155,19 @@
 
 @media (prefers-reduced-motion: reduce) {
   .crossword-cell { transition: none; }
+}
+
+/* Solve feedback: a progress bar, a lit word, a combo badge and peeked letters. */
+.crossword-progress { height: 6px; border-radius: 999px; background: var(--card-strong); overflow: hidden; }
+.crossword-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--c, var(--ok-ink)); transition: width 300ms ease; }
+.crossword-combo { padding: 2px 8px; border-radius: 999px; background: var(--c); color: var(--on-mode); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; animation: cw-pop 420ms ease both; }
+.crossword-cell.is-flash { animation: cw-flash 900ms ease both; }
+.crossword-cell.is-peek .crossword-letter { color: var(--c); opacity: 0.75; animation: cw-peek 2500ms ease both; }
+@keyframes cw-pop { 0% { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes cw-flash { 0% { background: var(--c); transform: scale(1); } 35% { transform: scale(1.08); } 100% { transform: scale(1); } }
+@keyframes cw-peek { 0% { opacity: 0; } 12% { opacity: 0.85; } 75% { opacity: 0.85; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .crossword-progress > span { transition: none; }
+  .crossword-combo, .crossword-cell.is-flash { animation: none; }
+  .crossword-cell.is-peek .crossword-letter { animation: none; }
 }
