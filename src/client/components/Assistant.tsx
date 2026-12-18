@@ -644,7 +644,9 @@ export default function Assistant({
     const typed = words.trim();
     const text = [sug?.text ?? '', withContext(typed, ctx)].filter((part) => part.trim()).join('\n\n');
     const chips = [sug ? `Suggested prompt: ${sug.label}` : '', ctx?.label ?? ''].filter(Boolean);
-    return chips.length ? { text, display: { text: typed, chips } } : { text };
+    return chips.length
+      ? { text, display: { text: typed, chips, ...(ctx ? { context: ctx } : {}), ...(sug ? { suggestion: sug } : {}) } }
+      : { text };
   };
   /** Tool calls in the reply being written. */
   const [live, setLive] = useState<ActionRecord[]>([]);
@@ -1823,7 +1825,8 @@ export default function Assistant({
     const label = QUICK_MAKE.find((q) => q.id === id)?.label ?? '';
     const display: ChatMessage['display'] = {
       text: typedWords || label,
-      chips: [typedWords ? label : '', context?.label ?? ''].filter(Boolean)
+      chips: [typedWords ? label : '', context?.label ?? ''].filter(Boolean),
+      ...(context ? { context } : {})
     };
     setContext(null);
     setSuggestion(null);
@@ -1854,8 +1857,11 @@ export default function Assistant({
   const askAgain = lastUserAt >= 0 && streaming === null && ready && !messages.slice(lastUserAt).some((m) => m.actions?.some((a) => a.write && a.state === 'done' && !a.undone));
   /** Put the last question back in the box; the reply goes only when the new wording is sent. */
   const reword = () => {
+    const last = messages[lastUserAt]!;
     setRewording(lastUserAt);
-    fillComposer(messages[lastUserAt]!.content);
+    setContext(last.display?.context ?? null);
+    setSuggestion(last.display?.suggestion ?? null);
+    fillComposer(last.display ? last.display.text : last.content);
   };
   const lastUser = [...messages].reverse().find((m) => m.role === 'user');
 
@@ -2515,6 +2521,8 @@ export default function Assistant({
                 aria-label="Stop editing your last question"
                 onClick={() => {
                   setRewording(null);
+                  setContext(null);
+                  setSuggestion(null);
                   setDraft('');
                 }}
               >

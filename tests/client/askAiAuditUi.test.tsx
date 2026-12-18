@@ -170,6 +170,41 @@ describe('audit probes: assistant chrome', () => {
     expect(screen.queryByText('Editing your last question')).toBeNull();
   });
 
+  it('restores visible words and chips when editing a message sent with context', () => {
+    localStorage.setItem(
+      CONVERSATIONS_KEY,
+      JSON.stringify([
+        {
+          id: 'c1',
+          title: 'Card question',
+          createdAt: 1,
+          updatedAt: 2,
+          messages: [
+            {
+              role: 'user',
+              content: 'Explain simply\n\n<card>\nMitochondria: ATP\n</card>',
+              display: {
+                text: 'Explain simply',
+                chips: ['Card: Mitochondria'],
+                context: { label: 'Card: Mitochondria', text: '<card>\nMitochondria: ATP\n</card>' }
+              },
+              at: 1
+            },
+            { role: 'assistant', content: 'It makes ATP.', at: 2 }
+          ]
+        }
+      ])
+    );
+    renderAssistant();
+    fireEvent.click(screen.getByRole('button', { name: /^Edit$/ }));
+    expect(box().value).toBe('Explain simply');
+    expect(screen.getByRole('button', { name: "Don't send Card: Mitochondria" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop editing your last question' }));
+    expect(box().value).toBe('');
+    expect(screen.queryByRole('button', { name: "Don't send Card: Mitochondria" })).toBeNull();
+  });
+
   it('New chat keeps the draft being written', async () => {
     seedTwo();
     renderAssistant();

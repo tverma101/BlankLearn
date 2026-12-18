@@ -86,6 +86,7 @@ test('Memory: a full round finishes with moves, replay works and the best time i
   await seedGamesLibrary(page);
   await startGameFromSetPage(page, BIG_SET_ID, 'memory', 'Memory', /Start game/);
   await expect(page.locator('.memory-tile').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Timer: off' }).click();
   await playMemory(page);
   await expect(page.getByText(/moves/)).toBeVisible();
   await page.getByRole('button', { name: 'Play again' }).click();

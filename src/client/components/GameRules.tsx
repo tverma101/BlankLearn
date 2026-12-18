@@ -18,14 +18,14 @@ const RULES: Record<RulesGameId, readonly ReactNode[]> = {
   memory: [
     'Flip two tiles at a time to find a term and its definition.',
     'Tiles that do not match flip back over.',
-    'Clear the board in as few moves and as little time as you can.'
+    'Clear the board in as few moves as you can. With Timer on, try to beat your best time.'
   ],
   truefalse: [
     'Each claim pairs a term with a definition. Decide if the definition really belongs to it.',
     <>
       Press <kbd>T</kbd> or <kbd>→</kbd> for true, <kbd>F</kbd> or <kbd>←</kbd> for false, tap the buttons, or swipe the claim.
     </>,
-    'You have seven seconds a claim. Streaks and speed add bonus points.',
+    'The timer is off by default — turn it on in Settings. Streaks add bonus points, and speed when the clock is on.',
     'A wrong answer or a time-out sends that card to Review.'
   ],
   crossword: [

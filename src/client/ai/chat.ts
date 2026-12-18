@@ -112,7 +112,12 @@ export type ChatMessage = Omit<ChatTurn, 'images' | 'audio'> & {
    * the learner typed (a suggested prompt, an attached passage): their words
    * and one chip per extra. The model still gets `content` in full.
    */
-  display?: { text: string; chips: string[] };
+  display?: {
+    text: string;
+    chips: string[];
+    context?: { label: string; text: string };
+    suggestion?: { label: string; text: string };
+  };
   /** The reply ran out of room before it was finished. */
   cut?: boolean;
   /** Where the learner is in this reply's in-chat quiz, so it never restarts on reload. */
@@ -153,13 +158,27 @@ export function parseQuizPlay(value: unknown): QuizPlay | null {
 export const MAX_THINKING_CHARS = 6_000;
 
 /** The extra fields of a saved reply, checked one by one. */
+function parseChipExtra(value: unknown): { label: string; text: string } | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const v = value as { label?: unknown; text?: unknown };
+  if (typeof v.label !== 'string' || !v.label.trim() || typeof v.text !== 'string') return undefined;
+  return { label: v.label.slice(0, 200), text: v.text.slice(0, 40_000) };
+}
+
 /** A saved user message's display text and chips, or nothing when malformed. */
 export function parseDisplay(value: unknown): ChatMessage['display'] | undefined {
   if (!value || typeof value !== 'object') return undefined;
-  const v = value as { text?: unknown; chips?: unknown };
+  const v = value as { text?: unknown; chips?: unknown; context?: unknown; suggestion?: unknown };
   if (typeof v.text !== 'string' || !Array.isArray(v.chips)) return undefined;
   const chips = v.chips.filter((c): c is string => typeof c === 'string' && c.trim() !== '').map((c) => c.slice(0, 200)).slice(0, 8);
-  return { text: v.text.slice(0, 40_000), chips };
+  const context = parseChipExtra(v.context);
+  const suggestion = parseChipExtra(v.suggestion);
+  return {
+    text: v.text.slice(0, 40_000),
+    chips,
+    ...(context ? { context } : {}),
+    ...(suggestion ? { suggestion } : {})
+  };
 }
 
 export function parseReplyExtras(m: Record<string, unknown>): Pick<ChatMessage, 'thinking' | 'model' | 'cut' | 'choices' | 'workMs' | 'quizPlay'> {

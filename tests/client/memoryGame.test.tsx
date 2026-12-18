@@ -13,6 +13,7 @@ import {
   type MemoryTile
 } from '../../src/client/games';
 import { mergeProgress, progressFrom, type SetProgress } from '../../src/client/studyStore';
+import { clientStorage } from '../../src/client/clientStorage';
 import Memory from '../../src/client/components/Memory';
 
 /** A seeded random, so deals are exact in tests (the helper games.test.tsx uses). */
@@ -130,14 +131,18 @@ const playAllPairs = () => {
   }
 };
 
+const gameSettingsKey = 'blanklearn:game-settings:v1';
+
 describe('Memory component', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
+    clientStorage.removeItem(gameSettingsKey);
   });
 
   afterEach(() => {
     cleanup();
+    clientStorage.removeItem(gameSettingsKey);
     vi.useRealTimers();
   });
 
@@ -342,7 +347,32 @@ describe('Memory component', () => {
     expect(detail?.textContent).toContain('Definition');
   });
 
+  it('hides prior best while Timer is off and only records rounds finished with Timer on', () => {
+    const onFinish = vi.fn();
+    render(<Memory cards={threeCards} best={50} onFinish={onFinish} random={mulberry32(17)} />);
+    expect(screen.queryByText(/Best: 5\.0s/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Timer: off' }));
+    expect(screen.getByText(/Best: 5\.0s/)).toBeTruthy();
+    startGame();
+    fireEvent.click(screen.getByRole('button', { name: 'Timer: on' }));
+    advance(3000);
+    playAllPairs();
+    expect(screen.getByRole('status').textContent).toBe('All pairs matched.');
+    expect(screen.getByText(/3 moves · 3 pairs/)).toBeTruthy();
+    expect(screen.queryByText(/Best:|New best time/)).toBeNull();
+    expect(onFinish).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
+    advance(2000);
+    fireEvent.click(screen.getByRole('button', { name: 'Timer: off' }));
+    advance(1000);
+    playAllPairs();
+    expect(screen.getByText('3.0s')).toBeTruthy();
+    expect(onFinish).toHaveBeenCalledExactlyOnceWith(30);
+  });
+
   it('finishes with moves, time and a new best, then plays again', () => {
+    clientStorage.setItem(gameSettingsKey, JSON.stringify({ timer: true }));
     const onFinish = vi.fn();
     render(<Memory cards={threeCards} best={null} onFinish={onFinish} random={mulberry32(17)} />);
     startGame();
@@ -360,6 +390,7 @@ describe('Memory component', () => {
   });
 
   it('does not count time away from the game towards the displayed or saved time', () => {
+    clientStorage.setItem(gameSettingsKey, JSON.stringify({ timer: true }));
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     const onFinish = vi.fn();
     try {
@@ -382,6 +413,7 @@ describe('Memory component', () => {
   });
 
   it('names the stored best instead when the finish is slower', () => {
+    clientStorage.setItem(gameSettingsKey, JSON.stringify({ timer: true }));
     const onFinish = vi.fn();
     render(<Memory cards={threeCards} best={50} onFinish={onFinish} random={mulberry32(19)} />);
     expect(screen.getByText(/Best: 5\.0s\./)).toBeTruthy();
