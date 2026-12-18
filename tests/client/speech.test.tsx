@@ -111,6 +111,96 @@ afterEach(() => {
 });
 
 describe('speech utility', () => {
+  it('uses a local voice offline, but retains the explicitly selected voice online', () => {
+    const remote = { lang: 'es-ES', name: 'Remote', default: true, localService: false };
+    const local = { lang: 'es-ES', name: 'Local', localService: true };
+    const fake = installSpeech([remote, local]);
+    const online = vi.spyOn(Navigator.prototype, 'onLine', 'get');
+    try {
+      online.mockReturnValue(false);
+      speakText('Hola', { voice: remote }, fake.synth, (t) => new FakeUtterance(t));
+      expect(fake.spoken.at(-1)?.voice).toBe(local);
+      speakText('Hola', { lang: 'es-ES' }, fake.synth, (t) => new FakeUtterance(t));
+      expect(fake.spoken.at(-1)?.voice).toBe(local);
+      online.mockReturnValue(true);
+      speakText('Hola', { voice: remote }, fake.synth, (t) => new FakeUtterance(t));
+      expect(fake.spoken.at(-1)?.voice).toBe(remote);
+    } finally {
+      online.mockRestore();
+    }
+  });
+
+  it('exits active Spell, cancels playback and restores affordances on real connectivity events', () => {
+    const remote = { lang: 'es-ES', name: 'Remote', localService: false };
+    const fake = installSpeech([remote]);
+    const online = vi.spyOn(Navigator.prototype, 'onLine', 'get').mockReturnValue(true);
+    try {
+      render(<Harness cards={[card1, card2]} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
+      const input = screen.getByLabelText(/Type the term/) as HTMLInputElement;
+      fireEvent.change(input, { target: { value: 'Unsubmitted answer' } });
+      expect(fake.spoken.at(-1)?.voice).toBe(remote);
+      const cancels = fake.synth.cancel.mock.calls.length;
+      online.mockReturnValue(false);
+      fireEvent(window, new Event('offline'));
+      expect(screen.queryByLabelText(/Type the term/)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Spell' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Flashcards' }));
+      expect(fake.synth.cancel.mock.calls.length).toBeGreaterThan(cancels);
+      expect(speakText('Hola', { voice: remote }, fake.synth, (t) => new FakeUtterance(t))).toBe(false);
+      online.mockReturnValue(true);
+      fireEvent(window, new Event('online'));
+      expect(screen.getByRole('button', { name: 'Listen' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
+      expect((screen.getByLabelText(/Type the term/) as HTMLInputElement).value).toBe('');
+      expect(fake.lastText()).toBe('Mitochondria');
+      expect(fake.spoken.at(-1)?.voice).toBe(remote);
+    } finally {
+      online.mockRestore();
+    }
+  });
+
+  it('retains a voice with unknown locality, and promotes a genuinely late local voice offline', () => {
+    const remote = { lang: 'es-ES', name: 'Remote', localService: false };
+    const unknown = { lang: 'en-US', name: 'Unknown' };
+    const local = { lang: 'en-US', name: 'Local', localService: true };
+    const fake = installSpeech([remote]);
+    const online = vi.spyOn(Navigator.prototype, 'onLine', 'get').mockReturnValue(false);
+    try {
+      render(<Harness cards={[card1]} />);
+      expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
+      act(() => fake.setVoices([remote, unknown]));
+      fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
+      expect(fake.spoken.at(-1)?.voice).toBe(unknown);
+      act(() => fake.setVoices([remote, unknown, local]));
+      expect(speakText('Hello', { voice: unknown }, fake.synth, (t) => new FakeUtterance(t))).toBe(true);
+      expect(fake.spoken.at(-1)?.voice).toBe(local);
+    } finally {
+      online.mockRestore();
+    }
+  });
+
+  it('hides controls for a silent empty engine and restores them when voices arrive later', () => {
+    vi.useFakeTimers();
+    try {
+      const fake = installSpeech([]);
+      render(<Harness cards={[card1, card2]} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
+      expect(screen.getByLabelText(/Type the term/)).toBeTruthy();
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(screen.queryByLabelText(/Type the term/)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Spell' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
+      act(() => fake.setVoices(VOICES));
+      fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
+      expect(fake.lastText()).toBe('Mitochondria');
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
   it('pickVoice prefers exact, then prefix, then the default voice', () => {
     expect(pickVoice(VOICES, 'es-ES')?.name).toBe('Monica');
     expect(pickVoice(VOICES, 'ES-es')?.name).toBe('Monica');

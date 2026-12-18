@@ -77,6 +77,15 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
   const regionRef = useRef<HTMLElement>(null);
   const doneRef = useRef<HTMLHeadingElement>(null);
 
+  // A learner can lose all usable voices while Spell is active. Exit
+  // without grading and restore focus without stealing it from another screen.
+  useEffect(() => {
+    if (!speechVisible && mode === 'spell') {
+      if (regionRef.current?.contains(document.activeElement)) regionRef.current.focus();
+      setMode('cards');
+    }
+  }, [speechVisible, mode]);
+
   const updatePrefs = useCallback((patch: Partial<SpeechPrefs>) => {
     setPrefs((prev) => {
       const next = { ...prev, ...patch };
@@ -297,7 +306,7 @@ export default function Flashcards({ cards, totalCards, starred, known, learning
       : null;
 
   return (
-    <section className="flash" aria-label="Flashcards" ref={regionRef}>
+    <section className="flash" aria-label="Flashcards" ref={regionRef} tabIndex={-1}>
       {truncationNotice && (
         <p className="meta" role="status">
           {truncationNotice}
