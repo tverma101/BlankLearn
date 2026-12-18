@@ -402,7 +402,9 @@ describe('match game', () => {
     fireEvent.click(screen.getAllByRole('button').find((x) => x.textContent?.startsWith(a.definition.slice(0, 8)))!);
     expect(screen.getByText('1 / 2 pairs · +1s')).toBeTruthy();
     fireEvent.click(tile(b.term));
-    fireEvent.click(screen.getAllByRole('button').find((x) => !x.hasAttribute('disabled') && x !== tile(b.term) && x.textContent !== 'How to play')!);
+    fireEvent.click(
+      screen.getAllByRole('button').find((x) => !x.hasAttribute('disabled') && x !== tile(b.term) && x.textContent !== 'How to play' && !x.textContent?.startsWith('Timer'))!
+    );
     expect(onFinish).toHaveBeenCalledTimes(1);
     expect(onFinish.mock.calls[0]![0]).toBeGreaterThanOrEqual(10);
     expect(screen.getByText('New best time.')).toBeTruthy();
