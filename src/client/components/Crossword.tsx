@@ -20,6 +20,7 @@ import { gameHidden, useTickWhenVisible } from './useVisibleInterval';
 import { GameStart, RulesButton } from './GameRules';
 import { COARSE_POINTER } from '../appShared';
 import Md from './Md';
+import CrosswordPals from './CrosswordPals';
 import '../styles/crossword.css';
 
 type Props = GameProps & {
@@ -129,12 +130,18 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
   const [flashKeys, setFlashKeys] = useState<ReadonlySet<string>>(new Set());
   /** The reward for a solve: a few letters of another word, shown briefly and never filled in. */
   const [peek, setPeek] = useState<ReadonlyMap<string, string>>(new Map());
+  /** For the characters by the sheet: solves so far, the last solved word's first letter, a worried moment. */
+  const [cheers, setCheers] = useState(0);
+  const [palTile, setPalTile] = useState('?');
+  const [worried, setWorried] = useState(false);
+  const worryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
       if (flashTimer.current) clearTimeout(flashTimer.current);
       if (peekTimer.current) clearTimeout(peekTimer.current);
+      if (worryTimer.current) clearTimeout(worryTimer.current);
     },
     []
   );
@@ -247,6 +254,9 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     setBestCombo(0);
     setFlashKeys(new Set());
     setPeek(new Map());
+    setCheers(0);
+    setPalTile('?');
+    setWorried(false);
     finishedRef.current = false;
     bankedMs.current = 0;
     segmentStart.current = now();
@@ -321,6 +331,10 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     const lit = new Set<string>();
     for (const entry of solvedNow) for (const c of entry.cells) lit.add(posKey(c.x, c.y));
     setFlashKeys(lit);
+    setCheers((n) => n + 1);
+    const last = solvedNow[solvedNow.length - 1];
+    const first = last ? cellByKey.get(posKey(last.cells[0]!.x, last.cells[0]!.y)) : undefined;
+    if (first) setPalTile(first.letter.toUpperCase());
     if (flashTimer.current) clearTimeout(flashTimer.current);
     flashTimer.current = setTimeout(() => setFlashKeys(new Set()), 900);
     const nextCombo = combo + solvedNow.length;
@@ -514,7 +528,12 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
       if (typed && foldText(typed) !== cell.folded) wrong.add(key);
     }
     setWrongCells(wrong);
-    if (wrong.size > 0) breakCombo();
+    if (wrong.size > 0) {
+      breakCombo();
+      setWorried(true);
+      if (worryTimer.current) clearTimeout(worryTimer.current);
+      worryTimer.current = setTimeout(() => setWorried(false), 1400);
+    }
     setCue(wrong.size === 0 ? 'All filled letters are right so far.' : `${wrong.size} wrong ${wrong.size === 1 ? 'letter' : 'letters'} marked red.`);
     focusAfterMove(activePos);
   };
@@ -842,6 +861,8 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
         </div>
         <div className="crossword-layout">
           <div className="crossword-play-col">
+            <div className="crossword-sheet">
+            <CrosswordPals cheer={cheers} tile={palTile} worried={worried} />
             <div className="crossword-grid-wrap" style={{ '--cw-grid-min': gridStyle.minWidth, '--cw-ratio': puzzle.width / puzzle.height } as CSSProperties}>
               <div
                 className="crossword-grid"
@@ -873,6 +894,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
                   if (ch) typeLetter(ch);
                 }}
               />
+            </div>
             </div>
             <div className="crossword-controls" ref={controlsRef}>
               <button type="button" className="btn btn-outline" onClick={check}>

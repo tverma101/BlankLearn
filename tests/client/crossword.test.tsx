@@ -571,6 +571,20 @@ describe('Crossword solve rewards', () => {
     }
   });
 
+  it('keeps the pals decorative and has one hold up the solved word\'s first letter', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    const pals = document.querySelector('.crossword-pals');
+    expect(pals?.getAttribute('aria-hidden')).toBe('true');
+    expect(document.querySelector('.pal-tile-letter')?.textContent).toBe('?');
+    const first = puzzle.entries[0] as CrosswordEntry;
+    typeWord(puzzle, first);
+    const firstCell = puzzle.cells.find((c) => c.x === first.cells[0]!.x && c.y === first.cells[0]!.y)!;
+    expect(document.querySelector('.pal-tile-letter')?.textContent).toBe(firstCell.letter.toUpperCase());
+    expect(document.querySelectorAll('.pal.is-cheer').length).toBeGreaterThan(0);
+  });
+
   it('names word lengths in plain words', () => {
     renderGame();
     startGame();
