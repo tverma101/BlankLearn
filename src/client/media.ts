@@ -4,7 +4,7 @@
  * so the normal whole-library backup carries them with the cards that use them.
  */
 
-import { clientStorage } from './clientStorage';
+import { clientStorage, flushClientStorage } from './clientStorage';
 import { newId } from './collection';
 import { persist } from './saveHealth';
 
@@ -202,7 +202,12 @@ export function validMediaSnapshot(key: string, value: unknown): boolean {
 export function sweepOrphanMediaSoon(candidates?: readonly string[]): void {
   if (candidates && !candidates.length) return;
   void import('./mediaSweep')
-    .then((m) => m.sweepOrphanMedia(candidates))
+    .then(async (m) => {
+      // A queued edit's journal can still contain the previous media references.
+      // Keep journal protection in the sweep, but scan after local writes settle.
+      await flushClientStorage();
+      m.sweepOrphanMedia(candidates);
+    })
     .catch(() => {
       // A failed sweep leaves orphans for the next delete to collect.
     });
