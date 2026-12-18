@@ -294,12 +294,16 @@ describe('note page', () => {
     expect(copy.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('counts words', () => {
+  it('keeps the word count in sync with typing and autosaving', async () => {
     const note = createNote({ body: 'one two three' });
     setup(note.id);
     expect(screen.getByText('3 words')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Note body'), { target: { value: '' } });
-    expect(screen.getByText('0 words')).toBeTruthy();
+    const body = screen.getByLabelText('Note body');
+    fireEvent.change(body, { target: { value: 'one two three four' } });
+    expect(noteStore.get(note.id)?.body).toBe('one two three four');
+    expect(await screen.findByText('4 words')).toBeTruthy();
+    fireEvent.change(body, { target: { value: '' } });
+    expect(await screen.findByText('0 words')).toBeTruthy();
   });
 
   it('bolds the selection from the toolbar and with Ctrl+B', () => {
