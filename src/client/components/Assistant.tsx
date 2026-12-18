@@ -197,6 +197,7 @@ function applyExamSettings(
 }
 
 const CONTINUE = 'Continue exactly where you stopped.';
+const AUDIO_CLIP_LIMIT_ERROR = `At most ${MAX_AUDIO_PER_MESSAGE} audio clips can go with one message.`;
 
 /**
  * Kept while the panel is closed, so closing and reopening (or moving
@@ -1661,7 +1662,7 @@ export default function Assistant({
     setImageError('');
     setMediaBlocked(null);
     if (pendingAudioRef.current.length + clips.length > MAX_AUDIO_PER_MESSAGE) {
-      setImageError(`At most ${MAX_AUDIO_PER_MESSAGE} audio clips can go with one message.`);
+      setImageError(AUDIO_CLIP_LIMIT_ERROR);
       return;
     }
     setReadingAudio(true);
@@ -1729,6 +1730,9 @@ export default function Assistant({
   };
   const detachAudio = (ref: ChatAudioRef) => {
     setPendingAudio((prev) => prev.filter((r) => r.id !== ref.id));
+    if (pendingAudioRef.current.filter((r) => r.id !== ref.id).length < MAX_AUDIO_PER_MESSAGE) {
+      setImageError((error) => error === AUDIO_CLIP_LIMIT_ERROR ? '' : error);
+    }
     void deleteChatImage(ref.id).catch(() => undefined);
   };
   /**

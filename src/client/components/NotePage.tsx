@@ -3,7 +3,7 @@
  * Markdown to edit (Write), saved as you type. A written note opens formatted;
  * an empty one opens ready to type. A set is only made when you press its button.
  */
-import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { autoCapitals } from '../autoCapitals';
 import { editNote, noteMarkdown, noteStore, noteTitle, type Note } from '../notes';
 import { capTextGrowth } from '../capText';
@@ -254,10 +254,10 @@ export default function NotePage(props: NotePageProps) {
   }, [view]);
   useEffect(() => () => clearQuoteHighlight(), [noteId]);
 
-  // Counting a 200KB body allocates a word array per keystroke (~0.8ms);
-  // the count is display-only, so let React defer it off the typing path.
+  // The display-only count can lag behind typing. Reuse the previous count
+  // while its deferred body is unchanged, rather than rescanning on urgent renders.
   const deferredBody = useDeferredValue(body);
-  const words = wordCount(deferredBody);
+  const words = useMemo(() => wordCount(deferredBody), [deferredBody]);
 
   if (!note) {
     return (

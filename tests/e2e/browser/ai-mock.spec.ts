@@ -353,6 +353,31 @@ function toneWav(seconds: number): Buffer {
   return out;
 }
 
+test('Ask AI audio: removing a clip clears only the clip-count error (#390)', async ({ page }) => {
+  await page.goto('/#/settings/ai');
+  await page.getByRole('button', { name: 'Local server' }).click();
+  await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
+  await page.goto('/#/ask');
+  const picker = page.locator('input[type="file"][accept*="audio"]');
+  const clip = (name: string) => ({ name, mimeType: 'audio/wav', buffer: toneWav(1) });
+  const chips = page.getByRole('list', { name: 'Audio attached' });
+  await picker.setInputFiles(['one.wav', 'two.wav', 'three.wav'].map(clip));
+  await expect(chips.getByRole('figure')).toHaveCount(3);
+  await picker.setInputFiles(clip('four.wav'));
+  const limit = page.getByText('At most 3 audio clips can go with one message.');
+  await expect(limit).toBeVisible();
+  await chips.getByRole('button', { name: 'Remove one.wav' }).click();
+  await expect(limit).toHaveCount(0);
+  await expect(chips.getByRole('figure')).toHaveCount(2);
+
+  await picker.setInputFiles({ name: 'broken.wav', mimeType: 'audio/wav', buffer: Buffer.from('not audio') });
+  const decode = page.getByText('“broken.wav” couldn’t be read as audio. Try MP3 or WAV.');
+  await expect(decode).toBeVisible();
+  await chips.getByRole('button', { name: 'Remove two.wav' }).click();
+  await expect(decode).toBeVisible();
+  await expect(chips.getByRole('figure')).toHaveCount(1);
+});
+
 test('Ask AI audio: a clip is re-encoded to 16 kHz WAV, sent as input_audio, and blocked for a model that can’t hear', async ({ page }) => {
   await page.goto('/#/settings/ai');
   await page.getByRole('button', { name: 'Local server' }).click();

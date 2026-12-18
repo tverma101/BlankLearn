@@ -2,8 +2,7 @@ import { useState } from 'react';
 import NavIcon from './NavIcon';
 import { useTickWhenVisible } from './useVisibleInterval';
 
-const FOCUS_MIN = 25;
-const BREAK_MIN = 5;
+import { DEFAULT_FOCUS_TIMER, type FocusTimerSettings } from '../settings';
 
 const STORAGE_KEY = 'blanklearn:focus-timer:v1';
 
@@ -30,8 +29,9 @@ const clock = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
-/** A plain 25/5 focus timer: study in short, timed blocks with breaks between. Lives in the sidebar so it keeps running on every screen. */
-export default function FocusTimer({ now = systemNow }: { now?: () => number }) {
+/** A configurable focus timer: study in short, timed blocks with breaks between. Lives in the sidebar so it keeps running on every screen. */
+export default function FocusTimer({ now = systemNow, preferences = DEFAULT_FOCUS_TIMER }: { now?: () => number; preferences?: FocusTimerSettings }) {
+  const { focusMinutes, breakMinutes, visible } = preferences;
   const [timer, setTimer] = useState<Timer>(() => restoreTimer(now()));
   const [, tick] = useState(0);
   const endsAt = timer?.endsAt ?? null;
@@ -54,7 +54,9 @@ export default function FocusTimer({ now = systemNow }: { now?: () => number }) 
     else tick((n) => n + 1);
   });
 
-  const start = (kind: Kind) => changeTimer({ kind, endsAt: now() + (kind === 'focus' ? FOCUS_MIN : BREAK_MIN) * 60_000 });
+  const start = (kind: Kind) => changeTimer({ kind, endsAt: now() + (kind === 'focus' ? focusMinutes : breakMinutes) * 60_000 });
+
+  if (!visible) return null;
 
   return (
     <div className="focus-timer" role="group" aria-label="Focus timer">
@@ -74,7 +76,7 @@ export default function FocusTimer({ now = systemNow }: { now?: () => number }) 
             Focus done
           </span>
           <button type="button" className="btn btn-link" onClick={() => start('break')}>
-            {BREAK_MIN}m break
+            {breakMinutes}m break
           </button>
           <button type="button" className="btn btn-link" onClick={() => changeTimer(null)}>
             Skip
@@ -87,9 +89,9 @@ export default function FocusTimer({ now = systemNow }: { now?: () => number }) 
               Break over
             </span>
           )}
-          <button type="button" className="btn btn-link timer-start" onClick={() => start('focus')} aria-label="Focus 25m — study for 25 minutes, then take a 5 minute break" data-tip="Focus 25 minutes">
+          <button type="button" className="btn btn-link timer-start" onClick={() => start('focus')} aria-label={`Focus ${focusMinutes}m — study for ${focusMinutes} minutes, then take a ${breakMinutes} minute break`} data-tip={`Focus ${focusMinutes} minutes`}>
             <NavIcon name="timer" />
-            <span className="timer-text">Focus {FOCUS_MIN}m</span>
+            <span className="timer-text">Focus {focusMinutes}m</span>
           </button>
         </>
       )}

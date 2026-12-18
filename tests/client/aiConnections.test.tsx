@@ -36,7 +36,9 @@ function mount(start = initial()) {
   let saved = start;
   function Harness() {
     const [ai, setAi] = useState(saved);
-    return <AiConnections ai={ai} onChange={(next) => { saved = next; setAi(next); }} />;
+    const [visible, setVisible] = useState(true);
+    return <><button onClick={() => setVisible(!visible)}>Toggle settings</button>
+      {visible && <AiConnections ai={ai} onChange={(next) => { saved = next; setAi(next); }} />}</>;
   }
   const view = render(<Harness />);
   return { read: () => saved, unmount: view.unmount };
@@ -140,4 +142,17 @@ describe('Changing the AI server address', () => {
     expect(view.read().connections[1]).toEqual(other);
     expect(view.read().active).toEqual(start.active);
   });
+});
+
+it('cannot overwrite new settings from an unmounted probe', async () => {
+  const view = mount();
+  let finish!: (models: ModelInfo[]) => void;
+  vi.mocked(listModels).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh list' }));
+  const toggle = screen.getByRole('button', { name: 'Toggle settings' });
+  fireEvent.click(toggle);
+  fireEvent.click(toggle);
+  editServer(newUrl);
+  await act(async () => finish([{ id: 'stale-model' }]));
+  expect(view.read().connections[0]).toMatchObject({baseUrl: newUrl, models: []});
 });

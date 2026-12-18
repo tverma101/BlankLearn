@@ -274,7 +274,7 @@ export async function playTrueFalse(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible();
 }
 
-/** Assemble: read the definition, then snap the term's pieces in greedily by prefix. */
+/** Assemble: snap pieces by exact-case prefix, matching the game's case-sensitive grading. */
 export async function playAssemble(page: Page): Promise<void> {
   const bench = page.locator('.assemble-bench button');
   for (let guard = 0; guard < 40; guard++) {
@@ -288,11 +288,11 @@ export async function playAssemble(page: Page): Promise<void> {
     let remaining = term;
     for (let step = 0; step < 30 && remaining; step++) {
       let labels = await bench.evaluateAll((els) => els.map((el) => (el.getAttribute('aria-label') ?? '').replace(/^Piece: /, '')));
-      let at = labels.findIndex((t) => remaining.toLowerCase().startsWith(t.toLowerCase()) && t.length > 0);
+      let at = labels.findIndex((t) => t.length > 0 && remaining.startsWith(t));
       for (let retry = 0; at < 0 && retry < 4; retry++) {
         await page.waitForTimeout(400);
         labels = await bench.evaluateAll((els) => els.map((el) => (el.getAttribute('aria-label') ?? '').replace(/^Piece: /, '')));
-        at = labels.findIndex((t) => remaining.toLowerCase().startsWith(t.toLowerCase()) && t.length > 0);
+        at = labels.findIndex((t) => t.length > 0 && remaining.startsWith(t));
       }
       if (at < 0) throw new Error(`no bench piece continues “${term}” (remaining “${remaining}”, bench ${labels.join('|')})`);
       remaining = remaining.slice(labels[at]!.length);

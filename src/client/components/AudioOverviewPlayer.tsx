@@ -22,7 +22,17 @@ export default function AudioOverviewPlayer({ script }: { script: AudioScript })
     };
   }, []);
 
-  if (!showSpeechControls(speech)) return null;
+  const visible = showSpeechControls(speech);
+  useEffect(() => {
+    if (!visible && playing) {
+      stopRef.current = true;
+      cancelSpeech();
+      setPlaying(false);
+      setCurrent(-1);
+    }
+  }, [visible, playing]);
+
+  if (!visible) return null;
 
   const stop = () => {
     stopRef.current = true;

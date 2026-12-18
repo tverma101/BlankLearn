@@ -223,8 +223,9 @@ button, input, textarea { font: inherit; color: inherit; }
 
 .crumb-row { display: flex; align-items: center; gap: 8px; }
 .crumb-row:empty { display: none; }
+.crumb { min-width: 0; }
 .crumb ol { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 0; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--fg-2); }
-.crumb li { display: inline-flex; align-items: baseline; min-width: 0; }
+.crumb li { display: inline-flex; align-items: baseline; min-width: 0; max-width: 100%; }
 .crumb li + li::before { content: '/' / ''; margin: 0 8px; color: var(--fg-3); }
 .crumb [aria-current='page'] { color: var(--fg); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
 .crumb-link {
@@ -566,6 +567,8 @@ kbd + kbd { margin-left: 2px; }
   line-height: 1.02;
   letter-spacing: -0.045em;
 }
+
+.set-head .page-title, .lib-page .page-title { overflow-wrap: anywhere; }
 
 /* Cards */
 .card {

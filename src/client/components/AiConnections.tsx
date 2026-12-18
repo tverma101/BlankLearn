@@ -399,7 +399,13 @@ function ConnectionCard({ ai, connection, onChange, onRemove }: { ai: AiSettings
   aiRef.current = ai;
   const change = (fn: (c: AiConnection) => AiConnection) => onChange(updateConnection(aiRef.current, connection.id, fn));
   const isActive = ai.active?.connectionId === connection.id;
-  const probe = useRef<AbortController | null>(null);
+  const probe = useRef<{ cancel: () => void } | null>(null);
+  useEffect(() => () => {
+    // A parent can outlive this card (e.g. leaving and reopening Settings).
+    const previous = probe.current;
+    probe.current = null;
+    previous?.cancel();
+  }, []);
   // Each address typed while this card is open keeps its own models, picks and
   // test, so a typo, or changing away and back, restores them instead of losing them.
   const visited = useRef(new Map<string, EndpointState>());
@@ -412,7 +418,7 @@ function ConnectionCard({ ai, connection, onChange, onRemove }: { ai: AiSettings
     // Cancel its probe so even a late response cannot repopulate those fields.
     const previousProbe = probe.current;
     probe.current = null;
-    previousProbe?.abort();
+    previousProbe?.cancel();
     setStatus({ state: 'idle' });
     const active = current.active?.connectionId === connection.id;
     const { picked, defaultModel, models, fetchedAt, test } = now;
@@ -429,14 +435,20 @@ function ConnectionCard({ ai, connection, onChange, onRemove }: { ai: AiSettings
   // the button busy forever: these probes time out on their own.
   const timed = (ms: number) => {
     const controller = new AbortController();
-    probe.current = controller;
     const timer = setTimeout(() => controller.abort(), ms);
+    const request = {
+      cancel: () => {
+        clearTimeout(timer);
+        controller.abort();
+      }
+    };
+    probe.current = request;
     return {
       signal: controller.signal,
-      isCurrent: () => probe.current === controller,
+      isCurrent: () => probe.current === request,
       stop: () => {
         clearTimeout(timer);
-        if (probe.current === controller) probe.current = null;
+        if (probe.current === request) probe.current = null;
       }
     };
   };

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { StudyCard } from '../../core/facts';
 import { planExam } from '../../core/exam-plan';
 import type { FsrsState } from '../../core/fsrs';
-import { DEFAULT_EXAM_CAPACITY, MAX_EXAM_CAPACITY, examDay, todayInputValue, type ExamSettings } from '../exam';
+import { DEFAULT_EXAM_CAPACITY, MAX_EXAM_CAPACITY, PAST_EXAM_DATE_MESSAGE, activeExamDate, examDay, todayInputValue, type ExamSettings } from '../exam';
 import { formatDay, summarize } from '../progress';
 import type { AttemptMode, SetProgress } from '../studyStore';
 import Md from './Md';
@@ -40,6 +40,7 @@ export default function ProgressPanel({ progress, cards, day, onReview, exam, on
   // saved value: clearing it drops this set's own capacity (so the folder's
   // applies), and snapping straight back to that number would append the next
   // keystroke to it instead of starting a new number.
+  const [examDateError, setExamDateError] = useState(false);
   const [capacityEditing, setCapacityEditing] = useState(false);
   const [capacityText, setCapacityText] = useState('');
   const plan = targetDay === null ? null : planExam(states, { today: day, examDay: targetDay, dailyCapacity: examCapacity });
@@ -101,7 +102,13 @@ export default function ProgressPanel({ progress, cards, day, onReview, exam, on
                 type="date"
                 min={todayInputValue()}
                 value={exam?.examDate ?? ''}
-                onChange={(event) => onExamChange({ examDate: event.target.value || null })}
+                aria-invalid={examDateError || undefined}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  const invalid = !!value && !activeExamDate(value);
+                  setExamDateError(invalid);
+                  if (!invalid) onExamChange({ examDate: value || null });
+                }}
               />
             </label>
             <label>
@@ -129,6 +136,7 @@ export default function ProgressPanel({ progress, cards, day, onReview, exam, on
               />
             </label>
           </div>
+          {examDateError && <p className="field-error" role="alert">{PAST_EXAM_DATE_MESSAGE}</p>}
           {exam?.inheritedFrom && <p className="meta">Exam date inherited from {exam.inheritedFrom}; changing it here overrides it for this set.</p>}
           {exam?.examDate && plan && (
             <p className={plan.achievable ? 'meta exam-ok' : 'exam-warn'} role="status">

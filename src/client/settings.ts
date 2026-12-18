@@ -65,9 +65,15 @@ export function saveAppearance(next: Appearance): void {
 export type NavStyle = 'auto' | 'labels' | 'icons';
 export const NAV_STYLES: readonly NavStyle[] = ['auto', 'labels', 'icons'];
 
+export type FocusTimerSettings = { focusMinutes: number; breakMinutes: number; visible: boolean };
+export const DEFAULT_FOCUS_TIMER: FocusTimerSettings = { focusMinutes: 25, breakMinutes: 5, visible: true };
+export const FOCUS_MAX_MINUTES = 120;
+export const BREAK_MAX_MINUTES = 60;
+
 export type Settings = {
-  /** Answers checked per day that count as "goal met". */
+  /** Answers checked per day that count as "goal met"; 0 turns off the target. */
   dailyGoal: number;
+  focusTimer?: FocusTimerSettings;
   /** The first-visit note about where work is saved was dismissed. */
   welcomeDismissed: boolean;
   nav: NavStyle;
@@ -86,6 +92,10 @@ export const DEFAULT_SETTINGS: Settings = {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
+function timerMinutes(value: unknown, fallback: number, max: number): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= max ? value : fallback;
+}
+
 /** Parse stored settings, falling back to defaults field by field. */
 export function parseSettings(raw: string | null): Settings {
   let value: unknown = null;
@@ -97,7 +107,12 @@ export function parseSettings(raw: string | null): Settings {
   if (!isRecord(value)) return { ...DEFAULT_SETTINGS, ai: { connections: [], active: null } };
   const goal = typeof value.dailyGoal === 'number' && Number.isFinite(value.dailyGoal) ? Math.round(value.dailyGoal) : DEFAULT_GOAL;
   return {
-    dailyGoal: Math.min(500, Math.max(1, goal)),
+    dailyGoal: value.dailyGoal === 0 ? 0 : Math.min(500, Math.max(1, goal)),
+    ...(isRecord(value.focusTimer) ? { focusTimer: {
+      focusMinutes: timerMinutes(value.focusTimer.focusMinutes, DEFAULT_FOCUS_TIMER.focusMinutes, FOCUS_MAX_MINUTES),
+      breakMinutes: timerMinutes(value.focusTimer.breakMinutes, DEFAULT_FOCUS_TIMER.breakMinutes, BREAK_MAX_MINUTES),
+      visible: value.focusTimer.visible !== false
+    } } : {}),
     welcomeDismissed: value.welcomeDismissed === true,
     nav: NAV_STYLES.find((n) => n === value.nav) ?? 'auto',
     ai: parseAiSettings(value.ai),

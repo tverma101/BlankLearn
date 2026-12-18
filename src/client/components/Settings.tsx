@@ -17,17 +17,23 @@ import { clientStorageKind, flushClientStorage } from '../clientStorage';
 import { unsavedEntries } from '../saveHealth';
 import { downloadTextFile } from '../exportAnki';
 import { routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type SettingsSection } from '../route';
-import type { Appearance, NavStyle, Settings as SettingsValue } from '../settings';
+import { BREAK_MAX_MINUTES, DEFAULT_FOCUS_TIMER, FOCUS_MAX_MINUTES, type Appearance, type NavStyle, type Settings as SettingsValue } from '../settings';
 import AiConnections from './AiConnections';
 import MemorySettings from './MemorySettings';
 import PrivacyNote from './PrivacyNote';
+
+const minuteOptions = (max: number) => Array.from({ length: max }, (_, index) => (
+  <option key={index + 1} value={index + 1}>{index + 1} min</option>
+));
+const FOCUS_DURATIONS = minuteOptions(FOCUS_MAX_MINUTES);
+const BREAK_DURATIONS = minuteOptions(BREAK_MAX_MINUTES);
 
 const SECTIONS = SETTINGS_SECTIONS.map((id) => ({ id, label: SETTINGS_LABELS[id] }));
 
 const SOURCE_URL = 'https://github.com/tverma101/BlankLearn';
 
 /** One setting: name and a one-line hint on the left, the control on the right. */
-function Row({ label, hint, htmlFor, danger, children }: { label: string; hint?: ReactNode; htmlFor?: string; danger?: boolean; children: ReactNode }) {
+function Row({ label, hint, hintId, htmlFor, danger, children }: { label: string; hint?: ReactNode; hintId?: string; htmlFor?: string; danger?: boolean; children: ReactNode }) {
   return (
     <div className={`settings-row${danger ? ' is-danger' : ''}`}>
       <div className="settings-text">
@@ -38,7 +44,7 @@ function Row({ label, hint, htmlFor, danger, children }: { label: string; hint?:
         ) : (
           <span className="settings-label">{label}</span>
         )}
-        {hint && <p className="settings-hint">{hint}</p>}
+        {hint && <p className="settings-hint" id={hintId}>{hint}</p>}
       </div>
       <div className="settings-control">{children}</div>
     </div>
@@ -75,6 +81,7 @@ type Props = {
 
 /** Preferences, this browser's saved data, AI connections and how privacy works, one section at a time. */
 export default function Settings({ section, onSection, settings, onChange, setCount, appearance, onAppearance, onDataReplaced, onDeleteAllSets }: Props) {
+  const focusTimer = settings.focusTimer ?? DEFAULT_FOCUS_TIMER;
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState<'restore' | 'delete' | 'delete-sets' | null>(null);
   const [typedDelete, setTypedDelete] = useState('');
@@ -164,29 +171,30 @@ export default function Settings({ section, onSection, settings, onChange, setCo
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        const goal = Math.round(Number(goalText));
-        if (!Number.isFinite(goal) || goal < 1 || goal > 500) {
+        const goal = Number(goalText);
+        if (!goalText.trim() || !Number.isInteger(goal) || goal < 0 || goal > 500) {
           // Say why nothing saved, instead of silently snapping the field back.
           // (noValidate above: the input's min/max would otherwise block the
           // submit and swallow this message in some browsers, never show in others.)
           setGoalText(String(settings.dailyGoal));
           focusStatus.current = true;
-          setStatus({ ok: false, text: 'Enter a whole number from 1 to 500.' });
+          setStatus({ ok: false, text: 'Enter a whole number from 0 to 500.' });
           return;
         }
         onChange({ ...settings, dailyGoal: goal });
         // Saving disables the Save button (nothing left to save); if it held
         // focus, the status line takes it instead of dropping focus to the body.
         focusStatus.current = true;
-        setStatus({ ok: true, text: `Daily goal set to ${goal} answers.` });
+        setStatus({ ok: true, text: goal === 0 ? 'Daily goal turned off.' : `Daily goal set to ${goal} answers.` });
       }}
     >
       <input
         ref={goalRef}
         id="daily-goal"
+        aria-describedby="daily-goal-hint"
         className="text-input settings-num"
         type="number"
-        min={1}
+        min={0}
         max={500}
         value={goalText}
         onChange={(event) => {
@@ -264,11 +272,21 @@ export default function Settings({ section, onSection, settings, onChange, setCo
 
           {section === 'study' && (
             <section aria-label="Study">
-              <Row label="Daily goal" hint="Checked answers per day; the dashboard tracks it." htmlFor="daily-goal">
+              <Row label="Daily goal" hint="Checked answers per day. Enter 0 to turn the goal off." hintId="daily-goal-hint" htmlFor="daily-goal">
                 {goalForm}
               </Row>
-              <Row label="Focus timer" hint="25 minutes of study, then a 5 minute break. Start it from the sidebar.">
-                <span className="meta">25m / 5m</span>
+              <Row label="Show focus timer" htmlFor="show-focus-timer" hint="Show the timer in the sidebar. Hiding it does not stop a running countdown.">
+                <input id="show-focus-timer" type="checkbox" checked={focusTimer.visible} onChange={(event) => onChange({ ...settings, focusTimer: { ...focusTimer, visible: event.target.checked } })} />
+              </Row>
+              <Row label="Focus duration" htmlFor="focus-duration" hint="Applies the next time you start a focus session.">
+                <select id="focus-duration" className="model-picker" value={focusTimer.focusMinutes} onChange={(event) => onChange({ ...settings, focusTimer: { ...focusTimer, focusMinutes: Number(event.target.value) } })}>
+                  {FOCUS_DURATIONS}
+                </select>
+              </Row>
+              <Row label="Break duration" htmlFor="break-duration" hint="Applies the next time you start a break.">
+                <select id="break-duration" className="model-picker" value={focusTimer.breakMinutes} onChange={(event) => onChange({ ...settings, focusTimer: { ...focusTimer, breakMinutes: Number(event.target.value) } })}>
+                  {BREAK_DURATIONS}
+                </select>
               </Row>
               {statusLine}
             </section>
@@ -454,7 +472,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                         setConfirm(null);
                         // The confirm box goes and its button is disabled with no sets left.
                         focusStatus.current = true;
-                        setStatus({ ok: true, text: `Deleted ${count} ${count === 1 ? 'set' : 'sets'} and their study progress.` });
+                        setStatus({ ok: true, text: `Deleted ${count} ${count === 1 ? 'set and its' : 'sets and their'} study progress.` });
                       }}
                     >
                       Delete sets and progress

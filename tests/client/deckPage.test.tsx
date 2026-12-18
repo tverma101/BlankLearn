@@ -61,6 +61,16 @@ function renderPage(deckId: string, onAsk?: (q: string, c?: unknown) => void) {
 }
 
 describe('DeckPage', () => {
+  it('renders a saved 30-slide deck beyond the inline visual limit', async () => {
+    const slides = Array.from({ length: 30 }, (_, i) => ({
+      title: 'Topic ' + (i + 1), points: Array(8).fill('x'.repeat(240)), notes: 'n'.repeat(1500)
+    }));
+    const deck = createDeck({ spec: specOf({ slides }) })!;
+    renderPage(deck.id);
+    expect(await screen.findByRole('group', { name: 'Slide 1 of 30: Topic 1' })).toBeTruthy();
+  });
+
+
   it('downloads a PowerPoint file and says when a picture is missing from it', async () => {
     const deck = createDeck({ spec: specOf(CELLS) })!;
     const props = renderPage(deck.id);

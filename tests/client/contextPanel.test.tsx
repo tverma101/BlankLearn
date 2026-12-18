@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONVERSATIONS_KEY } from '../../src/client/ai/conversations';
-import { newConnection, type AiSettings } from '../../src/client/ai/connections';
+import { newConnection, pickModel, type AiSettings } from '../../src/client/ai/connections';
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
 import Assistant from '../../src/client/components/Assistant';
 
@@ -11,7 +11,7 @@ const SET = { id: 'set1', title: 'Cell biology', sourceMarkdown: '# Cells\n\n- *
 
 function props(context = 200_000) {
   setApiKey('openai', KEY);
-  const conn = { ...newConnection('openai', []), models: [{ id: 'gpt-4.1-mini', context }] };
+  const conn = { ...pickModel(newConnection('openai', []), 'gpt-4.1-mini'), models: [{ id: 'gpt-4.1-mini', context }] };
   const ai: AiSettings = { connections: [conn], active: { connectionId: conn.id, model: 'gpt-4.1-mini' } };
   return {
     sets: [SET],

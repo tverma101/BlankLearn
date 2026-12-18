@@ -328,6 +328,15 @@ describe('settings', () => {
     expect(currentSaveProblem()).toBeNull();
   });
 
+  it('preserves the disabled daily goal through full backup and restore', async () => {
+    const focusTimer = { focusMinutes: 40, breakMinutes: 10, visible: false };
+    saveSettings({ ...parseSettings(null), dailyGoal: 0, focusTimer });
+    const backup = parseFullBackup(buildFullBackup())!;
+    saveSettings({ ...parseSettings(null), dailyGoal: 42 });
+    expect(await restoreFullBackup(backup)).toBe(true);
+    expect(parseSettings(localStorage.getItem(SETTINGS_KEY))).toMatchObject({ dailyGoal: 0, focusTimer });
+  });
+
   it('falls back field by field and clamps the daily goal', () => {
     expect(parseSettings(null).dailyGoal).toBe(DEFAULT_GOAL);
     const s = parseSettings(JSON.stringify({ dailyGoal: 9999, ai: { provider: 'nope', models: { openai: 'gpt-x', evil: 1 }, customBaseUrl: 'javascript:alert(1)' } }));
