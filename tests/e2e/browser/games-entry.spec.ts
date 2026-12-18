@@ -105,6 +105,19 @@ test('empty library: every game opens and starts with the sample cards', async (
   }
 });
 
+test('Crossword fits the desktop board without clipping its columns', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await page.addInitScript(() => { Math.random = () => 0.5; });
+  await stubAudio(page);
+  await page.goto('/#/study');
+  await gameCard(page, 'Crossword').click();
+  await startRound(page, 'Crossword');
+
+  const board = page.locator('.crossword-grid-wrap');
+  await expect(board).toBeVisible();
+  expect(await board.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+});
+
 test('the Games menu on Home opens a game for the most recent item', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto('/#/');

@@ -5,6 +5,7 @@ import { progressFrom, saveProgress } from '../../src/client/studyStore';
 import { SAMPLE_ID } from '../../src/client/appShared';
 import StudySourcePicker from '../../src/client/components/StudySourcePicker';
 import type { RecentQuiz } from '../../src/client/recent';
+import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 
 const fetchCards = vi.fn();
 vi.mock('../../src/client/api', async (importOriginal) => ({
@@ -119,5 +120,18 @@ describe('Study hub AI box', () => {
     expect(request).toMatchObject({ setId: null, folderId: 'bio', context: { label: 'Folder: Biology' } });
     expect(request.context?.text).toContain('id bio');
     expect(request.text).toMatch(/Save it in that folder\.$/);
+  });
+
+  it('hands Ask AI the sample text when the sample is not a saved set', async () => {
+    const onAskMake = vi.fn();
+    hub({ onAskMake });
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Cellular respiration/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Study this' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Make it with AI' }));
+    expect(onAskMake).toHaveBeenCalledWith(expect.objectContaining({
+      setId: null,
+      context: { label: 'Cellular respiration (sample)', text: SAMPLE_MARKDOWN }
+    }));
   });
 });

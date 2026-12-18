@@ -48,6 +48,16 @@ const formatClock = (ms: number): string => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 };
 
+function crosswordGridStyle(columns: number) {
+  const minimumCell = 30;
+  const gap = 1;
+  return {
+    gridTemplateColumns: `repeat(${columns}, minmax(${minimumCell}px, 1fr))`,
+    minWidth: `${columns * minimumCell + (columns - 1) * gap}px`,
+    gap
+  };
+}
+
 /** A clue's definition: full text in the active bar with room to expand, clamped elsewhere. */
 function ClueText({
   text,
@@ -680,6 +690,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
 
   if (phase === 'playing' && puzzle && activeEntry) {
     const provisional = crosswordScore({ solved: validSolvedKeys.size, revealedLetters, checks, elapsedMs: calm ? 0 : elapsedMs, calm });
+    const gridStyle = crosswordGridStyle(puzzle.width);
     return (
       <section className={`game crossword${calm ? ' is-calm' : ''}`} aria-label="Crossword" onKeyDown={onSectionKey}>
         <div className="game-bar">
@@ -717,12 +728,12 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
         </div>
         <div className="crossword-layout">
           <div className="crossword-play-col">
-            <div className="crossword-grid-wrap" style={{ '--cw-ratio': puzzle.width / puzzle.height } as CSSProperties}>
+            <div className="crossword-grid-wrap" style={{ '--cw-grid-min': gridStyle.minWidth, '--cw-ratio': puzzle.width / puzzle.height } as CSSProperties}>
               <div
                 className="crossword-grid"
                 role="group"
                 aria-label="Crossword grid"
-                style={{ gridTemplateColumns: `repeat(${puzzle.width}, minmax(30px, 1fr))`, minWidth: `${puzzle.width * 30}px` }}
+                style={gridStyle}
                 onKeyUp={(event) => {
                   if (event.key === ' ') event.preventDefault();
                 }}
@@ -841,7 +852,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
             className="crossword-grid"
             role="group"
             aria-label="Completed crossword grid"
-            style={{ gridTemplateColumns: `repeat(${puzzle.width}, minmax(30px, 1fr))`, minWidth: `${puzzle.width * 30}px` }}
+            style={crosswordGridStyle(puzzle.width)}
           >
             {gridPositions(true)}
           </div>

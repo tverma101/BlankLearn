@@ -38,15 +38,15 @@
    17-wide grid never pushes the page sideways on a phone. */
 .crossword-grid-wrap {
   position: relative;
-  /* As wide as the column allows, but short enough that the controls stay on screen. */
-  width: min(100%, 720px, max(300px, calc((100dvh - 400px) * var(--cw-ratio, 1))));
+  /* Use the available height to size the board, but keep room for every column when it fits. */
+  width: min(100%, 720px, max(300px, var(--cw-grid-min, 0px), calc((100dvh - 400px) * var(--cw-ratio, 1))));
   max-width: 100%;
   margin: 0 auto;
   overflow-x: auto;
   background: var(--line-strong);
   box-shadow: 0 0 0 1px var(--line-strong);
 }
-.crossword-grid { display: grid; gap: 1px; background: var(--line-strong); }
+.crossword-grid { display: grid; background: var(--line-strong); }
 .crossword-cell {
   position: relative;
   display: flex;

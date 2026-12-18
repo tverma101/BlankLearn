@@ -159,12 +159,19 @@ const MAKE_CARDS =
   'Make clean flashcards from the attached material and save them as a new study set with create_set: about 20 cards unless I say otherwise, each a short distinct term and a self-contained definition under 25 words, covering the important terms, facts and formulas once each with no duplicates. Link to the saved set at the end.';
 
 /** The Ask AI request for a clean set from the current source, with the learner's focus. */
-export function aiMakeRequest(source: StudySource, focus: string, folders: readonly Folder[], titleOf: (pick: StudyPick) => string): AiMakeRequest {
+export function aiMakeRequest(
+  source: StudySource,
+  focus: string,
+  folders: readonly Folder[],
+  titleOf: (pick: StudyPick) => string,
+  sample?: RecentQuiz | null
+): AiMakeRequest {
   const text = focus ? `${MAKE_CARDS}\nFocus on: ${focus}` : MAKE_CARDS;
   if (source.kind === 'item') {
     const { kind, id } = source.choice;
     if (kind === 'note') return { text, setId: null, noteId: id };
     if (kind === 'quiz') return { text, setId: null, quizId: id };
+    if (id === sample?.id) return { text, setId: null, context: { label: sample.title, text: sample.sourceMarkdown } };
     return { text, setId: id };
   }
   if (source.kind === 'folder') {
@@ -275,10 +282,16 @@ export default function StudyHub(props: Props) {
             props.onAskMake &&
             ((focus) =>
               props.onAskMake?.(
-                aiMakeRequest(source, focus, folders, (pick) => {
-                  const note = pick.kind === 'note' ? notes.find((n) => n.id === pick.id) : undefined;
-                  return note ? noteTitle(note) : (allSets.find((set) => set.id === pick.id)?.title ?? 'Untitled');
-                })
+                aiMakeRequest(
+                  source,
+                  focus,
+                  folders,
+                  (pick) => {
+                    const note = pick.kind === 'note' ? notes.find((n) => n.id === pick.id) : undefined;
+                    return note ? noteTitle(note) : (allSets.find((set) => set.id === pick.id)?.title ?? 'Untitled');
+                  },
+                  sample
+                )
               ))
           }
           onSetUpAi={props.onSetUpAi}
