@@ -7,7 +7,7 @@ import type { EditorSet } from '../../src/client/components/CardEditor';
 import type { AppTools } from '../../src/client/ai/actions';
 import type { ChatMessage } from '../../src/client/ai/chat';
 import { CONVERSATIONS_KEY, loadConversations } from '../../src/client/ai/conversations';
-import { newConnection, type AiSettings } from '../../src/client/ai/connections';
+import { newConnection, pickModel, type AiSettings } from '../../src/client/ai/connections';
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
 
 const KEY = 'sk-test-abcdef1234567890';
@@ -44,7 +44,7 @@ function installAi(replies: Array<() => Response>) {
 
 function open(tools?: AppTools, opts: { sets?: EditorSet[]; layout?: 'page' | 'dock' } = {}) {
   setApiKey('openai', KEY);
-  const conn = newConnection('openai', []);
+  const conn = pickModel(newConnection('openai', []), 'gpt-4.1-mini');
   const ai: AiSettings = { connections: [conn], active: { connectionId: conn.id, model: 'gpt-4.1-mini' } };
   const none = () => {};
   render(

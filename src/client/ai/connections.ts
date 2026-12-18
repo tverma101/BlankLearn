@@ -216,14 +216,24 @@ export function resolveChoice(ai: AiSettings, wanted?: AiChoice | null): { conne
   const on = enabledConnections(ai);
   for (const choice of [wanted, ai.active]) {
     const connection = choice && on.find((c) => c.id === choice.connectionId);
-    if (connection && choice) return { connection, model: choice.model };
+    if (connection && choice) {
+      // Preserve explicit chat choices, but recover stale saved picks for new chats.
+      const model = choice === wanted || connection.picked.includes(choice.model) ? choice.model : connection.defaultModel;
+      return { connection, model };
+    }
   }
   const first = on[0];
   return first ? { connection: first, model: first.defaultModel } : null;
 }
 
 export function updateConnection(ai: AiSettings, id: string, change: (c: AiConnection) => AiConnection): AiSettings {
-  return { ...ai, connections: ai.connections.map((c) => (c.id === id ? change(c) : c)) };
+  const connections = ai.connections.map((c) => (c.id === id ? change(c) : c));
+  const updated = connections.find((c) => c.id === id);
+  const active = ai.active;
+  if (updated && active?.connectionId === id && !updated.picked.includes(active.model)) {
+    return { ...ai, connections, active: { connectionId: id, model: updated.defaultModel } };
+  }
+  return { ...ai, connections };
 }
 
 export function removeConnection(ai: AiSettings, id: string): AiSettings {
