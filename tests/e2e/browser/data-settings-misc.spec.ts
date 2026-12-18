@@ -334,6 +334,42 @@ test('misc: the focus timer counts down and stops; the command palette jumps; th
   await expect(timer.getByRole('button', { name: /^Focus 25m/ })).toBeVisible();
 });
 
+test('custom focus settings persist and hiding does not reset an active timer', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-17T12:00:00Z') });
+  await page.goto('/#/settings/study');
+  const focus = page.getByLabel('Focus duration');
+  const rest = page.getByLabel('Break duration');
+  const shown = page.getByLabel('Show focus timer');
+  const timer = page.getByRole('group', { name: 'Focus timer' });
+
+  await expect(focus).toHaveValue('25');
+  await expect(rest).toHaveValue('5');
+  await focus.selectOption('20');
+  await rest.selectOption('7');
+  await timer.getByRole('button', { name: /^Focus 20m/ }).click();
+  await expect(timer).toContainText('20:00');
+  await focus.selectOption('30');
+  await shown.uncheck();
+  await expect(timer).toHaveCount(0);
+
+  await page.clock.fastForward(60_000);
+  await page.reload();
+  await expect(focus).toHaveValue('30');
+  await expect(rest).toHaveValue('7');
+  await expect(shown).not.toBeChecked();
+  await expect(timer).toHaveCount(0);
+  await shown.check();
+  await expect(timer).toContainText(/focus (?:19:00|18:5[0-9])/);
+
+  await page.clock.setSystemTime(new Date('2026-12-17T12:22:00Z'));
+  await page.reload();
+  await expect(timer.getByText('Focus done')).toBeVisible();
+  await timer.getByRole('button', { name: '7m break' }).click();
+  await expect(timer).toContainText('7:00');
+  await timer.getByRole('button', { name: 'Stop' }).click();
+  await expect(timer.getByRole('button', { name: /^Focus 30m/ })).toBeVisible();
+});
+
 test('the current focus or break timer survives reload until stopped or finished', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-17T12:00:00Z') });
   await page.goto('/');

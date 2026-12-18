@@ -8,6 +8,7 @@ import type { RecentQuiz } from '../recent';
 import type { SaveProblem } from '../saveHealth';
 import { requestChat, useChatIndex } from '../ai/chatIndex';
 import FocusTimer from './FocusTimer';
+import type { FocusTimerSettings } from '../settings';
 import NavIcon, { type IconName } from './NavIcon';
 import NewMenu from './NewMenu';
 
@@ -15,6 +16,7 @@ import NewMenu from './NewMenu';
 export type Crumb = { label: string; onClick?: () => void };
 
 export interface SidebarProps {
+  focusTimer?: FocusTimerSettings;
   railOpen: boolean;
   setRailOpen: (open: boolean) => void;
   closeRailButtonRef: RefObject<HTMLButtonElement | null>;
@@ -322,7 +324,7 @@ export default function Sidebar(props: SidebarProps) {
                 <span className="api-text">Offline: studying still works locally; AI features need a connection</span>
               </p>
             )}
-            <FocusTimer />
+            <FocusTimer preferences={props.focusTimer} />
             <div className="rail-foot-row">
             <button
               type="button"
