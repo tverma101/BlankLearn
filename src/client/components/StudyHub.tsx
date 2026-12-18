@@ -14,6 +14,7 @@ import { SAMPLE_MARKDOWN } from '../sample';
 import { bestGameLabel, pickDefaultSetId } from '../studyNav';
 import { DEFAULT_DIFFICULTY } from './BlankLevel';
 import ModeTiles from './ModeTiles';
+import { isCardOnlyNotes, PROSE_ONLY_MODES } from '../cardIO';
 import { useItemCards, type StudyItemChoice } from './StudyStrip';
 import StudySourcePicker, { type StudySource } from './StudySourcePicker';
 import { mixItems, mixMarkdown, mixSize, mixTitle, type MixSource, type StudyPick } from '../studyMix';
@@ -233,6 +234,9 @@ export default function StudyHub(props: Props) {
     }
   };
   const shortfall = (mode: StudyModeId) => mix.error ?? (cards === null ? 'Loading cards…' : modeShortfall(mode, cards));
+  /** A set made only of cards (imported, or from Ask AI) offers the card modes only, as on its own page. */
+  const chosenSet = choice?.kind === 'set' ? allSets.find((set) => set.id === choice.id) : undefined;
+  const hiddenModes = chosenSet && isCardOnlyNotes(chosenSet.sourceMarkdown) ? PROSE_ONLY_MODES : undefined;
   const statOf = (mode: StudyModeId): string | null => {
     if (mode !== 'flashcards' || choice?.kind !== 'set') return null;
     const progress = loadProgress(choice.id);
@@ -279,7 +283,7 @@ export default function StudyHub(props: Props) {
       )}
 
       <h2 className="study-strip-title">Study modes</h2>
-      <ModeTiles kind="study" onOpen={open} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: statOf(mode) })} />
+      <ModeTiles kind="study" onOpen={open} hidden={hiddenModes} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: statOf(mode) })} />
       <h2 className="study-strip-title">Games</h2>
       <ModeTiles kind="game" onOpen={open} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: bestGameLabel(mode, progresses) })} />
 

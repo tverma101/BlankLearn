@@ -722,7 +722,8 @@ describe('notes with no safe blanks (#203)', () => {
     installStudyFetch({ emptyGenerate: true });
     render(<App />);
     fireEvent.change(screen.getByLabelText('Your notes'), {
-      target: { value: '# Names\n\n- **United States**: USA' }
+      // A line of prose too: notes that are only a card list offer the card modes only.
+      target: { value: '# Names\n\n- **United States**: USA\n\nShort names are fine.' }
     });
     fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
     await openBlanks();
@@ -1312,5 +1313,21 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
       />
     );
     expect(screen.getByRole('button', { name: 'Flip card' }).textContent).toContain('Alpha');
+  });
+});
+
+describe('sets made only of cards', () => {
+  it('offers the card modes only and edits cards, not notes', async () => {
+    installStudyFetch();
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Your notes'), {
+      target: { value: '# Krebs\n\n- **ATP**: energy currency\n- **NADH**: electron carrier\n- **FADH2**: another carrier' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
+    const modes = await screen.findByRole('navigation', { name: 'Study modes' });
+    expect(within(modes).queryByText('Fill in blanks')).toBeNull();
+    expect(within(modes).queryByText('Recall')).toBeNull();
+    expect(within(modes).getByText('Flashcards')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Edit cards' })).toBeTruthy();
   });
 });

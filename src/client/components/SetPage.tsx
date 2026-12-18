@@ -15,6 +15,7 @@ import FolderPicker from './FolderPicker';
 import { formatTenths } from '../modes';
 import { MAX_SOURCE_BYTES } from '../readNotes';
 import { modeShortfall } from '../games';
+import { isCardOnlyNotes, PROSE_ONLY_MODES } from '../cardIO';
 import ProgressRing from './ProgressRing';
 import ScorePanel from './ScorePanel';
 import { AskMenu } from './PopMenu';
@@ -146,8 +147,10 @@ export default function SetPage(props: SetPageProps) {
   const cardCount = study.cards?.length ?? null;
   const masteredCount = study.cards ? study.cards.filter((c) => study.progress.mastery[c.id] === 3).length : 0;
   const setWords = wordCount(generationInput?.sourceMarkdown ?? '');
+  /** A set that is only a list of cards offers the card modes, and its notes are edited as cards. */
+  const cardsOnly = isCardOnlyNotes(generationInput?.sourceMarkdown ?? '');
   const setMeta = [
-    `${setWords} ${setWords === 1 ? 'word' : 'words'}`,
+    cardsOnly ? null : `${setWords} ${setWords === 1 ? 'word' : 'words'}`,
     cardCount === null ? null : `${cardCount} ${cardCount === 1 ? 'card' : 'cards'}`,
     masteredCount ? `${masteredCount} mastered` : null,
     study.progress.testBest === null ? null : `test best ${study.progress.testBest}%`,
@@ -207,7 +210,7 @@ export default function SetPage(props: SetPageProps) {
                     aria-expanded={editingSource}
                     aria-controls="feedback-editor-panel"
                   >
-                    {editingSource ? 'Hide notes' : 'Edit notes'}
+                    {cardsOnly ? (editingSource ? 'Hide cards' : 'Edit cards') : editingSource ? 'Hide notes' : 'Edit notes'}
                   </button>
                   {openSaved && <FolderPicker value={openSaved.folderId ?? null} onChange={(id) => moveSets([openSaved.id], id)} />}
                   {/* Always offered: without a connection the form shows how to connect one. */}
@@ -258,6 +261,7 @@ export default function SetPage(props: SetPageProps) {
                   exam={openExam}
                   onExamChange={openSaved ? changeOpenExam : undefined}
                   shortfallOf={modeShortfall}
+                  hidden={cardsOnly ? PROSE_ONLY_MODES : undefined}
                 />
                 <SetCardList
                   key={study.setId}

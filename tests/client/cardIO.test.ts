@@ -658,3 +658,14 @@ describe('card edits', () => {
     expect(fileStem('***')).toBe('blanklearn-set');
   });
 });
+
+describe('isCardOnlyNotes', () => {
+  it('knows notes written from cards, and only those', async () => {
+    const { isCardOnlyNotes, notesFromCards } = await import('../../src/client/cardIO');
+    expect(isCardOnlyNotes(notesFromCards('Krebs', [{ term: 'ATP', definition: 'energy currency' }, { term: 'NADH', definition: 'carrier' }]))).toBe(true);
+    expect(isCardOnlyNotes('# Krebs\n\n- **ATP**: energy currency\n\nATP is made in the mitochondria.')).toBe(false);
+    expect(isCardOnlyNotes('# Krebs\n\nThe cycle turns twice per glucose.')).toBe(false);
+    expect(isCardOnlyNotes('# Only a title')).toBe(false);
+    expect(isCardOnlyNotes('')).toBe(false);
+  });
+});

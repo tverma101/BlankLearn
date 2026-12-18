@@ -17,9 +17,15 @@ export type TileState = {
   /** Replaces the mode's own line. */
   blurb?: string;
 };
-type Props = { kind: 'study' | 'game'; stateOf: (mode: StudyModeId) => TileState; onOpen: (mode: StudyModeId) => void };
+type Props = {
+  kind: 'study' | 'game';
+  stateOf: (mode: StudyModeId) => TileState;
+  onOpen: (mode: StudyModeId) => void;
+  /** Modes not offered here, such as the prose modes for a set made only of cards. */
+  hidden?: readonly StudyModeId[];
+};
 
-export default function ModeTiles({ kind, stateOf, onOpen }: Props) {
+export default function ModeTiles({ kind, stateOf, onOpen, hidden = [] }: Props) {
   const tile = (id: StudyModeId) => {
     const mode = MODES.find((m) => m.id === id)!;
     const { shortfall, stat, blurb } = stateOf(id);
@@ -52,7 +58,7 @@ export default function ModeTiles({ kind, stateOf, onOpen }: Props) {
   };
   return (
     <nav className="mode-tiles is-study" aria-label={kind === 'study' ? 'Study modes' : 'Games'}>
-      {(kind === 'study' ? STUDY_MODE_IDS : GAME_MODE_IDS).map(tile)}
+      {(kind === 'study' ? STUDY_MODE_IDS : GAME_MODE_IDS).filter((id) => !hidden.includes(id)).map(tile)}
     </nav>
   );
 }

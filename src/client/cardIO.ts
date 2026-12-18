@@ -209,6 +209,21 @@ export function notesFromCards(title: string, cards: readonly CardPair[]): strin
   return [`# ${safe(title) || 'Imported cards'}`, '', ...lines, ''].join('\n');
 }
 
+/**
+ * Whether notes are only a list of cards, as notesFromCards writes them (an
+ * imported deck, or cards the AI made): a heading, then nothing but
+ * "- **term**: definition" items. Such a set has no prose to blank or recall,
+ * so it offers the card modes only.
+ */
+export function isCardOnlyNotes(markdown: string): boolean {
+  const lines = markdown.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines[0]?.startsWith('# ')) lines.shift();
+  return lines.length > 0 && lines.every((line) => /^- \*\*[^*].*?\*\*:( |$)/.test(line));
+}
+
+/** Modes that work on prose, not on a list of cards. */
+export const PROSE_ONLY_MODES = ['blanks', 'recall'] as const;
+
 export const BACKUP_FORMAT = 'blanklearn-set-v1';
 export type SetBackup = {
   format: typeof BACKUP_FORMAT;
