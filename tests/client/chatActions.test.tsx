@@ -114,7 +114,7 @@ describe('chat study actions', () => {
     const sets = screen.getByRole('menu', { name: 'Attach notes' });
     fireEvent.click(within(sets).getByRole('menuitem', { name: 'Cell biology' }));
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.getByRole('list', { name: 'Sent with your message' }).textContent).toContain('Notes: Cell biology');
+    expect(screen.getByRole('list', { name: 'Sent with your message' }).textContent).toContain('Set: Cell biology');
   });
 
   it('lists saved notes beside sets in Attach notes, and chips the one picked', () => {

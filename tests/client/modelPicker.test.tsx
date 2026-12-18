@@ -33,12 +33,13 @@ describe('model picker', () => {
     expect(describeModel({ id: 'x', context: 8000, tools: true })).toBe('8k ctx · tools');
   });
 
-  it('shows connection › model, groups by connection with the default first, and works by keyboard', () => {
+  it('shows the model by a readable name (full id in the tooltip), groups by connection with the default first, and works by keyboard', () => {
     const onChange = vi.fn();
     const ai = settings();
     render(<ModelPicker ai={ai} value={{ connectionId: 'openrouter', model: 'b/big' }} onChange={onChange} onManage={() => {}} />);
     const box = screen.getByRole('combobox', { name: 'Model' }) as HTMLInputElement;
-    expect(box.value).toBe('Router › b/big');
+    expect(box.value).toBe('Big');
+    expect(box.title).toBe('Router › b/big');
     fireEvent.focus(box);
     const list = within(screen.getByRole('listbox', { name: 'Model' }));
     expect(list.getAllByRole('option').map((o) => o.querySelector('.combo-label')?.textContent)).toEqual([
@@ -82,11 +83,11 @@ describe('model picker', () => {
     };
     render(<Assistant {...props} ai={ai} />);
     const box = screen.getByRole('combobox', { name: 'Model' }) as HTMLInputElement;
-    expect(box.value).toBe('Router › b/big');
+    expect(box.value).toBe('Big');
     fireEvent.focus(box);
     fireEvent.change(box, { target: { value: 'cheap' } });
     fireEvent.keyDown(box, { key: 'Enter' });
-    expect(box.value).toBe('Router › a/cheap');
+    expect(box.value).toBe('Cheap');
     expect(document.activeElement).toBe(screen.getByLabelText('Message'));
     expect(onAiChange).not.toHaveBeenCalled(); // Settings keeps its default
     expect(parseChatChoice(localStorage.getItem('blanklearn:chat-model:v1'))).toEqual({ connectionId: 'openrouter', model: 'a/cheap' });
@@ -97,7 +98,7 @@ describe('model picker', () => {
     // Reopened later, the chat keeps its model.
     cleanup();
     render(<Assistant {...props} ai={ai} />);
-    expect((screen.getByRole('combobox', { name: 'Model' }) as HTMLInputElement).value).toBe('Router › a/cheap');
+    expect((screen.getByRole('combobox', { name: 'Model' }) as HTMLInputElement).value).toBe('Cheap');
 
     // Its connection switched off: say so, and use the next one rather than failing on send.
     cleanup();
