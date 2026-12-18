@@ -8,7 +8,6 @@ import type { Mode } from './components/StudySet';
 import type { ReviewSet } from './components/Review';
 import { useToast } from './components/Toast';
 import { clientStorage, flushClientStorage } from './clientStorage';
-import { downloadTextFile } from './exportAnki';
 import { validExamCapacity, validExamDate } from './exam';
 import { createFolderPath } from './folders';
 import type { ImportedCardGroup } from './importFiles';
@@ -531,7 +530,9 @@ export function useLibrary(deps: UseLibraryDeps) {
   const exportSets = (items: readonly RecentQuiz[]) => {
     const notes = items.map((item) => item.sourceMarkdown.trim()).join('\n\n---\n\n');
     const name = items.length === 1 && items[0] ? `${fileStem(items[0].title)}.md` : `blanklearn-${items.length}-sets.md`;
-    if (downloadTextFile(name, `${notes}\n`)) showToast({ text: `Downloaded ${name}.` });
+    void import('./exportAnki').then(({ downloadTextFile }) => {
+      if (downloadTextFile(name, `${notes}\n`)) showToast({ text: `Downloaded ${name}.` });
+    });
   };
 
   return {

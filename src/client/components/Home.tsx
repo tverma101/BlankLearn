@@ -5,6 +5,7 @@ import { noteStore, noteTitle, type Note } from '../notes';
 import { quizStore, type Quiz } from '../quizzes';
 import { deckStore, type Deck } from '../decks';
 import { GAME_MODE_IDS, STUDY_MODE_IDS, type StudyModeId } from '../modes';
+import { isCardOnlyNotes, PROSE_ONLY_MODES } from '../cardIO';
 import { MODE_COLOR } from '../modeInfo';
 import ModeChips from './ModeChips';
 import StudyMenu from './StudyMenu';
@@ -268,7 +269,11 @@ export default function Home(props: Props) {
                   </button>
                 </div>
                 <div className="study-strip-row">
-                  <ModeChips modes={STUDY_MODE_IDS} label={`Study ${top.title}`} onOpen={openMode} />
+                  <ModeChips
+                    modes={set && isCardOnlyNotes(set.sourceMarkdown) ? STUDY_MODE_IDS.filter((mode) => !(PROSE_ONLY_MODES as readonly string[]).includes(mode)) : STUDY_MODE_IDS}
+                    label={`Study ${top.title}`}
+                    onOpen={openMode}
+                  />
                   <StudyMenu gamesOnly label={`Play ${top.title}`} onOpen={openMode} className="study-chip" />
                 </div>
               </section>

@@ -139,13 +139,13 @@ describe('asking AI from a study screen', () => {
     expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe(WHY_WRONG);
     const chips = within(screen.getByRole('list', { name: 'Sent with your message' }));
     expect(chips.getAllByRole('listitem').map((li) => li.querySelector('.as-chip-text')?.textContent)).toEqual([
-      'Notes: Cell biology',
+      'Set: Cell biology',
       'Your answer to: Makes ATP'
     ]);
     expect(calls.some((c) => c.url.startsWith('https://api.openai.com/'))).toBe(false);
 
     // Drop the notes, keep the answer, then send.
-    fireEvent.click(chips.getByRole('button', { name: "Don't send the notes “Cell biology”" }));
+    fireEvent.click(chips.getByRole('button', { name: "Don't send the set “Cell biology”" }));
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     });

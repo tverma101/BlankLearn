@@ -18,12 +18,12 @@ import {
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
-/** Turn calm mode on when the intro offers it (no clocks, no falling pieces). */
+/** Make sure the timer is off (no clocks, no falling pieces). */
 async function calmOn(page: Page): Promise<void> {
-  const calm = page.getByRole('button', { name: /^Calm mode:/ });
-  await expect(calm).toBeVisible();
-  if ((await calm.getAttribute('aria-pressed')) !== 'true') await calm.click();
-  await expect(calm).toHaveAttribute('aria-pressed', 'true');
+  const timer = page.getByRole('button', { name: /^Timer:/ }).first();
+  await expect(timer).toBeVisible();
+  if ((await timer.getAttribute('aria-pressed')) !== 'false') await timer.click();
+  await expect(timer).toHaveAttribute('aria-pressed', 'false');
 }
 
 /** Back to the set overview from a mode head, and read the saved best for one mode card. */
@@ -39,6 +39,9 @@ test('Match: a full round finishes, the time is shown, replay works and the best
   await seedGamesLibrary(page);
   await startGameFromSetPage(page, BIG_SET_ID, 'match', 'Match', /Start game/);
   await expect(page.locator('.match-grid button').first()).toBeVisible();
+  // The timer is off by default: the bar counts pairs until it is switched on.
+  await expect(page.locator('.match-time')).toHaveText(/^0 \/ \d+$/);
+  await page.getByRole('button', { name: 'Timer: off' }).click();
   await expect(page.locator('.match-time')).toHaveText(/^\d+\.\d?s$/);
   await playMatch(page);
   await expect(page.getByText(/New best time|Best:/)).toBeVisible();
@@ -83,6 +86,7 @@ test('Memory: a full round finishes with moves, replay works and the best time i
   await seedGamesLibrary(page);
   await startGameFromSetPage(page, BIG_SET_ID, 'memory', 'Memory', /Start game/);
   await expect(page.locator('.memory-tile').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Timer: off' }).click();
   await playMemory(page);
   await expect(page.getByText(/moves/)).toBeVisible();
   await page.getByRole('button', { name: 'Play again' }).click();
@@ -102,11 +106,11 @@ test('Memory: flipping a wrong pair counts a move and flips back', async ({ page
   await expect(page.locator('.memory-bar')).toContainText(/\b1 move(?!s)/);
 });
 
-test('Calm Mode follows the learner across games and reloads', async ({ page }) => {
+test('The timer setting (off by default) follows the learner across games and reloads', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await seedGamesLibrary(page);
   const go = (game: string) => page.goto(`/#/set/${BIG_SET_ID}/${game}`);
-  const calm = page.getByRole('button', { name: /^Calm mode:/ });
+  const calm = page.getByRole('button', { name: /^Timer:/ }).first();
   await go('crossword');
   await expect(calm).toHaveAttribute('aria-pressed', 'false');
   await calm.click();

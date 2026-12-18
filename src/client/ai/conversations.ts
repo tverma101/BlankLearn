@@ -5,7 +5,7 @@
  * v2 write succeeds. Pure apart from load/save; no network here.
  */
 
-import { clipLength, parseAudioRefs, parseChat, parseImageRefs, parseReplyExtras, MAX_MESSAGES, type ChatMessage } from './chat';
+import { clipLength, parseAudioRefs, parseChat, parseDisplay, parseImageRefs, parseReplyExtras, MAX_MESSAGES, type ChatMessage } from './chat';
 import { parseActions } from './actions';
 import { parseSummary, type ChatSummary } from './compaction';
 import { clientStorage } from '../clientStorage';
@@ -64,7 +64,9 @@ const isChoice = (v: unknown): v is AiChoice =>
 /** A title for a conversation: the first thing the learner asked, shortened. */
 export function conversationTitle(messages: readonly ChatMessage[], fallback = 'New conversation'): string {
   const first = messages.find((m) => m.role === 'user' && m.content.trim());
-  const text = first?.content.replace(/\s+/g, ' ').trim() ?? '';
+  // A message sent with a suggested prompt or attached passage is titled by what the chat shows, not the pasted text.
+  const shown = first?.display ? first.display.text.trim() || first.display.chips[0] || '' : first?.content;
+  const text = shown?.replace(/\s+/g, ' ').trim() ?? '';
   return (text || fallback).slice(0, MAX_TITLE_CHARS);
 }
 
@@ -101,13 +103,17 @@ function parseConversation(value: unknown): Conversation | null {
             typeof (m as ChatMessage).content === 'string' &&
             isTime((m as ChatMessage).at)
         )
-        .map(({ thinking, model, cut, choices, workMs, quizPlay, actions, images, audio, ...m }) => ({
+        .map(({ thinking, model, cut, choices, workMs, quizPlay, actions, images, audio, display, ...m }) => {
+          const shown = m.role === 'user' ? parseDisplay(display) : undefined;
+          return {
           ...m,
           content: m.content.slice(0, 40_000),
           ...(m.role === 'assistant' ? { actions: parseActions(actions) } : {}),
           ...(m.role === 'user' ? { images: parseImageRefs(images), audio: parseAudioRefs(audio) } : {}),
+          ...(shown ? { display: shown } : {}),
           ...parseReplyExtras({ thinking, model, cut, choices, workMs, quizPlay })
-        }))
+          };
+        })
         .slice(-MAX_MESSAGES)
     : [];
   const summary = parseSummary(v.summary);

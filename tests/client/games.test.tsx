@@ -25,7 +25,7 @@ const CARDS = makeCards(5);
 
 afterEach(() => {
   cleanup();
-  clientStorage.removeItem('blanklearn:calm-mode:v1');
+  clientStorage.removeItem('blanklearn:game-settings:v1');
 });
 
 describe('stored game progress', () => {

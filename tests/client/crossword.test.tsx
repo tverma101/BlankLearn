@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StudyCard } from '../../src/core/facts';
 import Crossword from '../../src/client/components/Crossword';
@@ -14,7 +14,7 @@ import {
 import { clientStorage } from '../../src/client/clientStorage';
 
 // A prior round may have saved a choice; each scenario starts with its own default.
-beforeEach(() => clientStorage.removeItem('blanklearn:calm-mode:v1'));
+beforeEach(() => clientStorage.removeItem('blanklearn:game-settings:v1'));
 
 /** Deterministic random for seeded layouts (the helper other game tests use). */
 function mulberry32(seed: number): () => number {
@@ -68,6 +68,7 @@ function renderGame(cards: readonly StudyCard[] = WORD_CARDS, options: { seed?: 
       onRoundDone={onRoundDone}
       random={mulberry32(options.seed ?? SEED)}
       now={options.now}
+      reducedMotion={false}
     />
   );
   return { onAnswered, onFinish, onRoundDone };
@@ -162,6 +163,11 @@ describe('Crossword play', () => {
     const entry = puzzle.entries[0]!;
     typeWord(puzzle, entry);
     expect(document.querySelector('.crossword-feedback')?.textContent).toContain(`${entry.number} ${entry.dir} solved`);
+    // The solved word lights up in its own colour, on its squares and its clue alike.
+    const lit = [...document.querySelectorAll<HTMLElement>('.crossword-grid .crossword-cell.is-solved')];
+    expect(lit).toHaveLength(entry.cells.length);
+    expect(new Set(lit.map((cell) => cell.dataset.tint))).toEqual(new Set(['0']));
+    expect(document.querySelector<HTMLElement>('.crossword-clue.is-solved-entry')?.dataset.tint).toBe('0');
     // Outcomes are round-final: deleting before “I'm done” can still un-solve it.
     expect(onAnswered).not.toHaveBeenCalled();
     // Typing the same word again does not report it twice.
@@ -389,12 +395,27 @@ describe('Crossword finishing', () => {
     });
   });
 
+  it('turning the timer off banks the crossword clock instead of counting that time when it comes back on', () => {
+    let fakeNow = 1000;
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    const { onFinish } = renderGame(WORD_CARDS, { now: () => fakeNow });
+    startGame();
+    fakeNow = 11_000;
+    fireEvent.click(screen.getByRole('button', { name: 'Timer: on' }));
+    fakeNow = 111_000;
+    fireEvent.click(screen.getByRole('button', { name: 'Timer: off' }));
+    typeWord(puzzle, puzzle.entries[0]!);
+    fireEvent.click(screen.getByRole('button', { name: /done/ }));
+    // Ten timed seconds before the pause: 100 for the word plus a 110-point time bonus.
+    expect(onFinish).toHaveBeenCalledWith(210);
+  });
+
   it('calm mode drops the time bonus but keeps the same solve rules', () => {
     let fakeNow = 1000;
     const puzzle = expectedPuzzle(WORD_CARDS);
     const { onFinish } = renderGame(WORD_CARDS, { now: () => fakeNow });
-    fireEvent.click(screen.getByRole('button', { name: /Calm mode/ }));
-    expect(screen.getByRole('button', { name: /Calm mode: on/ }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: /Timer/ }));
+    expect(screen.getByRole('button', { name: /Timer: off/ }).getAttribute('aria-pressed')).toBe('false');
     startGame();
     typeWord(puzzle, puzzle.entries[0]!);
     fakeNow = 11_000;
@@ -532,5 +553,125 @@ describe('Crossword grid cell minimum size (F13 regression)', () => {
     fireEvent.click(screen.getByRole('button', { name: /done/ }));
     const doneGrid = screen.getByLabelText('Completed crossword grid') as HTMLElement;
     expect(minCellFloorPx(doneGrid)).toBeGreaterThanOrEqual(28);
+  });
+});
+
+describe('Crossword solve rewards', () => {
+  it('builds a combo, peeks a few letters of another word without filling them, and moves on', () => {
+    vi.useFakeTimers();
+    try {
+      const puzzle = expectedPuzzle(WORD_CARDS);
+      renderGame();
+      startGame();
+      const [first, second] = puzzle.entries as [CrosswordEntry, CrosswordEntry];
+      typeWord(puzzle, first);
+      const cue = document.querySelector('.crossword-feedback')?.textContent ?? '';
+      expect(cue).toContain(`${first.number} ${first.dir} solved`);
+      expect(cue).toMatch(/Peek: \d letters? of \d+ (across|down)/);
+      const peeked = [...document.querySelectorAll('.crossword-cell.is-peek')];
+      expect(peeked.length).toBeGreaterThan(0);
+      // A peek is shown, never typed in: the cell still reads as empty and nothing new is solved.
+      for (const cell of peeked) expect(cell.getAttribute('aria-label')).toContain('empty');
+      expect(screen.getByRole('progressbar', { name: 'Words solved' }).getAttribute('aria-valuenow')).toBe('1');
+      // Solving the active word jumps to a word still open.
+      expect(activeLabel().startsWith(`${first.number} ${first.dir}`)).toBe(false);
+
+      typeWord(puzzle, second);
+      expect(document.querySelector('.crossword-combo')?.textContent).toBe('Combo ×2');
+
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(document.querySelectorAll('.crossword-cell.is-peek')).toHaveLength(0);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Hint' }));
+      expect(document.querySelector('.crossword-combo')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pays the combo and peek once per word: deleting and retyping a solved word does not re-reward', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    const [first, second] = puzzle.entries as [CrosswordEntry, CrosswordEntry];
+    typeWord(puzzle, first);
+    typeWord(puzzle, second);
+    expect(document.querySelector('.crossword-combo')?.textContent).toBe('Combo ×2');
+
+    // Click the first word's last square, delete its letter and type it back.
+    const last = first.cells[first.cells.length - 1]!;
+    fireEvent.click(cellButton(last));
+    if (!activeLabel().startsWith(`${first.number} ${first.dir}`)) {
+      fireEvent.keyDown(cellButton(last), { key: ' ' });
+    }
+    expect(activeLabel().startsWith(`${first.number} ${first.dir}`)).toBe(true);
+    fireEvent.keyDown(activeCellButton(), { key: 'Backspace' });
+    expect(letterOf(last)).toBe('');
+    const foldedByPos = new Map(puzzle.cells.map((c) => [posKey(c.x, c.y), c.folded]));
+    fireEvent.keyDown(activeCellButton(), { key: foldedByPos.get(posKey(last.x, last.y))! });
+
+    // The word is solved again on the board, but the reward is not paid twice.
+    expect(letterOf(last)).not.toBe('');
+    expect(document.querySelector('.crossword-combo')?.textContent).toBe('Combo ×2');
+    const cue = document.querySelector('.crossword-feedback')?.textContent ?? '';
+    expect(cue).not.toContain('Peek:');
+  });
+
+
+  it('keeps the pals decorative and has one hold up the solved word\'s first letter', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    const pals = document.querySelector('.crossword-pals');
+    expect(pals?.getAttribute('aria-hidden')).toBe('true');
+    expect(document.querySelector('.pal-tile-letter')?.textContent).toBe('?');
+    const first = puzzle.entries[0] as CrosswordEntry;
+    typeWord(puzzle, first);
+    const firstCell = puzzle.cells.find((c) => c.x === first.cells[0]!.x && c.y === first.cells[0]!.y)!;
+    expect(document.querySelector('.pal-tile-letter')?.textContent).toBe(firstCell.letter.toUpperCase());
+    expect(document.querySelectorAll('.pal.is-cheer').length).toBeGreaterThan(0);
+  });
+
+  it('keeps the cursor in a word finished early, so typing it straight through never spills into another word', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    const lastKey = (e: CrosswordEntry) => posKey(e.cells[e.cells.length - 1]!.x, e.cells[e.cells.length - 1]!.y);
+    // A word whose last square another word crosses: solving that one first fills it.
+    const pair = puzzle.entries
+      .map((word) => ({ word, crossing: puzzle.entries.find((o) => o.key !== word.key && o.cells.some((c) => posKey(c.x, c.y) === lastKey(word))) }))
+      .find((p) => p.crossing);
+    expect(pair, 'a word with a crossed last square').toBeDefined();
+    const { word, crossing } = pair as { word: CrosswordEntry; crossing: CrosswordEntry };
+    renderGame();
+    startGame();
+    typeWord(puzzle, crossing);
+    typeWord(puzzle, word);
+    const mine = new Set([...word.cells, ...crossing.cells].map((c) => posKey(c.x, c.y)));
+    for (const cell of puzzle.cells) {
+      // Read the typed state, not the face: a reward peek may show a letter in an empty square.
+      if (!mine.has(posKey(cell.x, cell.y))) expect(cellButton(cell).getAttribute('aria-label'), `square ${posKey(cell.x, cell.y)}`).toMatch(/, empty$/);
+    }
+    expect(screen.getByRole('progressbar', { name: 'Words solved' }).getAttribute('aria-valuenow')).toBe('2');
+  });
+
+  it('names word lengths in plain words', () => {
+    renderGame();
+    startGame();
+    expect(activeLabel()).toMatch(/\d+ letters$/);
+  });
+});
+
+describe('Crossword word breaks', () => {
+  it('rules a heavy line after each word of a multi-word answer, and nowhere else', () => {
+    const cards = [...WORD_CARDS, card('nova', 'red giant', 'A huge cool star late in its life')];
+    const puzzle = expectedPuzzle(cards);
+    const entry = puzzle.entries.find((e) => e.enumeration === '3 + 5 letters');
+    expect(entry, 'two-word answer placed').toBeTruthy();
+    renderGame(cards);
+    startGame();
+    const cls = entry!.dir === 'across' ? 'is-break-across' : 'is-break-down';
+    const marked = [...document.querySelectorAll<HTMLElement>(`.crossword-cell.${cls}`)].map((el) => el.dataset.pos);
+    expect(marked).toEqual([posKey(entry!.cells[2].x, entry!.cells[2].y)]);
   });
 });

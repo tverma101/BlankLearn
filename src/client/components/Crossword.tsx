@@ -20,6 +20,7 @@ import { gameHidden, useTickWhenVisible } from './useVisibleInterval';
 import { GameStart, RulesButton } from './GameRules';
 import { COARSE_POINTER } from '../appShared';
 import Md from './Md';
+import CrosswordPals from './CrosswordPals';
 import '../styles/crossword.css';
 
 type Props = GameProps & {
@@ -49,11 +50,12 @@ const formatClock = (ms: number): string => {
 };
 
 function crosswordGridStyle(columns: number) {
-  const minimumCell = 30;
-  const gap = 1;
+  const minimumCell = 28;
+  /* The stylesheet sets the gap: wider on desktop so each block's side shows, tighter on phones. */
+  const gap = 'var(--cw-gap, 2px)';
   return {
     gridTemplateColumns: `repeat(${columns}, minmax(${minimumCell}px, 1fr))`,
-    minWidth: `${columns * minimumCell + (columns - 1) * gap}px`,
+    minWidth: `calc(${columns * minimumCell}px + ${columns - 1} * ${gap})`,
     gap
   };
 }
@@ -89,7 +91,11 @@ type FinalState = {
   total: number;
   missedEntries: CrosswordEntry[];
   record: boolean;
+  bestCombo: number;
 };
+
+/** How long a peek's letters stay on the board. */
+export const PEEK_MS = 2500;
 
 /**
  * Crossword: read each definition clue and type its term into the grid.
@@ -118,6 +124,28 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
   const [buildError, setBuildError] = useState<string | null>(null);
   const [final, setFinal] = useState<FinalState | null>(null);
   const [calm, toggleCalm] = useCalmMode(reducedMotion);
+  /** Words solved in a row with no reveal and no wrong letter found by Check. */
+  const [combo, setCombo] = useState(0);
+  const [bestCombo, setBestCombo] = useState(0);
+  /** Cells of a word just solved, lit for a moment. */
+  const [flashKeys, setFlashKeys] = useState<ReadonlySet<string>>(new Set());
+  /** The reward for a solve: a few letters of another word, shown briefly and never filled in. */
+  const [peek, setPeek] = useState<ReadonlyMap<string, string>>(new Map());
+  /** For the characters by the sheet: solves so far, the last solved word's first letter, a worried moment. */
+  const [cheers, setCheers] = useState(0);
+  const [palTile, setPalTile] = useState('?');
+  const [worried, setWorried] = useState(false);
+  const worryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (flashTimer.current) clearTimeout(flashTimer.current);
+      if (peekTimer.current) clearTimeout(peekTimer.current);
+      if (worryTimer.current) clearTimeout(worryTimer.current);
+    },
+    []
+  );
 
   const cellRefs = useRef(new Map<string, HTMLButtonElement | null>());
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -128,6 +156,8 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
   /** Set when Space flips direction, so the button's own Space-click cannot flip it straight back. */
   const spaceHandledRef = useRef<number | null>(null);
   const bankedMs = useRef(0);
+  /** Words whose solve already paid the combo/peek this round: deleting a letter and typing it back re-solves the board word, but never re-pays. */
+  const rewardedKeys = useRef(new Set<string>());
   const segmentStart = useRef<number | null>(null);
 
   const { candidates, skipped } = useMemo(() => usableCandidates(cards), [cards]);
@@ -179,15 +209,39 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     return valid;
   }, [puzzle, solvedKeys, taintedKeys, filled]);
 
+  /** Each word's highlight colour, by its place in the puzzle, so a solved word lights up the same way every time. */
+  const entryTint = useMemo(() => new Map((puzzle?.entries ?? []).map((entry, i) => [entry.key, i % 4])), [puzzle]);
+
+  /** Solved squares and the tint they take; a crossing square keeps the first solved word's tint. */
   const solvedCellKeys = useMemo(() => {
-    const set = new Set<string>();
-    if (!puzzle) return set;
+    const tints = new Map<string, number>();
+    if (!puzzle) return tints;
     for (const entry of puzzle.entries) {
       if (!validSolvedKeys.has(entry.key)) continue;
-      for (const cell of entry.cells) set.add(posKey(cell.x, cell.y));
+      for (const cell of entry.cells) {
+        const key = posKey(cell.x, cell.y);
+        if (!tints.has(key)) tints.set(key, entryTint.get(entry.key) ?? 0);
+      }
     }
-    return set;
-  }, [puzzle, validSolvedKeys]);
+    return tints;
+  }, [puzzle, validSolvedKeys, entryTint]);
+
+  /** Squares that end one word of a multi-word answer ("5 + 5 letters"): the grid rules a heavy line after them. */
+  const wordBreaks = useMemo(() => {
+    const breaks = new Map<string, Set<'across' | 'down'>>();
+    for (const entry of puzzle?.entries ?? []) {
+      const chunks = (entry.enumeration.match(/\d+/g) ?? []).map(Number);
+      let at = 0;
+      for (const chunk of chunks.slice(0, -1)) {
+        at += chunk;
+        const cell = entry.cells[at - 1];
+        if (!cell) break;
+        const key = posKey(cell.x, cell.y);
+        breaks.set(key, (breaks.get(key) ?? new Set()).add(entry.dir));
+      }
+    }
+    return breaks;
+  }, [puzzle]);
 
   const elapsedNow = useCallback(
     (n: number): number => bankedMs.current + (segmentStart.current === null ? 0 : Math.max(0, n - segmentStart.current)),
@@ -223,14 +277,22 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     setCue('');
     setFinal(null);
     setElapsedMs(0);
+    setCombo(0);
+    setBestCombo(0);
+    setFlashKeys(new Set());
+    setPeek(new Map());
+    setCheers(0);
+    setPalTile('?');
+    setWorried(false);
     finishedRef.current = false;
     bankedMs.current = 0;
-    segmentStart.current = now();
+    rewardedKeys.current = new Set();
+    segmentStart.current = calm ? null : now();
     const first = built.entries[0]!;
     setDir(first.dir);
     setActivePos({ x: first.start.x, y: first.start.y });
     setPhase('playing');
-  }, [candidates, random, now]);
+  }, [candidates, random, now, calm]);
 
   /* Focus the first cell when a round starts (the hidden input on touch). */
   useEffect(() => {
@@ -250,13 +312,28 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
           bankedMs.current += Math.max(0, now() - segmentStart.current);
           segmentStart.current = null;
         }
-      } else if (segmentStart.current === null) {
+      } else if (!calm && segmentStart.current === null) {
         segmentStart.current = now();
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [phase, now]);
+  }, [phase, now, calm]);
+
+  /* Turning the timer off banks the round clock, so time spent untimed does
+     not count against the learner when they turn it back on. */
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    if (calm) {
+      if (segmentStart.current !== null) {
+        bankedMs.current += Math.max(0, now() - segmentStart.current);
+        segmentStart.current = null;
+      }
+      setElapsedMs(elapsedNow(now()));
+    } else if (!gameHidden() && segmentStart.current === null) {
+      segmentStart.current = now();
+    }
+  }, [phase, calm, now, elapsedNow]);
 
   useTickWhenVisible(phase === 'playing' && !calm, 500, () => {
     setElapsedMs(elapsedNow(now()));
@@ -268,18 +345,82 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
    * the finished board: a later deletion can un-solve a word, so only the
    * final state is a true recall outcome (#352).
    */
-  const latchSolved = (nextFilled: ReadonlyMap<string, string>, atKey: string, tainted: ReadonlySet<string>): string | null => {
+  const latchSolved = (
+    nextFilled: ReadonlyMap<string, string>,
+    atKey: string,
+    tainted: ReadonlySet<string>
+  ): { announcement: string; entries: CrosswordEntry[]; solved: ReadonlySet<string> } | null => {
     if (!puzzle) return null;
     const nextSolved = new Set(solvedKeys);
-    const announcements: string[] = [];
+    const solvedNow: CrosswordEntry[] = [];
     for (const entry of entriesByCell.get(atKey) ?? []) {
       if (nextSolved.has(entry.key) || tainted.has(entry.key)) continue;
       if (!entryIsCorrect(puzzle, entry, nextFilled)) continue;
       nextSolved.add(entry.key);
-      announcements.push(`${entry.number} ${entry.dir} solved`);
+      solvedNow.push(entry);
     }
-    if (announcements.length > 0) setSolvedKeys(nextSolved);
-    return announcements.length > 0 ? announcements.join('. ') : null;
+    if (solvedNow.length === 0) return null;
+    setSolvedKeys(nextSolved);
+    return { announcement: solvedNow.map((e) => `${e.number} ${e.dir} solved`).join('. '), entries: solvedNow, solved: nextSolved };
+  };
+
+  /**
+   * A solve lights its word, grows the combo and earns a peek: up to three
+   * empty letters of one random unsolved word appear for a moment. They are
+   * never filled in, so the word still has to be typed to count.
+   */
+  const reward = (solvedNow: readonly CrosswordEntry[], solved: ReadonlySet<string>, nextFilled: ReadonlyMap<string, string>): string => {
+    if (!puzzle) return '';
+    const lit = new Set<string>();
+    for (const entry of solvedNow) for (const c of entry.cells) lit.add(posKey(c.x, c.y));
+    setFlashKeys(lit);
+    setCheers((n) => n + 1);
+    const last = solvedNow[solvedNow.length - 1];
+    const first = last ? cellByKey.get(posKey(last.cells[0]!.x, last.cells[0]!.y)) : undefined;
+    if (first) setPalTile(first.letter.toUpperCase());
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlashKeys(new Set()), 900);
+    const fresh = solvedNow.filter((e) => !rewardedKeys.current.has(e.key));
+    for (const e of fresh) rewardedKeys.current.add(e.key);
+    const nextCombo = combo + fresh.length;
+    setCombo(nextCombo);
+    setBestCombo((b) => Math.max(b, nextCombo));
+    const open = puzzle.entries.filter((e) => !solved.has(e.key) && e.cells.some((c) => !nextFilled.get(posKey(c.x, c.y))));
+    const parts: string[] = [];
+    if (fresh.length > 0 && nextCombo >= 2) parts.push(`Combo ×${nextCombo}!`);
+    const target = fresh.length > 0 && open.length > 0 ? open[Math.floor(random() * open.length)]! : null;
+    if (target) {
+      const empty = target.cells.filter((c) => !nextFilled.get(posKey(c.x, c.y)));
+      const count = Math.min(3, Math.max(1, Math.floor(target.length / 3)), empty.length);
+      const picked = [...empty];
+      for (let i = picked.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(random() * (i + 1));
+        [picked[i], picked[j]] = [picked[j]!, picked[i]!];
+      }
+      const shown = new Map<string, string>();
+      for (const c of picked.slice(0, count)) {
+        const key = posKey(c.x, c.y);
+        const cell = cellByKey.get(key);
+        if (cell) shown.set(key, cell.letter);
+      }
+      setPeek(shown);
+      if (peekTimer.current) clearTimeout(peekTimer.current);
+      peekTimer.current = setTimeout(() => setPeek(new Map()), PEEK_MS);
+      parts.push(`Peek: ${shown.size} ${shown.size === 1 ? 'letter' : 'letters'} of ${target.number} ${target.dir} for a moment.`);
+    }
+    return parts.join(' ');
+  };
+
+  const breakCombo = (): void => setCombo(0);
+
+  /** After the active word is solved, go to the next word still open. */
+  const nextOpenEntry = (from: CrosswordEntry, solved: ReadonlySet<string>, nextFilled: ReadonlyMap<string, string>): CrosswordEntry | null => {
+    const index = entries.findIndex((e) => e.key === from.key);
+    for (let step = 1; step <= entries.length; step += 1) {
+      const entry = entries[(index + step) % entries.length]!;
+      if (!solved.has(entry.key) && entry.cells.some((c) => !nextFilled.get(posKey(c.x, c.y)))) return entry;
+    }
+    return null;
   };
 
   const taintAt = (base: ReadonlySet<string>, atKey: string): Set<string> => {
@@ -309,8 +450,26 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     nextWrong.delete(activeKey);
     setFilled(nextFilled);
     setWrongCells(nextWrong);
-    const announcement = latchSolved(nextFilled, activeKey, taintedKeys);
-    if (announcement) setCue(announcement);
+    const latched = latchSolved(nextFilled, activeKey, taintedKeys);
+    if (latched) {
+      const bonus = reward(latched.entries, latched.solved, nextFilled);
+      setCue(`${latched.announcement}.${bonus ? ` ${bonus}` : ''}`);
+    }
+    // Move on to the next open word only from the word's last square. A word
+    // finished early (its later squares already filled by crossings) keeps the
+    // cursor, so someone typing the whole word straight through never spills
+    // its last letters into another word.
+    const last = activeEntry?.cells[activeEntry.cells.length - 1];
+    const atEnd = last !== undefined && last.x === activePos.x && last.y === activePos.y;
+    const solvedNow = latched?.solved ?? validSolvedKeys;
+    const next = activeEntry && atEnd && solvedNow.has(activeEntry.key) && entryIsCorrect(puzzle, activeEntry, nextFilled) ? nextOpenEntry(activeEntry, solvedNow, nextFilled) : null;
+    if (next) {
+      const target = next.cells.find((c) => !nextFilled.get(posKey(c.x, c.y))) ?? next.cells[0]!;
+      setDir(next.dir);
+      setActivePos(target);
+      focusAfterMove(target);
+      return;
+    }
     advanceInEntry(activeEntry, activePos);
   };
 
@@ -421,6 +580,12 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
       if (typed && foldText(typed) !== cell.folded) wrong.add(key);
     }
     setWrongCells(wrong);
+    if (wrong.size > 0) {
+      breakCombo();
+      setWorried(true);
+      if (worryTimer.current) clearTimeout(worryTimer.current);
+      worryTimer.current = setTimeout(() => setWorried(false), 1400);
+    }
     setCue(wrong.size === 0 ? 'All filled letters are right so far.' : `${wrong.size} wrong ${wrong.size === 1 ? 'letter' : 'letters'} marked red.`);
     focusAfterMove(activePos);
   };
@@ -449,6 +614,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     setRevealedCells(nextRevealed);
     setTaintedKeys(nextTainted);
     setWrongCells(nextWrong);
+    breakCombo();
     setCue('Letter revealed. Words using it will count as missed.');
     advanceInEntry(activeEntry, activePos);
   };
@@ -482,6 +648,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     setRevealedCells(nextRevealed);
     setTaintedKeys(nextTainted);
     setWrongCells(nextWrong);
+    breakCombo();
     setCue('Word revealed. It will count as missed.');
     focusAfterMove(activePos);
   };
@@ -498,7 +665,8 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     // deleting a previously solved word cannot leave a stale correct review.
     for (const entry of puzzle.entries) onAnswered?.(entry.cardId, validSolvedKeys.has(entry.key) ? 'correct' : 'missed');
     const score = crosswordScore({ solved, revealedLetters, checks, elapsedMs: finalElapsed, calm });
-    setFinal({ score, solved, total: puzzle.entries.length, missedEntries, record: score > (best ?? -1) });
+    setFinal({ score, solved, total: puzzle.entries.length, missedEntries, record: score > (best ?? -1), bestCombo });
+    setPeek(new Map());
     setPhase('done');
     onFinish?.(score);
     onRoundDone?.({ correct: solved, total: puzzle.entries.length, missed: missedIds });
@@ -636,8 +804,13 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
           activeEntryCells.has(key) ? 'is-active-word' : '',
           isActive ? 'is-active' : '',
           wrongCells.has(key) ? 'is-wrong' : '',
+          filled.get(key) ? 'is-filled' : '',
           revealedCells.has(key) ? 'is-revealed' : '',
-          solvedCellKeys.has(key) ? 'is-solved' : ''
+          solvedCellKeys.has(key) ? 'is-solved' : '',
+          flashKeys.has(key) ? 'is-flash' : '',
+          !filled.get(key) && peek.has(key) ? 'is-peek' : '',
+          wordBreaks.get(key)?.has('across') ? 'is-break-across' : '',
+          wordBreaks.get(key)?.has('down') ? 'is-break-down' : ''
         ]
           .filter(Boolean)
           .join(' ');
@@ -650,6 +823,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
               else cellRefs.current.delete(key);
             }}
             className={className}
+            data-tint={solvedCellKeys.get(key)}
             aria-label={cellLabel(cell)}
             tabIndex={isActive ? 0 : -1}
             data-pos={key}
@@ -679,7 +853,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
           >
             {number}
             <span className="crossword-letter" aria-hidden="true">
-              {filled.get(key) ?? ''}
+              {filled.get(key) ?? peek.get(key) ?? ''}
             </span>
           </button>
         );
@@ -698,17 +872,32 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
             {provisional}
           </span>
           <span className="meta">
-            {validSolvedKeys.size} / {entries.length} solved{calm ? ' · calm mode' : ` · ${formatClock(elapsedMs)}`}
+            {validSolvedKeys.size} / {entries.length} solved{calm ? '' : ` · ${formatClock(elapsedMs)}`}
           </span>
+          {combo >= 2 && (
+            <span key={combo} className="crossword-combo" aria-hidden="true">
+              Combo ×{combo}
+            </span>
+          )}
           <span className="game-bar-actions">
             <RulesButton game="crossword" />
-            <button type="button" className="btn btn-outline btn-sm" aria-pressed={calm} onClick={toggleCalm}>
-              Calm mode{calm ? ': on' : ': off'}
+            <button type="button" className="btn btn-outline btn-sm" aria-pressed={!calm} onClick={toggleCalm}>
+              Timer: {calm ? 'off' : 'on'}
             </button>
             <button type="button" className="btn btn-outline btn-sm" onClick={exit}>
               Exit
             </button>
           </span>
+        </div>
+        <div
+          className="crossword-progress"
+          role="progressbar"
+          aria-label="Words solved"
+          aria-valuemin={0}
+          aria-valuemax={entries.length}
+          aria-valuenow={validSolvedKeys.size}
+        >
+          <span style={{ width: `${entries.length ? (validSolvedKeys.size / entries.length) * 100 : 0}%` }} />
         </div>
         <p className="crossword-feedback" role="status" aria-live="polite">
           {cue}
@@ -728,37 +917,40 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
         </div>
         <div className="crossword-layout">
           <div className="crossword-play-col">
-            <div className="crossword-grid-wrap" style={{ '--cw-grid-min': gridStyle.minWidth, '--cw-ratio': puzzle.width / puzzle.height } as CSSProperties}>
-              <div
-                className="crossword-grid"
-                role="group"
-                aria-label="Crossword grid"
-                style={gridStyle}
-                onKeyUp={(event) => {
-                  if (event.key === ' ') event.preventDefault();
-                }}
-              >
-                {gridPositions(false)}
+            <div className="crossword-sheet" style={{ '--cw-grid-min': gridStyle.minWidth, '--cw-ratio': puzzle.width / puzzle.height } as CSSProperties}>
+              <CrosswordPals cheer={cheers} tile={palTile} worried={worried} />
+              <div className="crossword-grid-wrap">
+                <div
+                  className="crossword-grid"
+                  role="group"
+                  aria-label="Crossword grid"
+                  style={gridStyle}
+                  onKeyUp={(event) => {
+                    if (event.key === ' ') event.preventDefault();
+                  }}
+                >
+                  {gridPositions(false)}
+                </div>
+                {/* One hidden input takes phone keystrokes, so the mobile keyboard opens on a tap. */}
+                <input
+                  ref={inputRef}
+                  type="text"
+                  className="crossword-input"
+                  aria-label="Crossword letter input"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  tabIndex={-1}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    event.currentTarget.value = '';
+                    if (!value) return;
+                    const ch = [...value.normalize('NFC')].pop();
+                    if (ch) typeLetter(ch);
+                  }}
+                />
               </div>
-              {/* One hidden input takes phone keystrokes, so the mobile keyboard opens on a tap. */}
-              <input
-                ref={inputRef}
-                type="text"
-                className="crossword-input"
-                aria-label="Crossword letter input"
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                tabIndex={-1}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-                  event.currentTarget.value = '';
-                  if (!value) return;
-                  const ch = [...value.normalize('NFC')].pop();
-                  if (ch) typeLetter(ch);
-                }}
-              />
             </div>
             <div className="crossword-controls" ref={controlsRef}>
               <button type="button" className="btn btn-outline" onClick={check}>
@@ -800,6 +992,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
                               type="button"
                               className={`crossword-clue${entry.key === activeEntry.key ? ' is-active-entry' : ''}${validSolvedKeys.has(entry.key) ? ' is-solved-entry' : ''}`}
                               aria-current={entry.key === activeEntry.key ? 'true' : undefined}
+                              data-tint={validSolvedKeys.has(entry.key) ? entryTint.get(entry.key) : undefined}
                               onPointerDown={(event) => {
                                 if (event.pointerType === 'touch') touchRef.current = true;
                               }}
@@ -846,6 +1039,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
         <p className="meta">
           {final.solved} of {final.total} words solved by typing
           {final.total - final.solved > 0 && ` · ${final.total - final.solved} missed — they are in Review tomorrow.`}
+          {final.bestCombo >= 2 && ` · Best combo ×${final.bestCombo}`}
         </p>
         <div className="crossword-grid-wrap crossword-done-wrap">
           <div
@@ -901,8 +1095,8 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
             {candidates.length} cards can play. {skippedSummary(skipped)}.
           </p>
         )}
-        <button type="button" className="btn btn-outline" aria-pressed={calm} onClick={toggleCalm}>
-          Calm mode{calm ? ': on' : ': off'}
+        <button type="button" className="btn btn-outline" aria-pressed={!calm} onClick={toggleCalm}>
+          Timer: {calm ? 'off' : 'on'}
         </button>
       </GameStart>
     );
@@ -932,8 +1126,8 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
             {buildError ? 'Try a different grid' : 'Start game'}
           </button>
         )}
-        <button type="button" className="btn btn-outline" aria-pressed={calm} onClick={toggleCalm}>
-          Calm mode{calm ? ': on' : ': off'}
+        <button type="button" className="btn btn-outline" aria-pressed={!calm} onClick={toggleCalm}>
+          Timer: {calm ? 'off' : 'on'}
         </button>
       </div>
     </section>

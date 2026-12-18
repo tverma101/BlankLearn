@@ -4,7 +4,6 @@ import type { ManualOverrides } from '../../core/types';
 import { scheduleReview, type ReviewItem, type ReviewOutcome } from '../../core/review';
 import { ApiError, fetchCards, type StudySource } from '../api';
 import { addCards, buildBackup, editCardProgress, fileStem, setBackupSizeProblem, toCsv, toTsv, undoDelete } from '../cardIO';
-import { downloadTextFile } from '../exportAnki';
 import { reconcileProgressCards, recordOutcomes, today } from '../progress';
 import type { ExamSettings } from '../exam';
 import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
@@ -270,6 +269,7 @@ export function SetCardList({
         onExport={async (format) => {
           const stem = fileStem(title);
           const blocked = 'The browser blocked the download.';
+          const { downloadTextFile } = await import('../exportAnki');
           if (format === 'csv') return downloadTextFile(`${stem}.csv`, toCsv(cards)) ? null : blocked;
           if (format === 'tsv') return downloadTextFile(`${stem}.txt`, toTsv(cards)) ? null : blocked;
           if (format === 'apkg') {
@@ -349,10 +349,12 @@ type HomeProps = {
    * loads with the first screen, and the game rules behind it should not.
    */
   shortfallOf?: (mode: StudyModeId, cards: readonly ModeCard[]) => string | null;
+  /** Modes left out, such as Fill in blanks and Recall for a set made only of cards. */
+  hidden?: readonly StudyModeId[];
 };
 
 /** The set home: one button per study mode, then progress. The card list follows (SetCardList). */
-export function ModeGrid({ study, blanks, onOpen, onReview, exam, onExamChange, shortfallOf }: HomeProps) {
+export function ModeGrid({ study, blanks, onOpen, onReview, exam, onExamChange, shortfallOf, hidden }: HomeProps) {
   const { cards, cardsError, progress, totalCards } = study;
   const noCards = cards !== null && (cardsError !== null || cards.length === 0);
   const truncationNotice = cards ? cardsTruncationNotice(cards.length, totalCards) : null;
@@ -371,6 +373,7 @@ export function ModeGrid({ study, blanks, onOpen, onReview, exam, onExamChange, 
           <ModeTiles
             kind={kind}
             onOpen={onOpen}
+            hidden={hidden}
             stateOf={(id) => ({
               shortfall: cards && shortfallOf ? shortfallOf(id, cards) : null,
               blurb: id !== 'blanks' && noCards ? 'Needs cards first.' : undefined,

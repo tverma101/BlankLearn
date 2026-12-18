@@ -48,8 +48,7 @@ export function Thinking({ text, ms, live = false, since }: { text: string; ms?:
     <div className="thinking" aria-live="off">
       <button type="button" className="thinking-head" aria-expanded={open} aria-controls={id} onClick={() => setChoice(!open)}>
         <span className="thinking-mark" aria-hidden="true" />
-        {live ? 'Thinking…' : `Thought for ${elapsed(ms ?? 0)}`}
-        {live && since !== undefined && <Clock since={since} />}
+        {live ? 'Thinking…' : 'Thought'}
       </button>
       {open && (
         <div id={id} ref={box} className="thinking-text" tabIndex={0} role="region" aria-label="The AI's thinking">

@@ -53,7 +53,7 @@ async function setup(page: Page, modelId: string): Promise<void> {
 
 async function openAttach(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Attach materials' }).click();
-  await expect(page.getByText('Photos & scans')).toBeVisible();
+  await expect(page.getByText('Drop files here')).toBeVisible();
 }
 
 /** Send the quick-make Everything request now the source is attached. */
@@ -64,7 +64,7 @@ async function makeEverything(page: Page): Promise<void> {
 test('photo becomes notes, cards and a quiz in one Ask AI make, and saves', async ({ page }) => {
   await setup(page, 'mock-vision-create');
   await openAttach(page);
-  await page.getByRole('region', { name: 'Photos and scanned PDFs' }).locator('input[type="file"]').setInputFiles({ name: 'cells.png', mimeType: 'image/png', buffer: PNG_1X1 });
+  await page.getByRole('region', { name: 'Files' }).locator('input[type="file"]').setInputFiles({ name: 'cells.png', mimeType: 'image/png', buffer: PNG_1X1 });
   await expect(page.getByText('Photo: cells.png')).toBeVisible({ timeout: 15_000 });
 
   await makeEverything(page);
@@ -85,7 +85,7 @@ test('photo becomes notes, cards and a quiz in one Ask AI make, and saves', asyn
 test('a model that cannot take pictures is refused before anything is sent', async ({ page }) => {
   await setup(page, 'mock-text');
   await openAttach(page);
-  await page.getByRole('region', { name: 'Photos and scanned PDFs' }).locator('input[type="file"]').setInputFiles({ name: 'cells.png', mimeType: 'image/png', buffer: PNG_1X1 });
+  await page.getByRole('region', { name: 'Files' }).locator('input[type="file"]').setInputFiles({ name: 'cells.png', mimeType: 'image/png', buffer: PNG_1X1 });
   await expect(page.getByText('Photo: cells.png')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/can’t take pictures/).first()).toBeVisible();
 
@@ -98,7 +98,7 @@ test('a model that cannot take pictures is refused before anything is sent', asy
 test('a YouTube link is refused plainly for a model without video, with no request sent', async ({ page }) => {
   await setup(page, 'mock-text');
   await openAttach(page);
-  await page.getByLabel('YouTube link').fill('https://www.youtube.com/watch?v=abc123XYZ_-');
+  await page.getByLabel('Paste text or a YouTube link').fill('https://www.youtube.com/watch?v=abc123XYZ_-');
   await page.getByRole('button', { name: 'Add link' }).click();
   await expect(page.getByText(/YouTube:/).first()).toBeVisible();
   await expect(page.getByText(/paste the video’s transcript/).first()).toBeVisible();
@@ -113,7 +113,7 @@ test('a YouTube link is refused plainly for a model without video, with no reque
 test('YouTube link goes to a Gemini model as a video part, with a transcript note', async ({ page }) => {
   await setup(page, 'google/gemini-mock-create');
   await openAttach(page);
-  await page.getByLabel('YouTube link').fill('https://www.youtube.com/watch?v=abc123XYZ_-');
+  await page.getByLabel('Paste text or a YouTube link').fill('https://www.youtube.com/watch?v=abc123XYZ_-');
   await page.getByRole('button', { name: 'Add link' }).click();
   await expect(page.getByText(/YouTube:/).first()).toBeVisible();
 
@@ -129,7 +129,8 @@ test('YouTube link goes to a Gemini model as a video part, with a transcript not
 test('a microphone recording becomes a transcript note plus notes, cards and a quiz', async ({ page }) => {
   await setup(page, 'mock-omni-create');
   await openAttach(page);
-  await page.getByRole('region', { name: 'Audio' }).getByRole('button', { name: 'Record audio' }).click();
+  // Recording lives in the one drop zone, next to Choose files.
+  await page.getByRole('region', { name: 'Files' }).getByRole('button', { name: 'Record audio' }).click();
   await expect(page.getByRole('button', { name: 'Stop and attach' })).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(1_500);
   await page.getByRole('button', { name: 'Stop and attach' }).click();

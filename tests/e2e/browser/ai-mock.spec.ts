@@ -60,6 +60,7 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
 test('Ask AI uses the Settings default for new chats without changing a previously chosen model', async ({ page }) => {
   await connectMock(page, 'mock-text');
   await page.goto('/#/ask');
+  // The box shows a friendly name; its title keeps the exact model id.
   const model = page.getByRole('combobox', { name: 'Model' });
   const pick = async (name: string) => {
     await model.click();
@@ -76,14 +77,14 @@ test('Ask AI uses the Settings default for new chats without changing a previous
   await page.getByRole('checkbox', { name: 'mock-tool', exact: true }).check();
   await page.getByRole('button', { name: 'Make mock-tool the default' }).click();
   await page.goto('/#/ask');
-  await expect(model).toHaveValue(/mock-text$/);
+  await expect(model).toHaveAttribute('title', /mock-text$/);
   await page.getByRole('button', { name: 'New chat' }).click();
-  await expect(model).toHaveValue(/mock-tool$/);
+  await expect(model).toHaveAttribute('title', /mock-tool$/);
 
   // New chat from an already empty chat also drops a temporary override.
   await pick('mock-text');
   await page.getByRole('button', { name: 'New chat' }).click();
-  await expect(model).toHaveValue(/mock-tool$/);
+  await expect(model).toHaveAttribute('title', /mock-tool$/);
 
   // Local-only commands write a transcript without choosing a provider.
   // Reload must not use the stale global choice saved by the other chat.
@@ -92,10 +93,10 @@ test('Ask AI uses the Settings default for new chats without changing a previous
   await expect(page.getByText('Explainer off for this chat.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByText('Explainer off for this chat.', { exact: true })).toBeVisible();
-  await expect(model).toHaveValue(/mock-tool$/);
+  await expect(model).toHaveAttribute('title', /mock-tool$/);
 
   await page.getByRole('button', { name: 'Keep my first model' }).first().click();
-  await expect(model).toHaveValue(/mock-text$/);
+  await expect(model).toHaveAttribute('title', /mock-text$/);
 });
 
 test('Ask AI labels a prior model failure and retries on the newly selected model', async ({ page }) => {
@@ -103,6 +104,7 @@ test('Ask AI labels a prior model failure and retries on the newly selected mode
   await page.getByRole('checkbox', { name: 'mock-401', exact: true }).check();
   await page.goto('/#/ask');
 
+  // The box shows a friendly name; its title keeps the exact model id.
   const model = page.getByRole('combobox', { name: 'Model' });
   await model.click();
   await page.getByRole('option', { name: /mock-401/ }).click();

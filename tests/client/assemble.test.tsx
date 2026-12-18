@@ -20,7 +20,7 @@ import Assemble from '../../src/client/components/Assemble';
 import { clientStorage } from '../../src/client/clientStorage';
 
 // A prior round may have saved a choice; each scenario starts with its own default.
-beforeEach(() => clientStorage.removeItem('blanklearn:calm-mode:v1'));
+beforeEach(() => clientStorage.removeItem('blanklearn:game-settings:v1'));
 
 /** A seeded random, so deals are exact in tests (the helper games.test.tsx uses). */
 function mulberry32(seed: number) {
@@ -303,6 +303,7 @@ function renderGame(cards: readonly StudyCard[], extra: Partial<Parameters<typeo
       random={mulberry32(3)}
       now={() => nowMs}
       feedbackMs={20}
+      reducedMotion={false}
       {...extra}
     />
   );

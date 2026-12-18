@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rulesSeen } from '../../src/client/components/GameRules';
 import Match from '../../src/client/components/Match';
+import TrueFalse from '../../src/client/components/TrueFalse';
 import { gameHidden } from '../../src/client/components/useVisibleInterval';
 
 const cards = ['Nucleus', 'Ribosome', 'Golgi'].map((term, n) => ({
@@ -51,6 +52,21 @@ describe('game rules', () => {
     render(<Match cards={cards} best={null} onFinish={vi.fn()} />);
     expect(screen.getByRole('dialog', { name: 'Match' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+  });
+
+  it('the True or false rules match the untimed default instead of promising seven seconds', () => {
+    const tfCards = ['Mercury', 'Venus', 'Earth', 'Mars'].map((term, n) => ({
+      id: `card_${n}`,
+      kind: 'definition' as const,
+      term,
+      definition: `definition of ${term}`,
+      context: '',
+      line: n
+    }));
+    render(<TrueFalse cards={tfCards} best={null} revealMs={20} stampMs={20} />);
+    const dialog = screen.getByRole('dialog', { name: 'True or false' });
+    expect(dialog.textContent).not.toContain('seven seconds');
+    expect(dialog.textContent).toContain('timer is off by default');
   });
 
   it('How to play mid-round pauses the clock until the rules close', () => {

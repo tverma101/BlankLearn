@@ -4,10 +4,9 @@ import type { EditorSet } from './CardEditor';
 import ActionCard, { type Decision, type PendingWrite } from './ActionCard';
 import { useTickWhenVisible } from './useVisibleInterval';
 
-/** A duration as the work log shows it: "8s", "1m 4s", "under a second". */
+/** A duration as the work log shows it: "1s", "8s", "1m 4s". */
 export function formatWorkMs(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 1000) return 'under a second';
-  const total = Math.round(ms / 1000);
+  const total = Number.isFinite(ms) ? Math.max(1, Math.round(ms / 1000)) : 1;
   if (total < 60) return `${total}s`;
   return `${Math.floor(total / 60)}m ${total % 60}s`;
 }
@@ -197,11 +196,7 @@ export default function WorkLog({
                 aria-controls={thinkingId}
                 onClick={() => setThinkingOpen((v) => !v)}
               >
-                {thinkingLive
-                  ? `Thinking…${startedAt ? ` ${formatWorkMs(Date.now() - startedAt)}` : ''}`
-                  : thinkingMs !== undefined
-                    ? `Thought for ${formatWorkMs(thinkingMs)}`
-                    : 'Thought'}
+                {thinkingLive ? 'Thinking…' : 'Thought'}
               </button>
               {thinkingOpen && (
                 <p className="worklog-thinking-text" id={thinkingId}>
@@ -216,12 +211,6 @@ export default function WorkLog({
               const undo = undos?.get(a.id);
               const retried = wasRetriedLater(actions, index);
               const shown = a.state === 'failed' ? failureDisplay(a, retried) : null;
-              const duration =
-                a.ms !== undefined
-                  ? formatWorkMs(a.ms)
-                  : a.state === 'running' && a.startedAt
-                    ? formatWorkMs(Date.now() - a.startedAt)
-                    : null;
               // Writes keep their full card (confirm controls, Open, Undo);
               // reads are one compact row each.
               if (a.write) {
@@ -238,7 +227,6 @@ export default function WorkLog({
                           onUndo={a.state === 'done' && !a.undone && undo && onUndo ? () => onUndo(a.id) : undefined}
                         />
                       </span>
-                      {duration && <span className="worklog-step-ms">{duration}</span>}
                     </span>
                   </li>
                 );
@@ -266,7 +254,6 @@ export default function WorkLog({
                       )}
                     </span>
                     <span className="sr-only">{a.undone ? 'Undone' : STATE_LABEL[a.state]}</span>
-                    {duration && <span className="worklog-step-ms">{duration}</span>}
                     {a.href &&
                       (onOpen ? (
                         <button

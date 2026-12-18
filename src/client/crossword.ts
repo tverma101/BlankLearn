@@ -89,23 +89,24 @@ export function analyseTerm(term: string): TermAnalysis {
   if (letters.length > CROSSWORD_MAX_LENGTH) return { reason: 'too-long' };
   // Enumeration chunks split on spaces and hyphens; an apostrophe stays
   // inside its chunk and is not counted ("don't" is one chunk of four).
-  const chunks: Array<{ count: number; sepBefore: '-' | ', ' }> = [];
+  const chunks: Array<{ count: number; sepBefore: '-' | ' ' }> = [];
   let count = 0;
-  let sepBefore: '-' | ', ' = ', ';
+  let sepBefore: '-' | ' ' = ' ';
   for (const ch of trimmed) {
     if (HYPHEN.test(ch) || /\s/u.test(ch)) {
       if (count > 0) {
         chunks.push({ count, sepBefore });
         count = 0;
       }
-      sepBefore = HYPHEN.test(ch) ? '-' : ', ';
+      sepBefore = HYPHEN.test(ch) ? '-' : ' ';
     } else if (LETTER.test(ch)) {
       count += 1;
     }
   }
   if (count > 0) chunks.push({ count, sepBefore });
   if (chunks.length === 0) return { reason: 'symbols' };
-  const enumeration = `(${chunks.map((c, i) => (i === 0 ? `${c.count}` : `${c.sepBefore}${c.count}`)).join('')})`;
+  // Plain words, not crossword shorthand: "9 letters", "5 + 4 letters", "6-2-3 letters".
+  const enumeration = `${chunks.map((c, i) => (i === 0 ? `${c.count}` : c.sepBefore === '-' ? `-${c.count}` : ` + ${c.count}`)).join('')} ${letters.length === 1 ? 'letter' : 'letters'}`;
   return { letters, enumeration };
 }
 

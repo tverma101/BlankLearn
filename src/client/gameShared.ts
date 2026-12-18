@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { StudyCard } from '../core/facts';
 import type { ReviewOutcome } from '../core/review';
 import { clientStorage } from './collection';
@@ -34,28 +34,87 @@ export function prefersReducedMotion(): boolean {
   }
 }
 
-const CALM_MODE_KEY = 'blanklearn:calm-mode:v1';
+const GAME_SETTINGS_KEY = 'blanklearn:game-settings:v1';
+const LEGACY_CALM_MODE_KEY = 'blanklearn:calm-mode:v1';
 
-/** One preference across games. Without a saved choice, follow reduced motion. */
-export function useCalmMode(initial?: boolean): [boolean, () => void] {
-  const [calm, setCalm] = useState(() => {
-    try {
-      const saved = clientStorage.getItem(CALM_MODE_KEY);
-      if (saved === 'on' || saved === 'off') return saved === 'on';
-    } catch {
-      // Storage may be unavailable; the current game can still play.
+/** One set of game preferences, shared by every game and remembered on this device. */
+export type GameSettings = {
+  /** Count time at all: off means no clock, no countdown and no time bonus. */
+  timer: boolean;
+  /** Seconds to answer one question, for games that time each question. */
+  seconds: number;
+  /** Questions in one round. */
+  roundSize: number;
+  /** A short break screen every few questions, with a streak shout-out. */
+  breaks: boolean;
+};
+
+export const TIMER_SECONDS = [5, 7, 10, 15, 20] as const;
+export const ROUND_SIZES = [5, 10, 16, 25] as const;
+export const DEFAULT_GAME_SETTINGS: GameSettings = { timer: false, seconds: 7, roundSize: 16, breaks: true };
+
+const listeners = new Set<(next: GameSettings) => void>();
+
+function readSaved(): Partial<GameSettings> | null {
+  try {
+    const out: Partial<GameSettings> = {};
+    const raw = clientStorage.getItem(GAME_SETTINGS_KEY);
+    if (raw) {
+      const v = JSON.parse(raw) as Record<string, unknown>;
+      if (typeof v.timer === 'boolean') out.timer = v.timer;
+      if (typeof v.seconds === 'number' && (TIMER_SECONDS as readonly number[]).includes(v.seconds)) out.seconds = v.seconds;
+      if (typeof v.roundSize === 'number' && (ROUND_SIZES as readonly number[]).includes(v.roundSize)) out.roundSize = v.roundSize;
+      if (typeof v.breaks === 'boolean') out.breaks = v.breaks;
     }
-    return initial ?? prefersReducedMotion();
+    // Before the combined settings key, calm mode was stored separately
+    // (on = timer off, off = timed). Carry an explicit choice forward.
+    if (out.timer === undefined) {
+      const calm = clientStorage.getItem(LEGACY_CALM_MODE_KEY);
+      if (calm === 'on' || calm === 'off') out.timer = calm === 'off';
+    }
+    return Object.keys(out).length ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The learner's game settings, kept in step across every game on screen.
+ * Without a saved choice the timer is off; a test or caller may pass
+ * `initialCalm` (false = timed) to start differently.
+ */
+export function useGameSettings(initialCalm?: boolean): [GameSettings, (patch: Partial<GameSettings>) => void] {
+  const [settings, setSettings] = useState<GameSettings>(() => {
+    const saved = readSaved();
+    const timer = saved?.timer ?? (initialCalm === undefined ? DEFAULT_GAME_SETTINGS.timer : !initialCalm);
+    return { ...DEFAULT_GAME_SETTINGS, ...saved, timer };
   });
-  return [calm, () => {
-    const next = !calm;
-    setCalm(next);
+  useEffect(() => {
+    listeners.add(setSettings);
+    return () => {
+      listeners.delete(setSettings);
+    };
+  }, []);
+  const latest = useRef(settings);
+  latest.current = settings;
+  const update = useCallback((patch: Partial<GameSettings>) => {
+    const next = { ...latest.current, ...patch };
+    latest.current = next;
     try {
-      clientStorage.setItem(CALM_MODE_KEY, next ? 'on' : 'off');
+      clientStorage.setItem(GAME_SETTINGS_KEY, JSON.stringify(next));
     } catch {
-      // The toggle still works in this game when persistence is unavailable.
+      // The change still applies to the games on screen when persistence is unavailable.
     }
-  }];
+    for (const listener of listeners) listener(next);
+    if (!listeners.has(setSettings)) setSettings(next);
+  }, []);
+  return [settings, update];
+}
+
+/** Calm = no timer. Kept for the games that only need the on/off switch. */
+export function useCalmMode(initial?: boolean): [boolean, () => void] {
+  const [settings, update] = useGameSettings(initial);
+  return [!settings.timer, () => update({ timer: !settings.timer })];
 }
 
 /** Move focus between buttons with the arrow keys, wrapping at the ends (as Match does). */

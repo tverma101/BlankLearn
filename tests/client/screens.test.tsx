@@ -1103,6 +1103,9 @@ describe('Ask AI makes (quick-make, replacing Make with AI)', () => {
     aiReply =
       'Here are your cards.\n\n```cards\nOsmosis | water crossing a membrane\nDiffusion | spreading from high to low concentration\n```';
     fireEvent.click(within(screen.getByRole('group', { name: 'Make something' })).getByRole('button', { name: 'Flashcards' }));
+    const sentRow = document.querySelector('.chat-msg.is-user');
+    expect(sentRow?.textContent).toContain('cell transport');
+    expect(sentRow?.textContent).toContain('Flashcards');
     fireEvent.click(await screen.findByRole('button', { name: 'Save to a set' }, { timeout: 5000 }));
     fireEvent.click(await screen.findByRole('button', { name: 'Save 2 cards & study' }));
     await waitFor(() => expect(loadRecent()).toHaveLength(1));

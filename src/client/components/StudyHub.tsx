@@ -14,6 +14,7 @@ import { SAMPLE_MARKDOWN } from '../sample';
 import { bestGameLabel, pickDefaultSetId } from '../studyNav';
 import { DEFAULT_DIFFICULTY } from './BlankLevel';
 import ModeTiles from './ModeTiles';
+import { isCardOnlyNotes, PROSE_ONLY_MODES } from '../cardIO';
 import { useItemCards, type StudyItemChoice } from './StudyStrip';
 import StudySourcePicker, { type StudySource } from './StudySourcePicker';
 import { mixItems, mixMarkdown, mixSize, mixTitle, type MixSource, type StudyPick } from '../studyMix';
@@ -145,9 +146,14 @@ type Props = {
   onSetUpAi?: () => void;
 };
 
-/** What the Study page hands Ask AI: the message, sent at once, and what it is made from. */
+/**
+ * What the Study page hands Ask AI: a suggested prompt (shown as one
+ * removable chip, not pasted into the box), the learner's focus as their own
+ * words, and what it is made from. Nothing sends until they press Send.
+ */
 export type AiMakeRequest = {
   text: string;
+  suggestion: { label: string; text: string };
   setId: string | null;
   context?: AskContext;
   noteId?: string;
@@ -156,7 +162,7 @@ export type AiMakeRequest = {
 };
 
 const MAKE_CARDS =
-  'Make clean flashcards from the attached material and save them as a new study set with create_set: about 20 cards unless I say otherwise, each a short distinct term and a self-contained definition under 25 words, covering the important terms, facts and formulas once each with no duplicates. Link to the saved set at the end.';
+  'Make clean flashcards from the attached material and save them as a new study set with create_set: about 20 cards unless I say otherwise, each a short distinct term and a self-contained definition under 25 words, covering the important terms, facts and formulas once each with no duplicates.';
 
 /** The Ask AI request for a clean set from the current source, with the learner's focus. */
 export function aiMakeRequest(
@@ -166,19 +172,21 @@ export function aiMakeRequest(
   titleOf: (pick: StudyPick) => string,
   sample?: RecentQuiz | null
 ): AiMakeRequest {
-  const text = focus ? `${MAKE_CARDS}\nFocus on: ${focus}` : MAKE_CARDS;
+  const text = focus ? `Focus on: ${focus}` : '';
+  const suggestion = { label: 'Make a clean flashcard set', text: MAKE_CARDS };
   if (source.kind === 'item') {
     const { kind, id } = source.choice;
-    if (kind === 'note') return { text, setId: null, noteId: id };
-    if (kind === 'quiz') return { text, setId: null, quizId: id };
-    if (id === sample?.id) return { text, setId: null, context: { label: sample.title, text: sample.sourceMarkdown } };
-    return { text, setId: id };
+    if (kind === 'note') return { text, suggestion, setId: null, noteId: id };
+    if (kind === 'quiz') return { text, suggestion, setId: null, quizId: id };
+    if (id === sample?.id) return { text, suggestion, setId: null, context: { label: sample.title, text: sample.sourceMarkdown } };
+    return { text, suggestion, setId: id };
   }
   if (source.kind === 'folder') {
     const folder = folders.find((f) => f.id === source.folderId);
     const name = folder?.name ?? 'Folder';
     return {
-      text: `${text}\nSave it in that folder.`,
+      text,
+      suggestion: { ...suggestion, text: `${MAKE_CARDS} Save it in that folder.` },
       setId: null,
       folderId: source.folderId,
       context: {
@@ -190,6 +198,7 @@ export function aiMakeRequest(
   const lines = source.picks.map((pick) => `- ${pick.kind === 'note' ? 'note' : 'set'} "${titleOf(pick)}" (id ${pick.id})`);
   return {
     text,
+    suggestion,
     setId: null,
     context: {
       label: `${source.picks.length} picked items`,
@@ -225,6 +234,9 @@ export default function StudyHub(props: Props) {
     }
   };
   const shortfall = (mode: StudyModeId) => mix.error ?? (cards === null ? 'Loading cards…' : modeShortfall(mode, cards));
+  /** A set made only of cards (imported, or from Ask AI) offers the card modes only, as on its own page. */
+  const chosenSet = choice?.kind === 'set' ? allSets.find((set) => set.id === choice.id) : undefined;
+  const hiddenModes = chosenSet && isCardOnlyNotes(chosenSet.sourceMarkdown) ? PROSE_ONLY_MODES : undefined;
   const statOf = (mode: StudyModeId): string | null => {
     if (mode !== 'flashcards' || choice?.kind !== 'set') return null;
     const progress = loadProgress(choice.id);
@@ -271,7 +283,7 @@ export default function StudyHub(props: Props) {
       )}
 
       <h2 className="study-strip-title">Study modes</h2>
-      <ModeTiles kind="study" onOpen={open} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: statOf(mode) })} />
+      <ModeTiles kind="study" onOpen={open} hidden={hiddenModes} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: statOf(mode) })} />
       <h2 className="study-strip-title">Games</h2>
       <ModeTiles kind="game" onOpen={open} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: bestGameLabel(mode, progresses) })} />
 
