@@ -51,10 +51,11 @@ const formatClock = (ms: number): string => {
 
 function crosswordGridStyle(columns: number) {
   const minimumCell = 28;
-  const gap = 2;
+  /* The stylesheet sets the gap: wider on desktop so each block's side shows, tighter on phones. */
+  const gap = 'var(--cw-gap, 2px)';
   return {
     gridTemplateColumns: `repeat(${columns}, minmax(${minimumCell}px, 1fr))`,
-    minWidth: `${columns * minimumCell + (columns - 1) * gap}px`,
+    minWidth: `calc(${columns * minimumCell}px + ${columns - 1} * ${gap})`,
     gap
   };
 }
@@ -206,15 +207,22 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     return valid;
   }, [puzzle, solvedKeys, taintedKeys, filled]);
 
+  /** Each word's highlight colour, by its place in the puzzle, so a solved word lights up the same way every time. */
+  const entryTint = useMemo(() => new Map((puzzle?.entries ?? []).map((entry, i) => [entry.key, i % 4])), [puzzle]);
+
+  /** Solved squares and the tint they take; a crossing square keeps the first solved word's tint. */
   const solvedCellKeys = useMemo(() => {
-    const set = new Set<string>();
-    if (!puzzle) return set;
+    const tints = new Map<string, number>();
+    if (!puzzle) return tints;
     for (const entry of puzzle.entries) {
       if (!validSolvedKeys.has(entry.key)) continue;
-      for (const cell of entry.cells) set.add(posKey(cell.x, cell.y));
+      for (const cell of entry.cells) {
+        const key = posKey(cell.x, cell.y);
+        if (!tints.has(key)) tints.set(key, entryTint.get(entry.key) ?? 0);
+      }
     }
-    return set;
-  }, [puzzle, validSolvedKeys]);
+    return tints;
+  }, [puzzle, validSolvedKeys, entryTint]);
 
   const elapsedNow = useCallback(
     (n: number): number => bankedMs.current + (segmentStart.current === null ? 0 : Math.max(0, n - segmentStart.current)),
@@ -775,6 +783,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
               else cellRefs.current.delete(key);
             }}
             className={className}
+            data-tint={solvedCellKeys.get(key)}
             aria-label={cellLabel(cell)}
             tabIndex={isActive ? 0 : -1}
             data-pos={key}
@@ -943,6 +952,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
                               type="button"
                               className={`crossword-clue${entry.key === activeEntry.key ? ' is-active-entry' : ''}${validSolvedKeys.has(entry.key) ? ' is-solved-entry' : ''}`}
                               aria-current={entry.key === activeEntry.key ? 'true' : undefined}
+                              data-tint={validSolvedKeys.has(entry.key) ? entryTint.get(entry.key) : undefined}
                               onPointerDown={(event) => {
                                 if (event.pointerType === 'touch') touchRef.current = true;
                               }}

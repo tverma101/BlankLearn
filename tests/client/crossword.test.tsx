@@ -163,6 +163,11 @@ describe('Crossword play', () => {
     const entry = puzzle.entries[0]!;
     typeWord(puzzle, entry);
     expect(document.querySelector('.crossword-feedback')?.textContent).toContain(`${entry.number} ${entry.dir} solved`);
+    // The solved word lights up in its own colour, on its squares and its clue alike.
+    const lit = [...document.querySelectorAll<HTMLElement>('.crossword-grid .crossword-cell.is-solved')];
+    expect(lit).toHaveLength(entry.cells.length);
+    expect(new Set(lit.map((cell) => cell.dataset.tint))).toEqual(new Set(['0']));
+    expect(document.querySelector<HTMLElement>('.crossword-clue.is-solved-entry')?.dataset.tint).toBe('0');
     // Outcomes are round-final: deleting before “I'm done” can still un-solve it.
     expect(onAnswered).not.toHaveBeenCalled();
     // Typing the same word again does not report it twice.
