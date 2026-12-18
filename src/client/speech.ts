@@ -2,7 +2,8 @@
  * Browser speech synthesis for study cards (#285): read a side aloud, with a
  * language per side, and speak the term in Spell mode.
  *
- * Everything here is client-side: no server, no network, no cost, and no
+ * This uses the browser engine, not an app server. Some browser voices need
+ * a network; prefer local ones when the browser is offline. There is no
  * dependency for any other feature. Where the browser has no speech
  * synthesis (or, once voices have loaded, no voice at all) the controls hide
  * themselves. The functions take the synthesis engine as an argument (the
@@ -17,6 +18,7 @@ export type VoiceLike = {
   lang: string;
   name?: string;
   default?: boolean;
+  localService?: boolean;
 };
 
 /** The parts of `SpeechSynthesis` this app uses. */
@@ -74,6 +76,15 @@ export function defaultUtterance(text: string): UtteranceLike | undefined {
   if (typeof window === 'undefined') return undefined;
   const Ctor = window.SpeechSynthesisUtterance as (new (text: string) => UtteranceLike) | undefined;
   return typeof Ctor === 'function' ? new Ctor(text) : undefined;
+}
+
+const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
+/** Prefer confirmed local voices, but keep unknown engines usable offline. */
+function usableVoices(voices: VoiceLike[], offline: boolean): VoiceLike[] {
+  if (!offline) return voices;
+  const local = voices.filter(voice => voice.localService === true);
+  return local.length ? local : voices.filter(voice => voice.localService !== false);
 }
 
 /**
@@ -161,7 +172,15 @@ export function speakText(
   } catch {
     voices = [];
   }
-  const voice = options.voice ?? pickVoice(voices, options.lang ?? '');
+  const offline = isOffline();
+  const usable = usableVoices(voices, offline);
+  const explicit = options.voice;
+  const preferred = explicit && (!offline || explicit.localService === true
+    || (explicit.localService !== false && !usable.some(voice => voice.localService === true))) ? explicit : undefined;
+  // Some engines can speak before reporting voices. Reject only known
+  // network-only lists (unless the caller has a compatible explicit voice).
+  if (offline && voices.length && !usable.length && !preferred) return false;
+  const voice = preferred ?? pickVoice(usable, options.lang || explicit?.lang || '');
   const generation = ++speechGeneration;
   let index = 0;
   const speakNext = (utterance: UtteranceLike) => {
@@ -235,22 +254,38 @@ export function useSpeechVoices(synth: SynthLike | undefined = defaultSynth()): 
     }
     // Voices already in hand mean the list has settled; an empty list may
     // still be Chrome warming up, so stay unloaded until `voiceschanged`.
-    return { supported: true, voices, loaded: voices.length > 0 };
+    return { supported: true, voices: usableVoices(voices, isOffline()), loaded: voices.length > 0 };
   });
 
   useEffect(() => {
-    if (!synth?.addEventListener) return;
-    const refresh = () => {
+    if (!synth) return;
+    const refresh = (settled = true) => {
       let voices: VoiceLike[] = [];
       try {
         voices = synth.getVoices() ?? [];
       } catch {
         voices = [];
       }
-      setState({ supported: true, voices, loaded: true });
+      const usable = usableVoices(voices, isOffline());
+      setState(previous => ({ supported: true, voices: usable, loaded: settled || previous.loaded || voices.length > 0 }));
     };
-    synth.addEventListener('voiceschanged', refresh);
-    return () => synth.removeEventListener?.('voiceschanged', refresh);
+    // Some empty engines never dispatch voiceschanged. Settle the empty
+    // list, but keep listening so genuinely late voices still become usable.
+    const timer = setTimeout(() => refresh(), 3_000);
+    const onVoicesChanged = () => {
+      clearTimeout(timer);
+      refresh();
+    };
+    const onConnection = () => refresh(false);
+    synth.addEventListener?.('voiceschanged', onVoicesChanged);
+    window.addEventListener('online', onConnection);
+    window.addEventListener('offline', onConnection);
+    return () => {
+      clearTimeout(timer);
+      synth.removeEventListener?.('voiceschanged', onVoicesChanged);
+      window.removeEventListener('online', onConnection);
+      window.removeEventListener('offline', onConnection);
+    };
   }, [synth]);
 
   return state;
