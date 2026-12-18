@@ -35,6 +35,7 @@ export function prefersReducedMotion(): boolean {
 }
 
 const GAME_SETTINGS_KEY = 'blanklearn:game-settings:v1';
+const LEGACY_CALM_MODE_KEY = 'blanklearn:calm-mode:v1';
 
 /** One set of game preferences, shared by every game and remembered on this device. */
 export type GameSettings = {
@@ -56,15 +57,22 @@ const listeners = new Set<(next: GameSettings) => void>();
 
 function readSaved(): Partial<GameSettings> | null {
   try {
-    const raw = clientStorage.getItem(GAME_SETTINGS_KEY);
-    if (!raw) return null;
-    const v = JSON.parse(raw) as Record<string, unknown>;
     const out: Partial<GameSettings> = {};
-    if (typeof v.timer === 'boolean') out.timer = v.timer;
-    if (typeof v.seconds === 'number' && (TIMER_SECONDS as readonly number[]).includes(v.seconds)) out.seconds = v.seconds;
-    if (typeof v.roundSize === 'number' && (ROUND_SIZES as readonly number[]).includes(v.roundSize)) out.roundSize = v.roundSize;
-    if (typeof v.breaks === 'boolean') out.breaks = v.breaks;
-    return out;
+    const raw = clientStorage.getItem(GAME_SETTINGS_KEY);
+    if (raw) {
+      const v = JSON.parse(raw) as Record<string, unknown>;
+      if (typeof v.timer === 'boolean') out.timer = v.timer;
+      if (typeof v.seconds === 'number' && (TIMER_SECONDS as readonly number[]).includes(v.seconds)) out.seconds = v.seconds;
+      if (typeof v.roundSize === 'number' && (ROUND_SIZES as readonly number[]).includes(v.roundSize)) out.roundSize = v.roundSize;
+      if (typeof v.breaks === 'boolean') out.breaks = v.breaks;
+    }
+    // Before the combined settings key, calm mode was stored separately
+    // (on = timer off, off = timed). Carry an explicit choice forward.
+    if (out.timer === undefined) {
+      const calm = clientStorage.getItem(LEGACY_CALM_MODE_KEY);
+      if (calm === 'on' || calm === 'off') out.timer = calm === 'off';
+    }
+    return Object.keys(out).length ? out : null;
   } catch {
     return null;
   }

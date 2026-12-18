@@ -212,6 +212,60 @@ describe('AI references', () => {
     expect(screen.getByTestId('count').textContent).toBe('1');
   });
 
+  it('a drop on the reference zone does not bubble to the composer media drop handler', () => {
+    const onOuterDrop = vi.fn();
+    function Wrap() {
+      const [value, setValue] = useState<ReturnType<typeof referenceFromSet>[]>([]);
+      return (
+        <form onDrop={onOuterDrop}>
+          <ReferencePicker sets={SETS} value={value} onChange={setValue} />
+        </form>
+      );
+    }
+    render(<Wrap />);
+    fireEvent.click(screen.getByRole('button', { name: 'References' }));
+    const zone = document.querySelector('.refs-drop')!;
+    const img = new File(['x'], 'photo.png', { type: 'image/png' });
+    fireEvent.drop(zone, { dataTransfer: { files: [img], types: ['Files'] } });
+    expect(onOuterDrop).not.toHaveBeenCalled();
+  });
+
+  it('a reference added while a file is still being read survives the read finishing', async () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'References' }));
+    let release!: (bytes: ArrayBuffer) => void;
+    const gate = new Promise<ArrayBuffer>((resolve) => void (release = resolve));
+    const slow = new File(['slow contents'], 'slow.txt', { type: 'text/plain' });
+    Object.defineProperty(slow, 'arrayBuffer', { value: () => gate });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [slow] } });
+    await waitFor(() => expect(screen.getByText(/Reading slow\.txt/)).toBeTruthy());
+
+    // While the read is in flight the learner attaches something else.
+    fireEvent.change(screen.getByLabelText('Paste text or a YouTube link'), { target: { value: 'Lecture\nenergy flows' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add text' }));
+    expect(screen.getByText('Text: Lecture')).toBeTruthy();
+
+    release(new TextEncoder().encode('slow contents').buffer as ArrayBuffer);
+    await waitFor(() => expect(screen.getByText('File: slow.txt')).toBeTruthy());
+    expect(screen.getByText('Text: Lecture')).toBeTruthy();
+    expect(screen.getByTestId('count').textContent).toBe('2');
+  });
+
+  it('routes a .webm clip to the audio reader, not the notes reader', async () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'References' }));
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    // Files of type video/webm or no type at all are how browsers expose audio webms.
+    const clip = new File(['x'], 'voice.webm', { type: '' });
+    fireEvent.change(input, { target: { files: [clip] } });
+    // The audio reader names the clip as it starts on it; the notes reader
+    // would instead reject it as not a .md/.txt/.pdf/.docx file.
+    await waitFor(() => expect(screen.getByText(/Reading voice\.webm/)).toBeTruthy());
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel reading' }));
+  });
+
   it('keeps two different pasted references with the same title and byte length', () => {
     const added = addReferences([], [referenceFromPaste('Lecture', 'aaaa'), referenceFromPaste('Lecture', 'bbbb')]);
     expect(added.ok).toBe(true);

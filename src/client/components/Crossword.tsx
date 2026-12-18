@@ -156,6 +156,8 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
   /** Set when Space flips direction, so the button's own Space-click cannot flip it straight back. */
   const spaceHandledRef = useRef<number | null>(null);
   const bankedMs = useRef(0);
+  /** Words whose solve already paid the combo/peek this round: deleting a letter and typing it back re-solves the board word, but never re-pays. */
+  const rewardedKeys = useRef(new Set<string>());
   const segmentStart = useRef<number | null>(null);
 
   const { candidates, skipped } = useMemo(() => usableCandidates(cards), [cards]);
@@ -284,12 +286,13 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     setWorried(false);
     finishedRef.current = false;
     bankedMs.current = 0;
-    segmentStart.current = now();
+    rewardedKeys.current = new Set();
+    segmentStart.current = calm ? null : now();
     const first = built.entries[0]!;
     setDir(first.dir);
     setActivePos({ x: first.start.x, y: first.start.y });
     setPhase('playing');
-  }, [candidates, random, now]);
+  }, [candidates, random, now, calm]);
 
   /* Focus the first cell when a round starts (the hidden input on touch). */
   useEffect(() => {
@@ -309,13 +312,28 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
           bankedMs.current += Math.max(0, now() - segmentStart.current);
           segmentStart.current = null;
         }
-      } else if (segmentStart.current === null) {
+      } else if (!calm && segmentStart.current === null) {
         segmentStart.current = now();
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [phase, now]);
+  }, [phase, now, calm]);
+
+  /* Turning the timer off banks the round clock, so time spent untimed does
+     not count against the learner when they turn it back on. */
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    if (calm) {
+      if (segmentStart.current !== null) {
+        bankedMs.current += Math.max(0, now() - segmentStart.current);
+        segmentStart.current = null;
+      }
+      setElapsedMs(elapsedNow(now()));
+    } else if (!gameHidden() && segmentStart.current === null) {
+      segmentStart.current = now();
+    }
+  }, [phase, calm, now, elapsedNow]);
 
   useTickWhenVisible(phase === 'playing' && !calm, 500, () => {
     setElapsedMs(elapsedNow(now()));
@@ -362,13 +380,15 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     if (first) setPalTile(first.letter.toUpperCase());
     if (flashTimer.current) clearTimeout(flashTimer.current);
     flashTimer.current = setTimeout(() => setFlashKeys(new Set()), 900);
-    const nextCombo = combo + solvedNow.length;
+    const fresh = solvedNow.filter((e) => !rewardedKeys.current.has(e.key));
+    for (const e of fresh) rewardedKeys.current.add(e.key);
+    const nextCombo = combo + fresh.length;
     setCombo(nextCombo);
     setBestCombo((b) => Math.max(b, nextCombo));
     const open = puzzle.entries.filter((e) => !solved.has(e.key) && e.cells.some((c) => !nextFilled.get(posKey(c.x, c.y))));
     const parts: string[] = [];
-    if (nextCombo >= 2) parts.push(`Combo ×${nextCombo}!`);
-    const target = open.length > 0 ? open[Math.floor(random() * open.length)]! : null;
+    if (fresh.length > 0 && nextCombo >= 2) parts.push(`Combo ×${nextCombo}!`);
+    const target = fresh.length > 0 && open.length > 0 ? open[Math.floor(random() * open.length)]! : null;
     if (target) {
       const empty = target.cells.filter((c) => !nextFilled.get(posKey(c.x, c.y)));
       const count = Math.min(3, Math.max(1, Math.floor(target.length / 3)), empty.length);

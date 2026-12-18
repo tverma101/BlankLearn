@@ -49,7 +49,7 @@ export default function Combobox({ id, label, options, value, onChange, placehol
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const hits = options.filter((o) => {
-      const text = `${o.label} ${o.group ?? ''} ${o.hint ?? ''} ${o.badges?.join(' ') ?? ''}`.toLowerCase();
+      const text = `${o.label} ${o.display ?? ''} ${o.group ?? ''} ${o.hint ?? ''} ${o.badges?.join(' ') ?? ''}`.toLowerCase();
       return words.every((w) => text.includes(w));
     });
     return action ? [...hits, { value: ACTION, label: action.label }] : hits;

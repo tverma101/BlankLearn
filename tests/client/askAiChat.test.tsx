@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** The chat around the reply: thinking, long chats, cut-off replies, editing and asking again. */
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Assistant from '../../src/client/components/Assistant';
 import type { EditorSet } from '../../src/client/components/CardEditor';
@@ -245,6 +245,36 @@ describe('changing a question or reply', () => {
     expect(sent[1].messages).toEqual(sent[0].messages);
   });
 
+  it('try again keeps the shown text and chips of a message sent with a suggested prompt', async () => {
+    installAi([() => say('Second.')]);
+    const hidden = 'HIDDEN-PROMPT-BODY\n\ntyped words';
+    localStorage.setItem(
+      CONVERSATIONS_KEY,
+      JSON.stringify([
+        {
+          id: 'one',
+          title: 'One',
+          createdAt: 1,
+          updatedAt: 2,
+          messages: [
+            { role: 'user', content: hidden, at: 1000, display: { text: 'typed words', chips: ['Suggested prompt: Label'] } },
+            { role: 'assistant', content: 'First.', at: 1001 }
+          ]
+        }
+      ])
+    );
+    open();
+    const before = document.querySelector('.chat-msg.is-user');
+    expect(before?.textContent).toContain('typed words');
+    expect(before?.textContent).not.toContain('HIDDEN-PROMPT-BODY');
+    await press('Try again');
+    await screen.findByText('Second.');
+    const row = document.querySelector('.chat-msg.is-user');
+    expect(row?.textContent).toContain('typed words');
+    expect(row?.textContent).toContain('Suggested prompt: Label');
+    expect(row?.textContent).not.toContain('HIDDEN-PROMPT-BODY');
+  });
+
   it('rewords the last question, and changes nothing until it is sent', async () => {
     const sent = installAi([() => say('About cells.'), () => say('About atoms.')]);
     open();
@@ -320,6 +350,19 @@ describe('attached materials', () => {
     open(undefined, { sets, layout: 'page' });
     expect(screen.getByText('Set: Cells')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Remove reference Cells' }));
+  });
+
+  it('a quick-make with only a reference attached does not tell the model nothing is attached', async () => {
+    const sets: EditorSet[] = [{ id: 'set1', title: 'Cells', sourceMarkdown: '# Cells\n\n- **A**: a' }];
+    const sent = installAi([() => say('Done.')]);
+    open(undefined, { sets });
+    fireEvent.click(screen.getByRole('button', { name: /Attach materials/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Cells/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Make something' })).getByRole('button', { name: 'Flashcards' }));
+    await screen.findByText('Done.');
+    const lastUser = [...sent[0].messages].reverse().find((m: { role: string }) => m.role === 'user');
+    expect(lastUser.content).toContain('Make 20 flashcards');
+    expect(lastUser.content).not.toContain('No topic or material is attached yet');
   });
 
   it('Esc closes the materials picker without closing the dock', () => {

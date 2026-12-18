@@ -211,14 +211,69 @@ export function notesFromCards(title: string, cards: readonly CardPair[]): strin
 
 /**
  * Whether notes are only a list of cards, as notesFromCards writes them (an
- * imported deck, or cards the AI made): a heading, then nothing but
- * "- **term**: definition" items. Such a set has no prose to blank or recall,
- * so it offers the card modes only.
+ * imported deck, or cards the AI made): a heading, then nothing but card
+ * items. Most items are one "- **term**: definition" line; a card holding
+ * fenced code spans lines instead (a "- **term**:" line, then the fenced
+ * definition, or a "- " line whose fenced term runs several lines). Such a
+ * set has no prose to blank or recall, so it offers the card modes only.
  */
 export function isCardOnlyNotes(markdown: string): boolean {
-  const lines = markdown.split('\n').map((l) => l.trim()).filter(Boolean);
-  if (lines[0]?.startsWith('# ')) lines.shift();
-  return lines.length > 0 && lines.every((line) => /^- \*\*[^*].*?\*\*:( |$)/.test(line));
+  const lines = markdown.split('\n');
+  let at = 0;
+  while (at < lines.length && !lines[at]!.trim()) at += 1;
+  if (lines[at]?.trim().startsWith('# ')) at += 1;
+  while (at < lines.length && !lines[at]!.trim()) at += 1;
+  if (at >= lines.length) return false;
+
+  // Gather the items: each starts at a bullet line outside a fence and runs
+  // to the next one. Prose before the first bullet means the notes are not
+  // only cards, however the rest reads.
+  const items: string[][] = [];
+  let current: string[] | null = null;
+  let fenced = false;
+  const fenceMark = /^(`{3,}|~{3,})/;
+  for (; at < lines.length; at += 1) {
+    const line = lines[at]!;
+    const trimmed = line.trim();
+    if (fenced) {
+      current?.push(line);
+      if (fenceMark.test(trimmed)) fenced = false;
+      continue;
+    }
+    if (fenceMark.test(trimmed)) {
+      if (!current) return false;
+      fenced = true;
+      current.push(line);
+      continue;
+    }
+    if (trimmed.startsWith('- ')) {
+      current = [line];
+      items.push(current);
+      // A fenced term can open its code block right on the bullet line.
+      if (fenceMark.test(trimmed.slice(2))) fenced = true;
+      continue;
+    }
+    if (!trimmed) {
+      current?.push(line);
+      continue;
+    }
+    if (!current) return false;
+    current.push(line);
+  }
+  if (!items.length) return false;
+
+  const cardLine = /^- \*\*[^*].*?\*\*:( |$)/;
+  const termOnly = /^- \*\*[^*].*?\*\*:\s*$/;
+  return items.every((item) => {
+    const first = item[0]!.trim();
+    const continuation = item.slice(1).filter((line) => line.trim());
+    if (!continuation.length) return cardLine.test(first);
+    // A "- **term**: definition" card ends at its own line, so anything more
+    // is prose. Lines past a term-only bullet or a plain bullet are only ever
+    // a multi-line card part, and those exist because of fenced code.
+    if (cardLine.test(first) && !termOnly.test(first)) return false;
+    return item.some((line) => fenceMark.test(line.trim()));
+  });
 }
 
 /** Modes that work on prose, not on a list of cards. */

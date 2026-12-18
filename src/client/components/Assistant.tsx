@@ -1810,7 +1810,8 @@ export default function Assistant({
       images: refs.length > 0 && resolved !== null && !supportsImages(resolved.connection.type, resolved.model),
       audio: clips.length > 0 && resolved !== null && !supportsAudio(resolved.connection.type, resolved.model)
     };
-    const text = quickMakePrompt(id, hasAttachedMaterial, draft);
+    const typedWords = draft.trim();
+    const text = quickMakePrompt(id, hasAttachedMaterial || sentReferences.length > 0, draft);
     if (blocked.images || blocked.audio) {
       setDraft(text);
       setMediaBlocked(blocked);
@@ -1819,7 +1820,11 @@ export default function Assistant({
     setMediaBlocked(null);
     setMakeOpen(false);
     const { text: typed } = outgoing(text, context, null);
-    const display: ChatMessage['display'] = { text: QUICK_MAKE.find((q) => q.id === id)?.label ?? '', chips: [context?.label ?? ''].filter(Boolean) };
+    const label = QUICK_MAKE.find((q) => q.id === id)?.label ?? '';
+    const display: ChatMessage['display'] = {
+      text: typedWords || label,
+      chips: [typedWords ? label : '', context?.label ?? ''].filter(Boolean)
+    };
     setContext(null);
     setSuggestion(null);
     void send(typed, threadSoFar, undefined, refs, clips, display);
@@ -2182,7 +2187,7 @@ export default function Assistant({
     reword: () => reword(),
     sendAgain: () => {
       const last = messages[lastUserAt]!;
-      void send(last.content, messages.slice(0, lastUserAt), undefined, last.images ?? [], last.audio ?? []);
+      void send(last.content, messages.slice(0, lastUserAt), undefined, last.images ?? [], last.audio ?? [], last.display);
     },
     continueReply: () => {
       void send(CONTINUE);
@@ -2427,7 +2432,7 @@ export default function Assistant({
                 <button
                   type="button"
                   className="btn btn-paper"
-                  onClick={() => void send(lastUser.content, messages.slice(0, messages.lastIndexOf(lastUser)), undefined, lastUser.images ?? [], lastUser.audio ?? [])}
+                  onClick={() => void send(lastUser.content, messages.slice(0, messages.lastIndexOf(lastUser)), undefined, lastUser.images ?? [], lastUser.audio ?? [], lastUser.display)}
                 >
                   Try again
                 </button>

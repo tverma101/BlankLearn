@@ -66,6 +66,18 @@ describe('model picker', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
+  it('finds a model by the friendly name the closed box shows', () => {
+    const onChange = vi.fn();
+    const ai = settings();
+    ai.connections[0]!.picked = [...ai.connections[0]!.picked, 'claude-sonnet-5-5'];
+    render(<ModelPicker ai={ai} value={{ connectionId: 'openrouter', model: 'b/big' }} onChange={onChange} onManage={() => {}} />);
+    const box = screen.getByRole('combobox', { name: 'Model' }) as HTMLInputElement;
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: 'Claude Sonnet 5.5' } });
+    const list = within(screen.getByRole('listbox', { name: 'Model' }));
+    expect(list.getAllByRole('option').map((o) => o.querySelector('.combo-label')?.textContent)).toEqual(['claude-sonnet-5-5', 'Add or manage models…']);
+  });
+
   it('remembers the pick for this chat only, falls back with a notice, and forgets it on a new chat', () => {
     setApiKey('openrouter', KEY);
     const ai = settings();

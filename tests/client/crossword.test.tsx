@@ -395,6 +395,21 @@ describe('Crossword finishing', () => {
     });
   });
 
+  it('turning the timer off banks the crossword clock instead of counting that time when it comes back on', () => {
+    let fakeNow = 1000;
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    const { onFinish } = renderGame(WORD_CARDS, { now: () => fakeNow });
+    startGame();
+    fakeNow = 11_000;
+    fireEvent.click(screen.getByRole('button', { name: 'Timer: on' }));
+    fakeNow = 111_000;
+    fireEvent.click(screen.getByRole('button', { name: 'Timer: off' }));
+    typeWord(puzzle, puzzle.entries[0]!);
+    fireEvent.click(screen.getByRole('button', { name: /done/ }));
+    // Ten timed seconds before the pause: 100 for the word plus a 110-point time bonus.
+    expect(onFinish).toHaveBeenCalledWith(210);
+  });
+
   it('calm mode drops the time bonus but keeps the same solve rules', () => {
     let fakeNow = 1000;
     const puzzle = expectedPuzzle(WORD_CARDS);
@@ -575,6 +590,35 @@ describe('Crossword solve rewards', () => {
       vi.useRealTimers();
     }
   });
+
+  it('pays the combo and peek once per word: deleting and retyping a solved word does not re-reward', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    const [first, second] = puzzle.entries as [CrosswordEntry, CrosswordEntry];
+    typeWord(puzzle, first);
+    typeWord(puzzle, second);
+    expect(document.querySelector('.crossword-combo')?.textContent).toBe('Combo ×2');
+
+    // Click the first word's last square, delete its letter and type it back.
+    const last = first.cells[first.cells.length - 1]!;
+    fireEvent.click(cellButton(last));
+    if (!activeLabel().startsWith(`${first.number} ${first.dir}`)) {
+      fireEvent.keyDown(cellButton(last), { key: ' ' });
+    }
+    expect(activeLabel().startsWith(`${first.number} ${first.dir}`)).toBe(true);
+    fireEvent.keyDown(activeCellButton(), { key: 'Backspace' });
+    expect(letterOf(last)).toBe('');
+    const foldedByPos = new Map(puzzle.cells.map((c) => [posKey(c.x, c.y), c.folded]));
+    fireEvent.keyDown(activeCellButton(), { key: foldedByPos.get(posKey(last.x, last.y))! });
+
+    // The word is solved again on the board, but the reward is not paid twice.
+    expect(letterOf(last)).not.toBe('');
+    expect(document.querySelector('.crossword-combo')?.textContent).toBe('Combo ×2');
+    const cue = document.querySelector('.crossword-feedback')?.textContent ?? '';
+    expect(cue).not.toContain('Peek:');
+  });
+
 
   it('keeps the pals decorative and has one hold up the solved word\'s first letter', () => {
     const puzzle = expectedPuzzle(WORD_CARDS);

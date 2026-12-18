@@ -45,10 +45,10 @@ type Props = {
 const ACCEPT = [
   '.md,.markdown,.txt,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'image/*',
-  'audio/*,.mp3,.wav,.wave,.m4a,.ogg,.opus,.flac'
+  'audio/*,.mp3,.wav,.wave,.m4a,.ogg,.opus,.webm,.flac'
 ].join(',');
 const isPicture = (f: File): boolean => f.type.startsWith('image/') || /\.(png|jpe?g|gif|webp|heic|heif|bmp|avif)$/i.test(f.name);
-const isAudio = (f: File): boolean => f.type.startsWith('audio/') || /\.(mp3|wav|wave|m4a|ogg|opus|flac)$/i.test(f.name);
+const isAudio = (f: File): boolean => f.type.startsWith('audio/') || /\.(mp3|wav|wave|m4a|ogg|opus|webm|flac)$/i.test(f.name);
 /** Files read per attach, so a huge multi-select cannot keep the picker busy for minutes. */
 const MAX_ATTACH_FILES = 20;
 
@@ -73,6 +73,10 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
   const abortRef = useRef<AbortController | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const total = referenceTextBytes(value);
+  // Reads finish long after they start; merging into the latest list keeps
+  // whatever the learner attached or removed in the meantime.
+  const valueRef = useRef(value);
+  valueRef.current = value;
   const selected = new Set(value.map((r) => r.id));
   // Measuring every saved set re-encodes its full text; do it once per set
   // list, not on every render of the picker.
@@ -91,6 +95,20 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
     onChange(result.references);
     setError(null);
     return true;
+  };
+
+  /** Re-apply what an interrupted read added onto the latest references, so concurrent additions and removals survive. */
+  const mergeRead = (snapshot: readonly AiReference[], list: readonly AiReference[], failures: string[]) => {
+    const before = new Set(snapshot.map((r) => r.id));
+    const addedRefs = list.filter((r) => !before.has(r.id));
+    if (!addedRefs.length) return;
+    let merged = [...valueRef.current];
+    for (const ref of addedRefs) {
+      const result = addReference(merged, ref);
+      if (!result.ok) failures.push(result.error);
+      else merged = result.references;
+    }
+    if (merged.length !== valueRef.current.length) onChange(merged);
   };
 
   /** Run media reading with a progress line the learner can cancel between files and pages. */
@@ -242,7 +260,7 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
         failures,
         signal
       );
-      if (list.length !== value.length) onChange(list);
+      mergeRead(value, list, failures);
       setError(failures.length ? failures.join(' ') : null);
     });
     if (fileRef.current) fileRef.current.value = '';
@@ -252,7 +270,7 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
     await withBusy('Reading audio…', async (signal) => {
       const failures: string[] = [];
       const list = await readClips([clip], [...value], failures, signal);
-      if (list.length !== value.length) onChange(list);
+      mergeRead(value, list, failures);
       setError(failures.length ? failures.join(' ') : null);
     });
   };
@@ -395,6 +413,7 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
             }}
             onDrop={(event) => {
               event.preventDefault();
+              event.stopPropagation();
               setDragging(false);
               void attachAny(event.dataTransfer.files);
             }}

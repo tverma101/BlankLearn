@@ -668,4 +668,21 @@ describe('isCardOnlyNotes', () => {
     expect(isCardOnlyNotes('# Only a title')).toBe(false);
     expect(isCardOnlyNotes('')).toBe(false);
   });
+
+  it('recognizes the multi-line items notesFromCards writes for cards with fenced code', async () => {
+    const { isCardOnlyNotes, notesFromCards } = await import('../../src/client/cardIO');
+    const fencedDefinition = notesFromCards('Code', [
+      { term: 'print', definition: 'use it:\n```python\nprint("x")\n```' },
+      { term: 'input', definition: 'reads a line' }
+    ]);
+    expect(isCardOnlyNotes(fencedDefinition)).toBe(true);
+    const fencedTerm = notesFromCards('Code', [{ term: 'the print call:\n```python\nprint("x")\n```', definition: 'shows output' }]);
+    expect(isCardOnlyNotes(fencedTerm)).toBe(true);
+  });
+
+  it('does not mistake plain bullet prose for cards', async () => {
+    const { isCardOnlyNotes } = await import('../../src/client/cardIO');
+    expect(isCardOnlyNotes('# Notes\n\n- one point\n- another point\n')).toBe(false);
+    expect(isCardOnlyNotes('# Notes\n\n- **term**:\n\na prose paragraph, no code anywhere\n')).toBe(false);
+  });
 });
