@@ -151,9 +151,12 @@ function caretTop(area: HTMLTextAreaElement, at: number): number | null {
 
 const firstView = (body: string | undefined): 'write' | 'read' => (body?.trim() ? 'read' : 'write');
 
-const wordCount = (text: string): number => {
-  const trimmed = text.trim();
-  return trimmed ? trimmed.split(/\s+/).filter(Boolean).length : 0;
+export const wordCount = (text: string): number => {
+  // Count the same runs as split(/\s+/), without allocating the words array.
+  const words = /\S+/g;
+  let count = 0;
+  while (words.test(text)) count++;
+  return count;
 };
 
 export default function NotePage(props: NotePageProps) {

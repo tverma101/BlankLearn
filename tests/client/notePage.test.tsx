@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import NotePage, { type NotePageProps } from '../../src/client/components/NotePage';
+import NotePage, { wordCount, type NotePageProps } from '../../src/client/components/NotePage';
 import FolderPicker from '../../src/client/components/FolderPicker';
 import { createFolder, folderStore } from '../../src/client/folders';
 import { createNote, editNote, noteStore, type Note } from '../../src/client/notes';
@@ -304,6 +304,15 @@ describe('note page', () => {
     expect(await screen.findByText('4 words')).toBeTruthy();
     fireEvent.change(body, { target: { value: '' } });
     expect(await screen.findByText('0 words')).toBeTruthy();
+  });
+
+  it('counts whitespace-delimited words without altering whitespace or punctuation semantics', () => {
+    const mixed = '\uFEFFone\u00A0two\u2028three\tfour\r\nfive\u200Bsix\u3000';
+    const nearCap = mixed.repeat(Math.floor(990_000 / mixed.length));
+    for (const text of ['', '\u00A0\t\r\n\uFEFF', mixed, nearCap]) {
+      const trimmed = text.trim();
+      expect(wordCount(text)).toBe(trimmed ? trimmed.split(/\s+/).filter(Boolean).length : 0);
+    }
   });
 
   it('bolds the selection from the toolbar and with Ctrl+B', () => {
