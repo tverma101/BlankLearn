@@ -112,6 +112,32 @@ test('import: pasted Quizlet-style text previews, then becomes a set with those 
   await expect(page.getByRole('button', { name: 'Flip card' })).toContainText('Mitochondria');
 });
 
+test('import: oversized TSV previews six deduplicated rows and becomes importable after replacement', async ({ page }) => {
+  await silence(page);
+  const { panel } = await openImport(page);
+  const editor = panel.getByLabel('Cards to import');
+  const rows = Array.from({ length: 900 }, (_, i) => `Synthetic term ${i}	Unique definition number ${i}`);
+  await editor.fill([...rows, rows[0]].join('\n'));
+
+  const preview = panel.locator('.import-preview');
+  await expect(preview.getByText(/900 cards · 1 line will be skipped/)).toBeVisible();
+  await expect(preview.getByRole('listitem')).toHaveCount(6);
+  await expect(preview.getByText('and 894 more', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Create set with 900 cards' })).toBeDisabled();
+
+  // Eight rows are valid and exceed the six-row display, so saving must use
+  // the complete result rather than the rows shown in the preview.
+  await editor.fill(rows.slice(0, 8).join('\n'));
+  await panel.getByLabel('Title', { exact: true }).fill('Replacement TSV set');
+  const save = panel.getByRole('button', { name: 'Create set with 8 cards' });
+  await expect(save).toBeEnabled();
+  await save.click();
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { name: 'Replacement TSV set' })).toBeVisible();
+  await main.getByRole('button', { name: /^Flashcards/ }).click();
+  await expect(main.getByText('1 / 8', { exact: true })).toBeVisible();
+});
+
 test('import: a CSV file and a TSV file both preview and import', async ({ page }) => {
   await silence(page);
   const { library, panel } = await openImport(page);
