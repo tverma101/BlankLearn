@@ -5,6 +5,9 @@
  * text renders through the same Markdown and slide views as the library,
  * never as raw HTML.
  */
+import { extractCards } from '../../core/card-extraction';
+import { applyCardEdits } from '../../core/card-model';
+import { isCardOnlyNotes } from '../cardIO';
 import { useMemo, useState } from 'react';
 import { deckSource } from '../decks';
 import { noteTitle } from '../notes';
@@ -24,6 +27,8 @@ type Props = {
   onHome: () => void;
 };
 
+const CARD_PREVIEW_LIMIT = 6;
+
 const wordsOf = (text: string): number => text.split(/\s+/).filter(Boolean).length;
 
 /** The preview already shows the item’s title as its heading, so a leading heading repeating it is dropped from the body copy. */
@@ -37,6 +42,14 @@ function withoutTitleHeading(text: string, title: string): string {
 
 export default function SharedPage({ payload, onSaveSet, onOpenItem, onHome }: Props) {
   const decoded = useMemo(() => decodeSharePayload(payload), [payload]);
+  const cardPreview = useMemo(() => {
+    if (!decoded.ok || decoded.item.kind !== 'set' || !decoded.item.cardEdits) return null;
+    const { sourceMarkdown, cardEdits } = decoded.item;
+    return {
+      cards: applyCardEdits(extractCards(sourceMarkdown), cardEdits),
+      cardsOnly: isCardOnlyNotes(sourceMarkdown)
+    };
+  }, [decoded]);
   // The saved copy belongs to the link it was saved from: opening another
   // shared link on this page must not reuse the previous one's state (#366).
   const [saved, setSaved] = useState<{ payload: string; id: string } | null>(null);
@@ -107,7 +120,31 @@ export default function SharedPage({ payload, onSaveSet, onOpenItem, onHome }: P
       {sharedItemHasMedia(item) && <p className="meta">Pictures stored on the sender’s device aren’t included in this link.</p>}
 
       <div className="card sheet shared-body">
-        {item.kind === 'set' && <Markdown text={withoutTitleHeading(item.sourceMarkdown, title)} />}
+        {item.kind === 'set' && (cardPreview ? (
+          <section aria-label="Flashcard preview">
+            <h3>Flashcard preview</h3>
+            {cardPreview.cards.length === 0 ? <p className="meta">No flashcards in this set.</p> : (
+              <>
+                <p className="meta">Showing {Math.min(CARD_PREVIEW_LIMIT, cardPreview.cards.length)} of {cardPreview.cards.length} flashcards. Save to study the whole set.</p>
+                <dl>
+                  {cardPreview.cards.slice(0, CARD_PREVIEW_LIMIT).map(({ id, term, definition }) => (
+                    <div key={id}>
+                      <dt>{term}</dt>
+                      <dd>{definition}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </>
+            )}
+            {!cardPreview.cardsOnly && (
+              <details>
+                <summary>Original notes</summary>
+                <p className="meta">The original notes may differ from the edited flashcards above.</p>
+                <Markdown text={withoutTitleHeading(item.sourceMarkdown, title)} />
+              </details>
+            )}
+          </section>
+        ) : <Markdown text={withoutTitleHeading(item.sourceMarkdown, title)} />)}
         {item.kind === 'note' &&
           (item.body.trim() ? <Markdown text={withoutTitleHeading(item.body, title)} /> : <p className="meta">Nothing written yet.</p>)}
         {item.kind === 'quiz' && (
