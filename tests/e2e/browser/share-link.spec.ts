@@ -109,6 +109,12 @@ test('a fresh signed-out copy preserves added, corrected and removed cards after
   try {
     const visitor = await fresh.newPage();
     await visitor.goto(url);
+    const preview = visitor.getByRole('region', { name: 'Flashcard preview' });
+    await expect(preview.getByText('Corrected study text', { exact: true })).toBeVisible();
+    await expect(preview.getByText('Thylakoid', { exact: true })).toBeVisible();
+    await expect(preview.getByText('Oxygen', { exact: true })).not.toBeVisible();
+    await expect(preview.getByText('absorbs sunlight', { exact: true })).not.toBeVisible();
+    await expect(preview.getByText('Showing 3 of 3 flashcards.', { exact: false })).toBeVisible();
     await visitor.getByRole('button', { name: 'Save to my library' }).click();
     await visitor.getByRole('button', { name: 'Study now' }).click();
     await visitor.waitForURL(new RegExp(`#/set/(?!${SEED.setId})[a-z0-9]{6,24}$`));
