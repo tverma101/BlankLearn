@@ -149,7 +149,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
   const id = useId();
   // Keep ordinary pastes immediate. Large inputs settle off the UI thread,
   // once typing pauses, rather than re-filtering every row on every edit.
-  const input = useMemo(() => ({ text, options, existing }), [text, options, existing]);
+  const input = useMemo(() => ({ text, options, existing, room }), [text, options, existing, room]);
   const large = text.length > 16 * 1024;
   const [asyncPreview, setAsyncPreview] = useState<{
     input: typeof input;
@@ -158,6 +158,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
   const syncPreview = useMemo(() => large ? null : buildImportPreview(input), [input, large]);
   const preview = large ? (asyncPreview?.input === input ? asyncPreview.preview : null) : syncPreview;
   const cards = preview?.cards ?? [];
+  const count = preview?.count ?? 0;
   const skipped = preview?.skipped ?? 0;
 
   useEffect(() => {
@@ -189,8 +190,8 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
       worker?.terminate();
     };
   }, [input, large, filePreview, backupPreview]);
-  const tooMany = overCapacity(cards.length, room);
-  const left = room - cards.length;
+  const tooMany = overCapacity(count, room);
+  const left = room - count;
 
   // An Anki file: one group per deck, each filtered on its own (a new set per
   // deck drops its own repeats). Without onImportMany the decks flatten into
@@ -539,8 +540,8 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
       {preview && text.trim() && !filePreview && !backupPreview && (
         <div className="import-preview" aria-live="polite">
           <p className="meta">
-            {cardCount(cards.length)}
-            {!tooMany && cards.length > 0 && (left > 0 ? ` · room for ${left} more` : ' · fills the set')}
+            {cardCount(count)}
+            {!tooMany && count > 0 && (left > 0 ? ` · room for ${left} more` : ' · fills the set')}
             {skipped > 0 && ` · ${skipped} ${skipped === 1 ? 'line will' : 'lines will'} be skipped`}
           </p>
           <ul className="lead-list">
@@ -551,7 +552,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
               </li>
             ))}
           </ul>
-          {cards.length > 6 && <p className="meta">and {cards.length - 6} more</p>}
+          {count > 6 && <p className="meta">and {count - 6} more</p>}
         </div>
       )}
       {tooMany && !filePreview && !backupPreview && (text.trim() || room <= 0) && (
@@ -584,8 +585,8 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
               {actionLabel(onImportMany ? groupCardTotal : flatUsable.cards.length)}
             </button>
           ) : (
-            <button type="button" className="btn btn-primary" disabled={saving || cards.length === 0 || Boolean(tooMany)} onClick={() => { if (preview) startImport(() => onImport(cards, title.trim())); }}>
-              {actionLabel(cards.length)}
+            <button type="button" className="btn btn-primary" disabled={saving || count === 0 || Boolean(tooMany)} onClick={() => { if (preview) startImport(() => onImport(cards, title.trim())); }}>
+              {actionLabel(count)}
             </button>
           )}
           <button type="button" className="btn btn-link" onClick={onCancel}>

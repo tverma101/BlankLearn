@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_FORMAT, notesFromCards, parseImport } from '../../src/client/cardIO';
+import { buildImportPreview } from '../../src/client/importPreview';
 import ImportPanel from '../../src/client/components/ImportPanel';
 import { mediaDataUrl, mediaKey } from '../../src/client/media';
 import SetCards from '../../src/client/components/SetCards';
@@ -32,7 +33,7 @@ it('disables saving while a large preview is pending and ignores obsolete worker
   vi.useFakeTimers();
   const workers: FakeWorker[] = [];
   class FakeWorker {
-    onmessage?: (event: { data: { cards: { term: string; definition: string }[]; skipped: number } }) => void;
+    onmessage?: (event: { data: { cards: { term: string; definition: string }[]; count: number; skipped: number } }) => void;
     postMessage = vi.fn();
     terminate = vi.fn();
     constructor() { workers.push(this); }
@@ -47,13 +48,13 @@ it('disables saving while a large preview is pending and ignores obsolete worker
     advance();
     expect(workers[0]?.terminate).toHaveBeenCalled();
     expect(workers[1]?.postMessage).toHaveBeenCalledWith(expect.objectContaining({ options: expect.objectContaining({ term: 'comma' }) }));
-    act(() => workers[0]?.onmessage?.({ data: { cards: [{ term: 'first', definition: 'old' }], skipped: 0 } }));
+    act(() => workers[0]?.onmessage?.({ data: { cards: [{ term: 'first', definition: 'old' }], count: 1, skipped: 0 } }));
     const disabled = screen.getByRole('button', { name: 'Add 0 cards' }) as HTMLButtonElement;
     expect(disabled.disabled).toBe(true);
     fireEvent.click(disabled);
     expect(save).not.toHaveBeenCalled();
     const latest = [{ term: 'latest', definition: 'new' }];
-    act(() => workers[1]?.onmessage?.({ data: { cards: latest, skipped: 0 } }));
+    act(() => workers[1]?.onmessage?.({ data: { cards: latest, count: 1, skipped: 0 } }));
     fireEvent.click(screen.getByRole('button', { name: 'Add 1 cards' }));
     expect(save).toHaveBeenCalledWith(latest, '');
   } finally {
@@ -61,6 +62,14 @@ it('disables saving while a large preview is pending and ignores obsolete worker
     vi.unstubAllGlobals();
     vi.useRealTimers();
   }
+});
+
+it('keeps an exact rejected preview count without cloning hidden cards', () => {
+  const options = { term: 'tab', card: 'newline' } as const;
+  const preview = buildImportPreview({ text: rows(2000), options, room: 200 });
+  expect(preview).toMatchObject({ count: 2000, skipped: 0 });
+  expect(preview.cards.map((card) => card.term)).toEqual(['Term 1', 'Term 2', 'Term 3', 'Term 4', 'Term 5', 'Term 6']);
+  expect(buildImportPreview({ text: rows(200), options, room: 200 }).cards).toHaveLength(200);
 });
 
 describe('import capacity', () => {
