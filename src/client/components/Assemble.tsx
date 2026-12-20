@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   ASSEMBLE_MIN_CARDS,
   ASSEMBLE_ROUND,
@@ -6,7 +6,7 @@ import {
   assembleEligible,
   assemblePoints,
   buildAssembleRound,
-  isCorrectAssembly,
+  normalizeTokenText,
   usableAssembleCards,
   wrongPiecePositions,
   type AssembleRoundCard,
@@ -30,6 +30,27 @@ type Props = GameProps & {
 
 type Resolved = 'correct' | 'missed' | null;
 type Final = { score: number; correct: number; total: number; missedIds: string[]; record: boolean };
+/** How long a wrong try shows its wrong pieces before they go back to the bench. */
+const WRONG_SHARE = 0.8;
+
+const letterCount = (tokens: readonly AssembleToken[]): number => tokens.reduce((sum, token) => sum + Math.max(2, token.text.length), 0);
+
+/** Piece size for a card: fewer, shorter pieces are drawn bigger. */
+const pieceSize = (tokens: readonly AssembleToken[]): 'l' | 'm' | 's' => {
+  const letters = letterCount(tokens);
+  return tokens.length <= 5 && letters <= 14 ? 'l' : tokens.length <= 8 && letters <= 34 ? 'm' : 's';
+};
+
+/** The round at a glance: one segment per card, green right, red missed, amber now. */
+function RoundMap({ count, results, at }: { count: number; results: readonly Resolved[]; at?: number }) {
+  return (
+    <span className="assemble-map" aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => (
+        <i key={i} className={results[i] === 'correct' ? 'is-right' : results[i] === 'missed' ? 'is-missed' : i === at ? 'is-now' : undefined} />
+      ))}
+    </span>
+  );
+}
 
 const SPOKEN_OPS: Record<string, string> = {
   '->': 'arrow', '=>': 'implies', '<=>': 'equivalence', '<->': 'equilibrium arrow',
@@ -70,9 +91,11 @@ const revealText = (term: string): string =>
 const isDocumentHidden = gameHidden;
 
 /**
- * Assemble: read the definition, then snap the term's pieces into the
- * answer rail in order — tap or drag bench pieces in, tap a placed piece
- * to send it back. Pairs are on the client by design (SEC-1: game mode,
+ * Assemble: read the definition, then put the term's pieces into the answer
+ * slots in order — tap, type or drag them in, tap a placed piece to send it
+ * back. The last piece checks the answer; after a wrong try the right pieces
+ * stay put. On a computer the definition and the round stand on the left and
+ * the pieces on the right; on a phone it is a game table (assemble.css). Pairs are on the client by design (SEC-1: game mode,
  * like Match): the definition is shown, the term exists only as its
  * shuffled pieces, and the rail is never labelled with the answer.
  */
@@ -92,7 +115,13 @@ export default function Assemble({
   const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
   const [deck, setDeck] = useState<AssembleRoundCard[]>([]);
   const [index, setIndex] = useState(0);
-  const [placed, setPlaced] = useState<string[]>([]);
+  /** The answer slots, left to right: the uid of the piece in each, or null. */
+  const [slots, setSlots] = useState<Array<string | null>>([]);
+  /** Pieces known to be right after a wrong try. */
+  const [kept, setKept] = useState<readonly string[]>([]);
+  const [hinted, setHinted] = useState(false);
+  /** How each card went so far, for the round map. */
+  const [results, setResults] = useState<readonly Resolved[]>([]);
   const [attempts, setAttempts] = useState(0);
   const [locked, setLocked] = useState(false);
   const [resolved, setResolved] = useState<Resolved>(null);
@@ -134,8 +163,10 @@ export default function Assemble({
   const usableCount = useMemo(() => usableAssembleCards(cards).length, [cards]);
   const current = deck[index];
   const tileByUid = useMemo(() => new Map((current?.tiles ?? []).map((tile) => [tile.uid, tile])), [current]);
-  const placedTiles = placed.map((uid) => tileByUid.get(uid)).filter((t): t is AssembleTile => Boolean(t));
-  const benchTiles = (current?.tiles ?? []).filter((tile) => !placed.includes(tile.uid));
+  const placedCount = slots.filter((uid) => uid !== null).length;
+  const benchTiles = (current?.tiles ?? []).filter((tile) => !slots.includes(tile.uid));
+  let streak = 0;
+  for (let i = results.length - 1; i >= 0 && results[i] === 'correct'; i -= 1) streak += 1;
 
   const clearClickSuppression = (): void => {
     suppressClick.current = false;
@@ -194,6 +225,8 @@ export default function Assemble({
     if (timedOut) {
       const shown = deck[indexRef.current];
       if (shown && !t.correctIds.includes(shown.card.id)) recordMissOnce(shown.card.id);
+      // The card the clock stopped on counts as missed in the round map too.
+      setResults((before) => (before.length > indexRef.current ? before : [...before, 'missed']));
     }
     // Only cards actually attempted count: the ones answered right plus
     // the ones attempted and missed (the shown card included on timeout).
@@ -201,7 +234,7 @@ export default function Assemble({
     // instead of inflating the miss list with unseen cards.
     const missedIds = [...t.missedIds];
     const attempted = t.correctIds.length + missedIds.length;
-    setFinal({ score: t.score, correct: t.correct, total: attempted, missedIds, record: t.score > (bestRef.current ?? -1) });
+    setFinal({ score: t.score, correct: t.correct, total: attempted, missedIds, record: t.score > (bestRef.current ?? 0) });
     setLocked(false);
     setResolved(null);
     setPhase('done');
@@ -225,9 +258,16 @@ export default function Assemble({
     }
     missedRecordedRef.current = false;
     cardClockStart.current = totalElapsed();
-    pendingFocus.current = null;
+    deal(deck[index + 1]!);
     setIndex(index + 1);
-    setPlaced([]);
+  };
+
+  /** Lay out a card's empty slots. */
+  const deal = (entry: AssembleRoundCard): void => {
+    pendingFocus.current = null;
+    setSlots(entry.answer.map(() => null));
+    setKept([]);
+    setHinted(false);
     setAttempts(0);
     setWrongPos([]);
     setResolved(null);
@@ -243,27 +283,29 @@ export default function Assemble({
       advance();
       return;
     }
+    // After a wrong try only the wrong pieces go back; the message stays until the next move.
     pendingFocus.current = { index: 0 };
-    setPlaced([]);
+    setKept(slots.filter((uid, slot): uid is string => uid !== null && !wrongPos.includes(slot)));
+    setSlots(slots.map((uid, slot) => (wrongPos.includes(slot) ? null : uid)));
     setWrongPos([]);
     setLocked(false);
-    setCue('');
   };
   const continueFeedbackRef = useRef(continueFeedback);
   continueFeedbackRef.current = continueFeedback;
 
   useEffect(() => {
-    if (phase !== 'playing' || !locked || calm) return;
+    // Without the timer, a finished card waits for Next.
+    if (phase !== 'playing' || !locked || (calm && resolved)) return;
     const timer = setTimeout(
       () => continueFeedbackRef.current(),
-      resolved ? feedbackMs : Math.max(1, Math.round(feedbackMs * 0.6))
+      resolved ? feedbackMs : Math.max(1, Math.round(feedbackMs * WRONG_SHARE))
     );
     return () => clearTimeout(timer);
   }, [phase, locked, resolved, calm, feedbackMs, index]);
 
   useEffect(() => {
-    if (phase === 'playing' && locked && calm) feedbackButtonRef.current?.focus();
-  }, [phase, locked, calm]);
+    if (phase === 'playing' && resolved && calm) feedbackButtonRef.current?.focus();
+  }, [phase, resolved, calm]);
 
   const start = (): void => {
     if (!assembleEligible(cards)) return;
@@ -275,21 +317,14 @@ export default function Assemble({
     clockAccum.current = 0;
     segmentStart.current = calm ? null : clockNow();
     cardClockStart.current = 0;
-    pendingFocus.current = null;
     dragRef.current = null;
     clearClickSuppression();
     setDeck(dealt);
     setIndex(0);
-    setPlaced([]);
-    setAttempts(0);
-    setWrongPos([]);
-    setResolved(null);
-    setLocked(false);
-    setCue('');
+    deal(dealt[0]!);
+    setResults([]);
     setScore(0);
     setFinal(null);
-    setExpanded(false);
-    setDrag(null);
     setRemainingMs(roundMs);
     setPhase('playing');
   };
@@ -299,7 +334,7 @@ export default function Assemble({
     dragRef.current = null;
     setDrag(null);
     setFinal(null);
-    setPlaced([]);
+    setSlots([]);
     setResolved(null);
     setLocked(false);
     setCue('');
@@ -307,76 +342,100 @@ export default function Assemble({
     onExit?.();
   };
 
-  const placeTile = (uid: string): void => {
-    if (phase !== 'playing' || locked || !current) return;
-    if (placed.includes(uid) || placed.length >= current.answer.length) return;
+  /** Put the slots on the board; a full board is checked straight away. */
+  const commit = (next: Array<string | null>): void => {
+    setCue('');
+    setSlots(next);
+    if (!next.includes(null)) check(next);
+  };
+
+  /** Place a bench piece in the slot asked for, or the first free one. */
+  const placeTile = (uid: string, slot?: number | null): void => {
+    if (phase !== 'playing' || locked || !current || slots.includes(uid)) return;
     const benchIndex = benchTiles.findIndex((tile) => tile.uid === uid);
-    if (benchIndex < 0) return;
+    const at = slot != null && slots[slot] === null ? slot : slots.indexOf(null);
+    if (benchIndex < 0 || at < 0) return;
     pendingFocus.current = { index: benchIndex };
-    setPlaced([...placed, uid]);
+    commit(slots.map((held, i) => (i === at ? uid : held)));
   };
 
   const removePlacedTile = (uid: string): void => {
-    if (phase !== 'playing' || locked) return;
-    if (!placed.includes(uid)) return;
+    if (phase !== 'playing' || locked || !slots.includes(uid)) return;
     pendingFocus.current = { uid };
-    setPlaced(placed.filter((placedUid) => placedUid !== uid));
+    setKept((before) => before.filter((held) => held !== uid));
+    commit(slots.map((held) => (held === uid ? null : held)));
   };
 
   const removeLastPlaced = (): void => {
-    if (phase !== 'playing' || locked || placed.length === 0) return;
-    pendingFocus.current = { uid: placed[placed.length - 1] };
-    setPlaced(placed.slice(0, -1));
+    const last = slots.filter((uid) => uid !== null).at(-1);
+    if (last) removePlacedTile(last);
+  };
+
+  const settle = (result: 'correct' | 'missed'): void => {
+    setResolved(result);
+    setResults((before) => [...before, result]);
+    setWrongPos([]);
+    setLocked(true);
   };
 
   const revealMissed = (): void => {
     if (!current) return;
     recordMissOnce(current.card.id);
-    setAttempts(2);
-    setResolved('missed');
-    setWrongPos([]);
-    setPlaced(
+    settle('missed');
+    setKept([]);
+    setSlots(
       current.tiles
         .filter((tile) => tile.answerIndex !== null)
         .sort((a, b) => (a.answerIndex ?? 0) - (b.answerIndex ?? 0))
         .map((tile) => tile.uid)
     );
-    setLocked(true);
     setCue(`The answer was: ${revealText(current.card.term)}`);
   };
 
-  const check = (): void => {
-    if (phase !== 'playing' || locked || !current) return;
-    if (placed.length !== current.answer.length) return;
-    const texts = placedTiles.map((tile) => tile.text);
-    if (isCorrectAssembly(texts, current.answer)) {
-      const points = assemblePoints(attempts === 0, totalElapsed() - cardClockStart.current, calm);
+  const check = (full: ReadonlyArray<string | null>): void => {
+    if (!current) return;
+    const wrong = wrongPiecePositions(full.map((uid) => tileByUid.get(uid ?? '')?.text ?? ''), current.answer);
+    if (wrong.length === 0) {
+      const points = assemblePoints(attempts === 0 && !hinted, totalElapsed() - cardClockStart.current, calm);
       tally.current.score += points;
       tally.current.correct += 1;
       tally.current.correctIds.push(current.card.id);
       setScore(tally.current.score);
-      setResolved('correct');
-      setLocked(true);
+      settle('correct');
       setCue(`Assembled! +${points} points.`);
       return;
     }
-    if (attempts === 0) {
-      setAttempts(1);
-      setWrongPos(wrongPiecePositions(texts, current.answer));
-      setLocked(true);
-      setCue(
-        calm
-          ? 'Not quite — the highlighted pieces are out of place. Have another try.'
-          : 'Not quite — the shaking pieces are out of place. Have another try.'
-      );
+    if (attempts > 0) {
+      revealMissed();
       return;
     }
-    revealMissed();
+    setAttempts(1);
+    setWrongPos(wrong);
+    setLocked(true);
+    setCue(wrong.length < full.length ? 'Not quite. The green pieces are right; place the rest again.' : 'Not quite. Try another order.');
   };
 
   const showAnswer = (): void => {
     if (phase !== 'playing' || locked || !current) return;
     revealMissed();
+  };
+
+  /** One hint a card: the first slot that is empty or wrong gets its piece. The card is then worth a second try. */
+  const giveHint = (): void => {
+    if (phase !== 'playing' || locked || hinted || !current) return;
+    const textAt = (uid: string | null) => normalizeTokenText(tileByUid.get(uid ?? '')?.text ?? '');
+    const wants = current.answer.map((token) => normalizeTokenText(token.text));
+    const at = wants.findIndex((text, slot) => textAt(slots[slot] ?? null) !== text);
+    const piece = current.tiles
+      .filter((tile) => normalizeTokenText(tile.text) === wants[at])
+      // A piece already sitting in a right slot stays there.
+      .filter((tile) => !slots.some((uid, slot) => uid === tile.uid && wants[slot] === wants[at]))
+      .sort((a, b) => Number(slots.includes(a.uid)) - Number(slots.includes(b.uid)))[0];
+    if (at < 0 || !piece) return;
+    setHinted(true);
+    setKept((before) => [...before, piece.uid]);
+    pendingFocus.current = { index: 0 };
+    commit(slots.map((uid, slot) => (slot === at ? piece.uid : uid === piece.uid ? null : uid)));
   };
 
   /* Focus lands on the first bench piece of each new card. */
@@ -404,27 +463,27 @@ export default function Assemble({
     }
     if (!target) target = railButtons[0];
     target?.focus();
-  }, [placed, index, locked, phase]);
+  }, [slots, index, locked, phase]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
     if (fromField(event) || phase !== 'playing') return;
     if (event.key === 'Backspace') {
-      if (locked || placed.length === 0) return;
+      if (locked || placedCount === 0) return;
       event.preventDefault();
       removeLastPlaced();
       return;
     }
     const targetEl = event.target as HTMLElement;
-    const inBench = Boolean(benchRef.current?.contains(targetEl));
-    const inRail = Boolean(railRef.current?.contains(targetEl));
-    // Enter on a full rail (from a bench or rail piece) checks the assembly.
-    if (event.key === 'Enter' && current && placed.length === current.answer.length && !locked && (inBench || inRail)) {
-      event.preventDefault();
-      check();
-      return;
-    }
-    if (inBench) moveFocus(event, benchRef.current);
-    else if (inRail) moveFocus(event, railRef.current);
+    if (benchRef.current?.contains(targetEl)) moveFocus(event, benchRef.current);
+    else if (railRef.current?.contains(targetEl)) moveFocus(event, railRef.current);
+    if (locked || event.key.length !== 1 || event.key === ' ' || event.metaKey || event.ctrlKey || event.altKey) return;
+    // Typing a piece's first letter (or digit, or sign) places it.
+    const typed = event.key;
+    const piece = benchTiles.find((tile) => tile.text.startsWith(typed)) ?? benchTiles.find((tile) => tile.text.toLowerCase().startsWith(typed.toLowerCase()));
+    if (!piece) return;
+    event.preventDefault();
+    event.stopPropagation();
+    placeTile(piece.uid);
   };
 
   /* Dragging a bench piece to the rail, or a placed piece to another slot or
@@ -433,8 +492,7 @@ export default function Assemble({
   const onTilePointerDown = (event: ReactPointerEvent<HTMLButtonElement>, uid: string, from: 'bench' | 'rail' = 'bench'): void => {
     clearClickSuppression();
     if (phase !== 'playing' || locked || !current) return;
-    if (from === 'bench' && (placed.includes(uid) || placed.length >= current.answer.length)) return;
-    if (from === 'rail' && !placed.includes(uid)) return;
+    if (slots.includes(uid) !== (from === 'rail')) return;
     dragRef.current = { uid, startX: event.clientX, startY: event.clientY, moved: false, from };
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -458,21 +516,21 @@ export default function Assemble({
     return Boolean(rect && event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom);
   };
 
-  /** The placed slot under the pointer, for dropping a dragged piece there. */
-  const placedSlotAt = (event: { clientX: number; clientY: number }): number | null => {
+  /** The slot under the pointer, for dropping a dragged piece there. */
+  const slotAt = (event: { clientX: number; clientY: number }): number | null => {
     const hit = document.elementFromPoint?.(event.clientX, event.clientY)?.closest?.('[data-slot]');
     const slot = hit ? Number(hit.getAttribute('data-slot')) : NaN;
     return Number.isInteger(slot) ? slot : null;
   };
 
-  const reorderPlaced = (uid: string, to: number): void => {
-    const from = placed.indexOf(uid);
+  /** Move a placed piece to another slot, changing places with whatever is there. */
+  const movePlaced = (uid: string, to: number): void => {
+    const from = slots.indexOf(uid);
     if (from < 0 || from === to) return;
-    const next = [...placed];
-    next.splice(from, 1);
-    next.splice(to, 0, uid);
     pendingFocus.current = { uid };
-    setPlaced(next);
+    // Green means "right here", so a moved piece is not green any more.
+    setKept((before) => before.filter((held) => held !== uid && held !== slots[to]));
+    setSlots(slots.map((held, slot) => (slot === to ? uid : slot === from ? (slots[to] ?? null) : held)));
   };
 
   const onTilePointerUp = (event: ReactPointerEvent<HTMLButtonElement>, uid: string): void => {
@@ -499,12 +557,12 @@ export default function Assemble({
         removePlacedTile(uid);
         return;
       }
-      const slot = placedSlotAt(event);
-      if (slot !== null) reorderPlaced(uid, slot);
-      else if (overElement(railRef.current, event)) reorderPlaced(uid, placed.length - 1);
+      const slot = slotAt(event);
+      if (slot !== null) movePlaced(uid, slot);
+      else if (overElement(railRef.current, event)) movePlaced(uid, slots.length - 1);
       return;
     }
-    if (overElement(railRef.current, event)) placeTile(uid);
+    if (overElement(railRef.current, event)) placeTile(uid, slotAt(event));
   };
 
   const onTilePointerCancel = (): void => {
@@ -547,42 +605,50 @@ export default function Assemble({
     const missedCards = final.missedIds.map((id) => cards.find((card) => card.id === id)).filter((card) => Boolean(card));
     const accuracy = final.total > 0 ? Math.round((final.correct / final.total) * 100) : 0;
     return (
-      <section className={`game-intro assemble-intro card sheet${calm ? ' is-calm' : ''}`} aria-label="Assemble">
-        <p className="display-num" role="status">
-          {final.score}
-        </p>
-        <h3 className="card-title">{final.record ? 'New best score.' : `Best: ${best ?? final.score}`}</h3>
-        <p className="meta">
-          {final.correct} of {final.total} assembled · {accuracy}% accuracy
-          {final.total - final.correct > 0 && ' — the rest are in Review tomorrow.'}
-        </p>
-        {missedCards.length > 0 ? (
-          <>
-            <h4 className="assemble-missed-title">Cards to revisit</h4>
-            <ul className="assemble-missed">
-              {missedCards.map((card) => (
-                <li key={card!.id}>
-                  <strong>
-                    <Md>{card!.term}</Md>
-                  </strong>{' '}
-                  → <Md>{card!.definition}</Md>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <p className="meta">Every card assembled. A perfect round.</p>
-        )}
-        <div className="card-foot">
-          <button type="button" className="btn btn-primary" onClick={start} autoFocus>
-            Play again
-          </button>
-          {calmToggle}
-          {onExit && (
-            <button type="button" className="btn btn-outline" onClick={onExit}>
-              Done
+      <section className={`assemble is-done${calm ? ' is-calm' : ''}`} aria-label="Assemble">
+        <div className="assemble-ask">
+          <div className="assemble-prompt">
+            <span className="assemble-prompt-label">{final.record ? 'New best score' : best ? `Best score: ${best}` : 'Score'}</span>
+            <p className="display-num assemble-total" role="status">
+              {final.score}
+            </p>
+            <p className="assemble-summary">
+              {final.correct} of {final.total} assembled · {accuracy}% accuracy
+            </p>
+          </div>
+          <RoundMap count={deck.length} results={results} />
+        </div>
+        <div className="assemble-work">
+          <div className="assemble-board">
+            {missedCards.length > 0 ? (
+              <>
+                <h3 className="assemble-missed-title">In Review tomorrow</h3>
+                <ul className="assemble-missed">
+                  {missedCards.map((card) => (
+                    <li key={card!.id}>
+                      <strong>
+                        <Md>{card!.term}</Md>
+                      </strong>
+                      <Md>{card!.definition}</Md>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="assemble-perfect">Every term, built right.</p>
+            )}
+          </div>
+          <div className="assemble-actions">
+            <button type="button" className="btn btn-primary" onClick={start} autoFocus>
+              Play again
             </button>
-          )}
+            {calmToggle}
+            {onExit && (
+              <button type="button" className="btn btn-outline" onClick={onExit}>
+                Done
+              </button>
+            )}
+          </div>
         </div>
       </section>
     );
@@ -596,22 +662,58 @@ export default function Assemble({
     );
   }
 
-  const railFull = placed.length === current.answer.length;
-  const definitionLong = current.card.definition.length > 180;
+  const definitionLength = current.card.definition.length;
+  const definitionLong = definitionLength > 280;
   const timerFraction = roundMs > 0 ? Math.min(1, Math.max(0, remainingMs / roundMs)) : 0;
   const secondsLeft = Math.max(0, Math.ceil(remainingMs / 1000));
   const dragTile = drag ? tileByUid.get(drag.uid) : undefined;
 
   return (
-    <section className={`game assemble${calm ? ' is-calm' : ''}`} aria-label="Assemble" onKeyDown={onKeyDown}>
-      <div className="game-bar">
-        <span className="display-num game-score" aria-label={`Score ${score}`}>
-          {score}
-        </span>
-        <span className="meta">
-          Card {index + 1} / {deck.length}
-        </span>
-        <span className="game-bar-actions">
+    <section
+      className={`assemble${calm ? ' is-calm' : ''}`}
+      data-size={pieceSize(current.tiles)}
+      // A phone fits the pieces to one row from these.
+      style={{ '--pieces': current.tiles.length, '--letters': letterCount(current.tiles) } as CSSProperties}
+      aria-label="Assemble"
+      onKeyDown={onKeyDown}
+    >
+      <div className="assemble-ask">
+        <div className="assemble-prompt" key={current.card.id}>
+          <span className="assemble-prompt-label">Build the term for</span>
+          <div
+            className={`assemble-definition${definitionLength <= 70 ? ' is-short' : definitionLength > 160 ? ' is-long' : ''}${definitionLong && !expanded ? ' is-clamped' : ''}`}
+          >
+            <Md>{current.card.definition}</Md>
+          </div>
+          {definitionLong && (
+            <button type="button" className="btn btn-link btn-sm" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
+              {expanded ? 'Show less' : 'Show full definition'}
+            </button>
+          )}
+        </div>
+        <div className="assemble-standing">
+          <RoundMap count={deck.length} results={results} at={index} />
+          <span className="assemble-count">
+            Card {index + 1} / {deck.length}
+          </span>
+          {streak > 1 && (
+            <span className="assemble-streak" key={streak}>
+              {streak} in a row
+            </span>
+          )}
+          <span className="display-num assemble-score" key={score} aria-label={`Score ${score}`}>
+            {score}
+          </span>
+        </div>
+      </div>
+
+      <div className="assemble-work">
+        <div className="assemble-tools">
+          {!calm && (
+            <span className="assemble-seconds" aria-hidden="true">
+              {secondsLeft}s
+            </span>
+          )}
           <RulesButton game="assemble" />
           <button type="button" className="btn btn-outline btn-sm" aria-pressed={!calm} onClick={toggleCalm}>
             Timer: {calm ? 'off' : 'on'}
@@ -619,11 +721,8 @@ export default function Assemble({
           <button type="button" className="btn btn-outline btn-sm" onClick={exit}>
             Exit
           </button>
-        </span>
-      </div>
-
-      {!calm && (
-        <>
+        </div>
+        {!calm && (
           <div
             className="game-timer assemble-timer"
             role="progressbar"
@@ -634,116 +733,101 @@ export default function Assemble({
           >
             <span className="game-timer-fill" style={{ width: `${timerFraction * 100}%` }} />
           </div>
-          <p className="meta game-seconds" aria-hidden="true">
-            {secondsLeft}s left · arrows move between pieces, <kbd>Enter</kbd> places, <kbd>Backspace</kbd> takes the last
-            piece back
+        )}
+
+        <div className="assemble-board">
+          <div
+            ref={railRef}
+            className={`assemble-rail${resolved === 'correct' ? ' is-correct' : ''}${resolved === 'missed' ? ' is-revealed' : ''}`}
+            role="group"
+            aria-label={`Answer, ${placedCount} of ${slots.length} pieces placed`}
+          >
+            {slots.map((uid, slot) => {
+              const tile = uid === null ? undefined : tileByUid.get(uid);
+              if (!tile) return <span key={`empty-${slot}`} className="assemble-slot" data-slot={slot} aria-hidden="true" />;
+              return (
+                <button
+                  key={tile.uid}
+                  type="button"
+                  className={`assemble-rail-tile${wrongPos.includes(slot) ? ' is-wrong' : wrongPos.length > 0 || kept.includes(tile.uid) ? ' is-right' : ''}`}
+                  style={{ '--i': slot } as CSSProperties}
+                  data-uid={tile.uid}
+                  data-slot={slot}
+                  disabled={locked}
+                  aria-label={`Placed piece ${slot + 1}: ${spokenPiece(tile)}. Activate to return it to the bench, or drag to reorder.`}
+                  onClick={() => {
+                    if (consumeSuppressedClick()) return;
+                    removePlacedTile(tile.uid);
+                  }}
+                  onPointerDown={(event) => onTilePointerDown(event, tile.uid, 'rail')}
+                  onPointerMove={(event) => onTilePointerMove(event, tile.uid)}
+                  onPointerUp={(event) => onTilePointerUp(event, tile.uid)}
+                  onPointerCancel={onTilePointerCancel}
+                >
+                  <span aria-hidden="true">
+                    <TileFace token={tile} />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <p className={`game-feedback${resolved === 'correct' ? ' is-correct' : resolved === 'missed' || attempts > 0 ? ' is-wrong' : ''}`} role="status">
+            {cue}
           </p>
-        </>
-      )}
-      {calm && (
-        <p className="meta game-seconds" aria-hidden="true">
-          No timer. Arrows move between pieces, <kbd>Enter</kbd> places, <kbd>Backspace</kbd> takes the last
-          piece back
-        </p>
-      )}
 
-      <div className="assemble-prompt">
-        <span className="assemble-prompt-label">Definition</span>
-        <div className={`assemble-definition${definitionLong && !expanded ? ' is-clamped' : ''}`}>
-          <Md>{current.card.definition}</Md>
+          <div ref={benchRef} className={`assemble-bench${resolved ? ' is-spent' : ''}`} role="group" aria-label="Pieces">
+            {current.tiles.map((tile, i) =>
+              slots.includes(tile.uid) ? (
+                // The gap keeps the other pieces where they were.
+                <span key={tile.uid} className="assemble-gap" aria-hidden="true">
+                  <TileFace token={tile} />
+                </span>
+              ) : (
+                <button
+                  key={tile.uid}
+                  type="button"
+                  className={`assemble-tile${drag?.uid === tile.uid ? ' is-lifted' : ''}`}
+                  style={{ '--i': i, '--tilt': `${((i * 7) % 5) - 2}deg` } as CSSProperties}
+                  data-uid={tile.uid}
+                  disabled={locked}
+                  aria-label={`Piece: ${spokenPiece(tile)}`}
+                  onClick={() => onBenchTileClick(tile.uid)}
+                  onPointerDown={(event) => onTilePointerDown(event, tile.uid)}
+                  onPointerMove={(event) => onTilePointerMove(event, tile.uid)}
+                  onPointerUp={(event) => onTilePointerUp(event, tile.uid)}
+                  onPointerCancel={onTilePointerCancel}
+                >
+                  <span aria-hidden="true">
+                    <TileFace token={tile} />
+                  </span>
+                </button>
+              )
+            )}
+          </div>
         </div>
-        {definitionLong && (
-          <button type="button" className="btn btn-link btn-sm" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-            {expanded ? 'Show less' : 'Show full definition'}
-          </button>
-        )}
-      </div>
 
-      {cue && (
-        <p className={`game-feedback${resolved === 'correct' ? ' is-correct' : resolved === 'missed' || attempts > 0 ? ' is-wrong' : ''}`} role="status">
-          {cue}
+        <div className="assemble-actions">
+          {resolved ? (
+            calm && (
+              <button type="button" ref={feedbackButtonRef} className="btn btn-primary" onClick={continueFeedback}>
+                Next
+              </button>
+            )
+          ) : (
+            <>
+              <button type="button" className="btn btn-outline" disabled={locked || hinted} title={hinted ? 'One hint a card' : 'Place one right piece. The card is then worth 50.'} onClick={giveHint}>
+                Hint
+              </button>
+              <button type="button" className="btn btn-outline" disabled={locked} onClick={showAnswer}>
+                Show answer
+              </button>
+            </>
+          )}
+        </div>
+        <p className="assemble-keys" aria-hidden="true">
+          Type a piece&rsquo;s first letter to place it · <kbd>Backspace</kbd> takes one back
         </p>
-      )}
-
-      <div
-        ref={railRef}
-        className={`assemble-rail${resolved === 'correct' ? ' is-correct' : ''}${resolved === 'missed' ? ' is-revealed' : ''}`}
-        role="group"
-        aria-label={`Answer rail, ${placed.length} of ${current.answer.length} pieces placed`}
-      >
-        {placedTiles.map((tile, slot) => (
-          <button
-            key={tile.uid}
-            type="button"
-            className={`assemble-rail-tile${wrongPos.includes(slot) ? ' is-wrong' : ''}`}
-            data-uid={tile.uid}
-            data-slot={slot}
-            disabled={locked}
-            aria-label={`Placed piece ${slot + 1}: ${spokenPiece(tile)}. Activate to return it to the bench, or drag to reorder.`}
-            onClick={() => {
-              if (consumeSuppressedClick()) return;
-              removePlacedTile(tile.uid);
-            }}
-            onPointerDown={(event) => onTilePointerDown(event, tile.uid, 'rail')}
-            onPointerMove={(event) => onTilePointerMove(event, tile.uid)}
-            onPointerUp={(event) => onTilePointerUp(event, tile.uid)}
-            onPointerCancel={onTilePointerCancel}
-          >
-            <span aria-hidden="true">
-              <TileFace token={tile} />
-            </span>
-          </button>
-        ))}
-        {Array.from({ length: Math.max(0, current.answer.length - placed.length) }, (_, slot) => (
-          <span key={`empty-${slot}`} className="assemble-slot" aria-hidden="true" />
-        ))}
-        {resolved === 'correct' && (
-          <span className="assemble-rail-badge" aria-hidden="true">
-            Assembled ✓
-          </span>
-        )}
-      </div>
-
-      <div ref={benchRef} className="assemble-bench" role="group" aria-label="Pieces">
-        {benchTiles.map((tile) => (
-          <button
-            key={tile.uid}
-            type="button"
-            className="assemble-tile"
-            data-uid={tile.uid}
-            disabled={locked}
-            aria-label={`Piece: ${spokenPiece(tile)}`}
-            onClick={() => onBenchTileClick(tile.uid)}
-            onPointerDown={(event) => onTilePointerDown(event, tile.uid)}
-            onPointerMove={(event) => onTilePointerMove(event, tile.uid)}
-            onPointerUp={(event) => onTilePointerUp(event, tile.uid)}
-            onPointerCancel={onTilePointerCancel}
-          >
-            <span aria-hidden="true">
-              <TileFace token={tile} />
-            </span>
-          </button>
-        ))}
-      </div>
-
-      <div className="assemble-actions card-foot">
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={locked || !railFull}
-          aria-disabled={!railFull || undefined}
-          onClick={check}
-        >
-          Check assembly
-        </button>
-        <button type="button" className="btn btn-outline" disabled={locked} onClick={showAnswer}>
-          Show answer
-        </button>
-        {calm && locked && (
-          <button type="button" ref={feedbackButtonRef} className="btn btn-primary" onClick={continueFeedback}>
-            {resolved ? 'Next' : 'Try again'}
-          </button>
-        )}
       </div>
 
       {drag && dragTile && (

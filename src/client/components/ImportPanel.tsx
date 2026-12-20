@@ -264,8 +264,8 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
       }
       return;
     }
-    if (/\.(docx|pdf)$/i.test(picked.name)) {
-      setError(`${picked.name} is a notes file. Open it with New set instead — for Google Docs, download it as .docx first, which already works there.`);
+    if (/\.(docx|pdf|pptx)$/i.test(picked.name)) {
+      setError(`${picked.name} is a notes file. Use Add sources in the Library for it. For Google Docs, download it as .docx first.`);
       return;
     }
     const isSetBackup = /\.json$/i.test(picked.name);
@@ -387,7 +387,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
         value={text}
         rows={6}
         spellCheck={false}
-        placeholder={'term\tdefinition\nterm\tdefinition\n\nPaste from a spreadsheet or Quizlet Export, or open a .csv, .tsv, .txt, Anki .apkg, Markdown-export .zip or set backup .json. Google Docs: download as .docx and open it as notes.'}
+        placeholder={'term\tdefinition\nterm\tdefinition\n\nPaste from a spreadsheet or Quizlet Export, or open a .csv, .tsv, .txt, Anki .apkg, Markdown-export .zip or set backup .json. For PDFs, slides and Word files, use Add sources instead.'}
         onChange={(e) => {
           // Typing is newer than any file read or detection still pending.
           invalidatePending();

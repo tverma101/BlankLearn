@@ -16,7 +16,8 @@ import {
   libraryRegion,
   moveRowToFolder,
   seedLibrary,
-  noteSource
+  noteSource,
+  pickMore
 } from './helpers';
 
 test('make a folder, move a note, set and quiz into it, reload, then find them by search', async ({ page }) => {
@@ -75,14 +76,15 @@ test('a note reloaded mid-typing keeps its text, then makes a study set', async 
   const noteUrl = page.url();
 
   await body.pressSequentially('- **Nucleus**: holds DNA\n- **Membrane**: controls what enters the cell\n');
-  await page.getByRole('button', { name: 'Make a study set' }).click();
+  await pickMore(page, 'Cell parts', 'Make a study set');
 
   await expect(page.getByRole('heading', { name: 'Cell parts', exact: true })).toBeVisible();
 
   // The note now knows its set, and the set is in the library.
   await page.goto(noteUrl);
-  await expect(page.getByRole('button', { name: 'Update study set' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open study set' })).toBeVisible();
+  await page.getByRole('button', { name: 'More for Cell parts', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Update study set' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Open study set' })).toBeVisible();
   await page.goto('/#/library');
   // The note and the set made from it sit side by side in the library.
   await expect(libraryRegion(page).getByText('Cell parts', { exact: true })).toHaveCount(2);
@@ -92,7 +94,7 @@ test('Ask AI saves a whole pack; open its note, then undo just that save', async
   await connectMock(page, 'mock-pack');
 
   await page.goto('/#/ask');
-  await page.getByRole('button', { name: 'Make a full study pack' }).click();
+  await page.getByRole('button', { name: 'Study pack', exact: true }).click();
   await page.getByLabel('Message').fill('Make a full study pack on cells');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('Your pack is ready.')).toBeVisible();

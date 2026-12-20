@@ -56,10 +56,54 @@ async function openAttach(page: Page): Promise<void> {
   await expect(page.getByText('Drop files here')).toBeVisible();
 }
 
-/** Send the quick-make Everything request now the source is attached. */
+/** Ask for a study pack now the source is attached. */
 async function makeEverything(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Everything' }).click();
+  await page.getByRole('button', { name: 'Study pack', exact: true }).click();
 }
+
+test('photos added to a folder are a source: Ask AI opens them, and their text can be read out and studied', async ({ page }) => {
+  await setup(page, 'mock-vision-library');
+  await page.goto('/#/library');
+  await page.getByRole('main').getByRole('button', { name: 'Add sources' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Add sources' });
+  // Two different pictures: the page's own screenshots, so a real browser decodes and resizes them.
+  const board = await page.screenshot({ type: 'jpeg' });
+  const slide = await page.screenshot({ type: 'png', clip: { x: 0, y: 0, width: 300, height: 200 } });
+  await dialog.getByLabel('Source files').setInputFiles([
+    { name: 'IMG_2041.jpg', mimeType: 'image/jpeg', buffer: board },
+    { name: 'whiteboard.png', mimeType: 'image/png', buffer: slide },
+    { name: 'osmosis.md', mimeType: 'text/markdown', buffer: Buffer.from('# Osmosis\n\n- **Osmosis**: water moving across a membrane\n') }
+  ]);
+  await expect(dialog.getByText('1 note and 2 photos')).toBeVisible({ timeout: 15_000 });
+  await dialog.getByLabel('Save in').selectOption({ label: 'New folder…' });
+  await dialog.getByLabel('New folder name').fill('Biology');
+  await dialog.getByLabel('New folder name').press('Enter');
+  await dialog.getByRole('button', { name: 'Add to library' }).click();
+
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { name: 'Biology' })).toBeVisible();
+  await expect(main.getByText('1 note · 2 photos')).toBeVisible();
+  await expect(main.locator('.photo-thumb img')).toHaveCount(2);
+
+  // The whole folder as the source: the model lists it, opens each photo, and gets the pictures.
+  await main.getByRole('button', { name: 'Study folder' }).click();
+  await expect(page.getByText('Whole folder · 1 item · 2 photos')).toBeVisible();
+  await page.getByRole('button', { name: 'Make it with AI' }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('I looked at 2 pictures in that folder.')).toBeVisible({ timeout: 15_000 });
+
+  // Read out, the photos join the folder's study set; after a reload they are still there.
+  await page.getByRole('button', { name: 'Close Ask AI' }).click();
+  await page.getByRole('button', { name: 'Turn into text' }).click();
+  await expect(page.getByText('Text added under 2 photos.')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Whole folder · 3 items')).toBeVisible();
+  await page.goto('/#/library');
+  await page.reload();
+  await page.getByRole('main').getByRole('button', { name: /Biology/ }).first().click();
+  await page.getByRole('button', { name: /IMG 2041/ }).first().click();
+  await expect(page.locator('.note-read img')).toBeVisible();
+  await expect(page.locator('.note-read')).toContainText('makes proteins');
+});
 
 test('photo becomes notes, cards and a quiz in one Ask AI make, and saves', async ({ page }) => {
   await setup(page, 'mock-vision-create');

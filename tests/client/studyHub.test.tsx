@@ -47,6 +47,7 @@ describe('Study hub progress', () => {
         onOpenNoteMode={() => undefined}
         onOpenQuizMode={() => undefined}
         onGoReview={() => undefined}
+        onAddSources={() => undefined}
         onGoAsk={() => undefined}
         onGoHome={() => undefined}
       />
@@ -86,6 +87,7 @@ const hub = (extra: Partial<Parameters<typeof StudyHub>[0]> = {}) =>
       onOpenNoteMode={() => undefined}
       onOpenQuizMode={() => undefined}
       onGoReview={() => undefined}
+        onAddSources={() => undefined}
       onGoAsk={() => undefined}
       onGoHome={() => undefined}
       {...extra}
@@ -131,7 +133,7 @@ describe('Study hub AI box', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Make it with AI' }));
     expect(onAskMake).toHaveBeenCalledWith(expect.objectContaining({
       setId: null,
-      context: { label: 'Cellular respiration (sample)', text: SAMPLE_MARKDOWN }
+      context: { label: 'Cellular respiration', text: SAMPLE_MARKDOWN }
     }));
   });
 });

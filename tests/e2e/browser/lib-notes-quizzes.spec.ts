@@ -278,10 +278,11 @@ test('note: a seeded note becomes a study set from its own page', async ({ page 
   await seedRich(page);
   await page.goto('/#/note/notee2e0002');
   await (await noteSource(page)).fill('- **River**: water flowing downhill\n- **Sea**: where rivers meet the ocean\n- **Rain**: water falling from clouds');
-  await page.getByRole('button', { name: 'Make a study set' }).click();
+  await pickMore(page, 'Geography basics', 'Make a study set');
   await expect(page.getByRole('heading', { name: 'Geography basics', exact: true })).toBeVisible();
   await page.goto('/#/note/notee2e0002');
-  await expect(page.getByRole('button', { name: 'Open study set' })).toBeVisible();
+  await page.getByRole('button', { name: 'More for Geography basics', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Open study set' })).toBeVisible();
 });
 
 test('quiz: taken in order with shuffle off, wrong then right feedback, results list what was missed, missed-only retake', async ({ page }) => {
@@ -482,15 +483,15 @@ test('quiz: delete asks first, then Undo brings it back', async ({ page }) => {
   await expect(library.getByText('Cell quiz', { exact: true })).toBeVisible();
 });
 
-/** Library → New → Quiz, the hand-made path that needs no AI. */
+/** Library → Add → Quiz, the hand-made path that needs no AI. */
 async function newQuizFromLibrary(page: import('@playwright/test').Page): Promise<void> {
   await page.goto('/#/library');
   const main = page.getByRole('main');
-  await main.getByRole('button', { name: 'New', exact: true }).click();
-  await main.getByRole('menu', { name: 'New' }).getByRole('menuitem', { name: 'Quiz', exact: true }).click();
+  await main.getByRole('button', { name: 'Add', exact: true }).click();
+  await main.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: 'Quiz', exact: true }).click();
 }
 
-// A learner without AI can author a quiz: Library → New → Quiz opens
+// A learner without AI can author a quiz: Library → Add → Quiz opens
 // the question editor on one empty question, and the saved quiz plays.
 test('quiz: a learner can start a new quiz by hand, without AI', async ({ page }) => {
   await seedRich(page);

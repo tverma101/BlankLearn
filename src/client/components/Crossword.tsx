@@ -665,7 +665,7 @@ export default function Crossword({ cards, best, onAnswered, onFinish, onRoundDo
     // deleting a previously solved word cannot leave a stale correct review.
     for (const entry of puzzle.entries) onAnswered?.(entry.cardId, validSolvedKeys.has(entry.key) ? 'correct' : 'missed');
     const score = crosswordScore({ solved, revealedLetters, checks, elapsedMs: finalElapsed, calm });
-    setFinal({ score, solved, total: puzzle.entries.length, missedEntries, record: score > (best ?? -1), bestCombo });
+    setFinal({ score, solved, total: puzzle.entries.length, missedEntries, record: score > (best ?? 0), bestCombo });
     setPeek(new Map());
     setPhase('done');
     onFinish?.(score);

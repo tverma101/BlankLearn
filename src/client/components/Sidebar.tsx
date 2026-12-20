@@ -30,10 +30,15 @@ export interface SidebarProps {
   recent: readonly RecentQuiz[];
   totalDue: number;
   reviewOpen: boolean;
+  /** The open set's own page, part of the library. */
   showSet: boolean;
+  /** A study mode or game is on screen. */
+  studying?: boolean;
   apiOnline: boolean | null;
   theme: Theme;
   toggleTheme: () => void;
+  /** Open the Add sources dialog; absent where the screen does not offer it. */
+  onAddSources?: () => void;
   newNote: (folderId?: string | null) => void;
   /** Start a blank presentation; absent where the screen does not offer it. */
   newDeck?: (folderId?: string | null) => void;
@@ -53,7 +58,7 @@ const RAIL_CHATS = 5;
 
 /** The rail: brand, search and five destinations, then recent chats and top-level folders. Items themselves live in the library. */
 export default function Sidebar(props: SidebarProps) {
-  const { railOpen, setRailOpen, closeRailButtonRef, view, homeActive, iconRail, phoneBar = false, folders, itemId, recent, totalDue, reviewOpen, showSet, apiOnline, theme, toggleTheme, newNote, newDeck, newQuiz, newSet, newFolder, notes, quizzes, openSettings, setPaletteOpen, goTo, openFolder } = props;
+  const { railOpen, setRailOpen, closeRailButtonRef, view, homeActive, iconRail, phoneBar = false, folders, itemId, recent, totalDue, reviewOpen, showSet, studying = false, apiOnline, theme, toggleTheme, onAddSources, newNote, newDeck, newQuiz, newSet, newFolder, notes, quizzes, openSettings, setPaletteOpen, goTo, openFolder } = props;
 
   // Recent chats, as in most chat apps. The icon rail and phone bar have no room; Ask AI → History has them all.
   const chatIndex = useChatIndex(!iconRail);
@@ -180,7 +185,7 @@ export default function Sidebar(props: SidebarProps) {
                 <span aria-hidden="true">«</span>
               </button>
             </div>
-            <NewMenu onNote={() => newNote(view === 'folder' ? itemId : null)} onSet={newSet} onFolder={(name) => newFolder(name, view === 'folder' ? itemId : null)} onPresentation={newDeck ? () => newDeck(view === 'folder' ? itemId : null) : undefined} onQuiz={newQuiz ? () => newQuiz(view === 'folder' ? itemId : null) : undefined} />
+            <NewMenu onSources={onAddSources} onNote={() => newNote(view === 'folder' ? itemId : null)} onSet={newSet} onFolder={(name) => newFolder(name, view === 'folder' ? itemId : null)} onPresentation={newDeck ? () => newDeck(view === 'folder' ? itemId : null) : undefined} onQuiz={newQuiz ? () => newQuiz(view === 'folder' ? itemId : null) : undefined} />
             <button
               type="button"
               className="rail-search"
@@ -209,8 +214,8 @@ export default function Sidebar(props: SidebarProps) {
                   <span className="nav-due-word"> due</span>
                 </span>
               ),
-              // Study is one place: the hub, its games and the due review all light it.
-              view === 'study' || view === 'games' || reviewOpen
+              // Study is one place: its page, every mode and game, and the due review all light it.
+              view === 'study' || view === 'games' || reviewOpen || studying
             )}
             {navButton(
               'library',

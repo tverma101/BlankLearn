@@ -24,8 +24,11 @@ import {
   type Folder,
   type FolderColor
 } from '../folders';
-import { createNotes, noteStore, notePreview, noteTitle, type Note } from '../notes';
+import { createNotes, isPhotoOnly, notePicture, noteStore, notePreview, noteTitle, type Note } from '../notes';
 import type { ImportedCardGroup, ImportedNoteFile } from '../importFiles';
+import type { FileDrop } from '../sourceFiles';
+import { folderAndBelow } from '../studyMix';
+import { takeDrop } from '../useFileDrop';
 import { quizStore, type Quiz } from '../quizzes';
 import { deckStore, deckText, type Deck } from '../decks';
 import { activeReviewItems, dueCount, quizDueCount, quizzesDueCount } from '../progress';
@@ -34,24 +37,44 @@ import { loadRecent, type RecentQuiz } from '../recent';
 import { loadProgress } from '../studyStore';
 import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from '../media';
 import { TOP_BOX } from '../../core/review';
-import EmptyState from './EmptyState';
+import { useMediaQuery } from '../appShared';
 import FolderArt, { itemsText } from './FolderArt';
 import FolderPicker from './FolderPicker';
+import NavIcon from './NavIcon';
 import HoverCard, { SetPeek } from './HoverCard';
 import SearchResultsMore, { SEARCH_RESULT_BATCH } from './SearchResultsMore';
 import ImportPanel from './ImportPanel';
 import ItemLead from './ItemRow';
 import { MoreMenu } from './PopMenu';
 import ProgressRing from './ProgressRing';
-import type { Mode } from './StudySet';
-import type { StudyModeId } from '../modes';
 import '../styles/study.css';
 import type { ToastValue } from './Toast';
 import type { ShareableItem } from '../share';
 import '../styles/library.css';
+import '../styles/sources.css';
 
 /** The share panel (and its compressor) loads only when Share link is pressed. */
 const ShareLinkDialog = lazy(() => import('./ShareLink'));
+
+/** Things added together share a time, so a pile of photos falls back to its names: page 2 before page 10. */
+const titleOrder = (a: Item, b: Item) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true });
+const byTitle = (a: Item, b: Item) => titleOrder(a, b) || b.updatedAt - a.updatedAt;
+const newestFirst = (a: Item, b: Item) => b.updatedAt - a.updatedAt || titleOrder(a, b);
+
+/** What the folder's exam link says: the plan in short, or an offer to make one. */
+const examLabel = (folder: Folder): string => {
+  const perDay = folder.examCapacity ? `${folder.examCapacity} reviews a day` : null;
+  if (!folder.examDate) return perDay ?? 'Set exam date';
+  if (!activeExamDate(folder.examDate)) return 'Exam date passed';
+  const day = new Date(`${folder.examDate}T00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return [`Exam ${day}`, perDay].filter(Boolean).join(' · ');
+};
+
+/** "Photo", or how long a scan is. */
+const photoMeta = (note: Note): string => {
+  const pages = mediaIdsIn([note.body]).length;
+  return pages > 1 ? `${pages} pages` : 'Photo';
+};
 
 export type LibraryPageProps = {
   /** Folder on screen; null is the top of the library. */
@@ -59,28 +82,26 @@ export type LibraryPageProps = {
   /** The type an old per-type address (#/notes, #/sets, #/quizzes, #/presentations) asks for; it sets the filter. */
   kindFilter?: Exclude<LibraryFilter, 'all'>;
   sets: readonly RecentQuiz[];
-  openSetId: string | null;
   day: number;
   onOpenFolder: (id: string | null) => void;
   /** The open folder no longer exists: show the library instead, without a step back to it. */
   onFolderGone?: () => void;
   onOpenSet: (id: string) => void;
-  onOpenMode: (id: string, mode: Mode) => void;
+  /** Open the Study page on a set or folder. */
+  onStudySet: (id: string) => void;
+  onStudyFolder: (id: string) => void;
   onOpenNote: (id: string) => void;
   onOpenQuiz: (id: string) => void;
   onOpenDeck: (id: string) => void;
-  /** Study a note or quiz (making its set on first tap); absent hides the row's Study menu for that kind. */
-  onOpenNoteMode?: (note: Note, mode: StudyModeId) => void;
-  onOpenQuizMode?: (quiz: Quiz, mode: StudyModeId) => void;
-  onOpenDeckMode?: (deck: Deck, mode: StudyModeId) => void;
   onNewNote: (folderId: string | null) => void;
   /** Start a blank presentation; absent where the screen does not offer it. */
   onNewDeck?: (folderId: string | null) => void;
   /** Start a quiz by hand, in the open folder. */
   onNewQuiz?: (folderId: string | null) => void;
   onNewSet: (folderId: string | null) => void;
+  /** Open Add sources for a folder, with any files already dropped on it. */
+  onAddSources: (folderId: string | null, drop?: FileDrop) => void;
   onAskAi: (folderId: string | null) => void;
-  onReview: () => void;
   onTrySample: () => void;
   onMoveSets: (ids: readonly string[], folderId: string | null) => void;
   onDeleteSets: (ids: readonly string[]) => void;
@@ -183,7 +204,7 @@ function useOutsideClose(ref: { current: HTMLElement | null }, open: boolean, cl
 }
 
 export default function LibraryPage(props: LibraryPageProps) {
-  const { folderId, sets, openSetId, day, showToast } = props;
+  const { folderId, sets, day, showToast } = props;
   const folders = folderStore.useAll();
   const notes = noteStore.useAll();
   const quizzes = quizStore.useAll();
@@ -227,6 +248,14 @@ export default function LibraryPage(props: LibraryPageProps) {
   useEffect(() => {
     setCapacityFocused(false);
     setCapacityDraft(null);
+  }, [folderId]);
+  /** On a phone the header is one row: search opens from its icon, and the trail is a back button. */
+  const phone = useMediaQuery('(max-width: 640px)');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [examOpen, setExamOpen] = useState(false);
+  useEffect(() => {
+    setSearchOpen(false);
+    setExamOpen(false);
   }, [folderId]);
   const [newOpen, setNewOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
@@ -343,13 +372,13 @@ export default function LibraryPage(props: LibraryPageProps) {
         const byId = new Map(visible.map((i) => [i.id, i]));
         return orderedSets.flatMap((s) => byId.get(s.id) ?? []);
       }
-      return sort === 'az' ? [...visible].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }) || b.updatedAt - a.updatedAt) : [...visible].sort((a, b) => b.updatedAt - a.updatedAt);
+      return sort === 'az' ? [...visible].sort(byTitle) : [...visible].sort(newestFirst);
     }
-    if (sort === 'az') return [...visible].sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }) || b.updatedAt - a.updatedAt);
-    if (sort === 'recent') return [...visible].sort((a, b) => b.updatedAt - a.updatedAt);
+    if (sort === 'az') return [...visible].sort(byTitle);
+    if (sort === 'recent') return [...visible].sort(newestFirst);
     const byId = new Map(visible.map((i) => [i.id, i]));
     const setRows = orderedSets.flatMap((s) => byId.get(s.id) ?? []);
-    const rest = visible.filter((i) => i.kind !== 'set').sort((a, b) => b.updatedAt - a.updatedAt);
+    const rest = visible.filter((i) => i.kind !== 'set').sort(newestFirst);
     return [...setRows, ...rest];
   })();
 
@@ -585,6 +614,8 @@ export default function LibraryPage(props: LibraryPageProps) {
   const dropOnFolder = (event: DragEvent, folderId: string | null) => {
     event.preventDefault();
     setDropOn(null);
+    // Files from the computer go into the folder they were dropped on.
+    if (event.dataTransfer.files?.length) return props.onAddSources(folderId, takeDrop(event.dataTransfer));
     const payload = dropPayload(event);
     dragRef.current = null;
     if (!payload) return;
@@ -633,6 +664,7 @@ export default function LibraryPage(props: LibraryPageProps) {
   };
 
   const newItems: Array<[string, () => void]> = [
+    ['Add sources', () => props.onAddSources(currentId)],
     ['Note', () => props.onNewNote(currentId)],
     ...(props.onNewDeck ? [['Presentation', () => props.onNewDeck!(currentId)] as [string, () => void]] : []),
     ...(props.onNewQuiz ? [['Quiz', () => props.onNewQuiz!(currentId)] as [string, () => void]] : []),
@@ -645,7 +677,7 @@ export default function LibraryPage(props: LibraryPageProps) {
       }
     ],
     ['Ask AI', () => props.onAskAi(currentId)],
-    ['Import', () => props.onImportOpen(true)]
+    ['Import cards', () => props.onImportOpen(true)]
   ];
 
   const focusMenuFirst = (selector: string) => {
@@ -856,7 +888,7 @@ export default function LibraryPage(props: LibraryPageProps) {
       .join(' · ');
   };
   const noteMetaOf = (item: Item): string =>
-    [formatDate(item.updatedAt), item.note ? notePreview(item.note) || null : null, folderMeta(item)].filter(Boolean).join(' · ');
+    [item.note && isPhotoOnly(item.note) ? photoMeta(item.note) : null, formatDate(item.updatedAt), item.note ? notePreview(item.note) || null : null, folderMeta(item)].filter(Boolean).join(' · ');
   const quizMetaOf = (item: Item): string =>
     [
       `${item.quiz?.questions.length ?? 0} question${item.quiz?.questions.length === 1 ? '' : 's'}`,
@@ -871,20 +903,27 @@ export default function LibraryPage(props: LibraryPageProps) {
   const deckMetaOf = (item: Item): string =>
     [`${item.deck?.slides.length ?? 0} slide${item.deck?.slides.length === 1 ? '' : 's'}`, formatDate(item.updatedAt), folderMeta(item)].filter(Boolean).join(' · ');
 
+  /** A folder with notes, photos or sets, in it or in its subfolders, can be studied whole. */
+  const studyFolders = currentFolder ? folderAndBelow(folders, currentFolder.id) : null;
+  const folderStudyable = Boolean(studyFolders && [...sets, ...notes].some((item) => item.folderId && studyFolders.has(item.folderId)));
   const summaryParts: string[] = [];
   const count = (n: number, one: string, many: string) => n > 0 && summaryParts.push(`${n} ${n === 1 ? one : many}`);
   if (currentFolder) {
     const here = allItems.filter((item) => item.folderId === currentFolder.id);
     count(here.filter((item) => item.kind === 'set').length, 'set', 'sets');
-    count(here.filter((item) => item.kind === 'note').length, 'note', 'notes');
+    count(here.filter((item) => item.note && !notePicture(item.note)).length, 'note', 'notes');
+    count(here.filter((item) => item.note && notePicture(item.note)).length, 'photo', 'photos');
     count(here.filter((item) => item.kind === 'quiz').length, 'quiz', 'quizzes');
     count(here.filter((item) => item.kind === 'deck').length, 'presentation', 'presentations');
-  } else if (sets.length) summaryParts.push(`${sets.length} ${sets.length === 1 ? 'set' : 'sets'} in this browser`);
-  else if (totalItems) summaryParts.push(`${totalItems} ${totalItems === 1 ? 'item' : 'items'} in this browser`);
-  if (!currentFolder && sets.length && notes.length) summaryParts.push(`${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`);
-  if (!currentFolder && sets.length && quizzes.length) summaryParts.push(`${quizzes.length} ${quizzes.length === 1 ? 'quiz' : 'quizzes'}`);
-  if (!currentFolder && sets.length && decks.length) summaryParts.push(`${decks.length} ${decks.length === 1 ? 'presentation' : 'presentations'}`);
-  if (!currentFolder && sets.length) summaryParts.push(`${totalDue} due today`, `${setsMemorized} memorized`);
+  } else {
+    const photos = notes.filter((note) => notePicture(note)).length;
+    count(notes.length - photos, 'note', 'notes');
+    count(photos, 'photo', 'photos');
+    count(sets.length, 'set', 'sets');
+    count(quizzes.length, 'quiz', 'quizzes');
+    count(decks.length, 'presentation', 'presentations');
+    if (sets.length) summaryParts.push(`${totalDue} due today`, `${setsMemorized} memorized`);
+  }
 
   const shownFoldersVisible = effTab === 'all' || !searching ? shownFolders : [];
   const renderedFolders = searching ? shownFoldersVisible.slice(0, searchLimit) : shownFoldersVisible;
@@ -895,9 +934,31 @@ export default function LibraryPage(props: LibraryPageProps) {
   const visibleSetIds = new Set(visibleSets.map((s) => s.id));
   const selectedSets = sets.filter((s) => selected.includes(s.id) && (!searching || visibleSetIds.has(s.id)));
 
+  const parentFolder = path.at(-2);
+  const canSearch = totalItems > 3 || folders.length > 0 || searching;
+  const showSearch = searching || (searchOpen && canSearch);
+  const studyButton = currentFolder && folderStudyable && (
+    <button
+      type="button"
+      className="btn btn-outline"
+      onClick={() => props.onStudyFolder(currentFolder.id)}
+    >
+      Study folder
+    </button>
+  );
+  const sortSelect = (
+    <select className="model-picker" aria-label="Sort" value={sort} onChange={(event) => setSort(event.target.value as LibrarySort)}>
+      {LIBRARY_SORTS.map(([id, label]) => (
+        <option key={id} value={id}>
+          {label}
+        </option>
+      ))}
+    </select>
+  );
+
   return (
     <section className="library lib-page" aria-labelledby="library-heading">
-      {currentFolder && (
+      {currentFolder && !phone && (
         <nav
           className={`crumb lib-crumb${dropOn === '__top__' ? ' is-drop' : ''}`}
           aria-label="Breadcrumb"
@@ -930,16 +991,39 @@ export default function LibraryPage(props: LibraryPageProps) {
           </ol>
         </nav>
       )}
-      <div className="page-head-row">
+      <div className="page-head-row lib-head">
+        {phone && currentFolder && (
+          <button type="button" className="icon-more lib-back" aria-label={`Back to ${parentFolder?.name ?? 'Library'}`} onClick={() => props.onOpenFolder(parentFolder?.id ?? null)}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+          </button>
+        )}
         <h2 id="library-heading" className="page-title" tabIndex={-1}>
           {currentFolder?.name ?? 'Library'}
         </h2>
         <div className="page-tools lib-tools">
-          {totalDue > 0 && (
-            <button type="button" className="btn btn-link" onClick={props.onReview}>
-              Review {totalDue} due
+          {phone && canSearch && (
+            <button
+              type="button"
+              className="icon-more"
+              aria-label={showSearch ? 'Close search' : 'Search'}
+              aria-expanded={showSearch}
+              onClick={() => {
+                if (showSearch) changeSearch('');
+                setSearchOpen(!showSearch);
+              }}
+            >
+              <NavIcon name="search" />
             </button>
           )}
+          {phone && totalItems > 1 && (
+            <label className="icon-more lib-sort-icon">
+              <NavIcon name="sort" />
+              {sortSelect}
+            </label>
+          )}
+          {!phone && studyButton}
           <span className="lib-new-wrap" ref={newMenuRef}>
             <button
               ref={newButtonRef}
@@ -960,14 +1044,15 @@ export default function LibraryPage(props: LibraryPageProps) {
                 }
               }}
             >
-              New
+              <NavIcon name="new" />
+              Add
               <span className="pop-caret" aria-hidden="true" />
             </button>
             {newOpen && (
               <span
                 className="lib-menu lib-new-menu"
                 role="menu"
-                aria-label="New"
+                aria-label="Add"
                 data-new-menu=""
                 onKeyDown={(event) => menuKeys(event, () => setNewOpen(false), () => newButtonRef.current?.focus())}
               >
@@ -989,14 +1074,20 @@ export default function LibraryPage(props: LibraryPageProps) {
               </span>
             )}
           </span>
-          <button type="button" className="btn btn-outline" aria-expanded={props.importOpen} onClick={() => props.onImportOpen(!props.importOpen)}>
-            Import set
-          </button>
         </div>
       </div>
-      {summaryParts.length > 0 && <p className="meta set-meta">{summaryParts.join(' · ')}</p>}
-      {currentFolder && (
-        <div className="exam-plan lib-exam-plan" aria-label="Folder exam plan">
+      {(summaryParts.length > 0 || currentFolder) && (
+        <div className="meta set-meta lib-meta">
+          {summaryParts.length > 0 && <span>{summaryParts.join(' · ')}</span>}
+          {currentFolder && (
+            <button type="button" className="btn btn-link" aria-expanded={examOpen} aria-controls="lib-exam-plan" onClick={() => setExamOpen(!examOpen)}>
+              {examLabel(currentFolder)}
+            </button>
+          )}
+        </div>
+      )}
+      {currentFolder && examOpen && (
+        <div id="lib-exam-plan" className="exam-plan lib-exam-plan" role="group" aria-label="Folder exam plan">
           <div className="exam-controls">
             <label>
               Folder exam date
@@ -1049,7 +1140,7 @@ export default function LibraryPage(props: LibraryPageProps) {
       {props.importOpen && (
         <ImportPanel
           askTitle
-          actionLabel={(n) => `Create set with ${n} ${n === 1 ? 'card' : 'cards'}`}
+          actionLabel={(n) => (n ? `Create set with ${n} ${n === 1 ? 'card' : 'cards'}` : 'Create set')}
           onImport={(pairs, title) => props.onImportSet(pairs, title, currentId)}
           onImportMany={props.onImportGroups ? (groups) => props.onImportGroups?.(groups, currentId) : undefined}
           onImportNotes={(notes: ImportedNoteFile[]) => {
@@ -1111,9 +1202,9 @@ export default function LibraryPage(props: LibraryPageProps) {
           </button>
         </div>
       )}
-      {(totalItems > 1 || folders.length > 0 || searching) && (
+      {(phone ? showSearch : totalItems > 1 || folders.length > 0 || searching) && (
         <div className="library-search lib-search">
-          {(totalItems > 3 || folders.length > 0 || searching) && (
+          {canSearch && (
             <>
               <label className="sr-only" htmlFor="library-search">
                 Search library
@@ -1124,6 +1215,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                 type="search"
                 value={search}
                 placeholder="Search titles and notes"
+                autoFocus={phone && searchOpen}
                 onChange={(event) => changeSearch(event.target.value)}
               />
               {searching && (
@@ -1133,16 +1225,10 @@ export default function LibraryPage(props: LibraryPageProps) {
               )}
             </>
           )}
-          {totalItems > 1 && (
+          {!phone && totalItems > 1 && (
             <label className="sort-pick">
               <span className="meta">Sort</span>
-              <select className="model-picker" value={sort} onChange={(event) => setSort(event.target.value as LibrarySort)}>
-                {LIBRARY_SORTS.map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+              {sortSelect}
             </label>
           )}
         </div>
@@ -1189,55 +1275,37 @@ export default function LibraryPage(props: LibraryPageProps) {
         </ul>
       )}
       {libraryEmpty ? (
-        <EmptyState
-          icon="library"
-          title="Nothing saved yet"
-          actions={
-            <>
-              <button type="button" className="btn btn-primary" onClick={() => props.onNewSet(null)}>
-                Make a set
-              </button>
-              <button type="button" className="btn btn-outline" onClick={() => props.onNewNote(null)}>
-                New note
-              </button>
-              {props.onNewDeck && (
-                <button type="button" className="btn btn-outline" onClick={() => props.onNewDeck!(null)}>
-                  New presentation
-                </button>
-              )}
-              <button type="button" className="btn btn-outline" onClick={props.onTrySample}>
-                Try the sample
-              </button>
-            </>
-          }
-        >
-          Sets you make are kept in this browser, with their progress. Notes and quizzes live here too. You can also import cards from a
-          spreadsheet, Quizlet or Anki.
-        </EmptyState>
+        <div className="source-invite">
+          <h3>Nothing saved yet</h3>
+          <p>Drop in all your notes at once: PDFs, slides, photos, Word files, a whole folder, or cards from Quizlet and Anki. It all stays in this browser.</p>
+          <div className="btn-row">
+            <button type="button" className="btn btn-primary" onClick={() => props.onAddSources(null)}>
+              Add sources
+            </button>
+            <button type="button" className="btn btn-outline" onClick={() => props.onNewNote(null)}>
+              New note
+            </button>
+            <button type="button" className="btn btn-outline" onClick={props.onTrySample}>
+              Try the sample
+            </button>
+          </div>
+        </div>
       ) : currentId && !searching && shownFoldersVisible.length === 0 && shown.length === 0 ? (
-        <EmptyState
-          icon="library"
-          title="Nothing here yet"
-          actions={
-            <>
-              <button type="button" className="btn btn-primary" onClick={() => props.onNewNote(currentId)}>
-                New note
-              </button>
-              <button type="button" className="btn btn-outline" onClick={() => props.onNewSet(currentId)}>
-                New set
-              </button>
-              {props.onNewDeck && (
-                <button type="button" className="btn btn-outline" onClick={() => props.onNewDeck!(currentId)}>
-                  New presentation
-                </button>
-              )}
-            </>
-          }
-        >
-          Notes, sets and quizzes you put in {currentFolder?.name} will show up here.
-        </EmptyState>
+        <div className="source-invite">
+          <h3>Nothing here yet</h3>
+          <p>Drop in everything for {currentFolder?.name}: PDFs, slides, photos, Word files or a whole folder.</p>
+          <div className="btn-row">
+            <button type="button" className="btn btn-primary" onClick={() => props.onAddSources(currentId)}>
+              Add sources
+            </button>
+            <button type="button" className="btn btn-outline" onClick={() => props.onNewNote(currentId)}>
+              New note
+            </button>
+          </div>
+        </div>
       ) : (
         <>
+          {phone && !searching && studyButton && <div className="lib-study">{studyButton}</div>}
           {renderedItems.length > 0 && (
             <ul className="item-list">
               {renderedItems.map((item) => {
@@ -1246,7 +1314,6 @@ export default function LibraryPage(props: LibraryPageProps) {
                 const mastered = progress ? Object.values(progress.mastery).filter((level) => level === 3).length : 0;
                 const due = progress ? dueCount(progress, day) : 0;
                 const ticked = isSet && selected.includes(item.id);
-                const isOpen = isSet && item.id === openSetId;
                 const key = `${item.kind}-${item.id}`;
                 const meta = item.kind === 'set' ? setMeta(item) : item.kind === 'note' ? noteMetaOf(item) : item.kind === 'deck' ? deckMetaOf(item) : quizMetaOf(item);
                 const ring = isSet && progress?.cardCount ? <ProgressRing value={mastered} max={progress.cardCount} /> : null;
@@ -1255,8 +1322,9 @@ export default function LibraryPage(props: LibraryPageProps) {
                     kind={item.kind}
                     title={item.title}
                     meta={meta}
+                    photo={item.note && notePicture(item.note)}
                     extra={ring}
-                    go={isOpen ? 'Resume' : item.kind === 'quiz' ? 'Take quiz' : item.kind === 'deck' ? 'Present' : 'Open'}
+                    go={item.kind === 'quiz' ? 'Take quiz' : item.kind === 'deck' ? 'Present' : 'Open'}
                     onOpen={() =>
                       item.kind === 'set'
                         ? props.onOpenSet(item.id)
@@ -1304,7 +1372,7 @@ export default function LibraryPage(props: LibraryPageProps) {
                               progress.testBest === null ? null : `test best ${progress.testBest}%`,
                               `saved ${formatDate(item.updatedAt)}`
                             ].filter((f): f is string => Boolean(f))}
-                            onMode={(mode) => props.onOpenMode(item.id, mode)}
+                            onStudy={() => props.onStudySet(item.id)}
                           />
                         }
                       >

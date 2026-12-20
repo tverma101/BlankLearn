@@ -15,6 +15,7 @@ import { parseSettings, SETTINGS_KEY } from '../../src/client/settings';
 import { loadProgress } from '../../src/client/studyStore';
 import type { QuizQuestion } from '../../src/client/quizzes';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
+import { goToMode } from './studyPage';
 import { makeGenerateResponse } from './fixtures';
 
 const KEY = 'sk-test-abcdef1234567890';
@@ -567,7 +568,7 @@ describe('undo in the app (AI-6)', () => {
     render(<App />);
     fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: NOTES } });
     fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
-    fireEvent.click(await screen.findByRole('button', { name: /^Fill in blanks/ }));
+    await goToMode('Fill in blanks');
     await screen.findByLabelText('Blank 1');
     fireEvent.keyDown(window, { key: 'j', metaKey: true });
     await screen.findByLabelText('Message');

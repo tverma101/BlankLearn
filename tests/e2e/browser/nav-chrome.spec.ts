@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectNoHorizontalScroll, waitForWindowKeydown, watchWindowKeydown } from './helpers';
+import { expectNoHorizontalScroll, goStudy, studyTile, waitForWindowKeydown, watchWindowKeydown } from './helpers';
 import { BIG_SET_ID, DECK_ID, NOTE_ID, QUIZ_ID, seedGamesLibrary, stubAudio } from './games-helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
@@ -31,10 +31,11 @@ test('an open set is reached through Library and the breadcrumb, not a floating 
   await page.goto(`/#/set/${BIG_SET_ID}/match`);
   const rail = page.getByRole('navigation', { name: 'Main' });
   await expect(rail.getByRole('button', { name: /Botany cards/ })).toHaveCount(0);
-  // The set's page lights Library, and the breadcrumb leads back to the set.
-  await expect(rail.getByRole('button', { name: /^Library/ })).toHaveAttribute('aria-current', 'page');
+  // A game lights Study, and the breadcrumb leads to the set's own page in Library.
+  await expect(rail.getByRole('button', { name: 'Study', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('button', { name: 'Botany cards' }).click();
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
+  await expect(rail.getByRole('button', { name: /^Library/ })).toHaveAttribute('aria-current', 'page');
 });
 
 test('theme toggle, collapse and expand the rail, and the focus timer', async ({ page }) => {
@@ -86,9 +87,9 @@ test('command palette: Go-to entries, Play entries and the typed set mode', asyn
   await expect(page).toHaveURL(/#\/study$/);
 
   await page.getByRole('button', { name: 'Go to…' }).click();
-  await box.fill('Play Memory');
+  await box.fill('Play Match');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/memory$`));
+  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/match$`));
 
   await page.keyboard.press('Control+K');
   await box.fill('Botany cards crossword');
@@ -161,13 +162,14 @@ test('the Progress tab title matches the Progress screen name', async ({ page })
   await expect(page).toHaveTitle('Progress · BlankLearn');
 });
 
-test('a Library row opens its set, and the set page opens each mode', async ({ page }) => {
+test('a Library row opens its set, and its Study button leads to each mode', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto('/#/library');
   await page.getByRole('button', { name: /Botany cards/ }).first().click();
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
-  await page.getByRole('main').getByRole('navigation', { name: 'Games' }).getByRole('button', { name: /^Memory\b/ }).click();
-  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/memory$`));
+  await goStudy(page);
+  await studyTile(page, 'Match').click();
+  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/match$`));
 });
 
 test('accessibility smoke: one page title, landmarks and named focus after Tab', async ({ page }) => {
@@ -234,16 +236,16 @@ test.describe('phone chrome', () => {
     await expect(start).toBeVisible();
     expect(await centerHits(start)).toBe(true);
     await start.click();
-    await expect(page).toHaveURL(/#\/set\/sample000$/);
+    await expect(page).toHaveURL(/#\/study$/);
 
-    await page.getByRole('button', { name: /Assemble/ }).click();
+    await studyTile(page, 'Assemble').click();
     await page.getByRole('button', { name: 'Start round' }).click();
-    const check = page.getByRole('button', { name: 'Check assembly' });
-    await expect(check).toBeVisible();
-    expect(await centerHits(check)).toBe(true);
+    const hint = page.getByRole('button', { name: 'Hint' });
+    await expect(hint).toBeVisible();
+    expect(await centerHits(hint)).toBe(true);
   });
 
-  test('Memory is playable by tap at phone width', async ({ page }) => {
+  test('Match with the tiles face down is playable by tap at phone width', async ({ page }) => {
     await seedGamesLibrary(page);
     await page.goto(`/#/set/${BIG_SET_ID}/memory`);
     await page.getByRole('button', { name: 'Start game' }).click();

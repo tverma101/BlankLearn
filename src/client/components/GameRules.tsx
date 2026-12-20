@@ -11,14 +11,13 @@ import { pauseGames } from './useVisibleInterval';
  * (the round's clock stops while they are open).
  */
 
-export type RulesGameId = 'match' | 'memory' | 'truefalse' | 'crossword' | 'assemble';
+export type RulesGameId = 'match' | 'truefalse' | 'crossword' | 'assemble';
 
 const RULES: Record<RulesGameId, readonly ReactNode[]> = {
-  match: ['Tap a term, then the definition that goes with it.', 'Clear every pair as fast as you can.', 'A wrong pair adds one second to your time.'],
-  memory: [
-    'Flip two tiles at a time to find a term and its definition.',
-    'Tiles that do not match flip back over.',
-    'Clear the board in as few moves as you can. With Timer on, try to beat your best time.'
+  match: [
+    'Tap a term, then the definition that goes with it. Clear every pair.',
+    'Face down is the harder way to play: flip two tiles at a time, and a wrong pair turns back over.',
+    'With Timer on, try to beat your best time. Face up, a wrong pair adds one second.'
   ],
   truefalse: [
     'Each claim pairs a term with a definition. Decide if the definition really belongs to it.',
@@ -37,10 +36,10 @@ const RULES: Record<RulesGameId, readonly ReactNode[]> = {
     'A word you finish without help scores 100.'
   ],
   assemble: [
-    'Read the definition, then put the pieces of its term in the right order.',
-    'Tap or drag a piece onto the rail. Tap a placed piece to send it back.',
-    'Later cards mix in decoy pieces that do not belong.',
-    'Two wrong tries show the answer and send the card to Review.'
+    'Read the definition, then put the pieces of its term in order. Tap, type or drag them; tap a placed piece to send it back.',
+    'The last piece checks your answer. After a wrong try, the right pieces stay put.',
+    'A second wrong try shows the answer and sends the card to Review.',
+    'Later cards mix in pieces that do not belong. Stuck? One hint a card, for half the points.'
   ]
 };
 
@@ -153,7 +152,7 @@ export function GameRulesDialog({ game, onStart, startLabel = 'Start', onClose, 
 type StartProps = {
   game: RulesGameId;
   onStart: () => void;
-  /** Leave the game for the set's home. Without it the rules always show before a round, with no Back. */
+  /** Leave the game for the Study page. Without it the rules always show before a round, with no Back. */
   onExit?: () => void;
   startLabel?: string;
   best?: string | null;

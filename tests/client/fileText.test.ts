@@ -253,8 +253,8 @@ describe('PDF text (PRD-1 phase 2)', () => {
   });
 
   it('rejects oversized documents by size before reading them', async () => {
-    const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'huge.pdf');
-    expect(await readNotesFile(big)).toEqual({ error: 'huge.pdf is 10.0 MB; the limit for .pdf files is 10 MB.' });
+    const big = new File([new Uint8Array(50 * 1024 * 1024 + 1)], 'huge.pdf');
+    expect(await readNotesFile(big)).toEqual({ error: 'huge.pdf is 50.0 MB; the limit for .pdf files is 50 MB.' });
   });
 });
 

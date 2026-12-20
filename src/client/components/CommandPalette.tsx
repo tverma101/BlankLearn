@@ -27,8 +27,8 @@ const fold = (s: string) =>
 /**
  * Commands containing every typed word (in label, group or keywords). Labels
  * that match the query come first (exact, then starting with it, then holding
- * every word), so "Play Memory" picks that command over Games, whose keywords
- * also mention memory. Ties keep their given order.
+ * every word), so "Play Match" picks that command over Games, whose keywords
+ * also mention match. Ties keep their given order.
  */
 export function filterCommands(commands: readonly Command[], query: string): Command[] {
   const phrase = fold(query).trim().replace(/\s+/g, ' ');

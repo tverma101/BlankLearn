@@ -35,7 +35,7 @@ describe('scanned PDFs as pictures (issue #294)', () => {
 
   it('refuses a scan longer than the page cap, before rendering', async () => {
     await expect(renderScannedPdf(new Uint8Array([1]), { name: 'long.pdf', load: async () => fakeDoc(MAX_SCAN_PAGES + 1) })).rejects.toThrow(
-      `“long.pdf” has ${MAX_SCAN_PAGES + 1} pages. A scan can send at most ${MAX_SCAN_PAGES} pages as pictures at a time; split it first.`
+      `“long.pdf” has ${MAX_SCAN_PAGES + 1} pages. Only ${MAX_SCAN_PAGES} scanned pages can be used at once; split it first.`
     );
   });
 

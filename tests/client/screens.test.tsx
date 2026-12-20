@@ -15,6 +15,7 @@ import { FEEDBACK_MARKDOWN as SAMPLE_MARKDOWN } from '../fixtures/feedbackNotes'
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { persist, resetSaveHealth } from '../../src/client/saveHealth';
 import { applyCardEdits, extractCards } from '../../src/core/facts';
+import { goToMode } from './studyPage';
 import { makeGenerateResponse } from './fixtures';
 import { pickAsk, pickMore } from './moreMenu';
 
@@ -79,7 +80,7 @@ function saveSet(notes: string) {
 
 /** A new set opens on its home; go on to its blanks. */
 async function openBlanks() {
-  fireEvent.click(await screen.findByRole('button', { name: /^Fill in blanks/ }));
+  await goToMode('Fill in blanks');
 }
 
 beforeEach(() => {
@@ -140,10 +141,10 @@ describe('dashboard', () => {
     expect(stat('7-day accuracy')).toBe('80%');
     expect(dash.getByRole('progressbar', { name: 'Daily goal' }).getAttribute('aria-valuenow')).toBe('6');
     expect(dash.getByRole('button', { name: /Review 1 due card/ })).toBeTruthy();
-    // The set's row opens the set's home.
+    // The set's row opens the set's page.
     fireEvent.click(dash.getByRole('button', { name: titleFromMarkdown(NOTES) }));
-    await screen.findByRole('navigation', { name: 'Study modes' });
-    // The address follows once the set's notes are known, which can be a render after the home appears.
+    await screen.findByRole('button', { name: 'Edit notes' });
+    // The address follows once the set's notes are known, which can be a render after the page appears.
     await waitFor(() => expect(location.hash).toBe(`#/set/${id}`));
   });
 
@@ -1094,7 +1095,7 @@ describe('Ask AI makes (quick-make, replacing Make with AI)', () => {
     keyNowhereButMemory(calls);
   });
 
-  it('a quick-make chip makes flashcards from the typed topic and the reply card saves them', async () => {
+  it('a start tile makes flashcards from the typed topic and the reply card saves them', async () => {
     const calls = installFetch();
     history.replaceState(null, '', '/#/ask');
     render(<App />);
@@ -1102,7 +1103,7 @@ describe('Ask AI makes (quick-make, replacing Make with AI)', () => {
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'cell transport' } });
     aiReply =
       'Here are your cards.\n\n```cards\nOsmosis | water crossing a membrane\nDiffusion | spreading from high to low concentration\n```';
-    fireEvent.click(within(screen.getByRole('group', { name: 'Make something' })).getByRole('button', { name: 'Flashcards' }));
+    fireEvent.click(within(screen.getByRole('list', { name: 'Start with' })).getByRole('button', { name: 'Flashcards' }));
     const sentRow = document.querySelector('.chat-msg.is-user');
     expect(sentRow?.textContent).toContain('cell transport');
     expect(sentRow?.textContent).toContain('Flashcards');
@@ -1125,7 +1126,7 @@ describe('Ask AI makes (quick-make, replacing Make with AI)', () => {
     pickAsk('Make something from it');
     await connectOpenAi();
     expect(await screen.findByText('Note: Cells')).toBeTruthy();
-    expect(screen.getByRole('group', { name: 'Make something' })).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Start with' })).toBeTruthy();
     // Nothing was sent: the dock is open, still on the note's address.
     expect(location.hash).toBe(`#/note/${note.id}`);
   });

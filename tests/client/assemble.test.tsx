@@ -336,6 +336,13 @@ function placeCorrect(cards: readonly StudyCard[]): StudyCard {
   return asked;
 }
 
+/** Fill only the slots that are still empty, with the right pieces. */
+function placeMissing(cards: readonly StudyCard[]): void {
+  const tokens = tokenizeTerm(currentCard(cards).term);
+  const empty = Array.from(document.querySelectorAll<HTMLElement>('.assemble-slot')).map((slot) => Number(slot.dataset.slot));
+  for (const slot of empty) fireEvent.click(benchTileWithText(tokens[slot]!.text));
+}
+
 /** Tap the bench pieces in reverse order (every test term reads differently backwards). */
 function placeReversed(cards: readonly StudyCard[]): StudyCard {
   const asked = currentCard(cards);
@@ -352,7 +359,6 @@ const advanceTimers = (ms: number) =>
 /** Run any feedback pause (correct/reveal 20ms here, wrong pop-back 12ms). */
 const settleFeedback = () => advanceTimers(30);
 const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-const retry = () => fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
 describe('Assemble component', () => {
   beforeEach(() => {
@@ -388,8 +394,7 @@ describe('Assemble component', () => {
 
     placeCorrect(chemCards);
     expect(railLabel()).toContain(`${tokenizeTerm(asked.term).length} of ${tokenizeTerm(asked.term).length} pieces placed`);
-    // Enter on the full rail checks it.
-    fireEvent.keyDown(railButtons()[0]!, { key: 'Enter' });
+    // The last piece checks the answer by itself.
     expect(screen.getByText('Assembled! +100 points.')).toBeTruthy();
     expect(document.querySelector('.assemble-rail')?.classList.contains('is-correct')).toBe(true);
     expect(onAnswered).not.toHaveBeenCalled();
@@ -408,33 +413,31 @@ describe('Assemble component', () => {
     startRound();
     expect(screen.getByRole('progressbar', { name: 'Time left in this round' })).toBeTruthy();
     placeCorrect(chemCards);
-    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
     // nowMs never moved, so the full 50-point bonus lands.
     expect(screen.getByText('Assembled! +150 points.')).toBeTruthy();
     settleFeedback();
     expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
   });
 
-  it('waits for Try again in calm mode, then scores a second try at 50', () => {
+  it('sends only the wrong pieces back after a wrong try, then scores a second try at 50', () => {
     const onAnswered = vi.fn();
     renderGame(chemCards, { reducedMotion: true, onAnswered });
     startRound();
 
     placeReversed(chemCards);
-    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
-    expect(screen.getByText(/Not quite — the highlighted pieces are out of place/)).toBeTruthy();
-    expect(document.querySelectorAll('.assemble-rail-tile.is-wrong').length).toBeGreaterThan(0);
+    expect(screen.getByRole('status').textContent).toMatch(/Not quite/);
+    const wrong = document.querySelectorAll('.assemble-rail-tile.is-wrong').length;
+    const right = document.querySelectorAll('.assemble-rail-tile.is-right').length;
+    expect(wrong).toBeGreaterThan(0);
     expect(onAnswered).not.toHaveBeenCalled();
 
-    advanceTimers(5_000);
+    settleFeedback();
+    // The right pieces stay in their slots; only the wrong ones are back on the bench.
+    expect(railButtons()).toHaveLength(right);
+    expect(benchButtons()).toHaveLength(wrong);
     expect(screen.getByText(/Not quite/)).toBeTruthy();
-    retry();
-    expect(railButtons()).toHaveLength(0);
-    expect(benchButtons().length).toBeGreaterThan(0);
-    expect(screen.queryByText(/Not quite/)).toBeNull();
 
-    placeCorrect(chemCards);
-    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
+    placeMissing(chemCards);
     expect(screen.getByText('Assembled! +50 points.')).toBeTruthy();
     expect(onAnswered).not.toHaveBeenCalled();
     next();
@@ -446,11 +449,14 @@ describe('Assemble component', () => {
     renderGame(chemCards, { reducedMotion: true, onAnswered });
     startRound();
     const asked = placeReversed(chemCards);
-    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
-    retry();
+    settleFeedback();
 
-    placeReversed(chemCards);
-    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
+    while (benchButtons().length > 0 && !screen.queryByText(/The answer was/)) {
+      const tokens = tokenizeTerm(asked.term);
+      const slot = Number(document.querySelector<HTMLElement>('.assemble-slot')!.dataset.slot);
+      const wrong = benchButtons().find((b) => b.textContent !== tokens[slot]!.text) ?? benchButtons()[0]!;
+      fireEvent.click(wrong);
+    }
     expect(screen.getByText(`The answer was: ${asked.term}`)).toBeTruthy();
     expect(railButtons().map((b) => b.textContent).join('')).toBe(asked.term);
     expect(onAnswered).toHaveBeenCalledTimes(1);
@@ -471,9 +477,9 @@ describe('Assemble component', () => {
     expect(railButtons().map((b) => b.textContent).join('')).toBe(asked.term);
     expect(onAnswered).toHaveBeenCalledTimes(1);
     expect(onAnswered).toHaveBeenCalledWith(asked.id, 'missed');
-    // Locked during the reveal: another press records nothing more.
-    fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
-    expect(onAnswered).toHaveBeenCalledTimes(1);
+    // Nothing left to press but Next.
+    expect(screen.queryByRole('button', { name: 'Show answer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Hint' })).toBeNull();
     advanceTimers(5_000);
     expect(screen.getByText(`The answer was: ${asked.term}`)).toBeTruthy();
     expect(screen.getByText(/Card 1 \/ 4/)).toBeTruthy();
@@ -570,8 +576,11 @@ describe('Assemble component', () => {
   });
 
   it('does not swallow a deliberate click after a drag-reorder or drag-return', () => {
-    renderGame(chemCards, { reducedMotion: true });
+    // Five pieces, so three can be placed without filling (and checking) the answer.
+    const longTerms = [card('photo', 'Photosynthesis', 'plants'), card('mito', 'Mitochondrion', 'energy'), card('chloro', 'Chlorophyllase', 'enzyme')];
+    renderGame(longTerms, { reducedMotion: true });
     startRound();
+    expect(benchButtons().length).toBeGreaterThan(3);
     for (let count = 0; count < 3; count += 1) fireEvent.click(benchButtons()[0]!);
     expect(railButtons()).toHaveLength(3);
 
@@ -620,16 +629,14 @@ describe('Assemble component', () => {
     next();
 
     placeCorrect(threeChemCards);
-    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
     next();
 
     placeCorrect(threeChemCards);
-    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
     next();
 
     expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
     expect(document.querySelector('.display-num')?.textContent).toBe('200');
-    expect(screen.getByText('New best score.')).toBeTruthy();
+    expect(screen.getByText('New best score')).toBeTruthy();
     expect(screen.getByText(/2 of 3 assembled · 67% accuracy/)).toBeTruthy();
     const missedList = document.querySelector('.assemble-missed');
     expect(missedList?.textContent).toContain(missedAsked.term);
@@ -702,9 +709,9 @@ describe('Assemble component', () => {
 
   it('clamps a long definition with a way to read it all', () => {
     const longCards = [
-      card('a', 'Alpha', 'Alpha is the first letter of the Greek alphabet and is used in many science classes to name the brightest star in a constellation, observed from farms and gardens across the whole northern hemisphere on clear winter nights'),
-      card('b', 'Beta', 'Beta is the second letter of the Greek alphabet and is used in many science classes to name the second brightest star in a constellation, observed from farms and gardens across the whole northern hemisphere on clear winter nights'),
-      card('c', 'Gamma', 'Gamma is the third letter of the Greek alphabet and is used in many science classes to name the third brightest star in a constellation, observed from farms and gardens across the whole northern hemisphere on clear winter nights')
+      card('a', 'Alpha', 'Alpha is the first letter of the Greek alphabet and is used in many science classes to name the brightest star in a constellation, observed from farms and gardens across the whole northern hemisphere on clear winter nights, which is why it turns up in so many old sailing charts and farming calendars'),
+      card('b', 'Beta', 'Beta is the second letter of the Greek alphabet and is used in many science classes to name the second brightest star in a constellation, observed from farms and gardens across the whole northern hemisphere on clear winter nights, which is why it turns up in so many old sailing charts and farming calendars'),
+      card('c', 'Gamma', 'Gamma is the third letter of the Greek alphabet and is used in many science classes to name the third brightest star in a constellation, observed from farms and gardens across the whole northern hemisphere on clear winter nights, which is why it turns up in so many old sailing charts and farming calendars')
     ];
     renderGame(longCards, { reducedMotion: true });
     startRound();
@@ -715,6 +722,51 @@ describe('Assemble component', () => {
     fireEvent.click(toggle);
     expect(definition.classList.contains('is-clamped')).toBe(false);
     expect(screen.getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('a hint places one right piece, once a card, and the card is then worth 50', () => {
+    renderGame(chemCards, { reducedMotion: true });
+    startRound();
+    const asked = currentCard(chemCards);
+    fireEvent.click(screen.getByRole('button', { name: 'Hint' }));
+    expect(railButtons()).toHaveLength(1);
+    expect(railButtons()[0]?.textContent).toBe(tokenizeTerm(asked.term)[0]!.text);
+    expect(railButtons()[0]?.classList.contains('is-right')).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Hint' }).disabled).toBe(true);
+    placeMissing(chemCards);
+    expect(screen.getByText('Assembled! +50 points.')).toBeTruthy();
+  });
+
+  it('a right piece the learner takes out is not green when it goes back in', () => {
+    renderGame(chemCards, { reducedMotion: true });
+    startRound();
+    fireEvent.click(screen.getByRole('button', { name: 'Hint' }));
+    fireEvent.click(railButtons()[0]!);
+    expect(railButtons()).toHaveLength(0);
+    fireEvent.click(document.activeElement as HTMLButtonElement);
+    expect(railButtons()).toHaveLength(1);
+    expect(railButtons()[0]?.classList.contains('is-right')).toBe(false);
+  });
+
+  it('typing a piece places it, and modifier keys are left to the browser', () => {
+    renderGame(chemCards, { reducedMotion: true });
+    startRound();
+    const first = tokenizeTerm(currentCard(chemCards).term)[0]!.text;
+    fireEvent.keyDown(benchButtons()[0]!, { key: first[0]!, metaKey: true });
+    expect(railButtons()).toHaveLength(0);
+    fireEvent.keyDown(benchButtons()[0]!, { key: first[0]!.toLowerCase() });
+    expect(railButtons().map((b) => b.textContent)).toEqual([first]);
+  });
+
+  it('does not call a score of zero a new best', () => {
+    renderGame(threeChemCards, { reducedMotion: true });
+    startRound();
+    for (let i = 0; i < 3; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Show answer' }));
+      next();
+    }
+    expect(screen.getByRole('button', { name: 'Play again' })).toBeTruthy();
+    expect(screen.queryByText(/New best/)).toBeNull();
   });
 
   it('exit mid-round returns to the intro without finishing the round', () => {
@@ -764,7 +816,6 @@ describe('Assemble timeout and decoys (F9/F14 regression)', () => {
     renderGame(chemCards, { roundMs: 1000, onFinish, onRoundDone, onAnswered });
     startRound();
     const first = placeCorrect(chemCards);
-    fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
     settleFeedback();
     expect(screen.getByText(/Card 2 \/ 4/)).toBeTruthy();
     const shown = currentCard(chemCards);
@@ -806,7 +857,6 @@ describe('Assemble timeout and decoys (F9/F14 regression)', () => {
     startRound();
     for (let i = 0; i < 3; i += 1) {
       placeCorrect(chemCards);
-      fireEvent.click(screen.getByRole('button', { name: 'Check assembly' }));
       next();
     }
     expect(screen.getByText(/Card 4 \/ 4/)).toBeTruthy();

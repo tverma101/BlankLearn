@@ -12,7 +12,7 @@
 
 import { notesFromCards, type CardPair } from './cardIO';
 import type { Deck } from './decks';
-import { formatTenths, type StudyModeId } from './modes';
+import { matchBestLabel, type StudyModeId } from './modes';
 import type { RecentQuiz } from './recent';
 import type { Quiz } from './quizzes';
 import type { SetProgress } from './studyStore';
@@ -116,11 +116,12 @@ function keyGreater(a: readonly number[], b: readonly number[]): boolean {
  * learner reads it ("best 120", "best 4.2s"); null when never played.
  */
 export function bestGameLabel(mode: StudyModeId, progresses: readonly SetProgress[]): string | null {
-  if (mode === 'match' || mode === 'memory') {
-    const times = progresses
-      .map((progress) => (mode === 'match' ? progress.matchBest : progress.memoryBest))
-      .filter((tenths): tenths is number => tenths !== null && tenths !== undefined);
-    return times.length ? `best ${formatTenths(Math.min(...times))}` : null;
+  if (mode === 'match') {
+    const fastest = (times: Array<number | null | undefined>) => {
+      const played = times.filter((tenths): tenths is number => tenths != null);
+      return played.length ? Math.min(...played) : null;
+    };
+    return matchBestLabel(fastest(progresses.map((p) => p.matchBest)), fastest(progresses.map((p) => p.memoryBest)));
   }
   if (isScoredGame(mode)) {
     const game = mode as (typeof SCORED_GAMES)[number];

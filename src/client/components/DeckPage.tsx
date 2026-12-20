@@ -7,9 +7,6 @@ import type { ToastValue } from './Toast';
 import EmptyState from './EmptyState';
 import FolderPicker from './FolderPicker';
 import { AskMenu, MoreMenu } from './PopMenu';
-import { shortfallFrom, StudyStrip } from './StudyStrip';
-import { deckToCards } from '../studyNav';
-import type { StudyModeId } from '../modes';
 import VisualBlock from './visuals/VisualBlock';
 import { VisualHostContext, type VisualHost } from './visuals/context';
 import '../styles/deck.css';
@@ -26,8 +23,8 @@ type Props = {
   onAsk?: (question: string, context?: AskContext) => void;
   /** Open Ask AI with this presentation attached and the make choices up. Always offered: without a connection the connect form shows. */
   onAskMake?: (deck: Deck) => void;
-  /** Study these slides as flashcards (making or reusing the set); absent without the Study strip. */
-  onStudyDeck?: (deck: Deck, mode: StudyModeId) => void;
+  /** Open the Study page on these slides as cards. */
+  onStudy?: (deck: Deck) => void;
   showToast: (t: ToastValue) => void;
   /** A deck just started blank opens already editing. */
   startEditing?: boolean;
@@ -56,7 +53,7 @@ const deckContext = (deck: Deck): AskContext => ({
  * printed by the slides view), its title, theme and folder, and a way to
  * ask the AI for a better version, which comes back as a new deck.
  */
-export default function DeckPage({ deckId, onBack, onDeleted, onAsk, onAskMake, onStudyDeck, showToast, startEditing = false }: Props) {
+export default function DeckPage({ deckId, onBack, onDeleted, onAsk, onAskMake, onStudy, showToast, startEditing = false }: Props) {
   const decks = deckStore.useAll();
   const deck = decks.find((d) => d.id === deckId) ?? null;
   const [titleDraft, setTitleDraft] = useState(() => deckStore.get(deckId)?.title ?? '');
@@ -213,6 +210,11 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, onAskMake, 
               <button ref={editButtonRef} type="button" className="btn btn-primary" onClick={() => setEditing(true)}>
                 Edit slides
               </button>
+              {onStudy && (
+                <button type="button" className="btn btn-outline" title="Study these slides as cards, in any mode or game" onClick={() => onStudy(deck)}>
+                  Study
+                </button>
+              )}
               <button type="button" className="btn btn-outline" disabled={exporting} onClick={downloadPptx}>
                 {exporting ? 'Making PowerPoint…' : 'Download PowerPoint'}
               </button>
@@ -264,16 +266,6 @@ export default function DeckPage({ deckId, onBack, onDeleted, onAsk, onAskMake, 
             <div className="deck-stage">
               <VisualBlock savedDeck kind="slides" source={source} writing={false} />
             </div>
-
-            {onStudyDeck && (
-              <StudyStrip
-                title="Study these slides"
-                subject="these slides as flashcards"
-                note="As flashcards. The first tap makes the set."
-                shortfallOf={shortfallFrom(() => deckToCards(deck))}
-                onOpen={(mode) => onStudyDeck(deck, mode)}
-              />
-            )}
           </>
         )}
       </section>

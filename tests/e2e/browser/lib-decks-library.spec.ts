@@ -131,7 +131,7 @@ test('presentation: made by hand, retitled, recoloured, presented with the keybo
   await seedLibrary(page);
   await page.goto('/#/library');
   const library = libraryRegion(page);
-  await library.getByRole('button', { name: 'New', exact: true }).click();
+  await library.getByRole('button', { name: 'Add', exact: true }).click();
   await library.getByRole('menuitem', { name: 'Presentation' }).click();
 
   const slides = page.getByRole('region', { name: 'Slide editor' });
@@ -198,7 +198,7 @@ test('library: nested folder made inside a folder, breadcrumbs walk back up, a n
   await page.goto('/#/library');
   const library = libraryRegion(page);
   await library.getByRole('button', { name: 'Science folder', exact: true }).click();
-  await library.getByRole('button', { name: 'New', exact: true }).click();
+  await library.getByRole('button', { name: 'Add', exact: true }).click();
   await library.getByRole('menuitem', { name: 'Folder' }).click();
   await library.getByLabel('Folder name').fill('Deep folder');
   await library.getByLabel('Folder name').press('Enter');
@@ -210,7 +210,7 @@ test('library: nested folder made inside a folder, breadcrumbs walk back up, a n
   await expect(crumbs.getByRole('button', { name: 'Science folder' })).toBeVisible();
   await expect(crumbs.getByText('Deep folder')).toBeVisible();
 
-  await page.locator('main').getByRole('button', { name: 'New', exact: true }).click();
+  await page.locator('main').getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Note' }).click();
   await expect(page.getByLabel('Note title')).toBeVisible();
   await page.getByLabel('Note title').fill('Deep note');

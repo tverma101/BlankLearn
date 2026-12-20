@@ -7,7 +7,7 @@
  * the learner can cancel between pages, and progress is reported per page.
  */
 
-import { MAX_DOCUMENT_BYTES } from '../readNotes';
+import { preparePicture } from '../media';
 import { blobToChatPart, MAX_IMAGE_EDGE, prepareChatImage } from './chatImages';
 import type { ChatImagePart } from './providers';
 
@@ -87,46 +87,69 @@ async function loadPdfJs(bytes: Uint8Array, name: string): Promise<ScanDoc> {
   };
 }
 
-/**
- * Render a scanned PDF's pages to send-ready pictures. Throws with a
- * learner-readable message; `signal` stops between pages and
- * `onProgress` fires after each page lands.
- */
-export async function renderScannedPdf(
-  bytes: Uint8Array,
-  options: {
-    name?: string;
-    signal?: AbortSignal;
-    onProgress?: (done: number, total: number) => void;
-    load?: (bytes: Uint8Array, name: string) => Promise<ScanDoc>;
-    maxPages?: number;
-  } = {}
-): Promise<ScannedPdf> {
+/** Pages of a scan are drawn and sent as pictures, so this stays well under the limit for PDFs read as text. */
+const MAX_SCAN_BYTES = 10 * 1024 * 1024;
+
+type ScanOptions = {
+  name?: string;
+  signal?: AbortSignal;
+  onProgress?: (done: number, total: number) => void;
+  load?: (bytes: Uint8Array, name: string) => Promise<ScanDoc>;
+  maxPages?: number;
+  maxBytes?: number;
+};
+
+/** Draw a scan's pages one at a time, freeing each before the next. Returns how many there were. */
+async function drawPages(bytes: Uint8Array, options: ScanOptions, take: (page: Blob, pageNumber: number) => Promise<void>): Promise<number> {
   const name = options.name ?? 'That PDF';
-  if (bytes.length > MAX_DOCUMENT_BYTES) throw new Error(`“${name}” is ${(bytes.length / 1024 / 1024).toFixed(1)} MB; the limit for PDFs is 10 MB.`);
+  const maxBytes = options.maxBytes ?? MAX_SCAN_BYTES;
+  if (bytes.length > maxBytes) throw new Error(`“${name}” is ${(bytes.length / 1024 / 1024).toFixed(1)} MB; the limit for PDFs is ${maxBytes / 1024 / 1024} MB.`);
   const maxPages = options.maxPages ?? MAX_SCAN_PAGES;
   const doc = await (options.load ?? loadPdfJs)(bytes, name);
   try {
     if (doc.numPages < 1) throw new Error(`“${name}” has no pages.`);
     if (doc.numPages > maxPages)
-      throw new Error(`“${name}” has ${doc.numPages} pages. A scan can send at most ${maxPages} pages as pictures at a time; split it first.`);
-    const images: ChatImagePart[] = [];
-    let totalBytes = 0;
+      throw new Error(`“${name}” has ${doc.numPages} pages. Only ${maxPages} scanned pages can be used at once; split it first.`);
     for (let n = 1; n <= doc.numPages; n += 1) {
       if (options.signal?.aborted) throw cancelled();
       const page = await doc.getPage(n);
       try {
-        const blob = await page.renderBlob(scanRenderScale(page.width, page.height));
-        const prepared = await prepareChatImage(blob, `page ${n} of ${name}`);
-        images.push(await blobToChatPart(prepared.blob, prepared.mime));
-        totalBytes += prepared.blob.size;
+        await take(await page.renderBlob(scanRenderScale(page.width, page.height)), n);
       } finally {
         page.cleanup?.();
       }
       options.onProgress?.(n, doc.numPages);
     }
-    return { images, bytes: totalBytes, pages: doc.numPages };
+    return doc.numPages;
   } finally {
     await doc.destroy?.();
   }
+}
+
+/**
+ * Render a scanned PDF's pages to send-ready pictures. Throws with a
+ * learner-readable message; `signal` stops between pages and
+ * `onProgress` fires after each page lands.
+ */
+export async function renderScannedPdf(bytes: Uint8Array, options: ScanOptions = {}): Promise<ScannedPdf> {
+  const images: ChatImagePart[] = [];
+  let totalBytes = 0;
+  const pages = await drawPages(bytes, options, async (page, n) => {
+    const prepared = await prepareChatImage(page, `page ${n} of ${options.name ?? 'That PDF'}`);
+    images.push(await blobToChatPart(prepared.blob, prepared.mime));
+    totalBytes += prepared.blob.size;
+  });
+  return { images, bytes: totalBytes, pages };
+}
+
+/** Most pages of one scan kept as a source. */
+export const MAX_SOURCE_SCAN_PAGES = 60;
+
+/** A scanned PDF's pages as pictures to keep in the library (sourceFiles.ts). Throws with a learner-readable message. */
+export async function scannedPdfPictures(bytes: Uint8Array, options: ScanOptions = {}): Promise<Blob[]> {
+  const out: Blob[] = [];
+  await drawPages(bytes, { maxPages: MAX_SOURCE_SCAN_PAGES, ...options }, async (page, n) => {
+    out.push(await preparePicture(page, `page ${n}`));
+  });
+  return out;
 }

@@ -1,10 +1,10 @@
 // Layout regression for unbroken, user-owned titles (#440).
 import { expect, test } from '@playwright/test';
-import { expectNoHorizontalScroll } from './helpers';
+import { expectNoHorizontalScroll, goStudy } from './helpers';
 
 const cases = [
-  { route: 'set', id: 'longset001', title: 'W'.repeat(60), action: /^Learn/ },
-  { route: 'folder', id: 'longfolder1', title: 'F'.repeat(60), action: /^New/ },
+  { route: 'set', id: 'longset001', title: 'W'.repeat(60), action: 'Study' },
+  { route: 'folder', id: 'longfolder1', title: 'F'.repeat(60), action: /^Add$/ },
   { route: 'note', id: 'longnote01', title: 'N'.repeat(120), action: 'Write' },
   { route: 'quiz', id: 'longquiz01', title: 'Q'.repeat(120), action: 'Start quiz' },
   { route: 'deck', id: 'longdeck01', title: 'D'.repeat(120), action: /^Edit/ },
@@ -29,13 +29,21 @@ for (const width of [320, 390, 1280]) {
           for (const [key, value] of Object.entries(data)) localStorage.setItem(`blanklearn:${key}:v1`, JSON.stringify(value));
         }, cases.map(({ id, title }) => ({ id, title })));
         await page.goto(`/#/${route}/${id}`);
+        // On a phone a folder has a back button in place of the trail.
+        const backButton = route === 'folder' && width <= 390;
         const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' }).filter({ hasText: title });
-        await expect(breadcrumb.locator('[aria-current=page]')).toHaveText(title);
+        if (!backButton) await expect(breadcrumb.locator('[aria-current=page]')).toHaveText(title);
         if (route === 'set' || route === 'folder') await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
         await expectNoHorizontalScroll(page, route);
-        await page.getByRole('button', { name: action }).first().click({ trial: true });
-        await breadcrumb.getByRole('button', { name: 'Library', exact: true }).press('Enter');
+        await page.getByRole('main').getByRole('button', { name: action }).first().click({ trial: true });
+        const toLibrary = backButton ? page.getByRole('button', { name: 'Back to Library' }) : breadcrumb.getByRole('button', { name: 'Library', exact: true });
+        await toLibrary.press('Enter');
         await expect(page).toHaveURL(/#\/library$/);
+        if (route === 'folder') return;
+        await page.goto(`/#/${route}/${id}`);
+        await goStudy(page);
+        await expect(page.locator('.study-source-name')).toHaveText(title);
+        await expectNoHorizontalScroll(page, `${route} on the Study page`);
       });
     }
   });

@@ -6,7 +6,7 @@
  * clock, no randomness of its own: callers pass a seeded `random`, so the
  * same cards and seed always deal the same round (as in games.ts).
  *
- * Pairs are on the client by design like Match and Memory (SEC-1: game
+ * Pairs are on the client by design like Match (SEC-1: game
  * modes): the definition is the prompt and the term's pieces are the
  * tiles, so there is no stored answer key beyond the learner's own cards.
  */
@@ -508,7 +508,7 @@ export function tokenizeTerm(term: string): AssembleToken[] {
 /* ── round building ─────────────────────────────────────────────────── */
 
 /** Cards that can be assembled: distinct terms and definitions (the
- *  Memory rule, so a prompt never matches two answers), with a term that
+ *  face-down Match rule, so a prompt never matches two answers), with a term that
  *  breaks into pieces and a definition to show. */
 export function usableAssembleCards(cards: readonly StudyCard[]): StudyCard[] {
   const byId = new Map<string, StudyCard>();

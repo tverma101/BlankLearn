@@ -22,15 +22,13 @@ import {
   readRecent,
   RECENT_KEY,
   serializeRecent,
-  titleFromMarkdown,
   upsertRecent,
   type RecentQuiz
 } from './recent';
-import { SAMPLE_MARKDOWN } from './sample';
 import { persist, unsavedEntries } from './saveHealth';
 import { clearAllProgress, clearProgress, loadProgress, mergeProgress, saveProgress, updateStoredProgress, type SetProgress } from './studyStore';
 import type { StoredSetAnswers } from './storage';
-import { idForSource, SAMPLE_ID } from './appShared';
+import { idForSource, SAMPLE_ID, SAMPLE_SET } from './appShared';
 import type { AddResult } from './ai/actions';
 import type { Route } from './route';
 
@@ -234,9 +232,9 @@ export function useLibrary(deps: UseLibraryDeps) {
     // No Undo here (Settings confirms first), so pictures only these sets
     // used go with them instead of filling the quota forever.
     sweepOrphanMediaSoon(mediaCandidates);
-    // The open set was one of them: close it so it isn't restored or studied into new progress. The draft stays.
-    const activeId = sessionRef.current?.getActiveSetId();
-    if (activeId && ids.includes(activeId)) sessionRef.current?.closeOpenSet();
+    // Close the open set too (the sample can be open without being saved), so
+    // it isn't restored or studied into new progress. The draft stays.
+    if (sessionRef.current?.getActiveSetId()) sessionRef.current.closeOpenSet();
   }, [updateRecent, setPickUpHidden, sessionRef]);
 
   /** Delete sets right away; the toast's Undo brings them back with their progress. */
@@ -386,8 +384,17 @@ export function useLibrary(deps: UseLibraryDeps) {
     [saveCards, navRef]
   );
 
+  /** The learner changed the sample: from here on it is one of their sets. */
+  const keepSample = useCallback(() => {
+    if (recentRef.current.some((item) => item.id === SAMPLE_ID)) return;
+    const { sourceMarkdown, difficulty, blankCount } = SAMPLE_SET;
+    updateRecent((list) => upsertRecent(list, { id: SAMPLE_ID, sourceMarkdown, difficulty, blankCount }, Date.now()));
+  }, [updateRecent]);
+
   /** Cards from the AI chat, added to a saved set; cards the set already has are skipped. */
   const addCardsToSet = useCallback(async (setId: string, pairs: CardPair[]): Promise<AddResult | null> => {
+    // Cards of the learner's own make the sample theirs, so it is saved with them.
+    if (setId === SAMPLE_ID) keepSample();
     const saved = recentRef.current.find((item) => item.id === setId);
     if (!saved) return null;
     const progress = loadProgress(setId);
@@ -414,7 +421,7 @@ export function useLibrary(deps: UseLibraryDeps) {
     });
     if (setId === sessionRef.current?.getActiveSetId()) sessionRef.current?.reloadStudy();
     return { added: fresh.length, skipped, overflow, before, after };
-  }, [showToast, sessionRef]);
+  }, [showToast, sessionRef, keepSample]);
 
   const restoreBackup = useCallback(
     (backup: SetBackup) => {
@@ -462,12 +469,8 @@ export function useLibrary(deps: UseLibraryDeps) {
     [updateRecent, sessionRef]
   );
 
-  const reviewSets: ReviewSet[] = [
-    ...recent.map((item) => ({ id: item.id, title: item.title, sourceMarkdown: item.sourceMarkdown })),
-    ...(recent.some((item) => item.id === SAMPLE_ID || item.sourceMarkdown === SAMPLE_MARKDOWN)
-      ? []
-      : [{ id: SAMPLE_ID, title: titleFromMarkdown(SAMPLE_MARKDOWN), sourceMarkdown: SAMPLE_MARKDOWN }])
-  ];
+  /** Review is for the learner's own sets: trying the sample never makes its cards due. */
+  const reviewSets: ReviewSet[] = recent.map((item) => ({ id: item.id, title: item.title, sourceMarkdown: item.sourceMarkdown }));
 
   /** One new set holding the notes of several, titled after them. */
   const setsById = (ids: readonly string[]) => recent.filter((item) => ids.includes(item.id));
@@ -548,6 +551,7 @@ export function useLibrary(deps: UseLibraryDeps) {
     importGroups,
     importSet,
     addCardsToSet,
+    keepSample,
     restoreBackup,
     reviewSets,
     clearPickUp,

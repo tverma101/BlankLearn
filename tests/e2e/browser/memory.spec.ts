@@ -3,7 +3,7 @@ import { expectNoHorizontalScroll, seedLibrary } from './helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
-test('Memory: flip a seeded set to the finish screen at phone width', async ({ page }) => {
+test('Match face down: flip a seeded set to the finish screen at phone width', async ({ page }) => {
   // The game never plays sound; stub speech and media playback anyway so no
   // browser run in this repo can make noise.
   await page.addInitScript(() => {
@@ -26,7 +26,7 @@ test('Memory: flip a seeded set to the finish screen at phone width', async ({ p
   const count = await tiles.count();
   expect(count).toBeGreaterThanOrEqual(6);
   expect(count % 2).toBe(0);
-  await expectNoHorizontalScroll(page, 'Memory game');
+  await expectNoHorizontalScroll(page, 'Match, tiles face down');
 
   // Pairs are on the client by design in a game mode (SEC-1), so the test
   // pairs tiles by their card id, the way a player who remembers would.
@@ -45,5 +45,5 @@ test('Memory: flip a seeded set to the finish screen at phone width', async ({ p
 
   await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible();
   await expect(page.getByText(/moves/)).toBeVisible();
-  await expectNoHorizontalScroll(page, 'Memory finish screen');
+  await expectNoHorizontalScroll(page, 'Match finish screen');
 });

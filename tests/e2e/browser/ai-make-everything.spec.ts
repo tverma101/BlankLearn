@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { connectMock, MOCK_BASE_URL } from './helpers';
 
 /**
- * Ask AI's quick-make Everything chip makes every study type in one job
+ * Ask AI's Study pack tile makes every study type in one job
  * (notes, flashcards, a quiz, a presentation and memory tricks), saved
  * through tools: create_study_packs for the pack, then create_presentation.
  * Every study mode then works on what was made. Browsers run silent.
@@ -10,7 +10,7 @@ import { connectMock, MOCK_BASE_URL } from './helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
-test('Everything makes all types in one job, and every mode works on the set', async ({ page, request }) => {
+test('Study pack makes all types in one job, and every mode works on the set', async ({ page, request }) => {
   await page.addInitScript(() => {
     try {
       Object.defineProperty(window, 'speechSynthesis', {
@@ -28,7 +28,7 @@ test('Everything makes all types in one job, and every mode works on the set', a
   await connectMock(page, 'mock-make');
   await page.goto('/#/ask');
   await page.getByLabel('Message').fill('energy basics');
-  await page.getByRole('button', { name: 'Everything', exact: true }).click();
+  await page.getByRole('button', { name: 'Study pack', exact: true }).click();
 
   // The agent saves the pack with tools, then the presentation, then reports.
   await expect(page.getByText(/Made everything about energy basics/)).toBeVisible({ timeout: 15_000 });
@@ -114,11 +114,11 @@ test('Everything makes all types in one job, and every mode works on the set', a
   await page.getByRole('button', { name: 'Start game' }).click();
   await page.locator('.match-tile', { hasText: 'Kinetic energy' }).click();
   await page.locator('.match-tile', { hasText: 'Energy of a moving object' }).click();
-  await expect(page.getByText(/1 \/ 6 pairs/)).toBeVisible();
+  await expect(page.locator('.match-bar')).toContainText(/1 \/ 6/);
 
-  // Memory: flip a matching pair face up.
+  // Match with the tiles face down: flip a matching pair.
+  // The rules were read a moment ago, so this round starts by itself.
   await openMode('memory');
-  await page.getByRole('button', { name: 'Start game' }).click();
   const tiles = page.locator('.memory-tile');
   await expect(tiles.first()).toBeVisible();
   const ids = await tiles.evaluateAll((els) => els.map((el) => el.getAttribute('data-card-id')));

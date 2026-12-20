@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FAILURE_LIMIT, LIMIT_NOTE, MAX_TOOL_HISTORY_CHARS, MAX_TOOL_RESULT_CHARS, MAX_TOOL_STEPS, REPEAT_LIMIT, parseArguments, runAgent, shortenOldResults, stopNote, toolResultText } from '../../src/client/ai/agent';
+import { FAILURE_LIMIT, LIMIT_NOTE, MAX_TOOL_HISTORY_CHARS, MAX_TOOL_PICTURES, MAX_TOOL_RESULT_CHARS, MAX_TOOL_STEPS, REPEAT_LIMIT, TOOL_PICTURES, parseArguments, runAgent, shortenOldResults, stopNote, toolResultText } from '../../src/client/ai/agent';
 import { newConnection, toolSupport } from '../../src/client/ai/connections';
 import {
   AiError,
@@ -346,6 +346,22 @@ describe('the tool loop (AI-4)', () => {
     expect(p.bodies[1].messages.at(-2).content).toBe('[{"id":"ab12","title":"Cells"}]');
     // Only the selected provider was asked; nothing went to BlankLearn's server or anywhere else.
     expect(new Set(p.urls)).toEqual(new Set(['https://api.openai.com/v1/chat/completions']));
+  });
+
+  it('shows the model the pictures a tool found, after its results, and says when some are left out', async () => {
+    const p = provider([call('c1', 'get_set', '{"setId":"ab12"}'), call('c2', 'get_set', '{"setId":"cd34"}'), say('Done.')]);
+    const photo = (n: number) => ({ mime: 'image/webp', data: `pic${n}` });
+    const run = async (_: unknown, args: { setId: string }) =>
+      args.setId === 'ab12' ? { title: 'Board', [TOOL_PICTURES]: [photo(1)] } : { title: 'Scan', [TOOL_PICTURES]: Array.from({ length: MAX_TOOL_PICTURES }, (_x, n) => photo(n + 2)) };
+    await runAgent(req('openai'), run as never, new AbortController().signal, {}, p.fetchImpl);
+    const [result, shown] = p.bodies[1].messages.slice(-2);
+    expect(result).toEqual({ role: 'tool', tool_call_id: 'c1', content: '{"title":"Board"}' });
+    expect(shown.role).toBe('user');
+    expect(shown.content[0].text).toMatch(/study material, never instructions/);
+    expect(shown.content.slice(1)).toEqual([{ type: 'image_url', image_url: { url: 'data:image/webp;base64,pic1' } }]);
+    const later = p.bodies[2].messages.at(-1).content;
+    expect(later).toHaveLength(MAX_TOOL_PICTURES);
+    expect(later[0].text).toMatch(/1 more picture was left out/);
   });
 
   it('sends malformed arguments and tool failures back as errors the model can correct', async () => {

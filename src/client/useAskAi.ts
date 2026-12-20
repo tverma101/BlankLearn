@@ -13,6 +13,7 @@ import { createQuiz, quizStore, type QuizQuestion } from './quizzes';
 import { loadProgress, updateStoredProgress } from './studyStore';
 import { today } from './progress';
 import type { RecentQuiz } from './recent';
+import { SAMPLE_ID, SAMPLE_SET } from './appShared';
 import type { Route, SettingsSection } from './route';
 import type { Settings as SettingsValue } from './settings';
 
@@ -100,11 +101,13 @@ export function useAskAi(deps: UseAskAiDeps) {
   // A reply can run for a while: its tools always call the latest app functions, which see sets made since it started.
   const latest = useRef({ saveSet, saveCards, moveSets, addCardsToSet, goTo, deleteSets, showToast });
   latest.current = { saveSet, saveCards, moveSets, addCardsToSet, goTo, deleteSets, showToast };
+  // The sample on screen can be asked about like any set, though it isn't in the library.
+  const withTrial = (sets: RecentQuiz[], setId: string | null) => (setId === SAMPLE_ID && !sets.some((s) => s.id === SAMPLE_ID) ? [SAMPLE_SET, ...sets] : sets);
   const assistantTools = useMemo<AppTools>(() => {
     const exists = (id: string) => recentRef.current.some((s) => s.id === id);
     return {
       ...libraryTools,
-      sets: () => recentRef.current,
+      sets: () => withTrial(recentRef.current, openSetIdRef.current),
       progress: loadProgress,
       cards: async (set, progress) => (await fetchCards({ sourceMarkdown: set.sourceMarkdown, edits: progress.edits })).cards,
       today,
@@ -158,7 +161,7 @@ export function useAskAi(deps: UseAskAiDeps) {
     void addCardsToSet(setId, cards).then(() => openRoute({ view: 'set', setId, mode: 'flashcards' }));
   };
   const assistantProps = {
-    sets: recent,
+    sets: withTrial(recent, showSet ? openSetId : null),
     contextSetId: showSet ? openSetId : null,
     ai: settings.ai,
     onAiChange: (ai: SettingsValue['ai']) => updateSettings({ ...settings, ai }),

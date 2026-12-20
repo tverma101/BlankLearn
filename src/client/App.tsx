@@ -11,7 +11,8 @@ import { dueCount, quizzesDueCount, summarize, today } from './progress';
 import { fetchCards } from './api';
 import { missedCardsContext, tutorStarter } from './ai/tutor';
 import { folderPath, folderStore } from './folders';
-import { noteMarkdown, noteStore, noteTitle, type Note } from './notes';
+import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from './media';
+import { noteMarkdown, notePicture, noteStore, noteTitle, type Note } from './notes';
 import { quizStore } from './quizzes';
 import { deckStore } from './decks';
 import { readNotesFile } from './readNotes';
@@ -22,8 +23,10 @@ import { useGrading } from './useGrading';
 import { useNavigation } from './useNavigation';
 import { useAskAi } from './useAskAi';
 import { useSetExam } from './useSetExam';
+import { useFileDrop } from './useFileDrop';
+import type { FileDrop } from './sourceFiles';
 import Sidebar, { CrumbRow, StatusAlerts } from './components/Sidebar';
-import { COARSE_POINTER, LABELLED_FROM_PX, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, idForSource, restoredSetId, shouldUseIconRail, useApiOnline, useMediaQuery, useRailOpen, useTheme, useTodayNumber, type View } from './appShared';
+import { COARSE_POINTER, LABELLED_FROM_PX, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, idForSource, restoredSetId, SAMPLE_ID, shouldUseIconRail, useApiOnline, useMediaQuery, useRailOpen, useTheme, useTodayNumber, type View } from './appShared';
 
 // Kept as an App export for existing callers and tests.
 export { readNotesFile };
@@ -71,6 +74,7 @@ const SharedPage = lazy(() => import('./components/SharedPage'));
 const Review = lazy(() => import('./components/Review'));
 const Settings = lazy(() => import('./components/Settings'));
 const StudyHub = lazy(() => import('./components/StudyHub'));
+const AddSources = lazy(() => import('./components/AddSources'));
 
 export default function App() {
   const [initialRoute] = useState<Route>(currentRoute);
@@ -81,7 +85,9 @@ export default function App() {
     if (!saved) return { session: null, setId: null as string | null };
     const setId = restoredSetId(saved, initialRecentList);
     const routeSetId = initialRoute.view === 'set' ? canonicalSetId(initialRecentList, initialRoute.setId) : null;
-    const keep = initialRoute.view !== 'set' || setId === routeSetId;
+    // The sample is a trial until it is changed: only its own address brings it back.
+    const trial = setId === SAMPLE_ID && !initialRecentList.some((item) => item.id === SAMPLE_ID);
+    const keep = initialRoute.view === 'set' ? setId === routeSetId : !trial;
     return keep ? { session: saved, setId } : { session: closeOpenSet(saved, setId), setId: null };
   });
 
@@ -146,6 +152,8 @@ export default function App() {
   const quizzes = quizStore.useAll();
   const decks = deckStore.useAll();
   const [importOpen, setImportOpen] = useState(false);
+  /** The Add sources dialog: which folder it saves to, and files already dropped. */
+  const [adding, setAdding] = useState<{ folderId: string | null; drop?: FileDrop } | null>(null);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [toast, showToast, dismissToast] = useToast();
@@ -179,7 +187,7 @@ export default function App() {
 
   const sessionRef = useRef<LibrarySessionApi | null>(null);
   const navRef = useRef<{ openRoute: (route: Route) => void; setView: (view: View) => void } | null>(null);
-  const { recent, recentRef, updateRecent, pickUpHidden, setPickUpHidden, moveSets, saveSet, saveCards, importGroups, importSet, addCardsToSet, restoreBackup, reviewSets, clearPickUp, deleteSets, deleteAllSets, mergeSets, exportSets, setsById } = useLibrary({ showToast, setError, setErrorOperation, setImportOpen, sessionRef, navRef });
+  const { recent, recentRef, updateRecent, pickUpHidden, setPickUpHidden, moveSets, saveSet, saveCards, importGroups, importSet, addCardsToSet, keepSample, restoreBackup, reviewSets, clearPickUp, deleteSets, deleteAllSets, mergeSets, exportSets, setsById } = useLibrary({ showToast, setError, setErrorOperation, setImportOpen, sessionRef, navRef });
   const session = useExerciseSession({ updateRecent, recentRef, initialOpen, initialRoute, initialRecentList, navRef, setError, setErrorOperation });
   const { activeSetId, setActiveSetId, source, setSource, difficulty, setDifficulty, exercise, generationInput, answers, setAnswers, answersBySet, setAnswersBySet, setGrade, setRetryIds, grade, retryIds, busy, setBusy, editingSource, setEditingSource, notice, setNotice, exportStatus, setExportStatus, showRestored, draft, setDraft, mode, setMode, editingBlanks, setEditingBlanks, blankUndo, setBlankUndo, blankText, setBlankText, blankMessage, setBlankMessage, study, studyRef, internals, scoreRef, sessionApi, handleAnswerChange, handleEnterNext, invalidateInFlight, resetExercise, handleGenerate, startQuiz, regenerateOpenSet, handleNotesFile } = session;
   const { gradeByBlankId, expectedByBlankId, blanks, answeredCount, words, feedbackEdited } = session.derived;
@@ -204,7 +212,7 @@ export default function App() {
     const initialSetId = initialOpen.setId;
   const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current set';
   const modeLabel = labelForMode(mode);
-  const { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openFolder, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openQuizInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands } = useNavigation({ recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise: Boolean(initialOpen.session?.exercise), paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance });
+  const { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openQuizInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands } = useNavigation({ recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise: Boolean(initialOpen.session?.exercise), paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance, onAddSources: () => addSources() });
   const reviewOpen = view === 'review';
   const hasExercise = Boolean(exercise);
   const showSet = view === 'set' && hasExercise;
@@ -212,6 +220,18 @@ export default function App() {
 
   sessionRef.current = sessionApi;
   navRef.current = { openRoute, setView };
+
+  function addSources(drop?: FileDrop, folderId: string | null = view === 'folder' ? itemId : null) {
+    setAdding({ folderId, drop });
+  }
+  /** Home's box takes one notes file to read over first; anything more, or longer than a set, goes to Add sources. */
+  const takeHomeFiles = async (drop: FileDrop) => {
+    const only = drop.files.length === 1 && !drop.entries.some((entry) => entry.isDirectory) ? drop.files[0] : undefined;
+    if (only && !/\.(csv|tsv|apkg|zip)$/i.test(only.name) && (await handleNotesFile(only)) !== 'too-long') return;
+    addSources(drop);
+  };
+  const browsing = view === 'library' || view === 'folder' || view === 'notes' || view === 'sets' || view === 'quizzes' || view === 'presentations' || view === 'study' || view === 'games';
+  const fileDragging = useFileDrop(adding ? null : view === 'home' ? (drop) => void takeHomeFiles(drop) : browsing ? addSources : null);
 
   /** Save a shared set as a new copy under a fresh id; the link never overwrites a saved set. */
   const saveSharedSet = useCallback(
@@ -250,7 +270,12 @@ const isGenerating = busy === 'generating';
 
 const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenerating);
 
-  const { openSaved, openExam, changeOpenExam } = useSetExam(recent, openSetId, folders, updateRecent);
+  const { openSaved, openExam } = useSetExam(recent, openSetId, folders, updateRecent);
+  // Editing the sample's cards makes it the learner's own, so it joins the library like any set.
+  const sampleEdited = openSetId === SAMPLE_ID && !openSaved && Boolean(study.source?.edits);
+  useEffect(() => {
+    if (sampleEdited) keepSample();
+  }, [sampleEdited, keepSample]);
   // Every item page shows the same way back: Library › folder path › the item
   // itself (a set in a study mode adds the mode). A folder page's crumbs come
   // from the library itself, which owns that row. Clicking a crumb pushes a
@@ -259,12 +284,18 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
     { label: 'Library', onClick: () => goTo('library') },
     ...folderPath(folders, folderId).map((f) => ({ label: f.name, onClick: () => openFolder(f.id) }))
   ];
+  /** In a mode, or on the sample: both are part of Study. */
+  const studying = showSet && (mode !== 'overview' || (openSetId === SAMPLE_ID && !openSaved));
+  const studyItem = (kind: 'set' | 'note' | 'quiz' | 'deck', id: string) => openStudy({ kind: 'item', choice: { kind, id } });
+  /** The built-in sample, or the learner's own saved copy of it. */
+  const studySample = () => studyItem('set', recent.find((set) => set.id === SAMPLE_ID || set.sourceMarkdown === SAMPLE_MARKDOWN)?.id ?? SAMPLE_ID);
   const openNote = itemId ? notes.find((n) => n.id === itemId) : undefined;
   const openQuiz = itemId ? quizzes.find((q) => q.id === itemId) : undefined;
   const openDeck = itemId ? decks.find((d) => d.id === itemId) : undefined;
   const crumbs: Array<{ label: string; onClick?: () => void }> = showSet
     ? [
-        ...libraryCrumbs(openSaved?.folderId ?? null),
+        // A mode or game belongs to Study; the set itself to the library, except the sample, which isn't in it until it is changed.
+        ...(studying ? [{ label: 'Study', onClick: () => goTo('study') }] : libraryCrumbs(openSaved?.folderId ?? null)),
         ...(mode === 'overview'
           ? [{ label: quizTitle }]
           : [{ label: quizTitle, onClick: () => openMode('overview') }, { label: modeLabel }])
@@ -311,7 +342,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
       </a>
       <div className={`stage${railOpen ? '' : ' is-rail-closed'}${iconRail ? ' is-icon-rail' : ''}${(askOpen || askRunning) && view !== 'ask' ? ' has-dock' : ''}`}>
         {/* ── Rail: brand and navigation only ─────────────────────────── */}
-        <Sidebar focusTimer={settings.focusTimer} railOpen={railOpen} setRailOpen={setRailOpen} closeRailButtonRef={closeRailButton} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} itemId={itemId} recent={recent} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} newNote={newNote} newDeck={newDeck} newQuiz={newQuiz} newSet={newSet} newFolder={newFolder} notes={notes} quizzes={quizzes} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openFolder={openFolder} />
+        <Sidebar focusTimer={settings.focusTimer} railOpen={railOpen} setRailOpen={setRailOpen} closeRailButtonRef={closeRailButton} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} itemId={itemId} recent={recent} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet && !studying} studying={studying} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} onAddSources={() => addSources()} newNote={newNote} newDeck={newDeck} newQuiz={newQuiz} newSet={newSet} newFolder={newFolder} notes={notes} quizzes={quizzes} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openFolder={openFolder} />
 
         {/* ── Main: one centred column ─────────────────────────────────── */}
         <main className={view === 'ask' ? 'main is-chat' : inGame ? 'main is-wide is-game' : isReading ? 'main' : 'main is-wide'} id="document-panel" tabIndex={-1}>
@@ -356,7 +387,6 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 folderId={view === 'folder' ? itemId : null}
                 kindFilter={view === 'notes' ? 'note' : view === 'sets' ? 'set' : view === 'quizzes' ? 'quiz' : view === 'presentations' ? 'deck' : undefined}
                 sets={recent}
-                openSetId={openSetId}
                 day={day}
                 onOpenFolder={openFolder}
                 onFolderGone={() => {
@@ -364,20 +394,18 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                   goTo('library');
                 }}
                 onOpenSet={openSet}
-                onOpenMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
+                onStudySet={(id) => studyItem('set', id)}
+                onStudyFolder={(folderId) => openStudy({ kind: 'folder', folderId })}
                 onOpenNote={(id) => goTo('note', id)}
                 onOpenQuiz={(id) => goTo('quiz', id)}
                 onOpenDeck={(id) => goTo('deck', id)}
-                onOpenNoteMode={(note, next) => void openNoteInMode(note, next)}
-                onOpenQuizMode={(quiz, next) => void openQuizInMode(quiz, next)}
-                onOpenDeckMode={(deck, next) => void openDeckInMode(deck, next)}
                 onNewNote={(folderId) => newNote(folderId)}
                 onNewDeck={(folderId) => newDeck(folderId)}
                 onNewQuiz={(folderId) => newQuiz(folderId)}
                 onNewSet={newSet}
+                onAddSources={(folderId, drop) => addSources(drop, folderId)}
                 onAskAi={(folderId) => askAi('', null, undefined, { make: true, folderId: folderId ?? undefined })}
-                onReview={openReview}
-                onTrySample={() => void startQuiz(SAMPLE_MARKDOWN, DEFAULT_DIFFICULTY)}
+                onTrySample={studySample}
                 onMoveSets={moveSets}
                 onDeleteSets={deleteSets}
                 onMergeSets={(ids) => void mergeSets(setsById(ids))}
@@ -400,12 +428,27 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 onOpenSetMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
                 onOpenNoteMode={(note, next) => void openNoteInMode(note, next)}
                 onOpenQuizMode={(quiz, next) => void openQuizInMode(quiz, next)}
+                onOpenDeckMode={(deck, next) => void openDeckInMode(deck, next)}
+                open={
+                  openSetId && hasExercise
+                    ? {
+                        setId: openSetId,
+                        cards: study.cards,
+                        blanks: { answered: answeredCount, total: blanks.length, score: grade ? `last check ${grade.score.correct} of ${grade.score.total}` : null }
+                      }
+                    : undefined
+                }
+                updateRecent={updateRecent}
+                onOpenItem={(kind, id) => (kind === 'set' ? openSet(id) : goTo(kind, id))}
                 onOpenMixMode={(source, next) => void openMixInMode(source, next)}
                 onGoReview={openReview}
                 onGoAsk={() => goTo('ask')}
-                onGoHome={() => goTo('home')}
+                onGoHome={newSet}
+                onAddSources={() => addSources()}
                 onAskMake={hasAi ? ({ text, setId, context, ...attach }) => askAi(text, setId, context, attach) : undefined}
                 onSetUpAi={() => openSettings('ai')}
+                ai={settings.ai}
+                showToast={showToast}
               />
             )}
 
@@ -455,7 +498,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 quizDue={quizDue}
                 quizzes={quizzes}
                 onOpenSet={(id) => openRoute({ view: 'set', setId: id, mode: 'overview' })}
-                onOpenMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
+                onStudySet={(id) => studyItem('set', id)}
                 onReview={openReview}
                 onNewSet={() => goTo('home')}
                 onSettings={() => openSettings('study')}
@@ -471,10 +514,12 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 onBack={() => openFolder(notes.find((n) => n.id === itemId)?.folderId ?? null)}
                 onMakeSet={(note) => void makeSetFromNote(note)}
                 onOpenSet={openSet}
-                onOpenSetMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
-                onOpenNoteMode={(note, next) => void openNoteInMode(note, next)}
+                onStudy={(note) => studyItem('note', note.id)}
                 onAsk={(note) => {
-                  askAi('Explain this note simply and point out what matters most.', null, { label: `Note: ${noteTitle(note)}`, text: noteMarkdown(note).slice(0, 20_000) });
+                  const ask = 'Explain this note simply and point out what matters most.';
+                  // A photo goes as the attached note, which sends the picture itself.
+                  if (notePicture(note)) askAi(ask, null, undefined, { noteId: note.id });
+                  else askAi(ask, null, { label: `Note: ${noteTitle(note)}`, text: noteMarkdown(note).slice(0, 20_000) });
                 }}
                 onQuiz={(note) => {
                   askAi('Quiz me on this note with 5 quick questions, one at a time. Wait for my answer each time, then tell me what I got right.', null, undefined, {
@@ -502,8 +547,18 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 onAskMake={(note) => askAi('', null, undefined, { make: true, noteId: note.id, folderId: note.folderId ?? undefined })}
                 onDeleted={(note) => {
                   openFolder(note.folderId);
-                  showToast({ text: `Deleted ${noteTitle(note)}.`, undo: () => noteStore.put(note) });
+                  const media = mediaAssetsForMarkdown([note.body]);
+                  sweepOrphanMediaSoon(mediaIdsIn([note.body]));
+                  showToast({
+                    text: `Deleted ${noteTitle(note)}.`,
+                    undo: () => {
+                      restoreMediaAssets(media);
+                      noteStore.put(note);
+                    }
+                  });
                 }}
+                ai={settings.ai}
+                onSetUpAi={() => openSettings('ai')}
                 showToast={showToast}
               />
             )}
@@ -515,7 +570,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 onBack={() => openFolder(deckStore.get(itemId)?.folderId ?? null)}
                 onDeleted={(deck) => openFolder(deck.folderId)}
                 onAsk={hasAi ? (text, context) => askAi(text, null, context) : undefined}
-                onStudyDeck={(deck, next) => void openDeckInMode(deck, next)}
+                onStudy={(deck) => studyItem('deck', deck.id)}
                 onAskMake={(deck) => askAi('', null, undefined, { make: true, deckId: deck.id, folderId: deck.folderId ?? undefined })}
                 showToast={showToast}
                 startEditing={startEditingDeckId === itemId}
@@ -523,7 +578,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
             )}
 
             {view === 'shared' && (
-              <SharedPage payload={itemId ?? ''} onSaveSet={saveSharedSet} onOpenItem={openSharedItem} onHome={() => goTo('home')} />
+              <SharedPage payload={itemId ?? ''} onSaveSet={saveSharedSet} onOpenItem={openSharedItem} onStudySet={(id) => studyItem('set', id)} onHome={() => goTo('home')} />
             )}
 
             {view === 'quiz' && itemId && (
@@ -536,7 +591,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                   showToast({ text: `Deleted ${quiz.title}.`, undo: () => quizStore.put(quiz) });
                 }}
                 onAsk={hasAi ? (text, context) => askAi(text, null, context) : undefined}
-                onOpenQuizMode={(quiz, next) => void openQuizInMode(quiz, next)}
+                onStudy={(quiz) => studyItem('quiz', quiz.id)}
                 onAskMake={(quiz) => askAi('', null, undefined, { make: true, quizId: quiz.id, folderId: quiz.folderId ?? undefined })}
                 showToast={showToast}
                 startEditing={startEditingQuizId === itemId}
@@ -605,7 +660,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                   </p>
                 ) : null
               }
-              onFile={(file) => void handleNotesFile(file)}
+              onFiles={(drop) => void takeHomeFiles(drop)}
               onMakeSet={async (folderId) => {
                 const text = draft;
                 const setId = idForSource(recentRef.current, text);
@@ -618,11 +673,9 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               }}
               onNewNote={() => newNote()}
               onAsk={() => goTo('ask')}
-              onImport={() => {
-                goTo('library');
-                setImportOpen(true);
-              }}
-              onOpenSet={openSet}
+              onAddSources={() => addSources()}
+              // Continue picks the open set up where it was left, mode and all.
+              onOpenSet={(id) => (id === openSetId ? goTo('set') : openSet(id))}
               onOpenSetMode={(id, next) => openRoute({ view: 'set', setId: id, mode: next })}
               onOpenNoteMode={(note, next) => void openNoteInMode(note, next)}
               onOpenQuizMode={(quiz, next) => void openQuizInMode(quiz, next)}
@@ -634,7 +687,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               onOpenFolder={openFolder}
               onLibrary={() => goTo('library')}
               onClearRecent={clearPickUp}
-              onSample={() => void startQuiz(SAMPLE_MARKDOWN, DEFAULT_DIFFICULTY)}
+              onSample={studySample}
             />
           )}
 
@@ -692,7 +745,6 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                   regenerateOpenSet={regenerateOpenSet}
                   openSaved={openSaved}
                   openExam={openExam}
-                  changeOpenExam={changeOpenExam}
                   moveSets={moveSets}
                   hasAi={hasAi}
                   askAi={askAi}
@@ -700,7 +752,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                   openSetId={openSetId}
                   ai={settings.ai}
                   openMode={openMode}
-                  openReview={openReview}
+                  onStudy={() => (mode === 'overview' && openSetId ? studyItem('set', openSetId) : goTo('study'))}
                   editingBlanks={editingBlanks}
                   setEditingBlanks={setEditingBlanks}
                   blankText={blankText}
@@ -745,6 +797,27 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
             </ChunkBoundary>
           )}
         </main>
+        {fileDragging && (
+          <div className="drop-veil" aria-hidden="true">
+            <span>Drop to add to BlankLearn</span>
+          </div>
+        )}
+        {adding && (
+          <ChunkBoundary compact>
+            <Suspense fallback={null}>
+              <AddSources
+                folderId={adding.folderId}
+                drop={adding.drop}
+                onSaveCards={saveCards}
+                onDeleteSets={deleteSets}
+                onStudy={() => goTo('study')}
+                onAdded={openFolder}
+                onClose={() => setAdding(null)}
+                showToast={showToast}
+              />
+            </Suspense>
+          </ChunkBoundary>
+        )}
         <Toast toast={toast} onDismiss={dismissToast} />
         {paletteOpen && (
           <ChunkBoundary compact>

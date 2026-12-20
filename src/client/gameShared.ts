@@ -6,7 +6,7 @@ import { clientStorage } from './collection';
 /**
  * What every scored game (Crossword, True or false, Assemble)
  * gets from the set screen. Pairs are on the client by design for games
- * (docs/SECURITY_MODEL.md, game modes), as in Match and Memory.
+ * (docs/SECURITY_MODEL.md, game modes), as in Match.
  */
 export type GameProps = {
   cards: readonly StudyCard[];
@@ -18,7 +18,7 @@ export type GameProps = {
   onFinish?: (score: number) => void;
   /** Called once when a round finishes, for the progress history. Missed holds card ids only. */
   onRoundDone?: (round: { correct: number; total: number; missed: string[] }) => void;
-  /** Leave the game for the set's home (Exit, Done, or Back on the first-time rules). */
+  /** Leave the game for the Study page (Exit, Done, or Back on the first-time rules). */
   onExit?: () => void;
   /** Injected for tests; default Math.random and Date.now. */
   random?: () => number;
@@ -47,11 +47,13 @@ export type GameSettings = {
   roundSize: number;
   /** A short break screen every few questions, with a streak shout-out. */
   breaks: boolean;
+  /** Match deals its tiles face down, so pairs are found from memory. */
+  faceDown: boolean;
 };
 
 export const TIMER_SECONDS = [5, 7, 10, 15, 20] as const;
 export const ROUND_SIZES = [5, 10, 16, 25] as const;
-export const DEFAULT_GAME_SETTINGS: GameSettings = { timer: false, seconds: 7, roundSize: 16, breaks: true };
+export const DEFAULT_GAME_SETTINGS: GameSettings = { timer: false, seconds: 7, roundSize: 16, breaks: true, faceDown: false };
 
 const listeners = new Set<(next: GameSettings) => void>();
 
@@ -65,6 +67,7 @@ function readSaved(): Partial<GameSettings> | null {
       if (typeof v.seconds === 'number' && (TIMER_SECONDS as readonly number[]).includes(v.seconds)) out.seconds = v.seconds;
       if (typeof v.roundSize === 'number' && (ROUND_SIZES as readonly number[]).includes(v.roundSize)) out.roundSize = v.roundSize;
       if (typeof v.breaks === 'boolean') out.breaks = v.breaks;
+      if (typeof v.faceDown === 'boolean') out.faceDown = v.faceDown;
     }
     // Before the combined settings key, calm mode was stored separately
     // (on = timer off, off = timed). Carry an explicit choice forward.
@@ -76,6 +79,21 @@ function readSaved(): Partial<GameSettings> | null {
   } catch {
     return null;
   }
+}
+
+function saveSettings(next: GameSettings): void {
+  try {
+    clientStorage.setItem(GAME_SETTINGS_KEY, JSON.stringify(next));
+  } catch {
+    // The change still applies to the games on screen when persistence is unavailable.
+  }
+  for (const listener of listeners) listener(next);
+}
+
+/** Open Match with its tiles face down: what the old Memory address asks for (route.ts). */
+export function chooseFaceDown(): void {
+  const saved = readSaved();
+  if (!saved?.faceDown) saveSettings({ ...DEFAULT_GAME_SETTINGS, ...saved, faceDown: true });
 }
 
 /**
@@ -100,12 +118,7 @@ export function useGameSettings(initialCalm?: boolean): [GameSettings, (patch: P
   const update = useCallback((patch: Partial<GameSettings>) => {
     const next = { ...latest.current, ...patch };
     latest.current = next;
-    try {
-      clientStorage.setItem(GAME_SETTINGS_KEY, JSON.stringify(next));
-    } catch {
-      // The change still applies to the games on screen when persistence is unavailable.
-    }
-    for (const listener of listeners) listener(next);
+    saveSettings(next);
     if (!listeners.has(setSettings)) setSettings(next);
   }, []);
   return [settings, update];

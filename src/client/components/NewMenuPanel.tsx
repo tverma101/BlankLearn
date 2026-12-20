@@ -9,7 +9,7 @@ type Props = NewMenuActions & {
   close: (refocus?: boolean) => void;
 };
 
-export default function NewMenuPanel({ at, id, panel, close, onNote, onSet, onFolder, onPresentation, onQuiz }: Props) {
+export default function NewMenuPanel({ at, id, panel, close, onSources, onNote, onSet, onFolder, onPresentation, onQuiz }: Props) {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
 
@@ -23,6 +23,7 @@ export default function NewMenuPanel({ at, id, panel, close, onNote, onSet, onFo
   }, [naming, panel]);
 
   const items: Array<{ icon: IconName; label: string; hint: string; run: () => void }> = [
+    ...(onSources ? [{ icon: 'download' as IconName, label: 'Add sources', hint: 'PDFs, slides, photos or a folder', run: () => choose(onSources) }] : []),
     { icon: 'note', label: 'Note', hint: 'Write something down', run: () => choose(onNote) },
     { icon: 'flashcards', label: 'Study set', hint: 'Flashcards and practice', run: () => choose(onSet) },
     ...(onPresentation ? [{ icon: 'slides' as IconName, label: 'Presentation', hint: 'Slides you can edit', run: () => choose(onPresentation) }] : []),

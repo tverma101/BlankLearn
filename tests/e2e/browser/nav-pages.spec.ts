@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { pickMode } from './helpers';
+import { goStudy, pickMode, pickMore, studyTile } from './helpers';
 import { BIG_SET_ID, CARDS, DECK_ID, NOTE_ID, QUIZ_ID, TINY_SET_ID, seedGamesLibrary, stubAudio } from './games-helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
@@ -65,21 +65,23 @@ test('Library: search, sort, and rows open each kind of item', async ({ page }) 
   await expect(page).toHaveURL(new RegExp(`#/deck/${DECK_ID}$`));
 });
 
-test('Library: the New menu makes each kind, and Import opens the importer', async ({ page }) => {
+test('Library: the Add menu makes each kind, and Import opens the importer', async ({ page }) => {
   await seedGamesLibrary(page);
   const pickNew = async (label: string) => {
     await page.goto('/#/library');
     const main = page.getByRole('main');
-    await main.getByRole('button', { name: 'New', exact: true }).click();
-    await main.getByRole('menu', { name: 'New' }).getByRole('menuitem', { name: label, exact: true }).click();
+    await main.getByRole('button', { name: 'Add', exact: true }).click();
+    await main.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: label, exact: true }).click();
   };
   await pickNew('Note');
   await expect(page).toHaveURL(/#\/note\/[a-z0-9]+$/);
   await pickNew('Presentation');
   await expect(page).toHaveURL(/#\/deck\/[a-z0-9]+$/);
   await expect(page.locator('#deck-title')).toBeVisible();
-  await pickNew('Import');
-  await expect(page.getByRole('button', { name: 'Import set' })).toHaveAttribute('aria-expanded', 'true');
+  await pickNew('Import cards');
+  await expect(page.getByRole('region', { name: 'Import cards' })).toBeVisible();
+  await pickNew('Add sources');
+  await expect(page.getByRole('dialog', { name: 'Add sources' })).toBeVisible();
 });
 
 test('an empty Library offers ways to start, from any old per-type address', async ({ page }) => {
@@ -91,8 +93,14 @@ test('an empty Library offers ways to start, from any old per-type address', asy
   }
 });
 
-test('item pages share one pattern: breadcrumb, title, meta, actions and a Study strip', async ({ page }) => {
+test('item pages share one pattern: breadcrumb, title, meta, actions and one Study button', async ({ page }) => {
   await seedGamesLibrary(page);
+  // Library only stores things: the modes and games are on the Study page.
+  const expectOnlyStudyButton = async () => {
+    await expect(page.getByRole('main').getByRole('button', { name: 'Study', exact: true })).toBeVisible();
+    await expect(page.locator('.mode-card')).toHaveCount(0);
+    await expect(page.getByRole('main').getByRole('button', { name: /Flashcards|Match/ })).toHaveCount(0);
+  };
 
   await page.goto(`/#/set/${BIG_SET_ID}`);
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Botany cards');
@@ -100,8 +108,7 @@ test('item pages share one pattern: breadcrumb, title, meta, actions and a Study
   await expect(page.locator('.set-meta')).toContainText(/cards/);
   // A set made only of cards edits them as cards.
   await expect(page.getByRole('button', { name: 'Edit cards' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Study', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Games', exact: true })).toBeVisible();
+  await expectOnlyStudyButton();
 
   await page.goto(`/#/note/${NOTE_ID}`);
   const noteCrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
@@ -109,8 +116,7 @@ test('item pages share one pattern: breadcrumb, title, meta, actions and a Study
   await expect(noteCrumbs).toContainText('Botany note');
   await expect(page.locator('#note-title-input')).toHaveValue('Botany note');
   await expect(page.locator('.note-words')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Make a study set' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Study this note' })).toBeVisible();
+  await expectOnlyStudyButton();
 
   await page.goto(`/#/quiz/${QUIZ_ID}`);
   const quizCrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
@@ -119,7 +125,7 @@ test('item pages share one pattern: breadcrumb, title, meta, actions and a Study
   await expect(page.locator('#quiz-title')).toHaveValue('Botany quiz');
   await expect(page.locator('.quiz-meta')).toContainText(/5 questions/);
   await expect(page.getByRole('button', { name: 'Start quiz' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Study these questions' })).toBeVisible();
+  await expectOnlyStudyButton();
 
   await page.goto(`/#/deck/${DECK_ID}`);
   const deckCrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
@@ -128,58 +134,47 @@ test('item pages share one pattern: breadcrumb, title, meta, actions and a Study
   await expect(page.locator('#deck-title')).toHaveValue('Plant parts');
   await expect(page.locator('.deck-meta')).toContainText(/5 slides/);
   await expect(page.getByRole('button', { name: 'Edit slides' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Study these slides' })).toBeVisible();
+  await expectOnlyStudyButton();
 });
 
-test('a note: the first Study tap makes its set, the second reuses it', async ({ page }) => {
-  await seedGamesLibrary(page);
-  expect(await setCount(page)).toContain('2 sets');
-  await page.goto(`/#/note/${NOTE_ID}`);
-  const chips = page.getByRole('group', { name: 'Study this note' });
-  await chips.getByRole('button', { name: 'Flashcards', exact: true }).click();
-  await expect(page).toHaveURL(/#\/set\/[a-z0-9]+\/flashcards$/);
-  const madeId = page.url().match(/#\/set\/([a-z0-9]+)\//)?.[1];
-  expect(madeId).toBeTruthy();
+const STUDIED: Array<[string, string, string]> = [
+  ['note', NOTE_ID, 'Botany note'],
+  ['quiz', QUIZ_ID, 'Botany quiz'],
+  ['deck', DECK_ID, 'Plant parts']
+];
 
-  await page.goto(`/#/note/${NOTE_ID}`);
-  await expect(page.getByRole('button', { name: 'Open study set' })).toBeVisible();
-  await pickMode(page, 'Play this note', 'Memory');
-  await expect(page).toHaveURL(new RegExp(`#/set/${madeId}/memory$`));
-  expect(await setCount(page)).toContain('3 sets');
-});
+for (const [kind, id, title] of STUDIED) {
+  test(`a ${kind}: Study opens the Study page for it, and every mode reuses one set`, async ({ page }) => {
+    await seedGamesLibrary(page);
+    expect(await setCount(page)).toContain('2 sets');
+    await page.goto(`/#/${kind}/${id}`);
+    await goStudy(page);
+    await expect(page.locator('.study-source-name')).toHaveText(title);
+    await studyTile(page, 'Flashcards').click();
+    await expect(page).toHaveURL(/#\/set\/[a-z0-9]+\/flashcards$/);
+    const madeId = page.url().match(/#\/set\/([a-z0-9]+)\//)?.[1];
+    expect(madeId).toBeTruthy();
 
-test('a quiz: Study taps make one set from its questions and reuse it', async ({ page }) => {
-  await seedGamesLibrary(page);
-  await page.goto(`/#/quiz/${QUIZ_ID}`);
-  const chips = page.getByRole('group', { name: 'Study this quiz as flashcards' });
-  await chips.getByRole('button', { name: 'Flashcards', exact: true }).click();
-  await expect(page).toHaveURL(/#\/set\/[a-z0-9]+\/flashcards$/);
-  const madeId = page.url().match(/#\/set\/([a-z0-9]+)\//)?.[1];
+    // Back lands on Study, still on the same item.
+    await goStudy(page);
+    await expect(page.locator('.study-source-name')).toHaveText(title);
+    await studyTile(page, 'Match').click();
+    await expect(page).toHaveURL(new RegExp(`#/set/${madeId}/match$`));
+    expect(await setCount(page)).toContain('3 sets');
 
-  await page.goto(`/#/quiz/${QUIZ_ID}`);
-  await pickMode(page, 'Play this quiz as flashcards', 'Match');
-  await expect(page).toHaveURL(new RegExp(`#/set/${madeId}/match$`));
-  expect(await setCount(page)).toContain('3 sets');
-});
+    if (kind === 'note') {
+      await page.goto(`/#/note/${NOTE_ID}`);
+      await pickMore(page, title, 'Open study set');
+      await expect(page).toHaveURL(new RegExp(`#/set/${madeId}$`));
+    }
+  });
+}
 
-test('a presentation: Study these slides makes a set once and reuses it', async ({ page }) => {
-  await seedGamesLibrary(page);
-  await page.goto(`/#/deck/${DECK_ID}`);
-  await page.getByRole('group', { name: 'Study these slides as flashcards' }).getByRole('button', { name: 'Flashcards', exact: true }).click();
-  await expect(page).toHaveURL(/#\/set\/[a-z0-9]+\/flashcards$/);
-  const madeId = page.url().match(/#\/set\/([a-z0-9]+)\//)?.[1];
-
-  await page.goto(`/#/deck/${DECK_ID}`);
-  await page.getByRole('group', { name: 'Study these slides as flashcards' }).getByRole('button', { name: 'Flashcards', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`#/set/${madeId}/flashcards$`));
-  expect(await setCount(page)).toContain('3 sets');
-});
-
-test('Home: Continue shows the most recent item, its Games menu opens one, and Study opens every way', async ({ page }) => {
+test('Home: Continue shows the most recent item, its Games menu opens one, and a link opens Study', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto('/#/');
   await expect(page.getByRole('heading', { name: /Continue: Botany cards/ })).toBeVisible();
-  await page.getByRole('navigation', { name: 'Ways to study' }).getByRole('button', { name: /^Study\b/ }).click();
+  await page.getByRole('button', { name: 'Study something else, or a whole folder' }).click();
   await expect(page).toHaveURL(/#\/study$/);
   await page.goto('/#/');
   await pickMode(page, 'Play Botany cards', 'Crossword');
@@ -201,8 +196,9 @@ test('Home: start tiles, Recent opening and Clear history', async ({ page }) => 
   await expect(page).toHaveURL(/#\/note\/[a-z0-9]+$/);
 
   await page.goto('/#/');
-  await page.getByRole('button', { name: /Quizlet, Anki or a sheet/ }).click();
-  await expect(page).toHaveURL(/#\/library$/);
+  await page.getByRole('main').getByRole('button', { name: 'Add sources' }).click();
+  await expect(page.getByRole('dialog', { name: 'Add sources' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
   await page.goto('/#/');
   await page.getByRole('button', { name: 'Clear history' }).click();

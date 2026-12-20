@@ -5,7 +5,9 @@
  */
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { autoCapitals } from '../autoCapitals';
-import { editNote, noteMarkdown, noteStore, noteTitle, type Note } from '../notes';
+import { editNote, isPhotoOnly, noteMarkdown, notePicture, noteStore, noteTitle, noteWords, type Note } from '../notes';
+import type { AiSettings } from '../ai/connections';
+import { mediaIdsIn } from '../media';
 import { capTextGrowth } from '../capText';
 import { fileStem } from '../cardIO';
 import { downloadTextFile } from '../exportAnki';
@@ -24,12 +26,12 @@ import { scriptFromMarkdown } from '../ai/audioOverview';
 import { showSpeechControls, useSpeechVoices } from '../speech';
 import AudioOverviewPlayer from './AudioOverviewPlayer';
 import { AskMenu, MoreMenu } from './PopMenu';
-import { StudyStrip } from './StudyStrip';
-import type { StudyModeId } from '../modes';
 import '../styles/library.css';
 
 /** The share panel (and its compressor) loads only when Share link is pressed. */
 const ShareLinkDialog = lazy(() => import('./ShareLink'));
+/** The AI request code loads only for a photo with no text yet. */
+const ReadPhotos = lazy(() => import('./ReadPhotos'));
 
 /** Paste guard for the body box; a saved longer note can still be edited down. */
 const MAX_NOTE_BODY_CHARS = 1_000_000;
@@ -114,14 +116,16 @@ export type NotePageProps = {
   onMakeSet: (note: Note) => void;
   onOpenSet: (id: string) => void;
   /** Open a mode on the linked (or newly made) set; absent without the Study strip. */
-  onOpenSetMode?: (id: string, mode: StudyModeId) => void;
   /** Make the set from this note and open a mode on it, in one tap. */
-  onOpenNoteMode?: (note: Note, mode: StudyModeId) => void;
+  onStudy?: (note: Note) => void;
   onAsk?: (note: Note) => void;
   onQuiz?: (note: Note) => void;
   onTutor?: (note: Note) => void;
   onAskMake?: (note: Note) => void;
   onDeleted: (note: Note) => void;
+  /** The learner's models, to read the text out of a photo, and where to connect one. */
+  ai?: AiSettings;
+  onSetUpAi?: () => void;
   showToast: (t: ToastValue) => void;
 };
 
@@ -160,7 +164,7 @@ export const wordCount = (text: string): number => {
 };
 
 export default function NotePage(props: NotePageProps) {
-  const { noteId, sets, onBack, onMakeSet, onOpenSet, onOpenSetMode, onOpenNoteMode, onAsk, onQuiz, onTutor, onAskMake, onDeleted, showToast } = props;
+  const { noteId, sets, onBack, onMakeSet, onOpenSet, onStudy, onAsk, onQuiz, onTutor, onAskMake, onDeleted, ai, onSetUpAi, showToast } = props;
   const notes = noteStore.useAll();
   const note = notes.find((n) => n.id === noteId);
   // Local text mirrors the store while typing. It starts from the store (never
@@ -260,7 +264,7 @@ export default function NotePage(props: NotePageProps) {
   // The display-only count can lag behind typing. Reuse the previous count
   // while its deferred body is unchanged, rather than rescanning on urgent renders.
   const deferredBody = useDeferredValue(body);
-  const words = useMemo(() => wordCount(deferredBody), [deferredBody]);
+  const words = useMemo(() => wordCount(noteWords({ body: deferredBody })), [deferredBody]);
 
   if (!note) {
     return (
@@ -280,6 +284,7 @@ export default function NotePage(props: NotePageProps) {
     );
   }
 
+  const pictures = isPhotoOnly({ body }) ? mediaIdsIn([body]).length : 0;
   const linkedSet = note.setId ? sets.find((s) => s.id === note.setId) : undefined;
   /** The note as it stands now, local typing included. */
   const current = (): Note => ({ ...note, title, body });
@@ -358,7 +363,7 @@ export default function NotePage(props: NotePageProps) {
    * from the keyboard. Links and other controls, and selecting text, are left alone.
    */
   const editHere = (event: MouseEvent<HTMLDivElement>) => {
-    if ((event.target as Element).closest('a, button, input, select, summary, figure, pre, .katex')) return;
+    if ((event.target as Element).closest('a, button, input, select, summary, figure, pre, .katex, .media-frame')) return;
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed) return;
     const read = readRef.current;
@@ -483,6 +488,11 @@ export default function NotePage(props: NotePageProps) {
           {saveProblem ? 'Not saved' : 'Saved'}
         </span>
         <span className="item-actions note-menus">
+          {onStudy && !isPhotoOnly({ body }) && (
+            <button type="button" className="btn btn-primary" onClick={() => onStudy(current())}>
+              Study
+            </button>
+          )}
           <AskMenu
             label="Ask AI about this note"
             items={[
@@ -498,6 +508,14 @@ export default function NotePage(props: NotePageProps) {
               {
                 id: 'use',
                 items: [
+                  ...(isPhotoOnly({ body })
+                    ? []
+                    : linkedSet
+                      ? [
+                          { id: 'open-set', label: 'Open study set', icon: 'flashcards' as const, run: () => onOpenSet(linkedSet.id) },
+                          { id: 'update-set', label: 'Update study set', icon: 'flashcards' as const, run: () => onMakeSet(current()) }
+                        ]
+                      : [{ id: 'make-set', label: 'Make a study set', icon: 'flashcards' as const, run: () => onMakeSet(current()) }]),
                   { id: 'slides', label: 'Make a presentation', icon: 'slides', run: () => void makePresentation() },
                   ...(speechVisible ? [{ id: 'audio', label: audioOn ? 'Close audio overview' : 'Audio overview', icon: 'audio' as const, run: () => setAudioOn((on) => !on) }] : []),
                   { id: 'share', label: 'Share link', icon: 'link', run: () => setShareOpen(true) },
@@ -511,29 +529,11 @@ export default function NotePage(props: NotePageProps) {
         </span>
       </div>
 
-      <StudyStrip
-        title="Study this note"
-        subject="this note"
-        actions={
-          linkedSet ? (
-            <>
-              <button type="button" className="btn btn-link" onClick={() => onOpenSet(linkedSet.id)}>
-                Open study set
-              </button>
-              <button type="button" className="btn btn-link" onClick={() => onMakeSet(current())}>
-                Update study set
-              </button>
-            </>
-          ) : (
-            <button type="button" className="btn btn-link" onClick={() => onMakeSet(current())}>
-              Make a study set
-            </button>
-          )
-        }
-        onOpen={(mode) =>
-          linkedSet && onOpenSetMode ? onOpenSetMode(linkedSet.id, mode) : onOpenNoteMode ? onOpenNoteMode(current(), mode) : onMakeSet(current())
-        }
-      />
+      {isPhotoOnly({ body }) && ai && onSetUpAi ? (
+        <Suspense fallback={<div className="read-photos" />}>
+          <ReadPhotos notes={[current()]} ai={ai} onSetUpAi={onSetUpAi} showToast={showToast} />
+        </Suspense>
+      ) : null}
       {shareOpen && (
         <Suspense fallback={null}>
           <ShareLinkDialog item={{ kind: 'note', title: current().title, body: current().body }} onClose={() => setShareOpen(false)} />
@@ -573,7 +573,7 @@ export default function NotePage(props: NotePageProps) {
         )}
         <span className="grow" />
         <span className="meta note-words">
-          {words} {words === 1 ? 'word' : 'words'}
+          {!words && pictures ? (pictures === 1 ? 'Photo' : `${pictures} pages`) : `${words} ${words === 1 ? 'word' : 'words'}`}
         </span>
         <FolderPicker
           id="note-folder"
@@ -614,7 +614,7 @@ export default function NotePage(props: NotePageProps) {
           }}
         />
       ) : body.trim() ? (
-        <div className="note-read" ref={readRef} onClick={editHere}>
+        <div className={`note-read${notePicture({ body }) ? ' is-photo' : ''}`} ref={readRef} onClick={editHere}>
           <Markdown text={body} images sourcePositions />
         </div>
       ) : (

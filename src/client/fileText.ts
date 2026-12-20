@@ -1,8 +1,8 @@
 /**
- * PRD-1 phase 2: text from .pdf and .docx files, in the browser. No upload,
- * no OCR, no hosted service. PDF uses pdf.js, loaded only when a PDF is
- * opened; .docx is a zip of XML, read here with the browser's own
- * DecompressionStream and DOMParser.
+ * PRD-1 phase 2: text from .pdf, .docx and .pptx files, in the browser. No
+ * upload, no OCR, no hosted service. PDF uses pdf.js, loaded only when a PDF
+ * is opened; .docx and .pptx are zips of XML, read here with the browser's
+ * own DecompressionStream and DOMParser.
  */
 
 import { MAX_DOCUMENT_BYTES } from './readNotes';
@@ -13,7 +13,15 @@ export const MAX_PDF_PAGES = 300;
 const MAX_PDF_TEXT_CHARS = 150_000;
 const MAX_XML_BYTES = 20 * 1024 * 1024;
 
-export class FileTextError extends Error {}
+export class FileTextError extends Error {
+  constructor(
+    message: string,
+    /** Readable, but more than one set holds: the learner can still add it in parts. */
+    readonly tooLong = false
+  ) {
+    super(message);
+  }
+}
 
 // ── PDF ───────────────────────────────────────────────────────────────────────
 
@@ -227,7 +235,9 @@ export function pdfPagesToMarkdown(pages: ReadonlyArray<readonly PdfItem[]>): st
   return blocks.reduce((out, block, i) => (i === 0 ? block : `${out}${block.startsWith('- ') && blocks[i - 1]?.startsWith('- ') ? '\n' : '\n\n'}${block}`), '') + '\n';
 }
 
-export async function readPdfText(bytes: Uint8Array): Promise<string> {
+export type PdfLimits = { maxPages?: number; maxChars?: number };
+
+export async function readPdfText(bytes: Uint8Array, { maxPages = MAX_PDF_PAGES, maxChars = MAX_PDF_TEXT_CHARS }: PdfLimits = {}): Promise<string> {
   if (new TextDecoder().decode(bytes.subarray(0, 1024)).indexOf('%PDF-') < 0) throw new FileTextError("isn't a PDF");
   const pdfjs = await import('pdfjs-dist');
   const { default: workerSrc } = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
@@ -241,7 +251,7 @@ export async function readPdfText(bytes: Uint8Array): Promise<string> {
       if (err instanceof Error && err.name === 'PasswordException') throw new FileTextError('is password protected');
       throw new FileTextError("couldn't be opened as a PDF");
     }
-    if (doc.numPages > MAX_PDF_PAGES) throw new FileTextError(`has ${doc.numPages} pages; the limit is ${MAX_PDF_PAGES}`);
+    if (doc.numPages > maxPages) throw new FileTextError(`has ${doc.numPages} pages; the limit is ${maxPages}`, true);
     const pages: PdfItem[][] = [];
     let extractedChars = 0;
     for (let n = 1; n <= doc.numPages; n += 1) {
@@ -263,8 +273,8 @@ export async function readPdfText(bytes: Uint8Array): Promise<string> {
       // as soon as the total is far past what notes could ever accept.
       extractedChars += items.reduce((sum, item) => sum + item.str.length, 0);
       page.cleanup();
-      if (extractedChars > MAX_PDF_TEXT_CHARS) {
-        throw new FileTextError('extracts to too much text. Split the PDF, or paste part of it instead.');
+      if (extractedChars > maxChars) {
+        throw new FileTextError('extracts to too much text. Split the PDF, or paste part of it instead.', true);
       }
       pages.push(items);
     }
@@ -563,4 +573,117 @@ export async function readDocxText(bytes: Uint8Array): Promise<string> {
     new TextDecoder().decode(xml),
     numbering ? new TextDecoder().decode(numbering) : undefined
   );
+}
+
+// ── PPTX ──────────────────────────────────────────────────────────────────────
+
+const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const MAX_SLIDES = 1000;
+
+const parseXml = (bytes: Uint8Array): Document => new DOMParser().parseFromString(new TextDecoder().decode(bytes), 'application/xml');
+const byName = (root: Document | Element, name: string) => Array.from(root.getElementsByTagName('*')).filter((el) => el.localName === name);
+
+/** A part's relationships: id → the part it points at, as a path from the zip's root. */
+async function partRels(bytes: Uint8Array, part: string): Promise<Map<string, { type: string; target: string }>> {
+  const slash = part.lastIndexOf('/');
+  const folder = part.slice(0, slash);
+  const xml = await readZipEntry(bytes, `${folder}/_rels/${part.slice(slash + 1)}.rels`);
+  const out = new Map<string, { type: string; target: string }>();
+  if (!xml) return out;
+  for (const rel of byName(parseXml(xml), 'Relationship')) {
+    const id = rel.getAttribute('Id');
+    const target = rel.getAttribute('Target');
+    if (!id || !target || rel.getAttribute('TargetMode') === 'External') continue;
+    const path = target.startsWith('/') ? [] : folder.split('/');
+    for (const step of target.split('/')) {
+      if (step === '..') path.pop();
+      else if (step && step !== '.') path.push(step);
+    }
+    out.set(id, { type: rel.getAttribute('Type') ?? '', target: path.join('/') });
+  }
+  return out;
+}
+
+/** A DrawingML paragraph's text: its runs, with line breaks as spaces. */
+const drawnText = (p: Element): string =>
+  byName(p, 't')
+    .concat(byName(p, 'br'))
+    .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
+    .map((el) => (el.localName === 'br' ? ' ' : (el.textContent ?? '')))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const placeholderOf = (shape: Element): string | null => {
+  const ph = byName(shape, 'ph')[0];
+  return ph ? (ph.getAttribute('type') ?? 'body') : null;
+};
+
+/** One slide's title and its Markdown: text boxes as bullets, tables as tables. Exported for tests. */
+export function slideXmlToMarkdown(xml: string): { title: string; body: string } {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  let title = '';
+  const blocks: string[] = [];
+  // In document order, so a table between two text boxes stays between them.
+  for (const el of byName(doc, 'sp').concat(byName(doc, 'tbl')).sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))) {
+    if (el.localName === 'tbl') {
+      const rows = kids(el, 'tr').map((tr) => kids(tr, 'tc').map((tc) => byName(tc, 'p').map(drawnText).filter(Boolean).join(' ').replace(/\|/g, '\\|')));
+      const width = Math.max(0, ...rows.map((row) => row.length));
+      if (!width) continue;
+      const line = (cells: string[]) => `| ${Array.from({ length: width }, (_, i) => cells[i] ?? '').join(' | ')} |`;
+      blocks.push([line(rows[0] ?? []), `|${' --- |'.repeat(width)}`, ...rows.slice(1).map(line)].join('\n'));
+      continue;
+    }
+    const kind = placeholderOf(el);
+    // Slide numbers, dates and footers repeat on every slide.
+    if (kind === 'sldNum' || kind === 'dt' || kind === 'ftr' || kind === 'hdr') continue;
+    const paragraphs = byName(el, 'p')
+      .map((p) => ({ text: drawnText(p), level: Math.min(4, Number(kid(p, 'pPr')?.getAttribute('lvl') ?? 0) || 0) }))
+      .filter((p) => p.text);
+    if (!paragraphs.length) continue;
+    if (!title && (kind === 'title' || kind === 'ctrTitle')) {
+      title = paragraphs.map((p) => p.text).join(' ');
+      continue;
+    }
+    blocks.push(
+      paragraphs.length === 1 && kind !== 'body'
+        ? (paragraphs[0] as { text: string }).text
+        : paragraphs.map((p) => `${'  '.repeat(p.level)}- ${p.text}`).join('\n')
+    );
+  }
+  return { title, body: blocks.join('\n\n') };
+}
+
+/** A .pptx deck as Markdown: one heading per slide, its text, and the speaker notes. */
+export async function readPptxText(bytes: Uint8Array): Promise<string> {
+  const deck = bytes[0] === 0x50 && bytes[1] === 0x4b ? await readZipEntry(bytes, 'ppt/presentation.xml') : null;
+  if (!deck) throw new FileTextError("isn't a PowerPoint .pptx file");
+  const rels = await partRels(bytes, 'ppt/presentation.xml');
+  const slides = byName(parseXml(deck), 'sldId')
+    .map((el) => rels.get(el.getAttributeNS(REL, 'id') ?? el.getAttribute('r:id') ?? '')?.target)
+    .filter((part): part is string => Boolean(part))
+    .slice(0, MAX_SLIDES);
+  const out: string[] = [];
+  let lastTitle = '';
+  for (const [i, part] of slides.entries()) {
+    const xml = await readZipEntry(bytes, part);
+    if (!xml) continue;
+    const { title, body } = slideXmlToMarkdown(new TextDecoder().decode(xml));
+    const notesPart = [...(await partRels(bytes, part)).values()].find((rel) => rel.type.endsWith('/notesSlide'))?.target;
+    const notesXml = notesPart ? await readZipEntry(bytes, notesPart) : null;
+    const notes = notesXml
+      ? byName(parseXml(notesXml), 'sp')
+          .filter((shape) => placeholderOf(shape) === 'body')
+          .flatMap((shape) => byName(shape, 'p').map(drawnText))
+          .filter(Boolean)
+          .join('\n\n')
+      : '';
+    if (!title && !body && !notes) continue;
+    // "Photosynthesis" over three slides in a row is one section, not three.
+    const heading = title || `Slide ${i + 1}`;
+    out.push([heading === lastTitle ? '' : `## ${heading}`, body, notes].filter(Boolean).join('\n\n'));
+    lastTitle = heading;
+  }
+  const text = out.join('\n\n');
+  return text ? `${text}\n` : '';
 }

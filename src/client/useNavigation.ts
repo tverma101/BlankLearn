@@ -5,7 +5,7 @@ import type { CardPair } from './cardIO';
 import { MODES, type Mode, type StudySetState } from './components/StudySet';
 import { useToast } from './components/Toast';
 import { canNestFolder, createFolder, folderOptions, type Folder } from './folders';
-import { createNote, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
+import { createNote, isPhotoOnly, noteMarkdown, noteStore, noteTitle, type Note } from './notes';
 import { createBlankQuiz, isPristineQuiz, quizStore, type Quiz } from './quizzes';
 import { savedQuizDraftHasContent } from './quizDraftContent';
 import { storedEpochNumber } from './clientStorage';
@@ -14,7 +14,8 @@ import { clearProgress } from './studyStore';
 import { canonicalSetId, type RecentQuiz } from './recent';
 import { currentRoute, routeHash, SETTINGS_LABELS, SETTINGS_SECTIONS, type Route, type SettingsSection } from './route';
 import { SAMPLE_MARKDOWN } from './sample';
-import { loadMixes, mixItems, mixKey, mixMarkdown, mixTitle, rememberMix, type MixSource } from './studyMix';
+import type { StudySource } from './components/StudySourcePicker';
+import { chooseStudySource, loadMixes, mixItems, mixKey, mixLeftText, mixMarkdown, mixSize, mixTitle, rememberMix, type MixSource } from './studyMix';
 import { hasHash, idForSource, MOD_KEY, routeItem, SAMPLE_ID, type Theme, type View } from './appShared';
 import type { Appearance } from './settings';
 
@@ -55,6 +56,12 @@ interface UseNavigationDeps {
   toggleTheme: () => void;
   appearance: Appearance;
   setAppearance: (appearance: Appearance) => void;
+  onAddSources: () => void;
+}
+
+/** The address of the old Memory game (#/set/<id>/memory) opens Match with its tiles face down. */
+function dealFaceDown(route: Route): void {
+  if (route.view === 'set' && route.faceDown) void import('./gameShared').then(({ chooseFaceDown }) => chooseFaceDown());
 }
 
 /**
@@ -64,7 +71,7 @@ interface UseNavigationDeps {
  * mode lives in the exercise session; this hook drives it through deps.
  */
 export function useNavigation(deps: UseNavigationDeps) {
-  const { recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise, paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance } = deps;
+  const { recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise, paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance, onAddSources } = deps;
 
   // Where the learner is. The open set stays in memory while they visit other
   // screens, so Back (or the set in the sidebar) returns to it with answers intact.
@@ -99,6 +106,11 @@ export function useNavigation(deps: UseNavigationDeps) {
     },
     [invalidateInFlight, view]
   );
+  /** Open the Study page on something from the library: every mode and game starts there. */
+  const openStudy = (source: StudySource) => {
+    chooseStudySource(source);
+    goTo('study');
+  };
   const openReview = () => goTo('review');
   const closeReview = () => goTo(reviewReturn === 'set' && !openSetId ? 'home' : reviewReturn);
   const openMode = (next: Mode) => {
@@ -106,20 +118,27 @@ export function useNavigation(deps: UseNavigationDeps) {
     setView('set');
     setEditingBlanks(false);
   };
-  // Esc on a mode's page goes back to the set's home, unless the key belongs to a field or panel.
   const inMode = view === 'set' && mode !== 'overview';
+  /** What the open mode's set was made from, when that is a note, quiz, presentation or mix rather than the set itself. */
+  const studiedFrom = useRef<{ setId: string; source: StudySource } | null>(null);
+  // Whatever way a mode was opened, the Study page it goes back to shows what is being studied.
+  useEffect(() => {
+    if (!inMode || !openSetId) return;
+    const from = studiedFrom.current;
+    chooseStudySource(from?.setId === openSetId ? from.source : { kind: 'item', choice: { kind: 'set', id: openSetId } });
+  }, [inMode, openSetId]);
+  // Esc on a mode's page goes back to the Study page, unless the key belongs to a field or panel.
   useEffect(() => {
     if (!inMode || paletteOpen || askOpen) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], .assistant')) return;
-      setMode('overview');
-      setEditingBlanks(false);
+      goTo('study');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [inMode, paletteOpen, askOpen]);
+  }, [inMode, paletteOpen, askOpen, goTo]);
   /** Show what a URL names: a screen, or a saved set (regenerated from its notes). */
   const openRoute = (route: Route, fromUrl = false) => {
     // Arriving from the address (Back, Forward, a pasted link), the entry being
@@ -138,6 +157,9 @@ export function useNavigation(deps: UseNavigationDeps) {
       if (route.view === 'settings' || route.view === 'ask') canonicalize(routeHash(route));
       return;
     }
+    dealFaceDown(route);
+    // Opened as a set in its own right; Back and Forward return to it as it was.
+    if (!fromUrl) studiedFrom.current = null;
     const routeSetId = canonicalSetId(recentRef.current, route.setId);
     if (routeSetId === openSetId) {
       goTo('set');
@@ -169,7 +191,8 @@ export function useNavigation(deps: UseNavigationDeps) {
     setSettingsSection(section);
     goTo('settings');
   };
-  const openSet = (id: string) => (id === openSetId ? goTo('set') : openRoute({ view: 'set', setId: id, mode: 'overview' }));
+  /** A set's own page: what it holds, whichever mode it was last studied in. */
+  const openSet = (id: string) => openRoute({ view: 'set', setId: id, mode: 'overview' });
   const openFolder = (id: string | null) => goTo(id ? 'folder' : 'library', id);
   const newNote = (folderId: string | null = null, body = '') => goTo('note', createNote({ body, folderId }).id);
   /** A deck just started blank opens in edit mode; the flag clears when its page is left. */
@@ -219,12 +242,17 @@ export function useNavigation(deps: UseNavigationDeps) {
       showToast({ text: 'That note is empty, so there is nothing to study from it yet.' });
       return;
     }
+    if (isPhotoOnly(note)) {
+      showToast({ text: 'That photo has no text to study yet. Open it and choose “Turn into text”, or type it in.' });
+      return;
+    }
     const noteSetId = note.setId;
     const old = noteSetId ? recentRef.current.find((item) => item.id === canonicalSetId(recentRef.current, noteSetId)) : undefined;
     const same = old && old.sourceMarkdown === markdown;
     const setId = idForSource(recentRef.current, markdown, old?.id);
     // An identical set already saved elsewhere is reused where it is; only a new set goes in the note's folder.
     const isNew = !recentRef.current.some((item) => item.id === setId);
+    studiedFrom.current = { setId, source: { kind: 'item', choice: { kind: 'note', id: note.id } } };
     if (!(await startQuiz(markdown, old?.difficulty ?? DEFAULT_DIFFICULTY, same ? old?.overrides : undefined, target, setId))) return;
     if (!old && isNew) moveSets([setId], note.folderId);
     noteStore.change(note.id, (n) => ({ ...n, setId }));
@@ -247,9 +275,12 @@ export function useNavigation(deps: UseNavigationDeps) {
     const same = old && old.sourceMarkdown === built.markdown;
     const setId = idForSource(recentRef.current, built.markdown, old?.id);
     const isNew = !recentRef.current.some((item) => item.id === setId);
+    studiedFrom.current = { setId, source };
     if (!(await startQuiz(built.markdown, old?.difficulty ?? DEFAULT_DIFFICULTY, same ? old?.overrides : undefined, target, setId))) return;
     if (!old && isNew && source.kind === 'folder') moveSets([setId], source.folderId);
     rememberMix(source, setId);
+    const partial = mixLeftText(mixSize(items), built.left);
+    if (partial) showToast({ text: partial });
   };
   /**
    * Study a quiz as flashcards: reuse the card set already made from it when
@@ -267,10 +298,13 @@ export function useNavigation(deps: UseNavigationDeps) {
     const existing = findSetForCards(recentRef.current, quiz.title, cards);
     if (existing) {
       openRoute({ view: 'set', setId: existing, mode: target });
+      studiedFrom.current = { setId: existing, source: { kind: 'item', choice: { kind: 'quiz', id: quiz.id } } };
       return;
     }
     const setId = await saveCards(cards, quiz.title, quiz.folderId);
-    if (setId) openRoute({ view: 'set', setId, mode: target });
+    if (!setId) return;
+    openRoute({ view: 'set', setId, mode: target });
+    studiedFrom.current = { setId, source: { kind: 'item', choice: { kind: 'quiz', id: quiz.id } } };
   };
   /**
    * Study a presentation's slides as flashcards, making or reusing the set
@@ -286,11 +320,13 @@ export function useNavigation(deps: UseNavigationDeps) {
     const existing = findSetForCards(recentRef.current, deck.title, cards);
     if (existing) {
       openRoute({ view: 'set', setId: existing, mode: target });
+      studiedFrom.current = { setId: existing, source: { kind: 'item', choice: { kind: 'deck', id: deck.id } } };
       return true;
     }
     const setId = await saveCards(cards, deck.title, deck.folderId);
     if (!setId) return false;
     openRoute({ view: 'set', setId, mode: target });
+    studiedFrom.current = { setId, source: { kind: 'item', choice: { kind: 'deck', id: deck.id } } };
     return true;
   };
   // What Ask AI's tools may read and write (AI-5, AI-6): the same data and paths the screens use.
@@ -302,6 +338,7 @@ export function useNavigation(deps: UseNavigationDeps) {
   // A set named in the address when the page loads, other than the restored one.
   useEffect(() => {
     if (initialRoute.view === 'set' && canonicalSetId(recentRef.current, initialRoute.setId) !== initialSetId) openRouteRef.current(initialRoute);
+    else dealFaceDown(initialRoute);
     // Run once: later changes arrive through popstate.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -423,7 +460,7 @@ export function useNavigation(deps: UseNavigationDeps) {
                 label: m.kind === 'game' ? `Play ${m.label}` : m.id === 'blanks' ? 'Fill in blanks' : `Study with ${m.label}`,
                 group: 'Study',
                 hint: current.title,
-                keywords: `${m.label} ${m.blurb} ${current.title}`,
+                keywords: `${m.label} ${m.blurb} ${current.title}${m.id === 'match' ? ' memory concentration' : ''}`,
                 run: () => openRoute({ view: 'set', setId: current.id, mode: m.id })
               }))
             : [];
@@ -450,9 +487,10 @@ export function useNavigation(deps: UseNavigationDeps) {
         { id: 'new-presentation', label: 'New presentation', group: 'Actions', keywords: 'slides deck blank', run: () => newDeck(view === 'folder' ? itemId : null) },
         { id: 'new-quiz', label: 'New quiz', group: 'Actions', keywords: 'questions multiple choice blank by hand', run: () => newQuiz(view === 'folder' ? itemId : null) },
         { id: 'ask', label: 'Ask AI in the side panel', group: 'Actions', hint: `${MOD_KEY}J`, run: () => setAskOpen(true) },
+        { id: 'add-sources', label: 'Add sources', group: 'Actions', keywords: 'upload files pdf word powerpoint slides folder import notes zip', run: onAddSources },
         {
           id: 'import',
-          label: 'Import set',
+          label: 'Import cards',
           group: 'Actions',
           keywords: 'csv quizlet anki spreadsheet',
           run: () => {
@@ -489,5 +527,5 @@ export function useNavigation(deps: UseNavigationDeps) {
       ]
     : [];
 
-  return { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openFolder, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openQuizInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands };
+  return { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openQuizInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands };
 }

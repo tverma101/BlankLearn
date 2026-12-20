@@ -1006,7 +1006,13 @@ function parseMigrationMeta(value: string | undefined): MigrationMeta {
 
 /** Copy legacy keys and replay journaled writes, verifying IndexedDB before removing their recovery copies. */
 async function migrateLocalStorage(db: IDBDatabase): Promise<void> {
-  const rows = await readEntries(db);
+  // Only the two rows this needs: the whole library is read once, after this,
+  // and reading it twice doubled the memory a library full of photos opens with.
+  const rows: Entry[] = [];
+  for (const key of [EPOCH_META_KEY, MIGRATION_KEY]) {
+    const value = await readEntry(db, key);
+    if (value !== null) rows.push({ key, value });
+  }
   // This tab loads into the current library: adopt the effective stored
   // epoch (localStorage record or meta row, whichever is newer) before
   // replay decides which journal entries belong to it (D2).

@@ -1,7 +1,9 @@
-import { MAX_SOURCE_CHARS } from './appShared';
+import { useSyncExternalStore } from 'react';
 import { clientStorage } from './clientStorage';
+import type { StudySource } from './components/StudySourcePicker';
 import { effectiveParentIds, type Folder } from './folders';
-import { noteMarkdown, noteTitle, type Note } from './notes';
+import { isPhotoOnly, noteMarkdown, noteTitle, type Note } from './notes';
+import { byteLength, MAX_SOURCE_BYTES } from './readNotes';
 import type { RecentQuiz } from './recent';
 
 /**
@@ -14,6 +16,22 @@ import type { RecentQuiz } from './recent';
 
 export type StudyPick = { kind: 'note' | 'set'; id: string };
 export type MixSource = { kind: 'folder'; folderId: string } | { kind: 'picks'; picks: readonly StudyPick[] };
+
+/** What the learner last chose to study, kept while the tab is open: the Study page shows it, and adding sources sets it. */
+let chosen: StudySource | null = null;
+const chosenListeners = new Set<() => void>();
+export function chooseStudySource(source: StudySource | null): void {
+  chosen = source;
+  chosenListeners.forEach((listener) => listener());
+}
+export const useChosenStudySource = (): StudySource | null =>
+  useSyncExternalStore(
+    (listener) => {
+      chosenListeners.add(listener);
+      return () => chosenListeners.delete(listener);
+    },
+    () => chosen
+  );
 
 const MIX_KEY = 'blanklearn:study-mixes:v1';
 /** Most remembered mixes kept; the oldest is forgotten first (its set stays in the library). */
@@ -68,6 +86,22 @@ export function folderAndBelow(folders: readonly Folder[], folderId: string): Se
 
 export type MixItems = { notes: Note[]; sets: RecentQuiz[] };
 
+/** Every note in a folder (and below) or a hand-made pick. */
+function notesIn(source: MixSource, notes: readonly Note[], folders: readonly Folder[]): Note[] {
+  if (source.kind === 'folder') {
+    const inside = folderAndBelow(folders, source.folderId);
+    return notes.filter((note) => note.folderId && inside.has(note.folderId));
+  }
+  const ids = new Set(source.picks.filter((p) => p.kind === 'note').map((p) => p.id));
+  return notes.filter((note) => ids.has(note.id));
+}
+
+/** The photos and scans in what is being studied that have no text yet, so nothing can be made from them. */
+export function unreadPhotos(source: StudySource, notes: readonly Note[], folders: readonly Folder[]): Note[] {
+  if (source.kind !== 'item') return notesIn(source, notes, folders).filter(isPhotoOnly);
+  return source.choice.kind === 'note' ? notes.filter((note) => note.id === source.choice.id && isPhotoOnly(note)) : [];
+}
+
 /**
  * The notes and sets a mix studies. Sets made by earlier mixes are left
  * out, and so is a set made from a note that is already in, so nothing is
@@ -75,21 +109,18 @@ export type MixItems = { notes: Note[]; sets: RecentQuiz[] };
  */
 export function mixItems(source: MixSource, notes: readonly Note[], sets: readonly RecentQuiz[], folders: readonly Folder[]): MixItems {
   const mixSets = new Set(Object.values(loadMixes()));
-  let pickedNotes: Note[];
+  const pickedNotes = notesIn(source, notes, folders);
   let pickedSets: RecentQuiz[];
   if (source.kind === 'folder') {
     const inside = folderAndBelow(folders, source.folderId);
-    pickedNotes = notes.filter((note) => note.folderId && inside.has(note.folderId));
     pickedSets = sets.filter((set) => set.folderId && inside.has(set.folderId) && !mixSets.has(set.id));
   } else {
-    const noteIds = new Set(source.picks.filter((p) => p.kind === 'note').map((p) => p.id));
     const setIds = new Set(source.picks.filter((p) => p.kind === 'set').map((p) => p.id));
-    pickedNotes = notes.filter((note) => noteIds.has(note.id));
     pickedSets = sets.filter((set) => setIds.has(set.id));
   }
   const fromNotes = new Set(pickedNotes.map((note) => note.setId).filter((id): id is string => Boolean(id)));
   return {
-    notes: pickedNotes.filter((note) => noteMarkdown(note).trim()),
+    notes: pickedNotes.filter((note) => noteMarkdown(note).trim() && !isPhotoOnly(note)),
     sets: pickedSets.filter((set) => !fromNotes.has(set.id) && !(set.legacyId && fromNotes.has(set.legacyId)) && set.sourceMarkdown.trim())
   };
 }
@@ -104,13 +135,26 @@ export function mixTitle(source: MixSource, items: MixItems, folders: readonly F
   return titles.length <= 2 ? titles.join(' + ') : `${titles.slice(0, 2).join(', ')} + ${titles.length - 2} more`;
 }
 
-/** The notes of every item, under one heading, or why they cannot be studied together. */
-export function mixMarkdown(title: string, items: MixItems): { markdown: string } | { error: string } {
+/**
+ * The notes of every item, under one heading. One set holds 100 KB, so a
+ * bigger pick studies the items that fit, in order, and `left` says how many
+ * did not; it is refused only when not even one fits.
+ */
+export function mixMarkdown(title: string, items: MixItems): { markdown: string; left: number } | { error: string } {
   if (mixSize(items) === 0) return { error: 'There are no notes or sets with text in that pick yet.' };
   const parts = [...items.notes.map((note) => noteMarkdown(note).trim()), ...items.sets.map((set) => set.sourceMarkdown.trim())];
-  const markdown = [`# ${title}`, ...parts].join('\n\n');
-  if (markdown.length > MAX_SOURCE_CHARS) {
-    return { error: `Those notes are too long to study together (${Math.round(markdown.length / 1000)}k of ${MAX_SOURCE_CHARS / 1000}k characters). Pick fewer.` };
+  const kept = [`# ${title}`];
+  let bytes = byteLength(kept[0] as string);
+  for (const part of parts) {
+    const size = byteLength(part) + 2;
+    if (bytes + size > MAX_SOURCE_BYTES) continue;
+    bytes += size;
+    kept.push(part);
   }
-  return { markdown };
+  if (kept.length === 1) return { error: 'That is too long to study as one set (over 100 KB). Split the note into parts first.' };
+  return { markdown: kept.join('\n\n'), left: parts.length + 1 - kept.length };
 }
+
+/** What the learner is told when only part of a pick fits; null when it all does. */
+export const mixLeftText = (size: number, left: number): string | null =>
+  left > 0 ? `Studying ${size - left} of ${size}: one set holds 100 KB of notes. Choose the other ${left} next.` : null;

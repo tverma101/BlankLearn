@@ -43,7 +43,7 @@ export function gameEligible(cards: readonly StudyCard[]): boolean {
   return ids.size >= GAME_MIN_CARDS && terms.size >= GAME_MIN_CARDS && definitions.size >= GAME_MIN_CARDS;
 }
 
-/* ── Memory (face-down concentration) ─────────────────────────────── */
+/* ── Match with tiles face down (a memory board) ──────────────────── */
 
 /** Fewest pairs a Memory deal needs. */
 export const MEMORY_MIN_PAIRS = 3;
@@ -88,11 +88,10 @@ export function memoryEligible(cards: readonly StudyCard[]): boolean {
 export type ModeCard = { term: string; definition: string; id?: string };
 
 /** Modes with a card minimum; every other mode opens on any set. */
-export const GATED_GAME_MODES: readonly StudyModeId[] = ['match', 'memory', 'crossword', 'truefalse', 'assemble'];
+export const GATED_GAME_MODES: readonly StudyModeId[] = ['match', 'crossword', 'truefalse', 'assemble'];
 
 const MODE_LABEL: Partial<Record<StudyModeId, string>> = {
   match: 'Match',
-  memory: 'Memory',
   crossword: 'Crossword',
   truefalse: 'True or false',
   assemble: 'Assemble'
@@ -102,7 +101,7 @@ const MODE_LABEL: Partial<Record<StudyModeId, string>> = {
  * Why `cards` cannot field `mode`, or null when it can. The AI reads this
  * (from open_screen and create results) and tops the set up instead of
  * opening a screen that can only refuse. Minimums mirror the screens:
- * Match 2 distinct pairs, Memory 3, True or false a full gameEligible
+ * Match 2 distinct pairs (3 with tiles face down; the screen falls back to face up), True or false a full gameEligible
  * round, Assemble 3 different cards,
  * Crossword 3 terms of 2-15 letters (spaces, hyphens and apostrophes
  * removed, letters only).
@@ -125,10 +124,6 @@ export function modeShortfall(mode: StudyModeId, cards: readonly ModeCard[]): st
         return true;
       }).length;
       return usable >= 2 ? null : `${label} needs 2 pairs with different terms and definitions; this set has ${usable}`;
-    }
-    case 'memory': {
-      const usable = distinctMemoryCards(study).length;
-      return usable >= MEMORY_MIN_PAIRS ? null : `${label} needs ${MEMORY_MIN_PAIRS} pairs with different terms and definitions; this set has ${usable}`;
     }
     case 'truefalse': {
       if (mode === 'truefalse' && gameEligible(study)) {

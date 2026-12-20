@@ -54,7 +54,7 @@ export function useTickWhenVisible(active: boolean, everyMs: number, onTick: () 
   }, [active, everyMs]);
 }
 
-/** A round's visible time, in tenths, shared by Match and Memory. */
+/** A round's visible time, in tenths, shared by Match's two boards. */
 export function useVisibleStopwatch(active: boolean) {
   const segmentStartedAt = useRef<number | null>(null);
   const bankedMs = useRef(0);

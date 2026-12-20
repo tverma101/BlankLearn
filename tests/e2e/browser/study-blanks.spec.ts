@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { goStudy } from './helpers';
 import { blankInput, createSetViaHome, jsonKeys, openMode, setHash, silence } from './study-helpers';
 
 async function openBlanks(page: Page, setId: string) {
@@ -20,6 +21,7 @@ test('right and wrong answers, corrections, and set-page progress', async ({ pag
   await blankInput(page, blankAnswers[0]!.blankId).fill(blankAnswers[0]!.answer);
   await blankInput(page, blankAnswers[1]!.blankId).fill(blankAnswers[1]!.answer);
   await page.goto(`/${setHash(setId)}`);
+  await goStudy(page);
   await expect(page.getByText(new RegExp(`2 of ${total} answered`, 'i'))).toBeVisible();
 
   // Typed answers survive the trip away and back.
@@ -49,6 +51,7 @@ test('right and wrong answers, corrections, and set-page progress', async ({ pag
   await expect(page.getByRole('heading', { name: new RegExp(`${total} of ${total} correct`) })).toBeVisible();
 
   await page.goto(`/${setHash(setId)}`);
+  await goStudy(page);
   await expect(page.getByText(new RegExp(`last check ${total} of ${total}`, 'i'))).toBeVisible();
 });
 
@@ -119,6 +122,7 @@ test('reload keeps typed answers, marks, and set-page progress', async ({ page }
   await expect(page.getByRole('heading', { name: new RegExp(`1 of ${total} correct`) })).toBeVisible();
 
   await page.goto(`/${setHash(setId)}`);
+  await goStudy(page);
   await expect(page.getByText(/last check 1 of 4/i)).toBeVisible();
 });
 

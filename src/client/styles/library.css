@@ -50,6 +50,69 @@
 .lib-new-button {
   min-height: 36px;
 }
+.lib-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+}
+/* The whole icon is the sort menu: the native picker opens over it. */
+.lib-sort-icon {
+  position: relative;
+}
+.lib-sort-icon select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font-size: 16px;
+  cursor: pointer;
+}
+.lib-sort-icon:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.lib-study .btn {
+  width: 100%;
+}
+/* On a phone the list is the page: name, search, sort and Add share one row. */
+@media (max-width: 640px) {
+  .lib-head {
+    align-items: center;
+    gap: 2px;
+  }
+  /* A long name wraps between words; if one word is too wide, the buttons move below it. */
+  .lib-head .page-title {
+    flex: 1 1 0;
+    min-width: auto;
+    max-width: calc(100% - 44px);
+    overflow-wrap: break-word;
+    font-size: 22px;
+  }
+  .lib-head .lib-tools {
+    flex: none;
+    flex-wrap: nowrap;
+    gap: 2px;
+    margin-left: auto;
+  }
+  .lib-head .lib-new-wrap {
+    margin-left: 6px;
+  }
+  .lib-back {
+    flex: none;
+    margin-left: -10px;
+  }
+  .lib-page .lib-meta {
+    margin-top: 2px;
+  }
+  .lib-page .lib-exam-plan,
+  .lib-page .lib-search,
+  .lib-page .lib-study,
+  .lib-page .item-list {
+    margin-top: 12px;
+  }
+}
 .lib-menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -465,11 +528,13 @@
 .note-read .chat-md p { white-space: pre-line; }
 .note-read .chat-md p br { display: none; }
 .note-read .chat-md .katex { white-space: normal; }
+/* A photo or scan is the note itself: as large as the page allows, so writing in it can be read. */
+.note-read.is-photo .media-frame { display: block; }
+.note-read.is-photo .media-img { max-width: 100%; max-height: none; margin-inline: auto; border-radius: var(--radius); }
 .note-read-empty {
   padding: 24px 0;
 }
 .note-menus { margin-left: auto; }
-.note-page > .study-strip { margin: 12px 0 20px; }
 
 @media (max-width: 640px) {
   .lib-folders {

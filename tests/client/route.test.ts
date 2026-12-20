@@ -17,10 +17,15 @@ describe('hash routes', () => {
       { view: 'set', setId: 'be613332', mode: 'blanks' },
       { view: 'set', setId: 'be613332', mode: 'flashcards' },
       { view: 'set', setId: '0000abcd', mode: 'match' },
-      { view: 'set', setId: '0000abcd', mode: 'memory' },
+      { view: 'set', setId: '0000abcd', mode: 'match', faceDown: true },
       { view: 'set', setId: '0000abcd', mode: 'crossword' }
     ];
     for (const route of routes) expect(parseRoute(routeHash(route))).toEqual(route);
+  });
+
+  it('opens the old Memory address as Match with the tiles face down', () => {
+    expect(parseRoute('#/set/be613332/memory')).toEqual({ view: 'set', setId: 'be613332', mode: 'match', faceDown: true });
+    expect(parseRoute('#/set/be613332/match')).toEqual({ view: 'set', setId: 'be613332', mode: 'match' });
   });
 
   it('gives each settings section an address, with old and unknown ones landing safely', () => {

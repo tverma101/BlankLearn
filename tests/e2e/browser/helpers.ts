@@ -93,7 +93,7 @@ export async function seedLibrary(page: Page, { withFolder = false } = {}): Prom
 /** Make a folder from the library's New menu and see its toast. */
 export async function createFolderInLibrary(page: Page, name: string): Promise<void> {
   const library = libraryRegion(page);
-  await library.getByRole('button', { name: /New/ }).click();
+  await library.getByRole('button', { name: 'Add', exact: true }).click();
   await library.getByRole('menuitem', { name: 'Folder' }).click();
   await library.getByLabel('New folder name').fill(name);
   await library.getByRole('button', { name: 'Create folder' }).click();
@@ -134,6 +134,18 @@ export async function waitForWindowKeydown(page: Page): Promise<void> {
 export async function pickMode(page: Page, menu: string, mode: string): Promise<void> {
   await page.getByRole('button', { name: menu, exact: true }).click();
   await page.getByRole('menuitem', { name: mode, exact: true }).click();
+}
+
+/** Press Study on an item's own page, or the way back from a mode, and land on the Study page. */
+export async function goStudy(page: Page): Promise<void> {
+  // The sample's breadcrumb also says Study, so take the page's own button.
+  await page.getByRole('main').getByRole('button', { name: /^(Back to )?Study$/ }).last().click();
+  await expect(page).toHaveURL(/#\/study$/);
+}
+
+/** A mode's or game's tile on the Study page. */
+export function studyTile(page: Page, mode: string): Locator {
+  return page.getByRole('main').getByRole('navigation', { name: /^(Study modes|Games)$/ }).getByRole('button', { name: new RegExp(`^${mode}\\b`) });
 }
 
 /** Open an item page's "Ask AI" menu and pick one entry. */

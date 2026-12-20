@@ -26,12 +26,14 @@
  *   #/settings              general: theme and menu style
  *   #/settings/<section>    study, data, ai or about (#/settings/privacy, an
  *                           older address, lands on about; unknown sections on general)
- *   #/set/<id>              a set's home: its study modes, progress and cards
+ *   #/set/<id>              a set's own page in the library: its notes and cards
  *   #/set/<id>/<mode>       one mode: blanks, flashcards, learn, test, recall, or a game
- *                           (match, memory, arcade, blocks, bonds, crossword, helix,
- *                           truefalse, assemble); the list is SET_MODE_IDS in modes.ts
+ *                           (match, crossword, truefalse, assemble); the list is
+ *                           SET_MODE_IDS in modes.ts
  *                           (#/set/<id>/notes, the old address of blanks, lands there;
- *                           an unknown mode lands on the set's home)
+ *                           #/set/<id>/memory, once a game of its own, is Match with
+ *                           its tiles face down;
+ *                           an unknown mode lands on the set's page)
  *   #/<anything else>       "Page not found", with a way Home; the address is
  *                           left as typed. A hash without the "/" (an in-page
  *                           anchor) still lands on the first screen.
@@ -63,7 +65,7 @@ export type Route =
   | { view: 'deck'; deckId: string }
   | { view: 'shared'; payload: string }
   | { view: 'settings'; section?: SettingsSection }
-  | { view: 'set'; setId: string; mode: Mode };
+  | { view: 'set'; setId: string; mode: Mode; faceDown?: true };
 
 export type SettingsSection = 'general' | 'study' | 'data' | 'ai' | 'about';
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['general', 'study', 'data', 'ai', 'about'];
@@ -111,6 +113,7 @@ export function parseRoute(hash: string): Route {
   }
   if (parts[0] === 'set' && parts[1] && ID_PATTERN.test(parts[1]) && parts.length <= 3) {
     if (!parts[2]) return { view: 'set', setId: parts[1], mode: 'overview' };
+    if (parts[2] === 'memory') return { view: 'set', setId: parts[1], mode: 'match', faceDown: true };
     const mode = (parts[2] === 'notes' ? 'blanks' : parts[2]) as Mode;
     // An address with an unknown mode still names the set, so open its home.
     return { view: 'set', setId: parts[1], mode: SET_MODES.includes(mode) ? mode : 'overview' };
@@ -150,7 +153,7 @@ export function routeHash(route: Route): string {
     case 'settings':
       return route.section && route.section !== 'general' ? `#/settings/${route.section}` : '#/settings';
     case 'set':
-      return route.mode === 'overview' ? `#/set/${route.setId}` : `#/set/${route.setId}/${route.mode}`;
+      return route.mode === 'overview' ? `#/set/${route.setId}` : `#/set/${route.setId}/${route.faceDown ? 'memory' : route.mode}`;
   }
 }
 

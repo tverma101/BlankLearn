@@ -19,12 +19,12 @@ function renderHome(onMakeSet: () => Promise<void>, busy = false) {
       touch={false}
       status={null}
       welcome={null}
-      onFile={() => {}}
+      onFiles={() => {}}
       onMakeSet={onMakeSet}
       onSaveNote={() => {}}
       onNewNote={() => {}}
       onAsk={() => {}}
-      onImport={() => {}}
+      onAddSources={() => {}}
       onOpenSet={() => {}}
       onOpenNote={() => {}}
       onOpenQuiz={() => {}}
@@ -86,12 +86,12 @@ describe('Home Continue card', () => {
         touch={false}
         status={null}
         welcome={null}
-        onFile={() => {}}
+        onFiles={() => {}}
         onMakeSet={async () => {}}
         onSaveNote={() => {}}
         onNewNote={() => {}}
         onAsk={() => {}}
-        onImport={() => {}}
+        onAddSources={() => {}}
         onOpenSet={() => {}}
         onOpenSetMode={onOpenSetMode}
         onOpenNote={() => {}}

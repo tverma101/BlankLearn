@@ -40,8 +40,7 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | Flashcards | all | Have |
 | Learn (adaptive rounds) | Quizlet, Knowt | Have |
 | Practice test (written, choice, true/false, matching) | Quizlet, Knowt | Have |
-| Match | Quizlet | Have |
-| Memory (face-down pairs) | Quizlet | Have |
+| Match, with tiles face up or face down | Quizlet | Have |
 | Fill in the blanks from your own notes | Anki (by hand) | Have, automatic |
 | Write it from memory (free recall) | none of these | Have |
 | Spaced review across every set | Anki, RemNote | Have; FSRS and exam dates: [#284](https://github.com/tverma101/BlankLearn/issues/284) |
@@ -61,7 +60,7 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | Pick any AI (OpenAI, Claude, Gemini, OpenRouter, local) | none of these | Have |
 | Big documents in one go | NotebookLM | Multi-part jobs finish; a single prompt is still bounded by the provider's context |
 | Replies that can't come back broken or cut off | | [#278](https://github.com/tverma101/BlankLearn/issues/278) |
-| Lecture recordings, YouTube, photos of notes | Knowt, Quizlet, Turbo | Have; photos and scanned PDFs to image models, recordings to audio models with the transcript saved as a note, YouTube links to Gemini (others paste a transcript) |
+| Lecture recordings, YouTube, photos of notes | Knowt, Quizlet, Turbo | Have; photos and scanned PDFs kept in folders as sources, with their text read out by image models, recordings to audio models with the transcript saved as a note, YouTube links to Gemini (others paste a transcript) |
 | Tutor and answers that cite your notes, podcasts | NotebookLM, Quizlet | Have; quotes checked against your notes, Tutor me, rubric marking as advice, audio overviews |
 
 ### Other people

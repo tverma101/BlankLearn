@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MoreMenu } from '../../src/client/components/PopMenu';
 import StudyMenu, { shortReason } from '../../src/client/components/StudyMenu';
-import { shortfallFrom } from '../../src/client/components/StudyStrip';
+import { modeShortfall } from '../../src/client/games';
 import { GAME_GROUPS, GAME_MODE_IDS, STUDY_MODE_IDS } from '../../src/client/modes';
 
 afterEach(cleanup);
@@ -15,7 +15,7 @@ describe('the Study menu', () => {
     render(<StudyMenu label="Study Rivers" onOpen={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Study Rivers' }));
     expect(screen.getAllByRole('menuitem')).toHaveLength(STUDY_MODE_IDS.length + GAME_MODE_IDS.length);
-    expect(new Set(GAME_MODE_IDS).size).toBe(5);
+    expect(new Set(GAME_MODE_IDS).size).toBe(4);
     for (const group of GAME_GROUPS) {
       const region = screen.getByRole('group', { name: `Games: ${group.title.toLowerCase()}` });
       expect(within(region).getAllByRole('menuitem')).toHaveLength(group.modes.length);
@@ -24,7 +24,7 @@ describe('the Study menu', () => {
 
   it('keeps a game the item is too small for listed, says why, and does not open it', () => {
     const onOpen = vi.fn();
-    render(<StudyMenu label="Study Rivers" onOpen={onOpen} shortfallOf={shortfallFrom(() => cards)} />);
+    render(<StudyMenu label="Study Rivers" onOpen={onOpen} shortfallOf={(mode) => modeShortfall(mode, cards)} />);
     fireEvent.click(screen.getByRole('button', { name: 'Study Rivers' }));
     const trueFalse = screen.getByRole('menuitem', { name: /^True or false: True or false needs 4/ });
     expect(trueFalse.getAttribute('aria-disabled')).toBe('true');

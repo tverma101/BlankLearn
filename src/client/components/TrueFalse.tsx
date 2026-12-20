@@ -123,7 +123,7 @@ export default function TrueFalse({
         correct: t.correct,
         total: claims.length,
         bestStreak: t.bestStreak,
-        record: t.score > (bestRef.current ?? -1),
+        record: t.score > (bestRef.current ?? 0),
         missedClaims: [...t.missedClaims]
       });
       setPhase('done');

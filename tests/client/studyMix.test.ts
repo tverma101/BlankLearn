@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { MAX_SOURCE_CHARS } from '../../src/client/appShared';
 import type { Folder } from '../../src/client/folders';
 import type { Note } from '../../src/client/notes';
+import { byteLength, MAX_SOURCE_BYTES } from '../../src/client/readNotes';
 import type { RecentQuiz } from '../../src/client/recent';
-import { folderAndBelow, loadMixes, mixItems, mixKey, mixMarkdown, mixTitle, rememberMix } from '../../src/client/studyMix';
+import { folderAndBelow, loadMixes, mixItems, mixKey, mixLeftText, mixMarkdown, mixTitle, rememberMix } from '../../src/client/studyMix';
 
 const folder = (id: string, name: string, parentId: string | null = null): Folder => ({ id, name, color: 'cobalt', parentId, createdAt: 1, updatedAt: 1 });
 const note = (id: string, title: string, body: string, folderId: string | null = null, setId: string | null = null): Note => ({
@@ -81,7 +81,23 @@ describe('study mixes', () => {
   it('says why a pick cannot be studied instead of making an empty or oversized set', () => {
     const empty = mixItems({ kind: 'picks', picks: [{ kind: 'note', id: 'n4' }] }, NOTES, SETS, FOLDERS);
     expect(mixMarkdown('Mix', empty)).toEqual({ error: expect.stringMatching(/no notes or sets with text/) });
-    const huge = { notes: [note('big', 'Big', 'x'.repeat(MAX_SOURCE_CHARS))], sets: [] };
-    expect(mixMarkdown('Big', huge)).toEqual({ error: expect.stringMatching(/too long to study together/) });
+    const huge = { notes: [note('big', 'Big', 'x'.repeat(MAX_SOURCE_BYTES))], sets: [] };
+    expect(mixMarkdown('Big', huge)).toEqual({ error: expect.stringMatching(/too long to study as one set/) });
+  });
+
+  it('studies as much of a big pick as one set holds and counts the rest', () => {
+    const half = 'x'.repeat(MAX_SOURCE_BYTES / 2 - 200);
+    const items = { notes: [note('a', 'Aa', half), note('b', 'Bb', half), note('c', 'Cc', half), note('d', 'Dd', 'Short.')], sets: [] };
+    const result = mixMarkdown('Course', items);
+    if (!('markdown' in result)) throw new Error(result.error);
+    expect(byteLength(result.markdown)).toBeLessThanOrEqual(MAX_SOURCE_BYTES);
+    // The long third note is left out whole (never cut mid-sentence); the short one after it still fits.
+    expect(result.markdown).toContain('# Aa');
+    expect(result.markdown).toContain('# Bb');
+    expect(result.markdown).not.toContain('# Cc');
+    expect(result.markdown).toContain('# Dd');
+    expect(result.left).toBe(1);
+    expect(mixLeftText(4, result.left)).toBe('Studying 3 of 4: one set holds 100 KB of notes. Choose the other 1 next.');
+    expect(mixLeftText(4, 0)).toBeNull();
   });
 });

@@ -13,8 +13,7 @@ saved library. A learner who peeks should have to go looking.
 | Learn | one round of questions (prompt, and options for choice) | server only; `/api/learn/answer` checks each answer |
 | Flashcards | both sides of every card (`/api/cards`) | none: self-graded |
 | Read aloud, Spell | the same card sides already shown; the browser's own speechSynthesis voices the learner's own card text in the tab | none: the typed spelling is checked in the browser for an exact spelling (case, spacing and punctuation aside; no typo allowance and accents count, since spelling is the exercise) and self-graded like a flashcard sort; BlankLearn sends no audio or text anywhere (what a browser voice itself does is the browser's own setting) |
-| Match | term/definition pairs from `/api/cards` | client, by design: instant feedback is the game |
-| Memory | term/definition pairs from `/api/cards` | client, by design, like Match: tiles start face down and only the tiles being flipped are shown; no answer key is stored |
+| Match | term/definition pairs from `/api/cards` | client, by design: instant feedback is the game. With the tiles face down (the old Memory game) only the tiles being flipped are shown; no answer key is stored |
 | True or false | term/definition pairs from `/api/cards` | client, by design, like Match: each claim shows a term with its own or another card's definition, unlabelled, until judged; a wrong judgement or a timeout is recorded to spaced review, and no answer key is stored |
 | Crossword | term/definition pairs from `/api/cards` | client, by design, like Match: definitions are clues (with the answer, including its plural and possessive forms, masked wherever it appears in its own clue) and terms are typed into the grid and checked in the browser; no answer key is stored |
 | Recall | term/definition pairs from `/api/cards` | none for the default check: the write-up is compared with the terms in the browser (`src/core/recall.ts`) and never sent to BlankLearn's server; only the score, missed card ids and whether the check was local or AI-assisted are saved. An optional AI check sends the write-up, the recalled section's notes and its cards only to the learner's own provider, after an explicit click |
@@ -35,11 +34,23 @@ Rules that hold for every mode:
   quiz question (#281) is instead checked in the browser against the learner's own quiz,
   whose choices and answer already live in this browser's quizzes storage; nothing new
   is sent or stored beyond that question's review box and due day.
-- PDF and Word files are read in the browser (pdf.js for PDF, the browser's
-  own DecompressionStream and DOMParser for .docx). Nothing is uploaded, no
-  OCR, no scripts in the PDF run (pdf.js does not evaluate PDF JavaScript and
-  XFA is off), and files over 10 MB or zip entries over 20 MB unpacked are
-  refused.
+- PDF, Word and PowerPoint files are read in the browser (pdf.js for PDF, the
+  browser's own DecompressionStream and DOMParser for .docx and .pptx).
+  Nothing is uploaded, no OCR, no scripts in the PDF run (pdf.js does not
+  evaluate PDF JavaScript and XFA is off), and files over 50 MB or zip entries
+  over 20 MB unpacked are refused.
+- Add sources (`src/client/sourceFiles.ts`) reads many files, whole folders or
+  a zip of them the same way, one file at a time: at most 500 files, 5 MB for
+  a text or card file, and 200 MB unpacked for a zip (a zip inside a zip is
+  skipped). It lists what it found, and what it could not read and why, before
+  anything is saved, and it only ever adds.
+- Photos and scans added there are kept in the library as notes that hold
+  pictures. Each is redrawn in the browser (longest edge 1400px, under 900,000
+  base64 characters), which drops EXIF and GPS details; a photo over 20 MB, with
+  absurd dimensions in its header, or that the browser cannot open is refused.
+  A PDF with no text layer becomes one picture per page, at most 60 pages.
+  The pictures are in IndexedDB with the rest of the library, travel in its
+  backup, and are removed with their note.
 - Import files from other apps are read the same way, in the browser
   (`src/client/importFiles.ts`): an Anki `.apkg` (a zip holding a SQLite
   database, scanned table by table — nothing in the file is executed — with
@@ -195,7 +206,18 @@ including making study material from the chat with its tools. It never touches t
   PDF with no text layer is rendered page by page to pictures in the
   browser (pdf.js, lazy-loaded; at most 10 pages) and sent like a photo;
   a recording or audio file is checked and capped at 5 minutes per
-  message as above. One capability table (`modelCapabilities`) says what
+  message as above.
+- **Photos in the library as a source.** Nothing is sent when a photo is added.
+  Its picture leaves the browser in three cases only, always straight to the
+  learner's own provider and only to a model known to accept pictures: they
+  send a question with that note attached (`notePictures.ts`, at most 10
+  pictures); a reply they asked for opens the note with `read_note` (10
+  pictures a call, 20 a reply); or they press **Turn into text**
+  (`photoText.ts`, 4 pages a request), which names where the pictures go.
+  Pictures are told apart from instructions, and are never saved in the chat.
+  The text read out is added under the picture, never over anything the learner
+  wrote, with Undo.
+- **What a chosen model accepts.** One capability table (`modelCapabilities`) says what
   the chosen model accepts — pictures, audio, or a YouTube link — and a
   source it cannot take is refused before anything is sent, with the way
   around named. A YouTube link goes only to models that accept video

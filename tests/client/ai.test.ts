@@ -537,7 +537,7 @@ describe('AI chat helpers', () => {
     // Every set mode is named (generated from SET_MODE_IDS), the bare set
     // address is the home (not blanks), and presentations are reachable.
     for (const mode of SET_MODE_IDS) expect(guide).toContain(`#/set/<id>/${mode}`);
-    expect(guide).toContain('#/set/<id> (the set home)');
+    expect(guide).toContain("#/set/<id> (the set's notes and cards), #/study");
     expect(guide).toContain('#/deck/<id>');
   });
 

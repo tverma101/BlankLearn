@@ -39,18 +39,18 @@ function setup(overrides: Partial<LibraryPageProps> = {}) {
   const props: LibraryPageProps = {
     folderId: null,
     sets: [],
-    openSetId: null,
     day,
     onOpenFolder: vi.fn(),
     onOpenSet: vi.fn(),
-    onOpenMode: vi.fn(),
+    onStudySet: vi.fn(),
+    onStudyFolder: vi.fn(),
     onOpenNote: vi.fn(),
     onOpenQuiz: vi.fn(),
     onOpenDeck: vi.fn(),
     onNewNote: vi.fn(),
     onNewSet: vi.fn(),
+    onAddSources: vi.fn(),
     onAskAi: vi.fn(),
-    onReview: vi.fn(),
     onTrySample: vi.fn(),
     onMoveSets: vi.fn(),
     onDeleteSets: vi.fn(),
@@ -104,8 +104,11 @@ describe('library page', () => {
     expect(screen.getByText('Nothing saved yet')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Try the sample' }));
     expect(props.onTrySample).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Make a set' }));
-    expect(props.onNewSet).toHaveBeenCalledWith(null);
+    const invite = screen.getByText('Nothing saved yet').closest('section, .source-invite') as HTMLElement;
+    fireEvent.click(within(invite).getByRole('button', { name: 'Add sources' }));
+    expect(props.onAddSources).toHaveBeenCalledWith(null);
+    fireEvent.click(within(invite).getByRole('button', { name: 'New note' }));
+    expect(props.onNewNote).toHaveBeenCalled();
   });
 
   it('shows folders before loose items, with counts, and opens a folder', () => {
@@ -359,11 +362,11 @@ describe('library page', () => {
     expect(screen.queryByRole('group', { name: 'Filter by type' })).toBeNull();
   });
 
-  it('opens a set, saying Resume for the one already open', () => {
+  it('opens a set', () => {
     const rivers = makeSet('Rivers');
-    const { props } = setup({ sets: [rivers], openSetId: rivers.id });
+    const { props } = setup({ sets: [rivers] });
     const row = screen.getByText('Rivers').closest('li')!;
-    expect(row.textContent).toContain('Resume');
+    expect(row.textContent).toContain('Open');
     fireEvent.click(screen.getByText('Rivers'));
     expect(props.onOpenSet).toHaveBeenCalledWith(rivers.id);
   });
@@ -379,19 +382,7 @@ describe('library page', () => {
     expect(localStorage.getItem(LIBRARY_SORT_KEY)).toBe('az');
   });
 
-  it('shows Review with the due count and calls back', () => {
-    const rivers = makeSet('Rivers');
-    updateStoredProgress(rivers.id, (p) => ({
-      ...p,
-      cardCount: 2,
-      review: { card_aaaaaaaaaaaaaaaa: { box: 1, due: day, seen: 1, misses: 0 } }
-    }));
-    const { props } = setup({ sets: [rivers] });
-    fireEvent.click(screen.getByRole('button', { name: 'Review 1 due' }));
-    expect(props.onReview).toHaveBeenCalled();
-  });
-
-  it('counts due missed quiz questions in Review and on the quiz row (#281)', () => {
+  it('counts due missed quiz questions in the summary and on the quiz row, and leaves reviewing to Study (#281)', () => {
     const rivers = makeSet('Rivers');
     updateStoredProgress(rivers.id, (p) => ({
       ...p,
@@ -405,7 +396,8 @@ describe('library page', () => {
     recordQuizOutcomes(quiz.id, [{ question: 0, correct: false }], day - 1, 100);
     setup({ sets: [rivers] });
     // One due card plus one due quiz question.
-    expect(screen.getByRole('button', { name: 'Review 2 due' })).toBeTruthy();
+    expect(screen.getByText(/2 due today/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Review/ })).toBeNull();
     expect(screen.getAllByText(/1 due/).length).toBeGreaterThan(0);
   });
 
@@ -433,14 +425,14 @@ describe('library page', () => {
   });
 });
 
-describe('new menu', () => {
+describe('add menu', () => {
   it('is a menu button: arrows move, Escape closes and refocuses', async () => {
     setup({ sets: [makeSet('Rivers')] });
-    const button = screen.getByRole('button', { name: /New/ });
+    const button = screen.getByRole('button', { name: 'Add' });
     fireEvent.keyDown(button, { key: 'ArrowDown' });
-    await waitFor(() => expect(document.activeElement?.textContent).toBe('Note'));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Add sources'));
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
-    expect(document.activeElement?.textContent).toBe('Study set');
+    expect(document.activeElement?.textContent).toBe('Note');
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('menuitem', { name: 'Note' })).toBeNull();
     expect(document.activeElement).toBe(button);
@@ -454,8 +446,8 @@ describe('new menu', () => {
     for (const item of within(folderMenu).getAllByRole('menuitem')) expect(item.tabIndex).toBe(-1);
     for (const swatch of within(folderMenu).getAllByRole('button', { name: /^Colour / })) expect(swatch.tabIndex).toBe(-1);
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    fireEvent.click(screen.getByRole('button', { name: /New/ }));
-    const newMenu = screen.getByRole('menu', { name: 'New' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    const newMenu = screen.getByRole('menu', { name: 'Add' });
     for (const item of within(newMenu).getAllByRole('menuitem')) expect(item.tabIndex).toBe(-1);
   });
 
@@ -477,8 +469,8 @@ describe('new menu', () => {
 
   it('opens onto its first item from Enter or a click', async () => {
     setup({ sets: [makeSet('Rivers')] });
-    fireEvent.click(screen.getByRole('button', { name: /New/ }));
-    await waitFor(() => expect(document.activeElement?.textContent).toBe('Note'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Add sources'));
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('menuitem', { name: 'Note' })).toBeNull();
   });
@@ -486,17 +478,17 @@ describe('new menu', () => {
   it('creates from the current folder', () => {
     const biology = createFolder('Biology')!;
     const { props } = setup({ folderId: biology.id, sets: [makeSet('Rivers', biology.id)] });
-    fireEvent.click(screen.getByRole('button', { name: /New/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Note' }));
     expect(props.onNewNote).toHaveBeenCalledWith(biology.id);
-    fireEvent.click(screen.getByRole('button', { name: /New/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Ask AI' }));
     expect(props.onAskAi).toHaveBeenCalledWith(biology.id);
   });
 
   it('makes a folder from its inline field on Enter', () => {
     setup({ sets: [makeSet('Rivers')] });
-    fireEvent.click(screen.getByRole('button', { name: /New/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Folder' }));
     const input = screen.getByLabelText('New folder name');
     fireEvent.change(input, { target: { value: 'Chemistry' } });
@@ -508,7 +500,7 @@ describe('new menu', () => {
   it('says a folder name is taken instead of claiming it made one', () => {
     createFolder('Chemistry');
     const { props } = setup({ sets: [makeSet('Rivers')] });
-    fireEvent.click(screen.getByRole('button', { name: /New/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Folder' }));
     const input = screen.getByLabelText('New folder name');
     fireEvent.change(input, { target: { value: 'chemistry' } });
@@ -518,9 +510,9 @@ describe('new menu', () => {
     expect(screen.getByLabelText('New folder name')).toBeTruthy();
   });
 
-  it('returns focus to New after making or cancelling a folder from its inline field', async () => {
+  it('returns focus to Add after making or cancelling a folder from its inline field', async () => {
     setup({ sets: [makeSet('Rivers')] });
-    const newButton = screen.getByRole('button', { name: /New/ });
+    const newButton = screen.getByRole('button', { name: 'Add' });
     fireEvent.click(newButton);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Folder' }));
     const input = screen.getByLabelText('New folder name');
@@ -533,9 +525,10 @@ describe('new menu', () => {
     await waitFor(() => expect(document.activeElement).toBe(newButton));
   });
 
-  it('opens Import from the menu and from Import set', () => {
+  it('opens Import cards from the Add menu', () => {
     const { props, view } = setup({ sets: [makeSet('Rivers')] });
-    fireEvent.click(screen.getByRole('button', { name: 'Import set' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Import cards' }));
     expect(props.onImportOpen).toHaveBeenCalledWith(true);
     view.rerender(<LibraryPage {...props} importOpen />);
     expect(screen.getByRole('heading', { name: 'Import cards' })).toBeTruthy();
@@ -852,6 +845,7 @@ describe('moving and deleting rows', () => {
   it('lets the reviews-per-day field be cleared and retyped while focused', () => {
     const biology = createFolder('Biology')!;
     setup({ folderId: biology.id, sets: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Set exam date' }));
     const input = screen.getByLabelText('Reviews/day') as HTMLInputElement;
     expect(input.value).toBe('20');
     fireEvent.focus(input);
@@ -860,6 +854,55 @@ describe('moving and deleting rows', () => {
     fireEvent.change(input, { target: { value: '5' } });
     expect(input.value).toBe('5');
     expect(folderStore.get(biology.id)?.examCapacity).toBe(5);
+    // Put away, the link says what was set.
+    fireEvent.click(screen.getByRole('button', { name: '5 reviews a day' }));
+    expect(screen.queryByLabelText('Reviews/day')).toBeNull();
+    act(() => folderStore.change(biology.id, (folder) => ({ ...folder, examDate: '2020-01-01' })));
+    expect(screen.getByRole('button', { name: 'Exam date passed' })).toBeTruthy();
+  });
+
+  it('offers Study folder for a folder of photos, with nothing to read above them', () => {
+    const biology = createFolder('Biology')!;
+    createNote({ title: 'Board', body: '![Board](media:board0001)', folderId: biology.id });
+    setup({ folderId: biology.id });
+    expect(screen.getByText('1 photo')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Study folder' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Turn into text|Set up AI/ })).toBeNull();
+  });
+
+  describe('on a phone', () => {
+    beforeEach(() => {
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 640px)', addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('keeps search and sort behind icons, and goes back one folder at a time', () => {
+      const biology = createFolder('Biology')!;
+      const lab = createFolder('Lab', biology.id)!;
+      createNote({ title: 'Rivers', body: 'water', folderId: lab.id });
+      createNote({ title: 'Atoms', body: 'matter', folderId: lab.id });
+      const { props } = setup({ folderId: lab.id });
+      expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Biology' }));
+      expect(props.onOpenFolder).toHaveBeenCalledWith(biology.id);
+
+      expect(screen.queryByLabelText('Search library')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+      const search = screen.getByLabelText('Search library');
+      expect(document.activeElement).toBe(search);
+      fireEvent.change(search, { target: { value: 'Atoms' } });
+      expect(screen.queryByText('Rivers')).toBeNull();
+      // Closing the search shows everything again, never a hidden filter.
+      fireEvent.click(screen.getByRole('button', { name: 'Close search' }));
+      expect(screen.queryByLabelText('Search library')).toBeNull();
+      expect(screen.getByText('Rivers')).toBeTruthy();
+
+      fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'az' } });
+      expect([...document.querySelectorAll('.item-list .lead-title')].map((title) => title.textContent)).toEqual(['Atoms', 'Rivers']);
+      expect(screen.getAllByRole('button', { name: 'Study folder' })).toHaveLength(1);
+    });
   });
 
   it('focuses the folder picker when a row move popover opens', async () => {
@@ -1099,7 +1142,7 @@ describe('bulk actions', () => {
 });
 
 describe('hover peek', () => {
-  it('offers the modes from a set\'s peek', () => {
+  it('leads to the Study page from a set\'s peek, not into a mode', () => {
     vi.useFakeTimers();
     const rivers = makeSet('Rivers');
     updateStoredProgress(rivers.id, (p) => ({ ...p, cardCount: 4 }));
@@ -1109,7 +1152,7 @@ describe('hover peek', () => {
     act(() => {
       vi.advanceTimersByTime(500);
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Flashcards' }));
-    expect(props.onOpenMode).toHaveBeenCalledWith(rivers.id, 'flashcards');
+    fireEvent.click(screen.getByRole('button', { name: 'Study' }));
+    expect(props.onStudySet).toHaveBeenCalledWith(rivers.id);
   });
 });

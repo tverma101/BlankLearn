@@ -4,10 +4,9 @@ import ModeArt from './ModeArt';
 import '../styles/tiles.css';
 
 /**
- * The mode tiles on a set's page and the Study page: the five study modes in
- * a row, or the games in a row of their own, each with a small picture of the
- * mode (ModeArt). One component, so a mode looks and sits the same wherever it
- * is offered.
+ * The mode tiles on the Study page: the five study modes in
+ * a row, or the games in a row of their own, each with a close-up of
+ * its screen (ModeArt).
  */
 export type TileState = {
   /** Why the mode cannot run yet; null when it can. */
@@ -29,7 +28,7 @@ export default function ModeTiles({ kind, stateOf, onOpen, hidden = [] }: Props)
   const tile = (id: StudyModeId) => {
     const mode = MODES.find((m) => m.id === id)!;
     const { shortfall, stat, blurb } = stateOf(id);
-    // "Memory needs 3 pairs…; this set has 1": the tile already names the game and the page names the set.
+    // "Match needs 2 pairs…; this set has 1": the tile already names the game and the page names the set.
     const needs = shortfall && / needs /.test(shortfall) ? shortfall.replace(/^.*? needs /, 'Needs ').replace(/;.*$/, '') : null;
     return (
       <button
@@ -46,10 +45,6 @@ export default function ModeTiles({ kind, stateOf, onOpen, hidden = [] }: Props)
         </span>
         <span className="mode-card-text">
           <span className="mode-card-title">{mode.label}</span>
-          {/* Shown above the title; left out of the button's name, which the title attribute already carries. */}
-          <span className="mode-card-method" aria-hidden="true">
-            {mode.method}
-          </span>
           <span className="mode-card-blurb">{needs ?? blurb ?? mode.blurb}</span>
           {!shortfall && stat && <span className="mode-card-stat">{stat}</span>}
         </span>

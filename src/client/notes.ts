@@ -2,6 +2,7 @@
 
 import { createCollection, ID_PATTERN, newId } from './collection';
 import { folderIdOf } from './folders';
+import { firstMediaReference } from './media';
 
 export const NOTES_KEY = 'blanklearn:notes:v1';
 export const MAX_NOTE_TITLE = 120;
@@ -43,7 +44,7 @@ export const noteTitle = (note: Pick<Note, 'title'>) => note.title.trim() || 'Un
 
 type NoteInput = { title?: string; body?: string; folderId?: string | null };
 
-function makeNote(input: NoteInput): Note {
+function makeNote(input: NoteInput, now = Date.now()): Note {
   let body = input.body ?? '';
   let title = input.title?.trim() ?? '';
   const heading = /^\s*#\s+(.+?)\s*#*\s*(?:\n|$)/.exec(body);
@@ -51,7 +52,6 @@ function makeNote(input: NoteInput): Note {
     title = heading[1] ?? '';
     body = body.slice(heading[0].length).replace(/^\n+/, '');
   }
-  const now = Date.now();
   return { id: newId(now), title: cleanTitle(title), body, folderId: input.folderId ?? null, createdAt: now, updatedAt: now, setId: null };
 }
 
@@ -71,8 +71,9 @@ export function createNotes(inputs: readonly NoteInput[]): Note[] {
   // Thousands of notes made in one millisecond share the time part of their
   // ids, so re-roll any random-part clash rather than let one replace another.
   const seen = new Set<string>();
+  const now = Date.now();
   const notes = inputs.map((input) => {
-    const note = makeNote(input);
+    const note = makeNote(input, now);
     while (seen.has(note.id)) note.id = newId(note.createdAt);
     seen.add(note.id);
     return note;
@@ -91,11 +92,24 @@ export function noteMarkdown(note: Pick<Note, 'title' | 'body'>): string {
   return title ? `# ${title}\n\n${note.body.trim()}` : note.body.trim();
 }
 
+const PICTURES = /!\[[^\]]*\]\([^)]*\)/g;
+
+/** The note's text without its pictures. */
+export const noteWords = (note: Pick<Note, 'body'>): string => note.body.replace(PICTURES, ' ').trim();
+
+/** The picture a photo or scan opens with, as a stored media id; null for a note that starts with words. */
+export const notePicture = (note: Pick<Note, 'body'>): string | null =>
+  /^\s*!\[/.test(note.body) ? (firstMediaReference(note.body.slice(0, 600))?.id ?? null) : null;
+
+/** A photo or scan nobody has typed or read the text of yet: there is nothing in it to study. */
+export const isPhotoOnly = (note: Pick<Note, 'body'>): boolean => notePicture(note) !== null && !noteWords(note);
+
 /** The first words of a note, without Markdown marks, for lists. */
 export function notePreview(note: Pick<Note, 'body'>, max = 140): string {
   const plain = note.body
     .slice(0, max * 4)
     .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replace(PICTURES, ' ')
     .replace(/^\s*(?:[#>]+|[-*+]|\d+[.)])\s+/gm, '')
     .replace(/[*_`~]/g, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')

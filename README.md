@@ -2,7 +2,7 @@
 
 Keep your notes, flashcards, quizzes and presentations in folders, and study
 them. BlankLearn turns Markdown/LaTeX notes into fill-in-the-blank practice,
-flashcards, learn rounds, practice tests, match and memory games and spaced
+flashcards, learn rounds, practice tests, matching games and spaced
 review, all in the browser with no account.
 
 Generic cloze tools treat input as plain text. BlankLearn keeps headings,
@@ -20,24 +20,24 @@ key; nothing needs it.
 in any mode ("cell fl" → Cell biology flashcards), a screen, a settings page or
 an action.
 
-![A set's home: its study modes, each named for the learning method behind it, and the set's progress](docs/screenshots/set-home.png)
+![The Study page: study modes and games, each pictured by a close-up of its own screen, with the set's scores](docs/screenshots/study-page.png)
 
-Each set has a home with its nine study modes, each named for the learning
-method behind it, and honest progress: due today, memorized, recent scores and
-the cards you miss most.
+**Library** keeps your notes, sets, quizzes and presentations. **Study** is where
+you use them: pick one, and its nine study modes and games are on one page, with
+honest progress: due today, memorized, recent scores and the cards you miss most.
 
-![Memory: two pairs found, and a wrong pair about to flip back](docs/screenshots/memory-game.png)
+![Match with the tiles face down: two pairs found](docs/screenshots/memory-game.png)
 
-**Memory** (concentration): each pair starts face down as a term tile and a
-definition tile. As the round goes on, a few tile backs can reveal their
-definitions without flipping. Find all the pairs in as few moves as you can;
-arrow keys move between tiles.
+**Match**: pair each term with its definition, with the tiles face up or face
+down. Face down is the memory version: flip two at a time and find all the
+pairs in as few moves as you can. Arrow keys move between tiles, and the timer
+is off until you turn it on.
 
 | | |
 |---|---|
 | ![Library with progress rings and a hover card](docs/screenshots/library-hover-card.png) | ![Dashboard with goal, streak, calendar and each set's progress](docs/screenshots/dashboard.png) |
-| **Library**: a ring per set shows how much is memorized. Rest the pointer on a set for its stats and a shortcut into each mode. | **Dashboard**: today against your goal, streak, a four-week calendar, what to study next and every set's standing. |
-| ![Deleting a set shows a toast with Undo](docs/screenshots/undo-toast.png) | ![Ask AI: one-tap makes for notes, cards, a quiz, slides and tricks](docs/screenshots/create-with-ai.png) |
+| **Library**: a ring per set shows how much is memorized. Rest the pointer on a set for its stats and a button to study it. | **Dashboard**: today against your goal, streak, a four-week calendar, what to study next and every set's standing. |
+| ![Deleting a set shows a toast with Undo](docs/screenshots/undo-toast.png) | ![Ask AI: picture tiles to start a study pack, flashcards, a quiz, notes or slides](docs/screenshots/create-with-ai.png) |
 | **Undo, not "are you sure?"**: deletes happen at once and a toast offers Undo, progress included. Tick several sets to merge, download or delete them together. | **Ask AI makes** (optional): one tap in Ask AI makes notes, flashcards, a quiz, a presentation and memory tricks, saved through tools alongside the thing you started from. |
 
 ![Recall: type over your notes like a typing tutor, then write them from memory](docs/screenshots/recall-typing.png)
@@ -92,7 +92,14 @@ sidebar, or pick System in Settings to follow your device.
 - Long single-paragraph notes are subdivided for proportional blank density; answers are unique by default, with repeats available as an explicit option.
 - Typed active recall with deterministic server-side grading.
 - Edit blanks: remove a blank or blank any word or phrase; answers you typed are kept.
-- Open .md, .txt, .pdf or .docx files; PDF and Word text is read in the browser.
+- **Add sources**: give it everything at once. Drop files, whole folders or a
+  zip anywhere in the Library, or pick them: .pdf, .docx, .pptx, .md, .txt,
+  photos and screenshots, card lists (.csv, .tsv) and Anki decks. Folders are
+  kept, a document too long for one set is split at its headings, and it is all
+  read in the browser.
+- Photos and scanned PDFs sit in a folder like any other source. Ask AI can look
+  at them there, and **Turn into text** has your own AI model write the words
+  under each picture, so every study mode and game works from them.
 - Study sets: cards are extracted from your notes (definitions, `Term: definition`
   lists, tables and bold key terms) and studied in five modes, each built on a
   well-tested learning method: notes (cloze deletion), flashcards (active
@@ -100,9 +107,9 @@ sidebar, or pick System in Settings to follow your device.
   recall (free recall: pick a part of your notes, read it, type over it like a
   typing tutor, then hide it and write what you remember; re-read only what
   you left out and rewrite until nothing is left; checked in the browser).
-- Five games on the same cards, full width: a timed match (speed drill), a
-  face-down memory game, true or false, a crossword (with Hint and Show word)
-  and assemble (put a term's pieces back in order). Misses feed Review. Each
+- Four games on the same cards, full width: match (tiles face up or face
+  down, with an optional timer), true or false, a crossword (with Hint and Show
+  word) and assemble (put a definition's pieces back in order). Misses feed Review. Each
   game shows its short rules the first time you play it; after that it starts
   straight away, with the rules one "How to play" tap away (the clock stops
   while they are open).
@@ -135,7 +142,7 @@ sidebar, or pick System in Settings to follow your device.
   or make one from a saved note, with no AI needed.
 - A library with honest progress (due today, memorized, recent
   scores, most-missed cards), a progress ring per set, and a hover card with
-  each set's stats and modes.
+  each set's stats.
 - Delete with Undo instead of confirm dialogs; tick several sets to merge them
   into one, download their notes, or delete them together.
 - Anki-style cloze export.

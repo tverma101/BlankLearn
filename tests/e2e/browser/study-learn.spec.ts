@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectNoHorizontalScroll } from './helpers';
+import { goStudy, expectNoHorizontalScroll } from './helpers';
 import { createSetViaHome, definitionForTerm, expectedForPrompt, openMode, setHash, silence } from './study-helpers';
 
 // Md shows the plain text, `**` and all, until its renderer loads; compare without emphasis marks.
@@ -90,6 +90,7 @@ test('choice round, then written rounds, until every card is mastered', async ({
 
   // The set page progress line agrees.
   await page.goto(`/${setHash(setId)}`);
+  await goStudy(page);
   await expect(page.getByText('5 OF 5 MASTERED')).toBeVisible();
 });
 

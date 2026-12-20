@@ -18,9 +18,6 @@ import RichText, { hasBlocks } from './RichText';
 import { VisualHostContext, type VisualHost } from './visuals/context';
 import FolderPicker from './FolderPicker';
 import { MoreMenu } from './PopMenu';
-import { shortfallFrom, StudyStrip } from './StudyStrip';
-import { quizToCards } from '../studyNav';
-import type { StudyModeId } from '../modes';
 import '../styles/quiz.css';
 
 /** The share panel (and its compressor) loads only when Share link is pressed. */
@@ -33,8 +30,8 @@ type Props = {
   onAsk?: (question: string, context?: AskContext) => void;
   /** Open Ask AI with this quiz attached and the make choices up. Always offered: without a connection the connect form shows. */
   onAskMake?: (quiz: Quiz) => void;
-  /** Study this quiz as flashcards (making the card set on first tap); absent without the Study strip. */
-  onOpenQuizMode?: (quiz: Quiz, mode: StudyModeId) => void;
+  /** Open the Study page on this quiz's questions as cards. */
+  onStudy?: (quiz: Quiz) => void;
   showToast: (t: ToastValue) => void;
   /** A quiz just started by hand opens in the question editor, on one empty question. */
   startEditing?: boolean;
@@ -55,7 +52,7 @@ const pct = (correct: number, total: number) => (total ? Math.round((correct / t
  * checking at the end), the right answer tracked through each shuffle, the
  * missed ones to retry, and finished sittings recorded as best and last.
  */
-export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, onOpenQuizMode, showToast, startEditing = false }: Props) {
+export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, onStudy, showToast, startEditing = false }: Props) {
   const quizzes = quizStore.useAll();
   const quiz = quizzes.find((q) => q.id === quizId) ?? null;
 
@@ -482,6 +479,11 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
             <button type="button" className="btn btn-primary" onClick={() => startSitting('full')}>
               Start quiz
             </button>
+            {onStudy && (
+              <button type="button" className="btn btn-outline" title="Study these questions as cards, in any mode or game" onClick={() => onStudy(quiz)}>
+                Study
+              </button>
+            )}
             <button type="button" className="btn btn-outline" onClick={openEdit}>
               Edit questions
             </button>
@@ -516,15 +518,6 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
             <Suspense fallback={null}>
               <ShareLinkDialog item={{ kind: 'quiz', title: quiz.title, questions: quiz.questions }} onClose={() => setShareOpen(false)} />
             </Suspense>
-          )}
-          {onOpenQuizMode && (
-            <StudyStrip
-              title="Study these questions"
-              subject="this quiz as flashcards"
-              note="As flashcards. The first tap makes the set."
-              shortfallOf={shortfallFrom(() => quizToCards(quiz))}
-              onOpen={(mode) => onOpenQuizMode(quiz, mode)}
-            />
           )}
         </div>
       )}

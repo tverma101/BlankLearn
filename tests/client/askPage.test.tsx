@@ -118,15 +118,21 @@ describe('the Ask AI page', () => {
     // One side panel: the conversation list stays hidden until History opens it.
     expect(screen.queryByRole('region', { name: 'Conversations' })).toBeNull();
     expect(screen.getByRole('button', { name: 'New chat' })).toBeTruthy();
-    for (const label of ['Make a full study pack', 'Write notes', 'Make flashcards', 'Quiz me', 'Explain something', 'Plan my studying']) {
+    for (const label of ['Study pack', 'Flashcards', 'Quiz', 'Notes', 'Presentation', 'Explain', 'Tutor me', 'Study plan']) {
       expect(screen.getByRole('button', { name: label })).toBeTruthy();
     }
-    fireEvent.click(screen.getByRole('button', { name: 'Write notes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
     await act(async () => {});
     expect(box().value).toBe('Write notes about ');
-    fireEvent.click(screen.getByRole('button', { name: 'Make a full study pack' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Study pack' }));
     await act(async () => {});
     expect(box().value).toBe('Make a full study pack about ');
+    // A topic typed after one tile is kept when another is picked instead.
+    fireEvent.change(box(), { target: { value: 'Make a full study pack about photosynthesis' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+    await act(async () => {});
+    expect(box().value).toContain('photosynthesis');
+    expect(box().value).not.toContain('study pack');
   });
 
   it('explains, once dismissibly, when the chosen model cannot save or open games', () => {

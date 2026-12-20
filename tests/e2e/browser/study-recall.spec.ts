@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { goStudy } from './helpers';
 import { createSetViaHome, openMode, setHash, silence } from './study-helpers';
 
 test.beforeEach(async ({ page }) => {
@@ -41,6 +42,7 @@ test('write what you remember, see what you left out, then recall it all', async
   // The recorded score is the first-write recall (60%); later rounds are
   // practice after re-reading, so the best stays at the first check.
   await page.goto(`/${setHash(setId)}`);
+  await goStudy(page);
   await expect(page.locator('.mode-card-stat').filter({ hasText: 'best 60%' })).toBeVisible();
 });
 

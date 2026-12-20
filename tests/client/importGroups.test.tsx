@@ -52,7 +52,8 @@ async function importForcedGroups(groups: ImportedCardGroup[]): Promise<string |
   forcedZip.groups = groups;
   render(<App />);
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Import set' }));
+  fireEvent.click(within(await screen.findByRole('region', { name: 'Library' })).getByRole('button', { name: 'Add' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Import cards' }));
   const zip = new File([zipSync({ 'collection.anki2': new TextEncoder().encode('placeholder') })], 'decks.zip', { type: 'application/zip' });
   fireEvent.change(screen.getByLabelText('Cards file'), { target: { files: [zip] } });
   await waitFor(() => expect(document.querySelector('.import-preview')?.textContent).toContain('decks'), { timeout: 4000 });

@@ -133,6 +133,9 @@ const playAllPairs = () => {
 
 const gameSettingsKey = 'blanklearn:game-settings:v1';
 
+/** "pairs · 2 moves" beside the big count; the count itself is also read out before it. */
+const standing = (text: string) => screen.getByText((_, el) => Boolean(el?.matches('.match-standing .meta') && el.textContent?.endsWith(text)));
+
 describe('Memory component', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -164,7 +167,7 @@ describe('Memory component', () => {
     expect(tiles[0].getAttribute('aria-label')).toMatch(/, matched$/);
     expect(mateOf(tiles[0]).getAttribute('aria-label')).toMatch(/, matched$/);
     expect(screen.getByText('Match!')).toBeTruthy();
-    expect(screen.getByText(/1 \/ 3 pairs · 1 move$/)).toBeTruthy();
+    expect(standing('pairs · 1 move')).toBeTruthy();
   });
 
   it('flips a wrong pair back after the pause, and a click ends the pause early', () => {
@@ -178,7 +181,7 @@ describe('Memory component', () => {
     fireEvent.click(stranger);
     expect(screen.getByText('Not a match')).toBeTruthy();
     expect(first.classList.contains('is-wrong')).toBe(true);
-    expect(screen.getByText(/0 \/ 3 pairs · 1 move$/)).toBeTruthy();
+    expect(standing('pairs · 1 move')).toBeTruthy();
 
     // A click during the pause flips the wrong pair back and flips nothing else.
     fireEvent.click(third);
@@ -192,7 +195,7 @@ describe('Memory component', () => {
     expect(first.classList.contains('is-flipped')).toBe(true);
     advance(900);
     expect(first.getAttribute('aria-label')).toMatch(/face down/);
-    expect(screen.getByText(/0 \/ 3 pairs · 2 moves$/)).toBeTruthy();
+    expect(standing('pairs · 2 moves')).toBeTruthy();
   });
 
   it('ends the flip-back pause on any tile click, even a matched one', () => {
@@ -223,7 +226,7 @@ describe('Memory component', () => {
     fireEvent.click(first);
     expect(first.classList.contains('is-flipped')).toBe(true);
     expect(first.getAttribute('aria-label')).not.toMatch(/matched/);
-    expect(screen.getByText(/0 \/ 3 pairs · 0 moves$/)).toBeTruthy();
+    expect(standing('pairs · 0 moves')).toBeTruthy();
   });
 
   it('naturally reveals one board definition without flipping or matching it', () => {
@@ -241,13 +244,13 @@ describe('Memory component', () => {
     expect(tile.getAttribute('aria-label')).toContain(`face down, definition preview: ${dealt.definition}`);
     expect(tile.classList.contains('is-flipped')).toBe(false);
     expect(mateOf(tile).getAttribute('aria-label')).not.toContain(dealt.term);
-    expect(screen.getByText(/0 \/ 3 pairs · 0 moves$/)).toBeTruthy();
+    expect(standing('pairs · 0 moves')).toBeTruthy();
     advance(20_000);
     expect(previews()).toEqual([tile]);
     fireEvent.click(tile);
     fireEvent.click(mateOf(tile));
     expect(previews()).toHaveLength(0);
-    expect(screen.getByText(/1 \/ 3 pairs · 1 move$/)).toBeTruthy();
+    expect(standing('pairs · 1 move')).toBeTruthy();
     playAllPairs();
     fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
     expect(previews()).toHaveLength(0);
@@ -358,7 +361,7 @@ describe('Memory component', () => {
     advance(3000);
     playAllPairs();
     expect(screen.getByRole('status').textContent).toBe('All pairs matched.');
-    expect(screen.getByText(/3 moves · 3 pairs/)).toBeTruthy();
+    expect(screen.getByText('3 pairs · 3 moves')).toBeTruthy();
     expect(screen.queryByText(/Best:|New best time/)).toBeNull();
     expect(onFinish).not.toHaveBeenCalled();
 
@@ -382,7 +385,7 @@ describe('Memory component', () => {
     expect(onFinish).toHaveBeenCalledWith(30);
     expect(screen.getByText('3.0s')).toBeTruthy();
     expect(screen.getByText('New best time.')).toBeTruthy();
-    expect(screen.getByText(/3 moves · 3 pairs/)).toBeTruthy();
+    expect(screen.getByText('3 pairs · 3 moves')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
     expect(tileEls()).toHaveLength(6);

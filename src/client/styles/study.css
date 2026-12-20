@@ -1,18 +1,10 @@
-/* Study hub, Games, content homes, and the Study strips on item pages.
+/* The Study page, and Home's row of mode chips.
    Quiet lines, mono small-caps labels, the c-* mode colours. */
 
-/* ── Mode chips: one compact row on every item page ────────────────── */
+/* ── Mode chips: one compact row on Home ────────────────── */
 
-.study-strip { margin: 4px 0 12px; }
 .study-strip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.study-strip-actions { display: inline-flex; flex-wrap: wrap; gap: 0 16px; margin-left: auto; }
-.study-strip-actions .btn-link { padding-inline: 0; font-size: 13px; }
-.study-strip-head {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px;
-  margin-bottom: 10px;
-}
 .study-strip-title { margin: 0; font: 600 14px/1.3 var(--font-sans); letter-spacing: -0.01em; color: var(--fg); }
-.study-strip-link { font-size: 13px; }
 .study-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .study-chip {
   display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 6px 12px;
@@ -40,6 +32,7 @@
 .study-due-text {
   margin: 0; font-size: 15px; font-weight: 600; }
 .study-due-text .meta { display: block; margin-top: 2px; font-weight: 400; }
+.study-hub > .page-head-row { margin-bottom: 14px; }
 .study-hub > .study-strip-title { margin: 32px 0 12px; }
 
 /* What is being studied: one line, with Change. */
@@ -49,11 +42,12 @@
 }
 .study-source-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
 .study-source-name { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.study-source-actions { display: flex; flex: none; align-items: center; gap: 4px 12px; }
 .study-source .btn { flex: none; }
 
 /* Ask AI for a clean set from the same material. */
 .study-ai { margin-top: 36px; padding: 18px 20px; border: 1px dashed var(--line-strong); }
-.study-ai .meta { margin: 4px 0 12px; }
+.study-ai .meta { margin: 4px 0 12px; overflow-wrap: anywhere; }
 .study-ai-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
 .study-ai-row .text-input { flex: 1 1 260px; min-width: 0; }
 
@@ -86,9 +80,7 @@
   .source-picker { margin-top: 0; max-height: 100dvh; height: 100dvh; width: 100vw; border-radius: 0; }
   .source-row, .source-folder { min-height: 44px; }
 }
-.study-sample-note { margin: 0 0 12px; }
-.study-empty-start { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
-.study-empty-start .study-strip-title { flex: 1 0 100%; }
+.study-sample-note { margin: 28px 0 0; }
 
 /* ── Home: Continue card and the ways-to-study strip ───────────────── */
 
@@ -98,14 +90,5 @@
 .home-continue-text .meta { margin: 4px 0 0; }
 .home-continue-head .btn { flex: none; }
 .home-continue-title { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
-.home-ways { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 12px; }
-.home-way {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 18px 20px;
-  border: 1px solid var(--line); background: var(--stage); color: var(--fg); font: inherit; text-align: left; cursor: pointer;
-}
-.home-way:hover { background: var(--card); border-color: var(--line-strong); }
-.home-way:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.home-way-blocks { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
-.home-way-blocks .mode-block { width: 24px; height: 24px; }
-.home-way-blocks .mode-block .nav-icon { width: 14px; height: 14px; }
-.home-way-name { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.home-continue .home-study-link { margin-top: 14px; padding-left: 0; }
+.home > .home-study-link { margin-top: 20px; }

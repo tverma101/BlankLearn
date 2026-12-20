@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { StudyCard } from '../../core/facts';
 import {
   MEMORY_DEFAULT_PAIRS,
@@ -12,8 +12,9 @@ import {
 import Md from './Md';
 import { formatTenths } from '../modes';
 import { useVisibleStopwatch } from './useVisibleInterval';
-import { GameStart, RulesButton } from './GameRules';
+import { GameStart } from './GameRules';
 import { TimerToggle } from './GameSettingsMenu';
+import { MatchBar, MatchDone } from './MatchParts';
 import { useGameSettings } from '../gameShared';
 import '../styles/memory.css';
 
@@ -40,19 +41,21 @@ type Props = {
   best: number | null;
   /** Report a completed round only when the timer is on. */
   onFinish: (tenths: number) => void;
-  /** Leave the game for the set's home. */
+  /** Leave the game for the Study page. */
   onExit?: () => void;
+  /** The "Face up / Face down" choice (MatchGame). */
+  tiles?: ReactNode;
   /** Injected for tests; defaults to Math.random. */
   random?: () => number;
 };
 
 /**
- * Memory: a face-down concentration board. Flip two tiles; a card's term
- * and its definition stay face up as a pair, anything else flips back.
- * Pairs are on the client by design (SEC-1: game mode, like Match), but a
+ * Match with the tiles face down (a memory board). Flip two tiles; a card's
+ * term and its definition stay face up as a pair, anything else flips back.
+ * Pairs are on the client by design (SEC-1: game mode), but a
  * face-down tile only exposes text when it has earned a definition preview.
  */
-export default function Memory({ cards, best, onFinish, onExit, random = Math.random }: Props) {
+export default function Memory({ cards, best, onFinish, onExit, tiles: tilesChoice, random = Math.random }: Props) {
   const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
   const [pairChoice, setPairChoice] = useState(MEMORY_DEFAULT_PAIRS);
   const [tiles, setTiles] = useState<MemoryTile[]>([]);
@@ -194,8 +197,8 @@ export default function Memory({ cards, best, onFinish, onExit, random = Math.ra
 
   if (usable.length < MEMORY_MIN_PAIRS) {
     return (
-      <section className="card sheet" aria-label="Memory">
-        <p className="meta">Memory needs at least three cards with different terms and definitions.</p>
+      <section className="card sheet" aria-label="Match">
+        <p className="meta">Face-down tiles need at least three cards with different terms and definitions.</p>
       </section>
     );
   }
@@ -214,66 +217,43 @@ export default function Memory({ cards, best, onFinish, onExit, random = Math.ra
 
   if (phase === 'ready') {
     return (
-      <GameStart game="memory" onStart={start} onExit={onExit} best={!settings.timer || best === null ? null : formatTenths(best)}>
+      <GameStart game="match" onStart={start} onExit={onExit} best={!settings.timer || best === null ? null : formatTenths(best)}>
+        {tilesChoice}
         {pairsChoice}
         <TimerToggle settings={settings} onChange={updateSettings} />
       </GameStart>
     );
   }
 
+  const movesText = (count: number) => `${count} ${count === 1 ? 'move' : 'moves'}`;
+
   if (phase === 'done' && final) {
     return (
-      <section className="memory-intro card sheet" aria-label="Memory">
-        {final.tenths === null ? (
-          <h3 className="card-title" role="status">All pairs matched.</h3>
-        ) : (
-          <>
-            <p className="display-num" role="status">{formatTenths(final.tenths)}</p>
-            <h3 className="card-title">{final.record ? 'New best time.' : `Best: ${formatTenths(best ?? final.tenths)}`}</h3>
-          </>
-        )}
-        <p className="meta">
-          {final.moves} {final.moves === 1 ? 'move' : 'moves'} · {pairs} pairs
-        </p>
+      <MatchDone tenths={final.tenths} record={final.record} best={best} note={`${pairs} pairs · ${movesText(final.moves)}`} onAgain={start} onExit={onExit}>
+        {tilesChoice}
         {pairsChoice}
-        <div className="card-foot">
-          <button type="button" className="btn btn-primary" onClick={start} autoFocus>
-            Play again
-          </button>
-          {onExit && (
-            <button type="button" className="btn btn-outline" onClick={onExit}>
-              Done
-            </button>
-          )}
-        </div>
-      </section>
+      </MatchDone>
     );
   }
 
   // Face-up tiles in full, below the grid: the tile face itself clamps long
   // text to keep every tile the same size, so a flipped tile's whole text is
-  // readable here (and on hover via the tile's title).
+  // readable here (and on hover via the tile's title). On a computer the tiles
+  // are big enough, so only a board with long text (has-long) shows it.
   const faceUpTiles = tiles.filter((tile) => flipped.includes(tile.key));
 
   return (
-    <section className="memory-game" aria-label="Memory">
-      <div className="memory-bar">
-        <span className="display-num memory-time" aria-hidden="true">
-          {settings.timer ? formatTenths(elapsed) : <>{matched.size} / {pairs}</>}
-        </span>
-        <span className="meta">
-          {matched.size} / {pairs} pairs · {moves} {moves === 1 ? 'move' : 'moves'}
-        </span>
-        <span className="game-bar-actions">
-          <RulesButton game="memory" />
-          <TimerToggle settings={settings} onChange={updateSettings} />
-          {onExit && (
-            <button type="button" className="btn btn-outline btn-sm" onClick={onExit}>
-              Exit
-            </button>
-          )}
-        </span>
-      </div>
+    <section className={`memory-game${tiles.some((tile) => plainText(tile.text).length > 140) ? ' has-long' : ''}`} aria-label="Match, tiles face down">
+      <MatchBar
+        tenths={elapsed}
+        found={matched.size}
+        pairs={pairs}
+        note={movesText(moves)}
+        settings={settings}
+        onSettings={updateSettings}
+        tiles={tilesChoice}
+        onExit={onExit}
+      />
       <p className="sr-only" aria-live="polite">
         {cue}
       </p>

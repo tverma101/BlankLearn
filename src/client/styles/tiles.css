@@ -12,60 +12,31 @@
 
 .mode-card {
   position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 0; width: 100%; min-width: 0; padding: 0; overflow: hidden;
-  border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg);
+  border: 1px solid var(--line-strong); background: var(--stage); color: var(--fg);
   font: inherit; text-align: left; cursor: pointer;
-  transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+  transition: border-color 160ms ease;
 }
-.mode-card:hover:not(:disabled) { border-color: var(--c, var(--line-strong)); transform: translateY(-2px); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28); }
-.mode-card:active:not(:disabled) { transform: translateY(0); }
+.mode-card:hover:not(:disabled) { border-color: var(--fg); }
 .mode-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* The picture: the mode's colour as a soft glow over a faint dot grid. */
-.mode-art {
-  display: grid; place-items: center; aspect-ratio: 16 / 9; padding: 10px; border-bottom: 1px solid var(--line);
-  background:
-    radial-gradient(120% 90% at 50% 110%, color-mix(in srgb, var(--c, var(--line-strong)) 34%, transparent), transparent 70%),
-    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--fg) 9%, transparent) 1px, transparent 1.5px) 0 0 / 14px 14px,
-    var(--soft, var(--card-strong));
-}
-.mode-art-svg { width: 100%; height: 100%; max-height: 150px; overflow: visible; transition: transform 220ms ease; }
-.mode-card:hover:not(:disabled) .mode-art-svg { transform: scale(1.04); }
+/* The picture: the mode's flat colour, with ink and white on top. The same in both themes, like a printed card. */
+.mode-art { display: block; aspect-ratio: 200 / 112; overflow: hidden; background: var(--c, var(--line-strong)); }
+.mode-art-svg { display: block; width: 100%; height: 100%; overflow: visible; }
 
-.art-paper { fill: var(--stage); stroke: var(--line-strong); stroke-width: 1.25; }
-.art-ink { fill: var(--line-strong); }
-.art-strong { fill: var(--fg-3); }
-.art-accent { fill: var(--c, var(--fg-2)); }
-.art-on { fill: var(--on-mode); }
-.art-on-soft { fill: var(--on-mode); opacity: 0.45; }
-.art-ring { fill: var(--stage); stroke: var(--line-strong); stroke-width: 2; }
-.art-slot { fill: none; stroke: var(--c, var(--fg-3)); stroke-width: 1.5; stroke-dasharray: 4 3; }
-.art-stroke { fill: none; stroke: var(--fg-3); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.art-stroke-on { fill: none; stroke: var(--on-mode); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.art-check-on { fill: none; stroke: var(--on-mode); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.art-thick { stroke-width: 3; }
-.art-scribble { fill: none; stroke: var(--fg-3); stroke-width: 2.5; stroke-linecap: round; }
-.art-link { fill: none; stroke: var(--c, var(--fg-2)); stroke-width: 2.5; stroke-linecap: round; }
-.art-link-soft { fill: none; stroke: var(--line-strong); stroke-width: 1.5; stroke-dasharray: 3 4; stroke-linecap: round; }
-.art-label, .art-label-on { font: 700 11px/1 var(--font-sans); letter-spacing: 0.02em; }
-.art-label { fill: var(--fg-2); }
-.art-label-on { fill: var(--on-mode); }
-
-/* A little life on hover: the answer pops, the caret blinks, pieces drift. */
-.art-pop, .art-flip, .art-float, .art-draw { transform-box: fill-box; transform-origin: center; }
-.mode-card:hover:not(:disabled) .art-pop { animation: art-pop 600ms ease both; }
-.mode-card:hover:not(:disabled) .art-blink { animation: art-blink 1s steps(1) infinite; }
-.mode-card:hover:not(:disabled) .art-flip { animation: art-flip 900ms ease both; }
-.mode-card:hover:not(:disabled) .art-float { animation: art-float 1.6s ease-in-out infinite alternate; }
-.mode-card:hover:not(:disabled) .art-float-2 { animation-delay: -0.8s; }
-.mode-card:hover:not(:disabled) .art-draw { stroke-dasharray: 80; animation: art-draw 700ms ease both; }
-@keyframes art-pop { 0% { transform: scale(1); } 40% { transform: scale(1.14); } 100% { transform: scale(1); } }
-@keyframes art-blink { 50% { opacity: 0; } }
-@keyframes art-flip { 0% { transform: scaleX(1); } 50% { transform: scaleX(0.05); } 100% { transform: scaleX(1); } }
-@keyframes art-float { from { translate: 0 0; } to { translate: 0 -4px; } }
-@keyframes art-draw { from { stroke-dashoffset: 80; } to { stroke-dashoffset: 0; } }
+/* mp-*: picture parts, shared with the Ask AI tiles (AskStart.tsx). Not art-*, which the chat's interactive visuals use (artifacts.css). */
+.mp-paper { fill: #fff; }
+.mp-ink { fill: var(--on-mode); }
+.mp-tint { fill: color-mix(in srgb, var(--c) 30%, #fff); }
+.mp-cursor { fill: var(--amber); }
+.mp-edge { stroke: var(--on-mode); stroke-width: 1.5; }
+.mp-slot { fill: none; stroke: var(--on-mode); stroke-width: 1.6; stroke-dasharray: 4 3; }
+.mp-mark, .mp-mark-on { fill: none; stroke: var(--on-mode); stroke-width: 2.2; stroke-linecap: square; }
+.mp-mark-on { stroke: #fff; }
+.mp-text, .mp-text-on { font-family: var(--font-sans); font-weight: 600; fill: var(--on-mode); }
+.mp-text-on { fill: #fff; }
+.mp-mid { text-anchor: middle; }
 
 .mode-card-text { display: flex; flex: 1 1 auto; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px 14px; }
-.mode-card-method { order: -1; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--c, var(--fg-3)); }
 .mode-card-title { font: 600 16px/1.2 var(--font-sans); letter-spacing: -0.015em; }
 .mode-card-blurb { font-size: 13px; line-height: 1.4; color: var(--fg-2); }
 .mode-card-stat {
@@ -73,17 +44,13 @@
   background: var(--soft, var(--card-strong)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c, var(--line-strong)) 45%, transparent);
   font-size: 12px; font-weight: 600; line-height: 1.5; color: var(--fg); font-variant-numeric: tabular-nums;
 }
-:root[data-theme='light'] .mode-card-method { color: color-mix(in srgb, var(--c, var(--fg-3)) 70%, var(--fg)); }
-:root[data-theme='light'] .mode-card:hover:not(:disabled) { box-shadow: 0 10px 24px rgba(10, 14, 12, 0.08); }
 
 .mode-card.is-disabled { border-style: dashed; cursor: not-allowed; background: var(--stage); }
 .mode-card.is-disabled .mode-art { filter: grayscale(1); opacity: 0.45; }
-.mode-card.is-disabled :is(.mode-card-title, .mode-card-blurb, .mode-card-method) { color: var(--fg-3); }
+.mode-card.is-disabled :is(.mode-card-title, .mode-card-blurb) { color: var(--fg-3); }
 
 @media (prefers-reduced-motion: reduce) {
-  .mode-card, .mode-art-svg { transition: none; }
-  .mode-card:hover:not(:disabled) { transform: none; }
-  .mode-card:hover:not(:disabled) :is(.mode-art-svg, .art-pop, .art-blink, .art-flip, .art-float, .art-draw) { animation: none; transform: none; }
+  .mode-card { transition: none; }
 }
 
 @media (max-width: 1080px) {
@@ -91,15 +58,21 @@
   .mode-tiles.is-study .mode-card { grid-column: span 2; }
   .mode-tiles.is-study .mode-card:nth-child(n + 4) { grid-column: span 3; }
 }
+/* Exactly four tiles: two by two, not three and a straggler. */
+@media (min-width: 641px) and (max-width: 1080px) {
+  .mode-tiles.is-study .mode-card:first-child:nth-last-child(4), .mode-card:first-child:nth-last-child(4) ~ .mode-card { grid-column: span 3; }
+}
 @media (max-width: 700px) {
   .mode-tiles.is-games { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 24px; }
   .mode-col { grid-row: auto; grid-template-rows: none; gap: 8px; }
 }
-/* Phones: one tile per line, icon beside the words, nothing cut off. */
+/* Phones: one tile per line, the picture's middle beside the words. */
 @media (max-width: 640px) {
   .mode-tiles.is-study { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .mode-tiles.is-study .mode-card, .mode-tiles.is-study .mode-card:nth-child(n + 4) { grid-column: auto; flex-direction: row; align-items: stretch; }
-  .mode-tiles.is-study .mode-art { flex: none; width: 112px; aspect-ratio: auto; padding: 6px; border-bottom: 0; border-right: 1px solid var(--line); }
+  .mode-tiles.is-study .mode-art { position: relative; flex: none; width: 116px; min-height: 90px; aspect-ratio: auto; }
+  /* A fixed size: the middle 144 of 200 units fill the width, however tall the words make the row. */
+  .mode-tiles.is-study .mode-art-svg { position: absolute; top: 0; left: 50%; width: 161px; height: 90px; translate: -50% 0; }
   .mode-tiles.is-study .mode-card-text { padding: 10px 12px; }
   .mode-tiles.is-study .mode-card-stat { margin-top: 4px; translate: none; }
 }

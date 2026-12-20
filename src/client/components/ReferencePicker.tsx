@@ -219,7 +219,7 @@ export default function ReferencePicker({ sets, value, onChange, label = 'Refere
       const read = await readNotesFile(file);
       if ('error' in read) {
         // A scan has no text layer: its pages go as pictures to an image model instead (checked again before sending).
-        if (/\.pdf$/i.test(file.name) && /no text layer/i.test(read.error)) {
+        if (read.scanned) {
           try {
             const added = addReference(list, await scannedReference(file, signal));
             if (!added.ok) failures.push(added.error);
