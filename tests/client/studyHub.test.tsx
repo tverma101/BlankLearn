@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { modeStat } from '../../src/client/modeStat';
 import { progressFrom, saveProgress } from '../../src/client/studyStore';
@@ -15,7 +15,7 @@ vi.mock('../../src/client/api', async (importOriginal) => ({
   fetchCards: (...args: unknown[]) => fetchCards(...args)
 }));
 
-const { default: StudyHub, aiMakeRequest } = await import('../../src/client/components/StudyHub');
+const { default: StudyHub, aiMakeRequest, useStudySource } = await import('../../src/client/components/StudyHub');
 
 const id = (n: number) => `card_${String(n).padStart(16, '0')}`;
 const cards = Array.from({ length: 9 }, (_, i) => ({ id: id(i + 1), term: `Term ${i + 1}`, definition: `Definition ${i + 1}` }));
@@ -36,6 +36,15 @@ beforeEach(() => {
   saveProgress(set.id, { ...progressFrom({}), cardCount: 8, known: [cards[0]!.id] });
 });
 afterEach(cleanup);
+
+it('defaults to study material rather than a newer title-only note', () => {
+  const notes = [
+    { id: 'empty', title: 'Empty draft', body: '  ', folderId: null, setId: null, createdAt: 2, updatedAt: 2 },
+    { id: 'written', title: 'Cell biology', body: 'ATP stores energy.', folderId: null, setId: null, createdAt: 1, updatedAt: 1 }
+  ];
+  const { result } = renderHook(() => useStudySource([], notes, [], [], [], null, 1));
+  expect(result.current[0]).toEqual({ kind: 'item', choice: { kind: 'note', id: 'written' } });
+});
 
 describe('mode standing', () => {
   it('shows a started flashcard or learn pass at zero, with an empty bar, not nothing', () => {
