@@ -41,7 +41,7 @@ import {
 import { modelInfo, resolveChoice, toolSupport, type AiChoice, type AiSettings } from '../ai/connections';
 import { compactionCut, historyBudget, isTooLong, messagesAfter, summarizeHistory, summaryBlock, usableSummary, type ChatSummary } from '../ai/compaction';
 import { estimateContext, MAX_REPLY_TOKENS, overageMessage, type ContextEstimate } from '../ai/context';
-import { isPhotoOnly, noteMarkdown, noteStore, noteTitle } from '../notes';
+import { isPhotoOnly, noteMarkdown, noteStore, noteTitle, type Note } from '../notes';
 import { createDeck, deckStore } from '../decks';
 import { quizStore } from '../quizzes';
 import { slideText } from '../visuals/artifacts/design';
@@ -1360,15 +1360,20 @@ export default function Assistant({
     notes = attachedNotes,
     images: ChatImageRef[] = [],
     audio: ChatAudioRef[] = [],
-    display?: ChatMessage['display']
+    display?: ChatMessage['display'],
+    autoNote?: Note | null
   ) => {
     const content = text.trim();
+    // A one-click note action authorizes its source, not earlier unsent composer selections.
+    const autoPicture = autoNote && (seesPictures || isPhotoOnly(autoNote)) ? referenceFromNotePictures(autoNote) : null;
+    const referencesNow = autoNote === undefined ? sentReferences : autoPicture ? [autoPicture] : [];
+    const referenceContextNow = autoNote === undefined ? referenceContext : autoPicture ? `\n\n${referenceBlock(referencesNow)}` : '';
     // Media attached in the references panel travels with this message only (never saved with it).
-    const refMedia = turnMediaOf(sentReferences);
-    const refMediaIds = sentReferences.filter((r) => r.images?.length || r.audio?.length || r.videoUrl).map((r) => r.id);
+    const refMedia = turnMediaOf(referencesNow);
+    const refMediaIds = (autoNote === undefined ? referencesNow : []).filter((r) => r.images?.length || r.audio?.length || r.videoUrl).map((r) => r.id);
     if ((!content && !images.length && !audio.length && !hasTurnMedia(refMedia)) || streaming !== null || !resolved) return;
     // Retries, choices and continued replies can come back here with media this model cannot take.
-    const kinds = referenceSourceKinds(sentReferences);
+    const kinds = referenceSourceKinds(referencesNow);
     if (images.length) kinds.push('image');
     if (audio.length) kinds.push('audio');
     const rejection = sourceRejection(resolved.connection.type, resolved.model, kinds);
@@ -1482,7 +1487,7 @@ export default function Assistant({
       if (active.memorySnapshot === undefined)
         setThreads((list) => list.map((c) => (c.id === activeId ? { ...c, memorySnapshot: memorySnapshotNow, updatedAt: Date.now() } : c)));
     }
-    const system = `${systemPrompt(notesNow, linkedSets, useToolsNow, true, explainerNow)}${referenceContext}${tutorRef.current ? `\n\n${TUTOR_PROMPT}` : ''}${memoryOn ? `\n\n${buildMemoryPromptFromSnapshot(memorySnapshotNow, memoryWriteOn)}` : ''}`;
+    const system = `${systemPrompt(notesNow, linkedSets, useToolsNow, true, explainerNow)}${referenceContextNow}${tutorRef.current ? `\n\n${TUTOR_PROMPT}` : ''}${memoryOn ? `\n\n${buildMemoryPromptFromSnapshot(memorySnapshotNow, memoryWriteOn)}` : ''}`;
     let covered = usableSummary(history, active.summary);
     if (!covered && active.summary) setSummary(null);
     let recent = messagesAfter(next, covered);
@@ -1668,7 +1673,7 @@ export default function Assistant({
         return;
       }
       // Next frame: the attachment and tutor state above have settled into send's closure.
-      requestAnimationFrame(() => void sendRef.current(text, undefined, sendNotes, [], [], display));
+      requestAnimationFrame(() => void sendRef.current(text, undefined, sendNotes ?? null, [], [], display, note ?? null));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request, sets]);
