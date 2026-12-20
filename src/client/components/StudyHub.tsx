@@ -4,7 +4,7 @@ import { folderStore, type Folder } from '../folders';
 import { SAMPLE_ID, SAMPLE_SET } from '../appShared';
 import { modeShortfall, type ModeCard } from '../games';
 import { type StudyModeId } from '../modes';
-import { isPhotoOnly, notePicture, noteStore, noteTitle, type Note } from '../notes';
+import { noteWords, notePicture, noteStore, noteTitle, type Note } from '../notes';
 import { deckStore, type Deck } from '../decks';
 import { modeStat, type BlanksStanding, type ModeStat } from '../modeStat';
 import { dueCount, today } from '../progress';
@@ -70,8 +70,8 @@ export function useStudySource(
       (id) => dueCount(loadProgress(id), day)
     );
     if (setId) return { kind: 'item', choice: { kind: 'set', id: setId } };
-    // A photo without text has nothing to study, so any written note comes first.
-    const written = notes.find((note) => !isPhotoOnly(note));
+    // A blank or picture-only note has nothing to study, so prefer a written note.
+    const written = notes.find((note) => noteWords(note));
     if (written) return { kind: 'item', choice: { kind: 'note', id: written.id } };
     if (quizzes.length) return { kind: 'item', choice: { kind: 'quiz', id: quizzes[0].id } };
     if (decks.length) return { kind: 'item', choice: { kind: 'deck', id: decks[0].id } };
