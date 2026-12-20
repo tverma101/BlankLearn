@@ -5,6 +5,7 @@ import { newConnection, type AiSettings } from '../../src/client/ai/connections'
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
 import type { AppTools } from '../../src/client/ai/actions';
 import { loadConversations, newConversation, saveConversations } from '../../src/client/ai/conversations';
+import { noteStore } from '../../src/client/notes';
 import Assistant from '../../src/client/components/Assistant';
 
 const KEY = '[REDACTED]';
@@ -133,6 +134,27 @@ describe('the Ask AI page', () => {
     await act(async () => {});
     expect(box().value).toContain('photosynthesis');
     expect(box().value).not.toContain('study pack');
+  });
+
+  it('keeps unrelated composer references out of a one-click note request', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
+      calls.push(String(init?.body));
+      return say('First question.');
+    }));
+    // Let React commit the attachment before the scheduled automatic send.
+    vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => setTimeout(() => run(0), 0));
+    noteStore.put({ id: 'note00001', title: 'Water cycle', body: 'Evaporation marker', folderId: null, createdAt: 1, updatedAt: 1, setId: null });
+    const state = props({ layout: 'page' });
+    const view = render(<Assistant {...state} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Attach materials' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Cell biology/ }));
+    view.rerender(<Assistant {...state} request={{ id: 9, text: 'Quiz me on this note', setId: null, auto: true, noteId: 'note00001' }} />);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toContain('Evaporation marker');
+    expect(calls[0]).not.toContain('makes ATP');
+    await screen.findAllByText('First question.');
+    expect(within(screen.getByRole('list', { name: 'Attached references' })).getByText('Set: Cell biology')).toBeTruthy();
   });
 
   it('explains, once dismissibly, when the chosen model cannot save or open games', () => {
