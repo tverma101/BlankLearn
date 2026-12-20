@@ -119,6 +119,24 @@ describe('chat study actions', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('returns to the message box after changing Use memory by keyboard', () => {
+    render(<Assistant {...props()} />);
+    const plus = screen.getByRole('button', { name: 'Study actions' });
+    fireEvent.click(plus);
+    const menu = screen.getByRole('menu', { name: 'Study actions' });
+    fireEvent.keyDown(menu, { key: 'End' });
+    const toggle = within(menu).getByRole('menuitemcheckbox', { name: /Use memory/ });
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    // Native button activation dispatches click after keyboard activation.
+    fireEvent.click(toggle);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(box());
+    fireEvent.click(plus);
+    expect(screen.getByRole('menuitemcheckbox', { name: /Use memory/ }).getAttribute('aria-checked')).toBe('false');
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+  });
+
   it('attaches notes from the + menu', () => {
     render(<Assistant {...props()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Study actions' }));
