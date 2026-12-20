@@ -109,6 +109,11 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
   const aiAbort = useRef<AbortController | null>(null);
   const aiReady = useMemo(() => hasReadyAi(ai), [ai]);
   const inputId = useId();
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  // Cancelling or closing the AI check removes the focused button; return focus to the write-up.
+  useEffect(() => {
+    if (phase === 'write' && aiPhase === 'idle') inputRef.current?.focus();
+  }, [phase, aiPhase]);
 
   const scope = useMemo(() => cardsInSection(cards, section), [cards, section]);
   const left = scope.filter((c) => !recalled.includes(c.id));
@@ -339,6 +344,7 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
           Everything you remember
         </label>
         <textarea
+          ref={inputRef}
           id={inputId}
           className="recall-input"
           value={text}

@@ -52,7 +52,9 @@ export default function HoverCard({ children, card }: { children: ReactNode; car
       className="hc-anchor"
       onMouseEnter={show}
       onMouseLeave={hide}
-      onPointerDown={() => {
+      onPointerDown={(event) => {
+        // Presses inside the card (its Study button) keep it open so the click lands.
+        if ((event.target as Element | null)?.closest?.('.hovercard')) return;
         clearTimeout(timer.current);
         setAt(null);
       }}

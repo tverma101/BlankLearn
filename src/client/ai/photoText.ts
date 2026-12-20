@@ -17,9 +17,14 @@ export function photoReader(ai: AiSettings): PhotoReader | null {
   const active = resolveChoice(ai);
   const choices = [...(active ? [active] : []), ...enabledConnections(ai).flatMap((connection) => connection.picked.map((model) => ({ connection, model })))];
   return (
-    choices.find(
-      ({ connection, model }) => supportsImages(connection.type, model) && (!providerInfo(connection.type).keyRequired || getApiKey(connection.id) !== '')
-    ) ?? null
+    choices.find(({ connection, model }) => {
+      const info = providerInfo(connection.type);
+      return (
+        supportsImages(connection.type, model) &&
+        (!info.keyRequired || getApiKey(connection.id) !== '') &&
+        (!info.ownEndpoint || /^https?:\/\//.test(connection.baseUrl.trim()))
+      );
+    }) ?? null
   );
 }
 

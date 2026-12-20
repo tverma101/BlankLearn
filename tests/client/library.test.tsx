@@ -1163,7 +1163,10 @@ describe('hover peek', () => {
     act(() => {
       vi.advanceTimersByTime(500);
     });
-    fireEvent.click(within(document.querySelector<HTMLElement>('.hovercard')!).getByRole('button', { name: 'Study' }));
+    const study = within(document.querySelector<HTMLElement>('.hovercard')!).getByRole('button', { name: 'Study' });
+    fireEvent.pointerDown(study);
+    expect(document.querySelector('.hovercard')).toBeTruthy();
+    fireEvent.click(study);
     expect(props.onStudySet).toHaveBeenCalledWith(rivers.id);
   });
 });

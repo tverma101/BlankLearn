@@ -153,7 +153,7 @@ export default function Home(props: Props) {
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={(event) => {
-          if (!event.dataTransfer?.files?.length) return;
+          if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return;
           event.preventDefault();
           setDragging(false);
           props.onFiles(takeDrop(event.dataTransfer));

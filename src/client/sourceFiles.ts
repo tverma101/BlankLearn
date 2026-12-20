@@ -9,10 +9,11 @@
  */
 
 import { MAX_CARDS } from '../core/facts';
-import { parseImport, usableImportCards, type CardPair } from './cardIO';
+import { notesFromCards, parseImport, usableImportCards, type CardPair } from './cardIO';
 import type { ImportedCardGroup, ImportedNoteFile } from './importFiles';
 import { preparePicture } from './media';
-import { byteLength, decodeTextFile, documentKind, MAX_DOCUMENT_BYTES, readDocumentText } from './readNotes';
+import { MAX_NOTE_TITLE } from './notes';
+import { byteLength, decodeTextFile, documentKind, MAX_DOCUMENT_BYTES, MAX_SOURCE_BYTES, readDocumentText } from './readNotes';
 
 /** A file to read and the folders it sat in, outermost first. */
 export type SourceFile = { file: File; path: string[] };
@@ -42,10 +43,15 @@ const PDF_LIMITS = { maxPages: 1500, maxChars: 5_000_000 };
 
 const size = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`);
 const cleanPart = (part: string) => [...part.replace(/\s+/g, ' ').trim()].slice(0, 60).join('');
+/** A title as plain text: Markdown and math marks in file names and pasted titles become spaces. */
+const cleanSourceTitle = (raw: string): string =>
+  [...raw.replace(/[\\`*_$<>\[\]{}|#]/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, Math.min(110, MAX_NOTE_TITLE)).join('');
+const withPart = (title: string, suffix: string): string =>
+  `${[...title].slice(0, Math.max(1, MAX_NOTE_TITLE - suffix.length)).join('').trimEnd()}${suffix}`;
 
 /** A file name as a title: no extension, no Notion page id, underscores as spaces. */
 export const titleFromFileName = (name: string): string =>
-  [...name.replace(/\.[^.]+$/, '').replace(/\s+[0-9a-f]{32}$/i, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 110).join('') || 'Untitled note';
+  cleanSourceTitle(name.replace(/\.[^.]+$/, '').replace(/\s+[0-9a-f]{32}$/i, '').replace(/_+/g, ' ')) || 'Untitled note';
 
 /** The text's blocks (paragraphs, lists, whole code fences and math blocks), so a split never lands inside one. */
 function blocksOf(text: string): string[] {
@@ -70,6 +76,8 @@ function blocksOf(text: string): string[] {
       continue;
     }
     if (/^#{1,6}\s/.test(trimmed)) flush();
+    // A fence or math block starts its own block, so a cut can wrap it whole.
+    if (mark && current.length) flush();
     current.push(line);
     if (mark && !(mark === '$$' && trimmed.length > 2 && trimmed.endsWith('$$'))) fence = mark;
   }
@@ -119,10 +127,41 @@ function cutBlock(block: string, max: number): string[] {
   return out;
 }
 
+/** One oversized block, wrapped again in its fence or math delimiters when it is cut. */
+function cutOversizedBlock(block: string, max: number): string[] {
+  const lines = block.split('\n');
+  let closingAt = lines.length - 1;
+  while (closingAt > 0 && !lines[closingAt]!.trim()) closingAt -= 1;
+  const first = lines[0]!.trim();
+  const openFence = /^(`{3,}|~{3,})/.exec(first)?.[1];
+  if (openFence && closingAt > 0) {
+    const closeLine = lines[closingAt]!.trim();
+    if (closeLine[0] === openFence[0] && closeLine.length >= openFence.length) {
+      const open = lines[0]!;
+      const close = lines[closingAt]!;
+      const overhead = byteLength(open) + byteLength(close) + 2;
+      if (max > overhead + 1) {
+        const inner = lines.slice(1, closingAt).join('\n');
+        return cutBlock(inner, max - overhead).map((piece) => `${open}\n${piece}\n${close}`);
+      }
+    }
+  }
+  const start = block.indexOf('$$');
+  const end = block.lastIndexOf('$$');
+  if (block.trimStart().startsWith('$$') && block.trimEnd().endsWith('$$') && end > start + 1) {
+    const overhead = 6; // $$\n + \n$$
+    if (max > overhead + 1) {
+      const inner = block.slice(start + 2, end).trim();
+      if (inner) return cutBlock(inner, max - overhead).map((piece) => `$$\n${piece}\n$$`);
+    }
+  }
+  return cutBlock(block, max);
+}
+
 /** Text in parts of at most `max` bytes, cut at a heading when one is near the end of a part. */
 export function splitLongText(text: string, max = MAX_PART_BYTES): string[] {
   if (byteLength(text) <= max) return [text];
-  const blocks = blocksOf(text).flatMap((block) => (byteLength(block) > max ? cutBlock(block, max) : [block]));
+  const blocks = blocksOf(text).flatMap((block) => (byteLength(block) > max ? cutOversizedBlock(block, max) : [block]));
   const sizes = blocks.map((block) => byteLength(block) + 2);
   const parts: string[] = [];
   let from = 0;
@@ -157,51 +196,85 @@ export function notesFromText(name: string, raw: string, path: readonly string[]
   const text = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
   if (!text) return [];
   const heading = /^#\s+(.+?)\s*#*\s*(?:\n|$)/.exec(text);
-  const title = (heading ? [...(heading[1] as string).replace(/\s+/g, ' ').trim()].slice(0, 110).join('') : '') || titleFromFileName(name);
+  const title = (heading ? cleanSourceTitle(heading[1] as string) : '') || titleFromFileName(name);
   const body = heading ? text.slice(heading[0].length).trim() : text;
   const folderPath = path.map(cleanPart).filter(Boolean);
   const parts = splitLongText(body);
-  return parts.map((part, i) => ({ title: parts.length > 1 ? `${title} (part ${i + 1} of ${parts.length})` : title, body: part, folderPath }));
+  return parts.map((part, i) => ({ title: parts.length > 1 ? withPart(title, ` (part ${i + 1} of ${parts.length})`) : title, body: part, folderPath }));
 }
 
-/** Cards as sets of at most MAX_CARDS each. */
+/** Cards as sets that fit MAX_CARDS and the notes size limit. */
 function groupsOf(title: string, cards: readonly CardPair[], folderPath: string[]): ImportedCardGroup[] {
   const usable = usableImportCards(cards).cards;
-  const count = Math.ceil(usable.length / MAX_CARDS);
-  return Array.from({ length: count }, (_, i) => ({
-    title: count > 1 ? `${title} (${i + 1} of ${count})` : title,
+  if (!usable.length) return [];
+  const cleanTitle = cleanSourceTitle(title) || 'Imported cards';
+  // Leave room for the header and the " (1 of 2)" suffix the final titles carry.
+  const headerBytes = byteLength(notesFromCards(cleanTitle, []));
+  const bodyBytes = (pairs: readonly CardPair[]) => byteLength(notesFromCards(cleanTitle, pairs)) - headerBytes;
+  const budget = MAX_SOURCE_BYTES - headerBytes - 40;
+  const chunks: CardPair[][] = [];
+  let current: CardPair[] = [];
+  let used = 0;
+  for (const pair of usable) {
+    const bytes = bodyBytes([pair]);
+    if (current.length && (current.length >= MAX_CARDS || used + bytes > budget)) {
+      chunks.push(current);
+      current = [];
+      used = 0;
+    }
+    current.push(pair);
+    used += bytes;
+  }
+  if (current.length) chunks.push(current);
+  const count = chunks.length;
+  return chunks.map((group, i) => ({
+    title: count > 1 ? withPart(cleanTitle, ` (${i + 1} of ${count})`) : cleanTitle,
     folderPath,
-    cards: usable.slice(i * MAX_CARDS, (i + 1) * MAX_CARDS)
+    cards: group
   }));
 }
 
 const onlyNotes = (notes: SourceNote[]): SourceResult => ({ notes, groups: [], skipped: 0 });
 const pictureNote = (name: string, folderPath: string[], pictures: Blob[]): SourceResult => onlyNotes([{ title: titleFromFileName(name), body: '', folderPath, pictures }]);
 
+const abortError = () => new DOMException('Aborted', 'AbortError');
+const isAbort = (err: unknown, signal?: AbortSignal) => Boolean(signal?.aborted) || (err instanceof DOMException && err.name === 'AbortError');
+const throwIfAborted = (signal?: AbortSignal) => {
+  if (signal?.aborted) throw abortError();
+};
+
 /** A PDF of pictures: kept as one note with a picture per page, since there is no text to pull out. */
-async function readScan(file: File, folderPath: string[], say?: (progress: string) => void): Promise<SourceResult> {
+async function readScan(file: File, folderPath: string[], say?: (progress: string) => void, signal?: AbortSignal): Promise<SourceResult> {
   try {
+    throwIfAborted(signal);
     const { scannedPdfPictures } = await import('./ai/pdfImages');
+    throwIfAborted(signal);
     const pictures = await scannedPdfPictures(new Uint8Array(await file.arrayBuffer()), {
       name: file.name,
       maxBytes: MAX_DOCUMENT_BYTES,
-      onProgress: (done, total) => say?.(`Reading page ${done} of ${total}…`)
+      onProgress: (done, total) => say?.(`Reading page ${done} of ${total}…`),
+      ...(signal ? { signal } : {})
     });
+    throwIfAborted(signal);
     return pictureNote(file.name, folderPath, pictures);
   } catch (error) {
+    if (isAbort(error, signal)) throw error instanceof DOMException && error.name === 'AbortError' ? error : abortError();
     return { error: error instanceof Error ? error.message : `Couldn't read ${file.name}.` };
   }
 }
 
-async function readZip(source: SourceFile): Promise<SourceResult> {
+async function readZip(source: SourceFile, signal?: AbortSignal): Promise<SourceResult> {
   const { file } = source;
   const { ImportFileError, listZipEntries, parseAnkiPackage, readZipEntryBytes } = await import('./importFiles');
   try {
+    throwIfAborted(signal);
     const bytes = new Uint8Array(await file.arrayBuffer());
+    throwIfAborted(signal);
     const limits = { maxFileBytes: MAX_DOCUMENT_BYTES, maxUnpackedBytes: MAX_ZIP_UNPACKED_BYTES };
     const entries = listZipEntries(bytes, { ...limits, ignoreUnpackedTotal: true });
     if (entries.some((e) => /^collection\.anki2(?:1b?)?$/.test(e.name))) {
-      const deck = await parseAnkiPackage(bytes, titleFromFileName(file.name), { maxFileBytes: MAX_DOCUMENT_BYTES });
+      const deck = await parseAnkiPackage(bytes, titleFromFileName(file.name), limits);
+      throwIfAborted(signal);
       const groups = deck.groups.flatMap((g) => groupsOf(g.title, g.cards, [...source.path, ...g.folderPath]));
       return groups.length ? { notes: [], groups, skipped: deck.skipped.length } : { error: `${file.name} has no cards BlankLearn can use.` };
     }
@@ -209,6 +282,7 @@ async function readZip(source: SourceFile): Promise<SourceResult> {
     let unpacked = 0;
     let files = 0;
     for (const entry of entries) {
+      throwIfAborted(signal);
       const parts = entry.name.replace(/\\/g, '/').split('/').filter((part) => part && part !== '.');
       const name = parts.at(-1);
       // Directories, archiver leftovers and hidden files are noise, not skipped work.
@@ -219,30 +293,36 @@ async function readZip(source: SourceFile): Promise<SourceResult> {
         continue;
       }
       try {
-        const data = await readZipEntryBytes(bytes, entry, MAX_DOCUMENT_BYTES);
+        // The declared size can lie: never unpack past what is left of the total budget.
+        const remaining = Math.min(MAX_DOCUMENT_BYTES, MAX_ZIP_UNPACKED_BYTES - unpacked);
+        const data = await readZipEntryBytes(bytes, entry, Math.max(0, remaining));
+        throwIfAborted(signal);
         unpacked += data.byteLength;
-        const read = await readSource({ file: new File([data as BlobPart], name), path: [...source.path, ...parts.slice(0, -1)] });
+        const read = await readSource({ file: new File([data as BlobPart], name), path: [...source.path, ...parts.slice(0, -1)] }, undefined, signal);
         if ('error' in read) out.skipped += 1;
         else {
           out.notes.push(...read.notes);
           out.groups.push(...read.groups);
         }
-      } catch {
+      } catch (err) {
+        if (isAbort(err, signal)) throw err instanceof DOMException && err.name === 'AbortError' ? err : abortError();
         out.skipped += 1;
       }
     }
     return out.notes.length || out.groups.length ? out : { error: `${file.name} has no notes, photos or cards BlankLearn can read.` };
   } catch (err) {
+    if (isAbort(err, signal)) throw err instanceof DOMException && err.name === 'AbortError' ? err : abortError();
     return { error: err instanceof ImportFileError ? `${file.name} ${err.message}.` : `Couldn't read ${file.name}.` };
   }
 }
 
-/** Read one file into notes or card sets, or say why it can't be used. `say` hears how a long one is going. Never throws. */
-export async function readSource(source: SourceFile, say?: (progress: string) => void): Promise<SourceResult> {
+/** Read one file into notes or card sets, or say why it can't be used. `say` hears how a long one is going. Never throws, except AbortError when stopped. */
+export async function readSource(source: SourceFile, say?: (progress: string) => void, signal?: AbortSignal): Promise<SourceResult> {
   const { file, path } = source;
   const ext = SOURCE_NAME.exec(file.name)?.[1]?.toLowerCase();
   const folderPath = path.map(cleanPart).filter(Boolean);
   try {
+    throwIfAborted(signal);
     if (!ext) {
       if (/\.svg$/i.test(file.name)) return { error: `${file.name} is a drawing file. Save it as PNG or JPEG first.` };
       if (/\.json$/i.test(file.name)) return { error: `${file.name} looks like a backup. Use Import cards under Sets and quizzes, or Settings for a full backup.` };
@@ -251,20 +331,24 @@ export async function readSource(source: SourceFile, say?: (progress: string) =>
     }
     if (ext === 'zip' || ext === 'apkg') {
       if (file.size > MAX_DOCUMENT_BYTES) return { error: `${file.name} is ${size(file.size)}; the limit is ${size(MAX_DOCUMENT_BYTES)}. Drop the folder itself instead.` };
-      return await readZip(source);
+      return await readZip(source, signal);
     }
     if (PICTURE_EXT.test(ext)) {
       const type = file.type.startsWith('image/') ? file.type : `image/${ext === 'jpg' ? 'jpeg' : ext}`;
       try {
-        return pictureNote(file.name, folderPath, [await preparePicture(file.slice(0, file.size, type), file.name)]);
+        const picture = await preparePicture(file.slice(0, file.size, type), file.name);
+        throwIfAborted(signal);
+        return pictureNote(file.name, folderPath, [picture]);
       } catch (error) {
+        if (isAbort(error, signal)) throw error instanceof DOMException && error.name === 'AbortError' ? error : abortError();
         return { error: error instanceof Error ? error.message : `Couldn't open ${file.name}.` };
       }
     }
     const kind = documentKind(file.name);
     if (kind) {
-      const read = await readDocumentText(file, kind, PDF_LIMITS);
-      if ('error' in read) return read.scanned ? await readScan(file, folderPath, say) : read;
+      const read = await readDocumentText(file, kind, PDF_LIMITS, signal);
+      throwIfAborted(signal);
+      if ('error' in read) return read.scanned ? await readScan(file, folderPath, say, signal) : read;
       const notes = notesFromText(file.name, read.text, folderPath);
       return notes.length ? onlyNotes(notes) : { error: `${file.name} has no text.` };
     }
@@ -272,6 +356,7 @@ export async function readSource(source: SourceFile, say?: (progress: string) =>
     const limit = cards ? MAX_CARD_FILE_BYTES : MAX_TEXT_BYTES;
     if (file.size > limit) return { error: `${file.name} is ${size(file.size)}; the limit is ${size(limit)}.` };
     const text = decodeTextFile(new Uint8Array(await file.arrayBuffer()));
+    throwIfAborted(signal);
     if (text.includes('\u0000')) return { error: `${file.name} doesn't look like a text file.` };
     if (cards) {
       const groups = groupsOf(titleFromFileName(file.name), parseImport(text.replace(/^\uFEFF/, ''), { term: ext === 'csv' ? 'comma' : 'tab', card: 'newline' }).cards, folderPath);
@@ -279,7 +364,8 @@ export async function readSource(source: SourceFile, say?: (progress: string) =>
     }
     const notes = notesFromText(file.name, text, folderPath);
     return notes.length ? onlyNotes(notes) : { error: `${file.name} is empty.` };
-  } catch {
+  } catch (err) {
+    if (isAbort(err, signal)) throw err instanceof DOMException && err.name === 'AbortError' ? err : abortError();
     return { error: `Couldn't read ${file.name}.` };
   }
 }

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { modeStat } from '../../src/client/modeStat';
 import { progressFrom, saveProgress } from '../../src/client/studyStore';
 import { SAMPLE_ID } from '../../src/client/appShared';
 import ModeTiles from '../../src/client/components/ModeTiles';
@@ -35,6 +36,19 @@ beforeEach(() => {
   saveProgress(set.id, { ...progressFrom({}), cardCount: 8, known: [cards[0]!.id] });
 });
 afterEach(cleanup);
+
+describe('mode standing', () => {
+  it('shows a started flashcard or learn pass at zero, with an empty bar, not nothing', () => {
+    const modeCards = cards.map((card) => ({ id: card.id, term: card.term, definition: card.definition }));
+    const idle = modeCards.map((card) => ({ ...card, id: card.id }));
+    const learning = progressFrom({ learning: [id(1)] });
+    expect(modeStat('flashcards', idle, learning, null)).toEqual({ label: '0 of 9 known', part: 0 });
+    const mastery = progressFrom({ mastery: { [id(1)]: 1 } });
+    expect(modeStat('learn', modeCards, mastery, null)).toEqual({ label: '0 of 9 mastered', part: 0 });
+    expect(modeStat('flashcards', idle, progressFrom({}), null)).toBeNull();
+    expect(modeStat('learn', modeCards, progressFrom({}), null)).toBeNull();
+  });
+});
 
 describe('Study hub progress', () => {
   it('uses the loaded card count as the known-count denominator (#358)', async () => {

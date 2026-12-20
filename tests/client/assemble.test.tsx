@@ -737,6 +737,16 @@ describe('Assemble component', () => {
     expect(screen.getByText('Assembled! +50 points.')).toBeTruthy();
   });
 
+  it('a hint that fills the last slot still makes the card worth 50', () => {
+    renderGame(chemCards, { reducedMotion: true });
+    startRound();
+    const tokens = tokenizeTerm(currentCard(chemCards).term);
+    for (const token of tokens.slice(0, -1)) fireEvent.click(benchTileWithText(token.text));
+    expect(screen.queryByText(/Assembled/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Hint' }));
+    expect(screen.getByText('Assembled! +50 points.')).toBeTruthy();
+  });
+
   it('a right piece the learner takes out is not green when it goes back in', () => {
     renderGame(chemCards, { reducedMotion: true });
     startRound();

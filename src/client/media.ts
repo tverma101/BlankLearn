@@ -60,9 +60,14 @@ const base64Chars = (bytes: number): number => Math.ceil(bytes / 3) * 4;
  * location details a photo carries, and throws when the picture can't be
  * opened here (a HEIC photo outside Safari).
  */
+const redrawFailed = () => new Error('This browser could not prepare that picture. Save it as JPEG or PNG first.');
+
 async function compressed(blob: Blob, redraw = false): Promise<Blob> {
   if (!redraw && (!blob.type.startsWith('image/') || blob.type === 'image/svg+xml' || blob.type === 'image/gif')) return blob;
-  if (typeof createImageBitmap === 'undefined' || typeof document === 'undefined') return blob;
+  if (typeof createImageBitmap === 'undefined' || typeof document === 'undefined') {
+    if (redraw) throw redrawFailed();
+    return blob;
+  }
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(blob);
@@ -77,7 +82,10 @@ async function compressed(blob: Blob, redraw = false): Promise<Blob> {
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const context = canvas.getContext('2d');
-    if (!context) return blob;
+    if (!context) {
+      if (redraw) throw redrawFailed();
+      return blob;
+    }
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const encode = (type: string, quality: number) => new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
     let type = 'image/webp';
@@ -92,8 +100,10 @@ async function compressed(blob: Blob, redraw = false): Promise<Blob> {
     }
     // A busy photo can still be over what one picture may take: give up some sharpness before refusing it.
     for (const quality of [0.6, 0.4]) if (out && base64Chars(out.size) > MAX_STORED_BASE64_CHARS) out = await encode(type, quality);
+    if (redraw && !out) throw redrawFailed();
     return out && (redraw || out.size < blob.size) ? out : blob;
   } catch {
+    if (redraw) throw redrawFailed();
     return blob;
   } finally {
     bitmap.close();

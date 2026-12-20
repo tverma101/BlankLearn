@@ -94,6 +94,6 @@
 .home-continue-text { min-width: 0; }
 .home-continue-text .meta { margin: 4px 0 0; }
 .home-continue-head .btn { flex: none; }
-.home-continue-title { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
+.home-continue-title { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.02em; overflow-wrap: anywhere; }
 .home-continue .home-study-link { margin-top: 14px; padding-left: 0; }
 .home > .home-study-link { margin-top: 20px; }

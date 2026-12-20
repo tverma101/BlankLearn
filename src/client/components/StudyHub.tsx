@@ -13,7 +13,7 @@ import type { Quiz } from '../quizzes';
 import { quizStore } from '../quizzes';
 import { canonicalSetId, type RecentQuiz } from '../recent';
 import { SAMPLE_MARKDOWN } from '../sample';
-import { bestGameLabel, pickDefaultSetId } from '../studyNav';
+import { bestGameLabel, deckToCards, findSetForCards, pickDefaultSetId, quizToCards } from '../studyNav';
 import ModeTiles from './ModeTiles';
 import ExamPlan from './ExamPlan';
 import ProgressPanel from './ProgressPanel';
@@ -71,9 +71,11 @@ export function useStudySource(
     );
     if (setId) return { kind: 'item', choice: { kind: 'set', id: setId } };
     // A photo without text has nothing to study, so any written note comes first.
-    if (notes.length) return { kind: 'item', choice: { kind: 'note', id: (notes.find((note) => !isPhotoOnly(note)) ?? notes[0]).id } };
+    const written = notes.find((note) => !isPhotoOnly(note));
+    if (written) return { kind: 'item', choice: { kind: 'note', id: written.id } };
     if (quizzes.length) return { kind: 'item', choice: { kind: 'quiz', id: quizzes[0].id } };
     if (decks.length) return { kind: 'item', choice: { kind: 'deck', id: decks[0].id } };
+    if (notes.length) return { kind: 'item', choice: { kind: 'note', id: notes[0].id } };
     return { kind: 'item', choice: { kind: 'set', id: SAMPLE_ID } };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sets, notes, quizzes, decks, openSetId, day]);
@@ -234,11 +236,23 @@ export function aiMakeRequest(
  * The saved set behind what is being studied, whose scores and progress the page shows:
  * the set itself, or the one a note or mix was made into before. The built-in sample has none.
  */
-function savedSetId(source: StudySource, sets: readonly RecentQuiz[], notes: readonly Note[]): string | null {
+function savedSetId(
+  source: StudySource,
+  sets: readonly RecentQuiz[],
+  notes: readonly Note[],
+  quizzes: readonly Quiz[],
+  decks: readonly Deck[]
+): string | null {
   if (source.kind !== 'item') return canonicalSetId(sets, loadMixes()[mixKey(source)] ?? '');
   const { kind, id } = source.choice;
   if (kind === 'set') return id;
-  return kind === 'note' ? canonicalSetId(sets, notes.find((note) => note.id === id)?.setId ?? '') : null;
+  if (kind === 'note') return canonicalSetId(sets, notes.find((note) => note.id === id)?.setId ?? '');
+  if (kind === 'quiz') {
+    const quiz = quizzes.find((q) => q.id === id);
+    return quiz ? findSetForCards(sets, quiz.title, quizToCards(quiz)) : null;
+  }
+  const deck = decks.find((d) => d.id === id);
+  return deck ? findSetForCards(sets, deck.title, deckToCards(deck)) : null;
 }
 
 /**
@@ -258,14 +272,16 @@ export default function StudyHub(props: Props) {
   const sample = sampleFor(props.sets);
   const allSets = sample ? [...props.sets, sample] : props.sets;
   const choice = source.kind === 'item' ? source.choice : null;
-  const { openSaved: studied, openExam, changeOpenExam } = useSetExam(props.sets, savedSetId(source, props.sets, notes), folders, (change) => props.updateRecent?.(change));
+  const { openSaved: studied, openExam, changeOpenExam } = useSetExam(props.sets, savedSetId(source, props.sets, notes, quizzes, decks), folders, (change) => props.updateRecent?.(change));
   const atHand = choice && (studied?.id ?? (choice.kind === 'set' ? choice.id : null)) === props.open?.setId ? props.open : undefined;
-  const fetched = useItemCards(atHand?.cards ? null : choice, allSets, notes, quizzes, decks);
+  // A quiz or presentation already saved as a set uses that set's cards, which carry their ids for progress and the exam plan.
+  const cardsChoice = choice && studied && (choice.kind === 'quiz' || choice.kind === 'deck') ? { kind: 'set' as const, id: studied.id } : choice;
+  const fetched = useItemCards(atHand?.cards ? null : cardsChoice, allSets, notes, quizzes, decks);
   const itemCards = atHand?.cards ?? fetched;
   const mix = useMixCards(source, props.sets, notes, folders);
   const cards = choice ? itemCards : mix.cards;
   const photos = useMemo(() => unreadPhotos(source, notes, folders), [source, notes, folders]);
-  const label = sourceLabel(source, allSets, notes, quizzes, decks, folders, mix.size, photos.length);
+  const label = sourceLabel(source, allSets, notes, quizzes, decks, folders, mix.size, photos.length, sample);
   const open = (mode: StudyModeId) => {
     if (source.kind !== 'item') return props.onOpenMixMode?.(source, mode);
     const { kind, id } = source.choice;
@@ -281,7 +297,7 @@ export default function StudyHub(props: Props) {
       if (deck) props.onOpenDeckMode?.(deck, mode);
     }
   };
-  const chosenSet = choice?.kind === 'set' ? allSets.find((set) => set.id === choice.id) : undefined;
+  const chosenSet = choice?.kind === 'set' ? allSets.find((set) => set.id === choice.id) : studied && (choice?.kind === 'quiz' || choice?.kind === 'deck') ? studied : undefined;
   // A saved set's modes open while its cards load: each shows its own wait, and blanks need no cards at all.
   const shortfall = (mode: StudyModeId) => mix.error ?? (cards ? modeShortfall(mode, cards) : chosenSet ? null : 'Loading cards…');
   /** A set made only of cards (imported, or from Ask AI) offers the card modes only. */
@@ -410,7 +426,8 @@ function sourceLabel(
   decks: readonly Deck[],
   folders: readonly Folder[],
   size: number,
-  unread: number
+  unread: number,
+  sample: RecentQuiz | null
 ): { name: string; detail: string | null } {
   const things = [size || !unread ? `${size} item${size === 1 ? '' : 's'}` : '', unread ? `${unread} photo${unread === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
   if (source.kind === 'folder') return { name: folders.find((f) => f.id === source.folderId)?.name ?? 'Folder', detail: `Whole folder · ${things}` };
@@ -430,7 +447,7 @@ function sourceLabel(
   if (kind === 'quiz') return { name: quizzes.find((q) => q.id === id)?.title ?? 'Quiz', detail: 'Quiz' };
   if (kind === 'deck') return { name: decks.find((d) => d.id === id)?.title ?? 'Presentation', detail: 'Presentation' };
   const set = sets.find((s) => s.id === id);
-  return { name: set?.title ?? 'Set', detail: id === SAMPLE_ID ? 'Built-in sample, not one of your sets' : 'Study set' };
+  return { name: set?.title ?? 'Set', detail: sample?.id === id ? 'Built-in sample, not one of your sets' : 'Study set' };
 }
 
 /**

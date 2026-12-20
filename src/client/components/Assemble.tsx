@@ -343,10 +343,10 @@ export default function Assemble({
   };
 
   /** Put the slots on the board; a full board is checked straight away. */
-  const commit = (next: Array<string | null>): void => {
+  const commit = (next: Array<string | null>, usedHint = false): void => {
     setCue('');
     setSlots(next);
-    if (!next.includes(null)) check(next);
+    if (!next.includes(null)) check(next, usedHint);
   };
 
   /** Place a bench piece in the slot asked for, or the first free one. */
@@ -392,11 +392,11 @@ export default function Assemble({
     setCue(`The answer was: ${revealText(current.card.term)}`);
   };
 
-  const check = (full: ReadonlyArray<string | null>): void => {
+  const check = (full: ReadonlyArray<string | null>, usedHint = false): void => {
     if (!current) return;
     const wrong = wrongPiecePositions(full.map((uid) => tileByUid.get(uid ?? '')?.text ?? ''), current.answer);
     if (wrong.length === 0) {
-      const points = assemblePoints(attempts === 0 && !hinted, totalElapsed() - cardClockStart.current, calm);
+      const points = assemblePoints(attempts === 0 && !hinted && !usedHint, totalElapsed() - cardClockStart.current, calm);
       tally.current.score += points;
       tally.current.correct += 1;
       tally.current.correctIds.push(current.card.id);
@@ -435,7 +435,7 @@ export default function Assemble({
     setHinted(true);
     setKept((before) => [...before, piece.uid]);
     pendingFocus.current = { index: 0 };
-    commit(slots.map((uid, slot) => (slot === at ? piece.uid : uid === piece.uid ? null : uid)));
+    commit(slots.map((uid, slot) => (slot === at ? piece.uid : uid === piece.uid ? null : uid)), true);
   };
 
   /* Focus lands on the first bench piece of each new card. */

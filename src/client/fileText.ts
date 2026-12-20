@@ -12,6 +12,14 @@ export const MAX_PDF_PAGES = 300;
 /** Extraction stops past this many characters (the notes limit is 100 KB of bytes, always at most 100k chars). */
 const MAX_PDF_TEXT_CHARS = 150_000;
 const MAX_XML_BYTES = 20 * 1024 * 1024;
+/** Characters pulled from one Word or PowerPoint file when no caller limit is given. */
+const MAX_DOCX_PPTX_TEXT_CHARS = 5_000_000;
+/** Limits for Word/PowerPoint text extraction; the unpacked byte cap is shared by every part read. */
+export type TextLimits = { maxChars?: number; maxUnpackedBytes?: number; signal?: AbortSignal };
+type UnpackBudget = { remaining: number };
+const checkAbort = (signal?: AbortSignal) => {
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+};
 
 export class FileTextError extends Error {}
 
@@ -229,7 +237,8 @@ export function pdfPagesToMarkdown(pages: ReadonlyArray<readonly PdfItem[]>): st
 
 export type PdfLimits = { maxPages?: number; maxChars?: number };
 
-export async function readPdfText(bytes: Uint8Array, { maxPages = MAX_PDF_PAGES, maxChars = MAX_PDF_TEXT_CHARS }: PdfLimits = {}): Promise<string> {
+export async function readPdfText(bytes: Uint8Array, { maxPages = MAX_PDF_PAGES, maxChars = MAX_PDF_TEXT_CHARS }: PdfLimits = {}, signal?: AbortSignal): Promise<string> {
+  checkAbort(signal);
   if (new TextDecoder().decode(bytes.subarray(0, 1024)).indexOf('%PDF-') < 0) throw new FileTextError("isn't a PDF");
   const pdfjs = await import('pdfjs-dist');
   const { default: workerSrc } = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
@@ -247,8 +256,10 @@ export async function readPdfText(bytes: Uint8Array, { maxPages = MAX_PDF_PAGES,
     const pages: PdfItem[][] = [];
     let extractedChars = 0;
     for (let n = 1; n <= doc.numPages; n += 1) {
+      checkAbort(signal);
       const page = await doc.getPage(n);
       const content = await page.getTextContent();
+      checkAbort(signal);
       const items: PdfItem[] = [];
       for (const item of content.items) {
         if (!('transform' in item)) continue;
@@ -308,7 +319,7 @@ async function inflateRaw(data: Uint8Array, limit: number): Promise<Uint8Array> 
 }
 
 /** One file from a zip archive (stored or deflated), or null when it isn't there. */
-export async function readZipEntry(bytes: Uint8Array, name: string, limit = MAX_XML_BYTES): Promise<Uint8Array | null> {
+export async function readZipEntry(bytes: Uint8Array, name: string, limit = MAX_XML_BYTES, budget?: UnpackBudget): Promise<Uint8Array | null> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 0xffff); i -= 1) {
@@ -333,21 +344,24 @@ export async function readZipEntry(bytes: Uint8Array, name: string, limit = MAX_
     const commentLength = view.getUint16(p + 32, true);
     const local = view.getUint32(p + 42, true);
     if (decoder.decode(bytes.subarray(p + 46, p + 46 + nameLength)) === name) {
-      if (unpacked > limit) throw new FileTextError('is too large once unpacked');
+      const allowed = budget ? Math.min(limit, budget.remaining) : limit;
+      if (allowed <= 0 || unpacked > allowed) throw new FileTextError('is too large once unpacked');
       if (local + 30 > bytes.length || view.getUint32(local, true) !== 0x04034b50) return null;
       const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
       // The compressed bytes the central directory declares must actually be in
       // the file; a subarray would otherwise clamp the shortfall silently.
       if (start + size > bytes.length) return null;
       const data = bytes.subarray(start, start + size);
+      let out: Uint8Array | null;
       if (method === 0) {
         // Stored bytes unpack one for one, so the compressed length is the
         // unpacked length — the same actual-size limit inflateRaw enforces.
-        if (size > limit) throw new FileTextError('is too large once unpacked');
-        return data;
-      }
-      if (method === 8) return inflateRaw(data, limit);
-      return null;
+        if (size > allowed) throw new FileTextError('is too large once unpacked');
+        out = data;
+      } else if (method === 8) out = await inflateRaw(data, allowed);
+      else return null;
+      if (budget) budget.remaining -= out.byteLength;
+      return out;
     }
     p += 46 + nameLength + extraLength + commentLength;
   }
@@ -556,15 +570,22 @@ export function docxXmlToMarkdown(xml: string, numberingXml?: string): string {
   return blocks.reduce((out, b, i) => (i === 0 ? b.text : `${out}${b.list && blocks[i - 1]?.list ? '\n' : '\n\n'}${b.text}`), '') + '\n';
 }
 
-export async function readDocxText(bytes: Uint8Array): Promise<string> {
+export async function readDocxText(bytes: Uint8Array, limits: TextLimits = {}): Promise<string> {
+  const { maxChars = MAX_DOCX_PPTX_TEXT_CHARS, maxUnpackedBytes = MAX_DOCUMENT_BYTES, signal } = limits;
+  checkAbort(signal);
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new FileTextError("isn't a Word .docx file");
-  const xml = await readZipEntry(bytes, 'word/document.xml');
+  const budget: UnpackBudget = { remaining: maxUnpackedBytes };
+  const xml = await readZipEntry(bytes, 'word/document.xml', MAX_XML_BYTES, budget);
+  checkAbort(signal);
   if (!xml) throw new FileTextError("isn't a Word .docx file");
-  const numbering = await readZipEntry(bytes, 'word/numbering.xml');
-  return docxXmlToMarkdown(
+  const numbering = await readZipEntry(bytes, 'word/numbering.xml', MAX_XML_BYTES, budget);
+  checkAbort(signal);
+  const text = docxXmlToMarkdown(
     new TextDecoder().decode(xml),
     numbering ? new TextDecoder().decode(numbering) : undefined
   );
+  if (text.length > maxChars) throw new FileTextError('extracts to too much text. Split the file, or paste part of it instead.');
+  return text;
 }
 
 // ── PPTX ──────────────────────────────────────────────────────────────────────
@@ -576,10 +597,12 @@ const parseXml = (bytes: Uint8Array): Document => new DOMParser().parseFromStrin
 const byName = (root: Document | Element, name: string) => Array.from(root.getElementsByTagName('*')).filter((el) => el.localName === name);
 
 /** A part's relationships: id → the part it points at, as a path from the zip's root. */
-async function partRels(bytes: Uint8Array, part: string): Promise<Map<string, { type: string; target: string }>> {
+async function partRels(bytes: Uint8Array, part: string, budget?: UnpackBudget, signal?: AbortSignal): Promise<Map<string, { type: string; target: string }>> {
+  checkAbort(signal);
   const slash = part.lastIndexOf('/');
   const folder = part.slice(0, slash);
-  const xml = await readZipEntry(bytes, `${folder}/_rels/${part.slice(slash + 1)}.rels`);
+  const xml = await readZipEntry(bytes, `${folder}/_rels/${part.slice(slash + 1)}.rels`, MAX_XML_BYTES, budget);
+  checkAbort(signal);
   const out = new Map<string, { type: string; target: string }>();
   if (!xml) return out;
   for (const rel of byName(parseXml(xml), 'Relationship')) {
@@ -647,22 +670,30 @@ export function slideXmlToMarkdown(xml: string): { title: string; body: string }
 }
 
 /** A .pptx deck as Markdown: one heading per slide, its text, and the speaker notes. */
-export async function readPptxText(bytes: Uint8Array): Promise<string> {
-  const deck = bytes[0] === 0x50 && bytes[1] === 0x4b ? await readZipEntry(bytes, 'ppt/presentation.xml') : null;
+export async function readPptxText(bytes: Uint8Array, limits: TextLimits = {}): Promise<string> {
+  const { maxChars = MAX_DOCX_PPTX_TEXT_CHARS, maxUnpackedBytes = MAX_DOCUMENT_BYTES, signal } = limits;
+  checkAbort(signal);
+  const budget: UnpackBudget = { remaining: maxUnpackedBytes };
+  const deck = bytes[0] === 0x50 && bytes[1] === 0x4b ? await readZipEntry(bytes, 'ppt/presentation.xml', MAX_XML_BYTES, budget) : null;
+  checkAbort(signal);
   if (!deck) throw new FileTextError("isn't a PowerPoint .pptx file");
-  const rels = await partRels(bytes, 'ppt/presentation.xml');
+  const rels = await partRels(bytes, 'ppt/presentation.xml', budget, signal);
   const slides = byName(parseXml(deck), 'sldId')
     .map((el) => rels.get(el.getAttributeNS(REL, 'id') ?? el.getAttribute('r:id') ?? '')?.target)
     .filter((part): part is string => Boolean(part))
     .slice(0, MAX_SLIDES);
   const out: string[] = [];
   let lastTitle = '';
+  let totalChars = 0;
   for (const [i, part] of slides.entries()) {
-    const xml = await readZipEntry(bytes, part);
+    checkAbort(signal);
+    const xml = await readZipEntry(bytes, part, MAX_XML_BYTES, budget);
+    checkAbort(signal);
     if (!xml) continue;
     const { title, body } = slideXmlToMarkdown(new TextDecoder().decode(xml));
-    const notesPart = [...(await partRels(bytes, part)).values()].find((rel) => rel.type.endsWith('/notesSlide'))?.target;
-    const notesXml = notesPart ? await readZipEntry(bytes, notesPart) : null;
+    const notesPart = [...(await partRels(bytes, part, budget, signal)).values()].find((rel) => rel.type.endsWith('/notesSlide'))?.target;
+    const notesXml = notesPart ? await readZipEntry(bytes, notesPart, MAX_XML_BYTES, budget) : null;
+    checkAbort(signal);
     const notes = notesXml
       ? byName(parseXml(notesXml), 'sp')
           .filter((shape) => placeholderOf(shape) === 'body')
@@ -673,7 +704,10 @@ export async function readPptxText(bytes: Uint8Array): Promise<string> {
     if (!title && !body && !notes) continue;
     // "Photosynthesis" over three slides in a row is one section, not three.
     const heading = title || `Slide ${i + 1}`;
-    out.push([heading === lastTitle ? '' : `## ${heading}`, body, notes].filter(Boolean).join('\n\n'));
+    const chunk = [heading === lastTitle ? '' : `## ${heading}`, body, notes].filter(Boolean).join('\n\n');
+    totalChars += chunk.length;
+    if (totalChars > maxChars) throw new FileTextError('extracts to too much text. Split the file, or paste part of it instead.');
+    out.push(chunk);
     lastTitle = heading;
   }
   const text = out.join('\n\n');

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { zipSync } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildPptx } from '../../src/client/exportPptx';
 import { readPptxText } from '../../src/client/fileText';
 import { byteLength, MAX_SOURCE_BYTES } from '../../src/client/readNotes';
@@ -16,6 +16,30 @@ const ok = (result: SourceResult) => {
   if ('error' in result) throw new Error(result.error);
   return result;
 };
+
+// jsdom has no image decoding or canvas encoder: paint the same bytes back as JPEG like Safari does.
+let encoded = new Uint8Array();
+const realCanvas = {
+  create: globalThis.createImageBitmap,
+  getContext: HTMLCanvasElement.prototype.getContext,
+  toBlob: HTMLCanvasElement.prototype.toBlob
+};
+beforeEach(() => {
+  globalThis.createImageBitmap = (async (blob: Blob) => {
+    encoded = new Uint8Array(await blob.arrayBuffer());
+    return { width: 100, height: 100, close: () => undefined } as ImageBitmap;
+  }) as typeof createImageBitmap;
+  HTMLCanvasElement.prototype.getContext = (() => ({ drawImage() {}, fillRect() {}, globalCompositeOperation: 'source-over', fillStyle: '#fff' })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.toBlob = function (callback: BlobCallback) {
+    callback(new Blob([encoded], { type: 'image/jpeg' }));
+  };
+});
+afterEach(() => {
+  if (realCanvas.create) globalThis.createImageBitmap = realCanvas.create;
+  else delete (globalThis as { createImageBitmap?: unknown }).createImageBitmap;
+  HTMLCanvasElement.prototype.getContext = realCanvas.getContext;
+  HTMLCanvasElement.prototype.toBlob = realCanvas.toBlob;
+});
 
 describe('splitting a document too long for one set', () => {
   const section = (n: number) => `## Section ${n}\n\n${`Sentence about topic ${n}. `.repeat(1200).trim()}`;
@@ -59,6 +83,29 @@ describe('splitting a document too long for one set', () => {
     expect(notesFromText('Lecture_3.txt', 'ATP carries energy.', [])).toEqual([{ title: 'Lecture 3', body: 'ATP carries energy.', folderPath: [] }]);
     expect(notesFromText('empty.txt', ' \n ', [])).toEqual([]);
     expect(titleFromFileName('Cells 0123456789abcdef0123456789abcdef.md')).toBe('Cells');
+    expect(titleFromFileName('Costs $5 **bold** [x].md')).toBe('Costs 5 bold x');
+    expect(notesFromText('x.md', '# A `code` $x$\n\nBody', [])[0]?.title).toBe('A code x');
+  });
+
+  it('wraps each piece of an oversized code fence and math block in its own delimiters', () => {
+    const code = '```js\n' + 'const a = 1;\n'.repeat(500) + '```';
+    const math = '$$\n' + 'x + y\n'.repeat(500) + '$$';
+    const parts = splitLongText([code, math].join('\n\n'), 300);
+    expect(parts.length).toBeGreaterThan(2);
+    for (const part of parts) {
+      expect(byteLength(part)).toBeLessThanOrEqual(300);
+      expect((part.match(/```/g) ?? []).length % 2).toBe(0);
+      expect((part.match(/\$\$/g) ?? []).length % 2).toBe(0);
+    }
+    expect(parts.filter((part) => part.includes('const a = 1;')).every((part) => part.startsWith('```js\n') && part.endsWith('\n```'))).toBe(true);
+    expect(parts.filter((part) => part.includes('x + y')).every((part) => part.startsWith('$$\n') && part.endsWith('\n$$'))).toBe(true);
+  });
+
+  it('caps a part title, suffix included, at the note title limit', () => {
+    const long = `# ${'Very long title '.repeat(20)}\n\n${Array.from({ length: 10 }, (_, i) => section(i + 1)).join('\n\n')}`;
+    const notes = notesFromText('ch1.md', long, []);
+    expect(notes.length).toBeGreaterThan(1);
+    for (const note of notes) expect(note.title.length).toBeLessThanOrEqual(120);
   });
 });
 

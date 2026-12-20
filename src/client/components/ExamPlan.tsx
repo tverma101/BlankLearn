@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { StudyCard } from '../../core/facts';
 import { planExam } from '../../core/exam-plan';
 import type { FsrsState } from '../../core/fsrs';
@@ -39,6 +39,9 @@ export default function ExamPlan({ id, progress, cards, day, open, exam, onExamC
   const [examDateError, setExamDateError] = useState(false);
   const [capacityEditing, setCapacityEditing] = useState(false);
   const [capacityText, setCapacityText] = useState('');
+  useEffect(() => {
+    if (!open) setExamDateError(false);
+  }, [open]);
   const plan = targetDay === null ? null : planExam(states, { today: day, examDay: targetDay, dailyCapacity: examCapacity });
   const average = plan ? Math.ceil(plan.averageReviewsPerDay * 10) / 10 : 0;
 

@@ -1367,6 +1367,15 @@ export default function Assistant({
     const refMedia = turnMediaOf(sentReferences);
     const refMediaIds = sentReferences.filter((r) => r.images?.length || r.audio?.length || r.videoUrl).map((r) => r.id);
     if ((!content && !images.length && !audio.length && !hasTurnMedia(refMedia)) || streaming !== null || !resolved) return;
+    // Retries, choices and continued replies can come back here with media this model cannot take.
+    const kinds = referenceSourceKinds(sentReferences);
+    if (images.length) kinds.push('image');
+    if (audio.length) kinds.push('audio');
+    const rejection = sourceRejection(resolved.connection.type, resolved.model, kinds);
+    if (rejection) {
+      setImageError(rejection);
+      return;
+    }
     // "stop explainer" / "explainer on": settled here, in one line, never sent to the model.
     const phrase = images.length || audio.length || hasTurnMedia(refMedia) ? null : explainerPhrase(content);
     if (phrase) {

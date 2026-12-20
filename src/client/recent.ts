@@ -393,8 +393,24 @@ function isUnaskedSample(row: RecentQuiz, storage: StorageLike): boolean {
     const progress = progressFrom(JSON.parse(storage.getItem(`${PROGRESS_PREFIX}${row.id}`) ?? '{}'));
     const { added, changed, deleted } = progress.edits;
     if (added?.length || deleted?.length || Object.keys(changed ?? {}).length) return false;
-    // Under any other id the sample could not find this progress again.
-    return row.id === SAMPLE_ID || progress.attempts.length === 0;
+    // Under the sample's own id, its progress stays reachable when the trial opens again.
+    if (row.id === SAMPLE_ID) return true;
+    // Under any other id, keep the row when any progress would otherwise be lost.
+    const hasProgress =
+      progress.starred.length > 0 ||
+      progress.known.length > 0 ||
+      progress.learning.length > 0 ||
+      Object.keys(progress.mastery).length > 0 ||
+      progress.testBest !== null ||
+      progress.matchBest !== null ||
+      progress.arcadeBest != null ||
+      progress.blocksBest != null ||
+      progress.memoryBest != null ||
+      Object.keys(progress.gameBest ?? {}).length > 0 ||
+      Object.keys(progress.review).length > 0 ||
+      progress.attempts.length > 0 ||
+      Boolean(progress.testDraft || progress.recallDraft);
+    return !hasProgress;
   } catch {
     return false;
   }

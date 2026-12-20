@@ -55,7 +55,7 @@ export async function readNotesFile(file: File): Promise<NotesFileResult> {
 }
 
 /** PDF, Word and PowerPoint text is pulled out in the browser. */
-export async function readDocumentText(file: File, kind: DocumentKind, pdfLimits?: PdfLimits): Promise<NotesFileResult> {
+export async function readDocumentText(file: File, kind: DocumentKind, pdfLimits?: PdfLimits, signal?: AbortSignal): Promise<NotesFileResult> {
   if (file.size > MAX_DOCUMENT_BYTES) {
     return { error: `${file.name} is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit for .${kind} files is ${MAX_DOCUMENT_BYTES / 1024 / 1024} MB.` };
   }
@@ -65,9 +65,18 @@ export async function readDocumentText(file: File, kind: DocumentKind, pdfLimits
   try {
     const { FileTextError, readDocxText, readPdfText, readPptxText } = await import('./fileText');
     FileTextErrorCtor = FileTextError;
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const bytes = new Uint8Array(await file.arrayBuffer());
-    text = kind === 'pdf' ? await readPdfText(bytes, pdfLimits) : kind === 'pptx' ? await readPptxText(bytes) : await readDocxText(bytes);
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const maxChars = pdfLimits?.maxChars ?? 5_000_000;
+    text =
+      kind === 'pdf'
+        ? await readPdfText(bytes, pdfLimits, signal)
+        : kind === 'pptx'
+          ? await readPptxText(bytes, { maxChars, signal })
+          : await readDocxText(bytes, { maxChars, signal });
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
     if (FileTextErrorCtor && err instanceof FileTextErrorCtor) return { error: `${file.name} ${err.message}.` };
     return { error: `Couldn't read ${file.name}. Paste its text instead.` };
   }

@@ -91,6 +91,12 @@ describe('reading the text out', () => {
     expect(photoReader(NO_AI)).toBeNull();
   });
 
+  it('does not pick an own-endpoint model before its address is set', () => {
+    const conn = { ...newConnection('custom', []), baseUrl: '', picked: ['llava'], defaultModel: 'llava' };
+    const ai: AiSettings = { connections: [conn], active: { connectionId: conn.id, model: 'llava' } };
+    expect(photoReader(ai)).toBeNull();
+  });
+
   it('sends a long scan a few pages at a time, in order, and joins the pages', async () => {
     const scan = await photo('Scan', null, 6);
     const sent = installAi((body) => `\`\`\`markdown\npages ${imagesIn(body).map(atob).join(', ')}\n\`\`\``);

@@ -43,7 +43,7 @@ type Props = {
 };
 
 const ACCEPT = [
-  '.md,.markdown,.txt,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.md,.markdown,.txt,.pdf,.docx,.pptx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation',
   'image/*',
   'audio/*,.mp3,.wav,.wave,.m4a,.ogg,.opus,.webm,.flac'
 ].join(',');

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import {
   diffRecent,
   loadPickUpHidden,
@@ -7,6 +8,7 @@ import {
   parseRecent,
   recentIdFor,
   recordRecentScore,
+  saveRecent,
   titleFromMarkdown,
   upsertRecent,
   type RecentQuiz
@@ -244,6 +246,21 @@ describe('upsertRecent', () => {
     const review = JSON.parse(values.get(`blanklearn:set:v1:${id}`)!).review;
     expect(review.card_0000000000000001).toMatchObject({ seen: 2, due: 103 });
     expect(review.card_0000000000000002).toMatchObject({ seen: 3, due: 101, misses: 1 });
+  });
+
+  it('keeps a legacy sample row when it holds progress that would otherwise be lost', () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key)
+    };
+    const row = { id: 'abc12345', legacyId: 'deadbeef', title: 'Sample', sourceMarkdown: SAMPLE_MARKDOWN, difficulty: 45, blankCount: 3, updatedAt: 1, score: null };
+    saveRecent([row], storage);
+    values.set(`blanklearn:set:v1:${row.id}`, JSON.stringify({ starred: ['card_0000000000000001'] }));
+    expect(loadRecent(storage).map((item) => item.id)).toEqual([row.id]);
+    values.set(`blanklearn:set:v1:${row.id}`, JSON.stringify({}));
+    expect(loadRecent(storage)).toEqual([]);
   });
 
   it('ignores scores for notes that are not listed', () => {

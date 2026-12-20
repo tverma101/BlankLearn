@@ -384,17 +384,39 @@ export function useLibrary(deps: UseLibraryDeps) {
     [saveCards, navRef]
   );
 
-  /** The learner changed the sample: from here on it is one of their sets. */
-  const keepSample = useCallback(() => {
-    if (recentRef.current.some((item) => item.id === SAMPLE_ID)) return;
-    const { sourceMarkdown, difficulty, blankCount } = SAMPLE_SET;
-    updateRecent((list) => upsertRecent(list, { id: SAMPLE_ID, sourceMarkdown, difficulty, blankCount }, Date.now()));
-  }, [updateRecent]);
+  /** The learner changed the sample: from here on it is one of their sets, keeping the difficulty and blank edits used. */
+  const keepSample = useCallback(
+    (changes: { difficulty?: number; blankCount?: number; overrides?: ManualOverrides } = {}) => {
+      if (recentRef.current.some((item) => item.id === SAMPLE_ID)) return;
+      const { sourceMarkdown, difficulty, blankCount } = SAMPLE_SET;
+      updateRecent((list) =>
+        upsertRecent(
+          list,
+          {
+            id: SAMPLE_ID,
+            sourceMarkdown,
+            difficulty: changes.difficulty ?? difficulty,
+            blankCount: changes.blankCount ?? blankCount,
+            overrides: changes.overrides
+          },
+          Date.now()
+        )
+      );
+    },
+    [updateRecent]
+  );
 
   /** Cards from the AI chat, added to a saved set; cards the set already has are skipped. */
   const addCardsToSet = useCallback(async (setId: string, pairs: CardPair[]): Promise<AddResult | null> => {
     // Cards of the learner's own make the sample theirs, so it is saved with them.
-    if (setId === SAMPLE_ID) keepSample();
+    if (setId === SAMPLE_ID) {
+      const open = sessionRef.current?.getActiveSetId() === SAMPLE_ID ? sessionRef.current.snapshot() : null;
+      keepSample({
+        difficulty: open?.difficulty,
+        blankCount: open?.exercise?.blanks.length,
+        overrides: open?.generationInput?.overrides
+      });
+    }
     const saved = recentRef.current.find((item) => item.id === setId);
     if (!saved) return null;
     const progress = loadProgress(setId);
@@ -445,26 +467,55 @@ export function useLibrary(deps: UseLibraryDeps) {
         ...(backup.progress ? mergeProgress(p, backup.progress) : p),
         edits
       }));
-      setImportOpen(false);
-      const opened = sessionRef.current?.startQuiz(backup.sourceMarkdown, backup.difficulty, backup.overrides, 'flashcards', setId);
-      if (!opened) return;
-      void opened.then((didOpen) => {
-        if (!didOpen) return;
-        const examDate = validExamDate(backup.examDate);
-        const examCapacity = validExamCapacity(backup.examCapacity);
-        if (!examDate && !examCapacity) return;
+      // Restoring the sample's backup makes it the learner's saved set before it opens.
+      const restoringSample = setId === SAMPLE_ID && !recentRef.current.some((row) => row.id === SAMPLE_ID);
+      if (restoringSample) {
         updateRecent((list) =>
-          list.map((row) =>
-            row.id === setId
-              ? {
-                  ...row,
-                  ...(examDate ? { examDate } : {}),
-                  ...(examCapacity ? { examCapacity } : {})
-                }
-              : row
+          upsertRecent(
+            list,
+            {
+              id: setId,
+              sourceMarkdown: backup.sourceMarkdown,
+              difficulty: backup.difficulty,
+              blankCount: 0,
+              overrides: backup.overrides
+            },
+            Date.now()
           )
         );
-      });
+      }
+      setImportOpen(false);
+      const rollbackSample = () => {
+        if (restoringSample) updateRecent((list) => list.filter((row) => row.id !== setId));
+      };
+      const opened = sessionRef.current?.startQuiz(backup.sourceMarkdown, backup.difficulty, backup.overrides, 'flashcards', setId);
+      if (!opened) {
+        rollbackSample();
+        return;
+      }
+      void opened.then(
+        (didOpen) => {
+          if (!didOpen) {
+            rollbackSample();
+            return;
+          }
+          const examDate = validExamDate(backup.examDate);
+          const examCapacity = validExamCapacity(backup.examCapacity);
+          if (!examDate && !examCapacity) return;
+          updateRecent((list) =>
+            list.map((row) =>
+              row.id === setId
+                ? {
+                    ...row,
+                    ...(examDate ? { examDate } : {}),
+                    ...(examCapacity ? { examCapacity } : {})
+                  }
+                : row
+            )
+          );
+        },
+        () => rollbackSample()
+      );
     },
     [updateRecent, sessionRef]
   );

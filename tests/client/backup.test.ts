@@ -135,8 +135,8 @@ describe('full backup', () => {
     expect(droppedEntryLabels(backup?.dropped ?? [])).toEqual(['speech preferences', '1 unrecognised entry']);
     expect(droppedEntryLabels(['blanklearn:set:v1:abcd1234', 'blanklearn:set:v1:ffffffff'])).toEqual(['progress for 2 sets']);
     // Card images are recognised too, not reported as unrecognised entries.
-    expect(droppedEntryLabels(['blanklearn:media:v1:abc12345'])).toEqual(['1 card image']);
-    expect(droppedEntryLabels(['blanklearn:media:v1:abc12345', 'blanklearn:media:v1:def67890'])).toEqual(['2 card images']);
+    expect(droppedEntryLabels(['blanklearn:media:v1:abc12345'])).toEqual(['1 image']);
+    expect(droppedEntryLabels(['blanklearn:media:v1:abc12345', 'blanklearn:media:v1:def67890'])).toEqual(['2 images']);
     // Crafted keys must not read inherited Object.prototype members as labels.
     expect(droppedEntryLabels(['__proto__', 'constructor', 'toString'])).toEqual(['3 unrecognised entries']);
   });
@@ -373,7 +373,7 @@ describe('non-collection restore validation (W3-01, W3-13)', () => {
     expect(Object.keys(parsed.entries)).toEqual(['blanklearn:notes:v1']);
     expect(parsed.partial).toEqual([]);
     expect(droppedEntryLabels(parsed.dropped)).toEqual(
-      expect.arrayContaining(['the open set and unsent draft', 'chat history', 'saved Create work', 'progress for 1 set', '1 card image'])
+      expect.arrayContaining(['the open set and unsent draft', 'chat history', 'saved Create work', 'progress for 1 set', '1 image'])
     );
     expect(backupContents(parsed)).toBe('1 note');
   });

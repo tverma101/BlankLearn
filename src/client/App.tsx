@@ -10,6 +10,7 @@ import { loadSettings, saveSettings, SETTINGS_KEY, type Settings as SettingsValu
 import { dueCount, quizzesDueCount, summarize, today } from './progress';
 import { fetchCards } from './api';
 import { missedCardsContext, tutorStarter } from './ai/tutor';
+import { notesFromCards } from './cardIO';
 import { folderPath, folderStore } from './folders';
 import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMediaSoon } from './media';
 import { noteMarkdown, notePicture, noteStore, noteTitle, type Note } from './notes';
@@ -268,8 +269,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
   // Editing the sample's cards makes it the learner's own, so it is saved like any set.
   const sampleEdited = openSetId === SAMPLE_ID && !openSaved && Boolean(study.source?.edits);
   useEffect(() => {
-    if (sampleEdited) keepSample();
-  }, [sampleEdited, keepSample]);
+    if (sampleEdited) keepSample({ difficulty, blankCount: exercise?.blanks.length, overrides: generationInput?.overrides });
+  }, [sampleEdited, keepSample, difficulty, exercise?.blanks.length, generationInput]);
   // Every item page shows the same way back: Notes › folder path › the note or
   // presentation, or Study › the set or quiz (a set in a study mode adds the
   // mode). A folder page's crumbs come from the page itself, which owns that row. Clicking a crumb pushes a
@@ -829,7 +830,13 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               <AddSources
                 folderId={adding.folderId}
                 drop={adding.drop}
-                onSaveCards={saveCards}
+                onSaveCards={async (cards, title, placeFolder) => {
+                  const markdown = notesFromCards(title || 'Imported cards', cards);
+                  const existing = recentRef.current.find((row) => row.sourceMarkdown === markdown);
+                  if (existing) return { id: existing.id, created: false };
+                  const id = await saveCards(cards, title, placeFolder());
+                  return id ? { id, created: true } : null;
+                }}
                 onDeleteSets={deleteSets}
                 onStudy={() => goTo('study')}
                 onAdded={(folderId, holds) => (holds === 'sets' ? openSets(folderId) : openFolder(folderId))}

@@ -154,6 +154,8 @@ describe('Word .docx text (PRD-1 phase 2)', () => {
     await expect(readDocxText(enc.encode('plain text'))).rejects.toBeInstanceOf(FileTextError);
     await expect(readDocxText(await zip({ 'other.xml': '<x/>' }))).rejects.toThrow("isn't a Word .docx file");
     await expect(readZipEntry(await zip({ 'big.xml': 'a'.repeat(5000) }), 'big.xml', 1000)).rejects.toThrow('too large');
+    await expect(readDocxText(await zip({ 'word/document.xml': DOCUMENT }), { maxChars: 5 })).rejects.toThrow(/too much text/);
+    await expect(readDocxText(await zip({ 'word/document.xml': DOCUMENT }), { maxUnpackedBytes: 50 })).rejects.toThrow(/too large/);
   });
 
   it('gives the same notes as pasting the extracted text', async () => {

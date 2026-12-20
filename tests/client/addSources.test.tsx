@@ -24,7 +24,7 @@ function setup(over: Partial<Parameters<typeof AddSources>[0]> = {}) {
   const showToast = vi.fn<(toast: ToastValue) => void>();
   const props = {
     folderId: null,
-    onSaveCards: vi.fn(async () => 'set00001'),
+    onSaveCards: vi.fn(async () => ({ id: 'set00001', created: true })),
     onDeleteSets: vi.fn(),
     onStudy: vi.fn(),
     onAdded: vi.fn(),
@@ -46,11 +46,32 @@ const rows = () => within(screen.getByRole('list', { name: 'Sources to add' })).
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 const ready = () => waitFor(() => expect(button('Add').disabled).toBe(false));
 
+// jsdom has no image decoding or canvas encoder: paint the same bytes back as JPEG like Safari does.
+let encoded = new Uint8Array();
+const realCanvas = {
+  create: globalThis.createImageBitmap,
+  getContext: HTMLCanvasElement.prototype.getContext,
+  toBlob: HTMLCanvasElement.prototype.toBlob
+};
 beforeEach(() => {
   clientStorage.clear();
   chooseStudySource(null);
+  globalThis.createImageBitmap = (async (blob: Blob) => {
+    encoded = new Uint8Array(await blob.arrayBuffer());
+    return { width: 100, height: 100, close: () => undefined } as ImageBitmap;
+  }) as typeof createImageBitmap;
+  HTMLCanvasElement.prototype.getContext = (() => ({ drawImage() {}, fillRect() {}, globalCompositeOperation: 'source-over', fillStyle: '#fff' })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.toBlob = function (callback: BlobCallback) {
+    callback(new Blob([encoded], { type: 'image/jpeg' }));
+  };
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  if (realCanvas.create) globalThis.createImageBitmap = realCanvas.create;
+  else delete (globalThis as { createImageBitmap?: unknown }).createImageBitmap;
+  HTMLCanvasElement.prototype.getContext = realCanvas.getContext;
+  HTMLCanvasElement.prototype.toBlob = realCanvas.toBlob;
+});
 
 describe('Add sources', () => {
   it('reads many files at once, says what is in each, and saves nothing until asked', async () => {
@@ -69,7 +90,9 @@ describe('Add sources', () => {
     fireEvent.click(button('Add'));
     await waitFor(() => expect(props.onClose).toHaveBeenCalled());
     expect(noteStore.all().map((note) => [note.title, note.body])).toEqual([['Cells', 'ATP carries energy.']]);
-    expect(props.onSaveCards).toHaveBeenCalledWith([expect.objectContaining({ term: 'Osmosis' }), expect.objectContaining({ term: 'NADH' })], 'terms', null);
+    expect(props.onSaveCards).toHaveBeenCalledWith([expect.objectContaining({ term: 'Osmosis' }), expect.objectContaining({ term: 'NADH' })], 'terms', expect.any(Function));
+    const placeFolder = vi.mocked(props.onSaveCards).mock.calls[0]![2];
+    expect(placeFolder()).toBeNull();
     // The notes are on the page that opens, so the toast says where the set went.
     expect(props.toast().text).toBe('Added 1 note. 1 set is in Study.');
     expect(props.onAdded).toHaveBeenCalledWith(null, 'notes');
@@ -199,6 +222,72 @@ describe('Add sources', () => {
     setup();
     const dropped = fireEvent.drop(screen.getByRole('dialog'), { dataTransfer: { types: ['text/plain'], files: [], items: [] } });
     expect(dropped).toBe(true); // not prevented
+  });
+
+  it('puts a nested folder’s files in that folder, never in a folder above it', async () => {
+    const biology = createFolder('Biology')!;
+    const unit = createFolder('Unit 1', biology.id)!;
+    const props = setup({ folderId: unit.id });
+    fireEvent.change(screen.getByLabelText('Source folder'), {
+      target: { files: [file('a.md', 'ATP carries energy.', 'Course/Week 1')] }
+    });
+    await ready();
+    fireEvent.click(button('Add'));
+    await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+    expect(noteStore.all()[0]?.folderId).toBe(unit.id);
+    expect(folderStore.all().map((folder) => folder.name).sort()).toEqual(['Biology', 'Unit 1']);
+  });
+
+  it('does not count, delete or open a set that was already saved', async () => {
+    const props = setup({ onSaveCards: vi.fn(async () => ({ id: 'existing1', created: false })) });
+    choose(file('terms.csv', 'Osmosis,water moving'));
+    await ready();
+    fireEvent.click(button('Add'));
+    await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+    expect(props.onAdded).not.toHaveBeenCalled();
+    expect(props.onDeleteSets).not.toHaveBeenCalled();
+    expect(props.toast().text).toBe('1 set is already saved.');
+    expect(props.toast().undo).toBeUndefined();
+  });
+
+  it('makes no folders for a card set that is already saved', async () => {
+    const biology = createFolder('Biology')!;
+    const props = setup({ folderId: biology.id, onSaveCards: vi.fn(async () => ({ id: 'existing1', created: false })) });
+    fireEvent.change(screen.getByLabelText('Source files'), {
+      target: { files: [file('terms.csv', 'Osmosis,water moving', 'Course/Week 1')] }
+    });
+    await ready();
+    fireEvent.click(button('Add'));
+    await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+    expect(folderStore.all().map((folder) => folder.name)).toEqual(['Biology']);
+    expect(props.toast().text).toBe('1 set is already saved.');
+  });
+
+  it('rolls back a failed save and lets the learner try again', async () => {
+    const props = setup({
+      onSaveCards: vi.fn(async () => {
+        throw new Error('no space');
+      })
+    });
+    choose(file('terms.csv', 'Osmosis,water moving'), file('Cells.md', '# Cells\n\nATP carries energy.'));
+    await ready();
+    fireEvent.click(button('Add'));
+    await waitFor(() => expect(props.toast().text).toBe("Couldn't add those sources. Nothing was added."));
+    expect(noteStore.all()).toEqual([]);
+    expect(folderStore.all()).toEqual([]);
+    expect(props.onClose).not.toHaveBeenCalled();
+    await waitFor(() => expect(button('Add').disabled).toBe(false));
+  });
+
+  it('reports a card set that could not be saved and does not navigate', async () => {
+    const props = setup({ onSaveCards: vi.fn(async () => null) });
+    choose(file('terms.csv', 'Osmosis,water moving'));
+    await ready();
+    fireEvent.click(button('Add and study'));
+    await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+    expect(props.onStudy).not.toHaveBeenCalled();
+    expect(props.onAdded).not.toHaveBeenCalled();
+    expect(props.toast().text).toBe("Nothing was added. 1 set couldn't be saved.");
   });
 
   it('closes on Escape and keeps Tab inside', () => {

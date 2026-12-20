@@ -333,7 +333,7 @@ export function droppedEntryLabels(dropped: readonly string[]): string[] {
     }
   }
   if (setCount) labels.push(`progress for ${setCount} ${setCount === 1 ? 'set' : 'sets'}`);
-  if (imageCount) labels.push(`${imageCount} card ${imageCount === 1 ? 'image' : 'images'}`);
+  if (imageCount) labels.push(`${imageCount} ${imageCount === 1 ? 'image' : 'images'}`);
   if (unknownCount) labels.push(`${unknownCount} unrecognised ${unknownCount === 1 ? 'entry' : 'entries'}`);
   return labels;
 }

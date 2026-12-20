@@ -621,8 +621,11 @@ export default function LibraryPage(props: LibraryPageProps) {
   const dropOnFolder = (event: DragEvent, folderId: string | null) => {
     event.preventDefault();
     setDropOn(null);
-    // Files from the computer go into the folder they were dropped on.
-    if (event.dataTransfer.files?.length) return props.onAddSources(folderId, takeDrop(event.dataTransfer));
+    // Files and dropped folders (whose files list can be empty) go into the folder they were dropped on.
+    if (Array.from(event.dataTransfer?.types ?? []).includes('Files')) {
+      dragRef.current = null;
+      return props.onAddSources(folderId, takeDrop(event.dataTransfer));
+    }
     const payload = dropPayload(event);
     dragRef.current = null;
     if (!payload) return;
@@ -1501,7 +1504,7 @@ export default function LibraryPage(props: LibraryPageProps) {
           {renderedFolders.map(folderCard)}
         </ul>
       )}
-      {libraryEmpty && !inStudy ? (
+      {libraryEmpty && !inStudy && !onlyDecks ? (
         <div className="source-invite">
           <h3>Nothing saved yet</h3>
           <p>Drop in all your notes at once: PDFs, slides, photos, Word files, a whole folder, or cards from Quizlet and Anki. It all stays in this browser.</p>
@@ -1518,7 +1521,9 @@ export default function LibraryPage(props: LibraryPageProps) {
           </div>
         </div>
       ) : !searching && shownFoldersVisible.length === 0 && shown.length === 0 ? (
-        <div className="source-invite">
+        <>
+          {phone && !inStudy && studyButton && <div className="lib-study">{studyButton}</div>}
+          <div className="source-invite">
           <h3>{inStudy ? 'No sets or quizzes here yet' : onlyDecks ? 'No presentations yet' : currentFolder ? 'No notes here yet' : 'No notes yet'}</h3>
           <p>
             {inStudy
@@ -1556,6 +1561,7 @@ export default function LibraryPage(props: LibraryPageProps) {
             )}
           </div>
         </div>
+        </>
       ) : (
         <>
           {phone && !searching && !inStudy && studyButton && <div className="lib-study">{studyButton}</div>}
