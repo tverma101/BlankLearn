@@ -53,7 +53,7 @@ function distinctPairs(cards: readonly StudyCard[]): StudyCard[] {
 }
 
 function deal(cards: readonly StudyCard[], random: () => number): Tile[] {
-  const picked = distinctPairs(shuffle(cards, random)).slice(0, MATCH_PAIRS);
+  const picked = shuffle(distinctPairs(cards), random).slice(0, MATCH_PAIRS);
   const tiles = picked.flatMap((card): Tile[] => [
     { key: `${card.id}:t`, cardId: card.id, side: 'term', text: card.term },
     { key: `${card.id}:d`, cardId: card.id, side: 'definition', text: card.definition }
