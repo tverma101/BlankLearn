@@ -18,6 +18,7 @@ import { mediaKey } from '../../src/client/media';
 import type { ToastValue } from '../../src/client/components/Toast';
 import { zipSync } from 'fflate';
 import { pickMore } from './moreMenu';
+import { decodeSharePayload } from '../../src/client/share';
 
 const day = today();
 
@@ -99,6 +100,24 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+it('shares card edits but not stars from the Library row', async () => {
+  const set = makeSet('Edited biology');
+  const cardEdits = {
+    added: [{ term: 'Quasar', definition: 'An active nucleus' }],
+    changed: { card_0123456789abcdef: { term: 'ATP', definition: 'Energy carrier' } },
+    deleted: ['card_fedcba9876543210']
+  };
+  updateStoredProgress(set.id, (progress) => ({ ...progress, edits: cardEdits, starred: ['card_0123456789abcdef'] }));
+  setup({ place: 'study', sets: [set] });
+  pickMore(set.title, 'Share link for Edited biology');
+  const link = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Share link' });
+  const payload = link.value.split('#/shared/')[1]!;
+  expect(decodeSharePayload(payload)).toEqual({
+    ok: true,
+    item: { kind: 'set', sourceMarkdown: set.sourceMarkdown, difficulty: set.difficulty, cardEdits }
+  });
 });
 
 describe('notes, and sets and quizzes', () => {
