@@ -437,7 +437,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                     ? {
                         setId: openSetId,
                         cards: study.cards,
-                        blanks: { answered: answeredCount, total: blanks.length, score: grade ? `last check ${grade.score.correct} of ${grade.score.total}` : null }
+                        blanks: { answered: answeredCount, total: blanks.length, score: grade?.score ?? null }
                       }
                     : undefined
                 }

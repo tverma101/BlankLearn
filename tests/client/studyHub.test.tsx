@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { progressFrom, saveProgress } from '../../src/client/studyStore';
 import { SAMPLE_ID } from '../../src/client/appShared';
+import ModeTiles from '../../src/client/components/ModeTiles';
 import StudySourcePicker from '../../src/client/components/StudySourcePicker';
 import type { RecentQuiz } from '../../src/client/recent';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
@@ -53,6 +54,22 @@ describe('Study hub progress', () => {
       />
     );
     expect(await screen.findByText('1 of 9 known')).toBeTruthy();
+    // One tile has been started, so one pixel bar: no tile shows an empty row of zeros.
+    expect(document.querySelectorAll('.pixel-bar')).toHaveLength(1);
+    expect(document.querySelectorAll('.pixel-bar .is-lit')).toHaveLength(1);
+  });
+
+  it('fills the pixel bar only when the whole is done, and gives a best time no bar', () => {
+    const lit = (part: number) => {
+      const { container, unmount } = render(
+        <ModeTiles kind="study" onOpen={() => undefined} stateOf={(mode) => ({ shortfall: null, stat: mode === 'test' ? { label: 'x', part } : 'best 14.2s' })} />
+      );
+      expect(container.querySelectorAll('.pixel-bar')).toHaveLength(1);
+      const count = container.querySelectorAll('.is-lit').length;
+      unmount();
+      return count;
+    };
+    expect([0, 0.01, 0.5, 0.99, 1].map(lit)).toEqual([0, 1, 5, 9, 10]);
   });
 });
 

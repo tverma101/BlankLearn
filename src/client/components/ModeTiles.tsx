@@ -1,5 +1,6 @@
 import { MODES, MODE_COLOR } from '../modeInfo';
 import { GAME_MODE_IDS, STUDY_MODE_IDS, type StudyModeId } from '../modes';
+import type { ModeStat } from '../modeStat';
 import ModeArt from './ModeArt';
 import '../styles/tiles.css';
 
@@ -11,8 +12,8 @@ import '../styles/tiles.css';
 export type TileState = {
   /** Why the mode cannot run yet; null when it can. */
   shortfall: string | null;
-  /** Where the learner stands: best score, cards known. */
-  stat?: string | null;
+  /** Where the learner stands: best score, cards known. Words alone when it is not a share of anything (a best time). */
+  stat?: ModeStat | string | null;
   /** Replaces the mode's own line. */
   blurb?: string;
 };
@@ -24,10 +25,25 @@ type Props = {
   hidden?: readonly StudyModeId[];
 };
 
+const PIXELS = 10;
+
+/** A row of squares that fill as the learner gets on. One lights up for any start; the last waits for the whole. */
+function PixelBar({ part }: { part: number }) {
+  const lit = part <= 0 ? 0 : part >= 1 ? PIXELS : Math.min(PIXELS - 1, Math.max(1, Math.round(part * PIXELS)));
+  return (
+    <span className="pixel-bar" aria-hidden="true">
+      {Array.from({ length: PIXELS }, (_, i) => (
+        <i key={i} className={i < lit ? 'is-lit' : undefined} />
+      ))}
+    </span>
+  );
+}
+
 export default function ModeTiles({ kind, stateOf, onOpen, hidden = [] }: Props) {
   const tile = (id: StudyModeId) => {
     const mode = MODES.find((m) => m.id === id)!;
-    const { shortfall, stat, blurb } = stateOf(id);
+    const { shortfall, stat: given, blurb } = stateOf(id);
+    const stat = typeof given === 'string' ? { label: given, part: undefined } : given;
     // "Match needs 2 pairs…; this set has 1": the tile already names the game and the page names the set.
     const needs = shortfall && / needs /.test(shortfall) ? shortfall.replace(/^.*? needs /, 'Needs ').replace(/;.*$/, '') : null;
     return (
@@ -46,7 +62,12 @@ export default function ModeTiles({ kind, stateOf, onOpen, hidden = [] }: Props)
         <span className="mode-card-text">
           <span className="mode-card-title">{mode.label}</span>
           <span className="mode-card-blurb">{needs ?? blurb ?? mode.blurb}</span>
-          {!shortfall && stat && <span className="mode-card-stat">{stat}</span>}
+          {!shortfall && stat && (
+            <span className="mode-card-stat">
+              <span>{stat.label}</span>
+              {stat.part !== undefined && <PixelBar part={stat.part} />}
+            </span>
+          )}
         </span>
       </button>
     );

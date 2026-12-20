@@ -4,32 +4,44 @@ import type { SetProgress } from './studyStore';
 import { recallBest } from './components/StudySet';
 
 /** Where the learner is in a set's blanks: the sitting in progress, or its last check. */
-export type BlanksStanding = { answered: number; total: number; score: string | null };
+export type BlanksStanding = { answered: number; total: number; score: { correct: number; total: number } | null };
 
-/** What the Study page shows under each mode: where the learner stands in it for one set. */
-export function modeStat(id: StudyModeId, cards: readonly ModeCard[], progress: SetProgress, blanks: BlanksStanding | null): string | null {
+/** Where the learner stands in a mode: words, and how far along they are (0 to 1) when that is a share of something. */
+export type ModeStat = { label: string; part?: number };
+
+const shareOf = (done: number, total: number, label: string): ModeStat | null => (done > 0 && total > 0 ? { label, part: done / total } : null);
+const bestPercent = (best: number | null): ModeStat | null => (best === null ? null : { label: `best ${best}%`, part: best / 100 });
+const words = (label: string | null): ModeStat | null => (label ? { label } : null);
+
+/** What the Study page shows under each mode for one set; null until it has been started, so no tile starts out showing zeros. */
+export function modeStat(id: StudyModeId, cards: readonly ModeCard[], progress: SetProgress, blanks: BlanksStanding | null): ModeStat | null {
   const n = cards.length;
   switch (id) {
-    case 'blanks':
+    case 'blanks': {
       if (!blanks) return null;
-      if (blanks.score) return blanks.score;
-      return blanks.total ? `${blanks.answered} of ${blanks.total} answered` : 'no blanks yet';
-    case 'flashcards':
-      // Only current cards count: an edited or deleted card's mark stays behind in storage (#358).
-      return n ? `${progress.known.filter((known) => cards.some((card) => card.id === known)).length} of ${n} known` : null;
-    case 'learn':
-      return n ? `${cards.filter((card) => card.id && progress.mastery[card.id] === 3).length} of ${n} mastered` : null;
-    case 'test':
-      return progress.testBest === null ? null : `best ${progress.testBest}%`;
-    case 'match':
-      return matchBestLabel(progress.matchBest, progress.memoryBest);
-    case 'recall': {
-      const best = recallBest(progress);
-      return best === null ? null : `best ${best}%`;
+      const { answered, total, score } = blanks;
+      // A finished check counts even at none right, like a test's 0%.
+      if (score) return { label: `last check ${score.correct} of ${score.total}`, part: score.total ? score.correct / score.total : 0 };
+      return shareOf(answered, total, `${answered} of ${total} answered`);
     }
+    case 'flashcards': {
+      // Only current cards count: an edited or deleted card's mark stays behind in storage (#358).
+      const known = progress.known.filter((id) => cards.some((card) => card.id === id)).length;
+      return shareOf(known, n, `${known} of ${n} known`);
+    }
+    case 'learn': {
+      const mastered = cards.filter((card) => card.id && progress.mastery[card.id] === 3).length;
+      return shareOf(mastered, n, `${mastered} of ${n} mastered`);
+    }
+    case 'test':
+      return bestPercent(progress.testBest);
+    case 'recall':
+      return bestPercent(recallBest(progress));
+    case 'match':
+      return words(matchBestLabel(progress.matchBest, progress.memoryBest));
     default: {
       const best = progress.gameBest?.[id];
-      return best === undefined ? null : `best ${best}`;
+      return words(best === undefined ? null : `best ${best}`);
     }
   }
 }

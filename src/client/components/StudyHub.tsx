@@ -6,7 +6,7 @@ import { modeShortfall, type ModeCard } from '../games';
 import { type StudyModeId } from '../modes';
 import { isPhotoOnly, notePicture, noteStore, noteTitle, type Note } from '../notes';
 import { deckStore, type Deck } from '../decks';
-import { modeStat, type BlanksStanding } from '../modeStat';
+import { modeStat, type BlanksStanding, type ModeStat } from '../modeStat';
 import { dueCount, today } from '../progress';
 import { loadProgress } from '../studyStore';
 import type { Quiz } from '../quizzes';
@@ -287,9 +287,9 @@ export default function StudyHub(props: Props) {
   /** A set made only of cards (imported, or from Ask AI) offers the card modes only. */
   const hiddenModes = chosenSet && isCardOnlyNotes(chosenSet.sourceMarkdown) ? PROSE_ONLY_MODES : undefined;
   const progress = studied ? loadProgress(studied.id) : null;
-  const lastCheck = studied?.score ? `last check ${studied.score.correct} of ${studied.score.total}` : null;
+  const lastCheck = studied?.score ?? null;
   const blanks = atHand ? { ...atHand.blanks, score: atHand.blanks.score ?? lastCheck } : lastCheck ? { answered: 0, total: 0, score: lastCheck } : null;
-  const statOf = (mode: StudyModeId): string | null => (progress && cards ? modeStat(mode, cards, progress, blanks) : null);
+  const statOf = (mode: StudyModeId): ModeStat | null => (progress && cards ? modeStat(mode, cards, progress, blanks) : null);
   const progresses = useMemo(() => props.sets.map((set) => loadProgress(set.id)), [props.sets]);
   const empty = !props.sets.length && !notes.length && !quizzes.length && !decks.length;
   // Asking for the sample (or playing it) makes it what is being studied; until then the page invites the learner's own material.

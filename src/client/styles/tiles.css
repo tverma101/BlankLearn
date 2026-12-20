@@ -40,10 +40,12 @@
 .mode-card-title { font: 600 16px/1.2 var(--font-sans); letter-spacing: -0.015em; }
 .mode-card-blurb { font-size: 13px; line-height: 1.4; color: var(--fg-2); }
 .mode-card-stat {
-  align-self: flex-start; margin-top: auto; padding: 2px 8px; border-radius: 999px; translate: 0 4px;
-  background: var(--soft, var(--card-strong)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c, var(--line-strong)) 45%, transparent);
-  font-size: 12px; font-weight: 600; line-height: 1.5; color: var(--fg); font-variant-numeric: tabular-nums;
+  display: flex; flex-direction: column; gap: 6px; margin-top: auto; padding-top: 8px;
+  font-size: 12px; font-weight: 600; line-height: 1.3; color: var(--fg); font-variant-numeric: tabular-nums;
 }
+.pixel-bar { display: flex; gap: 2px; }
+.pixel-bar i { flex: none; width: 10px; height: 10px; background: var(--line); }
+.pixel-bar .is-lit { background: var(--c, var(--fg)); }
 
 .mode-card.is-disabled { border-style: dashed; cursor: not-allowed; background: var(--stage); }
 .mode-card.is-disabled .mode-art { filter: grayscale(1); opacity: 0.45; }
@@ -74,5 +76,5 @@
   /* A fixed size: the middle 144 of 200 units fill the width, however tall the words make the row. */
   .mode-tiles.is-study .mode-art-svg { position: absolute; top: 0; left: 50%; width: 161px; height: 90px; translate: -50% 0; }
   .mode-tiles.is-study .mode-card-text { padding: 10px 12px; }
-  .mode-tiles.is-study .mode-card-stat { margin-top: 4px; translate: none; }
+  .mode-tiles.is-study .mode-card-stat { padding-top: 4px; }
 }
