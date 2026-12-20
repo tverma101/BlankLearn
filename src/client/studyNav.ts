@@ -28,7 +28,7 @@ export function quizToCards(quiz: Quiz): CardPair[] {
     const why = question.why.trim();
     const definition = why ? `${correct}\n\n${why}` : correct;
     if (!term || !definition) continue;
-    const key = `${term}\n${definition}`;
+    const key = JSON.stringify([term, definition]);
     if (seen.has(key)) continue;
     seen.add(key);
     cards.push({ term, definition });
@@ -48,7 +48,7 @@ export function deckToCards(deck: Deck): CardPair[] {
     const points = slide.points.map((point) => point.trim()).filter(Boolean);
     const definition = (points.length ? points.join('; ') : slide.body.trim()).trim();
     if (!term || !definition) continue;
-    const key = `${term}\n${definition}`;
+    const key = JSON.stringify([term, definition]);
     if (seen.has(key)) continue;
     seen.add(key);
     cards.push({ term, definition });
