@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { clientStorage } from './clientStorage';
 import type { StudySource } from './components/StudySourcePicker';
 import { effectiveParentIds, type Folder } from './folders';
-import { isPhotoOnly, noteMarkdown, noteTitle, type Note } from './notes';
+import { isPhotoOnly, noteMarkdown, noteTitle, noteWords, type Note } from './notes';
 import { byteLength, MAX_SOURCE_BYTES } from './readNotes';
 import type { RecentQuiz } from './recent';
 
@@ -109,7 +109,8 @@ export function unreadPhotos(source: StudySource, notes: readonly Note[], folder
  */
 export function mixItems(source: MixSource, notes: readonly Note[], sets: readonly RecentQuiz[], folders: readonly Folder[]): MixItems {
   const mixSets = new Set(Object.values(loadMixes()));
-  const pickedNotes = notesIn(source, notes, folders);
+  // A title or image is not study text and cannot stand in for a linked set.
+  const pickedNotes = notesIn(source, notes, folders).filter((note) => noteWords(note));
   let pickedSets: RecentQuiz[];
   if (source.kind === 'folder') {
     const inside = folderAndBelow(folders, source.folderId);
@@ -120,7 +121,7 @@ export function mixItems(source: MixSource, notes: readonly Note[], sets: readon
   }
   const fromNotes = new Set(pickedNotes.map((note) => note.setId).filter((id): id is string => Boolean(id)));
   return {
-    notes: pickedNotes.filter((note) => noteMarkdown(note).trim() && !isPhotoOnly(note)),
+    notes: pickedNotes,
     sets: pickedSets.filter((set) => !fromNotes.has(set.id) && !(set.legacyId && fromNotes.has(set.legacyId)) && set.sourceMarkdown.trim())
   };
 }
