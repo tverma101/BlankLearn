@@ -152,13 +152,20 @@ export default function TrueFalse({
   const resolveGuess = useCallback(
     (guess: boolean | null) => {
       if (resolvedRef.current || phaseRef.current !== 'playing' || !claim) return;
-      resolvedRef.current = true;
-      segmentActiveRef.current = false;
-      const timedOut = guess === null;
-      const correct = !timedOut && guess === claim.isTrue;
       const remainingMs = calm
         ? timeMs
-        : Math.max(0, timeMs - (elapsedRef.current + (segmentStartRef.current ? now() - segmentStartRef.current : 0)));
+        : Math.max(0, timeMs - (elapsedRef.current + (segmentActiveRef.current ? now() - segmentStartRef.current : 0)));
+      // A click or key press can arrive after the deadline but before the
+      // next animation frame notices it. Grade against the clock, not paint.
+      const timedOut = guess === null || (!calm && remainingMs === 0);
+      resolvedRef.current = true;
+      segmentActiveRef.current = false;
+      if (timedOut) {
+        guess = null;
+        shownStep.current = 0;
+        setFraction(0);
+      }
+      const correct = !timedOut && guess === claim.isTrue;
       let points = 0;
       if (correct) {
         streakRef.current += 1;
@@ -277,8 +284,6 @@ export default function TrueFalse({
       const spent = elapsedRef.current + (now() - segmentStartRef.current);
       const remaining = timeMs - spent;
       if (remaining <= 0) {
-        shownStep.current = 0;
-        setFraction(0);
         resolveRef.current(null);
         return;
       }

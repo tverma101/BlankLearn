@@ -345,6 +345,20 @@ describe('true or false game', () => {
     expect(onAnswered).toHaveBeenCalledWith(asked.id, 'missed');
   });
 
+  it('counts a correct click after the deadline as a miss even before the next paint', () => {
+    const frames = fakeFrames();
+    const onAnswered = vi.fn();
+    render(
+      <TrueFalse reducedMotion={false} cards={CARDS} best={null} random={mulberry32(5)} now={frames.now} timeMs={1000} onAnswered={onAnswered} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Start round' }));
+    const shown = shownClaim();
+    frames.set(1001);
+    fireEvent.click(screen.getByRole('button', { name: shown.isTrue ? 'True' : 'False' }));
+    expect(screen.getByText(/Time's up — that pairing is/)).toBeTruthy();
+    expect(onAnswered).toHaveBeenCalledWith(shown.card.id, 'missed');
+  });
+
   it('pauses the claim clock while the tab is hidden', async () => {
     const frames = fakeFrames();
     const onAnswered = vi.fn();
