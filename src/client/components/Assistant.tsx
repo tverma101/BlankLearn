@@ -1932,6 +1932,7 @@ export default function Assistant({
     if (id === '__memory') {
       setPlus('closed');
       setThreads((list) => list.map((c) => (c.id === activeId ? { ...c, memoryOff: c.memoryOff === true ? false : true, updatedAt: Date.now() } : c)));
+      inputRef.current?.focus();
       return;
     }
     if (id === '__tutor') {
