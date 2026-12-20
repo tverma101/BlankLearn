@@ -92,7 +92,7 @@ describe('DeckPage', () => {
     expect(screen.getAllByText('Speaker notes').length).toBeGreaterThan(0);
     expect(await screen.findByRole('group', { name: 'Slide 1 of 2: Cells' })).toBeTruthy();
     // A deck already in the library never offers to save itself again.
-    expect(screen.queryByRole('button', { name: 'Save to Library' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save to Notes' })).toBeNull();
 
     const title = screen.getByLabelText('Presentation title');
     fireEvent.change(title, { target: { value: '  Cell biology  ' } });
@@ -152,7 +152,7 @@ describe('DeckPage', () => {
 describe('a chat deck', () => {
   const fence = `\`\`\`slides\n${JSON.stringify(CELLS)}\n\`\`\``;
 
-  it('saves to the library once, then links to the saved deck', async () => {
+  it('saves to Notes once, then links to the saved deck', async () => {
     const onSaveDeck = vi.fn((spec: SlidesSpec) => createDeck({ spec })?.id ?? null);
     render(
       <VisualHostContext.Provider value={{ onSaveDeck }}>
@@ -160,14 +160,14 @@ describe('a chat deck', () => {
       </VisualHostContext.Provider>
     );
     const figure = await screen.findByRole('figure');
-    fireEvent.click(await within(figure).findByRole('button', { name: 'Save to Library' }));
+    fireEvent.click(await within(figure).findByRole('button', { name: 'Save to Notes' }));
     expect(onSaveDeck).toHaveBeenCalledTimes(1);
     expect(onSaveDeck.mock.calls[0]![0].slides).toHaveLength(2);
     const saved = deckStore.all();
     expect(saved).toHaveLength(1);
-    const link = within(figure).getByRole('link', { name: 'Saved · Open in Library' });
+    const link = within(figure).getByRole('link', { name: 'Saved · Open in Notes' });
     expect(link.getAttribute('href')).toBe(`#/deck/${saved[0]!.id}`);
-    expect(within(figure).queryByRole('button', { name: 'Save to Library' })).toBeNull();
+    expect(within(figure).queryByRole('button', { name: 'Save to Notes' })).toBeNull();
   });
 
   it('says so when the deck could not be saved', async () => {
@@ -177,7 +177,7 @@ describe('a chat deck', () => {
       </VisualHostContext.Provider>
     );
     const figure = await screen.findByRole('figure');
-    fireEvent.click(await within(figure).findByRole('button', { name: 'Save to Library' }));
+    fireEvent.click(await within(figure).findByRole('button', { name: 'Save to Notes' }));
     expect(within(figure).getByRole('alert').textContent).toMatch(/Couldn’t save/);
   });
 
@@ -185,6 +185,6 @@ describe('a chat deck', () => {
     render(<Markdown text={fence} />);
     const figure = await screen.findByRole('figure');
     await within(figure).findByRole('button', { name: 'Next slide' });
-    expect(within(figure).queryByRole('button', { name: 'Save to Library' })).toBeNull();
+    expect(within(figure).queryByRole('button', { name: 'Save to Notes' })).toBeNull();
   });
 });

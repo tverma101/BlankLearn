@@ -178,7 +178,7 @@ describe('visuals in AI replies', () => {
     expect(screen.getByText('Progress charts show in Ask AI, next to your saved progress.')).toBeTruthy();
     cleanup();
     renderWith(fence('stats', '{"view":"forecast","set":"gone99"}'), host());
-    expect(screen.getByText('That set isn’t in your library any more.')).toBeTruthy();
+    expect(screen.getByText('That set isn’t saved any more.')).toBeTruthy();
   });
 
   it('leaves other code blocks and cards alone', () => {

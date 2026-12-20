@@ -25,6 +25,7 @@ import { useAskAi } from './useAskAi';
 import { useSetExam } from './useSetExam';
 import { useFileDrop } from './useFileDrop';
 import type { FileDrop } from './sourceFiles';
+import type { LibraryPageProps } from './components/LibraryPage';
 import Sidebar, { CrumbRow, StatusAlerts } from './components/Sidebar';
 import { COARSE_POINTER, LABELLED_FROM_PX, MOD_KEY, MAX_SOURCE_CHARS, PASTE_CUT_NOTICE, idForSource, restoredSetId, SAMPLE_ID, shouldUseIconRail, useApiOnline, useMediaQuery, useRailOpen, useTheme, useTodayNumber, type View } from './appShared';
 
@@ -50,11 +51,10 @@ const VIEW_NAME: Partial<Record<View, string>> = {
   home: 'Home',
   study: 'Study',
   games: 'Study',
-  library: 'Library',
-  notes: 'Library',
-  sets: 'Library',
-  quizzes: 'Library',
-  presentations: 'Library',
+  notes: 'Notes',
+  sets: 'Sets and quizzes',
+  quizzes: 'Quizzes',
+  presentations: 'Presentations',
   dashboard: 'Progress',
   ask: 'Ask AI',
   settings: 'Settings',
@@ -212,7 +212,7 @@ export default function App() {
     const initialSetId = initialOpen.setId;
   const quizTitle = generationInput ? titleFromMarkdown(generationInput.sourceMarkdown) : 'Current set';
   const modeLabel = labelForMode(mode);
-  const { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openQuizInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands } = useNavigation({ recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise: Boolean(initialOpen.session?.exercise), paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance, onAddSources: () => addSources() });
+  const { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, openSets, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openQuizInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands } = useNavigation({ recent, recentRef, folders, notes, quizzes, mode, setMode, setEditingBlanks, openSetId, pickUpHidden, setPickUpHidden, startQuiz, moveSets, updateRecent, saveCards, showToast, setImportOpen, setAskOpen, setNotice, invalidateInFlight, setBusy, studyRef, initialRoute, initialSetId, initialHasExercise: Boolean(initialOpen.session?.exercise), paletteOpen, askOpen, totalDue, quizTitle, modeLabel, theme, toggleTheme, appearance, setAppearance, onAddSources: () => addSources() });
   const reviewOpen = view === 'review';
   const hasExercise = Boolean(exercise);
   const showSet = view === 'set' && hasExercise;
@@ -221,10 +221,10 @@ export default function App() {
   sessionRef.current = sessionApi;
   navRef.current = { openRoute, setView };
 
-  function addSources(drop?: FileDrop, folderId: string | null = view === 'folder' ? itemId : null) {
+  function addSources(drop?: FileDrop, folderId: string | null = view === 'folder' || view === 'sets' ? itemId : null) {
     setAdding({ folderId, drop });
   }
-  const browsing = view === 'home' || view === 'library' || view === 'folder' || view === 'notes' || view === 'sets' || view === 'quizzes' || view === 'presentations' || view === 'study' || view === 'games';
+  const browsing = view === 'home' || view === 'folder' || view === 'notes' || view === 'sets' || view === 'quizzes' || view === 'presentations' || view === 'study' || view === 'games';
   const fileDragging = useFileDrop(!adding && browsing ? addSources : null);
 
   /** Save a shared set as a new copy under a fresh id; the link never overwrites a saved set. */
@@ -265,41 +265,79 @@ const isGenerating = busy === 'generating';
 const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenerating);
 
   const { openSaved, openExam } = useSetExam(recent, openSetId, folders, updateRecent);
-  // Editing the sample's cards makes it the learner's own, so it joins the library like any set.
+  // Editing the sample's cards makes it the learner's own, so it is saved like any set.
   const sampleEdited = openSetId === SAMPLE_ID && !openSaved && Boolean(study.source?.edits);
   useEffect(() => {
     if (sampleEdited) keepSample();
   }, [sampleEdited, keepSample]);
-  // Every item page shows the same way back: Library › folder path › the item
-  // itself (a set in a study mode adds the mode). A folder page's crumbs come
-  // from the library itself, which owns that row. Clicking a crumb pushes a
+  // Every item page shows the same way back: Notes › folder path › the note or
+  // presentation, or Study › the set or quiz (a set in a study mode adds the
+  // mode). A folder page's crumbs come from the page itself, which owns that row. Clicking a crumb pushes a
   // history entry like any navigation, so the browser's Back still works.
-  const libraryCrumbs = (folderId: string | null) => [
-    { label: 'Library', onClick: () => goTo('library') },
+  const noteCrumbs = (folderId: string | null) => [
+    { label: 'Notes', onClick: () => goTo('notes') },
     ...folderPath(folders, folderId).map((f) => ({ label: f.name, onClick: () => openFolder(f.id) }))
   ];
+  const studyCrumb = { label: 'Study', onClick: () => goTo('study') };
+  const setsCrumb = { label: 'Sets and quizzes', onClick: () => openSets(null) };
   /** In a mode, or on the sample: both are part of Study. */
   const studying = showSet && (mode !== 'overview' || (openSetId === SAMPLE_ID && !openSaved));
   const studyItem = (kind: 'set' | 'note' | 'quiz' | 'deck', id: string) => openStudy({ kind: 'item', choice: { kind, id } });
   /** The built-in sample, or the learner's own saved copy of it. */
   const studySample = () => studyItem('set', recent.find((set) => set.id === SAMPLE_ID || set.sourceMarkdown === SAMPLE_MARKDOWN)?.id ?? SAMPLE_ID);
+  /** Notes, and the sets and quizzes in Study, are one component with the same wiring. */
+  const libraryProps: Omit<LibraryPageProps, 'place' | 'folderId'> = {
+    sets: recent,
+    day,
+    onOpenFolder: openFolder,
+    onFolderGone: () => {
+      replaceRoute.current = true;
+      goTo(view === 'sets' ? 'sets' : 'notes');
+    },
+    onOpenSet: openSet,
+    onStudySet: (id) => studyItem('set', id),
+    onStudyFolder: (folderId) => openStudy({ kind: 'folder', folderId }),
+    onOpenNote: (id) => goTo('note', id),
+    onOpenQuiz: (id) => goTo('quiz', id),
+    onOpenDeck: (id) => goTo('deck', id),
+    onNewNote: (folderId) => newNote(folderId),
+    onNewDeck: (folderId) => newDeck(folderId),
+    onNewQuiz: (folderId) => newQuiz(folderId),
+    onNewSet: newSet,
+    onAddSources: (folderId, drop) => addSources(drop, folderId),
+    onAskAi: (folderId) => askAi('', null, undefined, { make: true, folderId: folderId ?? undefined }),
+    onTrySample: studySample,
+    onMoveSets: moveSets,
+    onDeleteSets: deleteSets,
+    onMergeSets: (ids) => void mergeSets(setsById(ids)),
+    onExportSets: (ids) => exportSets(setsById(ids)),
+    onImportSet: (cards, title, folderId) => importSet(cards, title, folderId),
+    onImportGroups: (groups, folderId) => void importGroups(groups, folderId),
+    onRestoreSet: restoreBackup,
+    importOpen,
+    onImportOpen: setImportOpen,
+    showToast,
+    onOpenSets: openSets,
+    onGoStudy: () => goTo('study')
+  };
   const openNote = itemId ? notes.find((n) => n.id === itemId) : undefined;
   const openQuiz = itemId ? quizzes.find((q) => q.id === itemId) : undefined;
   const openDeck = itemId ? decks.find((d) => d.id === itemId) : undefined;
   const crumbs: Array<{ label: string; onClick?: () => void }> = showSet
     ? [
-        // A mode or game belongs to Study; the set itself to the library, except the sample, which isn't in it until it is changed.
-        ...(studying ? [{ label: 'Study', onClick: () => goTo('study') }] : libraryCrumbs(openSaved?.folderId ?? null)),
+        // The sample isn't listed with the learner's sets until it is changed.
+        studyCrumb,
+        ...(studying ? [] : [setsCrumb]),
         ...(mode === 'overview'
           ? [{ label: quizTitle }]
           : [{ label: quizTitle, onClick: () => openMode('overview') }, { label: modeLabel }])
       ]
     : view === 'note'
-      ? [...libraryCrumbs(openNote?.folderId ?? null), { label: openNote ? noteTitle(openNote) : 'Note' }]
+      ? [...noteCrumbs(openNote?.folderId ?? null), { label: openNote ? noteTitle(openNote) : 'Note' }]
       : view === 'quiz'
-        ? [...libraryCrumbs(openQuiz?.folderId ?? null), { label: openQuiz?.title ?? 'Quiz' }]
+        ? [studyCrumb, setsCrumb, { label: openQuiz?.title ?? 'Quiz' }]
         : view === 'deck'
-          ? [...libraryCrumbs(openDeck?.folderId ?? null), { label: openDeck?.title ?? 'Presentation' }]
+          ? [...noteCrumbs(openDeck?.folderId ?? null), { label: openDeck?.title ?? 'Presentation' }]
           : [];
   /** One column for reading, writing and studying; screens you browse get more width. */
   // A game takes the page's full width: boards and grids need room, unlike reading.
@@ -336,7 +374,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
       </a>
       <div className={`stage${railOpen ? '' : ' is-rail-closed'}${iconRail ? ' is-icon-rail' : ''}${(askOpen || askRunning) && view !== 'ask' ? ' has-dock' : ''}`}>
         {/* ── Rail: brand and navigation only ─────────────────────────── */}
-        <Sidebar focusTimer={settings.focusTimer} railOpen={railOpen} setRailOpen={setRailOpen} closeRailButtonRef={closeRailButton} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} itemId={itemId} recent={recent} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet && !studying} studying={studying} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} onAddSources={() => addSources()} newNote={newNote} newDeck={newDeck} newQuiz={newQuiz} newSet={newSet} newFolder={newFolder} notes={notes} quizzes={quizzes} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openFolder={openFolder} />
+        <Sidebar focusTimer={settings.focusTimer} railOpen={railOpen} setRailOpen={setRailOpen} closeRailButtonRef={closeRailButton} view={view} homeActive={homeActive} iconRail={iconRail} phoneBar={phoneBar} folders={folders} itemId={itemId} totalDue={totalDue} reviewOpen={reviewOpen} showSet={showSet && !studying} studying={studying} apiOnline={apiOnline} theme={theme} toggleTheme={toggleTheme} onAddSources={() => addSources()} newNote={newNote} newDeck={newDeck} newQuiz={newQuiz} newSet={newSet} newFolder={newFolder} openSettings={openSettings} setPaletteOpen={setPaletteOpen} goTo={goTo} openFolder={openFolder} />
 
         {/* ── Main: one centred column ─────────────────────────────────── */}
         <main className={view === 'ask' ? 'main is-chat' : inGame ? 'main is-wide is-game' : isReading ? 'main' : 'main is-wide'} id="document-panel" tabIndex={-1}>
@@ -350,7 +388,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
             retryFailed={retryFailed}
             exportUnsavedBackup={exportUnsavedBackup}
             retrySaving={retrySaving}
-            onManageLibrary={() => goTo('library')}
+            onManageNotes={() => goTo('notes')}
             saveStatusRef={saveStatusRef}
             error={error}
             errorOperation={errorOperation}
@@ -376,41 +414,12 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               </section>
             }
           >
-            {(view === 'library' || view === 'folder' || view === 'notes' || view === 'sets' || view === 'quizzes' || view === 'presentations') && (
-              <LibraryPage
-                folderId={view === 'folder' ? itemId : null}
-                kindFilter={view === 'notes' ? 'note' : view === 'sets' ? 'set' : view === 'quizzes' ? 'quiz' : view === 'presentations' ? 'deck' : undefined}
-                sets={recent}
-                day={day}
-                onOpenFolder={openFolder}
-                onFolderGone={() => {
-                  replaceRoute.current = true;
-                  goTo('library');
-                }}
-                onOpenSet={openSet}
-                onStudySet={(id) => studyItem('set', id)}
-                onStudyFolder={(folderId) => openStudy({ kind: 'folder', folderId })}
-                onOpenNote={(id) => goTo('note', id)}
-                onOpenQuiz={(id) => goTo('quiz', id)}
-                onOpenDeck={(id) => goTo('deck', id)}
-                onNewNote={(folderId) => newNote(folderId)}
-                onNewDeck={(folderId) => newDeck(folderId)}
-                onNewQuiz={(folderId) => newQuiz(folderId)}
-                onNewSet={newSet}
-                onAddSources={(folderId, drop) => addSources(drop, folderId)}
-                onAskAi={(folderId) => askAi('', null, undefined, { make: true, folderId: folderId ?? undefined })}
-                onTrySample={studySample}
-                onMoveSets={moveSets}
-                onDeleteSets={deleteSets}
-                onMergeSets={(ids) => void mergeSets(setsById(ids))}
-                onExportSets={(ids) => exportSets(setsById(ids))}
-                onImportSet={(cards, title, folderId) => importSet(cards, title, folderId)}
-                onImportGroups={(groups, folderId) => void importGroups(groups, folderId)}
-                onRestoreSet={restoreBackup}
-                importOpen={importOpen}
-                onImportOpen={setImportOpen}
-                showToast={showToast}
-              />
+            {(view === 'notes' || view === 'folder' || view === 'presentations') && (
+              <LibraryPage {...libraryProps} place="notes" folderId={view === 'folder' ? itemId : null} kindFilter={view === 'presentations' ? 'deck' : undefined} />
+            )}
+
+            {(view === 'sets' || view === 'quizzes') && (
+              <LibraryPage {...libraryProps} place="study" folderId={view === 'sets' ? itemId : null} kindFilter={view === 'quizzes' ? 'quiz' : undefined} />
             )}
 
             {(view === 'study' || view === 'games') && (
@@ -443,6 +452,23 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 onSetUpAi={() => openSettings('ai')}
                 ai={settings.ai}
                 showToast={showToast}
+                list={
+                  <LibraryPage
+                    {...libraryProps}
+                    place="study"
+                    folderId={null}
+                    limit={5}
+                    onStudySet={(id) => {
+                      studyItem('set', id);
+                      // The page is already this one, so show the top, where what is being studied just changed.
+                      requestAnimationFrame(() => {
+                        const heading = document.getElementById('study-heading');
+                        heading?.focus();
+                        heading?.scrollIntoView?.({ block: 'center' });
+                      });
+                    }}
+                  />
+                }
               />
             )}
 
@@ -579,9 +605,9 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               <QuizPage
                 key={itemId}
                 quizId={itemId}
-                onBack={() => openFolder(quizzes.find((q) => q.id === itemId)?.folderId ?? null)}
+                onBack={() => openSets(null)}
                 onDeleted={(quiz) => {
-                  openFolder(quiz.folderId);
+                  openSets(null);
                   showToast({ text: `Deleted ${quiz.title}.`, undo: () => quizStore.put(quiz) });
                 }}
                 onAsk={hasAi ? (text, context) => askAi(text, null, context) : undefined}
@@ -679,7 +705,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               onOpenQuiz={(id) => goTo('quiz', id)}
               onOpenDeck={(id) => goTo('deck', id)}
               onOpenFolder={openFolder}
-              onLibrary={() => goTo('library')}
+              onNotes={() => goTo('notes')}
+              onSets={() => openSets(null)}
               onClearRecent={clearPickUp}
               onSample={studySample}
             />
@@ -805,7 +832,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                 onSaveCards={saveCards}
                 onDeleteSets={deleteSets}
                 onStudy={() => goTo('study')}
-                onAdded={openFolder}
+                onAdded={(folderId, holds) => (holds === 'sets' ? openSets(folderId) : openFolder(folderId))}
                 onClose={() => setAdding(null)}
                 showToast={showToast}
               />

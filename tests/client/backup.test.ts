@@ -5,7 +5,6 @@ import { getChatImage, putChatAudio, putChatImage } from '../../src/client/ai/ch
 import { currentSaveProblem, resetSaveHealth, retryUnsaved, unsavedEntries } from '../../src/client/saveHealth';
 import { DEFAULT_GOAL, parseSettings, saveSettings, SETTINGS_KEY } from '../../src/client/settings';
 import { createQuiz, quizStore, recordQuizOutcomes } from '../../src/client/quizzes';
-import { readLibraryFilter } from '../../src/client/libraryFilter';
 
 beforeEach(() => localStorage.clear());
 
@@ -102,12 +101,12 @@ describe('full backup', () => {
     expect(droppedEntryLabels(['blanklearn:chat-model:v1'])).toEqual(['the Ask AI model choice']);
   });
 
-  it('round-trips the library type filter instead of dropping it as unrecognised (#7)', () => {
+  it('accepts the type filter older versions saved, instead of calling it unrecognised (#7)', () => {
     localStorage.setItem('blanklearn:library-filter', 'deck');
     const backup = parseFullBackup(buildFullBackup(new Date('2026-12-07T00:00:00Z')));
     expect(backup?.entries['blanklearn:library-filter']).toBe('deck');
     expect(backup?.dropped).toEqual([]);
-    expect(droppedEntryLabels(['blanklearn:library-filter'])).toEqual(['the library type filter']);
+    expect(droppedEntryLabels(['blanklearn:library-filter'])).toEqual(['the type filter']);
     localStorage.removeItem('blanklearn:library-filter');
   });
 
@@ -493,7 +492,7 @@ describe('sub-row drops and raw-row preservation (W3-02)', () => {
 
 });
 
-describe('folders library cap and library filter round-trip (W3-08, #7)', () => {
+describe('folders library cap (W3-08)', () => {
   it('keeps a valid folders entry over 2M characters on the library cap', () => {
     const rows = Array.from({ length: 30_000 }, (_, i) => ({
       id: `f${String(i).padStart(7, '0')}`,
@@ -509,16 +508,5 @@ describe('folders library cap and library filter round-trip (W3-08, #7)', () => 
     expect(parsed.dropped).toEqual([]);
     expect(parsed.entries['blanklearn:folders:v1']).toBe(text);
     expect(backupContents(parsed)).toBe('30000 folders');
-  });
-
-  it('reads the restored library filter back after a restore, and garbage as all', async () => {
-    const note = JSON.stringify([{ id: 'noteaa1234', title: 'N', body: 'hello', folderId: null, createdAt: 1, updatedAt: 2, setId: null }]);
-    const good = parseFullBackup(JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:library-filter': 'deck', 'blanklearn:notes:v1': note } }))!;
-    localStorage.clear();
-    expect(await restoreFullBackup(good)).toBe(true);
-    expect(readLibraryFilter()).toBe('deck');
-    const garbage = parseFullBackup(JSON.stringify({ format: 'blanklearn-backup-v1', entries: { 'blanklearn:library-filter': 'banana', 'blanklearn:notes:v1': note } }))!;
-    expect(await restoreFullBackup(garbage)).toBe(true);
-    expect(readLibraryFilter()).toBe('all');
   });
 });

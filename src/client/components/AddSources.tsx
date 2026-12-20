@@ -33,8 +33,8 @@ type Props = {
   onDeleteSets: (ids: readonly string[]) => void;
   /** Open the Study page on what was just added. */
   onStudy: () => void;
-  /** Show where the sources went. */
-  onAdded: (folderId: string | null) => void;
+  /** Show where the sources went: notes and photos to Notes, files of cards alone to the sets in Study. */
+  onAdded: (folderId: string | null, holds: 'notes' | 'sets') => void;
   onClose: () => void;
   showToast: (toast: ToastValue) => void;
 };
@@ -137,7 +137,7 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
         'error' in result
           ? { state: 'error', text: result.error }
           : saved
-            ? { state: 'error', text: `${source.file.name} is already in your library.` }
+            ? { state: 'error', text: `${source.file.name} is already saved.` }
             : { state: 'ready', notes: result.notes, groups: result.groups, text: contentsText(result.notes, result.groups, result.skipped) };
       set(done);
     }
@@ -233,7 +233,8 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
       else if (only) chooseStudySource({ kind: 'item', choice: only });
     }
     showToast({
-      text: `Added ${itemsText(readyNotes, setIds.length) || 'nothing'}.`,
+      // The page that opens shows the notes, so any sets that came too are named with where they are.
+      text: notes.length && setIds.length && !study ? `Added ${itemsText(readyNotes, 0)}. ${plural(setIds.length, 'set')} ${setIds.length === 1 ? 'is' : 'are'} in Study.` : `Added ${itemsText(readyNotes, setIds.length) || 'nothing'}.`,
       undo: () => {
         noteStore.remove(...notes.map((note) => note.id));
         if (setIds.length) onDeleteSets(setIds);
@@ -243,7 +244,7 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
     });
     onClose();
     if (study) onStudy();
-    else onAdded(inOneNewFolder && topFolder ? topFolder.id : folderId);
+    else onAdded(inOneNewFolder && topFolder ? topFolder.id : folderId, notes.length ? 'notes' : 'sets');
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -396,7 +397,7 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
               {reading ? `Reading ${rows.filter((row) => row.state === 'reading').length} more…` : total ? itemsText(readyNotes, setCount) : 'Nothing to add yet.'}
             </span>
             <button type="button" className={`btn ${studyable || !total ? 'btn-outline' : 'btn-primary'}`} disabled={!total || reading || saving} onClick={() => void save(false)}>
-              Add to library
+              Add
             </button>
             {(studyable || !total) && (
               <button type="button" className="btn btn-primary" disabled={!total || reading || saving} onClick={() => void save(true)}>

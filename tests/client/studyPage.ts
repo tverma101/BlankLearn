@@ -21,7 +21,17 @@ export async function goToMode(name: string) {
   fireEvent.click(tile);
 }
 
-/** From a mode's page, to the set's own page in the library, where its notes and cards are. */
+/** From a mode's page, to the set's own page, where its notes and cards are. */
 export function goToSet() {
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getAllByRole('button').at(-1)!);
+}
+
+/** From anywhere, to the list of every set and quiz, by way of Study. */
+export async function goToSets() {
+  fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Study/ }));
+  // "See all" beside what there is, "Add one" when there is nothing, and neither on a Study page still empty of everything.
+  const more = await waitFor(() => screen.queryByRole('button', { name: /^(See all|Add one)$/ }) ?? screen.getByRole('button', { name: 'Paste notes' }));
+  if (more.textContent === 'Paste notes') window.location.hash = '#/sets';
+  else fireEvent.click(more);
+  return screen.findByRole('region', { name: 'Sets and quizzes' });
 }

@@ -58,8 +58,8 @@ test('shares a set by link; a fresh context previews, saves a copy and studies i
   await expect(visitor.getByText(/Anyone with this link can see this set/)).toBeVisible();
   await expect(visitor.getByText('Chlorophyll').first()).toBeVisible();
 
-  await visitor.getByRole('button', { name: 'Save to my library' }).click();
-  await expect(visitor.getByRole('button', { name: 'Saved to your library' })).toBeVisible();
+  await visitor.getByRole('button', { name: 'Save a copy' }).click();
+  await expect(visitor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
 
   // Study now opens the Study page for the saved copy, which has a new id (the
   // library store may be IndexedDB, so it is checked through the app).
@@ -115,7 +115,7 @@ test('a fresh signed-out copy preserves added, corrected and removed cards after
     await expect(preview.getByText('Oxygen', { exact: true })).not.toBeVisible();
     await expect(preview.getByText('absorbs sunlight', { exact: true })).not.toBeVisible();
     await expect(preview.getByText('Showing 3 of 3 flashcards.', { exact: false })).toBeVisible();
-    await visitor.getByRole('button', { name: 'Save to my library' }).click();
+    await visitor.getByRole('button', { name: 'Save a copy' }).click();
     await visitor.getByRole('button', { name: 'Open the saved copy' }).click();
     await visitor.waitForURL(new RegExp(`#/set/(?!${SEED.setId})[a-z0-9]{6,24}$`));
     await visitor.reload();
@@ -148,7 +148,7 @@ for (const width of [390, 1280]) {
       clientWidth: document.documentElement.clientWidth
     }));
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
-    await page.getByRole('button', { name: 'Save to my library' }).click();
-    await expect(page.getByRole('button', { name: 'Saved to your library' })).toBeVisible();
+    await page.getByRole('button', { name: 'Save a copy' }).click();
+    await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
   });
 }

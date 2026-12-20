@@ -287,7 +287,7 @@ export function appGuide(sets: readonly SetRef[]): string {
     'You can send the learner to a screen with a Markdown link to one of these addresses, e.g. [Practise with flashcards](#/set/1a2b3c4d/flashcards). Use only these addresses:',
     `- #/set/<id> (the set's notes and cards), #/study (every study mode and game), ${modeAddresses}`,
     '- #/folder/<id> (one folder), #/note/<id> (one saved note), #/quiz/<id> (one saved quiz), #/deck/<id> (one presentation), #/ask (this chat)',
-    '- #/review (cards due from every set), #/dashboard (streak and progress), #/library (all sets, notes and quizzes), #/ (paste new notes)'
+    '- #/review (cards due from every set), #/dashboard (streak and progress), #/notes (Notes: folders, notes, photos and presentations), #/sets (Study\'s list of every set and quiz), #/ (paste new notes)'
   ];
   if (sets.length) {
     lines.push("The learner's sets (title, then id):");

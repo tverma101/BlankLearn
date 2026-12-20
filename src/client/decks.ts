@@ -1,6 +1,6 @@
 /**
  * Decks: slide presentations saved to the library, made by the learner's AI
- * (a chat deck's "Save to Library", or the create_presentation tool) and
+ * (a chat deck's "Save to Notes", or the create_presentation tool) and
  * edited by the learner. A deck is stored as the same slide data a
  * ```slides block draws, so it opens, presents and prints with that view.
  *

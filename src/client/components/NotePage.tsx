@@ -274,7 +274,7 @@ export default function NotePage(props: NotePageProps) {
           title="Note not found"
           actions={
             <button type="button" className="btn btn-outline" onClick={onBack}>
-              Back to library
+              Back to Notes
             </button>
           }
         >

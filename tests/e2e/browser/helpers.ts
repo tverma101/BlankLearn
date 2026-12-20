@@ -1,8 +1,8 @@
 /**
- * Shared helpers for the browser specs: a seeded library, the library's own
- * folder and move controls, the local mock AI connection, and the sideways
+ * Shared helpers for the browser specs: a seeded library, the Notes
+ * page's folder and move controls, the local mock AI connection, and the sideways
  * scroll check. Everything is driven by role and label, scoped to the
- * library region where the sidebar has buttons with the same names.
+ * page's own region where the sidebar has buttons with the same names.
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 
@@ -22,15 +22,20 @@ export const SEED = {
   extraNoteTitle: 'Geography basics'
 } as const;
 
-/** The library section (its heading is "Library" at the top, a folder name inside one). */
-export function libraryRegion(page: Page): Locator {
-  return page.getByRole('region', { name: /Library|Science folder|Mock pack/ });
+/** The Notes page: folders, notes and presentations. Its heading is "Notes" at the top, a folder's name inside one. */
+export function notesRegion(page: Page): Locator {
+  return page.locator('section.library').and(page.getByRole('region', { name: /^(?!Sets and quizzes$)/ }));
+}
+
+/** Every saved set and quiz, the page behind "See all" on Study. */
+export function setsRegion(page: Page): Locator {
+  return page.getByRole('region', { name: 'Sets and quizzes', exact: true });
 }
 
 /**
  * Seed one note, set and quiz at the top level, plus an unrelated note, in
- * the app's own localStorage stores. Four items in all, so the library
- * search box is shown. With `withFolder`, the quiz starts inside a folder.
+ * the app's own localStorage stores. Four items in all, so the
+ * search box is shown on Notes. With `withFolder`, the quiz starts inside a folder.
  */
 export async function seedLibrary(page: Page, { withFolder = false } = {}): Promise<void> {
   await page.goto('/');
@@ -90,13 +95,13 @@ export async function seedLibrary(page: Page, { withFolder = false } = {}): Prom
   await page.reload();
 }
 
-/** Make a folder from the library's New menu and see its toast. */
-export async function createFolderInLibrary(page: Page, name: string): Promise<void> {
-  const library = libraryRegion(page);
-  await library.getByRole('button', { name: 'Add', exact: true }).click();
-  await library.getByRole('menuitem', { name: 'Folder' }).click();
-  await library.getByLabel('New folder name').fill(name);
-  await library.getByRole('button', { name: 'Create folder' }).click();
+/** Make a folder from the Notes page's Add menu and see its toast. */
+export async function createFolderInNotes(page: Page, name: string): Promise<void> {
+  const notes = notesRegion(page);
+  await notes.getByRole('button', { name: 'Add', exact: true }).click();
+  await notes.getByRole('menuitem', { name: 'Folder' }).click();
+  await notes.getByLabel('New folder name').fill(name);
+  await notes.getByRole('button', { name: 'Create folder' }).click();
   await expect(page.getByText(`Created folder ${name}.`)).toBeVisible();
 }
 
@@ -136,10 +141,14 @@ export async function pickMode(page: Page, menu: string, mode: string): Promise<
   await page.getByRole('menuitem', { name: mode, exact: true }).click();
 }
 
+/** An item page's own Study button. The breadcrumb of a set or quiz also says Study, so that one is left out. */
+export function ownStudyButton(page: Page): Locator {
+  return page.locator('main button:not(nav button)').and(page.getByRole('button', { name: /^(Back to )?Study$/ }));
+}
+
 /** Press Study on an item's own page, or the way back from a mode, and land on the Study page. */
 export async function goStudy(page: Page): Promise<void> {
-  // The sample's breadcrumb also says Study, so take the page's own button.
-  await page.getByRole('main').getByRole('button', { name: /^(Back to )?Study$/ }).last().click();
+  await ownStudyButton(page).click();
   await expect(page).toHaveURL(/#\/study$/);
 }
 
@@ -154,11 +163,10 @@ export async function pickAsk(page: Page, item: string): Promise<void> {
   await page.getByRole('menuitem', { name: item }).click();
 }
 
-/** Move one library row into a folder from its ⋯ menu, and see the toast. */
+/** Move one saved item into a folder from its ⋯ menu, on Notes or on Sets and quizzes, and see the toast. */
 export async function moveRowToFolder(page: Page, title: string, folderName: string): Promise<void> {
-  const library = libraryRegion(page);
   await pickMore(page, title, `Move ${title} to folder`);
-  await library.getByLabel(`Folder for ${title}`).selectOption({ label: folderName });
+  await page.getByRole('main').getByLabel(`Folder for ${title}`).selectOption({ label: folderName });
   await expect(page.getByText(`Moved ${title} to ${folderName}.`)).toBeVisible();
 }
 

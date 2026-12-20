@@ -66,9 +66,9 @@ test('the empty hub offers a start and studies the sample', async ({ page }) => 
   await page.getByRole('navigation', { name: 'Study modes' }).getByRole('button', { name: /^Learn/ }).click();
   await expect(page).toHaveURL(/#\/set\/sample000\/learn$/);
   await expect(page.getByText(/needs/)).toHaveCount(0);
-  // Trying the sample does not put it in the library as a set of the learner's own.
-  await page.goto('/#/library');
-  await expect(page.getByText('Nothing saved yet')).toBeVisible();
+  // Trying the sample does not save it as a set of the learner's own.
+  await page.goto('/#/sets');
+  await expect(page.getByText('No sets or quizzes here yet')).toBeVisible();
 });
 
 test('every study mode opens from the hub for a set', async ({ page }) => {
@@ -106,7 +106,7 @@ test('a note can be picked in the hub and studied from', async ({ page }) => {
   await expect(page.locator('button.flash-card')).toBeVisible();
 });
 
-// A quiz reaches the library only from the AI maker or a share link, so this
+// A quiz is saved only from the AI maker or a share link, so this
 // test arrives the way a learner with a received link would: open it, save it.
 test('a quiz can be picked in the hub and studied from', async ({ page }) => {
   const { deflateSync } = await import('fflate');
@@ -137,8 +137,8 @@ test('a quiz can be picked in the hub and studied from', async ({ page }) => {
   const payload = `v1.${envelope.toString('base64url')}`;
 
   await page.goto(`/#/shared/${payload}`);
-  await page.getByRole('button', { name: 'Save to my library' }).click();
-  await expect(page.getByText('Saved to your library')).toBeVisible();
+  await page.getByRole('button', { name: 'Save a copy' }).click();
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
 
   await page.goto('/#/study');
   await studyThese(page, /^Respiration quiz/);

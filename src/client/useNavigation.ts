@@ -97,8 +97,8 @@ export function useNavigation(deps: UseNavigationDeps) {
         invalidateInFlight();
         setBusy(null);
       }
-      // A folder, note or quiz would need its id back; the library is close enough.
-      if (next === 'review' && view !== 'review') setReviewReturn(view === 'folder' || view === 'note' || view === 'quiz' || view === 'deck' ? 'library' : view);
+      // A folder, note or quiz would need its id back; the page that lists it is close enough.
+      if (next === 'review' && view !== 'review') setReviewReturn(view === 'folder' || view === 'note' || view === 'deck' ? 'notes' : view === 'quiz' ? 'sets' : view);
       // The page itself replaces the panel.
       if (next === 'ask') setAskOpen(false);
       setItemId(id);
@@ -106,7 +106,7 @@ export function useNavigation(deps: UseNavigationDeps) {
     },
     [invalidateInFlight, view]
   );
-  /** Open the Study page on something from the library: every mode and game starts there. */
+  /** Open the Study page on something saved: every mode and game starts there. */
   const openStudy = (source: StudySource) => {
     chooseStudySource(source);
     goTo('study');
@@ -151,10 +151,10 @@ export function useNavigation(deps: UseNavigationDeps) {
     if (route.view !== 'set') {
       if (route.view === 'settings') setSettingsSection(route.section ?? 'general');
       goTo(route.view, routeItem(route));
-      // Settings sections and the old '#/chat' and '#/create' spellings are rewritten in place:
+      // Settings sections and the old '#/chat', '#/create' and '#/library' spellings are rewritten in place:
       // the route-sync effect would otherwise push the canonical address on top,
       // and Back would land on the old entry again and again.
-      if (route.view === 'settings' || route.view === 'ask') canonicalize(routeHash(route));
+      if (route.view === 'settings' || route.view === 'ask' || route.view === 'notes') canonicalize(routeHash(route));
       return;
     }
     dealFaceDown(route);
@@ -174,9 +174,9 @@ export function useNavigation(deps: UseNavigationDeps) {
       savedRow ??
       (route.setId === SAMPLE_ID ? { sourceMarkdown: SAMPLE_MARKDOWN, difficulty: DEFAULT_DIFFICULTY, overrides: undefined } : null);
     if (!saved) {
-      goTo('library');
+      goTo('sets');
       setNotice("That set isn't saved in this browser.");
-      canonicalize('#/library');
+      canonicalize('#/sets');
       return;
     }
     // An old mode spelling ('#/set/<id>/notes') is rewritten in place, as when
@@ -193,7 +193,9 @@ export function useNavigation(deps: UseNavigationDeps) {
   };
   /** A set's own page: what it holds, whichever mode it was last studied in. */
   const openSet = (id: string) => openRoute({ view: 'set', setId: id, mode: 'overview' });
-  const openFolder = (id: string | null) => goTo(id ? 'folder' : 'library', id);
+  const openFolder = (id: string | null) => goTo(id ? 'folder' : 'notes', id);
+  /** The sets and quizzes in Study, all of them or one folder's. */
+  const openSets = (folderId: string | null) => goTo('sets', folderId);
   const newNote = (folderId: string | null = null, body = '') => goTo('note', createNote({ body, folderId }).id);
   /** A deck just started blank opens in edit mode; the flag clears when its page is left. */
   const [startEditingDeckId, setStartEditingDeckId] = useState<string | null>(null);
@@ -366,6 +368,8 @@ export function useNavigation(deps: UseNavigationDeps) {
           : null
         : view === 'settings'
           ? routeHash({ view, section: settingsSection })
+          : view === 'sets'
+            ? routeHash({ view, folderId: itemId ?? undefined })
           : view === 'folder'
             ? routeHash({ view, folderId: itemId ?? '' })
             : view === 'note'
@@ -417,13 +421,12 @@ export function useNavigation(deps: UseNavigationDeps) {
   // several open tabs can be told apart.
   useEffect(() => {
     let title = 'BlankLearn';
-    if (view === 'library') title = 'Library · BlankLearn';
-    else if (view === 'study' || view === 'games') title = 'Study · BlankLearn';
-    else if (view === 'notes') title = 'Notes · Library · BlankLearn';
-    else if (view === 'sets') title = 'Flashcards · Library · BlankLearn';
-    else if (view === 'quizzes') title = 'Quizzes · Library · BlankLearn';
-    else if (view === 'presentations') title = 'Presentations · Library · BlankLearn';
-    else if (view === 'folder') title = `${folders.find((f) => f.id === itemId)?.name ?? 'Library'} · BlankLearn`;
+    if (view === 'study' || view === 'games') title = 'Study · BlankLearn';
+    else if (view === 'notes') title = 'Notes · BlankLearn';
+    else if (view === 'sets') title = 'Sets and quizzes · BlankLearn';
+    else if (view === 'quizzes') title = 'Quizzes · BlankLearn';
+    else if (view === 'presentations') title = 'Presentations · BlankLearn';
+    else if (view === 'folder') title = `${folders.find((f) => f.id === itemId)?.name ?? 'Notes'} · BlankLearn`;
     else if (view === 'note') {
       const found = notes.find((n) => n.id === itemId);
       title = `${found ? noteTitle(found) : 'Note'} · BlankLearn`;
@@ -446,11 +449,10 @@ export function useNavigation(deps: UseNavigationDeps) {
         { id: 'go-ask', label: 'Ask AI', group: 'Go to', keywords: 'chat assistant', run: () => goTo('ask') },
         { id: 'go-study', label: 'Study', group: 'Go to', hint: totalDue ? `${totalDue} due` : undefined, keywords: 'flashcards learn test recall blanks practise games play match memory crossword true false assemble', run: () => goTo('study') },
         { id: 'go-dashboard', label: 'Progress', group: 'Go to', keywords: 'dashboard streak goal stats', run: () => goTo('dashboard') },
-        { id: 'go-library', label: 'Library', group: 'Go to', hint: recent.length ? `${recent.length} sets` : undefined, run: () => goTo('library') },
-        { id: 'go-notes', label: 'Library: Notes', group: 'Go to', keywords: 'write saved notes', run: () => goTo('notes') },
-        { id: 'go-sets', label: 'Library: Flashcards', group: 'Go to', keywords: 'card sets decks study sets', run: () => goTo('sets') },
-        { id: 'go-quizzes', label: 'Library: Quizzes', group: 'Go to', keywords: 'multiple choice test questions', run: () => goTo('quizzes') },
-        { id: 'go-presentations', label: 'Library: Presentations', group: 'Go to', keywords: 'slides deck present', run: () => goTo('presentations') },
+        { id: 'go-notes', label: 'Notes', group: 'Go to', keywords: 'library write saved notes folders photos', run: () => goTo('notes') },
+        { id: 'go-sets', label: 'Sets and quizzes', group: 'Go to', hint: recent.length ? `${recent.length} sets` : undefined, keywords: 'library flashcards card sets decks study sets', run: () => goTo('sets') },
+        { id: 'go-quizzes', label: 'Quizzes', group: 'Go to', keywords: 'multiple choice test questions', run: () => goTo('quizzes') },
+        { id: 'go-presentations', label: 'Presentations', group: 'Go to', keywords: 'slides deck present', run: () => goTo('presentations') },
         { id: 'go-review', label: 'Review', group: 'Go to', hint: totalDue ? `${totalDue} due` : undefined, run: openReview },
         ...(() => {
           const current = (openSetId ? recent.find((item) => item.id === openSetId) : undefined) ?? recent[0];
@@ -494,7 +496,7 @@ export function useNavigation(deps: UseNavigationDeps) {
           group: 'Actions',
           keywords: 'csv quizlet anki spreadsheet',
           run: () => {
-            goTo('library');
+            goTo('sets');
             setImportOpen(true);
           }
         },
@@ -527,5 +529,5 @@ export function useNavigation(deps: UseNavigationDeps) {
       ]
     : [];
 
-  return { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openQuizInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands };
+  return { view, setView, itemId, settingsSection, reviewReturn, goTo, openRoute, openSettings, openSet, openStudy, openFolder, openSets, newNote, newDeck, startEditingDeckId, newQuiz, startEditingQuizId, newFolder, newSet, makeSetFromNote, openNoteInMode, openMixInMode, openQuizInMode, openDeckInMode, openReview, closeReview, openMode, replaceRoute, buildCommands };
 }

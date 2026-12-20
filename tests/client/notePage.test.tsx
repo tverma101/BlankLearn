@@ -480,7 +480,7 @@ describe('note page', () => {
     const onBack = vi.fn();
     setup('zzzzzzzz', { onBack });
     expect(screen.getByText('Note not found')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Back to library' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Notes' }));
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 });

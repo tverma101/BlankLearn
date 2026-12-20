@@ -10,7 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { goStudy, libraryRegion, noteSource, studyTile } from './helpers';
+import { goStudy, notesRegion, noteSource, setsRegion, studyTile } from './helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
@@ -88,15 +88,15 @@ function pdfWithText(text: string): Buffer {
   return Buffer.from(pdf, 'utf8');
 }
 
-/** Open the Library import panel (cards import by default). */
+/** Open the import panel on Sets and quizzes (cards import by default). */
 async function openImport(page: Page) {
-  await page.goto('/#/library');
-  const library = libraryRegion(page);
-  await library.getByRole('button', { name: 'Add', exact: true }).click();
-  await library.getByRole('menuitem', { name: 'Import cards' }).click();
+  await page.goto('/#/sets');
+  const sets = setsRegion(page);
+  await sets.getByRole('button', { name: 'Add', exact: true }).click();
+  await sets.getByRole('menuitem', { name: 'Import cards' }).click();
   const panel = page.getByRole('region', { name: 'Import cards' });
   await expect(panel).toBeVisible();
-  return { library, panel };
+  return { sets, panel };
 }
 
 test('import: pasted Quizlet-style text previews, then becomes a set with those cards', async ({ page }) => {
@@ -143,7 +143,7 @@ test('import: oversized TSV previews six deduplicated rows and becomes importabl
 
 test('import: a CSV file and a TSV file both preview and import', async ({ page }) => {
   await silence(page);
-  const { library, panel } = await openImport(page);
+  const { panel } = await openImport(page);
   const csv = tmpFile('cells.csv', 'Term,Definition\nChlorophyll,absorbs sunlight\nGlucose,stores energy\n');
   await panel.locator('input[type="file"]').first().setInputFiles(csv);
   await expect(panel.getByText(/2 cards/).first()).toBeVisible();
@@ -162,26 +162,28 @@ test('import: a CSV file and a TSV file both preview and import', async ({ page 
 
 test('import: the Anki .apkg fixture previews its decks, says what it skips, and lands as sets', async ({ page }) => {
   await silence(page);
-  const { library, panel } = await openImport(page);
+  const { sets, panel } = await openImport(page);
   await panel.locator('input[type="file"]').first().setInputFiles(join(FIX, 'anki-bio.apkg'));
   // Grouped by deck, with the too-few-cards decks skipped and named.
   await expect(panel.getByText(/Biology/).first()).toBeVisible();
   await expect(panel.getByText(/skipped/i).first()).toBeVisible();
   await panel.getByRole('button', { name: 'Create set with 6 cards' }).click();
-  await library.getByLabel('Search library').fill('Cell energy');
-  await expect(library.getByText('Cell energy', { exact: true }).first()).toBeVisible();
+  await expect(sets.getByText('Cell energy', { exact: true }).first()).toBeVisible();
 });
 
 test('import: the Obsidian vault zip becomes notes and lists the image it skipped', async ({ page }) => {
   await silence(page);
-  const { library, panel } = await openImport(page);
+  const { panel } = await openImport(page);
   await panel.locator('input[type="file"]').first().setInputFiles(join(FIX, 'obsidian-vault.zip'));
   await expect(panel.getByText(/skipped/i).first()).toBeVisible();
   await expect(panel.getByText('diagram.png').first()).toBeVisible();
   await panel.getByRole('button', { name: /Import/ }).click();
-  await library.getByLabel('Search library').fill('Cells');
-  await expect(library.getByText('Cells', { exact: true }).first()).toBeVisible();
-  await library.getByText('Cells', { exact: true }).first().click();
+  // The sets page imported notes, so it shows where they went.
+  await page.goto('/#/notes');
+  const notes = notesRegion(page);
+  await notes.getByLabel('Search notes').fill('Cells');
+  await expect(notes.getByText('Cells', { exact: true }).first()).toBeVisible();
+  await notes.getByText('Cells', { exact: true }).first().click();
   await expect(await noteSource(page)).toHaveValue(/smallest unit of life/);
 });
 
@@ -191,9 +193,9 @@ async function importNoteFile(page: Page, filePath: string): Promise<void> {
   await page.getByRole('main').getByRole('button', { name: 'Add sources' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add sources' });
   await dialog.getByLabel('Source files').setInputFiles(filePath);
-  await dialog.getByRole('button', { name: 'Add to library' }).click();
-  // The Library opens on what was added.
-  await page.locator('.item-list .lead-title').first().click();
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  // Notes opens on what was added.
+  await page.locator('.note-card-title').first().click();
   await expect(page.locator('.note-read')).toBeVisible({ timeout: 20_000 });
   await noteSource(page);
 }
@@ -226,9 +228,9 @@ test('import: a generated .pdf opened from Home becomes a note with the page tex
   await expect(page.getByLabel('Note body')).toHaveValue(/Plants turn sunlight into sugar/);
 });
 
-test('import: a whole class at once lands in the Library, and "Add and study" studies all of it', async ({ page }) => {
+test('import: a whole class at once lands in Notes, and "Add and study" studies all of it', async ({ page }) => {
   await silence(page);
-  await page.goto('/#/library');
+  await page.goto('/#/notes');
   await page.getByRole('main').getByRole('button', { name: 'Add sources' }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Add sources' });
   await dialog.getByLabel('Source files').setInputFiles([
@@ -242,8 +244,10 @@ test('import: a whole class at once lands in the Library, and "Add and study" st
   await dialog.getByRole('button', { name: 'Add and study' }).click();
   await expect(page).toHaveURL(/#\/study$/);
   await expect(page.locator('.study-source-name')).toContainText('+ 3 more');
-  await page.goto('/#/library');
-  for (const title of ['Cells', 'rivers', 'plant-power', 'terms']) await expect(libraryRegion(page).getByText(title, { exact: true })).toBeVisible();
+  // The cards stay in Study; the notes are on Notes.
+  await expect(page.getByRole('region', { name: 'Your sets and quizzes' }).getByText('terms', { exact: true })).toBeVisible();
+  await page.goto('/#/notes');
+  for (const title of ['Cells', 'rivers', 'plant-power']) await expect(notesRegion(page).getByText(title, { exact: true })).toBeVisible();
 });
 
 test('export: flashcards Export downloads a real .apkg for Anki, and Print cards prints the terms', async ({ page }) => {
@@ -391,19 +395,24 @@ test('backup: full backup downloads, restores into a fresh context, and everythi
   const dialog = page2.getByRole('alertdialog', { name: 'Restore backup' });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('1 set, 1 note, 1 quiz, 1 presentation, 1 folder');
-  await page2.getByRole('button', { name: 'Replace my data' }).click();
+  // The app reloads itself once the data is in; moving on sooner would cancel that reload.
+  await Promise.all([page2.waitForEvent('load'), page2.getByRole('button', { name: 'Replace my data' }).click()]);
 
-  // Library first: quiz and presentation at the top; set and note in their folder.
-  await page2.goto('/#/library');
-  const library = libraryRegion(page2);
-  await expect(library.getByText('Backup quiz', { exact: true })).toBeVisible();
-  await expect(library.getByText('Backup slides', { exact: true })).toBeVisible();
-  await library.getByRole('button', { name: 'Science folder', exact: true }).click();
-  await expect(library.getByText('Backup note', { exact: true })).toBeVisible();
-  await expect(library.getByText('Backup set', { exact: true })).toBeVisible();
+  // Notes first: the presentation at the top, the note in its folder.
+  await page2.goto('/#/notes');
+  const notes = notesRegion(page2);
+  await expect(notes.getByText('Backup slides', { exact: true })).toBeVisible();
+  await notes.getByRole('button', { name: 'Science folder', exact: true }).click();
+  await expect(notes.getByText('Backup note', { exact: true })).toBeVisible();
+
+  // Then the set, still in that folder, and the quiz.
+  await page2.goto('/#/sets');
+  const sets = setsRegion(page2);
+  await expect(sets.getByText('Backup quiz', { exact: true })).toBeVisible();
+  await expect(sets.locator('li').filter({ hasText: 'Backup set' })).toContainText('Science folder');
 
   // Progress came back with the set (its saved score).
-  await library.getByText('Backup set', { exact: true }).click();
+  await sets.getByText('Backup set', { exact: true }).click();
   await goStudy(page2);
   await expect(page2.getByRole('main').getByRole('button', { name: /Test A practice test/ })).toContainText('best 100%');
 
@@ -416,10 +425,10 @@ test('backup: full backup downloads, restores into a fresh context, and everythi
 
 test('storage: a note made in the UI is in IndexedDB and still here after reload', async ({ page }) => {
   await silence(page);
-  await page.goto('/#/library');
-  const library = libraryRegion(page);
-  await library.getByRole('button', { name: 'Add', exact: true }).click();
-  await library.getByRole('menuitem', { name: 'Note' }).click();
+  await page.goto('/#/notes');
+  const notes = notesRegion(page);
+  await notes.getByRole('button', { name: 'Add', exact: true }).click();
+  await notes.getByRole('menuitem', { name: 'Note' }).click();
   await page.getByLabel('Note body').fill('- **IndexedDB**: survives reload');
   await expect(page.locator('.note-saved')).toContainText('Saved');
 

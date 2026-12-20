@@ -96,17 +96,16 @@ afterEach(cleanup);
 
 const nav = () => within(screen.getByRole('navigation', { name: 'Main' }));
 
-it('renders only the first batch of library search results on the Notes filter until asked for more', async () => {
+it('renders only the first batch of note search results until asked for more', async () => {
   installFetch();
   createNotes(Array.from({ length: 62 }, (_, i) => ({ title: `Biology note ${i}`, body: 'Photosynthesis review' })));
-  // #/notes is the library filtered to notes.
   history.replaceState(null, '', '/#/notes');
   render(<App />);
-  const search = await screen.findByRole('searchbox', { name: 'Search library' });
+  const search = await screen.findByRole('searchbox', { name: 'Search notes' });
   fireEvent.change(search, { target: { value: 'biology' } });
 
   expect(screen.getByText(/Showing 50 of 62 matches/)).toBeTruthy();
-  const rows = () => document.querySelectorAll('.item-list > li');
+  const rows = () => document.querySelectorAll('.note-cards > li');
   expect(rows()).toHaveLength(50);
   fireEvent.click(screen.getByRole('button', { name: 'Show 12 more' }));
   expect(rows()).toHaveLength(62);
@@ -188,7 +187,7 @@ describe('dashboard', () => {
   });
 });
 
-describe('home and library', () => {
+describe('home and sets', () => {
   it('keeps the first-visit note until dismissed, and shows returning learners a one-line summary', () => {
     installFetch();
     render(<App />);
@@ -202,18 +201,18 @@ describe('home and library', () => {
     expect(screen.getByText(/0 due · 0-day streak · 0\/20 today/)).toBeTruthy();
   });
 
-  it('filters the library by title or notes', async () => {
+  it('filters sets by title or notes', async () => {
     installFetch();
     let list = upsertRecent([], { sourceMarkdown: NOTES, difficulty: 45, blankCount: 3 }, 1);
     for (const t of ['Atoms', 'Rivers', 'Poems']) list = upsertRecent(list, { sourceMarkdown: `# ${t}\n\nAbout ${t.toLowerCase()} and more.`, difficulty: 45, blankCount: 1 }, 2);
     saveRecent(list);
-    history.replaceState(null, '', '/#/library');
+    history.replaceState(null, '', '/#/sets');
     render(<App />);
-    fireEvent.change(await screen.findByLabelText('Search library'), { target: { value: 'river' } });
+    fireEvent.change(await screen.findByLabelText('Search sets and quizzes'), { target: { value: 'river' } });
     const rows = document.querySelectorAll('.library-row');
     expect(rows).toHaveLength(1);
     expect(rows[0]?.textContent).toContain('Rivers');
-    fireEvent.change(screen.getByLabelText('Search library'), { target: { value: 'zzz' } });
+    fireEvent.change(screen.getByLabelText('Search sets and quizzes'), { target: { value: 'zzz' } });
     expect(screen.getByText(/zzz/)).toBeTruthy();
   });
 
@@ -222,15 +221,15 @@ describe('home and library', () => {
     let list = upsertRecent([], { sourceMarkdown: NOTES, difficulty: 45, blankCount: 3 }, 1);
     for (const t of ['Atoms', 'Rivers', 'Poems']) list = upsertRecent(list, { sourceMarkdown: `# ${t}\n\nAbout ${t.toLowerCase()} and more.`, difficulty: 45, blankCount: 1 }, 2);
     saveRecent(list);
-    history.replaceState(null, '', '/#/library');
+    history.replaceState(null, '', '/#/sets');
     render(<App />);
-    fireEvent.change(await screen.findByLabelText('Search library'), { target: { value: 'river' } });
+    fireEvent.change(await screen.findByLabelText('Search sets and quizzes'), { target: { value: 'river' } });
     pickMore('Rivers', 'Delete Rivers');
     // Three sets left (below the search threshold), but the filter is still visible and clearable.
-    expect((screen.getByLabelText('Search library') as HTMLInputElement).value).toBe('river');
+    expect((screen.getByLabelText('Search sets and quizzes') as HTMLInputElement).value).toBe('river');
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(document.querySelectorAll('.library-row')).toHaveLength(3);
-    expect(screen.queryByLabelText('Search library')).toBeNull();
+    expect(screen.queryByLabelText('Search sets and quizzes')).toBeNull();
   });
 });
 
@@ -245,12 +244,12 @@ function saveSets(...notes: string[]) {
   return notes.map((n) => list.find((row) => row.sourceMarkdown === n)?.id);
 }
 
-describe('library bulk actions', () => {
+describe('sets: bulk actions', () => {
   it('ticks sets, deletes them together, and Undo restores both', async () => {
     installFetch();
     const [a, b] = saveSets(NOTES, OTHER);
     updateStoredProgress(a!, (p) => ({ ...p, cardCount: 7 }));
-    history.replaceState(null, '', '/#/library');
+    history.replaceState(null, '', '/#/sets');
     render(<App />);
     expect(screen.queryByRole('toolbar', { name: 'Selected sets' })).toBeNull();
     fireEvent.click(await screen.findByRole('checkbox', { name: `Select ${titleFromMarkdown(NOTES)}` }));
@@ -260,7 +259,7 @@ describe('library bulk actions', () => {
     fireEvent.click(bar.getByRole('button', { name: 'Select all' }));
     expect(bar.getByText('2 selected')).toBeTruthy();
     fireEvent.click(bar.getByRole('button', { name: 'Delete' }));
-    expect(screen.getByRole('heading', { name: 'Nothing saved yet' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'No sets or quizzes here yet' })).toBeTruthy();
     expect(screen.getByText('Deleted 2 sets.')).toBeTruthy();
     expect(loadProgress(a!).cardCount).toBeNull();
 
@@ -276,7 +275,7 @@ describe('library bulk actions', () => {
     installFetch();
     const [a, b] = saveSets(NOTES, OTHER);
     updateStoredProgress(a!, (p) => ({ ...p, cardCount: 7 }));
-    history.replaceState(null, '', '/#/library');
+    history.replaceState(null, '', '/#/sets');
     render(<App />);
     await screen.findByRole('button', { name: `More for ${titleFromMarkdown(NOTES)}` });
     pickMore(titleFromMarkdown(NOTES), `Delete ${titleFromMarkdown(NOTES)}`);
@@ -295,7 +294,7 @@ describe('library bulk actions', () => {
   it('merges ticked sets into a new set made from both sets\' notes', async () => {
     const calls = installFetch();
     saveSets(NOTES, OTHER);
-    history.replaceState(null, '', '/#/library');
+    history.replaceState(null, '', '/#/sets');
     render(<App />);
     for (const box of await screen.findAllByRole('checkbox', { name: /^Select / })) fireEvent.click(box);
     fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
@@ -311,7 +310,7 @@ describe('library bulk actions', () => {
     let list = upsertRecent([], { sourceMarkdown: NOTES, difficulty: 80, blankCount: 3 }, Date.now());
     list = upsertRecent(list, { sourceMarkdown: OTHER, difficulty: 90, blankCount: 3 }, Date.now() + 1);
     saveRecent(list);
-    history.replaceState(null, '', '/#/library');
+    history.replaceState(null, '', '/#/sets');
     render(<App />);
     for (const box of await screen.findAllByRole('checkbox', { name: /^Select / })) fireEvent.click(box);
     fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
@@ -327,7 +326,7 @@ describe('library bulk actions', () => {
     const [, , mergedId] = saveSets(NOTES, OTHER, merged);
     const mine = { term: 'Mine', definition: 'Added by hand to the merged set' };
     updateStoredProgress(mergedId!, (p) => ({ ...p, edits: { added: [mine] } }));
-    history.replaceState(null, '', '/#/library');
+    history.replaceState(null, '', '/#/sets');
     render(<App />);
     fireEvent.click(await screen.findByRole('checkbox', { name: `Select ${titleFromMarkdown(NOTES)}` }));
     fireEvent.click(screen.getByRole('checkbox', { name: `Select ${titleFromMarkdown(OTHER)}` }));
@@ -344,7 +343,7 @@ describe('library bulk actions', () => {
       ...p,
       edits: { added: [{ term: 'Lactate', definition: 'Made without oxygen' }] }
     }));
-    history.replaceState(null, '', '/#/library');
+    history.replaceState(null, '', '/#/sets');
     render(<App />);
     for (const box of await screen.findAllByRole('checkbox', { name: /^Select / })) fireEvent.click(box);
     fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
@@ -905,7 +904,7 @@ describe('settings', () => {
     const replace = controls.getByRole('button', { name: 'Replace my data' }) as HTMLButtonElement;
     expect(replace.disabled).toBe(true);
     expect(localStorage.getItem('blanklearn:notes:v1')).toContain('Existing note');
-    fireEvent.click(controls.getByRole('checkbox', { name: kind === 'mixed' ? /restore the rest anyway/ : /empty my library/ }));
+    fireEvent.click(controls.getByRole('checkbox', { name: kind === 'mixed' ? /restore the rest anyway/ : /delete what is here now/ }));
     expect(replace.disabled).toBe(false);
     fireEvent.click(replace);
     await waitFor(() => expect(localStorage.getItem('blanklearn:notes:v1')).toBeNull());
@@ -981,7 +980,7 @@ describe('settings', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Labels' }));
     expect(stage()?.classList.contains('is-icon-rail')).toBe(false);
     expect(JSON.parse(localStorage.getItem('blanklearn:settings:v1') ?? '{}').nav).toBe('labels');
-    expect(nav().getByRole('button', { name: /Library/ }).getAttribute('title')).toBeNull();
+    expect(nav().getByRole('button', { name: 'Notes' }).getAttribute('title')).toBeNull();
   });
 
   /** A matchMedia where only prefers-color-scheme can match, with a switch for the device setting. */
@@ -1136,7 +1135,7 @@ describe('Ask AI', () => {
   it('is a page of its own, and links answers to screens in the app', async () => {
     const calls = installFetch();
     const id = saveSet(NOTES);
-    history.replaceState(null, '', '/#/library');
+    history.replaceState(null, '', '/#/sets');
     render(<App />);
     fireEvent.click(nav().getByRole('button', { name: /Ask AI/ }));
     await connectOpenAi();

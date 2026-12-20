@@ -42,6 +42,11 @@
 }
 .study-source-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
 .study-source-name { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.study-source-meta { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 13px; }
+.study-source-meta .btn { font-size: 13px; }
+.study-hub > .exam-plan { margin: 16px 0 0; padding-top: 0; box-shadow: none; }
+.study-hub > .exam-ok,
+.study-hub > .exam-warn { margin: 12px 0 0; }
 .study-source-actions { display: flex; flex: none; align-items: center; gap: 4px 12px; }
 .study-source .btn { flex: none; }
 

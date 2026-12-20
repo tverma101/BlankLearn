@@ -5,11 +5,11 @@ describe('hash routes', () => {
   it('round-trips every screen', () => {
     const routes: Route[] = [
       { view: 'home' },
-      { view: 'library' },
       { view: 'study' },
       { view: 'games' },
       { view: 'notes' },
       { view: 'sets' },
+      { view: 'sets', folderId: 'folder001' },
       { view: 'quizzes' },
       { view: 'presentations' },
       { view: 'review' },
@@ -21,6 +21,10 @@ describe('hash routes', () => {
       { view: 'set', setId: '0000abcd', mode: 'crossword' }
     ];
     for (const route of routes) expect(parseRoute(routeHash(route))).toEqual(route);
+  });
+
+  it('opens the old Library address as Notes', () => {
+    expect(parseRoute('#/library')).toEqual({ view: 'notes' });
   });
 
   it('opens the old Memory address as Match with the tiles face down', () => {
@@ -64,7 +68,7 @@ describe('hash routes', () => {
   });
 
   it('says "not found" for any other unknown or malformed address', () => {
-    for (const hash of ['#/nope', '#/library/extra', '#/set', '#/set/BE613332', '#/set/123', '#/set/be613332/learn/x', '#/note/../x']) {
+    for (const hash of ['#/nope', '#/library/extra', '#/notes/extra', '#/sets/a/b', '#/set', '#/set/BE613332', '#/set/123', '#/set/be613332/learn/x', '#/note/../x']) {
       expect(parseRoute(hash), hash).toEqual({ view: 'notfound' });
     }
   });

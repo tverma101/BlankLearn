@@ -333,7 +333,7 @@ function Slides(props: ViewProps) {
         {onSaveDeck &&
           (savedId ? (
             <a className="btn btn-sm btn-outline" href={`#/deck/${savedId}`}>
-              Saved · Open in Library
+              Saved · Open in Notes
             </a>
           ) : (
             <Btn
@@ -343,7 +343,7 @@ function Slides(props: ViewProps) {
                 if (id) setSavedId(id);
               }}
             >
-              Save to Library
+              Save to Notes
             </Btn>
           ))}
         {saveFailed && (

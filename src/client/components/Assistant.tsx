@@ -2497,7 +2497,7 @@ export default function Assistant({
       )}
       {tools && !useTools && !toolsHintOff && (
         <p className="meta as-notice" role="status">
-          This model can chat, but it can't save to your library or open games. Pick a model with the “tools” badge to let it save and open screens; cards and
+          This model can chat, but it can't save notes or sets, or open games. Pick a model with the “tools” badge to let it save and open screens; cards and
           quizzes in replies can still be saved by hand.{' '}
           <button type="button" className="btn btn-link btn-sm" onClick={() => setToolsHintOff(true)}>
             Dismiss

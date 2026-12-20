@@ -1,61 +1,65 @@
 import { expect, test } from '@playwright/test';
-import { goStudy, pickMode, pickMore, studyTile } from './helpers';
+import { goStudy, ownStudyButton, pickMode, pickMore, studyTile } from './helpers';
 import { BIG_SET_ID, CARDS, DECK_ID, NOTE_ID, QUIZ_ID, TINY_SET_ID, seedGamesLibrary, stubAudio } from './games-helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
+/** The "Study sets" count on Sets and quizzes. */
 async function setCount(page: import('@playwright/test').Page): Promise<string> {
-  await page.goto('/#/library');
-  return (await page.locator('.lib-page .set-meta').textContent()) ?? '';
+  await page.goto('/#/sets');
+  return (await page.getByRole('group', { name: 'Filter by type' }).getByRole('button', { name: /^Study sets/ }).textContent()) ?? '';
 }
 
-const filterButton = (page: import('@playwright/test').Page, name: RegExp) =>
-  page.getByRole('group', { name: 'Filter by type' }).getByRole('button', { name });
-
-test('the old per-type addresses show their type across Library folders', async ({ page }) => {
+test('each kind of item has one home, and its own address', async ({ page }) => {
   await seedGamesLibrary(page, 'botanyfolder');
-  await page.goto('/#/library');
-  await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
-  await expect(page.locator('.item-list .lead-title', { hasText: 'Botany note' })).toHaveCount(0);
-  const cases: Array<[string, RegExp, string, string]> = [
-    ['#/notes', /^Notes \d/, 'Botany note', 'Botany cards'],
-    ['#/sets', /^Study sets \d/, 'Botany cards', 'Botany note'],
-    ['#/quizzes', /^Quizzes \d/, 'Botany quiz', 'Botany note'],
-    ['#/presentations', /^Presentations \d/, 'Plant parts', 'Botany note']
+  const title = (text: string) => page.getByRole('main').getByText(text, { exact: true });
+  // Notes show their folders first, so a note in a folder is not at the top level.
+  await page.goto('/#/notes');
+  await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
+  await expect(title('Alpha topics')).toBeVisible();
+  await expect(title('Botany note')).toHaveCount(0);
+  await page.getByRole('main').getByRole('button', { name: 'Botany folder', exact: true }).click();
+  await expect(title('Botany note')).toBeVisible();
+  await expect(title('Plant parts')).toBeVisible();
+  await expect(title('Botany cards')).toHaveCount(0);
+
+  const cases: Array<[string, string, string, string]> = [
+    ['#/sets', 'Sets and quizzes', 'Botany cards', 'Botany note'],
+    ['#/quizzes', 'Sets and quizzes', 'Botany quiz', 'Botany cards'],
+    ['#/presentations', 'Presentations', 'Plant parts', 'Botany note']
   ];
-  for (const [hash, filter, shown, hidden] of cases) {
+  for (const [hash, heading, shown, hidden] of cases) {
     await page.goto(`/${hash}`);
-    await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
-    await expect(filterButton(page, filter)).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.item-list .lead-title', { hasText: shown }).first()).toBeVisible();
-    await expect(page.locator('.item-list .lead-title', { hasText: hidden })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+    await expect(title(shown)).toBeVisible();
+    await expect(title(hidden)).toHaveCount(0);
   }
 });
 
-test('Review names the filtered Library it returns to', async ({ page }) => {
+test('Review names the page it returns to', async ({ page }) => {
   await seedGamesLibrary(page);
-  await page.goto('/#/notes');
-  await expect(filterButton(page, /^Notes \d/)).toHaveAttribute('aria-pressed', 'true');
-
-  await page.getByRole('button', { name: 'Go to…' }).click();
-  await page.getByRole('combobox', { name: 'Go to a screen, set or action' }).fill('Review');
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/#\/review$/);
-  await page.getByRole('button', { name: 'Back to Library' }).click();
-
-  await expect(page).toHaveURL(/#\/notes$/);
-  await expect(filterButton(page, /^Notes \d/)).toHaveAttribute('aria-pressed', 'true');
+  for (const [hash, name] of [['#/notes', 'Notes'], ['#/sets', 'Sets and quizzes']] as const) {
+    await page.goto(`/${hash}`);
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Go to…' }).click();
+    await page.getByRole('combobox', { name: 'Go to a screen, set or action' }).fill('Review');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/#\/review$/);
+    await page.getByRole('button', { name: `Back to ${name}` }).click();
+    await expect(page).toHaveURL(new RegExp(`${hash}$`));
+  }
 });
 
-test('Library: search, sort, and rows open each kind of item', async ({ page }) => {
+test('search, sort, and each kind of item opens', async ({ page }) => {
   await seedGamesLibrary(page);
+  const notes = page.locator('.note-card-title');
   await page.goto('/#/notes');
-  await page.getByLabel('Search library').fill('Marine');
-  await expect(page.locator('.item-list .lead-title', { hasText: 'Marine basics' })).toBeVisible();
-  await expect(page.locator('.item-list .lead-title', { hasText: 'Botany note' })).toHaveCount(0);
-  await page.getByLabel('Search library').fill('');
+  await page.getByLabel('Search notes').fill('Marine');
+  await expect(notes.filter({ hasText: 'Marine basics' })).toBeVisible();
+  await expect(notes.filter({ hasText: 'Botany note' })).toHaveCount(0);
+  await page.getByLabel('Search notes').fill('');
   await page.locator('.lib-page .sort-pick select').selectOption('az');
-  await expect(page.locator('.item-list .lead-title').first()).toHaveText('Alpha topics');
+  await expect(notes.first()).toHaveText('Alpha topics');
 
   await page.goto('/#/sets');
   await page.locator('.item-list .lead').filter({ has: page.locator('.lead-title', { hasText: /^Tiny set$/ }) }).click();
@@ -65,39 +69,44 @@ test('Library: search, sort, and rows open each kind of item', async ({ page }) 
   await expect(page).toHaveURL(new RegExp(`#/deck/${DECK_ID}$`));
 });
 
-test('Library: the Add menu makes each kind, and Import opens the importer', async ({ page }) => {
+test('the Add menus make what their page holds', async ({ page }) => {
   await seedGamesLibrary(page);
-  const pickNew = async (label: string) => {
-    await page.goto('/#/library');
+  const pickNew = async (hash: string, label: string) => {
+    await page.goto(`/${hash}`);
     const main = page.getByRole('main');
     await main.getByRole('button', { name: 'Add', exact: true }).click();
     await main.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: label, exact: true }).click();
   };
-  await pickNew('Note');
+  await pickNew('#/notes', 'Note');
   await expect(page).toHaveURL(/#\/note\/[a-z0-9]+$/);
-  await pickNew('Presentation');
+  await pickNew('#/notes', 'Presentation');
   await expect(page).toHaveURL(/#\/deck\/[a-z0-9]+$/);
   await expect(page.locator('#deck-title')).toBeVisible();
-  await pickNew('Import cards');
+  await pickNew('#/sets', 'Import cards');
   await expect(page.getByRole('region', { name: 'Import cards' })).toBeVisible();
-  await pickNew('Add sources');
+  await pickNew('#/notes', 'Add sources');
   await expect(page.getByRole('dialog', { name: 'Add sources' })).toBeVisible();
 });
 
-test('an empty Library offers ways to start, from any old per-type address', async ({ page }) => {
+test('with nothing saved, every page says what goes there and how to start', async ({ page }) => {
   await stubAudio(page);
-  for (const hash of ['#/notes', '#/sets', '#/quizzes', '#/presentations']) {
+  const cases: Array<[string, string, string]> = [
+    ['#/notes', 'Nothing saved yet', 'Try the sample'],
+    ['#/sets', 'No sets or quizzes here yet', 'Import cards'],
+    ['#/quizzes', 'No sets or quizzes here yet', 'New quiz']
+  ];
+  for (const [hash, text, button] of cases) {
     await page.goto(`/${hash}`);
-    await expect(page.getByText('Nothing saved yet')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Try the sample' })).toBeVisible();
+    await expect(page.getByText(text)).toBeVisible();
+    await expect(page.getByRole('main').getByRole('button', { name: button })).toBeVisible();
   }
 });
 
 test('item pages share one pattern: breadcrumb, title, meta, actions and one Study button', async ({ page }) => {
   await seedGamesLibrary(page);
-  // Library only stores things: the modes and games are on the Study page.
+  // An item's own page only stores it: the modes and games are on the Study page.
   const expectOnlyStudyButton = async () => {
-    await expect(page.getByRole('main').getByRole('button', { name: 'Study', exact: true })).toBeVisible();
+    await expect(ownStudyButton(page)).toBeVisible();
     await expect(page.locator('.mode-card')).toHaveCount(0);
     await expect(page.getByRole('main').getByRole('button', { name: /Flashcards|Match/ })).toHaveCount(0);
   };
@@ -112,7 +121,7 @@ test('item pages share one pattern: breadcrumb, title, meta, actions and one Stu
 
   await page.goto(`/#/note/${NOTE_ID}`);
   const noteCrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
-  await expect(noteCrumbs).toContainText('Library');
+  await expect(noteCrumbs).toContainText('Notes');
   await expect(noteCrumbs).toContainText('Botany note');
   await expect(page.locator('#note-title-input')).toHaveValue('Botany note');
   await expect(page.locator('.note-words')).toBeVisible();
@@ -120,7 +129,7 @@ test('item pages share one pattern: breadcrumb, title, meta, actions and one Stu
 
   await page.goto(`/#/quiz/${QUIZ_ID}`);
   const quizCrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
-  await expect(quizCrumbs).toContainText('Library');
+  await expect(quizCrumbs).toContainText('Sets and quizzes');
   await expect(quizCrumbs).toContainText('Botany quiz');
   await expect(page.locator('#quiz-title')).toHaveValue('Botany quiz');
   await expect(page.locator('.quiz-meta')).toContainText(/5 questions/);
@@ -129,7 +138,7 @@ test('item pages share one pattern: breadcrumb, title, meta, actions and one Stu
 
   await page.goto(`/#/deck/${DECK_ID}`);
   const deckCrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
-  await expect(deckCrumbs).toContainText('Library');
+  await expect(deckCrumbs).toContainText('Notes');
   await expect(deckCrumbs).toContainText('Plant parts');
   await expect(page.locator('#deck-title')).toHaveValue('Plant parts');
   await expect(page.locator('.deck-meta')).toContainText(/5 slides/);
@@ -146,7 +155,7 @@ const STUDIED: Array<[string, string, string]> = [
 for (const [kind, id, title] of STUDIED) {
   test(`a ${kind}: Study opens the Study page for it, and every mode reuses one set`, async ({ page }) => {
     await seedGamesLibrary(page);
-    expect(await setCount(page)).toContain('2 sets');
+    expect(await setCount(page)).toContain('2');
     await page.goto(`/#/${kind}/${id}`);
     await goStudy(page);
     await expect(page.locator('.study-source-name')).toHaveText(title);
@@ -160,7 +169,7 @@ for (const [kind, id, title] of STUDIED) {
     await expect(page.locator('.study-source-name')).toHaveText(title);
     await studyTile(page, 'Match').click();
     await expect(page).toHaveURL(new RegExp(`#/set/${madeId}/match$`));
-    expect(await setCount(page)).toContain('3 sets');
+    expect(await setCount(page)).toContain('3');
 
     if (kind === 'note') {
       await page.goto(`/#/note/${NOTE_ID}`);

@@ -245,7 +245,7 @@ export async function readSource(source: SourceFile, say?: (progress: string) =>
   try {
     if (!ext) {
       if (/\.svg$/i.test(file.name)) return { error: `${file.name} is a drawing file. Save it as PNG or JPEG first.` };
-      if (/\.json$/i.test(file.name)) return { error: `${file.name} looks like a backup. Use Import cards in the Library, or Settings for a full backup.` };
+      if (/\.json$/i.test(file.name)) return { error: `${file.name} looks like a backup. Use Import cards under Sets and quizzes, or Settings for a full backup.` };
       if (/\.(doc|ppt|pages|key|rtf|odt)$/i.test(file.name)) return { error: `${file.name} is in a format BlankLearn can't read. Save it as .docx, .pptx or .pdf first.` };
       return { error: `${file.name} isn't a file BlankLearn can read.` };
     }

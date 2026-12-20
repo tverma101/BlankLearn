@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { connectMock, libraryRegion, pickAsk, pickMore, seedLibrary, SEED } from './helpers';
+import { connectMock, notesRegion, pickAsk, pickMore, seedLibrary, SEED } from './helpers';
 
 // Silent by construction: no audio output, and speech plus media playback are
 // stubbed in-page so the spec hears nothing and asserts on the calls instead.
@@ -77,7 +77,7 @@ test('a cited answer links to the passage, and a fabricated citation is marked u
     .toContain('absorbs sunlight');
   await expect(page.locator('.note-read mark')).toHaveCount(0);
   await expect(page.getByText(/Highlighted from Ask AI/)).toBeVisible();
-  await expect(libraryRegion(page)).toHaveCount(0);
+  await expect(notesRegion(page)).toHaveCount(0);
 });
 
 test('note page buttons start a quiz in one click and play an audio overview aloud', async ({ page }) => {

@@ -7,6 +7,7 @@ import { loadRecent } from '../../src/client/recent';
 import { resetSaveHealth } from '../../src/client/saveHealth';
 import type { ImportedCardGroup } from '../../src/client/importFiles';
 import { makeGenerateResponse } from './fixtures';
+import { goToSets } from './studyPage';
 
 // The panel reads a zip through parseImportZip; these tests feed it deck
 // groups directly so a multi-deck Anki file needs no database fixture.
@@ -47,12 +48,11 @@ const smallCards = [
   { term: 'Beta', definition: 'Two' }
 ];
 
-/** Import the forced deck groups through the Library panel; the toast text, or null. */
+/** Import the forced deck groups through the Import cards panel; the toast text, or null. */
 async function importForcedGroups(groups: ImportedCardGroup[]): Promise<string | null> {
   forcedZip.groups = groups;
   render(<App />);
-  fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
-  fireEvent.click(within(await screen.findByRole('region', { name: 'Library' })).getByRole('button', { name: 'Add' }));
+  fireEvent.click(within(await goToSets()).getByRole('button', { name: 'Add' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Import cards' }));
   const zip = new File([zipSync({ 'collection.anki2': new TextEncoder().encode('placeholder') })], 'decks.zip', { type: 'application/zip' });
   fireEvent.change(screen.getByLabelText('Cards file'), { target: { files: [zip] } });

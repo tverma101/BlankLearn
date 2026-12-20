@@ -50,5 +50,5 @@ export function matchBestLabel(faceUp: number | null | undefined, faceDown: numb
 
 /** In-app addresses the AI may open (open_screen) or put on a choice button. '/memory' is Match with its tiles face down. */
 export const IN_APP_HREF = new RegExp(
-  `^#\\/(?:library|study|games|notes|sets|quizzes|presentations|review|dashboard|ask|create|settings(?:\\/(?:general|study|data|ai|about))?|folder\\/[a-z0-9]{1,40}|note\\/[a-z0-9]{1,40}|quiz\\/[a-z0-9]{1,40}|deck\\/[a-z0-9]{1,40}|set\\/[0-9a-z]{1,40}(?:\\/(?:${SET_MODE_IDS.join('|')}|memory))?)?$`
+  `^#\\/(?:library|study|games|notes|sets(?:\\/[a-z0-9]{1,40})?|quizzes|presentations|review|dashboard|ask|create|settings(?:\\/(?:general|study|data|ai|about))?|folder\\/[a-z0-9]{1,40}|note\\/[a-z0-9]{1,40}|quiz\\/[a-z0-9]{1,40}|deck\\/[a-z0-9]{1,40}|set\\/[0-9a-z]{1,40}(?:\\/(?:${SET_MODE_IDS.join('|')}|memory))?)?$`
 );

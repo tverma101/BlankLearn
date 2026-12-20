@@ -156,7 +156,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
     // caps in parseFullBackup remain the real per-key guard.
     const backup = file.size > 150 * 1024 * 1024 ? null : parseFullBackup(await file.text());
     if (!backup) {
-      setStatus({ ok: false, text: `${file.name} isn't a BlankLearn backup. (A single set's backup goes in Library → Import set.)` });
+      setStatus({ ok: false, text: `${file.name} isn't a BlankLearn backup. (A single set's backup goes in Study → Sets and quizzes → Import cards.)` });
       return;
     }
     setPending(backup);
@@ -363,7 +363,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                     {pendingContents ? ` (${pendingContents})` : ''}?
                   </p>
                   {!pendingContents && (
-                    <p>This backup has no restorable sets, notes, quizzes, presentations, folders or chats. Restoring it leaves your library empty.</p>
+                    <p>This backup has no restorable sets, notes, quizzes, presentations, folders or chats. Restoring it leaves nothing saved here.</p>
                   )}
                   {pendingContents && !!pending.chatImagesOmitted && (
                     <p>
@@ -386,7 +386,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                   {needsRestoreAck && (
                     <label className="restore-ack">
                       <input type="checkbox" checked={restoreAck} onChange={(e) => setRestoreAck(e.target.checked)} />
-                      {pendingContents ? 'I understand — restore the rest anyway' : 'I understand — empty my library'}
+                      {pendingContents ? 'I understand — restore the rest anyway' : 'I understand — delete what is here now'}
                     </label>
                   )}
                   <div className="btn-row">

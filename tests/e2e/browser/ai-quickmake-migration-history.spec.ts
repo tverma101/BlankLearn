@@ -8,7 +8,7 @@
  * Browsers run headless and silent: --mute-audio plus stubs below.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { connectMock, libraryRegion, MOCK_BASE_URL, pickAsk, pickMore } from './helpers';
+import { connectMock, MOCK_BASE_URL, notesRegion, pickAsk, pickMore, setsRegion } from './helpers';
 
 /** The last chat-completions body the mock server received, as text. */
 async function mockLatestRequestBody(page: Page): Promise<string> {
@@ -210,21 +210,28 @@ test('study pack: note, set, quiz and presentation land in their homes; Undo rem
   await expect(page.getByRole('group', { name: /Create 1 study pack/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Undo' }).first()).toBeVisible();
 
-  // The pack may sit in its own folder, so find it with Library search, which looks in every folder.
-  await page.goto('/#/library');
-  await page.getByLabel('Search library').fill('Energy basics');
-  for (const title of ['Energy basics notes', 'Energy basics cards', 'Energy basics quiz', 'Energy basics slides']) {
-    await expect(libraryRegion(page).getByText(title, { exact: true })).toBeVisible();
+  // The pack may sit in its own folder, so find its notes by search, which looks in every folder.
+  await page.goto('/#/notes');
+  await page.getByLabel('Search notes').fill('Energy basics');
+  for (const title of ['Energy basics notes', 'Energy basics slides']) {
+    await expect(notesRegion(page).getByText(title, { exact: true })).toBeVisible();
   }
-  await page.getByLabel('Search library').fill('');
+  await page.getByLabel('Search notes').fill('');
+  // Its set and quiz are with the rest of the sets and quizzes.
+  await page.goto('/#/sets');
+  for (const title of ['Energy basics cards', 'Energy basics quiz']) {
+    await expect(setsRegion(page).getByText(title, { exact: true })).toBeVisible();
+  }
 
-  // Undo on the pack card takes the whole pack back out of the library.
+  // Undo on the pack card takes the whole pack back out again.
   await askPage(page);
   await page.getByRole('button', { name: 'Undo' }).first().click();
-  await page.goto('/#/library');
-  const library = libraryRegion(page);
-  await expect(library.getByText('Energy basics cards', { exact: true })).toHaveCount(0);
-  await expect(library.getByText('Energy basics notes', { exact: true })).toHaveCount(0);
+  await page.goto('/#/sets');
+  await expect(setsRegion(page)).toBeVisible();
+  await expect(page.getByText('Energy basics cards', { exact: true })).toHaveCount(0);
+  await page.goto('/#/notes');
+  await expect(notesRegion(page)).toBeVisible();
+  await expect(page.getByText('Energy basics notes', { exact: true })).toHaveCount(0);
 });
 
 test('make-from-this: note, set, quiz and presentation open Ask AI with the item attached', async ({ page }) => {
@@ -261,11 +268,11 @@ test('make-from-this: note, set, quiz and presentation open Ask AI with the item
   await panel.getByRole('button', { name: 'Close Ask AI' }).click();
 
   // From inside a folder: Ask AI opens aimed at that folder (new saves land there).
-  await page.goto('/#/library');
-  const library = libraryRegion(page);
-  await library.getByRole('button', { name: 'Science folder', exact: true }).click();
-  await library.getByRole('button', { name: 'Add', exact: true }).click();
-  await library.getByRole('menuitem', { name: 'Ask AI' }).click();
+  await page.goto('/#/notes');
+  const notes = notesRegion(page);
+  await notes.getByRole('button', { name: 'Science folder', exact: true }).click();
+  await notes.getByRole('button', { name: 'Add', exact: true }).click();
+  await notes.getByRole('menuitem', { name: 'Ask AI' }).click();
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('textbox', { name: 'Message' })).toBeVisible();
 });

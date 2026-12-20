@@ -100,3 +100,12 @@ export function examSettingsForSet(
     ...(inheritedFrom ? { inheritedFrom } : {})
   };
 }
+
+/** What the link to an exam plan says: the plan in short, or an offer to make one. */
+export function examLabel(plan: ExamSettings): string {
+  const perDay = plan.examCapacity ? `${plan.examCapacity} ${plan.examCapacity === 1 ? 'review' : 'reviews'} a day` : null;
+  if (!plan.examDate) return perDay ?? 'Set exam date';
+  if (!activeExamDate(plan.examDate)) return 'Exam date passed';
+  const day = new Date(`${plan.examDate}T00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return [`Exam ${day}`, perDay].filter(Boolean).join(' · ');
+}

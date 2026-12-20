@@ -48,7 +48,7 @@ Tracking issue: [#29](https://github.com/tverma101/BlankLearn/issues/29).
 | Audio, read aloud, spelling | Quizlet, Anki | Have |
 | Solo games (true or false, crossword, assemble) | Quizlet, Blooket, Gizmo | Have; Arcade, Blocks, Bond Lab and Helix were retired as more game than study |
 | Streaks, goals, calendar | Quizlet, Gizmo | Have |
-| Finding every way to study, without hunting through a set page | Quizlet | Have: one Study page with every mode and game, for one item, several picked together or a whole folder; Library filters for each kind |
+| Finding every way to study, without hunting through a set page | Quizlet | Have: one Study page with every mode and game, for one item, several picked together or a whole folder, with every set and quiz listed beneath |
 
 ### AI
 

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { fetchCards } from '../api';
 import { folderStore, type Folder } from '../folders';
 import { SAMPLE_ID, SAMPLE_SET } from '../appShared';
@@ -15,11 +15,13 @@ import { canonicalSetId, type RecentQuiz } from '../recent';
 import { SAMPLE_MARKDOWN } from '../sample';
 import { bestGameLabel, pickDefaultSetId } from '../studyNav';
 import ModeTiles from './ModeTiles';
+import ExamPlan from './ExamPlan';
 import ProgressPanel from './ProgressPanel';
 import { isCardOnlyNotes, PROSE_ONLY_MODES } from '../cardIO';
 import { useItemCards, type StudyItemChoice } from './StudyStrip';
 import StudySourcePicker, { type StudySource } from './StudySourcePicker';
 import { chooseStudySource, loadMixes, mixItems, mixKey, mixLeftText, mixMarkdown, mixSize, mixTitle, unreadPhotos, useChosenStudySource, type MixSource, type StudyPick } from '../studyMix';
+import { examLabel } from '../exam';
 import { useSetExam } from '../useSetExam';
 import type { StudyCard } from '../../core/facts';
 import '../styles/study.css';
@@ -31,7 +33,7 @@ import type { ToastValue } from './Toast';
 /** The AI request code loads only when there is a photo to read. */
 const ReadPhotos = lazy(() => import('./ReadPhotos'));
 
-/** The built-in sample, so every mode can be tried with no cards of your own; null once it is in the library. */
+/** The built-in sample, so every mode can be tried with no cards of your own; null once the learner has their own copy. */
 export const sampleFor = (sets: readonly RecentQuiz[]): RecentQuiz | null =>
   sets.some((set) => set.id === SAMPLE_ID || set.sourceMarkdown === SAMPLE_MARKDOWN) ? null : SAMPLE_SET;
 
@@ -146,7 +148,7 @@ type Props = {
   open?: { setId: string; cards: readonly StudyCard[] | null; blanks: BlanksStanding };
   /** Changes the exam date and pace of the set being studied. */
   updateRecent?: (change: (list: RecentQuiz[]) => RecentQuiz[]) => void;
-  /** Open what is being studied in the library, to read or edit it. */
+  /** Open what is being studied on its own page, to read or edit it. */
   onOpenItem?: (kind: StudyItemChoice['kind'] | 'folder', id: string) => void;
   /** Study a whole folder or picked notes and sets as one set. */
   onOpenMixMode?: (source: MixSource, mode: StudyModeId) => void;
@@ -161,6 +163,8 @@ type Props = {
   /** The learner's models, to read the text out of photos. */
   ai?: AiSettings;
   showToast?: (toast: ToastValue) => void;
+  /** The learner's sets and quizzes, listed under the games. */
+  list?: ReactNode;
 };
 
 /**
@@ -239,8 +243,8 @@ function savedSetId(source: StudySource, sets: readonly RecentQuiz[], notes: rea
 
 /**
  * The Study page (#/study, and the old #/games), the one place every mode and game starts:
- * due review, what to study, the modes and games with the learner's standing in each, then
- * progress and the exam plan.
+ * due review, what to study and when its exam is, the modes and games with the learner's
+ * standing in each, the learner's sets and quizzes, then progress.
  */
 export default function StudyHub(props: Props) {
   const notes = noteStore.useAll();
@@ -249,6 +253,8 @@ export default function StudyHub(props: Props) {
   const folders = folderStore.useAll();
   const [source, setSource] = useStudySource(props.sets, notes, quizzes, decks, folders, props.openSetId, props.day);
   const [picking, setPicking] = useState(false);
+  const [examOpen, setExamOpen] = useState(false);
+  const examId = useId();
   const sample = sampleFor(props.sets);
   const allSets = sample ? [...props.sets, sample] : props.sets;
   const choice = source.kind === 'item' ? source.choice : null;
@@ -291,11 +297,12 @@ export default function StudyHub(props: Props) {
   const choseSample = chosen?.kind === 'item' && chosen.choice.id === SAMPLE_ID;
   /** Cards the server made have ids; a quiz's or presentation's get theirs with the set. */
   const ownCards = studied && cards?.length && cards.every((card) => card.id) ? (cards as readonly StudyCard[]) : null;
+  const planned = progress && ownCards && props.updateRecent ? { progress, cards: ownCards } : null;
   const openable = source.kind === 'folder' ? (['folder', source.folderId] as const) : choice ? ([choice.kind, choice.id] as const) : null;
   return (
     <section aria-labelledby="study-heading" className="study-hub">
       <div className="page-head-row">
-        <h1 className="page-title" id="study-heading">
+        <h1 className="page-title" id="study-heading" tabIndex={-1}>
           Study
         </h1>
       </div>
@@ -319,7 +326,14 @@ export default function StudyHub(props: Props) {
           <div className="study-source-text">
             <span className="meta">Studying</span>
             <strong className="study-source-name">{label.name}</strong>
-            {label.detail && <span className="meta">{mixLeftText(mix.size, mix.left) ?? label.detail}</span>}
+            <span className="study-source-meta">
+              {label.detail && <span className="meta">{mixLeftText(mix.size, mix.left) ?? label.detail}</span>}
+              {planned && (
+                <button type="button" className="btn btn-link" aria-expanded={examOpen} aria-controls={examOpen ? examId : undefined} onClick={() => setExamOpen(!examOpen)}>
+                  {examLabel(openExam ?? {})}
+                </button>
+              )}
+            </span>
           </div>
           <div className="study-source-actions">
             {openable && props.onOpenItem && (
@@ -339,6 +353,7 @@ export default function StudyHub(props: Props) {
           </div>
         </div>
       )}
+      {planned && <ExamPlan key={studied?.id} id={examId} progress={planned.progress} cards={planned.cards} day={today()} open={examOpen} exam={openExam} onExamChange={changeOpenExam} />}
       {photos.length > 0 && props.ai && props.onSetUpAi && props.showToast && (
         <Suspense fallback={<div className="read-photos" />}>
           <ReadPhotos notes={photos} ai={props.ai} onSetUpAi={props.onSetUpAi} showToast={props.showToast} />
@@ -348,20 +363,16 @@ export default function StudyHub(props: Props) {
         <StudySourcePicker sets={props.sets} notes={notes} quizzes={quizzes} decks={decks} folders={folders} sample={sample} value={source} onChange={setSource} onClose={() => setPicking(false)} />
       )}
 
-      {empty && !choseSample && <p className="meta study-sample-note">Just looking? Open any of these to try it on a built-in biology sample. The sample is never added to your library.</p>}
+      {empty && !choseSample && <p className="meta study-sample-note">Just looking? Open any of these to try it on a built-in biology sample. The sample is never saved with your own sets.</p>}
       <h2 className="study-strip-title">Study modes</h2>
       <ModeTiles kind="study" onOpen={open} hidden={hiddenModes} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: statOf(mode) })} />
       <h2 className="study-strip-title">Games</h2>
       <ModeTiles kind="game" onOpen={open} stateOf={(mode) => ({ shortfall: shortfall(mode), stat: progress ? statOf(mode) : bestGameLabel(mode, progresses) })} />
 
+      {!empty && <Suspense fallback={null}>{props.list}</Suspense>}
+
       {progress && ownCards && (
-        <ProgressPanel
-          progress={progress}
-          cards={ownCards}
-          day={today()}
-          exam={openExam}
-          onExamChange={props.updateRecent && changeOpenExam}
-        />
+        <ProgressPanel progress={progress} cards={ownCards} day={today()} />
       )}
 
       {!empty && (
@@ -419,7 +430,7 @@ function sourceLabel(
   if (kind === 'quiz') return { name: quizzes.find((q) => q.id === id)?.title ?? 'Quiz', detail: 'Quiz' };
   if (kind === 'deck') return { name: decks.find((d) => d.id === id)?.title ?? 'Presentation', detail: 'Presentation' };
   const set = sets.find((s) => s.id === id);
-  return { name: set?.title ?? 'Set', detail: id === SAMPLE_ID ? 'Built-in sample, not in your library' : 'Study set' };
+  return { name: set?.title ?? 'Set', detail: id === SAMPLE_ID ? 'Built-in sample, not one of your sets' : 'Study set' };
 }
 
 /**

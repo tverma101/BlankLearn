@@ -138,15 +138,15 @@ describe('the Ask AI page', () => {
   it('explains, once dismissibly, when the chosen model cannot save or open games', () => {
     // A tools-capable model (the default harness) shows no hint.
     const capable = render(<Assistant {...props({ layout: 'page', tools: fakeTools() })} />);
-    expect(screen.queryByText(/can't save to your library/)).toBeNull();
+    expect(screen.queryByText(/can't save notes or sets/)).toBeNull();
     capable.unmount();
     // Pollinations never takes tools: chat works, saving does not.
     const conn = newConnection('pollinations', []);
     render(<Assistant {...props({ layout: 'page', tools: fakeTools(), ai: { connections: [conn], active: { connectionId: conn.id, model: 'openai-fast' } } })} />);
-    expect(screen.getByText(/can't save to your library or open games/)).toBeTruthy();
+    expect(screen.getByText(/can't save notes or sets, or open games/)).toBeTruthy();
     expect(screen.getByText(/“tools” badge/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByText(/can't save to your library/)).toBeNull();
+    expect(screen.queryByText(/can't save notes or sets/)).toBeNull();
   });
 
   it('saves a reply as a note once, then shows Saved disabled', async () => {

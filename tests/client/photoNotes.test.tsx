@@ -116,7 +116,7 @@ describe('reading the text out', () => {
     expect(noteStore.get(notes[1]!.id)!.body).toBe(notes[1]!.body);
   });
 
-  it('keeps a batch in page order in the library, whichever page is read first', async () => {
+  it('keeps a batch in page order in Notes, whichever page is read first', async () => {
     const bio = createFolder('Biology')!;
     const pages = ['Page 2', 'Page 10', 'Page 1'];
     const bodies = await Promise.all(pages.map(picture));
@@ -135,9 +135,9 @@ describe('reading the text out', () => {
     }
     const noop = vi.fn();
     render(
-      <LibraryPage folderId={bio.id} sets={[]} day={20_000} onOpenFolder={noop} onOpenSet={noop} onStudySet={noop} onStudyFolder={noop} onOpenNote={noop} onOpenQuiz={noop} onOpenDeck={noop} onNewNote={noop} onNewSet={noop} onAddSources={noop} onAskAi={noop} onTrySample={noop} onMoveSets={noop} onDeleteSets={noop} onMergeSets={noop} onExportSets={noop} onImportSet={noop} onRestoreSet={noop} importOpen={false} onImportOpen={noop} showToast={noop} />
+      <LibraryPage place="notes" onOpenSets={noop} onGoStudy={noop} folderId={bio.id} sets={[]} day={20_000} onOpenFolder={noop} onOpenSet={noop} onStudySet={noop} onStudyFolder={noop} onOpenNote={noop} onOpenQuiz={noop} onOpenDeck={noop} onNewNote={noop} onNewSet={noop} onAddSources={noop} onAskAi={noop} onTrySample={noop} onMoveSets={noop} onDeleteSets={noop} onMergeSets={noop} onExportSets={noop} onImportSet={noop} onRestoreSet={noop} importOpen={false} onImportOpen={noop} showToast={noop} />
     );
-    expect([...document.querySelectorAll('.item-list .lead-title')].map((title) => title.textContent)).toEqual(['Page 1', 'Page 2', 'Page 10']);
+    expect([...document.querySelectorAll('.note-card-title')].map((title) => title.textContent)).toEqual(['Page 1', 'Page 2', 'Page 10']);
   });
 
   it('leaves a photo alone when the learner wrote on it meanwhile, and says why a read failed', async () => {

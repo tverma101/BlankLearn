@@ -196,7 +196,7 @@ export function useLibrary(deps: UseLibraryDeps) {
       setPickUpHidden([...new Set([...before, ...ids])]);
       // The cleared list goes, so hand focus to the notes box.
       document.getElementById('feedback-input')?.focus();
-      showToast({ text: 'Cleared. Everything is still in your library.', undo: () => setPickUpHidden(before) });
+      showToast({ text: 'Cleared from this list. Nothing was deleted.', undo: () => setPickUpHidden(before) });
     },
     [pickUpHidden, setPickUpHidden, showToast]
   );

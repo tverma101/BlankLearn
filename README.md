@@ -22,9 +22,10 @@ an action.
 
 ![The Study page: study modes and games, each pictured by a close-up of its own screen, with the set's scores](docs/screenshots/study-page.png)
 
-**Library** keeps your notes, sets, quizzes and presentations. **Study** is where
-you use them: pick one, and its nine study modes and games are on one page, with
-honest progress: due today, memorized, recent scores and the cards you miss most.
+**Notes** keeps your notes, photos and presentations, in folders. **Study** has
+your sets and quizzes and everything you do with them: pick one, or a note, and
+its nine study modes and games are on one page, with honest progress once you
+have started: due today, memorized, recent scores and the cards you miss most.
 
 ![Match with the tiles face down: two pairs found](docs/screenshots/memory-game.png)
 
@@ -35,8 +36,8 @@ is off until you turn it on.
 
 | | |
 |---|---|
-| ![Library with progress rings and a hover card](docs/screenshots/library-hover-card.png) | ![Dashboard with goal, streak, calendar and each set's progress](docs/screenshots/dashboard.png) |
-| **Library**: a ring per set shows how much is memorized. Rest the pointer on a set for its stats and a button to study it. | **Dashboard**: today against your goal, streak, a four-week calendar, what to study next and every set's standing. |
+| ![Sets and quizzes with progress rings and a hover card](docs/screenshots/library-hover-card.png) | ![Dashboard with goal, streak, calendar and each set's progress](docs/screenshots/dashboard.png) |
+| **Sets and quizzes**: a ring per set shows how much is memorized. Rest the pointer on a set for its stats and a button to study it. | **Dashboard**: today against your goal, streak, a four-week calendar, what to study next and every set's standing. |
 | ![Deleting a set shows a toast with Undo](docs/screenshots/undo-toast.png) | ![Ask AI: picture tiles to start a study pack, flashcards, a quiz, notes or slides](docs/screenshots/create-with-ai.png) |
 | **Undo, not "are you sure?"**: deletes happen at once and a toast offers Undo, progress included. Tick several sets to merge, download or delete them together. | **Ask AI makes** (optional): one tap in Ask AI makes notes, flashcards, a quiz, a presentation and memory tricks, saved through tools alongside the thing you started from. |
 
@@ -58,12 +59,12 @@ goes, every change can be undone together, and it can't delete anything.
 
 | | |
 |---|---|
-| ![Ask AI after making a note and a quiz, each with Open and Undo](docs/screenshots/ask-ai-actions.png) | ![Slides drawn in the chat, with Present, Print or PDF and Save to Library](docs/screenshots/ask-ai-slides.png) |
-| **Every change has Open and Undo**, so nothing the AI makes is a surprise. | **Slides, posters and concept maps** drawn in the chat. Present full screen, print, or save a deck to your Library. |
+| ![Ask AI after making a note and a quiz, each with Open and Undo](docs/screenshots/ask-ai-actions.png) | ![Slides drawn in the chat, ready to present, print or save](docs/screenshots/ask-ai-slides.png) |
+| **Every change has Open and Undo**, so nothing the AI makes is a surprise. | **Slides, posters and concept maps** drawn in the chat. Present full screen, print, or save a deck to Notes. |
 
 ![A saved presentation: rename it, file it in a folder, pick its colours, present or print it](docs/screenshots/presentation.png)
 
-**Presentations** live in the Library next to notes, sets and quizzes. Rename
+**Presentations** sit under your notes, in the same folders. Rename
 one, move it to a folder, change its colours, present it full screen, print it
 or save it as a PDF, download it as a PowerPoint file, or ask the AI to improve
 it or quiz you on it. In PowerPoint the text, tables and simple charts stay
@@ -77,10 +78,10 @@ sidebar, or pick System in Settings to follow your device.
 <p>
   <img src="docs/screenshots/phone-flashcards.png" alt="Flashcards on a phone with the sort buttons in a floating bar" width="260">
   <img src="docs/screenshots/phone-learn.png" alt="Learn mode on a phone with Continue in a floating bar" width="260">
-  <img src="docs/screenshots/phone-library.png" alt="Library on a phone with two sets ticked and the bulk action bar" width="260">
+  <img src="docs/screenshots/phone-library.png" alt="Sets and quizzes on a phone with two sets ticked and the bulk action bar" width="260">
 </p>
 
-![The library in the dark theme](docs/screenshots/library-dark.png)
+![Notes in the dark theme: folders, then notes as cards, then presentations](docs/screenshots/library-dark.png)
 
 ## Features
 
@@ -93,7 +94,7 @@ sidebar, or pick System in Settings to follow your device.
 - Typed active recall with deterministic server-side grading.
 - Edit blanks: remove a blank or blank any word or phrase; answers you typed are kept.
 - **Add sources**: give it everything at once. Drop files, whole folders or a
-  zip on Home, Study or the Library, or pick them: .pdf, .docx, .pptx, .md, .txt,
+  zip on Home, Study or Notes, or pick them: .pdf, .docx, .pptx, .md, .txt,
   photos and screenshots, card lists (.csv, .tsv) and Anki decks. Folders are
   kept, a document too long for one set is split at its headings, and it is all
   read in the browser.
@@ -136,13 +137,14 @@ sidebar, or pick System in Settings to follow your device.
 - Folders (and folders inside them) for notes, sets and quizzes. Write a plain
   note without making a set, or turn it into one later.
 - Multiple-choice quizzes you can take, retake and edit.
-- Presentations: save slides from Ask AI (or have it make them) into the
-  Library, in folders like everything else. Present full screen, see speaker
+- Presentations: save slides from Ask AI (or have it make them) into
+  Notes, in folders like everything else. Present full screen, see speaker
   notes, print or save as PDF, download as PowerPoint, change their colours —
   or make one from a saved note, with no AI needed.
-- A library with honest progress (due today, memorized, recent
-  scores, most-missed cards), a progress ring per set, and a hover card with
-  each set's stats.
+- Notes and study material kept apart: notes, photos and presentations on
+  Notes; sets and quizzes on Study, with honest progress (due today, memorized,
+  recent scores, most-missed cards), a progress ring per set, and a hover card
+  with each set's stats.
 - Delete with Undo instead of confirm dialogs; tick several sets to merge them
   into one, download their notes, or delete them together.
 - Anki-style cloze export.
@@ -151,7 +153,7 @@ sidebar, or pick System in Settings to follow your device.
   saved results.
 - A command palette (`⌘K` / `Ctrl+K`, or "Go to…" in the sidebar) for every
   set, study mode, screen, setting and action.
-- Library search, a 25/5 focus timer in the sidebar, and every screen at its
+- Search on every list, a 25/5 focus timer in the sidebar, and every screen at its
   own address (`#/dashboard`, `#/ask`, `#/settings/ai`, …).
 - Phones get a bottom navigation bar, with flashcard and learn controls in a
   floating bar above it.

@@ -63,7 +63,7 @@ async function makeEverything(page: Page): Promise<void> {
 
 test('photos added to a folder are a source: Ask AI opens them, and their text can be read out and studied', async ({ page }) => {
   await setup(page, 'mock-vision-library');
-  await page.goto('/#/library');
+  await page.goto('/#/notes');
   await page.getByRole('main').getByRole('button', { name: 'Add sources' }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Add sources' });
   // Two different pictures: the page's own screenshots, so a real browser decodes and resizes them.
@@ -78,11 +78,11 @@ test('photos added to a folder are a source: Ask AI opens them, and their text c
   await dialog.getByLabel('Save in').selectOption({ label: 'New folder…' });
   await dialog.getByLabel('New folder name').fill('Biology');
   await dialog.getByLabel('New folder name').press('Enter');
-  await dialog.getByRole('button', { name: 'Add to library' }).click();
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
 
   const main = page.getByRole('main');
   await expect(main.getByRole('heading', { name: 'Biology' })).toBeVisible();
-  await expect(main.getByText('1 note · 2 photos')).toBeVisible();
+  await expect(main.getByRole('button', { name: /Osmosis/ }).first()).toBeVisible();
   await expect(main.locator('.photo-thumb img')).toHaveCount(2);
 
   // The whole folder as the source: the model lists it, opens each photo, and gets the pictures.
@@ -97,7 +97,7 @@ test('photos added to a folder are a source: Ask AI opens them, and their text c
   await page.getByRole('button', { name: 'Turn into text' }).click();
   await expect(page.getByText('Text added under 2 photos.')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Whole folder · 3 items')).toBeVisible();
-  await page.goto('/#/library');
+  await page.goto('/#/notes');
   await page.reload();
   await page.getByRole('main').getByRole('button', { name: /Biology/ }).first().click();
   await page.getByRole('button', { name: /IMG 2041/ }).first().click();
@@ -190,8 +190,8 @@ test('a microphone recording becomes a transcript note plus notes, cards and a q
   // The reply (transcript included) saves as a note from the chat.
   await page.getByRole('button', { name: 'Save as note' }).click();
   await expect(page.getByText(/saved/i).first()).toBeVisible({ timeout: 15_000 });
-  await page.goto('/#/library');
-  await expect(page.getByRole('region', { name: 'Library' })).toBeVisible();
-  await page.getByRole('region', { name: 'Library' }).getByRole('button', { name: /Untitled note/ }).first().click();
+  await page.goto('/#/notes');
+  await expect(page.getByRole('region', { name: 'Notes' })).toBeVisible();
+  await page.getByRole('region', { name: 'Notes' }).getByRole('button', { name: /Untitled note/ }).first().click();
   await expect(await noteSource(page)).toHaveValue(/Ribosomes make proteins/, { timeout: 15_000 });
 });

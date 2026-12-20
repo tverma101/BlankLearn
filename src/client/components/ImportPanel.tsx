@@ -97,7 +97,7 @@ export function overCapacity(count: number, room: number, source: 'import' | 'ba
   if (room <= 0) return SET_FULL;
   if (count <= room) return null;
   return source === 'backup'
-    ? `This backup has ${cardCount(count)} but the set has room for ${room}. Import it as a new set from the Library instead.`
+    ? `This backup has ${cardCount(count)} but the set has room for ${room}. Import it as a new set from Sets and quizzes instead.`
     : `This import has ${cardCount(count)} but the set has room for ${room}. Remove rows or split it into another set.`;
 }
 
@@ -248,7 +248,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
         if (!isCurrent(op)) return;
         if (parsedZip.kind === 'notes') {
           if (!onImportNotes) {
-            setError(`${picked.name} is a Markdown export. It imports as notes from the Library — one note per file, folders kept.`);
+            setError(`${picked.name} is a Markdown export. It imports as notes from Sets and quizzes — one note per file, folders kept.`);
             return;
           }
           setFilePreview({ kind: 'notes', notes: parsedZip.notes, skipped: parsedZip.skipped });
@@ -265,7 +265,7 @@ export default function ImportPanel({ actionLabel, askTitle, onImport, onBackup,
       return;
     }
     if (/\.(docx|pdf|pptx)$/i.test(picked.name)) {
-      setError(`${picked.name} is a notes file. Use Add sources in the Library for it. For Google Docs, download it as .docx first.`);
+      setError(`${picked.name} is a notes file. Use Add sources for it. For Google Docs, download it as .docx first.`);
       return;
     }
     const isSetBackup = /\.json$/i.test(picked.name);

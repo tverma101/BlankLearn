@@ -44,7 +44,7 @@ function setup(over: Partial<Parameters<typeof AddSources>[0]> = {}) {
 const choose = (...files: File[]) => fireEvent.change(screen.getByLabelText('Source files'), { target: { files } });
 const rows = () => within(screen.getByRole('list', { name: 'Sources to add' })).getAllByRole('listitem');
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
-const ready = () => waitFor(() => expect(button('Add to library').disabled).toBe(false));
+const ready = () => waitFor(() => expect(button('Add').disabled).toBe(false));
 
 beforeEach(() => {
   clientStorage.clear();
@@ -66,17 +66,28 @@ describe('Add sources', () => {
     expect(noteStore.all()).toEqual([]);
     expect(props.onSaveCards).not.toHaveBeenCalled();
 
-    fireEvent.click(button('Add to library'));
+    fireEvent.click(button('Add'));
     await waitFor(() => expect(props.onClose).toHaveBeenCalled());
     expect(noteStore.all().map((note) => [note.title, note.body])).toEqual([['Cells', 'ATP carries energy.']]);
     expect(props.onSaveCards).toHaveBeenCalledWith([expect.objectContaining({ term: 'Osmosis' }), expect.objectContaining({ term: 'NADH' })], 'terms', null);
-    expect(props.toast().text).toBe('Added 1 note and 1 card set.');
-    expect(props.onAdded).toHaveBeenCalledWith(null);
+    // The notes are on the page that opens, so the toast says where the set went.
+    expect(props.toast().text).toBe('Added 1 note. 1 set is in Study.');
+    expect(props.onAdded).toHaveBeenCalledWith(null, 'notes');
 
     // Undo takes back exactly what this added.
     props.toast().undo!();
     expect(noteStore.all()).toEqual([]);
     expect(props.onDeleteSets).toHaveBeenCalledWith(['set00001']);
+  });
+
+  it('shows the sets in Study when there was nothing but cards', async () => {
+    const props = setup();
+    choose(file('terms.csv', 'Osmosis,water moving\nNADH,electron carrier'));
+    await ready();
+    fireEvent.click(button('Add'));
+    await waitFor(() => expect(props.onClose).toHaveBeenCalled());
+    expect(props.toast().text).toBe('Added 1 card set.');
+    expect(props.onAdded).toHaveBeenCalledWith(null, 'sets');
   });
 
   it('keeps a folder’s structure and studies all of it', async () => {
@@ -107,7 +118,7 @@ describe('Add sources', () => {
     await ready();
     // Nothing to study until the text is read, so adding them is the one thing offered.
     expect(screen.queryByRole('button', { name: 'Add and study' })).toBeNull();
-    fireEvent.click(button('Add to library'));
+    fireEvent.click(button('Add'));
     await waitFor(() => expect(props.onClose).toHaveBeenCalled());
     const [first, second] = noteStore.all();
     expect([first!.title, second!.title].sort()).toEqual(['IMG 2041', 'IMG 2042']);
@@ -116,14 +127,14 @@ describe('Add sources', () => {
       expect(mediaDataUrl(notePicture(note)!)).toMatch(/^data:image\/jpeg;base64,/);
     }
     expect(props.toast().text).toBe('Added 2 photos.');
-    expect(props.onAdded).toHaveBeenCalledWith(bio.id);
+    expect(props.onAdded).toHaveBeenCalledWith(bio.id, 'notes');
 
     cleanup();
     setup({ folderId: bio.id });
     // The same camera name with another picture in it is a different photo.
     choose(file('IMG_2041.jpg', 'mitosis'), file('IMG_2042.jpg', 'something else'));
     await ready();
-    expect(screen.getByText('IMG_2041.jpg is already in your library.')).toBeTruthy();
+    expect(screen.getByText('IMG_2041.jpg is already saved.')).toBeTruthy();
     expect(screen.getByText('1 photo')).toBeTruthy();
 
     props.toast().undo!();
@@ -145,7 +156,7 @@ describe('Add sources', () => {
     choose(file('Page 10.jpg', 'ten'), file('Page 2.jpg', 'two'), file('Page 1.jpg', 'one'));
     await ready();
     expect(rows().map((row) => row.querySelector('.add-row-name')!.textContent)).toEqual(['Page 1.jpg', 'Page 2.jpg', 'Page 10.jpg']);
-    fireEvent.click(button('Add to library'));
+    fireEvent.click(button('Add'));
     await waitFor(() => expect(props.onClose).toHaveBeenCalled());
     expect(noteStore.all().map((note) => note.title)).toEqual(['Page 1', 'Page 2', 'Page 10']);
   });
@@ -161,8 +172,8 @@ describe('Add sources', () => {
     createNote({ title: 'Cells', body: 'ATP carries energy.' });
     const props = setup();
     choose(file('Cells.md', '# Cells\n\nATP carries energy.'));
-    expect(await screen.findByText('Cells.md is already in your library.')).toBeTruthy();
-    expect(button('Add to library').disabled).toBe(true);
+    expect(await screen.findByText('Cells.md is already saved.')).toBeTruthy();
+    expect(button('Add').disabled).toBe(true);
 
     fireEvent.click(button('Paste text'));
     expect(button('Add this text').disabled).toBe(true);
@@ -170,7 +181,7 @@ describe('Add sources', () => {
     fireEvent.change(screen.getByLabelText('Pasted text'), { target: { value: 'Osmosis moves water.' } });
     fireEvent.click(button('Add this text'));
     await ready();
-    fireEvent.click(button('Add to library'));
+    fireEvent.click(button('Add'));
     await waitFor(() => expect(props.onClose).toHaveBeenCalled());
     expect(noteStore.all().map((note) => note.title).sort()).toEqual(['Cells', 'Lecture 4']);
   });

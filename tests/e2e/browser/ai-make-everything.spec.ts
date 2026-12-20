@@ -39,17 +39,18 @@ test('Study pack makes all types in one job, and every mode works on the set', a
   expect(deckHref).toBeTruthy();
   const deckPath = deckHref!.replace('#/', '');
 
-  // The saved items sit together in their folder in the library.
-  const openFromLibrary = async (name: string): Promise<string> => {
-    await page.goto('/#/library');
+  // The saved items share a folder: its note on Notes, its set and quiz one press away in Study.
+  const openSaved = async (name: string): Promise<string> => {
+    await page.goto('/#/notes');
     await page.getByRole('list', { name: 'Folders' }).getByRole('button', { name: 'Energy basics', exact: true }).click();
-    await page.getByText(name, { exact: true }).first().click();
+    if (!name.endsWith('notes')) await page.getByRole('button', { name: '1 set and 1 quiz in Study' }).click();
+    await page.getByRole('main').getByText(name, { exact: true }).first().click();
     await expect(page).toHaveURL(/#\/(note|set|quiz|deck)\//, { timeout: 15_000 });
     return page.url().split('#/')[1]!;
   };
-  const notePath = await openFromLibrary('Energy basics notes');
-  const quizPath = await openFromLibrary('Energy basics quiz');
-  const setFullPath = await openFromLibrary('Energy basics cards');
+  const notePath = await openSaved('Energy basics notes');
+  const quizPath = await openSaved('Energy basics quiz');
+  const setFullPath = await openSaved('Energy basics cards');
   // The set's own path is its first two parts (the mode follows).
   const setPath = setFullPath.split('/').slice(0, 2).join('/');
   const setId = setPath.split('/')[1]!;

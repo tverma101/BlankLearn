@@ -321,7 +321,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     // Answers only from a hosted site: it refuses pages on localhost (403).
     // No toolModels: the tool list alone is over the Classic endpoint’s limit.
     maxPromptChars: 16_000,
-    note: 'Quick, short answers: one at a time, 45 seconds apart, 100 a day. Too small for long notes, and it can\'t search or change your library. Leave out anything private.',
+    note: 'Quick, short answers: one at a time, 45 seconds apart, 100 a day. Too small for long notes, and it can\'t search or change what you saved. Leave out anything private.',
     baseUrl: 'https://text.pollinations.ai/openai'
   },
   {

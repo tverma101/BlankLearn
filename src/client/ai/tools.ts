@@ -385,7 +385,7 @@ const listLibrary: RegisteredTool<{ folderId?: string }> = {
   schema: { type: 'object', properties: { folderId: { type: 'string', description: 'Only this folder and its subfolders. Leave out for the whole library.' } } },
   validate: z.object({ folderId: itemIdSchema.optional() }),
   permission: 'read',
-  summary: ({ folderId }, context) => (folderId && context ? `Look in your folder ${folderName(context, folderId)}` : 'Look at your library'),
+  summary: ({ folderId }, context) => (folderId && context ? `Look in your folder ${folderName(context, folderId)}` : 'Look at what you have saved'),
   handler: async ({ folderId }, context) => {
     const only = requireFolder(context, folderId);
     const inside = only ? folderAndBelow(context.folders(), only) : null;
@@ -450,7 +450,7 @@ const search: RegisteredTool<{ query: string }> = {
   schema: { type: 'object', properties: { query: { type: 'string', maxLength: 100, description: 'Words to look for.' } }, required: ['query'] },
   validate: z.object({ query: z.string().trim().min(1).max(100) }),
   permission: 'read',
-  summary: ({ query }) => `Search your library for ${quote(query)}`,
+  summary: ({ query }) => `Search your notes and sets for ${quote(query)}`,
   handler: async ({ query }, context) => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const snippetsFor = (body: string): string[] => {

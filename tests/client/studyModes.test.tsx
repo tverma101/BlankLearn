@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import App from '../../src/client/App';
-import ProgressPanel from '../../src/client/components/ProgressPanel';
+import ExamPlan from '../../src/client/components/ExamPlan';
 import Flashcards from '../../src/client/components/Flashcards';
 import { SetCardList, StudyMode, type StudySetState } from '../../src/client/components/StudySet';
 import Recall from '../../src/client/components/Recall';
@@ -19,7 +19,7 @@ import { buildTest, checkLearnAnswer, gradeTest, learnRound } from '../../src/co
 import { makeGenerateResponse, makeGradeResponse } from './fixtures';
 import { occlusionMarkdown, saveMedia } from '../../src/client/media';
 import { pickMore } from './moreMenu';
-import { goStudy, goToMode, goToSet } from './studyPage';
+import { goStudy, goToMode, goToSet, goToSets } from './studyPage';
 
 /** Saved notes (the sample itself is never saved). */
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
@@ -122,7 +122,7 @@ async function openBlanks() {
 beforeEach(() => {
   localStorage.clear();
   resetSaveHealth();
-  // Screens live in the address (#/library, #/set/…); start every test at the first screen.
+  // Screens live in the address (#/notes, #/set/…); start every test at the first screen.
   history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
   gradeFor = () => makeGradeResponse();
@@ -137,7 +137,7 @@ describe('study set page', () => {
     goToSet();
     expect(screen.getByRole('heading', { level: 2, name: 'Cellular respiration feedback' })).toBeTruthy();
     expect(await screen.findByText(new RegExp(`${CARDS.length} cards`))).toBeTruthy();
-    expect(screen.getByRole('heading', { name: /^Cards/ })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: /^Cards/ })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Study modes' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Progress' })).toBeNull();
 
@@ -145,8 +145,8 @@ describe('study set page', () => {
     expect(modes.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Fill in blanks', 'Flashcards', 'Learn', 'Test', 'Recall']);
     const games = within(screen.getByRole('navigation', { name: 'Games' })).getAllByRole('button');
     expect(games.map((m) => m.querySelector('.mode-card-title')?.textContent)).toEqual(['Match', 'True or false', 'Crossword', 'Assemble']);
-    // It is this set's Study page: its name, its progress and a way back to its notes.
-    expect(screen.getByRole('heading', { name: 'Progress' })).toBeTruthy();
+    // It is this set's Study page: its name, its exam plan and a way back to its notes.
+    expect(screen.getByRole('button', { name: 'Set exam date' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Open Cellular respiration feedback' }));
     expect(screen.getByRole('heading', { name: /^Cards/ })).toBeTruthy();
   });
@@ -337,38 +337,36 @@ describe('study set page', () => {
     expect(loadProgress(currentSetId()).mastery[card.id]).toBe(1);
   });
 
-  it('library lists saved sets, deletes one at once, and Undo brings it back with its progress', async () => {
+  it('Study lists saved sets, deletes one at once, and Undo brings it back with its progress', async () => {
     installStudyFetch();
     await openSet();
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
-    expect(await screen.findByRole('heading', { name: 'Library' })).toBeTruthy();
-    const library = screen.getByRole('region', { name: 'Library' });
+    const list = await goToSets();
     // The card count arrives when the set's cards finish loading; wait for the
     // stored progress instead of racing the fetch.
     await waitFor(() =>
       expect(
-        within(library).getByRole('button', { name: /^Cellular respiration feedback/ }).textContent,
+        within(list).getByRole('button', { name: /^Cellular respiration feedback/ }).textContent,
       ).toContain(`${CARDS.length} cards`),
     );
     const id = currentSetId();
     expect(loadProgress(id).cardCount).toBe(CARDS.length);
     pickMore('Cellular respiration feedback', 'Delete Cellular respiration feedback');
-    expect(screen.getByText(/Nothing saved yet/)).toBeTruthy();
+    expect(screen.getByText('No sets or quizzes here yet')).toBeTruthy();
     expect(screen.getByText('Deleted Cellular respiration feedback.')).toBeTruthy();
     expect(loadProgress(id).cardCount).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(within(library).getByRole('button', { name: /^Cellular respiration feedback/ })).toBeTruthy();
+    expect(within(list).getByRole('button', { name: /^Cellular respiration feedback/ })).toBeTruthy();
     expect(loadProgress(id).cardCount).toBe(CARDS.length);
 
     pickMore('Cellular respiration feedback', 'Delete Cellular respiration feedback');
-    expect(screen.getByText(/Nothing saved yet/)).toBeTruthy();
+    expect(screen.getByText('No sets or quizzes here yet')).toBeTruthy();
   });
 });
 
-/** Library → Add → Import cards. */
+/** Sets and quizzes → Add → Import cards. */
 const openImportCards = () => {
-  fireEvent.click(within(screen.getByRole('region', { name: 'Library' })).getByRole('button', { name: 'Add' }));
+  fireEvent.click(within(screen.getByRole('region', { name: 'Sets and quizzes' })).getByRole('button', { name: 'Add' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Import cards' }));
 };
 
@@ -499,10 +497,10 @@ describe('card editing and import (PRD-10)', () => {
     expect(loadProgress(currentSetId()).edits.added).toHaveLength(2);
   });
 
-  it('creates a new set from imported cards in the library', async () => {
+  it('creates a new set from imported cards', async () => {
     const calls = installStudyFetch();
     render(<App />);
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: /^Library/ }));
+    await goToSets();
     openImportCards();
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Fermentation' } });
     fireEvent.change(screen.getByLabelText('Cards to import'), { target: { value: 'Lactate\tMade without oxygen\nEthanol\tMade by yeast' } });
@@ -555,7 +553,11 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     installStudyFetch();
     await openSet();
     await goStudy();
-    const examInput = await screen.findByLabelText('Exam date');
+    // Put away until asked for, and a set not studied yet shows no scores or zeros.
+    expect(screen.queryByLabelText('Exam date')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Progress' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Set exam date' }));
+    const examInput = screen.getByLabelText('Exam date');
     fireEvent.change(examInput, { target: { value: inputDate(1) } });
     expect(await screen.findByText(new RegExp(`^${CARDS.length}/day average`))).toBeTruthy();
     expect(screen.getByText(/achievable at 20\/day/)).toBeTruthy();
@@ -568,6 +570,12 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     fireEvent.change(screen.getByLabelText('Reviews/day'), { target: { value: '1' } });
     expect(await screen.findByText(/not achievable at 1\/day/)).toBeTruthy();
     expect(loadRecent().find((row) => row.id === currentSetId())).toMatchObject({ examCapacity: 1 });
+    // Put away again, the link says what was set, and a plan that cannot be met still says so.
+    const link = screen.getByRole('button', { name: /^Exam .* · 1 review a day$/ });
+    fireEvent.click(link);
+    expect(screen.queryByLabelText('Exam date')).toBeNull();
+    expect(screen.getByText(/not achievable at 1\/day/)).toBeTruthy();
+    fireEvent.click(link);
 
     // Emptying the field drops the set's own capacity so the default (or folder's) applies again.
     fireEvent.change(screen.getByLabelText('Reviews/day'), { target: { value: '' } });
@@ -1025,7 +1033,7 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     expect(modeHeading('Fill in blanks')).toBeTruthy();
   });
 
-  it('keeps the open set (and its answers) when visiting New set and the library', async () => {
+  it('keeps the open set (and its answers) when visiting Home and Study', async () => {
     const calls = installStudyFetch();
     await openSet();
     fireEvent.change(screen.getByLabelText('Blank 1'), { target: { value: 'typed' } });
@@ -1033,29 +1041,29 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     fireEvent.click(within(nav).getByRole('button', { name: 'Home' }));
     expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('');
 
-    fireEvent.click(within(nav).getByRole('button', { name: /^Library/ }));
-    const row = within(screen.getByRole('region', { name: 'Library' })).getByRole('button', { name: /^Cellular respiration feedback/ });
+    const row = within(await goToSets()).getByRole('button', { name: /^Cellular respiration feedback/ });
     fireEvent.click(row);
     await goToMode('Fill in blanks');
     expect((screen.getByLabelText('Blank 1') as HTMLInputElement).value).toBe('typed');
     expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(1);
   });
 
-  it('breadcrumb puts a mode under Study, and its set\'s page under the library', async () => {
+  it('breadcrumb puts a mode under Study, and its set\'s page under Study\'s sets', async () => {
     installStudyFetch();
     await openSet();
     await goToMode('Test');
     const crumb = () => within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
     expect(crumb().getByText('Test').getAttribute('aria-current')).toBe('page');
     expect(crumb().getByRole('button', { name: 'Study' })).toBeTruthy();
-    expect(crumb().queryByRole('button', { name: 'Library' })).toBeNull();
+    expect(crumb().queryByRole('button', { name: 'Sets and quizzes' })).toBeNull();
     const main = within(screen.getByRole('navigation', { name: 'Main' }));
     expect(main.getByRole('button', { name: /^Study/ }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(crumb().getByRole('button', { name: 'Cellular respiration feedback' }));
-    expect(main.getByRole('button', { name: /^Library/ }).getAttribute('aria-current')).toBe('page');
-    fireEvent.click(crumb().getByRole('button', { name: 'Library' }));
-    expect(screen.getByRole('heading', { level: 2, name: 'Library' })).toBeTruthy();
-    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+    expect(main.getByRole('button', { name: /^Study/ }).getAttribute('aria-current')).toBe('page');
+    fireEvent.click(crumb().getByRole('button', { name: 'Sets and quizzes' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Sets and quizzes' })).toBeTruthy();
+    fireEvent.click(crumb().getByRole('button', { name: 'Study' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Study' })).toBeTruthy();
   });
 
   it('opens a saved set named in the address, in the named mode', async () => {
@@ -1074,13 +1082,13 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     expect(location.hash).toBe(`${setHash()}/flashcards`);
   });
 
-  it('sends an unknown set address to the library with a note', async () => {
+  it('sends an unknown set address to the list of sets, saying why', async () => {
     installStudyFetch();
     history.replaceState(null, '', '#/set/deadbeef/learn');
     render(<App />);
     expect(await screen.findByText("That set isn't saved in this browser.")).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: 'Library' })).toBeTruthy();
-    await waitFor(() => expect(location.hash).toBe('#/library'));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Sets and quizzes' })).toBeTruthy();
+    await waitFor(() => expect(location.hash).toBe('#/sets'));
   });
 
   it('recall loops: pick a part, read, write, re-read only what was left out, rewrite until done', async () => {
@@ -1243,7 +1251,9 @@ describe('navigation: addresses, Back, breadcrumb, library', () => {
     function Wrap() {
       const [own, setOwn] = useState<number | null>(20);
       return (
-        <ProgressPanel
+        <ExamPlan
+          id="plan"
+          open
           progress={loadProgress('none')}
           cards={CARDS}
           day={today()}

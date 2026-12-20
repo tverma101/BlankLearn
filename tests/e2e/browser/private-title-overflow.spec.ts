@@ -36,9 +36,11 @@ for (const width of [320, 390, 1280]) {
         if (route === 'set' || route === 'folder') await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
         await expectNoHorizontalScroll(page, route);
         await page.getByRole('main').getByRole('button', { name: action }).first().click({ trial: true });
-        const toLibrary = backButton ? page.getByRole('button', { name: 'Back to Library' }) : breadcrumb.getByRole('button', { name: 'Library', exact: true });
-        await toLibrary.press('Enter');
-        await expect(page).toHaveURL(/#\/library$/);
+        // Sets and quizzes belong to Study; folders, notes and presentations to Notes.
+        const inStudy = route === 'set' || route === 'quiz';
+        const up = backButton ? page.getByRole('button', { name: 'Back to Notes' }) : breadcrumb.getByRole('button', { name: inStudy ? 'Sets and quizzes' : 'Notes', exact: true });
+        await up.press('Enter');
+        await expect(page).toHaveURL(inStudy ? /#\/sets$/ : /#\/notes$/);
         if (route === 'folder') return;
         await page.goto(`/#/${route}/${id}`);
         await goStudy(page);

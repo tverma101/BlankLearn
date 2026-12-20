@@ -50,7 +50,8 @@ type Props = {
   onOpenQuiz: (id: string) => void;
   onOpenDeck: (id: string) => void;
   onOpenFolder: (id: string) => void;
-  onLibrary: () => void;
+  onNotes: () => void;
+  onSets: () => void;
   onClearRecent: (ids: string[]) => void;
   onSample: () => void;
 };
@@ -331,9 +332,18 @@ export default function Home(props: Props) {
         </section>
       )}
       {all.length > Math.min(recent.length, ROWS) && (
-        <button type="button" className="btn btn-link pickup-more" onClick={props.onLibrary}>
-          Everything in your library
-        </button>
+        <div className="pickup-more-row">
+          {notes.length + decks.length > 0 && (
+            <button type="button" className="btn btn-link pickup-more" onClick={props.onNotes}>
+              All notes
+            </button>
+          )}
+          {sets.length + quizzes.length > 0 && (
+            <button type="button" className="btn btn-link pickup-more" onClick={props.onSets}>
+              All sets and quizzes
+            </button>
+          )}
+        </div>
       )}
 
       {!started && (

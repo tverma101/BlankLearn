@@ -30,7 +30,8 @@ function renderHome(onMakeSet: () => Promise<void>, busy = false) {
       onOpenQuiz={() => {}}
       onOpenDeck={() => {}}
       onOpenFolder={() => {}}
-      onLibrary={() => {}}
+      onNotes={() => {}}
+      onSets={() => {}}
       onClearRecent={() => {}}
       onSample={() => {}}
     />
@@ -98,7 +99,8 @@ describe('Home Continue card', () => {
         onOpenQuiz={() => {}}
         onOpenDeck={() => {}}
         onOpenFolder={() => {}}
-        onLibrary={() => {}}
+        onNotes={() => {}}
+        onSets={() => {}}
         onClearRecent={() => {}}
         onSample={() => {}}
       />

@@ -61,7 +61,8 @@ test('an exam date on the Study page produces a revision plan', async ({ page })
   await page.goto(`/${setHash(setId)}`);
   await goStudy(page);
   const examDate = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
-  await page.getByLabel('Exam date').fill(examDate);
+  await page.getByRole('button', { name: 'Set exam date' }).click();
+  await page.getByLabel('Exam date', { exact: true }).fill(examDate);
   await expect(page.locator('.exam-ok')).toContainText(/\/day average/);
 });
 
@@ -70,6 +71,9 @@ test('past exam dates are rejected on sets and folders (#386)', async ({ page })
   await page.goto(`/${setHash(setId)}`);
   await goStudy(page);
   const date = page.getByLabel('Exam date', { exact: true });
+  // The date is put away until it is asked for.
+  await expect(date).toHaveCount(0);
+  await page.getByRole('button', { name: 'Set exam date' }).click();
   await date.fill('2020-01-01');
   await expect(date).toHaveValue('');
   await expect(page.getByRole('alert')).toContainText('Choose today or a future exam date.');
@@ -77,6 +81,7 @@ test('past exam dates are rejected on sets and folders (#386)', async ({ page })
   expect(today).toBeTruthy();
   await date.fill(today!);
   await page.reload();
+  await page.getByRole('button', { name: /^Exam / }).click();
   await expect(date).toHaveValue(today!);
   await date.fill('');
 
@@ -84,8 +89,8 @@ test('past exam dates are rejected on sets and folders (#386)', async ({ page })
   await page.getByLabel('Folder', { exact: true }).selectOption({ label: 'New folder…' });
   await page.getByLabel('New folder name').fill('Biology');
   await page.getByRole('button', { name: 'Create folder' }).click();
-  await page.goto('/#/library');
-  await page.getByRole('button', { name: /Biology/ }).first().click();
+  await page.goto('/#/notes');
+  await page.getByRole('main').getByRole('button', { name: 'Biology', exact: true }).click();
   const folderDate = page.getByLabel('Folder exam date');
   await page.getByRole('button', { name: 'Set exam date' }).click();
   await folderDate.fill('2020-01-01');
@@ -96,6 +101,7 @@ test('past exam dates are rejected on sets and folders (#386)', async ({ page })
   await expect(folderDate).toHaveValue('');
   await page.goto(`/${setHash(setId)}`);
   await goStudy(page);
+  await page.getByRole('button', { name: 'Set exam date' }).click();
   await expect(date).toHaveValue('');
   await expect(page.getByText(/Exam day has arrived/)).toHaveCount(0);
 });

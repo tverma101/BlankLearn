@@ -130,7 +130,7 @@ interface SetPageProps {
   handleEnterNext: (current: HTMLInputElement) => void;
 }
 
-/** The open set: what it holds (the library's page for it), or one study mode on it. */
+/** The open set: what it holds (its own page), or one study mode on it. */
 export default function SetPage(props: SetPageProps) {
   const { mode, quizTitle, modeLabel, study, exercise, generationInput, blanks, answers, gradeByBlankId, grade, retryIds, answeredCount, isGenerating, isGrading, editingSource, setEditingSource, source, setSource, words, feedbackEdited, notice, setNotice, regenerateOpenSet, openSaved, openExam, moveSets, hasAi, askAi, onMakeMore, openSetId, ai, openMode, onStudy, editingBlanks, setEditingBlanks, blankText, setBlankText, blankMessage, setBlankMessage, blankUndo, blankPhrase, applyOverrides, changeLevel, handleGrade, handleRetryIncorrect, handleRetryAll, handleCopyAnki, handleDownloadAnki, exportStatus, scoreRef, handleAnswerChange, handleEnterNext } = props;
 
@@ -150,7 +150,7 @@ export default function SetPage(props: SetPageProps) {
   /** The built-in sample being tried out: nothing to file, schedule or keep until it is changed. */
   const trial = !openSaved && openSetId === SAMPLE_ID;
   const setMeta = [
-    trial ? 'Built-in sample, not in your library' : null,
+    trial ? 'Built-in sample, not one of your sets' : null,
     cardsOnly ? null : `${setWords} ${setWords === 1 ? 'word' : 'words'}`,
     cardCount === null ? null : `${cardCount} ${cardCount === 1 ? 'card' : 'cards'}`,
     masteredCount ? `${masteredCount} mastered` : null

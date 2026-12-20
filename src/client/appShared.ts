@@ -22,7 +22,7 @@ export const MOD_KEY =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
 
 export { SAMPLE_ID };
-/** The built-in sample as a set, for screens that can show it while it isn't in the library. */
+/** The built-in sample as a set, for screens that can show it while the learner has no copy of it. */
 export const SAMPLE_SET: RecentQuiz = {
   id: SAMPLE_ID,
   title: SAMPLE_TITLE,
@@ -65,8 +65,8 @@ export function focusFirstRetry(retryIds: readonly string[]) {
 export type View = Route['view'];
 /** The folder, note, quiz or deck a route names; a shared route carries its payload here. */
 export const routeItem = (route: Route): string | null =>
-  route.view === 'folder'
-    ? route.folderId
+  route.view === 'folder' || route.view === 'sets'
+    ? (route.folderId ?? null)
     : route.view === 'note'
       ? route.noteId
       : route.view === 'quiz'

@@ -101,7 +101,7 @@ export function useAskAi(deps: UseAskAiDeps) {
   // A reply can run for a while: its tools always call the latest app functions, which see sets made since it started.
   const latest = useRef({ saveSet, saveCards, moveSets, addCardsToSet, goTo, deleteSets, showToast });
   latest.current = { saveSet, saveCards, moveSets, addCardsToSet, goTo, deleteSets, showToast };
-  // The sample on screen can be asked about like any set, though it isn't in the library.
+  // The sample on screen can be asked about like any set, though it isn't saved.
   const withTrial = (sets: RecentQuiz[], setId: string | null) => (setId === SAMPLE_ID && !sets.some((s) => s.id === SAMPLE_ID) ? [SAMPLE_SET, ...sets] : sets);
   const assistantTools = useMemo<AppTools>(() => {
     const exists = (id: string) => recentRef.current.some((s) => s.id === id);
@@ -142,7 +142,7 @@ export function useAskAi(deps: UseAskAiDeps) {
       undoCreate: (setId, sourceMarkdown) => {
         const saved = recentRef.current.find((set) => set.id === setId);
         if (!saved || saved.sourceMarkdown !== sourceMarkdown || loadProgress(setId).attempts.length) return false;
-        if (openSetIdRef.current === setId) latest.current.goTo('library');
+        if (openSetIdRef.current === setId) latest.current.goTo('sets');
         latest.current.deleteSets([setId]);
         return true;
       },
@@ -175,7 +175,7 @@ export function useAskAi(deps: UseAskAiDeps) {
     },
     onCreateSet: (cards: CardPair[], title: string) =>
       void saveCards(cards, title).then((id) => {
-        if (id) showToast({ text: `Saved ${cards.length} cards to your library.` });
+        if (id) showToast({ text: `Saved ${cards.length} cards as a set in Study.` });
       }),
     onAddCards: (setId: string, cards: CardPair[]) => void addCardsToSet(setId, cards),
     onSaveNote: (markdown: string) => {

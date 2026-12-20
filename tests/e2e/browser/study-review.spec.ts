@@ -31,11 +31,13 @@ test.beforeEach(async ({ page }) => {
   await silence(page);
 });
 
-test('nothing due shows the empty state and no sidebar badge', async ({ page }) => {
+test('a set not studied yet shows no progress block and no sidebar badge', async ({ page }) => {
   const { setId } = await createSetViaHome(page);
   await page.goto(`/${setHash(setId)}`);
   await goStudy(page);
-  await expect(dueToday(page)).toHaveText('0');
+  await expect(page.locator('.study-source-name')).toBeVisible();
+  // No row of zeros before there is anything to count.
+  await expect(dueToday(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /\d+ due/ })).toHaveCount(0);
 
   // Nothing studied yet: Review explains itself and points to studying, not back to a dashboard.

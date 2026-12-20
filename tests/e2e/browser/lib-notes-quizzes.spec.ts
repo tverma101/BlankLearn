@@ -7,7 +7,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { libraryRegion, noteSource, pickMore } from './helpers';
+import { noteSource, notesRegion, pickMore, setsRegion } from './helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
@@ -231,7 +231,7 @@ test('note: typing capitalises lines and sentences, one undo takes back only the
   await expect(source).toHaveValue(/^All of the Light reactions/);
 });
 
-test('note: edit autosaves across reload, rename shows in the library, folder picker moves it', async ({ page }) => {
+test('note: edit autosaves across reload, rename shows on Notes, folder picker moves it', async ({ page }) => {
   await seedRich(page);
   await page.goto('/#/note/notelib0001');
   await page.getByLabel('Note title').fill('Rich markdown renamed');
@@ -244,34 +244,34 @@ test('note: edit autosaves across reload, rename shows in the library, folder pi
 
   // Move into the nested folder from the note page itself.
   await page.getByLabel('Folder').selectOption('folder002');
-  await page.goto('/#/library');
-  const library = libraryRegion(page);
-  await library.getByRole('button', { name: 'Science folder', exact: true }).click();
-  await expect(library.getByText('Cells inner', { exact: true })).toBeVisible();
-  await library.getByRole('button', { name: 'Cells inner', exact: true }).click();
+  await page.goto('/#/notes');
+  const notes = notesRegion(page);
+  await notes.getByRole('button', { name: 'Science folder', exact: true }).click();
+  await expect(notes.getByText('Cells inner', { exact: true })).toBeVisible();
+  await notes.getByRole('button', { name: 'Cells inner', exact: true }).click();
   await expect(page.getByText('Rich markdown renamed', { exact: true })).toBeVisible();
   await expect(page.getByText('Geography basics', { exact: true })).toHaveCount(0);
 });
 
-test('note: delete removes it with an Undo toast, undo restores it, and library search finds body words', async ({ page }) => {
+test('note: delete removes it with an Undo toast, undo restores it, and search finds body words', async ({ page }) => {
   await seedRich(page);
   await page.goto('/#/note/notee2e0002');
   await expect(page.getByLabel('Note title')).toHaveValue('Geography basics');
   await pickMore(page, 'Geography basics', 'Delete note');
   await expect(page.locator('.toast')).toContainText('Deleted Geography basics.');
-  await page.goto('/#/library');
-  const library = libraryRegion(page);
-  await expect(library.getByText('Geography basics', { exact: true })).toHaveCount(0);
+  await page.goto('/#/notes');
+  const notes = notesRegion(page);
+  await expect(notes.getByText('Geography basics', { exact: true })).toHaveCount(0);
 
-  // Library search looks inside note bodies, not only titles.
-  await page.getByLabel('Search library').fill('downhill');
-  await expect(library.getByText('Geography basics', { exact: true })).toHaveCount(0); // still deleted
-  await page.getByLabel('Search library').fill('');
+  // Search looks inside note bodies, not only titles.
+  await page.getByLabel('Search notes').fill('downhill');
+  await expect(notes.getByText('Geography basics', { exact: true })).toHaveCount(0); // still deleted
+  await page.getByLabel('Search notes').fill('');
 
   await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
-  await expect(library.getByText('Geography basics', { exact: true })).toBeVisible();
-  await page.getByLabel('Search library').fill('downhill');
-  await expect(library.getByText('Geography basics', { exact: true })).toBeVisible();
+  await expect(notes.getByText('Geography basics', { exact: true })).toBeVisible();
+  await page.getByLabel('Search notes').fill('downhill');
+  await expect(notes.getByText('Geography basics', { exact: true })).toBeVisible();
 });
 
 test('note: a seeded note becomes a study set from its own page', async ({ page }) => {
@@ -462,8 +462,8 @@ test('quiz: print sheet carries the questions, CSV download carries prompts and 
   // And the link itself opens the quiz (the payload travels inside it).
   await page.goto(link);
   await expect(page.getByRole('heading', { name: 'Cell quiz' })).toBeVisible();
-  await page.getByRole('button', { name: 'Save to my library' }).click();
-  await expect(page.getByRole('button', { name: 'Saved to your library' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save a copy' }).click();
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
 });
 
 test('quiz: delete asks first, then Undo brings it back', async ({ page }) => {
@@ -476,26 +476,27 @@ test('quiz: delete asks first, then Undo brings it back', async ({ page }) => {
 
   await pickMore(page, 'Cell quiz', 'Delete quiz');
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
-  await page.goto('/#/library');
-  const library = libraryRegion(page);
-  await expect(library.getByText('Cell quiz', { exact: true })).toHaveCount(0);
+  await page.goto('/#/sets');
+  const sets = setsRegion(page);
+  await expect(sets).toBeVisible();
+  await expect(sets.getByText('Cell quiz', { exact: true })).toHaveCount(0);
   await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
-  await expect(library.getByText('Cell quiz', { exact: true })).toBeVisible();
+  await expect(sets.getByText('Cell quiz', { exact: true })).toBeVisible();
 });
 
-/** Library → Add → Quiz, the hand-made path that needs no AI. */
-async function newQuizFromLibrary(page: import('@playwright/test').Page): Promise<void> {
-  await page.goto('/#/library');
+/** Sets and quizzes → Add → Quiz, the hand-made path that needs no AI. */
+async function newQuizByHand(page: import('@playwright/test').Page): Promise<void> {
+  await page.goto('/#/sets');
   const main = page.getByRole('main');
   await main.getByRole('button', { name: 'Add', exact: true }).click();
   await main.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: 'Quiz', exact: true }).click();
 }
 
-// A learner without AI can author a quiz: Library → Add → Quiz opens
+// A learner without AI can author a quiz: Sets and quizzes → Add → Quiz opens
 // the question editor on one empty question, and the saved quiz plays.
 test('quiz: a learner can start a new quiz by hand, without AI', async ({ page }) => {
   await seedRich(page);
-  await newQuizFromLibrary(page);
+  await newQuizByHand(page);
   await expect(page).toHaveURL(/#\/quiz\/[a-z0-9]+$/);
   await expect(page.getByLabel('Quiz title')).toBeVisible();
   await expect(page.getByLabel('Prompt for question 1')).toHaveValue('');
@@ -510,14 +511,14 @@ test('quiz: a learner can start a new quiz by hand, without AI', async ({ page }
   await expect(page.getByLabel('Quiz title')).toHaveValue('Hand-made quiz');
   await expect(page.locator('.quiz-meta')).toContainText('1 question');
 
-  // It is listed in the Library under Quizzes.
+  // It is listed under Quizzes.
   await page.goto('/#/quizzes');
   await expect(page.getByRole('main').getByText('Hand-made quiz')).toBeVisible();
 });
 
 test('titles, quiz questions and flashcards get sentence capitals as they are typed', async ({ page }) => {
   await seedRich(page);
-  await newQuizFromLibrary(page);
+  await newQuizByHand(page);
   const title = page.getByLabel('Quiz title');
   await title.fill('');
   await title.pressSequentially('plants');

@@ -390,7 +390,7 @@ const SET_MODE_ADDRESSES = SET_MODE_IDS.map((mode) => `#/set/<id>/${mode}`).join
 const openScreen: RegisteredTool<{ destination: string }> = {
   name: 'open_screen',
   description:
-    `Open a screen for the learner, or start a study mode on a set: destination is an in-app address such as #/review, #/study, #/games, #/library, #/notes, #/sets, #/quizzes, #/presentations, #/note/<id>, #/quiz/<id>, #/deck/<id> or #/folder/<id>. #/set/<id> is the set's notes and cards; its study modes are ${SET_MODE_ADDRESSES}. A game mode on a set with too few suitable cards reports the shortfall instead of opening; add cards and retry. The learner sees the navigation as an action card; in the full-page chat the screen opens when your reply finishes. Never use it silently instead of answering.`,
+    `Open a screen for the learner, or start a study mode on a set: destination is an in-app address such as #/review, #/study, #/games, #/notes, #/sets, #/quizzes, #/presentations, #/note/<id>, #/quiz/<id>, #/deck/<id> or #/folder/<id>. #/set/<id> is the set's notes and cards; its study modes are ${SET_MODE_ADDRESSES}. A game mode on a set with too few suitable cards reports the shortfall instead of opening; add cards and retry. The learner sees the navigation as an action card; in the full-page chat the screen opens when your reply finishes. Never use it silently instead of answering.`,
   schema: {
     type: 'object',
     properties: {

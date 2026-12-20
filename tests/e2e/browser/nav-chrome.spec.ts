@@ -7,7 +7,7 @@ test.use({ launchOptions: { args: ['--mute-audio'] } });
 const SIDEBAR: Array<[string, RegExp]> = [
   ['Home', /#\/$/],
   ['Study', /#\/study$/],
-  ['Library', /#\/library$/],
+  ['Notes', /#\/notes$/],
   ['Progress', /#\/dashboard$/],
   ['Ask AI', /#\/ask$/],
   ['Settings', /#\/settings$/]
@@ -17,25 +17,26 @@ test('every sidebar item goes to its place and shows active', async ({ page }) =
   await seedGamesLibrary(page);
   await page.goto('/#/');
   for (const [label, url] of SIDEBAR) {
-    // Library carries a count ("Library 10"), so match the label at the start.
     const scope = label === 'Settings' ? page : page.getByRole('navigation', { name: 'Main' });
-    const item = scope.getByRole('button', { name: new RegExp(`^${label}( \\d+)?$`) }).first();
+    const item = scope.getByRole('button', { name: label, exact: true }).first();
     await item.click();
     await expect(page, label).toHaveURL(url);
     await expect(item, `${label} active`).toHaveAttribute('aria-current', 'page');
   }
 });
 
-test('an open set is reached through Library and the breadcrumb, not a floating sidebar item', async ({ page }) => {
+test('an open set is reached through Study and the breadcrumb, not a floating sidebar item', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto(`/#/set/${BIG_SET_ID}/match`);
   const rail = page.getByRole('navigation', { name: 'Main' });
   await expect(rail.getByRole('button', { name: /Botany cards/ })).toHaveCount(0);
-  // A game lights Study, and the breadcrumb leads to the set's own page in Library.
+  // A game lights Study, and so does the set's own page, where the breadcrumb leads.
   await expect(rail.getByRole('button', { name: 'Study', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('button', { name: 'Botany cards' }).click();
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
-  await expect(rail.getByRole('button', { name: /^Library/ })).toHaveAttribute('aria-current', 'page');
+  await expect(rail.getByRole('button', { name: 'Study', exact: true })).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('button', { name: 'Sets and quizzes' }).click();
+  await expect(page).toHaveURL(/#\/sets$/);
 });
 
 test('theme toggle, collapse and expand the rail, and the focus timer', async ({ page }) => {
@@ -118,13 +119,13 @@ test('command palette: "Study with" entries open study modes', async ({ page }) 
 
 test('browser back and forward walk the visited pages', async ({ page }) => {
   await seedGamesLibrary(page);
-  await page.goto('/#/library');
+  await page.goto('/#/notes');
   await page.goto('/#/study');
   await page.goto('/#/games');
   await page.goBack();
   await expect(page).toHaveURL(/#\/study$/);
   await page.goBack();
-  await expect(page).toHaveURL(/#\/library$/);
+  await expect(page).toHaveURL(/#\/notes$/);
   await page.goForward();
   await expect(page).toHaveURL(/#\/study$/);
 });
@@ -132,14 +133,14 @@ test('browser back and forward walk the visited pages', async ({ page }) => {
 test('deep links survive a reload on every main route and page titles update', async ({ page }) => {
   await seedGamesLibrary(page);
   const routes: Array<[string, string]> = [
-    ['#/library', 'Library · BlankLearn'],
     ['#/study', 'Study · BlankLearn'],
-    // The old Games address is Study now; the per-kind addresses are Library filters.
+    // The old Games address is Study now, and the old Library one is Notes.
     ['#/games', 'Study · BlankLearn'],
-    ['#/notes', 'Notes · Library · BlankLearn'],
-    ['#/sets', 'Flashcards · Library · BlankLearn'],
-    ['#/quizzes', 'Quizzes · Library · BlankLearn'],
-    ['#/presentations', 'Presentations · Library · BlankLearn'],
+    ['#/library', 'Notes · BlankLearn'],
+    ['#/notes', 'Notes · BlankLearn'],
+    ['#/sets', 'Sets and quizzes · BlankLearn'],
+    ['#/quizzes', 'Quizzes · BlankLearn'],
+    ['#/presentations', 'Presentations · BlankLearn'],
     ['#/dashboard', 'Progress · BlankLearn'],
     ['#/ask', 'Ask AI · BlankLearn'],
     [`#/set/${BIG_SET_ID}`, 'Botany cards · BlankLearn'],
@@ -162,10 +163,10 @@ test('the Progress tab title matches the Progress screen name', async ({ page })
   await expect(page).toHaveTitle('Progress · BlankLearn');
 });
 
-test('a Library row opens its set, and its Study button leads to each mode', async ({ page }) => {
+test('a row on Sets and quizzes opens its set, and its Study button leads to each mode', async ({ page }) => {
   await seedGamesLibrary(page);
-  await page.goto('/#/library');
-  await page.getByRole('button', { name: /Botany cards/ }).first().click();
+  await page.goto('/#/sets');
+  await page.getByRole('main').getByRole('button', { name: /Botany cards/ }).first().click();
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
   await goStudy(page);
   await studyTile(page, 'Match').click();
@@ -174,7 +175,7 @@ test('a Library row opens its set, and its Study button leads to each mode', asy
 
 test('accessibility smoke: one page title, landmarks and named focus after Tab', async ({ page }) => {
   await seedGamesLibrary(page);
-  const routes = ['#/', '#/library', '#/study', '#/games', '#/notes', '#/sets', '#/quizzes', '#/presentations', `#/set/${BIG_SET_ID}`, `#/note/${NOTE_ID}`, `#/quiz/${QUIZ_ID}`, `#/deck/${DECK_ID}`];
+  const routes = ['#/', '#/study', '#/games', '#/notes', '#/sets', '#/quizzes', '#/presentations', `#/set/${BIG_SET_ID}`, `#/note/${NOTE_ID}`, `#/quiz/${QUIZ_ID}`, `#/deck/${DECK_ID}`];
   // Item pages carry their title in an editable input; every other page has one .page-title heading.
   const titleInput: Record<string, string> = {
     [`#/note/${NOTE_ID}`]: '#note-title-input',
@@ -212,8 +213,8 @@ test.describe('phone chrome', () => {
     await expect(bar.getByRole('button', { name: 'Games', exact: true })).toHaveCount(0);
     await bar.getByRole('button', { name: 'Study', exact: true }).click();
     await expect(page).toHaveURL(/#\/study$/);
-    await bar.getByRole('button', { name: 'Library', exact: true }).click();
-    await expect(page).toHaveURL(/#\/library$/);
+    await bar.getByRole('button', { name: 'Notes', exact: true }).click();
+    await expect(page).toHaveURL(/#\/notes$/);
     await bar.getByRole('button', { name: 'Ask AI', exact: true }).click();
     await expect(page).toHaveURL(/#\/ask$/);
     await bar.getByRole('button', { name: 'More', exact: true }).click();
@@ -263,7 +264,7 @@ test.describe('phone chrome', () => {
 
   test('no page scrolls sideways at phone width', async ({ page }) => {
     await seedGamesLibrary(page);
-    for (const route of ['#/', '#/library', '#/study', '#/games', '#/notes', '#/sets', '#/quizzes', '#/presentations', `#/set/${BIG_SET_ID}`, `#/note/${NOTE_ID}`, `#/quiz/${QUIZ_ID}`, `#/deck/${DECK_ID}`]) {
+    for (const route of ['#/', '#/study', '#/games', '#/notes', '#/sets', '#/quizzes', '#/presentations', `#/set/${BIG_SET_ID}`, `#/note/${NOTE_ID}`, `#/quiz/${QUIZ_ID}`, `#/deck/${DECK_ID}`]) {
       await page.goto(`/${route}`);
       await expectNoHorizontalScroll(page, route);
     }

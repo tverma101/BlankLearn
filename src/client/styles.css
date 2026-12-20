@@ -1026,12 +1026,14 @@ kbd + kbd { margin-left: 2px; }
 .blanks-meter { margin: 0 0 14px; color: var(--blue); }
 .sort-pick { display: inline-flex; align-items: center; gap: 6px; }
 .library-search .sort-pick { margin-left: auto; }
+.library-search .sort-pick + .sort-pick { margin-left: 4px; }
 
 .library .page-title { margin-bottom: 0; }
 .library-row { display: flex; align-items: baseline; gap: 12px; border-bottom: 1px solid var(--line); }
 .library-row .lead { flex: 1; min-width: 0; border-bottom: 0; }
 .library-delete { color: var(--fg-3); font-size: 13px; }
 .library-delete:not(:disabled):hover { color: var(--bad-ink); }
+.pickup-more-row { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .pickup-more { margin-top: 10px; color: var(--fg-2); font-size: 13px; }
 
 /* Card text: blanks in cloze prompts, stars */
@@ -1568,7 +1570,6 @@ textarea.text-input { resize: vertical; }
 .progress-stats dd { margin: 2px 0 0; color: var(--fg); font-size: 22px; font-weight: 600; }
 .progress-stats dd .meta { font-size: 13px; font-weight: 400; }
 .progress-panel .meter { color: var(--ok); margin-bottom: 16px; }
-.progress-panel .exam-plan + .meta { margin-top: 16px; }
 .history { margin: 0 0 16px; }
 .history-bars { display: flex; align-items: flex-end; gap: 4px; height: 56px; margin: 6px 0 0; padding: 0; list-style: none; border-bottom: 1px solid var(--line-strong); }
 .history-bars li { flex: 1 1 0; max-width: 28px; height: 100%; display: flex; align-items: flex-end; }
@@ -2136,7 +2137,6 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .is-icon-rail .wordmark-name,
 .is-icon-rail .nav-label,
 .is-icon-rail .nav-kbd,
-.is-icon-rail .nav-count,
 .is-icon-rail .nav-due-word,
 .is-icon-rail .timer-kind,
 .is-icon-rail .api-text,

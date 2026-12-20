@@ -104,7 +104,7 @@ export type FullBackup = {
 
 const DROPPED_LABELS: Record<string, string> = {
   'blanklearn:v1': 'the open set and unsent draft',
-  'blanklearn:recent:v1': 'the library list (all sets’ notes)',
+  'blanklearn:recent:v1': 'the list of sets (all sets’ notes)',
   'blanklearn:folders:v1': 'folders',
   'blanklearn:notes:v1': 'notes',
   'blanklearn:quizzes:v1': 'quizzes',
@@ -118,8 +118,8 @@ const DROPPED_LABELS: Record<string, string> = {
   'blanklearn:appearance': 'appearance',
   'blanklearn:theme': 'appearance',
   'blanklearn:rail': 'sidebar state',
-  'blanklearn:library-sort': 'library sort order',
-  'blanklearn:library-filter': 'the library type filter',
+  'blanklearn:library-sort': 'the sort order',
+  'blanklearn:library-filter': 'the type filter',
   'blanklearn:pickup-hidden:v1': 'the cleared Pick up list',
   'blanklearn:chat-model:v1': 'the Ask AI model choice',
   'blanklearn:memory:v1': 'memory'
