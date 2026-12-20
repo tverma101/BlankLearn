@@ -18,6 +18,7 @@ import {
   loadPickUpHidden,
   loadRecent,
   mergeRecent,
+  newSetId,
   PICK_UP_HIDDEN_KEY,
   readRecent,
   RECENT_KEY,
@@ -291,14 +292,14 @@ export function useLibrary(deps: UseLibraryDeps) {
 
   /** Save notes as a set without opening it; its id, or null when they can't be one. */
   const saveSet = useCallback(
-    async (markdown: string, folderId?: string | null): Promise<string | null> => {
+    async (markdown: string, folderId?: string | null, newCopy = false): Promise<string | null> => {
       if (!markdown.trim() || byteLength(markdown) > MAX_SOURCE_BYTES) {
         setErrorOperation('upload');
         setError(markdown.trim() ? 'That makes more than 100 KB of notes. Split it into smaller sets.' : 'There is nothing to save yet.');
         return null;
       }
-      const id = idForSource(recentRef.current, markdown);
-      if (recentRef.current.some((item) => item.id === id)) {
+      let id = newCopy ? newSetId() : idForSource(recentRef.current, markdown);
+      if (!newCopy && recentRef.current.some((item) => item.id === id)) {
         if (folderId !== undefined) moveSets([id], folderId);
         return id;
       }
@@ -308,6 +309,7 @@ export function useLibrary(deps: UseLibraryDeps) {
       } catch {
         // Saving never depends on the server: opening the set makes its blanks.
       }
+      while (newCopy && recentRef.current.some((row) => row.id === id || row.legacyId === id)) id = newSetId();
       updateRecent((list) => upsertRecent(list, { id, sourceMarkdown: markdown, difficulty: DEFAULT_DIFFICULTY, blankCount, folderId }, Date.now()));
       return id;
     },
@@ -318,9 +320,9 @@ export function useLibrary(deps: UseLibraryDeps) {
   /** An identical save already running is joined, not duplicated; different saves still run. */
   const savingCards = useRef(new Map<string, Promise<string | null>>());
   const saveCards = useCallback(
-    (pairs: CardPair[], title: string, folderId?: string | null): Promise<string | null> => {
+    (pairs: CardPair[], title: string, folderId?: string | null, newCopy = false): Promise<string | null> => {
       const key = JSON.stringify({ pairs, title, folderId: folderId ?? null });
-      const existing = savingCards.current.get(key);
+      const existing = newCopy ? undefined : savingCards.current.get(key);
       if (existing) return existing;
       const task = (async (): Promise<string | null> => {
         const markdown = notesFromCards(title || 'Imported cards', pairs);
@@ -331,17 +333,20 @@ export function useLibrary(deps: UseLibraryDeps) {
         } catch {
           made = [];
         }
-        const setId = await saveSet(markdown, folderId);
+        const setId = await saveSet(markdown, folderId, newCopy);
         if (!setId) return null;
         // The set keeps at most MAX_CARDS cards; extras past that are dropped on save.
         const missing = fitFreshCards(pairs, new Set(made), made.length).fresh;
         if (missing.length) updateStoredProgress(setId, (p) => ({ ...p, edits: addCards(p.edits, missing) }));
         return setId;
       })();
-      savingCards.current.set(key, task);
-      void task.finally(() => {
-        if (savingCards.current.get(key) === task) savingCards.current.delete(key);
-      });
+      if (!newCopy) {
+        savingCards.current.set(key, task);
+        const release = () => {
+          if (savingCards.current.get(key) === task) savingCards.current.delete(key);
+        };
+        void task.then(release, release);
+      }
       return task;
     },
     [saveSet]

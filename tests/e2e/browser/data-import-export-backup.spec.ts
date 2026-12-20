@@ -226,6 +226,28 @@ test('import: a generated .pdf opened from Home becomes a note with the page tex
   await expect(page.getByLabel('Note body')).toHaveValue(/Plants turn sunlight into sugar/);
 });
 
+test('import: undoing a repeated card import preserves the first set after reload', async ({ page }) => {
+  await silence(page);
+  await page.goto('/#/library');
+  const cardFile = tmpFile('Repeatable cards.tsv', 'Osmosis\twater crosses a membrane\nNADH\tcarries electrons\n');
+  const add = async () => {
+    await page.getByRole('main').getByRole('button', { name: 'Add sources' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Add sources' });
+    await dialog.getByLabel('Source files').setInputFiles(cardFile);
+    await expect(dialog.getByText('1 card set', { exact: true }).first()).toBeVisible();
+    await dialog.getByRole('button', { name: 'Add to library', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  const saved = page.locator('.item-list .lead-title').filter({ hasText: /^Repeatable cards$/ });
+  await add();
+  await expect(saved).toHaveCount(1);
+  await add();
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().click();
+  await expect(saved).toHaveCount(1);
+  await page.reload();
+  await expect(saved).toHaveCount(1);
+});
+
 test('import: a whole class at once lands in the Library, and "Add and study" studies all of it', async ({ page }) => {
   await silence(page);
   await page.goto('/#/library');

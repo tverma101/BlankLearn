@@ -802,7 +802,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               <AddSources
                 folderId={adding.folderId}
                 drop={adding.drop}
-                onSaveCards={saveCards}
+                onSaveCards={(cards, title, folderId) => saveCards(cards, title, folderId, true)}
                 onDeleteSets={deleteSets}
                 onStudy={() => goTo('study')}
                 onAdded={openFolder}

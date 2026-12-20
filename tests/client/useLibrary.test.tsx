@@ -3,6 +3,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readRecent } from '../../src/client/recent';
 import { useLibrary } from '../../src/client/useLibrary';
+import { loadProgress } from '../../src/client/studyStore';
 
 const fetchCards = vi.fn();
 const generateCloze = vi.fn();
@@ -79,5 +80,25 @@ describe('useLibrary saveCards', () => {
     expect(distinctId).toBeTruthy();
     expect(distinctId).not.toBe(firstId);
     expect(readRecent()?.map((row) => row.id).sort()).toEqual([firstId, distinctId].sort());
+  });
+  it('gives repeated Add Sources imports a new ID so undo cannot delete earlier study material', async () => {
+    fetchCards.mockResolvedValue({ cards: [] });
+    const { result } = renderLibrary();
+    const pairs = [{ term: 'Osmosis', definition: 'Water crosses a membrane' }];
+    let original: string | null = null;
+    let copy: string | null = null;
+    await act(async () => { original = await result.current.saveCards(pairs, 'Repeated', null, true); });
+    await act(async () => { copy = await result.current.saveCards(pairs, 'Repeated', 'demo-folder', true); });
+    expect(original).toBeTruthy();
+    expect(copy).toBeTruthy();
+    expect(copy).not.toBe(original);
+    const ids = readRecent()?.map((row) => row.id);
+    expect(ids).toEqual([copy, original]);
+    expect(readRecent()?.find((row) => row.id === original)?.folderId).toBeUndefined();
+    const originalEdits = loadProgress(original!).edits;
+    expect(originalEdits.added?.[0]?.term).toBe('Osmosis');
+    await act(async () => { result.current.deleteSets([copy!]); });
+    expect(readRecent()?.map((row) => row.id)).toEqual([original]);
+    expect(loadProgress(original!).edits).toEqual(originalEdits);
   });
 });
