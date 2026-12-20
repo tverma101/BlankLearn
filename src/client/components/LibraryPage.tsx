@@ -438,6 +438,7 @@ export default function LibraryPage(props: LibraryPageProps) {
         kind: 'set',
         sourceMarkdown: item.set.sourceMarkdown,
         difficulty: item.set.difficulty,
+        cardEdits: loadProgress(item.set.id).edits,
         ...(item.set.overrides ? { overrides: item.set.overrides } : {})
       };
     if (item.kind === 'note' && item.note) return { kind: 'note', title: item.note.title, body: item.note.body };
