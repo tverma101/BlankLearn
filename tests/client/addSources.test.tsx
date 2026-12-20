@@ -263,6 +263,55 @@ describe('Add sources', () => {
     expect(props.toast().text).toBe('1 set is already saved.');
   });
 
+  it('waits for a dropped folder before saving the already-ready sources', async () => {
+    const props = setup();
+    choose(file('terms.csv', 'Osmosis,water moving'));
+    await ready();
+
+    let deliver!: (entries: FileSystemEntry[]) => void;
+    const readEntries = vi.fn()
+      .mockImplementationOnce((callback) => { deliver = callback; })
+      .mockImplementation((callback) => callback([]));
+    const directory = { name: 'Unit 1', isDirectory: true, createReader: () => ({ readEntries }) };
+    fireEvent.drop(screen.getByRole('dialog'), {
+      dataTransfer: { types: ['Files'], files: [], items: [{ webkitGetAsEntry: () => directory }] }
+    });
+    expect(button('Add').disabled).toBe(true);
+    expect(button('Add and study').disabled).toBe(true);
+    expect(props.onSaveCards).not.toHaveBeenCalled();
+
+    deliver([{ name: 'extra.md', isDirectory: false, file: (callback: (f: File) => void) => callback(file('extra.md', 'Extra notes.')) } as unknown as FileSystemEntry]);
+    await ready();
+    expect(rows()).toHaveLength(2);
+    fireEvent.click(button('Add'));
+    await waitFor(() => expect(props.onClose).toHaveBeenCalledOnce());
+    expect(noteStore.all().map((note) => note.title)).toEqual(['extra']);
+  });
+
+  it('blocks new inputs while saving so they cannot disappear with the closing dialog', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const props = setup({
+      onSaveCards: vi.fn(async () => {
+        await pending;
+        return { id: 'set00001', created: true };
+      })
+    });
+    choose(file('terms.csv', 'Osmosis,water moving'));
+    await ready();
+    fireEvent.click(button('Add'));
+    try {
+      expect(button('Choose files').disabled).toBe(true);
+      expect(button('Choose a folder').disabled).toBe(true);
+      expect(button('Paste text').disabled).toBe(true);
+      fireEvent.paste(screen.getByRole('dialog'), { clipboardData: { files: [file('late.md', 'A second note.')] } });
+      expect(rows()).toHaveLength(1);
+    } finally {
+      finish();
+    }
+    await waitFor(() => expect(props.onClose).toHaveBeenCalledOnce());
+  });
+
   it('rolls back a failed save and lets the learner try again', async () => {
     const props = setup({
       onSaveCards: vi.fn(async () => {

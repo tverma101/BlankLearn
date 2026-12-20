@@ -126,6 +126,9 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
   const [pasteTitle, setPasteTitle] = useState('');
   const [paste, setPaste] = useState('');
   const [saving, setSaving] = useState(false);
+  const saveInFlight = useRef(false);
+  const pendingDrops = useRef(0);
+  const [openingDrop, setOpeningDrop] = useState(false);
   const [tooMany, setTooMany] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const files = useRef<HTMLInputElement>(null);
@@ -175,6 +178,7 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
     if (alive.current && queue.current.length) void readQueue();
   };
   const addFiles = (sources: SourceFile[]) => {
+    if (saveInFlight.current) return;
     // A folder hands its files over in any order; pages of notes belong in the order they are numbered.
     const inOrder = [...sources].sort((a, b) => placeName(a).localeCompare(placeName(b), undefined, { numeric: true }));
     const taken = inOrder.slice(0, Math.max(0, MAX_SOURCE_FILES - rows.length));
@@ -185,6 +189,21 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
     void readQueue();
   };
 
+  const openDrop = async (input: FileDrop) => {
+    if (saveInFlight.current) return;
+    pendingDrops.current += 1;
+    setOpeningDrop(true);
+    try {
+      const sources = await droppedFiles(input);
+      if (alive.current) addFiles(sources);
+    } catch {
+      if (alive.current) showToast({ text: "Couldn't open the dropped files." });
+    } finally {
+      pendingDrops.current -= 1;
+      if (alive.current && !pendingDrops.current) setOpeningDrop(false);
+    }
+  };
+
   const firstDrop = useRef(drop);
   useEffect(() => {
     alive.current = true;
@@ -192,7 +211,7 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
     dialog.current?.querySelector<HTMLElement>('[data-first]')?.focus();
     const dropped = firstDrop.current;
     firstDrop.current = undefined;
-    if (dropped) void droppedFiles(dropped).then((list) => alive.current && addFiles(list));
+    if (dropped) void openDrop(dropped);
     return () => {
       alive.current = false;
       for (const controller of controllers.current.values()) controller.abort();
@@ -204,6 +223,7 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
   }, []);
 
   const addPaste = () => {
+    if (saveInFlight.current) return;
     const text = paste.trim();
     if (!text) return;
     const firstLine = text.split('\n')[0]?.replace(/^[#>*\-\s]+/, '').trim() ?? '';
@@ -226,7 +246,9 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
   const studyable = total > pictures;
 
   const save = async (study: boolean) => {
-    if (saving || !total) return;
+    if (saveInFlight.current || pendingDrops.current || reading || !total) return;
+    saveInFlight.current = true;
+    setDragging(false);
     setSaving(true);
     const foldersBefore = new Set(folderStore.all().map((f) => f.id));
     const mediaIds: string[] = [];
@@ -328,7 +350,10 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
       sweepOrphanMediaSoon(mediaIds);
       showToast({ text: "Couldn't add those sources. Nothing was added." });
     } finally {
-      if (!closed && alive.current) setSaving(false);
+      if (!closed && alive.current) {
+        saveInFlight.current = false;
+        setSaving(false);
+      }
     }
   };
 
@@ -339,7 +364,7 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
       return;
     }
     if (event.key !== 'Tab' || !dialog.current) return;
-    const focusable = Array.from(dialog.current.querySelectorAll<HTMLElement>('input:not([tabindex="-1"]), textarea, select, button:not([disabled])'));
+    const focusable = Array.from(dialog.current.querySelectorAll<HTMLElement>('input:not([tabindex="-1"]):not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled)'));
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
     if (event.shiftKey && document.activeElement === first) {
@@ -365,12 +390,13 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
           const pasted = [...event.clipboardData.files];
           if (!pasted.length) return;
           event.preventDefault();
+          if (saveInFlight.current) return;
           addFiles(pickedFiles(pasted.map((file) => (file.name === 'image.png' ? new File([file], 'Pasted picture.png', { type: file.type }) : file))));
         }}
         onDragOver={(event) => {
           if (!Array.from(event.dataTransfer.types).includes('Files')) return;
           event.preventDefault();
-          setDragging(true);
+          if (!saveInFlight.current) setDragging(true);
         }}
         onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setDragging(false)}
         onDrop={(event) => {
@@ -378,7 +404,8 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
           if (!Array.from(event.dataTransfer.types).includes('Files')) return;
           event.preventDefault();
           setDragging(false);
-          void droppedFiles(takeDrop(event.dataTransfer)).then((list) => alive.current && addFiles(list));
+          if (saveInFlight.current) return;
+          void openDrop(takeDrop(event.dataTransfer));
         }}
       >
         <div className="add-sources-head">
@@ -404,13 +431,13 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
             </p>
             <p className="meta">Photos, PDF, Word, PowerPoint, Markdown, text, CSV, Anki or a .zip of them</p>
             <div className="add-drop-actions">
-              <button type="button" className="btn btn-primary" data-first="" onClick={() => files.current?.click()}>
+              <button type="button" className="btn btn-primary" data-first="" disabled={saving} onClick={() => files.current?.click()}>
                 Choose files
               </button>
-              <button type="button" className="btn btn-outline add-folder-button" onClick={() => folder.current?.click()}>
+              <button type="button" className="btn btn-outline add-folder-button" disabled={saving} onClick={() => folder.current?.click()}>
                 Choose a folder
               </button>
-              <button type="button" className="btn btn-outline" aria-expanded={pasting} onClick={() => setPasting((open) => !open)}>
+              <button type="button" className="btn btn-outline" aria-expanded={pasting} disabled={saving} onClick={() => setPasting((open) => !open)}>
                 Paste text
               </button>
             </div>
@@ -422,6 +449,7 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
               tabIndex={-1}
               accept={SOURCE_ACCEPT}
               aria-label="Source files"
+              disabled={saving}
               onChange={(event) => {
                 addFiles(pickedFiles(event.target.files ?? []));
                 event.target.value = '';
@@ -434,6 +462,7 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
               className="sr-only"
               tabIndex={-1}
               aria-label="Source folder"
+              disabled={saving}
               {...{ webkitdirectory: '' }}
               onChange={(event) => {
                 addFiles(pickedFiles(event.target.files ?? []));
@@ -444,10 +473,10 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
 
           {pasting && (
             <div className="add-paste">
-              <input className="text-input" aria-label="Title" placeholder="Title (optional)" maxLength={110} value={pasteTitle} {...autoCapitals} onChange={(event) => setPasteTitle(event.target.value)} />
-              <textarea className="text-input add-paste-text" aria-label="Pasted text" placeholder="Paste notes, an article, a transcript…" autoFocus spellCheck={false} value={paste} onChange={(event) => setPaste(event.target.value)} />
+              <input className="text-input" aria-label="Title" placeholder="Title (optional)" maxLength={110} disabled={saving} value={pasteTitle} {...autoCapitals} onChange={(event) => setPasteTitle(event.target.value)} />
+              <textarea className="text-input add-paste-text" aria-label="Pasted text" placeholder="Paste notes, an article, a transcript…" autoFocus spellCheck={false} disabled={saving} value={paste} onChange={(event) => setPaste(event.target.value)} />
               <div className="add-paste-foot">
-                <button type="button" className="btn btn-outline" disabled={!paste.trim()} onClick={addPaste}>
+                <button type="button" className="btn btn-outline" disabled={saving || !paste.trim()} onClick={addPaste}>
                   Add this text
                 </button>
               </div>
@@ -493,13 +522,13 @@ export default function AddSources({ folderId: startFolder, drop, onSaveCards, o
           <div className="add-sources-foot">
             <FolderPicker value={folderId} onChange={setFolderId} label="Save in" />
             <span className="meta add-count" aria-live="polite">
-              {reading ? `Reading ${rows.filter((row) => row.state === 'reading').length} more…` : total ? itemsText(readyNotes, setCount) : 'Nothing to add yet.'}
+              {saving ? "Adding sources…" : openingDrop ? "Opening dropped files…" : reading ? `Reading ${rows.filter((row) => row.state === 'reading').length} more…` : total ? itemsText(readyNotes, setCount) : 'Nothing to add yet.'}
             </span>
-            <button type="button" className={`btn ${studyable || !total ? 'btn-outline' : 'btn-primary'}`} disabled={!total || reading || saving} onClick={() => void save(false)}>
+            <button type="button" className={`btn ${studyable || !total ? 'btn-outline' : 'btn-primary'}`} disabled={!total || openingDrop || reading || saving} onClick={() => void save(false)}>
               Add
             </button>
             {(studyable || !total) && (
-              <button type="button" className="btn btn-primary" disabled={!total || reading || saving} onClick={() => void save(true)}>
+              <button type="button" className="btn btn-primary" disabled={!total || openingDrop || reading || saving} onClick={() => void save(true)}>
                 Add and study
               </button>
             )}
