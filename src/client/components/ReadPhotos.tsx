@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AiSettings } from '../ai/connections';
 import { useKeys } from '../ai/keyStore';
 import { photoReader, readPhotoText } from '../ai/photoText';
-import { isPhotoOnly, noteStore, type Note } from '../notes';
+import { noteStore, type Note } from '../notes';
 import type { ToastValue } from './Toast';
 import '../styles/sources.css';
 
@@ -54,10 +54,11 @@ export default function ReadPhotos({ notes, ai, onSetUpAi, showToast }: Props) {
       for (let note = queue.shift(); note && !failure && !run.signal.aborted; note = queue.shift()) {
         try {
           const text = await readPhotoText(reader, note.body, run.signal);
-          // Written on or deleted while it was being read: leave the learner's version alone.
+          // A stopped request, replacement photo, or edited note must not receive stale text.
+          if (run.signal.aborted) break;
           const now = noteStore.get(note.id);
           if (!text) blank += 1;
-          else if (now && isPhotoOnly(now)) {
+          else if (now?.body === note.body) {
             const after = `${now.body.trimEnd()}\n\n${text}`;
             added.push({ id: note.id, before: now.body, after });
             noteStore.change(note.id, (n) => ({ ...n, body: after, updatedAt: Math.max(n.updatedAt, at) }));

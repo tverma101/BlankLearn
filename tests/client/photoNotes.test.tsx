@@ -168,6 +168,21 @@ describe('reading the text out', () => {
     expect(screen.getByRole('status').textContent).toMatch(/key/i);
   });
 
+  it('does not write a transcript under a different photo saved during the request', async () => {
+    const board = await photo('Board');
+    const replacement = await picture('Replacement');
+    installAi(() => {
+      noteStore.change(board.id, (n) => ({ ...n, body: replacement }));
+      return 'Text from the previous photo';
+    });
+    const showToast = vi.fn();
+    render(<ReadPhotos notes={[board]} ai={aiWith('gpt-4.1-mini')} onSetUpAi={vi.fn()} showToast={showToast} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Turn into text' }));
+    await screen.findByRole('button', { name: 'Turn into text' });
+    expect(noteStore.get(board.id)!.body).toBe(replacement);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
   it('points to Settings when no model can see pictures, from the photo’s own page', async () => {
     const board = await photo('Board');
     const onSetUpAi = vi.fn();
