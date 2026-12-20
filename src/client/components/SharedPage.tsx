@@ -24,6 +24,8 @@ type Props = {
   onSaveSet: (item: SharedSet) => string;
   /** Open a saved copy: a set's home, note, quiz or presentation page. */
   onOpenItem: (kind: SharedItem['kind'], id: string) => void;
+  /** Study the saved copy of a set: every mode and game is on the Study page. */
+  onStudySet: (id: string) => void;
   onHome: () => void;
 };
 
@@ -40,7 +42,7 @@ function withoutTitleHeading(text: string, title: string): string {
   return heading && heading[1]!.trim() === title ? lines.filter((_, i) => i !== at).join('\n') : text;
 }
 
-export default function SharedPage({ payload, onSaveSet, onOpenItem, onHome }: Props) {
+export default function SharedPage({ payload, onSaveSet, onOpenItem, onStudySet, onHome }: Props) {
   const decoded = useMemo(() => decodeSharePayload(payload), [payload]);
   const cardPreview = useMemo(() => {
     if (!decoded.ok || decoded.item.kind !== 'set' || !decoded.item.cardEdits) return null;
@@ -115,7 +117,7 @@ export default function SharedPage({ payload, onSaveSet, onOpenItem, onHome }: P
       <p className="meta">{meta}</p>
       <p className="meta">
         Anyone with this link can see this {kind}. It isn’t stored anywhere: it arrived inside the link itself. Saving it copies
-        it into your library, under a new id.
+        it into {item.kind === 'note' || item.kind === 'deck' ? 'your Notes' : 'your sets and quizzes'}, under a new id.
       </p>
       {sharedItemHasMedia(item) && <p className="meta">Pictures stored on the sender’s device aren’t included in this link.</p>}
 
@@ -171,7 +173,7 @@ export default function SharedPage({ payload, onSaveSet, onOpenItem, onHome }: P
 
       <div className="shared-actions">
         <button type="button" className="btn btn-primary" disabled={savedId !== null} onClick={() => void save()}>
-          {savedId ? 'Saved to your library' : 'Save to my library'}
+          {savedId ? 'Saved' : 'Save a copy'}
         </button>
         {item.kind === 'set' && (
           <button
@@ -179,7 +181,7 @@ export default function SharedPage({ payload, onSaveSet, onOpenItem, onHome }: P
             className="btn btn-outline"
             onClick={() => {
               const id = save();
-              if (id) onOpenItem('set', id);
+              if (id) onStudySet(id);
             }}
           >
             Study now
@@ -192,7 +194,7 @@ export default function SharedPage({ payload, onSaveSet, onOpenItem, onHome }: P
         )}
         {savedId && (
           <span className="meta" role="status">
-            Saved as a new copy. Your library is unchanged by the link itself.
+            Saved as a new copy. Nothing else you saved has changed.
           </span>
         )}
       </div>

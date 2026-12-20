@@ -108,9 +108,9 @@ export const TOOL_LABELS: Record<string, string> = {
   get_set: 'Read a set',
   get_progress: 'Check your progress',
   get_dashboard: 'Check your progress',
-  list_library: 'Look at your library',
+  list_library: 'Look at what you have saved',
   read_note: 'Read a note',
-  search: 'Search your library',
+  search: 'Search your notes and sets',
   create_set: 'Make a set',
   add_cards: 'Add cards',
   create_notes_set: 'Make a notes set',
@@ -343,7 +343,7 @@ export function resultHref(tool: string, result: unknown, input?: unknown): stri
       if (id(pack.setId)) return `#/set/${pack.setId}`;
       if (id(pack.quizId)) return `#/quiz/${pack.quizId}`;
     }
-    return packs.length ? '#/library' : undefined;
+    return packs.length ? '#/notes' : undefined;
   }
   if (tool === 'create_set' || tool === 'create_notes_set' || tool === 'create_set_from_quiz') return id(r.setId) ? `#/set/${r.setId}` : undefined;
   if (tool === 'add_quiz_questions') return id(r.quizId) ? `#/quiz/${r.quizId}` : id(inp.quizId) ? `#/quiz/${inp.quizId}` : undefined;
@@ -372,10 +372,10 @@ export function resultHref(tool: string, result: unknown, input?: unknown): stri
     const itemId = id(r.id) ?? id(inp.id);
     const folderId = id(r.folderId) ?? id(inp.folderId);
     if (folderId) return `#/folder/${folderId}`;
-    if (kind === 'note') return itemId ? `#/note/${itemId}` : '#/library';
-    if (kind === 'quiz') return itemId ? `#/quiz/${itemId}` : '#/library';
-    if (kind === 'deck') return itemId ? `#/deck/${itemId}` : '#/library';
-    return itemId ? `#/set/${itemId}` : '#/library';
+    if (kind === 'note') return itemId ? `#/note/${itemId}` : '#/notes';
+    if (kind === 'quiz') return itemId ? `#/quiz/${itemId}` : '#/quizzes';
+    if (kind === 'deck') return itemId ? `#/deck/${itemId}` : '#/notes';
+    return itemId ? `#/set/${itemId}` : '#/sets';
   }
   return undefined;
 }

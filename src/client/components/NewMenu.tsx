@@ -5,6 +5,8 @@ import NavIcon from './NavIcon';
 const NewMenuPanel = lazy(() => import('./NewMenuPanel'));
 
 export type NewMenuActions = {
+  /** Add files, a folder or pasted text; absent where the screen does not offer it. */
+  onSources?: () => void;
   onNote: () => void;
   onSet: () => void;
   onFolder: (name: string) => void;

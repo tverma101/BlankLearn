@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { seedLibrary } from './helpers';
+import { SEED, seedLibrary } from './helpers';
 
 /**
  * Navigation for humans: labelled rail on common laptop widths, tooltips in
- * the icon rail, library type chips with counts, five phone tabs with the AI
+ * the icon rail, set and quiz chips with counts, five phone tabs with the AI
  * and More sheets, and breadcrumbs on item pages.
  * Browsers run headless and silent: no audio, no speech.
  */
@@ -36,13 +36,13 @@ test('the rail shows labels at 1280px and icons with tooltips below 1100px', asy
   await stubAudio(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await seedLibrary(page);
-  await page.goto('/#/library');
+  await page.goto('/#/notes');
 
   // At 1280px the rail is labelled: words visible, full-width rail, no icon-rail class.
   const stage = page.locator('.stage');
   await expect(stage).not.toHaveClass(/is-icon-rail/);
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Home' })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Library' })).toContainText('Library');
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Notes' })).toContainText('Notes');
   const railBox = await page.locator('.rail').boundingBox();
   expect(railBox?.width ?? 0).toBeGreaterThan(150);
 
@@ -51,48 +51,40 @@ test('the rail shows labels at 1280px and icons with tooltips below 1100px', asy
   await expect(stage).toHaveClass(/is-icon-rail/);
   const railBox2 = await page.locator('.rail').boundingBox();
   expect(railBox2?.width ?? 0).toBeLessThan(100);
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Library' }).hover();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Notes' }).hover();
   const tip = page.locator('.rail-tip');
   await expect(tip).toBeVisible();
-  await expect(tip).toHaveText('Library');
+  await expect(tip).toHaveText('Notes');
   const tipBox = await tip.boundingBox();
   expect(tipBox).not.toBeNull();
   expect(tipBox!.x).toBeGreaterThan((railBox2?.x ?? 0) + (railBox2?.width ?? 0) - 4);
 });
 
-test('library type chips carry counts, filter by keyboard, and are remembered', async ({ page }) => {
+test('set and quiz chips carry counts and filter by keyboard', async ({ page }) => {
   await stubAudio(page);
   await seedLibrary(page);
-  await page.goto('/#/library');
+  await page.goto('/#/sets');
 
   const tabs = page.getByRole('group', { name: 'Filter by type' });
-  await expect(tabs.getByRole('button', { name: /All 4/ })).toBeVisible();
-  await expect(tabs.getByRole('button', { name: /Notes 2/ })).toBeVisible();
+  await expect(tabs.getByRole('button', { name: /All 2/ })).toBeVisible();
   await expect(tabs.getByRole('button', { name: /Study sets 1/ })).toBeVisible();
   await expect(tabs.getByRole('button', { name: /Quizzes 1/ })).toBeVisible();
 
-  // Keyboard: tab to the Notes chip and press Enter.
-  await tabs.getByRole('button', { name: /Notes 2/ }).focus();
+  // Keyboard: focus the Quizzes chip and press Enter.
+  await tabs.getByRole('button', { name: /Quizzes 1/ }).focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Photosynthesis note')).toBeVisible();
-  await expect(page.getByText('Photosynthesis set', { exact: true })).toHaveCount(0);
-
-  // Remembered per device: after a reload the Notes chip is still the pressed one.
-  await page.reload();
-  await page.goto('/#/library');
-  const tabsAgain = page.getByRole('group', { name: 'Filter by type' });
-  await expect(tabsAgain.getByRole('button', { name: /Notes 2/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('Photosynthesis quiz', { exact: true })).toBeVisible();
   await expect(page.getByText('Photosynthesis set', { exact: true })).toHaveCount(0);
 });
 
-test('the phone bar has Home, Study, Library and Ask AI tabs plus a More sheet', async ({ page }) => {
+test('the phone bar has Home, Study, Notes and Ask AI tabs plus a More sheet', async ({ page }) => {
   await stubAudio(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await seedLibrary(page);
   await page.goto('/#/');
 
   const nav = page.getByRole('navigation', { name: 'Main' });
-  for (const name of ['Home', 'Study', 'Library', 'Ask AI', 'More']) {
+  for (const name of ['Home', 'Study', 'Notes', 'Ask AI', 'More']) {
     await expect(nav.getByRole('button', { name, exact: true })).toBeVisible();
   }
   // Games and Review live on Study; there is no tab of their own.
@@ -122,23 +114,27 @@ test('the phone bar has Home, Study, Library and Ask AI tabs plus a More sheet',
   await expect(page.getByRole('heading', { name: 'Progress', exact: true })).toBeVisible();
 });;
 
-test('a quiz page shows Library, its folder and itself as breadcrumbs; Back still works', async ({ page }) => {
+test('a note shows Notes, its folder and itself as breadcrumbs, a quiz shows Study; Back still works', async ({ page }) => {
   await stubAudio(page);
-  // seedLibrary puts its quiz in the seeded folder (the note crumb path is covered in unit tests).
   await seedLibrary(page, { withFolder: true });
-  await page.goto('/#/quiz/quize2e0001');
-
   const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
-  await expect(crumbs.getByRole('button', { name: 'Library' })).toBeVisible();
-  await expect(crumbs.getByRole('button', { name: 'Science folder' })).toBeVisible();
-  await expect(crumbs).toContainText('Photosynthesis quiz');
 
-  await crumbs.getByRole('button', { name: 'Science folder' }).click();
+  await page.goto(`/#/note/${SEED.noteId}`);
+  await page.getByLabel('Folder', { exact: true }).selectOption(SEED.folderId);
+  await expect(crumbs.getByRole('button', { name: 'Notes' })).toBeVisible();
+  await expect(crumbs).toContainText(SEED.noteTitle);
+  await crumbs.getByRole('button', { name: SEED.folderName }).click();
   await expect(page).toHaveURL(/#\/folder\/folder001$/);
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Science folder');
+  await expect(crumbs).toContainText(SEED.folderName);
 
-  // The browser's Back returns to the quiz, as before.
+  // The browser's Back returns to the note, as before.
   await page.goBack();
-  await expect(page).toHaveURL(/#\/quiz\/quize2e0001$/);
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Photosynthesis quiz');
+  await expect(page).toHaveURL(new RegExp(`#/note/${SEED.noteId}$`));
+  await expect(crumbs).toContainText(SEED.noteTitle);
+
+  await page.goto(`/#/quiz/${SEED.quizId}`);
+  await expect(crumbs.getByRole('button', { name: 'Study', exact: true })).toBeVisible();
+  await expect(crumbs).toContainText(SEED.quizTitle);
+  await crumbs.getByRole('button', { name: 'Sets and quizzes' }).click();
+  await expect(page).toHaveURL(/#\/sets$/);
 });

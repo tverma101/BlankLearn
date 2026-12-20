@@ -3,7 +3,7 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { StudyCard } from '../../src/core/facts';
 import { clientStorage } from '../../src/client/clientStorage';
-import { gameModesReady, modeShortfall } from '../../src/client/games';
+import { gameModesReady, memoryEligible, modeShortfall } from '../../src/client/games';
 import { mergeProgress, progressFrom, type SetProgress } from '../../src/client/studyStore';
 import { assembleEligible } from '../../src/client/assemble';
 import { crosswordEligible } from '../../src/client/crossword';
@@ -68,15 +68,16 @@ describe('per-mode minimums (modeShortfall)', () => {
     expect(modeShortfall('crossword', [pair('stone', 'rock'), pair('notes', 'jottings'), pair('tones', 'sounds')])).toBeNull();
   });
 
-  it('match needs 2 distinct pairs and memory needs 3', () => {
+  it('match needs 2 distinct pairs, and 3 to play with the tiles face down', () => {
     expect(modeShortfall('match', [pair('Cat', 'a pet')])).toBe('Match needs 2 pairs with different terms and definitions; this set has 1');
     expect(modeShortfall('match', two)).toBeNull();
-    expect(modeShortfall('memory', two)).toBe('Memory needs 3 pairs with different terms and definitions; this set has 2');
-    expect(modeShortfall('memory', three)).toBeNull();
+    const asCards = (pairs: ReturnType<typeof pair>[]): StudyCard[] =>
+      pairs.map((p, i) => ({ id: `s${i}`, kind: 'definition', term: p.term, definition: p.definition, context: '', line: i + 1 }));
+    expect(memoryEligible(asCards(two))).toBe(false);
+    expect(memoryEligible(asCards(three))).toBe(true);
     // Duplicate-heavy sets count less: cards sharing a term or a definition
-    // collapse to the usable pairs the Memory deal would keep.
-    const shared = [pair('A', 'x'), pair('B', 'x'), pair('C', 'y')];
-    expect(modeShortfall('memory', shared)).toBe('Memory needs 3 pairs with different terms and definitions; this set has 2');
+    // collapse to the usable pairs the deal would keep.
+    expect(memoryEligible(asCards([pair('A', 'x'), pair('B', 'x'), pair('C', 'y')]))).toBe(false);
   });
 
   it('truefalse needs a full gameEligible round of 4', () => {
@@ -124,7 +125,7 @@ describe('per-mode minimums (modeShortfall)', () => {
   it('ungated modes always open, and gameModesReady lists only ready games', () => {
     for (const mode of ['blanks', 'flashcards', 'learn', 'test', 'recall'] as const) expect(modeShortfall(mode, [])).toBeNull();
     expect(gameModesReady(two)).toEqual(['match']);
-    expect(gameModesReady(four)).toEqual(expect.arrayContaining(['match', 'memory', 'truefalse', 'assemble']));
+    expect(gameModesReady(four)).toEqual(expect.arrayContaining(['match', 'truefalse', 'assemble']));
     expect(gameModesReady(four)).toContain('crossword');
     expect(gameModesReady([])).toEqual([]);
   });

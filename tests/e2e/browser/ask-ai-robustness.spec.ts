@@ -217,7 +217,7 @@ test('closing the dock with its close button, and with Escape, still stops a run
   await resetMock(page);
   await connectMock(page, 'mock-robust-slow');
 
-  await page.goto('/#/library');
+  await page.goto('/#/notes');
   await page.keyboard.press('Control+j');
   const dock = page.locator('.assistant-dock');
   await expect(dock).toBeVisible();
@@ -246,13 +246,13 @@ test('the Ask AI page and dock keep working across navigation, at desktop and ph
   await page.setViewportSize({ width: 1400, height: 900 });
   await connectMock(page, 'mock-text');
 
-  await page.goto('/#/library');
-  await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
+  await page.goto('/#/notes');
+  await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
   await page.keyboard.press('Control+j');
   const dock = page.locator('.assistant-dock');
   await expect(dock).toBeVisible();
   await expect(dock.getByLabel('Message')).toBeVisible();
-  await page.screenshot({ path: 'test-results/ask-robustness/dock-beside-library-1400x900.png' });
+  await page.screenshot({ path: 'test-results/ask-robustness/dock-beside-notes-1400x900.png' });
 
   // Expand the dock to the full page, same conversation.
   await dock.getByRole('button', { name: 'Open full page' }).click();
@@ -261,10 +261,10 @@ test('the Ask AI page and dock keep working across navigation, at desktop and ph
   await expect(page.getByLabel('Message')).toBeVisible();
   await page.screenshot({ path: 'test-results/ask-robustness/ask-page-1400x900.png' });
 
-  // The page's own way back still works: sidebar to Library, sidebar to Ask AI.
+  // The page's own way back still works: sidebar to Notes, sidebar to Ask AI.
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await nav.getByRole('button', { name: 'Library' }).click();
-  await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
+  await nav.getByRole('button', { name: 'Notes' }).click();
+  await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
   await expect(page.locator('.assistant.is-page')).toHaveCount(0);
   await nav.getByRole('button', { name: 'Ask AI' }).click();
   await expect(page.locator('.assistant.is-page')).toBeVisible();
@@ -275,7 +275,7 @@ test('the Ask AI page and dock keep working across navigation, at desktop and ph
   await expectNoHorizontalScroll(page, 'Ask AI page at 390px');
   await page.screenshot({ path: 'test-results/ask-robustness/ask-page-390x844.png' });
 
-  await page.goto('/#/library');
+  await page.goto('/#/notes');
   await page.keyboard.press('Control+j');
   const sheet = page.locator('.assistant-dock');
   await expect(sheet).toBeVisible();

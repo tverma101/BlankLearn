@@ -7,8 +7,8 @@ import { DEFAULT_DIFFICULTY } from './components/BlankLevel';
 import { carryAnswers, hasOverrides } from './blankEdits';
 import { DROPPED_EDITS_NOTICE, useStudySet, type Mode } from './components/StudySet';
 import { focusBlankById, focusFirstRetry, idForSource, wordCount, type KeepAnswers, type View } from './appShared';
-import { byteLength, MAX_SOURCE_BYTES, readNotesFile, withFileTitle } from './readNotes';
-import { canonicalSetId, recordRecentScore, upsertRecent, type RecentQuiz } from './recent';
+import { byteLength, MAX_SOURCE_BYTES } from './readNotes';
+import { canonicalSetId, isSampleTrial, recordRecentScore, upsertRecent, type RecentQuiz } from './recent';
 import { saveSession, type StoredSetAnswers, type loadSession } from './storage';
 import type { Route } from './route';
 import type { LibrarySessionApi } from './useLibrary';
@@ -302,7 +302,7 @@ export function useExerciseSession(deps: UseExerciseSessionDeps) {
       setNotice(null);
       setDraft((current) => (current === text ? '' : current));
       const entry = { id: setId, sourceMarkdown: text, difficulty: level, blankCount: generated.blanks.length, overrides: input.overrides };
-      updateRecent((list) => upsertRecent(list, entry, Date.now()));
+      if (!isSampleTrial(recentRef.current, entry)) updateRecent((list) => upsertRecent(list, entry, Date.now()));
       return true;
     } catch (err) {
       if (epoch !== requestEpoch.current) return false;
@@ -332,9 +332,14 @@ export function useExerciseSession(deps: UseExerciseSessionDeps) {
       if (outgoingId && outgoing && source !== outgoing.sourceMarkdown) {
         const now = Date.now();
         updateRecent((list) =>
-          list.map((item) =>
-            item.id === outgoingId ? { ...item, sourceMarkdown: source, updatedAt: now, score: item.sourceMarkdown === source ? item.score : null } : item
-          )
+          list.some((item) => item.id === outgoingId)
+            ? list.map((item) =>
+                item.id === outgoingId ? { ...item, sourceMarkdown: source, updatedAt: now, score: item.sourceMarkdown === source ? item.score : null } : item
+              )
+            : // The sample isn't saved until it is changed, and this changes it.
+              source.trim() && byteLength(source) <= MAX_SOURCE_BYTES
+              ? upsertRecent(list, { id: outgoingId, sourceMarkdown: source, difficulty: outgoing.difficulty ?? DEFAULT_DIFFICULTY, blankCount: 0 }, now)
+              : list
         );
       }
       if (outgoing && exerciseRef.current) {
@@ -376,27 +381,6 @@ export function useExerciseSession(deps: UseExerciseSessionDeps) {
         activeSetIdRef.current ?? undefined
       ),
     [generationInput, handleGenerate, source, difficulty]
-  );
-
-  const handleNotesFile = useCallback(
-    async (file: File | undefined) => {
-      if (!file) return;
-      const slow = /\.(pdf|docx)$/i.test(file.name);
-      if (slow) setNotice(`Reading ${file.name}…`);
-      const result = await readNotesFile(file);
-      if (slow) setNotice(null);
-      if ('error' in result) {
-        setErrorOperation('upload');
-        setError(result.error);
-        return;
-      }
-      const text = withFileTitle(result.text, file.name);
-      // Into the box, after whatever is there: what it becomes is the learner's call.
-      setError(null);
-      setDraft((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
-      document.getElementById('feedback-input')?.focus();
-    },
-    []
   );
 
   const sessionApi: LibrarySessionApi = {
@@ -503,7 +487,6 @@ export function useExerciseSession(deps: UseExerciseSessionDeps) {
     handleGenerate,
     startQuiz,
     regenerateOpenSet,
-    handleNotesFile,
     internals: { generateAbort, gradeAbort, requestEpoch, lastGenerate, prevGradeRef, justGraded, pendingRetryFocus, exerciseRef, generationInputRef, activeSetIdRef, answersRef, answersBySetRef, studyRef, latestOpenSource }
   };
 }

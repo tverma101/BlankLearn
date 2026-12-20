@@ -195,7 +195,7 @@ describe('import capacity', () => {
     const backup = JSON.stringify({ format: BACKUP_FORMAT, title: 'Two', sourceMarkdown: '# Two', difficulty: 45, edits: {}, cards: [{ term: 'A', definition: 'first' }, { term: 'B', definition: 'second' }] });
     const file = new File([backup], 'two.blanklearn.json', { type: 'application/json' });
     fireEvent.change(screen.getByLabelText('Cards file'), { target: { files: [file] } });
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('This backup has 2 cards but the set has room for 1. Import it as a new set from the Library instead.'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('This backup has 2 cards but the set has room for 1. Import it as a new set from Sets and quizzes instead.'));
     expect(onImport).not.toHaveBeenCalled();
     // Pasting rows instead clears the file's message.
     fireEvent.change(box(), { target: { value: rows(1) } });
@@ -264,7 +264,7 @@ describe('import files from other apps (#283)', () => {
     expect(groups[1].cards[0]).toEqual({ term: 'The ______ produces NADH.', definition: 'Krebs cycle · Anaerobic steps first.' });
   });
 
-  it('flattens an Anki deck into the set being edited when there is no library import', async () => {
+  it('flattens an Anki deck into the set being edited when it cannot make sets', async () => {
     const onImport = vi.fn();
     render(<ImportPanel actionLabel={(n) => `Add ${n} cards`} onImport={onImport} onCancel={() => {}} />);
     openFixture('anki-bio.apkg');
@@ -286,7 +286,7 @@ describe('import files from other apps (#283)', () => {
     cleanup();
     render(<ImportPanel actionLabel={(n) => `Add ${n} cards`} onImport={() => {}} onCancel={() => {}} />);
     openFixture('obsidian-vault.zip');
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('imports as notes from the Library'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('imports as notes from Sets and quizzes'));
   });
 
   it('refuses a malformed .apkg with a readable message', async () => {

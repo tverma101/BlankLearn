@@ -13,7 +13,7 @@ import { z } from 'zod';
 import type { StudyCard } from '../../core/facts';
 import { isDue } from '../../core/review';
 import { validExamCapacity, validExamDate, MAX_EXAM_CAPACITY } from '../exam';
-import { noteMarkdown, noteTitle } from '../notes';
+import { isPhotoOnly, noteMarkdown, noteTitle } from '../notes';
 import { dueQuizQuestions, type Quiz } from '../quizzes';
 import { activeReviewItems, inactiveReviewCardIds } from '../progress';
 import type { RegisteredTool, ToolContext } from './tools';
@@ -327,6 +327,7 @@ const createSetFromNote: RegisteredTool<{ noteId: string; folderId?: string }> =
     if (!note) throw new Error(`No saved note has the id ${noteId}. Call list_library for ids.`);
     const markdown = noteMarkdown(note);
     if (!markdown.trim()) throw new Error('That note is empty, so no set can be made from it yet.');
+    if (isPhotoOnly(note)) throw new Error('That note is only a picture. Look at it with read_note, then make cards from what it shows with create_set.');
     const existing = context.sets().find((s) => s.sourceMarkdown === markdown);
     if (existing) {
       context.linkNoteToSet?.(note.id, existing.id);
@@ -389,7 +390,7 @@ const SET_MODE_ADDRESSES = SET_MODE_IDS.map((mode) => `#/set/<id>/${mode}`).join
 const openScreen: RegisteredTool<{ destination: string }> = {
   name: 'open_screen',
   description:
-    `Open a screen for the learner, or start a study mode on a set: destination is an in-app address such as #/review, #/study, #/games, #/library, #/notes, #/sets, #/quizzes, #/presentations, #/note/<id>, #/quiz/<id>, #/deck/<id> or #/folder/<id>. #/set/<id> is the set home; its modes are ${SET_MODE_ADDRESSES}. A game mode on a set with too few suitable cards reports the shortfall instead of opening; add cards and retry. The learner sees the navigation as an action card; in the full-page chat the screen opens when your reply finishes. Never use it silently instead of answering.`,
+    `Open a screen for the learner, or start a study mode on a set: destination is an in-app address such as #/review, #/study, #/games, #/notes, #/sets, #/quizzes, #/presentations, #/note/<id>, #/quiz/<id>, #/deck/<id> or #/folder/<id>. #/set/<id> is the set's notes and cards; its study modes are ${SET_MODE_ADDRESSES}. A game mode on a set with too few suitable cards reports the shortfall instead of opening; add cards and retry. The learner sees the navigation as an action card; in the full-page chat the screen opens when your reply finishes. Never use it silently instead of answering.`,
   schema: {
     type: 'object',
     properties: {
@@ -403,7 +404,9 @@ const openScreen: RegisteredTool<{ destination: string }> = {
   handler: async ({ destination }, context) => {
     const href = destination;
     const parts = href.replace(/^#\//, '').split('/').filter(Boolean);
-    const [head, id, mode] = parts;
+    const [head, id, address] = parts;
+    // "/memory" is Match with its tiles face down.
+    const mode = address === 'memory' ? 'match' : address;
     const known =
       head === 'set'
         ? context.sets().some((s) => s.id === id)

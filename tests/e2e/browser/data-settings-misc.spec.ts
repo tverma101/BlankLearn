@@ -329,9 +329,9 @@ test('misc: the focus timer counts down and stops; the command palette jumps; th
   await page.keyboard.press('Control+K');
   const palette = page.getByRole('dialog', { name: 'Go to' });
   await expect(palette).toBeVisible();
-  await palette.getByLabel('Go to').fill('Library');
+  await palette.getByLabel('Go to').fill('Notes');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/#\/library$/);
+  await expect(page).toHaveURL(/#\/notes$/);
   await page.keyboard.press('Control+K');
   await expect(page.getByRole('dialog', { name: 'Go to' })).toBeVisible();
   await page.keyboard.press('Escape');

@@ -16,7 +16,6 @@ function sidebarProps(overrides: Partial<SidebarProps> = {}): SidebarProps {
     iconRail: true,
     folders: [],
     itemId: null,
-    recent: [],
     totalDue: 0,
     reviewOpen: false,
     showSet: false,
@@ -27,8 +26,6 @@ function sidebarProps(overrides: Partial<SidebarProps> = {}): SidebarProps {
     newDeck: vi.fn(),
     newSet: vi.fn(),
     newFolder: vi.fn(),
-    notes: [],
-    quizzes: [],
     openSettings: vi.fn(),
     setPaletteOpen: vi.fn(),
     goTo: vi.fn(),
@@ -86,26 +83,26 @@ describe('icon rail tooltips', () => {
 });
 
 describe('the active rail button inside restored folder cycles (W3-10)', () => {
-  it('does not mark Library active for a cycle member shown at the top level', () => {
+  it('does not mark Notes active for a cycle member shown at the top level', () => {
     const alpha = { id: 'folderaa1', name: 'Alpha', color: 'cobalt' as const, parentId: 'folderbb1', createdAt: 1, updatedAt: 1 };
     const beta = { id: 'folderbb1', name: 'Beta', color: 'cobalt' as const, parentId: 'folderaa1', createdAt: 1, updatedAt: 1 };
     const child = { id: 'folderaa2', name: 'Child', color: 'cobalt' as const, parentId: 'folderaa1', createdAt: 1, updatedAt: 1 };
     const { unmount } = render(<Sidebar {...sidebarProps({ view: 'folder', itemId: alpha.id, folders: [alpha, beta, child], iconRail: false })} />);
-    // Alpha's effective parent is the top level, so Library is not its parent view.
-    expect(screen.getByRole('button', { name: 'Library' }).getAttribute('aria-current')).toBeNull();
+    // Alpha's effective parent is the top level, so Notes is not its parent view.
+    expect(screen.getByRole('button', { name: 'Notes' }).getAttribute('aria-current')).toBeNull();
     unmount();
-    // A folder genuinely inside Alpha still marks Library active.
+    // A folder genuinely inside Alpha still marks Notes active.
     render(<Sidebar {...sidebarProps({ view: 'folder', itemId: child.id, folders: [alpha, beta, child], iconRail: false })} />);
-    expect(screen.getByRole('button', { name: 'Library' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('button', { name: 'Notes' }).getAttribute('aria-current')).toBe('page');
   });
 });
 
 describe('the phone bottom bar', () => {
-  it('has Home, Study, Library and Ask AI tabs; More opens a sheet that closes with Escape and gives focus back', async () => {
+  it('has Home, Study, Notes and Ask AI tabs; More opens a sheet that closes with Escape and gives focus back', async () => {
     const props = sidebarProps({ phoneBar: true });
     render(<Sidebar {...props} />);
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    for (const name of ['Home', 'Study', 'Library', 'Ask AI', 'More']) {
+    for (const name of ['Home', 'Study', 'Notes', 'Ask AI', 'More']) {
       expect(within(nav).getByRole('button', { name })).toBeTruthy();
     }
     expect(within(nav).queryByRole('button', { name: 'Review' })).toBeNull();
@@ -113,8 +110,8 @@ describe('the phone bottom bar', () => {
     expect(within(nav).queryByRole('button', { name: 'Progress' })).toBeNull();
     expect(within(nav).queryByRole('button', { name: 'Make with AI' })).toBeNull();
 
-    // The More sheet carries the rest: Progress, Settings and Go to…. Review is on Study, and the
-    // per-type lists are filters on Library, so neither has a button of its own.
+    // The More sheet carries the rest: Progress, Settings and Go to…. Review and the sets
+    // and quizzes are on Study, and presentations on Notes, so none has a button of its own.
     const moreTab = within(nav).getByRole('button', { name: 'More' });
     fireEvent.click(moreTab);
     const moreSheet = screen.getByRole('dialog', { name: 'More' });
@@ -170,11 +167,11 @@ describe('item page breadcrumbs', () => {
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
   });
 
-  it('shows Library › Folder › Note on a note page, and every crumb leads somewhere', async () => {
+  it('shows Notes › Folder › Note on a note page, and every crumb leads somewhere', async () => {
     window.history.replaceState(null, '', '#/note/notee2e0001');
     render(<App />);
     const crumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' });
-    expect(within(crumbs).getByRole('button', { name: 'Library' })).toBeTruthy();
+    expect(within(crumbs).getByRole('button', { name: 'Notes' })).toBeTruthy();
     expect(within(crumbs).getByRole('button', { name: 'Science folder' })).toBeTruthy();
     expect(crumbs.textContent).toContain('Photosynthesis note');
     expect(window.location.hash).toBe('#/note/notee2e0001');
@@ -187,22 +184,21 @@ describe('item page breadcrumbs', () => {
     expect(screen.getByText('Photosynthesis note')).toBeTruthy();
   });
 
-  it('shows the same way back on quiz and presentation pages', async () => {
+  it('shows the way back on quiz pages through Study, and on presentation pages through Notes', async () => {
     window.history.replaceState(null, '', '#/quiz/quize2e0001');
     const first = render(<App />);
     const quizCrumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' });
-    expect(within(quizCrumbs).getByRole('button', { name: 'Library' })).toBeTruthy();
-    expect(within(quizCrumbs).getByRole('button', { name: 'Science folder' })).toBeTruthy();
+    expect(within(quizCrumbs).getAllByRole('button').map((crumb) => crumb.textContent)).toEqual(['Study', 'Sets and quizzes']);
     expect(quizCrumbs.textContent).toContain('Photosynthesis quiz');
     first.unmount();
 
     window.history.replaceState(null, '', '#/deck/deck000001');
     render(<App />);
     const deckCrumbs = await screen.findByRole('navigation', { name: 'Breadcrumb' });
-    expect(within(deckCrumbs).getByRole('button', { name: 'Library' })).toBeTruthy();
+    expect(within(deckCrumbs).getByRole('button', { name: 'Notes' })).toBeTruthy();
     expect(within(deckCrumbs).getByRole('button', { name: 'Science folder' })).toBeTruthy();
     expect(deckCrumbs.textContent).toContain('Sunlight slides');
-    fireEvent.click(within(deckCrumbs).getByRole('button', { name: 'Library' }));
-    expect(window.location.hash).toBe('#/library');
+    fireEvent.click(within(deckCrumbs).getByRole('button', { name: 'Notes' }));
+    expect(window.location.hash).toBe('#/notes');
   });
 });

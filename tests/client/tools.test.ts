@@ -585,16 +585,17 @@ describe('study tools (screen parity)', () => {
   it('open_screen to a game mode reports the shortfall instead of opening, until the set can field it', async () => {
     const twoCards = SAMPLE_CARDS.slice(0, 2);
     const thin = context({ cards: vi.fn(async () => twoCards), openRoute: vi.fn(() => true) });
-    const refused = (await runTool('open_screen', { destination: `#/set/${SAMPLE.id}/memory` }, thin)) as Record<string, any>;
-    expect(refused.error).toContain('Memory needs 3 pairs with different terms and definitions; this set has 2');
+    const refused = (await runTool('open_screen', { destination: `#/set/${SAMPLE.id}/truefalse` }, thin)) as Record<string, any>;
+    expect(refused.error).toContain('True or false needs 4 cards with different terms and definitions; this set has 2');
     expect(refused.error).toContain('add_cards');
     expect(thin.openRoute).not.toHaveBeenCalled();
     // Ungated modes still open on the same thin set.
     expect(await runTool('open_screen', { destination: `#/set/${SAMPLE.id}/learn` }, thin)).toMatchObject({ href: `#/set/${SAMPLE.id}/learn` });
     // And match, which needs only 2 pairs, opens too.
     expect(await runTool('open_screen', { destination: `#/set/${SAMPLE.id}/match` }, thin)).toMatchObject({ href: `#/set/${SAMPLE.id}/match` });
-    // Once the set can field the game, memory opens.
+    // Once the set can field the game, it opens; so does the old Memory address (Match, tiles face down).
     const rich = context({ openRoute: vi.fn(() => true) });
+    expect(await runTool('open_screen', { destination: `#/set/${SAMPLE.id}/truefalse` }, rich)).toMatchObject({ href: `#/set/${SAMPLE.id}/truefalse` });
     expect(await runTool('open_screen', { destination: `#/set/${SAMPLE.id}/memory` }, rich)).toMatchObject({ href: `#/set/${SAMPLE.id}/memory` });
   });
 
@@ -619,10 +620,10 @@ describe('study tools (screen parity)', () => {
       },
       ctx
     )) as Record<string, any>;
-    expect(big.modesReady).toEqual(expect.arrayContaining(['match', 'memory', 'crossword', 'truefalse', 'assemble']));
+    expect(big.modesReady).toEqual(expect.arrayContaining(['match', 'crossword', 'truefalse', 'assemble']));
     const fromNotes = (await runTool('create_notes_set', { markdown: SAMPLE_MARKDOWN }, ctx)) as Record<string, any>;
     expect(fromNotes.setId).toBe('n07e5');
-    expect(fromNotes.modesReady).toContain('memory');
+    expect(fromNotes.modesReady).toContain('match');
   });
 
   it('create_note returns the existing note for an identical save instead of a duplicate', async () => {
@@ -856,6 +857,6 @@ describe('more AI tools', () => {
     expect(tool).toBeDefined();
     for (const mode of SET_MODE_IDS) expect(tool!.description).toContain(`#/set/<id>/${mode}`);
     expect(tool!.description).toContain('#/deck/<id>');
-    expect(tool!.description).toContain('#/set/<id> is the set home');
+    expect(tool!.description).toContain("#/set/<id> is the set's notes and cards");
   });
 });

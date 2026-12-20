@@ -432,6 +432,7 @@ kbd + kbd { margin-left: 2px; }
 .rail-nav .nav-item, .nav-item-foot { justify-content: flex-start; gap: 8px; }
 .nav-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-icon { flex: none; color: var(--fg-3); }
+.btn-primary .nav-icon { color: inherit; }
 .nav-item:hover .nav-icon, .nav-item.is-active .nav-icon { color: var(--fg); }
 .nav-item.is-active .nav-icon { color: var(--blue); }
 /* The nav scrolls, which clips an outside ring to two stray lines above and below the item: draw it inside. */
@@ -1025,12 +1026,14 @@ kbd + kbd { margin-left: 2px; }
 .blanks-meter { margin: 0 0 14px; color: var(--blue); }
 .sort-pick { display: inline-flex; align-items: center; gap: 6px; }
 .library-search .sort-pick { margin-left: auto; }
+.library-search .sort-pick + .sort-pick { margin-left: 4px; }
 
 .library .page-title { margin-bottom: 0; }
 .library-row { display: flex; align-items: baseline; gap: 12px; border-bottom: 1px solid var(--line); }
 .library-row .lead { flex: 1; min-width: 0; border-bottom: 0; }
 .library-delete { color: var(--fg-3); font-size: 13px; }
 .library-delete:not(:disabled):hover { color: var(--bad-ink); }
+.pickup-more-row { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .pickup-more { margin-top: 10px; color: var(--fg-2); font-size: 13px; }
 
 /* Card text: blanks in cloze prompts, stars */
@@ -1310,7 +1313,9 @@ kbd + kbd { margin-left: 2px; }
 
 .match-intro { display: flex; flex-direction: column; gap: 12px; }
 .match-game { display: flex; flex-direction: column; gap: 12px; }
-.match-bar { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.match-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.match-standing { display: inline-flex; align-items: baseline; gap: 10px; }
+.match-next { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .match-time { font-variant-numeric: tabular-nums; font-size: 34px; }
 .match-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .match-tile {
@@ -1329,11 +1334,20 @@ kbd + kbd { margin-left: 2px; }
   cursor: pointer;
   transition: opacity 200ms ease, transform 120ms ease, box-shadow 120ms ease;
 }
-.match-tile.is-term { font-weight: 600; font-size: 15px; }
+.match-tile.is-term { font-weight: 600; font-size: 15px; background: color-mix(in srgb, var(--amber) 11%, var(--card)); }
 .match-tile:hover { box-shadow: inset 0 0 0 1px var(--fg-2); }
 .match-tile.is-selected { box-shadow: inset 0 0 0 2px var(--blue); background: var(--accent-soft); }
 .match-tile.is-wrong { box-shadow: inset 0 0 0 2px var(--bad); background: var(--bad-bg); animation: shake 300ms ease; }
 .match-tile.is-gone { opacity: 0; transform: scale(0.96); pointer-events: none; }
+/* On a computer the board fills the window, so the tiles are as big as they can be. */
+@media (min-width: 901px) {
+  .main:has(> .match-game, > .memory-game) { min-height: max(600px, calc(100dvh - 10px)); padding-bottom: 16px; }
+  .main.is-game:has(> .match-game, > .memory-game) > * { max-width: 1440px; }
+  .main > .match-game, .main > .memory-game { flex: 1 0 auto; }
+  .match-grid, .memory-grid { flex: 1 0 auto; grid-auto-rows: minmax(min-content, 1fr); }
+  .match-tile { padding: 16px 20px; font-size: clamp(15px, 1.2vw, 19px); line-height: 1.4; text-wrap: balance; }
+  .match-tile.is-term { font-size: clamp(19px, 1.7vw, 27px); letter-spacing: -0.01em; }
+}
 @keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 
 /* ── Card games: shared bar, options and feedback ─────────────────── */
@@ -1470,6 +1484,10 @@ kbd + kbd { margin-left: 2px; }
      word boundaries and stay far shorter. */
   .match-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .match-tile { min-height: 72px; padding: 8px; font-size: 13px; }
+  /* One row of controls: the arrow beside the title already leaves the game. */
+  .match-exit { display: none; }
+  .match-bar .game-bar-actions { flex-wrap: wrap; gap: 4px; }
+  .match-bar .game-bar-actions :is(.btn, .seg-item) { padding-inline: 9px; }
   .game-options { grid-template-columns: minmax(0, 1fr); }
   .match { grid-template-columns: minmax(0, 1fr); }
   .q-body, .q-feedback, .q-close { margin-left: 0; }
@@ -2099,13 +2117,6 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .as-plus { flex: none; }
 .as-plus-btn { width: 28px; height: 28px; padding: 0; border: 0; background: transparent; color: var(--fg-2); font: 400 20px/1 var(--font-body); cursor: pointer; }
 .as-plus-btn:hover, .as-plus-btn[aria-expanded="true"] { color: var(--fg); background: var(--card-strong); }
-/* The + and / menus open upward over the log, the width of the composer. */
-.as-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 5; max-height: 280px; overflow-y: auto; margin: 0; padding: 4px; list-style: none; background: var(--stage); box-shadow: inset 0 0 0 1px var(--line-strong), 0 8px 24px rgba(0, 0, 0, 0.18); }
-.as-menu-item { display: flex; width: 100%; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 8px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
-.as-menu-item:hover, .as-menu-item:focus-visible, .as-menu-item.is-active { background: var(--card-strong); outline: none; }
-.as-menu-label { font-size: 13px; font-weight: 600; }
-.as-menu-hint { font-size: 12px; color: var(--fg-3); }
-.as-menu-empty { padding: 6px 8px; font-size: 13px; color: var(--fg-3); }
 .nav-kbd { font-size: 11px; }
 /* With room to spare, Ask AI sits beside the page instead of over it. */
 @media (min-width: 1180px) {
@@ -2126,7 +2137,6 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .is-icon-rail .wordmark-name,
 .is-icon-rail .nav-label,
 .is-icon-rail .nav-kbd,
-.is-icon-rail .nav-count,
 .is-icon-rail .nav-due-word,
 .is-icon-rail .timer-kind,
 .is-icon-rail .api-text,
@@ -2255,8 +2265,7 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .combo-option:has(.combo-badges) { flex-wrap: wrap; row-gap: 4px; }
 .combo-label { min-width: 0; overflow-wrap: anywhere; }
 .combo-badges { flex-wrap: wrap; }
-/* In the chat bar, the model list spans the whole bar so it never runs off screen. */
-.as-bar { position: relative; }
+/* In the chat bar, the model list spans the whole composer so it never runs off screen. */
 .as-bar .model-combo { position: static; }
 .as-bar .model-combo .combo-list { left: 0; right: 0; width: auto; max-width: none; }
 .as-bar .model-combo .combo-caret { position: static; margin-left: -18px; width: 18px; }
@@ -2455,7 +2464,7 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
   background: var(--inset);
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--fg);
-  font: 15px/1.6 var(--font-body);
+  font: clamp(17px, 1.2vw, 20px)/1.65 var(--font-body);
   resize: vertical;
 }
 .recall-input:focus { outline: none; box-shadow: inset 0 0 0 2px var(--focus); }
@@ -2472,10 +2481,13 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .recall-section:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .recall-section.is-whole .recall-section-title { font-weight: 600; }
 .recall-section .meta { flex: none; }
-.recall-read { max-height: min(60vh, 560px); overflow-y: auto; padding: 4px 16px; background: var(--stage); box-shadow: inset 0 0 0 1px var(--line); overflow-wrap: anywhere; }
+.recall-read { padding: 12px 28px; background: var(--stage); box-shadow: inset 0 0 0 1px var(--line); overflow-wrap: anywhere; }
+.recall-read-text { max-width: 92ch; margin: 0 auto; font-size: clamp(17px, 1.25vw, 21px); line-height: 1.7; }
+.recall-read-text :is(h1, h2, h3, h4, h5, h6) { margin: 1.3em 0 0.4em; font-size: 1.15em; line-height: 1.3; }
+.recall-read-text > :first-child > :first-child { margin-top: 0.4em; }
 .recall-read:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.recall-left { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.recall-left li { padding: 10px 12px; background: var(--stage); box-shadow: inset 3px 0 0 var(--coral); overflow-wrap: anywhere; }
+.recall-left { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-content: start; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: clamp(16px, 1.15vw, 19px); line-height: 1.6; }
+.recall-left li { padding: 14px 18px; background: var(--stage); box-shadow: inset 3px 0 0 var(--coral); overflow-wrap: anywhere; }
 .recall-left li p { display: inline; margin: 0; }
 .recall-hits li.is-new { box-shadow: inset 0 0 0 1.5px var(--coral); }
 .recall-meter { color: var(--coral); }
@@ -2489,18 +2501,22 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .ai-verdict-head label { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .ai-verdict-head select { font: inherit; color: var(--fg); background: var(--inset); border: 0; padding: 3px 6px; }
 .ai-evidence { color: var(--fg-2); font-size: 13px; }
-/* The typing step uses the whole main pane: full width beside the rail, and the text fills the window's height. */
-.main:has(.recall.is-typing) > * { max-width: none; }
-.recall.is-typing { gap: 10px; padding: 18px 24px 20px; }
+/* Reading, typing, writing and re-reading use the whole main pane: full width beside the rail, and the text fills the window's height. */
+.main:has(.recall.is-full) > * { max-width: none; }
+.recall.is-full { gap: 12px; padding: 18px 24px 20px; }
 .to-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 24px; }
 .to-head-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .to-head-text .meta { margin: 0; }
+.to-head-text .meta .btn-link { min-height: 0; padding: 0; font-size: inherit; }
 .to-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
 .type-over { position: relative; cursor: text; }
 @media (min-width: 901px) {
   /* Beside the rail the page stops at the window's bottom edge and the text takes whatever height is left. */
-  .main:has(.recall.is-typing) { height: max(560px, calc(100dvh - 10px)); padding-bottom: 16px; }
-  .main > .recall.is-typing { flex: 1 1 0; min-height: 0; }
+  .main:has(.recall.is-full) { height: max(560px, calc(100dvh - 10px)); padding-bottom: 16px; }
+  .main > .recall.is-full { flex: 1 1 0; min-height: 0; }
+  .recall.is-full > :is(.recall-read, .recall-left) { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .recall.is-full > .recall-input { flex: 1 1 0; min-height: 120px; resize: none; }
+  .recall.is-full > .ai-check { flex: 0 1 auto; min-height: 0; max-height: 60%; overflow-y: auto; }
   .recall.is-typing .type-over { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; }
   .recall.is-typing .to-text { flex: 1 1 0; height: auto; min-height: 0; }
 }
@@ -2529,8 +2545,22 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .to-hint span { padding: 8px 14px; background: var(--coral); color: #111; font: 600 13px/1.3 var(--font-body); }
 @media (max-width: 600px) {
   .to-text { padding: 14px; font-size: 17px; }
-  .recall.is-typing { padding: 14px 16px 16px; }
+  .recall-read { padding: 4px 14px; }
+  .recall.is-full { padding: 14px 16px 16px; }
   .to-head-actions { width: 100%; justify-content: space-between; }
+}
+/* Small screens: the notes run down the page and the buttons stay in reach at the bottom. */
+@media (max-width: 900px) {
+  .recall.is-full:not(.is-typing) > .to-head { display: contents; }
+  .recall.is-full:not(.is-typing) .to-head-actions { position: sticky; bottom: 0; z-index: 2; order: 1; width: auto; margin: 0 -16px -16px; padding: 10px 16px; background: var(--card); border-top: 1px solid var(--line); }
+  .recall.is-full:not(.is-typing) .to-head-actions > .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+  .recall.is-full .recall-input { min-height: 44dvh; }
+}
+@media (max-width: 640px) {
+  /* Clear of the bottom navigation. */
+  .recall.is-full:not(.is-typing) .to-head-actions { bottom: calc(58px + env(safe-area-inset-bottom)); gap: 8px; }
+  .recall.is-full:not(.is-typing) .to-head-actions > .btn { padding-inline: 10px; font-size: 13px; }
+  .recall.is-full:not(.is-typing) .to-head-actions > .meta { display: none; }
 }
 
 .media-frame { position: relative; display: inline-block; max-width: 100%; vertical-align: top; }

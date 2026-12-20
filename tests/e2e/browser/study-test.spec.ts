@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectNoHorizontalScroll } from './helpers';
+import { expectNoHorizontalScroll, goStudy } from './helpers';
 import {
   createSetViaHome,
   definitionForTerm,
@@ -113,8 +113,9 @@ test('every question type answered correctly scores full marks', async ({ page }
   await page.getByRole('button', { name: 'Submit', exact: true }).click();
   await expect(resultText(page)).toContainText(`${paper.questions.length} of ${paper.questions.length} correct`);
 
-  // The set page remembers the best percentage.
+  // The Study page shows the set's best percentage.
   await page.goto(`/${setHash(setId)}`);
+  await goStudy(page);
   await expect(page.locator('.mode-card-stat').filter({ hasText: 'best 100%' })).toBeVisible();
 });
 

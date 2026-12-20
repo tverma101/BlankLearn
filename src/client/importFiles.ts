@@ -149,7 +149,7 @@ export function listZipEntries(bytes: Uint8Array, limits: ZipLimits = {}): ZipEn
   return entries;
 }
 
-async function readZipEntryBytes(bytes: Uint8Array, entry: ZipEntryInfo, limit: number): Promise<Uint8Array> {
+export async function readZipEntryBytes(bytes: Uint8Array, entry: ZipEntryInfo, limit: number): Promise<Uint8Array> {
   if (entry.unpackedSize > limit) throw new ImportFileError('is too large once unpacked');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const local = entry.localOffset;

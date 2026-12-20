@@ -81,6 +81,8 @@ const MODELS = [
   { id: 'mock-vision-create', object: 'model', owned_by: 'blanklearn-tests', tools: false },
   { id: 'google/gemini-mock-create', object: 'model', owned_by: 'blanklearn-tests', tools: false },
   { id: 'mock-omni-create', object: 'model', owned_by: 'blanklearn-tests', tools: false },
+  // Looks through the library for photos with its tools, and says what it was shown.
+  { id: 'mock-vision-library', object: 'model', owned_by: 'blanklearn-tests', tools: true },
   { id: 'mock-citations', object: 'model', owned_by: 'blanklearn-tests', tools: false },
   { id: 'mock-rubric', object: 'model', owned_by: 'blanklearn-tests' },
   { id: 'mock-robust-stringified', object: 'model', owned_by: 'blanklearn-tests', tools: true },
@@ -456,6 +458,12 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
         sendChunks(res, streamed(clips.length ? `Heard ${clips.length} clip: ${described.join('; ')}.` : 'Heard no audio.'), 5);
         return;
       }
+      if (/vision/.test(model) && JSON.stringify(body.messages ?? []).includes('Write out the text')) {
+        // Reading a photo in the library out into text to study.
+        sseHead(res);
+        sendChunks(res, textChunksFor(CREATE_NOTES.trim()), 2);
+        return;
+      }
       if (model === 'mock-vision-create' || model === 'google/gemini-mock-create' || model === 'mock-omni-create') {
         // One-go make from a picture, clip or video link, as a chat reply:
         // notes with cards and quiz blocks, plus a transcript block when speech came in.
@@ -478,6 +486,23 @@ export function startMockAiServer({ port = 0 }: { port?: number } = {}): Promise
         ].join('\n');
         sseHead(res);
         sendChunks(res, textChunksFor(text), 2);
+        return;
+      }
+      if (model === 'mock-vision-library') {
+        // Folder first, then every note in it that holds pictures, then how many pictures arrived.
+        const messages = (body.messages ?? []) as { role?: string; content?: unknown }[];
+        const results = messages.filter((m) => m.role === 'tool').map((m) => String(m.content));
+        sseHead(res);
+        if (!results.length) {
+          const folderId = /\(id ([a-z0-9]+)\)/.exec(JSON.stringify(messages))?.[1];
+          sendChunks(res, toolCallChunks([{ id: 'call_list', name: 'list_library', args: folderId ? { folderId } : {} }]), 2);
+        } else if (results.length === 1) {
+          const { notes } = JSON.parse(results[0] as string) as { notes: { id: string; pictures?: number }[] };
+          sendChunks(res, toolCallChunks(notes.filter((n) => n.pictures).map((n, i) => ({ id: `call_read_${i}`, name: 'read_note', args: { noteId: n.id } }))), 2);
+        } else {
+          const seen = messages.flatMap((m) => (Array.isArray(m.content) ? (m.content as { type?: string }[]) : [])).filter((part) => part.type === 'image_url').length;
+          sendChunks(res, textChunksFor(`I looked at ${seen} pictures in that folder.`), 2);
+        }
         return;
       }
       if (model === 'mock-malformed') {

@@ -185,7 +185,8 @@ export async function startGameFromSetPage(page: Page, setId: string, mode: stri
 /** Press the first-time rules dialog's start button if it is open; a returning player's round has already begun. */
 export async function startRound(page: Page, modeLabel: string, startLabel: RegExp = /^Start (game|round)$/): Promise<void> {
   const rules = page.getByRole('dialog', { name: modeLabel });
-  const game = page.getByRole('region', { name: modeLabel });
+  // Exact or "Match, tiles face down".
+  const game = page.getByRole('region', { name: new RegExp(`^${modeLabel}(,|$)`) });
   await expect(rules.or(game).first(), `${modeLabel} rules or round`).toBeVisible();
   if (await rules.isVisible()) {
     await rules.getByRole('button', { name: startLabel }).click();
@@ -193,7 +194,7 @@ export async function startRound(page: Page, modeLabel: string, startLabel: RegE
   }
 }
 
-/* ── the five game drivers: each plays a full round to the finish screen ── */
+/* ── the game drivers: each plays a full round to the finish screen ── */
 
 /** Match: read each tile, tap the term then its definition. */
 export async function playMatch(page: Page): Promise<void> {
@@ -210,7 +211,7 @@ export async function playMatch(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible();
 }
 
-/** Memory: tiles start face down, so pairs are matched by card id (SEC-1: client-side game). */
+/** Match with the tiles face down: pairs are matched by card id (SEC-1: client-side game). */
 export async function playMemory(page: Page): Promise<void> {
   const tiles = page.locator('.memory-tile');
   const ids = await tiles.evaluateAll((els) => els.map((el) => el.getAttribute('data-card-id')));
@@ -299,19 +300,9 @@ export async function playAssemble(page: Page): Promise<void> {
       await bench.nth(at).click();
       await page.waitForTimeout(40);
     }
-    const check = page.getByRole('button', { name: 'Check assembly' });
-    if (await check.isVisible().catch(() => false)) {
-      await expect(check).toBeEnabled();
-      await check.click();
-      const next = page.getByRole('button', { name: 'Next', exact: true });
-      if (await next.isVisible()) await next.click();
-      // The finished card stays on screen through its feedback beat; wait for the next card (or the end).
-      for (let wait = 0; wait < 30; wait++) {
-        if (await page.getByRole('button', { name: 'Play again' }).isVisible().catch(() => false)) break;
-        if ((await textOf(page.locator('.assemble-definition'))) !== def) break;
-        await page.waitForTimeout(250);
-      }
-    }
+    // The last piece checks the term; Next moves on when the learner is ready.
+    await expect(page.locator('.game-feedback')).toHaveClass(/is-correct/);
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
   }
   await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible();
 }

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { modeStat } from '../../src/client/modeStat';
 import { progressFrom, saveProgress } from '../../src/client/studyStore';
 import { SAMPLE_ID } from '../../src/client/appShared';
+import ModeTiles from '../../src/client/components/ModeTiles';
 import StudySourcePicker from '../../src/client/components/StudySourcePicker';
 import type { RecentQuiz } from '../../src/client/recent';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
@@ -35,6 +37,19 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+describe('mode standing', () => {
+  it('shows a started flashcard or learn pass at zero, with an empty bar, not nothing', () => {
+    const modeCards = cards.map((card) => ({ id: card.id, term: card.term, definition: card.definition }));
+    const idle = modeCards.map((card) => ({ ...card, id: card.id }));
+    const learning = progressFrom({ learning: [id(1)] });
+    expect(modeStat('flashcards', idle, learning, null)).toEqual({ label: '0 of 9 known', part: 0 });
+    const mastery = progressFrom({ mastery: { [id(1)]: 1 } });
+    expect(modeStat('learn', modeCards, mastery, null)).toEqual({ label: '0 of 9 mastered', part: 0 });
+    expect(modeStat('flashcards', idle, progressFrom({}), null)).toBeNull();
+    expect(modeStat('learn', modeCards, progressFrom({}), null)).toBeNull();
+  });
+});
+
 describe('Study hub progress', () => {
   it('uses the loaded card count as the known-count denominator (#358)', async () => {
     render(
@@ -47,11 +62,28 @@ describe('Study hub progress', () => {
         onOpenNoteMode={() => undefined}
         onOpenQuizMode={() => undefined}
         onGoReview={() => undefined}
+        onAddSources={() => undefined}
         onGoAsk={() => undefined}
         onGoHome={() => undefined}
       />
     );
     expect(await screen.findByText('1 of 9 known')).toBeTruthy();
+    // One tile has been started, so one pixel bar: no tile shows an empty row of zeros.
+    expect(document.querySelectorAll('.pixel-bar')).toHaveLength(1);
+    expect(document.querySelectorAll('.pixel-bar .is-lit')).toHaveLength(1);
+  });
+
+  it('fills the pixel bar only when the whole is done, and gives a best time no bar', () => {
+    const lit = (part: number) => {
+      const { container, unmount } = render(
+        <ModeTiles kind="study" onOpen={() => undefined} stateOf={(mode) => ({ shortfall: null, stat: mode === 'test' ? { label: 'x', part } : 'best 14.2s' })} />
+      );
+      expect(container.querySelectorAll('.pixel-bar')).toHaveLength(1);
+      const count = container.querySelectorAll('.is-lit').length;
+      unmount();
+      return count;
+    };
+    expect([0, 0.01, 0.5, 0.99, 1].map(lit)).toEqual([0, 1, 5, 9, 10]);
   });
 });
 
@@ -86,6 +118,7 @@ const hub = (extra: Partial<Parameters<typeof StudyHub>[0]> = {}) =>
       onOpenNoteMode={() => undefined}
       onOpenQuizMode={() => undefined}
       onGoReview={() => undefined}
+        onAddSources={() => undefined}
       onGoAsk={() => undefined}
       onGoHome={() => undefined}
       {...extra}
@@ -131,7 +164,7 @@ describe('Study hub AI box', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Make it with AI' }));
     expect(onAskMake).toHaveBeenCalledWith(expect.objectContaining({
       setId: null,
-      context: { label: 'Cellular respiration (sample)', text: SAMPLE_MARKDOWN }
+      context: { label: 'Cellular respiration', text: SAMPLE_MARKDOWN }
     }));
   });
 });

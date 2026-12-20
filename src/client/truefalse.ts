@@ -7,7 +7,7 @@
  * length, so the game trains fine distinctions rather than obvious
  * nonsense. No React, clocks or randomness in here: callers pass a seeded
  * `random`, so a deal is exact in tests, as in games.ts. Pairs are on the
- * client by design (SEC-1: game modes, like Match and Memory).
+ * client by design (SEC-1: game modes, like Match).
  */
 
 import type { StudyCard } from '../core/facts';
@@ -54,7 +54,7 @@ function shuffle<T>(items: readonly T[], random: () => number): T[] {
 
 /**
  * Cards usable in this game: first card per id, then no two sharing a term
- * or a definition (the Match/Memory rule in games.ts). A shuffled greedy
+ * or a definition (the Match rule in games.ts). A shuffled greedy
  * pass can in a pathological set keep fewer pairs than the plain order, so
  * the deal falls back to plain order when the shuffle keeps too few.
  */

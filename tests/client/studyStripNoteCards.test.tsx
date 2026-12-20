@@ -33,13 +33,13 @@ beforeEach(() => {
 
 describe('a note in the Study and Games choosers', () => {
   it('uses its own text when the set it once made was deleted', async () => {
-    const { result } = renderHook(() => useItemCards({ kind: 'note', id: 'note1' }, [], [note('setgone001')], []));
+    const { result } = renderHook(() => useItemCards({ kind: 'note', id: 'note1' }, [], [note('setgone001')], [], []));
     await waitFor(() => expect(result.current).toHaveLength(2));
     expect(fetchCards).toHaveBeenCalledWith({ sourceMarkdown: expect.stringContaining('Mitochondria') });
   });
 
   it('uses its own text when it has never made a set', async () => {
-    const { result } = renderHook(() => useItemCards({ kind: 'note', id: 'note1' }, [], [note(null)], []));
+    const { result } = renderHook(() => useItemCards({ kind: 'note', id: 'note1' }, [], [note(null)], [], []));
     await waitFor(() => expect(result.current).toHaveLength(2));
   });
 });

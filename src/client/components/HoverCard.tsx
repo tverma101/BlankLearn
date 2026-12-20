@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Mode } from './StudySet';
 import ProgressRing from './ProgressRing';
 
 const OPEN_MS = 450;
@@ -53,7 +52,9 @@ export default function HoverCard({ children, card }: { children: ReactNode; car
       className="hc-anchor"
       onMouseEnter={show}
       onMouseLeave={hide}
-      onPointerDown={() => {
+      onPointerDown={(event) => {
+        // Presses inside the card (its Study button) keep it open so the click lands.
+        if ((event.target as Element | null)?.closest?.('.hovercard')) return;
         clearTimeout(timer.current);
         setAt(null);
       }}
@@ -71,29 +72,19 @@ export default function HoverCard({ children, card }: { children: ReactNode; car
   );
 }
 
-const PEEK_MODES: ReadonlyArray<[Mode, string]> = [
-  ['blanks', 'Blanks'],
-  ['flashcards', 'Flashcards'],
-  ['learn', 'Learn'],
-  ['test', 'Test'],
-  ['match', 'Match'],
-  ['memory', 'Memory'],
-  ['recall', 'Recall']
-];
-
-/** A set's standing at a glance, with a way straight into each mode. */
+/** A set's standing at a glance, with a way to its Study page. */
 export function SetPeek({
   title,
   cards,
   mastered,
   facts,
-  onMode
+  onStudy
 }: {
   title: string;
   cards: number | null;
   mastered: number;
   facts: readonly string[];
-  onMode: (mode: Mode) => void;
+  onStudy: () => void;
 }) {
   return (
     <>
@@ -112,11 +103,9 @@ export function SetPeek({
       </p>
       {facts.length > 0 && <p className="meta peek-facts">{facts.join(' · ')}</p>}
       <div className="peek-modes">
-        {PEEK_MODES.map(([mode, label]) => (
-          <button key={mode} type="button" className="btn btn-outline btn-sm" onClick={() => onMode(mode)}>
-            {label}
-          </button>
-        ))}
+        <button type="button" className="btn btn-outline btn-sm" onClick={onStudy}>
+          Study
+        </button>
       </div>
     </>
   );

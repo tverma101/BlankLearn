@@ -1,12 +1,11 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { autoCapitals } from '../autoCapitals';
 import { childFolders, folderStore } from '../folders';
-import { noteStore, noteTitle, type Note } from '../notes';
+import { notePicture, noteStore, noteTitle, type Note } from '../notes';
 import { quizStore, type Quiz } from '../quizzes';
 import { deckStore, type Deck } from '../decks';
-import { GAME_MODE_IDS, STUDY_MODE_IDS, type StudyModeId } from '../modes';
+import { STUDY_MODE_IDS, type StudyModeId } from '../modes';
 import { isCardOnlyNotes, PROSE_ONLY_MODES } from '../cardIO';
-import { MODE_COLOR } from '../modeInfo';
 import ModeChips from './ModeChips';
 import StudyMenu from './StudyMenu';
 import type { RecentQuiz } from '../recent';
@@ -14,10 +13,10 @@ import type { IconName } from './NavIcon';
 import NavIcon from './NavIcon';
 import FolderArt, { itemsText } from './FolderArt';
 import FolderPicker from './FolderPicker';
+import type { FileDrop } from '../sourceFiles';
+import { takeDrop } from '../useFileDrop';
 
 const ROWS = 6;
-const NOTES_FILE_ACCEPT =
-  '.md,.markdown,.txt,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 type Props = {
   sets: readonly RecentQuiz[];
@@ -32,12 +31,14 @@ type Props = {
   /** Due cards, streak and today's goal. */
   status: ReactNode;
   welcome: ReactNode;
-  onFile: (file: File | undefined) => void;
+  /** Files dropped here, one or many. */
+  onFiles: (drop: FileDrop) => void;
   onMakeSet: (folderId: string | null) => Promise<void>;
   onSaveNote: (folderId: string | null) => void;
   onNewNote: () => void;
   onAsk: () => void;
-  onImport: () => void;
+  /** Open Add sources: many files, a folder or pasted text at once. */
+  onAddSources: () => void;
   onOpenSet: (id: string) => void;
   /** One-tap modes for the Continue card; absent leaves the card opening the item home. */
   onOpenSetMode?: (id: string, mode: StudyModeId) => void;
@@ -49,7 +50,8 @@ type Props = {
   onOpenQuiz: (id: string) => void;
   onOpenDeck: (id: string) => void;
   onOpenFolder: (id: string) => void;
-  onLibrary: () => void;
+  onNotes: () => void;
+  onSets: () => void;
   onClearRecent: (ids: string[]) => void;
   onSample: () => void;
 };
@@ -91,7 +93,6 @@ export default function Home(props: Props) {
     }
   };
   const [dragging, setDragging] = useState(false);
-  const file = useRef<HTMLInputElement>(null);
   const started = sets.length + notes.length + quizzes.length + decks.length + folders.length > 0;
   const n = words(draft);
   const itemsIn = (id: string) => [...sets, ...notes, ...quizzes, ...decks].filter((item) => item.folderId === id).length + childFolders(folders, id).length;
@@ -106,7 +107,7 @@ export default function Home(props: Props) {
       badge: s.score && s.score.total > 0 ? Math.round((s.score.correct / s.score.total) * 100) : null,
       open: () => props.onOpenSet(s.id)
     })),
-    ...notes.map((note) => ({ id: note.id, icon: 'note' as IconName, title: noteTitle(note), at: note.updatedAt, meta: 'Note', badge: null, open: () => props.onOpenNote(note.id) })),
+    ...notes.map((note) => ({ id: note.id, icon: 'note' as IconName, title: noteTitle(note), at: note.updatedAt, meta: notePicture(note) ? 'Photo' : 'Note', badge: null, open: () => props.onOpenNote(note.id) })),
     ...quizzes.map((q) => ({
       id: q.id,
       icon: 'test' as IconName,
@@ -130,8 +131,7 @@ export default function Home(props: Props) {
 
   const starts: Array<{ icon: IconName; color: string; label: string; hint: string; run: () => void }> = [
     { icon: 'note', color: 'c-cobalt', label: 'New note', hint: 'Write it down, keep it', run: props.onNewNote },
-    { icon: 'ask', color: 'c-mint', label: 'Ask AI', hint: 'Chat about anything', run: props.onAsk },
-    { icon: 'library', color: 'c-amber', label: 'Import cards', hint: 'Quizlet, Anki or a sheet', run: props.onImport }
+    { icon: 'ask', color: 'c-mint', label: 'Ask AI', hint: 'Chat about anything', run: props.onAsk }
   ];
 
   return (
@@ -153,11 +153,10 @@ export default function Home(props: Props) {
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={(event) => {
-          const dropped = event.dataTransfer?.files?.[0];
-          if (!dropped) return;
+          if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return;
           event.preventDefault();
           setDragging(false);
-          props.onFile(dropped);
+          props.onFiles(takeDrop(event.dataTransfer));
         }}
       >
         <label className="sr-only" htmlFor="feedback-input">
@@ -175,7 +174,7 @@ export default function Home(props: Props) {
             event.preventDefault();
             void makeSet();
           }}
-          placeholder={props.touch ? 'Write or paste notes…' : 'Write or paste notes, or drop a file…'}
+          placeholder={props.touch ? 'Write or paste notes…' : 'Write or paste notes, or drop your files…'}
           rows={draft ? 8 : 4}
           aria-describedby="feedback-hint"
           spellCheck={false}
@@ -204,27 +203,16 @@ export default function Home(props: Props) {
             </>
           ) : (
             <>
-              <button type="button" className="btn btn-link is-strong" onClick={() => file.current?.click()}>
-                Choose file
+              <button type="button" className="btn btn-primary home-add" onClick={props.onAddSources}>
+                <NavIcon name="new" />
+                Add sources
               </button>
               <span id="feedback-hint" className="meta home-count">
-                .md, .txt, .pdf or .docx
+                PDFs, slides, photos, Word files or a whole folder
               </span>
             </>
           )}
         </div>
-        <input
-          ref={file}
-          type="file"
-          className="sr-only"
-          tabIndex={-1}
-          accept={NOTES_FILE_ACCEPT}
-          aria-label="Notes file"
-          onChange={(event) => {
-            props.onFile(event.target.files?.[0]);
-            event.target.value = '';
-          }}
-        />
       </section>
 
       <div className="home-starts">
@@ -240,7 +228,13 @@ export default function Home(props: Props) {
       {started &&
         (() => {
           const top = recent[0];
-          if (!top) return null;
+          // History cleared: still one way from here to studying.
+          if (!top)
+            return props.onGoStudy ? (
+              <button type="button" className="btn btn-outline home-study-link" onClick={props.onGoStudy}>
+                Choose something to study
+              </button>
+            ) : null;
           const set = sets.find((s) => s.id === top.id);
           const note = !set ? notes.find((n) => n.id === top.id) : undefined;
           const quiz = !set && !note ? quizzes.find((q) => q.id === top.id) : undefined;
@@ -253,7 +247,6 @@ export default function Home(props: Props) {
             else top.open();
           };
           return (
-            <>
               <section className="home-continue" aria-labelledby="home-continue-heading">
                 <div className="home-continue-head">
                   <div className="home-continue-text">
@@ -276,23 +269,12 @@ export default function Home(props: Props) {
                   />
                   <StudyMenu gamesOnly label={`Play ${top.title}`} onOpen={openMode} className="study-chip" />
                 </div>
-              </section>
-              {props.onGoStudy && (
-                <nav className="home-ways" aria-label="Ways to study">
-                  <button type="button" className="home-way" onClick={props.onGoStudy}>
-                    <span className="home-way-blocks" aria-hidden="true">
-                      {[...STUDY_MODE_IDS, ...GAME_MODE_IDS].map((id) => (
-                        <span key={id} className={`mode-block ${MODE_COLOR[id]}`}>
-                          <NavIcon name={id} />
-                        </span>
-                      ))}
-                    </span>
-                    <span className="home-way-name">Study</span>
-                    <span className="meta">Flashcards, learn, test, recall, blanks and {GAME_MODE_IDS.length} games, from any note or folder</span>
+                {props.onGoStudy && (
+                  <button type="button" className="btn btn-link home-study-link" onClick={props.onGoStudy}>
+                    Study something else, or a whole folder
                   </button>
-                </nav>
-              )}
-            </>
+                )}
+              </section>
           );
         })()}
 
@@ -350,9 +332,18 @@ export default function Home(props: Props) {
         </section>
       )}
       {all.length > Math.min(recent.length, ROWS) && (
-        <button type="button" className="btn btn-link pickup-more" onClick={props.onLibrary}>
-          Everything in your library
-        </button>
+        <div className="pickup-more-row">
+          {notes.length + decks.length > 0 && (
+            <button type="button" className="btn btn-link pickup-more" onClick={props.onNotes}>
+              All notes
+            </button>
+          )}
+          {sets.length + quizzes.length > 0 && (
+            <button type="button" className="btn btn-link pickup-more" onClick={props.onSets}>
+              All sets and quizzes
+            </button>
+          )}
+        </div>
       )}
 
       {!started && (

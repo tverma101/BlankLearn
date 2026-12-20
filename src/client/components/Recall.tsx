@@ -109,6 +109,11 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
   const aiAbort = useRef<AbortController | null>(null);
   const aiReady = useMemo(() => hasReadyAi(ai), [ai]);
   const inputId = useId();
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  // Cancelling or closing the AI check removes the focused button; return focus to the write-up.
+  useEffect(() => {
+    if (phase === 'write' && aiPhase === 'idle') inputRef.current?.focus();
+  }, [phase, aiPhase]);
 
   const scope = useMemo(() => cardsInSection(cards, section), [cards, section]);
   const left = scope.filter((c) => !recalled.includes(c.id));
@@ -224,7 +229,9 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
                 <span className="recall-section-title">
                   <Md>{inlineTitle(s.title)}</Md>
                 </span>
-                <span className="meta">{cardsInSection(cards, s).length} terms</span>
+                <span className="meta">
+                  {cardsInSection(cards, s).length} {cardsInSection(cards, s).length === 1 ? 'term' : 'terms'}
+                </span>
               </button>
             </li>
           ))}
@@ -235,29 +242,35 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
 
   if (phase === 'read') {
     return (
-      <section className="recall card sheet c-coral" aria-labelledby="recall-heading">
-        <p className="recall-step meta">{checks ? 'Read it again' : 'Step 1 of 3 · Read'}</p>
-        <h3 id="recall-heading" className="card-title">
-          Read it through
-        </h3>
-        <div className="recall-read" tabIndex={0} aria-label={`Notes: ${name}`}>
-          <Markdown text={section?.markdown ?? notes} images />
-        </div>
-        <div className="card-foot">
-          {picking ? (
-            <button type="button" className="btn btn-link" onClick={() => reset('pick')}>
-              Pick another part
-            </button>
-          ) : (
-            <span className="meta">{scope.length} terms to recall</span>
-          )}
-          <div className="btn-row">
-            <button type="button" className="btn btn-link" onClick={write}>
+      // Every step after picking takes the whole main pane (styles.css: .main:has(.recall.is-full)).
+      <section className="recall card sheet c-coral is-full" aria-labelledby="recall-heading">
+        <div className="to-head">
+          <div className="to-head-text">
+            <p className="recall-step meta">{checks ? 'Read it again' : 'Step 1 of 3 · Read'}</p>
+            <h3 id="recall-heading" className="card-title">
+              Read it through
+            </h3>
+            <p className="meta">
+              {scope.length} {scope.length === 1 ? 'term' : 'terms'} to recall once it is hidden.{' '}
+              {picking && (
+                <button type="button" className="btn btn-link" onClick={() => reset('pick')}>
+                  Pick another part
+                </button>
+              )}
+            </p>
+          </div>
+          <div className="to-head-actions">
+            <button type="button" className="btn btn-outline" onClick={write}>
               Skip to writing from memory
             </button>
             <button type="button" className="btn btn-primary" autoFocus onClick={typeOut}>
               Type it out
             </button>
+          </div>
+        </div>
+        <div className="recall-read" tabIndex={0} aria-label={`Notes: ${name}`}>
+          <div className="recall-read-text">
+            <Markdown text={section?.markdown ?? notes} images />
           </div>
         </div>
       </section>
@@ -269,8 +282,7 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
     const { right, accuracy } = typingScore(copyText, copy);
     const done = copyText.length > 0 && copy.length >= copyText.length;
     return (
-      // The typing step takes the whole main pane (styles.css: .main:has(.recall.is-typing)).
-      <section className="recall card sheet c-coral is-typing" aria-labelledby="recall-heading">
+      <section className="recall card sheet c-coral is-full is-typing" aria-labelledby="recall-heading">
         <div className="to-head">
           <div className="to-head-text">
             <p className="recall-step meta">{later ? `Round ${checks + 1} · Type it out` : 'Step 2 of 3 · Type it out'}</p>
@@ -299,20 +311,40 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
   if (phase === 'write') {
     const round = checks + 1;
     return (
-      <section className="recall card sheet c-coral" aria-labelledby="recall-heading">
-        <p className="recall-step meta">{round === 1 ? 'Step 3 of 3 · From memory' : `Round ${round} · ${recalled.length} of ${scope.length} recalled`}</p>
-        <h3 id="recall-heading" className="card-title">
-          {round === 1 ? 'Write what you remember' : `Write the ${left.length} you left out`}
-        </h3>
-        <p className="meta">
-          {round === 1
-            ? `The notes are hidden now. Write down everything you remember about ${name}: terms, what they mean, how they connect.`
-            : 'Only what was missing last time needs writing. What you already recalled still counts.'}
-        </p>
+      <section className="recall card sheet c-coral is-full" aria-labelledby="recall-heading">
+        <div className="to-head">
+          <div className="to-head-text">
+            <p className="recall-step meta">{round === 1 ? 'Step 3 of 3 · From memory' : `Round ${round} · ${recalled.length} of ${scope.length} recalled`}</p>
+            <h3 id="recall-heading" className="card-title">
+              {round === 1 ? 'Write what you remember' : `Write the ${left.length} you left out`}
+            </h3>
+            <p className="meta">
+              {round === 1
+                ? `The notes are hidden now. Write down everything you remember about ${name}: terms, what they mean, how they connect.`
+                : 'Only what was missing last time needs writing. What you already recalled still counts.'}
+            </p>
+          </div>
+          {aiPhase === 'idle' && (
+            <div className="to-head-actions">
+              <span className="meta" aria-live="polite">
+                {wordCount(text)} {wordCount(text) === 1 ? 'word' : 'words'}
+              </span>
+              {aiReady && (
+                <button type="button" className="btn btn-outline" disabled={!text.trim()} onClick={startAi}>
+                  Check with AI
+                </button>
+              )}
+              <button type="button" className="btn btn-primary" disabled={!text.trim()} onClick={check}>
+                Check what I recalled
+              </button>
+            </div>
+          )}
+        </div>
         <label className="sr-only" htmlFor={inputId}>
           Everything you remember
         </label>
         <textarea
+          ref={inputRef}
           id={inputId}
           className="recall-input"
           value={text}
@@ -329,27 +361,9 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
             }
           }}
         />
-        {aiPhase === 'idle' && (
-          <div className="card-foot">
-            <span className="meta" aria-live="polite">
-              {wordCount(text)} {wordCount(text) === 1 ? 'word' : 'words'}
-            </span>
-            <div className="btn-row">
-              {aiReady && (
-                <button type="button" className="btn btn-outline" disabled={!text.trim()} onClick={startAi}>
-                  Check with AI
-                </button>
-              )}
-              <button type="button" className="btn btn-primary" disabled={!text.trim()} onClick={check}>
-                Check what I recalled
-              </button>
-            </div>
-          </div>
-        )}
         {!aiReady && aiPhase === 'idle' && (
           <p className="meta">
-            AI checking is optional. Connect one in <a href="#/settings/ai">Settings → AI connections</a> to compare the local check with an AI
-            read of your write-up. The local check always works.
+            The check looks for each term in what you wrote. <a href="#/settings/ai">Connect an AI</a> if you also want it to read for meaning.
           </p>
         )}
         {aiPhase === 'confirm' && aiLocal && (
@@ -463,13 +477,30 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
 
   if (phase === 'review') {
     return (
-      <section className="recall card sheet c-coral" aria-labelledby="recall-heading">
-        <p className="recall-step meta">
-          {recalled.length} of {scope.length} recalled
-        </p>
-        <h3 id="recall-heading" className="card-title">
-          Re-read the {left.length} you left out
-        </h3>
+      <section className="recall card sheet c-coral is-full" aria-labelledby="recall-heading">
+        <div className="to-head">
+          <div className="to-head-text">
+            <p className="recall-step meta">
+              {recalled.length} of {scope.length} recalled
+            </p>
+            <h3 id="recall-heading" className="card-title">
+              Re-read the {left.length} you left out
+            </h3>
+            <p className="meta">
+              <button type="button" className="btn btn-link" onClick={() => setPhase('read')}>
+                Read the whole {section ? 'part' : 'note'} again
+              </button>
+            </p>
+          </div>
+          <div className="to-head-actions">
+            <button type="button" className="btn btn-outline" onClick={typeOut}>
+              Type them out first
+            </button>
+            <button type="button" className="btn btn-primary" autoFocus onClick={write}>
+              Hide it and rewrite
+            </button>
+          </div>
+        </div>
         <ul className="recall-left">
           {left.map((c) => (
             <li key={c.id}>
@@ -487,19 +518,6 @@ export default function Recall({ title, notes, cards, best, onChecked, onStudyMi
             </li>
           ))}
         </ul>
-        <div className="card-foot">
-          <button type="button" className="btn btn-link" onClick={() => setPhase('read')}>
-            Read the whole {section ? 'part' : 'note'} again
-          </button>
-          <div className="btn-row">
-            <button type="button" className="btn btn-link" onClick={typeOut}>
-              Type them out first
-            </button>
-            <button type="button" className="btn btn-primary" autoFocus onClick={write}>
-              Hide it and rewrite
-            </button>
-          </div>
-        </div>
       </section>
     );
   }

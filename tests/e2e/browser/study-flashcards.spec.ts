@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectNoHorizontalScroll } from './helpers';
+import { goStudy, expectNoHorizontalScroll } from './helpers';
 import { createSetViaHome, openMode, setHash, silence, spokenTexts } from './study-helpers';
 
 const announce = (page: Page) => page.locator('[data-testid="flash-announce"]');
@@ -52,6 +52,7 @@ test('sorting a pass: Again, Good, done summary, study-the-rest, set-page progre
 
   // The set page counts the known cards.
   await page.goto(`/${setHash(setId)}`);
+  await goStudy(page);
   await expect(page.getByText(/4 of 5 known/i)).toBeVisible();
 
   // Reopening shows the done summary; study just the still-learning card.
@@ -67,6 +68,7 @@ test('sorting a pass: Again, Good, done summary, study-the-rest, set-page progre
   await expect(page.getByRole('heading', { name: /Pass done: 5 known, 0 still learning/ })).toBeVisible();
 
   await page.goto(`/${setHash(setId)}`);
+  await goStudy(page);
   await expect(page.getByText(/5 of 5 known/i)).toBeVisible();
 });
 

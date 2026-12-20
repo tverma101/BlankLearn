@@ -1,0 +1,63 @@
+/* "Add sources": the dialog, and the overlay while files are dragged over the page. */
+.add-sources { width: min(680px, 94vw); max-height: min(760px, 88dvh); margin-top: 6dvh; }
+.add-sources-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 20px 4px; }
+.add-sources-head .meta { margin: 4px 0 0; }
+.add-sources-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px 20px 20px; }
+
+.add-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 280px; padding: 28px 16px; border: 1.5px dashed var(--line-strong); border-radius: var(--radius); background: var(--card); text-align: center; transition: border-color 120ms ease, background 120ms ease; }
+.add-drop .meta { margin: 0; }
+.add-drop.is-small { min-height: 0; padding: 18px 16px; }
+.add-drop.is-small .add-drop-icon { display: none; }
+.add-drop.is-dragging { border-color: var(--amber); background: var(--amber-soft); }
+.add-drop-icon { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 8px; border-radius: var(--radius); background: var(--amber-soft); color: var(--amber); transform: scaleY(-1); }
+.add-drop-icon .nav-icon { width: 26px; height: 26px; }
+.add-drop-title { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
+.add-drop-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
+
+.add-paste { display: grid; gap: 8px; margin-top: 12px; }
+.add-paste-text { min-height: 180px; padding: 12px; line-height: 1.5; resize: vertical; }
+.add-paste-foot { display: flex; justify-content: flex-end; }
+
+.add-rows { margin: 14px 0 0; padding: 0; list-style: none; }
+.add-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.add-row-mark { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--card-strong); color: var(--fg-2); font-size: 14px; font-weight: 700; }
+.add-row-mark .nav-icon { width: 15px; height: 15px; }
+/* With photos in the list every row gets the wider slot, so the names still line up. */
+.add-rows:has(.add-row-mark img) .add-row-mark { width: 40px; height: 40px; margin: -4px 0; border-radius: var(--radius); overflow: hidden; }
+.add-row-mark img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.add-row.is-ready .add-row-mark { color: var(--ok); }
+.add-row.is-error .add-row-mark { color: var(--warn-ink); }
+.add-row-text { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
+.add-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; }
+.add-spin { width: 14px; height: 14px; border: 2px solid var(--line-strong); border-top-color: var(--amber); border-radius: 50%; animation: add-spin 800ms linear infinite; }
+@keyframes add-spin { to { transform: rotate(360deg); } }
+
+.add-sources-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 20px; border-top: 1px solid var(--line); }
+.add-count { margin-left: auto; }
+
+
+/* Photos with no text yet: what is missing, and the one button that fixes it. */
+.read-photos { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 56px; margin-top: 16px; padding: 8px 10px 8px 14px; border-left: 3px solid var(--amber); background: var(--card); }
+.read-photos-text { min-width: 0; margin: 0; font-size: 14px; font-weight: 500; }
+.read-photos .btn { flex: none; }
+
+/* The empty Library and the empty Study page: the drop area itself is the invitation. */
+.source-invite { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: 20px; padding: 44px 20px; border: 1.5px dashed var(--line-strong); border-radius: var(--radius); background: var(--card); text-align: center; }
+.source-invite h3, .source-invite h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+.source-invite p { max-width: 52ch; margin: 2px 0 0; color: var(--fg-2); font-size: 14px; line-height: 1.5; text-wrap: balance; }
+.source-invite .btn-row { justify-content: center; margin-top: 18px; }
+
+.if-touch { display: none; }
+
+@media (max-width: 640px) {
+  .if-mouse { display: none; }
+  .if-touch { display: inline; }
+  .add-sources { width: 100vw; height: 100dvh; max-height: 100dvh; margin-top: 0; border-radius: 0; }
+  /* Phones pick files, not folders, and there is nothing to drag. */
+  .add-folder-button { display: none; }
+  .add-drop { min-height: 220px; }
+  .add-sources-foot .btn { flex: 1 1 0; min-height: 44px; }
+  .add-sources-foot .folder-picker, .add-count { width: 100%; margin-left: 0; }
+  .source-invite { padding: 32px 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .add-spin { animation: none; } }

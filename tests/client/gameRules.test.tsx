@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clientStorage } from '../../src/client/clientStorage';
 import { rulesSeen } from '../../src/client/components/GameRules';
 import Match from '../../src/client/components/Match';
 import TrueFalse from '../../src/client/components/TrueFalse';
@@ -21,6 +22,8 @@ afterEach(cleanup);
 describe('game rules', () => {
   it('shows the rules the first time only; after that the game starts straight away', () => {
     const onExit = vi.fn();
+    // A best time is only worth showing to someone playing against the clock.
+    clientStorage.setItem('blanklearn:game-settings:v1', JSON.stringify({ timer: true }));
     const first = render(<Match cards={cards} best={40} onFinish={vi.fn()} onExit={onExit} />);
     const dialog = screen.getByRole('dialog', { name: 'Match' });
     expect(dialog.textContent).toContain('Best: 4.0s.');

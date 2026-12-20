@@ -12,14 +12,14 @@ test('the app uses a local OpenAI-compatible server for discovery, text, tools, 
   await page.getByRole('button', { name: 'Local server' }).click();
   await page.getByRole('textbox', { name: 'Server', exact: true }).fill(MOCK);
   await page.getByRole('button', { name: 'Load list' }).click();
-  await expect(page.getByText('26 models found.')).toBeVisible();
+  await expect(page.getByText('27 models found.')).toBeVisible();
 
   // Text creation.
   await page.getByRole('checkbox', { name: 'mock-text' }).check();
   await page.getByRole('button', { name: 'Make mock-text the default' }).click();
   await page.goto('/#/ask');
   await page.getByLabel('Message').fill('Cells');
-  await page.getByRole('group', { name: 'Make something' }).getByRole('button', { name: 'Notes', exact: true }).click();
+  await page.getByRole('list', { name: 'Start with' }).getByRole('button', { name: 'Notes', exact: true }).click();
   await expect(page.getByText('Mock reply.', { exact: true }).first()).toBeVisible();
 
   // A tool call: Ask AI offers list_sets, the mock returns a call, and the
@@ -207,10 +207,10 @@ test('Ask AI memory: a save shows its card with Undo, the next chat sends the sn
   expect(newChatBody).toContain('Learner is studying cell biology and has an exam on 12 June');
   expect(newChatBody).toContain('"name":"memory"');
 
-  // "Don't use memory in this chat": no snapshot and no memory tool offered.
+  // "Use memory" switched off: no snapshot and no memory tool offered.
   await page.getByRole('button', { name: 'New chat' }).click();
   await page.getByRole('button', { name: 'Study actions' }).click();
-  await page.getByRole('menuitem', { name: /use memory in this chat/i }).click();
+  await page.getByRole('menuitemcheckbox', { name: /^Use memory/ }).click();
   const beforeOff = chats(await requests()).length;
   await page.getByLabel('Message').fill('____memory_add____ Anything?');
   await page.getByRole('button', { name: 'Send' }).click();
@@ -311,9 +311,9 @@ test('Ask AI design tools: a deck presents full screen, a poster tests the learn
   await expect(map.getByText('7 still hidden. Say each one, then tap it to check.')).toBeVisible();
   await expect(page.getByText(/Couldn’t draw/)).toHaveCount(0);
 
-  // The deck saves to the library once; its link opens it as a presentation that survives a reload.
-  await deck.getByRole('button', { name: 'Save to Library' }).click();
-  const saved = deck.getByRole('link', { name: 'Saved · Open in Library' });
+  // The deck saves to Notes once; its link opens it as a presentation that survives a reload.
+  await deck.getByRole('button', { name: 'Save to Notes' }).click();
+  const saved = deck.getByRole('link', { name: 'Saved · Open in Notes' });
   await expect(saved).toBeVisible();
   await saved.click();
   await expect(page).toHaveURL(/#\/deck\/[a-z0-9]+$/);
@@ -322,10 +322,10 @@ test('Ask AI design tools: a deck presents full screen, a poster tests the learn
   await expect(page.getByRole('group', { name: 'Slide 1 of 4: Photosynthesis' })).toBeVisible();
   await page.getByLabel('Slide colours').selectOption('night');
   await expect(page.locator('.deck-stage .dz-theme-night')).toBeVisible();
-  await page.goto('/#/library');
+  await page.goto('/#/notes');
   const row = page.locator('li', { hasText: /4 slides/ });
   await expect(row.getByText('Photosynthesis', { exact: true })).toBeVisible();
-  await expectNoHorizontalScroll(page, 'Library with a presentation');
+  await expectNoHorizontalScroll(page, 'Notes with a presentation');
 });
 
 /** A stereo 44.1 kHz 16-bit WAV of a tone, as an uploaded file would be. */

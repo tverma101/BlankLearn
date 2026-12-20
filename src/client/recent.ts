@@ -9,6 +9,7 @@
 import type { ManualOverrides } from '../core/types';
 import { clientStorage } from './clientStorage';
 import { newId } from './collection';
+import { SAMPLE_ID, SAMPLE_MARKDOWN } from './sample';
 import { mergeProgress, progressFrom } from './studyStore';
 import { folderIdOf } from './folders';
 import { validExamCapacity, validExamDate } from './exam';
@@ -369,10 +370,56 @@ function migrateLegacySetIds(rows: readonly RecentQuiz[], storage: StorageLike):
   return migrated;
 }
 
+/**
+ * Opening the built-in sample only tries it out: it is not the learner's, so
+ * it stays out of their library until they change it (its notes, blanks or cards).
+ */
+export function isSampleTrial(
+  list: readonly RecentQuiz[],
+  entry: { id: string; sourceMarkdown: string; overrides?: ManualOverrides }
+): boolean {
+  return entry.id === SAMPLE_ID && entry.sourceMarkdown === SAMPLE_MARKDOWN && !entry.overrides && !list.some((row) => row.id === SAMPLE_ID);
+}
+
+/**
+ * A row older versions saved just because the sample was opened. The learner
+ * never changed or filed it, so it is dropped from the library. Progress made
+ * on it stays under the sample's id and is there when the sample is opened.
+ */
+function isUnaskedSample(row: RecentQuiz, storage: StorageLike): boolean {
+  if (row.sourceMarkdown !== SAMPLE_MARKDOWN || row.overrides || row.folderId || row.examDate || row.examCapacity) return false;
+  if (row.id !== SAMPLE_ID && !row.legacyId) return false;
+  try {
+    const progress = progressFrom(JSON.parse(storage.getItem(`${PROGRESS_PREFIX}${row.id}`) ?? '{}'));
+    const { added, changed, deleted } = progress.edits;
+    if (added?.length || deleted?.length || Object.keys(changed ?? {}).length) return false;
+    // Under the sample's own id, its progress stays reachable when the trial opens again.
+    if (row.id === SAMPLE_ID) return true;
+    // Under any other id, keep the row when any progress would otherwise be lost.
+    const hasProgress =
+      progress.starred.length > 0 ||
+      progress.known.length > 0 ||
+      progress.learning.length > 0 ||
+      Object.keys(progress.mastery).length > 0 ||
+      progress.testBest !== null ||
+      progress.matchBest !== null ||
+      progress.arcadeBest != null ||
+      progress.blocksBest != null ||
+      progress.memoryBest != null ||
+      Object.keys(progress.gameBest ?? {}).length > 0 ||
+      Object.keys(progress.review).length > 0 ||
+      progress.attempts.length > 0 ||
+      Boolean(progress.testDraft || progress.recallDraft);
+    return !hasProgress;
+  } catch {
+    return false;
+  }
+}
+
 export function loadRecent(storage: StorageLike | null = defaultStorage()): RecentQuiz[] {
   if (!storage) return [];
   try {
-    return migrateLegacySetIds(parseRecent(storage.getItem(RECENT_KEY)), storage);
+    return migrateLegacySetIds(parseRecent(storage.getItem(RECENT_KEY)), storage).filter((row) => !isUnaskedSample(row, storage));
   } catch {
     return [];
   }
@@ -382,7 +429,7 @@ export function loadRecent(storage: StorageLike | null = defaultStorage()): Rece
 export function readRecent(storage: StorageLike | null = defaultStorage()): RecentQuiz[] | null {
   if (!storage) return null;
   try {
-    return parseRecent(storage.getItem(RECENT_KEY));
+    return parseRecent(storage.getItem(RECENT_KEY)).filter((row) => !isUnaskedSample(row, storage));
   } catch {
     return null;
   }

@@ -18,7 +18,7 @@ import {
   readSqliteTables
 } from '../../src/client/importFiles';
 import { createNote, noteStore } from '../../src/client/notes';
-import { readNotesFile, withFileTitle } from '../../src/client/readNotes';
+import { readNotesFile } from '../../src/client/readNotes';
 import { titleFromMarkdown } from '../../src/client/recent';
 
 const fixture = (name: string) => new Uint8Array(readFileSync(`tests/fixtures/import/${name}`));
@@ -125,9 +125,7 @@ describe('Google Docs .docx import (issue #283)', () => {
     expect(imported).toEqual({ text: DOCX_MARKDOWN });
     if (!('text' in imported)) return;
 
-    // The same title and notes the New set flow gives a picked document.
-    const notes = withFileTitle(imported.text, file.name);
-    expect(notes).toBe(DOCX_MARKDOWN);
+    const notes = imported.text;
     expect(titleFromMarkdown(notes)).toBe('Cell energy');
 
     const cards = extractCards(notes);

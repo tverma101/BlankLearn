@@ -1,6 +1,6 @@
 /**
- * Ask AI end to end (area 7) through the mock provider: every quick-make
- * chip (new chat and the composer's + menu), Everything landing in all four
+ * Ask AI end to end (area 7) through the mock provider: every start tile
+ * (new chat and the composer's + menu), a study pack landing in all four
  * homes plus its Undo, Make-from-this attachments from each item type, the
  * old #/create and #/chat links, the one-time blanklearn:create:v2
  * migration, tutor mode, chat history (new/switch/rename/delete), note
@@ -8,7 +8,7 @@
  * Browsers run headless and silent: --mute-audio plus stubs below.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { connectMock, libraryRegion, MOCK_BASE_URL, pickAsk, pickMore } from './helpers';
+import { connectMock, MOCK_BASE_URL, notesRegion, pickAsk, pickMore, setsRegion } from './helpers';
 
 /** The last chat-completions body the mock server received, as text. */
 async function mockLatestRequestBody(page: Page): Promise<string> {
@@ -18,9 +18,9 @@ async function mockLatestRequestBody(page: Page): Promise<string> {
   return JSON.stringify(last?.body ?? {});
 }
 
-/** A quick-make chip in the composer's "Make something" group. */
+/** A start tile, or the same choice in the "Make something" row of a chat already going. */
 function chip(page: Page, name: string) {
-  return page.getByRole('group', { name: 'Make something' }).getByRole('button', { name, exact: true });
+  return page.getByRole('list', { name: 'Start with' }).or(page.getByRole('group', { name: 'Make something' })).getByRole('button', { name, exact: true });
 }
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
@@ -136,11 +136,11 @@ async function seedItems(page: Page): Promise<void> {
 
 const QUICKMAKE = 'mock-quickmake';
 
-test('chips: a new chat offers all six quick-make chips and the Flashcards chip saves a set', async ({ page }) => {
+test('tiles: a new chat offers every start, and Flashcards saves a set', async ({ page }) => {
   await silence(page);
   await connectMock(page, QUICKMAKE);
   await askPage(page);
-  for (const label of ['Everything', 'Flashcards', 'Quiz', 'Notes', 'Presentation', 'Memory tricks']) {
+  for (const label of ['Study pack', 'Flashcards', 'Quiz', 'Notes', 'Presentation', 'Explain', 'Tutor me', 'Study plan']) {
     await expect(chip(page, label)).toBeVisible();
   }
   await fillTopic(page, 'cell energy');
@@ -158,7 +158,7 @@ test('chips: a new chat offers all six quick-make chips and the Flashcards chip 
   await expect(log.getByText('create_set')).toHaveCount(0);
 });
 
-test('chips: Quiz saves a quiz to Quizzes, Notes and Memory tricks save notes, Presentation saves slides', async ({ page }) => {
+test('tiles: Quiz saves a quiz to Quizzes, Notes saves a note, Presentation saves slides', async ({ page }) => {
   await silence(page);
   await connectMock(page, QUICKMAKE);
   await askPage(page);
@@ -181,14 +181,6 @@ test('chips: Quiz saves a quiz to Quizzes, Notes and Memory tricks save notes, P
 
   await askPage(page);
   await newChat(page);
-  await fillTopic(page, 'the Krebs cycle and glycolysis');
-  await chip(page, 'Memory tricks').click();
-  await expect(page.getByRole('group', { name: /Memory tricks for cells/ })).toBeVisible();
-  await page.goto('/#/notes');
-  await expect(page.getByText('Memory tricks for cells', { exact: true })).toBeVisible();
-
-  await askPage(page);
-  await newChat(page);
   await fillTopic(page, 'cell energy');
   await chip(page, 'Presentation').click();
   await expect(page.getByRole('group', { name: /Quickmake slides/ })).toBeVisible();
@@ -196,12 +188,12 @@ test('chips: Quiz saves a quiz to Quizzes, Notes and Memory tricks save notes, P
   await expect(page.getByText('Quickmake slides', { exact: true })).toBeVisible();
 });
 
-test('chips: the composer + menu makes flashcards the same way', async ({ page }) => {
+test('the composer + menu makes flashcards the same way', async ({ page }) => {
   await silence(page);
   await connectMock(page, QUICKMAKE);
   await askPage(page);
   await page.getByRole('button', { name: 'Study actions' }).click();
-  await page.getByRole('menuitem', { name: /Make flashcards Cards you can save/ }).click();
+  await page.getByRole('menuitem', { name: /^Flashcards/ }).click();
   // The action puts its request in the box, ending where the topic goes.
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/Make 10 flashcards about $/);
   await page.getByRole('textbox', { name: 'Message' }).pressSequentially('cell energy');
@@ -209,30 +201,37 @@ test('chips: the composer + menu makes flashcards the same way', async ({ page }
   await expect(page.getByRole('group', { name: /Quickmake cards/ })).toBeVisible();
 });
 
-test('everything: note, set, quiz and presentation land in their homes; Undo removes the pack', async ({ page }) => {
+test('study pack: note, set, quiz and presentation land in their homes; Undo removes the pack', async ({ page }) => {
   await silence(page);
   await connectMock(page, QUICKMAKE);
   await askPage(page);
   await fillTopic(page, 'energy basics');
-  await chip(page, 'Everything').click();
+  await chip(page, 'Study pack').click();
   await expect(page.getByRole('group', { name: /Create 1 study pack/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Undo' }).first()).toBeVisible();
 
-  // The pack may sit in its own folder, so find it with Library search, which looks in every folder.
-  await page.goto('/#/library');
-  await page.getByLabel('Search library').fill('Energy basics');
-  for (const title of ['Energy basics notes', 'Energy basics cards', 'Energy basics quiz', 'Energy basics slides']) {
-    await expect(libraryRegion(page).getByText(title, { exact: true })).toBeVisible();
+  // The pack may sit in its own folder, so find its notes by search, which looks in every folder.
+  await page.goto('/#/notes');
+  await page.getByLabel('Search notes').fill('Energy basics');
+  for (const title of ['Energy basics notes', 'Energy basics slides']) {
+    await expect(notesRegion(page).getByText(title, { exact: true })).toBeVisible();
   }
-  await page.getByLabel('Search library').fill('');
+  await page.getByLabel('Search notes').fill('');
+  // Its set and quiz are with the rest of the sets and quizzes.
+  await page.goto('/#/sets');
+  for (const title of ['Energy basics cards', 'Energy basics quiz']) {
+    await expect(setsRegion(page).getByText(title, { exact: true })).toBeVisible();
+  }
 
-  // Undo on the pack card takes the whole pack back out of the library.
+  // Undo on the pack card takes the whole pack back out again.
   await askPage(page);
   await page.getByRole('button', { name: 'Undo' }).first().click();
-  await page.goto('/#/library');
-  const library = libraryRegion(page);
-  await expect(library.getByText('Energy basics cards', { exact: true })).toHaveCount(0);
-  await expect(library.getByText('Energy basics notes', { exact: true })).toHaveCount(0);
+  await page.goto('/#/sets');
+  await expect(setsRegion(page)).toBeVisible();
+  await expect(page.getByText('Energy basics cards', { exact: true })).toHaveCount(0);
+  await page.goto('/#/notes');
+  await expect(notesRegion(page)).toBeVisible();
+  await expect(page.getByText('Energy basics notes', { exact: true })).toHaveCount(0);
 });
 
 test('make-from-this: note, set, quiz and presentation open Ask AI with the item attached', async ({ page }) => {
@@ -269,11 +268,11 @@ test('make-from-this: note, set, quiz and presentation open Ask AI with the item
   await panel.getByRole('button', { name: 'Close Ask AI' }).click();
 
   // From inside a folder: Ask AI opens aimed at that folder (new saves land there).
-  await page.goto('/#/library');
-  const library = libraryRegion(page);
-  await library.getByRole('button', { name: 'Science folder', exact: true }).click();
-  await library.getByRole('button', { name: 'New', exact: true }).click();
-  await library.getByRole('menuitem', { name: 'Ask AI' }).click();
+  await page.goto('/#/notes');
+  const notes = notesRegion(page);
+  await notes.getByRole('button', { name: 'Science folder', exact: true }).click();
+  await notes.getByRole('button', { name: 'Add', exact: true }).click();
+  await notes.getByRole('menuitem', { name: 'Ask AI' }).click();
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('textbox', { name: 'Message' })).toBeVisible();
 });
@@ -307,12 +306,12 @@ test('make-from-this: the attached note reaches the provider, and no AI request 
   }
 });
 
-test('old links: #/create (deep) and #/chat both open Ask AI with its chips', async ({ page }) => {
+test('old links: #/create (deep) and #/chat both open Ask AI with its start tiles', async ({ page }) => {
   await silence(page);
   await connectMock(page, 'mock-text');
   await page.goto('/#/create/leftovers/deeper');
   await expect(page).toHaveURL(/#\/ask$/);
-  await expect(chip(page, 'Everything')).toBeVisible();
+  await expect(chip(page, 'Study pack')).toBeVisible();
   await page.goto('/#/chat');
   await expect(page).toHaveURL(/#\/ask$/);
 });
@@ -367,7 +366,7 @@ test('tutor mode: the + menu arms it, the chip shows, and the instruction reache
   await connectMock(page, 'mock-text');
   await askPage(page);
   await page.getByRole('button', { name: 'Study actions' }).click();
-  await page.getByRole('menuitem', { name: 'Tutor mode: ask, do not tell' }).click();
+  await page.getByRole('menuitemcheckbox', { name: /^Tutor mode/ }).click();
   await expect(page.getByText('Tutor mode: questions, not answers')).toBeVisible();
   await fillTopic(page, 'What is ATP?');
   await page.getByRole('button', { name: 'Send', exact: true }).click();

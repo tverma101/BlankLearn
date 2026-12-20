@@ -25,7 +25,6 @@ vi.mock('pdfjs-dist', () => ({
 vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({ default: 'worker.js' }));
 import { docxXmlToMarkdown, FileTextError, pdfPagesToMarkdown, readDocxText, readPdfText, readZipEntry, type PdfItem } from '../../src/client/fileText';
 import { readNotesFile } from '../../src/client/App';
-import { withFileTitle } from '../../src/client/readNotes';
 
 const enc = new TextEncoder();
 
@@ -155,6 +154,8 @@ describe('Word .docx text (PRD-1 phase 2)', () => {
     await expect(readDocxText(enc.encode('plain text'))).rejects.toBeInstanceOf(FileTextError);
     await expect(readDocxText(await zip({ 'other.xml': '<x/>' }))).rejects.toThrow("isn't a Word .docx file");
     await expect(readZipEntry(await zip({ 'big.xml': 'a'.repeat(5000) }), 'big.xml', 1000)).rejects.toThrow('too large');
+    await expect(readDocxText(await zip({ 'word/document.xml': DOCUMENT }), { maxChars: 5 })).rejects.toThrow(/too much text/);
+    await expect(readDocxText(await zip({ 'word/document.xml': DOCUMENT }), { maxUnpackedBytes: 50 })).rejects.toThrow(/too large/);
   });
 
   it('gives the same notes as pasting the extracted text', async () => {
@@ -253,8 +254,8 @@ describe('PDF text (PRD-1 phase 2)', () => {
   });
 
   it('rejects oversized documents by size before reading them', async () => {
-    const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'huge.pdf');
-    expect(await readNotesFile(big)).toEqual({ error: 'huge.pdf is 10.0 MB; the limit for .pdf files is 10 MB.' });
+    const big = new File([new Uint8Array(50 * 1024 * 1024 + 1)], 'huge.pdf');
+    expect(await readNotesFile(big)).toEqual({ error: 'huge.pdf is 50.0 MB; the limit for .pdf files is 50 MB.' });
   });
 });
 
@@ -278,15 +279,5 @@ describe('notes file encoding', () => {
   it('reads a Windows-1252 text file without mojibake', async () => {
     const file = new File([new Uint8Array([0x43, 0x61, 0x66, 0xe9, 0x0a])], 'notes.txt');
     expect(await readNotesFile(file)).toEqual({ text: 'Café\n' });
-  });
-});
-
-describe('withFileTitle', () => {
-  it('adds the file name as a heading only when the notes have none', () => {
-    expect(withFileTitle('Plain text.', 'Unit 4 Exam Notes.txt')).toBe('# Unit 4 Exam Notes\n\nPlain text.');
-    expect(withFileTitle('Intro\n\n## Part\n\nText.', 'a.md')).toBe('Intro\n\n## Part\n\nText.');
-    expect(withFileTitle('Text.', 'cost_$5 *draft*.md')).toBe('# cost 5 draft\n\nText.');
-    expect(withFileTitle('Text.', '.md')).toBe('Text.');
-    expect(withFileTitle('```\n# comment\n```\n\nBody.', 'My Notes.md')).toBe('# My Notes\n\n```\n# comment\n```\n\nBody.');
   });
 });

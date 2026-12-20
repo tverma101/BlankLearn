@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import type { BlankMetadata, DifficultyLevel } from '../core/types';
 import { fetchHealth } from './api';
 import { clientStorage } from './clientStorage';
+import { DEFAULT_DIFFICULTY } from './components/BlankLevel';
 import { msUntilNextDay, today } from './progress';
 import { canonicalSetId, setIdForSource, type RecentQuiz } from './recent';
 import type { Route } from './route';
-import { SAMPLE_MARKDOWN } from './sample';
+import { SAMPLE_ID, SAMPLE_MARKDOWN, SAMPLE_TITLE } from './sample';
 import { APPEARANCE_KEY, loadAppearance, saveAppearance, type Appearance, type NavStyle } from './settings';
 import type { loadSession } from './storage';
 
@@ -20,7 +21,17 @@ export const COARSE_POINTER =
 export const MOD_KEY =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
 
-export const SAMPLE_ID = 'sample000';
+export { SAMPLE_ID };
+/** The built-in sample as a set, for screens that can show it while the learner has no copy of it. */
+export const SAMPLE_SET: RecentQuiz = {
+  id: SAMPLE_ID,
+  title: SAMPLE_TITLE,
+  sourceMarkdown: SAMPLE_MARKDOWN,
+  difficulty: DEFAULT_DIFFICULTY,
+  blankCount: 0,
+  updatedAt: 0,
+  score: null
+};
 
 export const NEXT_BLANK_LEVEL: Record<DifficultyLevel, string | null> = {
   gentle: 'Focused',
@@ -54,8 +65,8 @@ export function focusFirstRetry(retryIds: readonly string[]) {
 export type View = Route['view'];
 /** The folder, note, quiz or deck a route names; a shared route carries its payload here. */
 export const routeItem = (route: Route): string | null =>
-  route.view === 'folder'
-    ? route.folderId
+  route.view === 'folder' || route.view === 'sets'
+    ? (route.folderId ?? null)
     : route.view === 'note'
       ? route.noteId
       : route.view === 'quiz'

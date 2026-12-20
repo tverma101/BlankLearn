@@ -358,7 +358,7 @@ describe('attached materials', () => {
     open(undefined, { sets });
     fireEvent.click(screen.getByRole('button', { name: /Attach materials/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Cells/ }));
-    fireEvent.click(within(screen.getByRole('group', { name: 'Make something' })).getByRole('button', { name: 'Flashcards' }));
+    fireEvent.click(within(screen.getByRole('list', { name: 'Start with' })).getByRole('button', { name: 'Flashcards' }));
     await screen.findByText('Done.');
     const lastUser = [...sent[0].messages].reverse().find((m: { role: string }) => m.role === 'user');
     expect(lastUser.content).toContain('Make 20 flashcards');

@@ -118,29 +118,35 @@ describe('the Ask AI page', () => {
     // One side panel: the conversation list stays hidden until History opens it.
     expect(screen.queryByRole('region', { name: 'Conversations' })).toBeNull();
     expect(screen.getByRole('button', { name: 'New chat' })).toBeTruthy();
-    for (const label of ['Make a full study pack', 'Write notes', 'Make flashcards', 'Quiz me', 'Explain something', 'Plan my studying']) {
+    for (const label of ['Study pack', 'Flashcards', 'Quiz', 'Notes', 'Presentation', 'Explain', 'Tutor me', 'Study plan']) {
       expect(screen.getByRole('button', { name: label })).toBeTruthy();
     }
-    fireEvent.click(screen.getByRole('button', { name: 'Write notes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
     await act(async () => {});
     expect(box().value).toBe('Write notes about ');
-    fireEvent.click(screen.getByRole('button', { name: 'Make a full study pack' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Study pack' }));
     await act(async () => {});
     expect(box().value).toBe('Make a full study pack about ');
+    // A topic typed after one tile is kept when another is picked instead.
+    fireEvent.change(box(), { target: { value: 'Make a full study pack about photosynthesis' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+    await act(async () => {});
+    expect(box().value).toContain('photosynthesis');
+    expect(box().value).not.toContain('study pack');
   });
 
   it('explains, once dismissibly, when the chosen model cannot save or open games', () => {
     // A tools-capable model (the default harness) shows no hint.
     const capable = render(<Assistant {...props({ layout: 'page', tools: fakeTools() })} />);
-    expect(screen.queryByText(/can't save to your library/)).toBeNull();
+    expect(screen.queryByText(/can't save notes or sets/)).toBeNull();
     capable.unmount();
     // Pollinations never takes tools: chat works, saving does not.
     const conn = newConnection('pollinations', []);
     render(<Assistant {...props({ layout: 'page', tools: fakeTools(), ai: { connections: [conn], active: { connectionId: conn.id, model: 'openai-fast' } } })} />);
-    expect(screen.getByText(/can't save to your library or open games/)).toBeTruthy();
+    expect(screen.getByText(/can't save notes or sets, or open games/)).toBeTruthy();
     expect(screen.getByText(/“tools” badge/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByText(/can't save to your library/)).toBeNull();
+    expect(screen.queryByText(/can't save notes or sets/)).toBeNull();
   });
 
   it('saves a reply as a note once, then shows Saved disabled', async () => {

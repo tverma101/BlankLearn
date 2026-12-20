@@ -41,13 +41,15 @@ afterEach(cleanup);
 
 describe('chat study actions', () => {
   it('matches actions by any word prefix', () => {
-    expect(matchActions('').map((a) => a.id)).toEqual(['pack', 'flashcards', 'explain', 'tricks', 'quiz', 'makequiz', 'teach', 'why', 'tutor', 'rubric', 'audio', 'plan', 'notes']);
+    expect(matchActions('').map((a) => a.id)).toEqual(['pack', 'flashcards', 'makequiz', 'writenotes', 'slides', 'tricks', 'audio', 'quiz', 'explain', 'teach', 'why', 'rubric', 'plan', 'notes', 'tutor']);
     expect(matchActions('te').map((a) => a.id)).toEqual(['teach']);
     expect(matchActions('why').map((a) => a.id)).toEqual(['why']);
-    expect(matchActions('qu').map((a) => a.id)).toEqual(['quiz', 'makequiz']);
+    expect(matchActions('qu').map((a) => a.id)).toEqual(['makequiz', 'quiz']);
     expect(matchActions('pa').map((a) => a.id)).toEqual(['pack']);
     expect(matchActions('tr').map((a) => a.id)).toEqual(['tricks']);
-    expect(matchActions('NOTES').map((a) => a.id)).toEqual(['notes']);
+    expect(matchActions('NOTES').map((a) => a.id)).toEqual(['writenotes', 'notes']);
+    // "/make" finds everything that makes something, whatever its short label says.
+    expect(matchActions('make').map((a) => a.id)).toEqual(['pack', 'flashcards', 'makequiz', 'writenotes', 'slides', 'tricks', 'audio']);
     expect(matchActions('zzz')).toEqual([]);
   });
 
@@ -77,10 +79,15 @@ describe('chat study actions', () => {
     fireEvent.click(plus);
     expect(plus.getAttribute('aria-expanded')).toBe('true');
     const menu = screen.getByRole('menu', { name: 'Study actions' });
-    const items = within(menu).getAllByRole('menuitem');
+    const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"]'));
     expect(items.map((i) => i.querySelector('.as-menu-label')?.textContent)).toEqual([
-      'Make a study pack', 'Make flashcards', 'Explain simply', 'Memory tricks', 'Quiz me', 'Make a quiz', 'Teach it back', 'Ask me why', 'Tutor mode', 'Mark my answer', 'Audio overview', 'Study plan', 'Attach notes', 'Make everything', 'Make flashcards', 'Make quiz', 'Make notes', 'Make presentation', 'Make memory tricks', 'Tutor mode: ask, do not tell', "Don't use memory in this chat"
+      'Study pack', 'Flashcards', 'Quiz', 'Notes', 'Presentation', 'Memory tricks', 'Audio overview',
+      'Quiz me', 'Explain simply', 'Teach it back', 'Ask me why', 'Mark my answer', 'Study plan',
+      'Attach notes', 'Tutor mode', 'Use memory'
     ]);
+    // Each choice is listed once, with a picture.
+    for (const item of items) expect(item.querySelector('.as-menu-icon svg')).toBeTruthy();
+    expect(within(menu).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Make', 'Practise', 'This chat']);
     expect(document.activeElement).toBe(items[0]);
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
@@ -88,8 +95,13 @@ describe('chat study actions', () => {
     expect(document.activeElement).toBe(items[3]);
     fireEvent.keyDown(menu, { key: 'ArrowUp' });
     fireEvent.keyDown(menu, { key: 'End' });
-    expect(document.activeElement).toBe(items[items.length - 1]); // End: last item, the memory toggle
-    fireEvent.click(items[4]!);
+    expect(document.activeElement).toBe(items[items.length - 1]); // End: last item, the memory switch
+    expect(items.at(-1)!.getAttribute('aria-checked')).toBe('true');
+    // Sideways goes to the next column.
+    items[0]!.focus();
+    fireEvent.keyDown(menu, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(items[7]);
+    fireEvent.click(items[7]!);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(box().value).toBe(actionPrompt('quiz', false));
     expect(document.activeElement).toBe(box());
@@ -134,7 +146,7 @@ describe('chat study actions', () => {
     render(<Assistant {...props(onClose)} contextSetId="set1" />);
     fireEvent.change(box(), { target: { value: '/' } });
     const list = screen.getByRole('listbox', { name: 'Study actions' });
-    expect(within(list).getAllByRole('option')).toHaveLength(13);
+    expect(within(list).getAllByRole('option')).toHaveLength(15);
     expect(box().getAttribute('aria-controls')).toBe(list.id);
     expect(box().getAttribute('aria-activedescendant')).toBe(within(list).getAllByRole('option')[0]!.id);
 
@@ -144,12 +156,12 @@ describe('chat study actions', () => {
 
     fireEvent.change(box(), { target: { value: '/m' } });
     const options = within(screen.getByRole('listbox')).getAllByRole('option');
-    expect(options.map((o) => o.querySelector('.as-menu-label')?.textContent)).toEqual(['Make a study pack', 'Make flashcards', 'Memory tricks', 'Quiz me', 'Make a quiz', 'Ask me why', 'Tutor mode', 'Mark my answer']);
+    expect(options.map((o) => o.querySelector('.as-menu-label')?.textContent)).toEqual(['Study pack', 'Flashcards', 'Quiz', 'Notes', 'Presentation', 'Memory tricks', 'Audio overview', 'Quiz me', 'Ask me why', 'Mark my answer', 'Tutor mode']);
     fireEvent.keyDown(box(), { key: 'ArrowDown' });
     fireEvent.keyDown(box(), { key: 'ArrowDown' });
     expect(box().getAttribute('aria-activedescendant')).toBe(options[2]!.id);
     fireEvent.keyDown(box(), { key: 'Enter' });
-    expect(box().value).toBe(actionPrompt('tricks', true));
+    expect(box().value).toBe(actionPrompt('makequiz', true));
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
@@ -170,14 +182,18 @@ describe('chat study actions', () => {
     expect(screen.queryByRole('group', { name: '5 cards' })).toBeNull();
   });
 
-  it('keeps the empty dock to a hint line plus the make choices', async () => {
+  it('keeps the empty dock to a hint line plus the picture tiles', async () => {
     await act(async () => {
       render(<Assistant {...props()} />);
     });
     const hints = document.querySelectorAll('.as-empty p');
-    expect(hints).toHaveLength(2);
-    expect(hints[0]!.textContent).toBe('Ask about what you study, type / for study actions, or make something in one tap:');
-    expect(screen.getByRole('group', { name: 'Make something' })).toBeTruthy();
+    expect(hints).toHaveLength(1);
+    expect(hints[0]!.textContent).toBe('Ask about what you study, or start with:');
+    const tiles = within(screen.getByRole('list', { name: 'Start with' })).getAllByRole('button');
+    expect(tiles).toHaveLength(8);
+    for (const tile of tiles) expect(tile.querySelector('svg')).toBeTruthy();
+    // One set of choices, not two.
+    expect(screen.queryByRole('group', { name: 'Make something' })).toBeNull();
     expect(document.querySelector('.as-suggest')).toBeNull();
   });
 });

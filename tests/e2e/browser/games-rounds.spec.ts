@@ -15,6 +15,7 @@ import {
   stubAudio,
   textOf
 } from './games-helpers';
+import { goStudy, studyTile } from './helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
@@ -26,10 +27,9 @@ async function calmOn(page: Page): Promise<void> {
   await expect(timer).toHaveAttribute('aria-pressed', 'false');
 }
 
-/** Back to the set overview from a mode head, and read the saved best for one mode card. */
+/** Back to the Study page from a mode head, and read the saved best for one mode card. */
 async function overviewBest(page: Page, modeLabel: string): Promise<string> {
-  await page.getByRole('button', { name: new RegExp(`Back to`) }).first().click();
-  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
+  await goStudy(page);
   const card = page.locator('.mode-card').filter({ hasText: modeLabel }).first();
   return (await card.textContent()) ?? '';
 }
@@ -54,12 +54,11 @@ test('Match: a full round finishes, the time is shown, replay works and the best
   await expect(page.locator('.match-grid button').first()).toBeVisible();
 });
 
-/** Finish screens keep Play again; going back to the overview first keeps the saved best readable. */
+/** Finish screens keep Play again; going back to Study first keeps the saved best readable. */
 async function overviewBestAfterFinish(page: Page, modeLabel: string): Promise<string> {
   await page.getByRole('button', { name: 'Play again' }).click();
   await expect(page.locator('.match-grid button, .game-options button, .memory-tile').first()).toBeVisible().catch(() => undefined);
-  await page.getByRole('button', { name: /Back to/ }).first().click();
-  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
+  await goStudy(page);
   const card = page.locator('.mode-card').filter({ hasText: modeLabel }).first();
   return (await card.textContent()) ?? '';
 }
@@ -67,6 +66,7 @@ async function overviewBestAfterFinish(page: Page, modeLabel: string): Promise<s
 test('Match: a wrong pair adds a second and play continues', async ({ page }) => {
   await seedGamesLibrary(page);
   await startGameFromSetPage(page, BIG_SET_ID, 'match', 'Match', /Start game/);
+  await page.getByRole('button', { name: 'Timer: off' }).click();
   const grid = page.locator('.match-grid');
   // Match deals a subset of the set at random, so read the dealt tiles and break a real pair.
   const dealt = await grid.locator('button').evaluateAll((els) => els.map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()));
@@ -81,29 +81,29 @@ test('Match: a wrong pair adds a second and play continues', async ({ page }) =>
   await expect(page.locator('.match-bar')).toContainText('1 /');
 });
 
-test('Memory: a full round finishes with moves, replay works and the best time is kept', async ({ page }) => {
+test('Match face down: a full round finishes with moves, replay works and the best time is kept', async ({ page }) => {
   test.setTimeout(90_000);
   await seedGamesLibrary(page);
-  await startGameFromSetPage(page, BIG_SET_ID, 'memory', 'Memory', /Start game/);
+  await startGameFromSetPage(page, BIG_SET_ID, 'memory', 'Match', /Start game/);
   await expect(page.locator('.memory-tile').first()).toBeVisible();
   await page.getByRole('button', { name: 'Timer: off' }).click();
   await playMemory(page);
   await expect(page.getByText(/moves/)).toBeVisible();
   await page.getByRole('button', { name: 'Play again' }).click();
   await expect(page.locator('.memory-tile').first()).toBeVisible();
-  await page.getByRole('button', { name: /Back to/ }).first().click();
-  await expect(page.locator('.set-meta')).toContainText(/memory best \d+\.\ds/);
+  await goStudy(page);
+  await expect(studyTile(page, 'Match')).toContainText(/face down \d+\.\ds/);
 });
 
-test('Memory: flipping a wrong pair counts a move and flips back', async ({ page }) => {
+test('Match face down: flipping a wrong pair counts a move and flips back', async ({ page }) => {
   await seedGamesLibrary(page);
-  await startGameFromSetPage(page, BIG_SET_ID, 'memory', 'Memory', /Start game/);
+  await startGameFromSetPage(page, BIG_SET_ID, 'memory', 'Match', /Start game/);
   const tiles = page.locator('.memory-tile');
   const ids = await tiles.evaluateAll((els) => els.map((el) => el.getAttribute('data-card-id')));
   const other = ids.findIndex((id, i) => i > 0 && id !== ids[0]);
   await tiles.nth(0).click();
   await tiles.nth(other).click();
-  await expect(page.locator('.memory-bar')).toContainText(/\b1 move(?!s)/);
+  await expect(page.locator('.match-bar')).toContainText(/\b1 move(?!s)/);
 });
 
 test('The timer setting (off by default) follows the learner across games and reloads', async ({ page }) => {
@@ -185,29 +185,42 @@ test('Assemble: calm Show answer stays visible until Next', async ({ page }) => 
   await expect(page.getByText(/Card 2 \/ \d+/)).toBeVisible();
 });
 
-test('Assemble: pieces in the wrong order fail the check', async ({ page }) => {
+test('Match: the Face down switch hides the tiles, and the choice is remembered', async ({ page }) => {
+  await seedGamesLibrary(page);
+  await startGameFromSetPage(page, BIG_SET_ID, 'match', 'Match', /Start game/);
+  await expect(page.locator('.match-tile').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Face down' }).click();
+  await expect(page.locator('.memory-tile').first()).toBeVisible();
+  await expect(page.locator('.match-tile')).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('.memory-tile').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Face up' }).click();
+  await expect(page.locator('.match-tile').first()).toBeVisible();
+});
+
+test('Assemble: pieces in the wrong order are sent back, and the right ones stay', async ({ page }) => {
   test.setTimeout(90_000);
   await seedGamesLibrary(page);
   await page.goto(`/#/set/${BIG_SET_ID}/assemble`);
   await calmOn(page);
   await page.getByRole('button', { name: 'Start round' }).click();
   const bench = page.locator('.assemble-bench button');
-  // Place every bench piece in bench order (not answer order), then check.
-  for (let i = 0; i < 12; i++) {
-    if ((await bench.count()) === 0) break;
-    await bench.nth(0).click().catch(() => undefined);
-  }
-  const check = page.getByRole('button', { name: 'Check assembly' });
-  if (await check.isEnabled().catch(() => false)) {
-    await check.click();
-    await expect(page.locator('.game-feedback')).toBeVisible();
-  }
+  // Fill every slot starting with a piece that cannot come first; the last one checks by itself.
+  const def = await textOf(page.locator('.assemble-definition'));
+  const term = TERM_BY_DEF.get(def)!;
+  const labels = () => bench.evaluateAll((els) => els.map((el) => (el.getAttribute('aria-label') ?? '').replace(/^Piece: /, '')));
+  const wrong = (await labels()).findIndex((label) => !term.startsWith(label));
+  await bench.nth(wrong).click();
+  const open = page.locator('.assemble-rail .assemble-slot:not(:has(button))');
+  for (let i = 0; i < 12 && (await open.count()) > 0; i++) await bench.nth(0).click();
+  await expect(page.locator('.game-feedback')).toHaveClass(/is-wrong/);
 });
 
 test('a tiny 2-card set disables the games it cannot field, with the reason, and never crashes', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto(`/#/set/${TINY_SET_ID}`);
-  for (const label of ['Memory', 'Crossword', 'True or false', 'Assemble']) {
+  await goStudy(page);
+  for (const label of ['Crossword', 'True or false', 'Assemble']) {
     const btn = page.locator('.mode-card').filter({ hasText: label }).first();
     await expect(btn, `${label} disabled on the tiny set`).toBeDisabled();
     await expect(btn).toHaveAttribute('aria-label', /needs/);
@@ -215,19 +228,20 @@ test('a tiny 2-card set disables the games it cannot field, with the reason, and
   // Match fields two pairs, so it stays open — and its screen works.
   await page.goto(`/#/set/${TINY_SET_ID}/match`);
   await expect(page.getByRole('button', { name: 'Start game' })).toBeEnabled();
-  // A gated game's own address explains itself instead of crashing.
+  // Two pairs are too few to hide, so the old Memory address deals them face up.
   await page.goto(`/#/set/${TINY_SET_ID}/memory`);
-  await expect(page.getByRole('region', { name: 'Memory' })).toContainText(/needs/);
+  await expect(page.getByRole('button', { name: 'Start game' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Face down' })).toHaveCount(0);
+  // A gated game's own address explains itself instead of crashing.
   await page.goto(`/#/set/${TINY_SET_ID}/crossword`);
   await expect(page.getByRole('region', { name: 'Crossword' })).toContainText(/needs|Not enough/);
 });
 
-test('leaving mid-game and returning shows the set home, not a stuck board', async ({ page }) => {
+test('leaving mid-game and returning deals a fresh round, not a stuck board', async ({ page }) => {
   await seedGamesLibrary(page);
   await startGameFromSetPage(page, BIG_SET_ID, 'match', 'Match', /Start game/);
   await expect(page.locator('.match-grid button').first()).toBeVisible();
-  await page.getByRole('button', { name: /Back to/ }).first().click();
-  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}$`));
+  await goStudy(page);
   await page.goBack();
   await expect(page).toHaveURL(/\/match$/);
   // A fresh round, already started: the rules were read the first time.

@@ -10,19 +10,16 @@ import { mediaAssetsForMarkdown, mediaIdsIn, restoreMediaAssets, sweepOrphanMedi
 import { addAttempt, loadProgress, updateStoredProgress, withGameBest, type SetProgress } from '../studyStore';
 import { testOutcomes } from '../testOutcomes';
 import NavIcon from './NavIcon';
-import ProgressPanel from './ProgressPanel';
 import type { OnAsk } from '../ai/ask';
 import type { AiSettings } from '../ai/connections';
 import { MODES, MODE_COLOR, modeLabel } from '../modeInfo';
-import ModeTiles from './ModeTiles';
-import { formatTenths, isScoredGame, type ScoredGameId, type StudyModeId } from '../modes';
-import type { ModeCard } from '../games';
+import { isScoredGame, type ScoredGameId, type StudyModeId } from '../modes';
 
 // The three original modes are screens of their own too; lazily loaded
 // like Recall so a first visit to Home does not download every mode.
 const Flashcards = lazy(() => import('./Flashcards'));
 const Learn = lazy(() => import('./Learn'));
-const Match = lazy(() => import('./Match'));
+const MatchGame = lazy(() => import('./MatchGame'));
 const SetCards = lazy(() => import('./SetCards'));
 // Recall's Markdown/math renderer is large and this mode is opened rarely.
 const Recall = lazy(() => import('./Recall'));
@@ -31,14 +28,13 @@ const Recall = lazy(() => import('./Recall'));
 const PracticeTest = lazy(() => import('./PracticeTest'));
 // These games are boards of their own; lazily loaded like Recall and Practice
 // test so they stay out of the initial bundle.
-const Memory = lazy(() => import('./Memory'));
 const Crossword = lazy(() => import('./Crossword'));
 const TrueFalse = lazy(() => import('./TrueFalse'));
 const Assemble = lazy(() => import('./Assemble'));
 /** The newer games, all with the same props (gameShared.ts GameProps). */
 const SCORED_GAME_SCREENS: Record<ScoredGameId, typeof Crossword> = { crossword: Crossword, truefalse: TrueFalse, assemble: Assemble };
 
-/** A set's home (overview) or one of its study modes, each on its own page. */
+/** A set's own page (overview) or one of its study modes, each on its own page. */
 export type Mode = 'overview' | StudyModeId;
 export type { StudyModeId };
 export { MODES, MODE_COLOR, modeLabel };
@@ -197,7 +193,7 @@ type ModeProps = {
   mode: Exclude<StudyModeId, 'blanks'>;
   /** Open another of this set's modes (Recall hands its misses to flashcards). */
   onOpenMode?: (mode: StudyModeId) => void;
-  /** Back to the set's home: a game's Exit and Done. */
+  /** Back to the Study page: a game's Exit and Done. */
   onExit?: () => void;
   title: string;
   difficulty: number;
@@ -238,8 +234,14 @@ export function SetCardList({
   const [undo, setUndo] = useState<{ card: StudyCard; before: CardEdits; media: Record<string, string> } | null>(null);
   const toggleStar = useCallback((id: string) => updateProgress((p) => ({ ...p, starred: toggle(p.starred, id) })), [updateProgress]);
   if (cards === null || !source) return null;
+  const truncationNotice = cardsTruncationNotice(cards.length, study.totalCards);
   return (
     <Suspense fallback={<CardsLoading />}>
+      {truncationNotice && (
+        <p className="meta" role="status">
+          {truncationNotice}
+        </p>
+      )}
       <SetCards
         cards={cards}
         starred={progress.starred}
@@ -305,88 +307,6 @@ export function SetCardList({
 export function recallBest(progress: SetProgress): number | null {
   const scores = progress.attempts.filter((a) => a.mode === 'recall' && a.total > 0).map((a) => Math.round((a.correct / a.total) * 100));
   return scores.length ? Math.max(...scores) : null;
-}
-
-/** What the set home shows under each mode: where the learner stands in it. */
-function modeStat(id: StudyModeId, study: StudySetState, blanks: { answered: number; total: number; score: string | null }): string | null {
-  const { cards, progress } = study;
-  const n = cards?.length ?? 0;
-  switch (id) {
-    case 'blanks':
-      if (!blanks.total) return 'no blanks yet';
-      return blanks.score ?? `${blanks.answered} of ${blanks.total} answered`;
-    case 'flashcards':
-      return n ? `${progress.known.filter((x) => cards?.some((c) => c.id === x)).length} of ${n} known` : null;
-    case 'learn':
-      return n ? `${Object.entries(progress.mastery).filter(([id, level]) => level === 3 && cards?.some((c) => c.id === id)).length} of ${n} mastered` : null;
-    case 'test':
-      return progress.testBest === null ? null : `best ${progress.testBest}%`;
-    case 'match':
-      return progress.matchBest === null ? null : `best ${formatTenths(progress.matchBest)}`;
-    case 'memory':
-      return progress.memoryBest == null ? null : `best ${formatTenths(progress.memoryBest)}`;
-    case 'recall': {
-      const best = recallBest(progress);
-      return best === null ? null : `best ${best}%`;
-    }
-    default: {
-      const best = progress.gameBest?.[id];
-      return best === undefined ? null : `best ${best}`;
-    }
-  }
-}
-
-type HomeProps = {
-  study: StudySetState;
-  blanks: { answered: number; total: number; score: string | null };
-  onOpen: (mode: StudyModeId) => void;
-  onReview?: () => void;
-  exam?: ExamSettings & { inheritedFrom?: string };
-  onExamChange?: (change: { examDate?: string | null; examCapacity?: number | null }) => void;
-  /**
-   * Why the cards cannot run a mode yet (games.ts modeShortfall), null when
-   * they can. Passed in by the set page rather than imported here: this file
-   * loads with the first screen, and the game rules behind it should not.
-   */
-  shortfallOf?: (mode: StudyModeId, cards: readonly ModeCard[]) => string | null;
-  /** Modes left out, such as Fill in blanks and Recall for a set made only of cards. */
-  hidden?: readonly StudyModeId[];
-};
-
-/** The set home: one button per study mode, then progress. The card list follows (SetCardList). */
-export function ModeGrid({ study, blanks, onOpen, onReview, exam, onExamChange, shortfallOf, hidden }: HomeProps) {
-  const { cards, cardsError, progress, totalCards } = study;
-  const noCards = cards !== null && (cardsError !== null || cards.length === 0);
-  const truncationNotice = cards ? cardsTruncationNotice(cards.length, totalCards) : null;
-  return (
-    <>
-      {truncationNotice && (
-        <p className="meta" role="status">
-          {truncationNotice}
-        </p>
-      )}
-      {(['study', 'game'] as const).map((kind) => (
-        <section key={kind} className="mode-group" aria-labelledby={`mode-group-${kind}`}>
-          <h2 className="mode-group-title" id={`mode-group-${kind}`}>
-            {kind === 'study' ? 'Study' : 'Games'}
-          </h2>
-          <ModeTiles
-            kind={kind}
-            onOpen={onOpen}
-            hidden={hidden}
-            stateOf={(id) => ({
-              shortfall: cards && shortfallOf ? shortfallOf(id, cards) : null,
-              blurb: id !== 'blanks' && noCards ? 'Needs cards first.' : undefined,
-              stat: id === 'blanks' || cards ? modeStat(id, study, blanks) : null
-            })}
-          />
-        </section>
-      ))}
-      {cards && cards.length > 0 && (
-        <ProgressPanel progress={progress} cards={cards} day={today()} onReview={onReview} exam={exam} onExamChange={onExamChange} />
-      )}
-    </>
-  );
 }
 
 /** The study screen for one card-based mode. */
@@ -608,24 +528,19 @@ export function StudyMode({ mode, title, difficulty, study, onAsk, ai, onOpenMod
       </Suspense>
     );
   }
-  if (mode === 'memory') {
-    return (
-      <Suspense fallback={<CardsLoading />}>
-        <Memory
-          cards={cards}
-          best={progress.memoryBest ?? null}
-          onFinish={(tenths) => updateProgress((p) => ({ ...p, memoryBest: p.memoryBest == null ? tenths : Math.min(p.memoryBest, tenths) }))}
-          onExit={onExit}
-        />
-      </Suspense>
-    );
-  }
   return (
     <Suspense fallback={<CardsLoading />}>
-      <Match
+      <MatchGame
         cards={cards}
         best={progress.matchBest}
-        onFinish={(tenths) => updateProgress((p) => ({ ...p, matchBest: p.matchBest === null ? tenths : Math.min(p.matchBest, tenths) }))}
+        bestFaceDown={progress.memoryBest ?? null}
+        onFinish={(tenths, faceDown) =>
+          updateProgress((p) =>
+            faceDown
+              ? { ...p, memoryBest: p.memoryBest == null ? tenths : Math.min(p.memoryBest, tenths) }
+              : { ...p, matchBest: p.matchBest === null ? tenths : Math.min(p.matchBest, tenths) }
+          )
+        }
         onExit={onExit}
       />
     </Suspense>

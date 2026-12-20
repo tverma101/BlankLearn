@@ -18,7 +18,7 @@ type Props = {
   className?: string;
 };
 
-/** "Memory needs 3 pairs with different terms…; this set has 1" as the few words a menu row has room for. */
+/** "Match needs 2 pairs with different terms…; this set has 1" as the few words a menu row has room for. */
 export function shortReason(reason: string): string {
   const need = /needs (\d+) (?:different )?(pairs|cards|terms)/.exec(reason);
   return need ? `Needs ${need[1]} ${need[2]}` : reason.endsWith('…') ? reason : 'Not ready yet';

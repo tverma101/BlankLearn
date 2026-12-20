@@ -14,7 +14,7 @@ export function resolveStats(spec: StatsSpec, host: VisualHost): Resolved {
   if (!data) return { ok: false, message: 'Progress charts show in Ask AI, next to your saved progress.' };
   const sets = data.sets();
   const chosen = spec.setId ? sets.filter((s) => s.id === spec.setId) : sets;
-  if (spec.setId && !chosen.length) return { ok: false, message: 'That set isn’t in your library any more.' };
+  if (spec.setId && !chosen.length) return { ok: false, message: 'That set isn’t saved any more.' };
   return {
     ok: true,
     sources: chosen.map((s) => ({ id: s.id, title: s.title, progress: data.progress(s.id) })),

@@ -52,55 +52,101 @@ async function base64For(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
-/** Resize large raster images where the browser can; otherwise keep the original bytes. */
-async function compressed(blob: Blob): Promise<Blob> {
-  if (!blob.type.startsWith('image/') || blob.type === 'image/svg+xml' || blob.type === 'image/gif') return blob;
-  if (typeof createImageBitmap === 'undefined' || typeof document === 'undefined') return blob;
+const base64Chars = (bytes: number): number => Math.ceil(bytes / 3) * 4;
+
+/**
+ * Resize large raster images where the browser can; otherwise keep the
+ * original bytes. `redraw` always re-encodes, which drops the camera and
+ * location details a photo carries, and throws when the picture can't be
+ * opened here (a HEIC photo outside Safari).
+ */
+const redrawFailed = () => new Error('This browser could not prepare that picture. Save it as JPEG or PNG first.');
+
+async function compressed(blob: Blob, redraw = false): Promise<Blob> {
+  if (!redraw && (!blob.type.startsWith('image/') || blob.type === 'image/svg+xml' || blob.type === 'image/gif')) return blob;
+  if (typeof createImageBitmap === 'undefined' || typeof document === 'undefined') {
+    if (redraw) throw redrawFailed();
+    return blob;
+  }
+  let bitmap: ImageBitmap;
   try {
-    const bitmap = await createImageBitmap(blob);
+    bitmap = await createImageBitmap(blob);
+  } catch {
+    if (redraw) throw new Error(/hei[cf]/.test(blob.type) ? 'This browser can’t open HEIC photos. Add it from Safari, or save it as JPEG first.' : 'This browser could not open that picture. Save it as JPEG or PNG first.');
+    return blob;
+  }
+  try {
     const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
-    if (scale === 1 && blob.size < 500_000) {
-      bitmap.close();
-      return blob;
-    }
+    if (!redraw && scale === 1 && blob.size < 500_000) return blob;
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const context = canvas.getContext('2d');
     if (!context) {
-      bitmap.close();
+      if (redraw) throw redrawFailed();
       return blob;
     }
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.82));
-    return out && out.size < blob.size ? out : blob;
+    const encode = (type: string, quality: number) => new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+    let type = 'image/webp';
+    let out = await encode(type, 0.82);
+    if (out?.type !== type) {
+      // Safari can't write WebP and hands back a huge PNG; JPEG has no see-through parts, so they turn white.
+      type = 'image/jpeg';
+      context.globalCompositeOperation = 'destination-over';
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      out = await encode(type, 0.82);
+    }
+    // A busy photo can still be over what one picture may take: give up some sharpness before refusing it.
+    for (const quality of [0.6, 0.4]) if (out && base64Chars(out.size) > MAX_STORED_BASE64_CHARS) out = await encode(type, quality);
+    if (redraw && !out) throw redrawFailed();
+    return out && (redraw || out.size < blob.size) ? out : blob;
   } catch {
+    if (redraw) throw redrawFailed();
     return blob;
+  } finally {
+    bitmap.close();
   }
 }
 
-/** Store one image and return its Markdown reference. Throws with a learner-readable message. */
-export async function saveMedia(blob: Blob, name = 'image'): Promise<{ id: string; markdown: string; dataUrl: string }> {
+/** Check and shrink one picture, ready to store. Throws with a learner-readable message. */
+async function checkedPicture(blob: Blob, name: string, redraw: boolean): Promise<Blob> {
   if (!blob.type.startsWith('image/')) throw new Error('Choose an image file.');
   if (blob.size > MAX_SOURCE_BYTES) throw new Error('That image is over 20 MB. Export or crop it smaller first.');
   // Header dimension check, loaded lazily like the other file parsers.
   const { assertImageDimensionsSane } = await import('./imageDims');
   await assertImageDimensionsSane(blob, name);
-  const out = await compressed(blob);
+  const out = await compressed(blob, redraw);
   // Refuse from the size alone before building a base64 string a third larger than the blob.
-  if (Math.ceil(out.size / 3) * 4 > MAX_STORED_BASE64_CHARS) {
-    throw new Error('That image stays too large after resizing. Crop or compress it first.');
-  }
-  const data = await base64For(out);
-  if (data.length > MAX_STORED_BASE64_CHARS) throw new Error('That image stays too large after resizing. Crop or compress it first.');
+  if (base64Chars(out.size) > MAX_STORED_BASE64_CHARS) throw new Error('That image stays too large after resizing. Crop or compress it first.');
+  return out;
+}
+
+/** A photo as a source: shrunk and redrawn, so nothing but the picture itself is kept. Nothing is stored yet. */
+export const preparePicture = (blob: Blob, name: string): Promise<Blob> => checkedPicture(blob, name, true);
+
+/** Store a picture that is already the right size and return its Markdown reference. */
+export async function storePicture(blob: Blob, name = 'image'): Promise<{ id: string; markdown: string; dataUrl: string }> {
+  const data = await base64For(blob);
   const id = newId();
-  const stored: StoredMedia = { v: 1, mime: out.type || 'image/png', data, at: Date.now() };
+  const stored: StoredMedia = { v: 1, mime: blob.type || 'image/png', data, at: Date.now() };
   // Through the same save path as every collection: a refused write (full
   // storage) stays pending for the "Not saved" banner and its retry, instead
   // of throwing the browser's raw quota error into the card editor.
   persist(mediaKey(id), () => JSON.stringify(stored));
   return { id, markdown: `![${cleanAlt(name)}](media:${id})`, dataUrl: `data:${stored.mime};base64,${data}` };
+}
+
+/** Whether a stored picture is this very one, so the same photo isn't added twice. */
+export async function isStoredPicture(id: string, blob: Blob): Promise<boolean> {
+  const saved = mediaDataUrl(id);
+  return Boolean(saved && saved.length > blob.size && saved.endsWith(`,${await base64For(blob)}`));
+}
+
+/** Store one image and return its Markdown reference. Throws with a learner-readable message. */
+export async function saveMedia(blob: Blob, name = 'image'): Promise<{ id: string; markdown: string; dataUrl: string }> {
+  return storePicture(await checkedPicture(blob, name, false), name);
 }
 
 export function parseMediaAsset(text: string | null): { mime: string; dataUrl: string } | null {

@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { MOD_KEY, type Theme, type View } from '../appShared';
 import { childFolders, effectiveParentOf, type Folder } from '../folders';
-import type { Note } from '../notes';
-import type { Quiz } from '../quizzes';
 import type { SettingsSection } from '../route';
-import type { RecentQuiz } from '../recent';
 import type { SaveProblem } from '../saveHealth';
 import { requestChat, useChatIndex } from '../ai/chatIndex';
 import FocusTimer from './FocusTimer';
@@ -27,21 +24,23 @@ export interface SidebarProps {
   phoneBar?: boolean;
   folders: readonly Folder[];
   itemId: string | null;
-  recent: readonly RecentQuiz[];
   totalDue: number;
   reviewOpen: boolean;
+  /** The open set's own page, part of Study. */
   showSet: boolean;
+  /** A study mode or game is on screen. */
+  studying?: boolean;
   apiOnline: boolean | null;
   theme: Theme;
   toggleTheme: () => void;
+  /** Open the Add sources dialog; absent where the screen does not offer it. */
+  onAddSources?: () => void;
   newNote: (folderId?: string | null) => void;
   /** Start a blank presentation; absent where the screen does not offer it. */
   newDeck?: (folderId?: string | null) => void;
   newQuiz?: (folderId?: string | null) => void;
   newSet: () => void;
   newFolder: (name: string, parentId?: string | null) => void;
-  notes: readonly Note[];
-  quizzes: readonly Quiz[];
   openSettings: (section: SettingsSection) => void;
   setPaletteOpen: (open: boolean) => void;
   goTo: (view: View, id?: string | null) => void;
@@ -51,9 +50,9 @@ export interface SidebarProps {
 /** Recent chats the rail lists before an "All chats" link; a long history lives on the Ask AI page. */
 const RAIL_CHATS = 5;
 
-/** The rail: brand, search and five destinations, then recent chats and top-level folders. Items themselves live in the library. */
+/** The rail: brand, search and five destinations, then recent chats and top-level folders. Items themselves live in Notes and Study. */
 export default function Sidebar(props: SidebarProps) {
-  const { railOpen, setRailOpen, closeRailButtonRef, view, homeActive, iconRail, phoneBar = false, folders, itemId, recent, totalDue, reviewOpen, showSet, apiOnline, theme, toggleTheme, newNote, newDeck, newQuiz, newSet, newFolder, notes, quizzes, openSettings, setPaletteOpen, goTo, openFolder } = props;
+  const { railOpen, setRailOpen, closeRailButtonRef, view, homeActive, iconRail, phoneBar = false, folders, itemId, totalDue, reviewOpen, showSet, studying = false, apiOnline, theme, toggleTheme, onAddSources, newNote, newDeck, newQuiz, newSet, newFolder, openSettings, setPaletteOpen, goTo, openFolder } = props;
 
   // Recent chats, as in most chat apps. The icon rail and phone bar have no room; Ask AI → History has them all.
   const chatIndex = useChatIndex(!iconRail);
@@ -180,7 +179,7 @@ export default function Sidebar(props: SidebarProps) {
                 <span aria-hidden="true">«</span>
               </button>
             </div>
-            <NewMenu onNote={() => newNote(view === 'folder' ? itemId : null)} onSet={newSet} onFolder={(name) => newFolder(name, view === 'folder' ? itemId : null)} onPresentation={newDeck ? () => newDeck(view === 'folder' ? itemId : null) : undefined} onQuiz={newQuiz ? () => newQuiz(view === 'folder' ? itemId : null) : undefined} />
+            <NewMenu onSources={onAddSources} onNote={() => newNote(view === 'folder' ? itemId : null)} onSet={newSet} onFolder={(name) => newFolder(name, view === 'folder' ? itemId : null)} onPresentation={newDeck ? () => newDeck(view === 'folder' ? itemId : null) : undefined} onQuiz={newQuiz ? () => newQuiz(view === 'folder' ? itemId : null) : undefined} />
             <button
               type="button"
               className="rail-search"
@@ -209,18 +208,16 @@ export default function Sidebar(props: SidebarProps) {
                   <span className="nav-due-word"> due</span>
                 </span>
               ),
-              // Study is one place: the hub, its games and the due review all light it.
-              view === 'study' || view === 'games' || reviewOpen
+              // Study is one place: its page, the sets and quizzes, every mode and game, and the due review all light it.
+              (['study', 'games', 'sets', 'quizzes', 'quiz'] as View[]).includes(view) || reviewOpen || showSet || studying
             )}
             {navButton(
+              'notes',
               'library',
-              'library',
-              'Library',
-              'Library',
-              !phoneBar && recent.length + notes.length + quizzes.length > 0 && <span className="meta nav-count">{recent.length + notes.length + quizzes.length}</span>,
-              // Every item lives in the library, so its pages and the old per-type addresses light it too.
-              (['library', 'notes', 'sets', 'quizzes', 'presentations', 'note', 'quiz', 'deck'] as View[]).includes(view) ||
-                showSet ||
+              'Notes',
+              'Notes',
+              null,
+              (['notes', 'presentations', 'note', 'deck'] as View[]).includes(view) ||
                 (view === 'folder' && (iconRail || phoneBar || effectiveParentOf(folders, itemId) !== null))
             )}
             {!phoneBar && navButton('dashboard', 'dashboard', 'Progress', 'Progress')}
@@ -398,7 +395,7 @@ interface StatusAlertsProps {
   retryFailed: boolean;
   exportUnsavedBackup: () => void;
   retrySaving: () => void;
-  onManageLibrary: () => void;
+  onManageNotes: () => void;
   saveStatusRef: RefObject<HTMLDivElement | null>;
   error: string | null;
   errorOperation: 'generate' | 'grade' | 'upload' | null;
@@ -412,14 +409,14 @@ interface StatusAlertsProps {
 
 /** Storage, error and notice alerts shown above the page, as App rendered them inline. */
 export function StatusAlerts(props: StatusAlertsProps) {
-  const { saveProblem, oversizeKind, libraryReplaced, retryFailed, exportUnsavedBackup, retrySaving, onManageLibrary, saveStatusRef, error, errorOperation, retryFailedOperation, onDismissError, busyActive, notice, showRestored, onDismissNotice } = props;
+  const { saveProblem, oversizeKind, libraryReplaced, retryFailed, exportUnsavedBackup, retrySaving, onManageNotes, saveStatusRef, error, errorOperation, retryFailedOperation, onDismissError, busyActive, notice, showRestored, onDismissNotice } = props;
 
   return (
     <>
           <div ref={saveStatusRef} className="save-status" tabIndex={-1}>
             {libraryReplaced && (
               <div className="alert alert-error" role="alert" aria-live="polite">
-                <div>Your library was replaced in another tab (deleted or restored). Reload to continue.</div>
+                <div>Your saved work was replaced in another tab (deleted or restored). Reload to continue.</div>
                 <div className="alert-actions">
                   <button type="button" className="btn btn-paper" onClick={() => window.location.reload()}>
                     Reload
@@ -442,8 +439,8 @@ export function StatusAlerts(props: StatusAlertsProps) {
                   <button type="button" className="btn btn-paper" onClick={exportUnsavedBackup}>
                     Export backup
                   </button>
-                  <button type="button" className="btn btn-outline" onClick={onManageLibrary}>
-                    Manage Library
+                  <button type="button" className="btn btn-outline" onClick={onManageNotes}>
+                    Manage notes
                   </button>
                   <button type="button" className="btn btn-outline" onClick={retrySaving}>
                     Retry

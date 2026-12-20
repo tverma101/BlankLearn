@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectNoHorizontalScroll, libraryRegion } from './helpers';
+import { expectNoHorizontalScroll, notesRegion } from './helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
@@ -17,10 +17,10 @@ test('deck editor: create a blank presentation, edit it, and find the edits afte
     HTMLMediaElement.prototype.play = () => Promise.resolve();
   });
 
-  await page.goto('/#/library');
-  const library = libraryRegion(page);
-  await library.locator('.lib-new-button').click();
-  await library.getByRole('menuitem', { name: 'Presentation' }).click();
+  await page.goto('/#/notes');
+  const notes = notesRegion(page);
+  await notes.locator('.lib-new-button').click();
+  await notes.getByRole('menuitem', { name: 'Presentation' }).click();
 
   // A blank presentation opens ready to type, and takes its name from its first slide.
   const editor = page.getByRole('region', { name: 'Slide editor' });

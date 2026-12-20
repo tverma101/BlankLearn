@@ -1,5 +1,5 @@
 /**
- * The order of the library's sets. The choice is remembered in this browser
+ * The order of the Notes page and of the sets and quizzes in Study. The choice is remembered in this browser
  * (blanklearn:library-sort); progress comes from storage, like the rows show.
  */
 import { clientStorage } from './clientStorage';

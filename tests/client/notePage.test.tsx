@@ -398,7 +398,7 @@ describe('note page', () => {
     const note = createNote({ title: 'Cells', body: 'draft' });
     setup(note.id, { onMakeSet });
     fireEvent.change(screen.getByLabelText('Note body'), { target: { value: 'edited body' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Make a study set' }));
+    pickMore('Cells', 'Make a study set');
     expect(onMakeSet).toHaveBeenCalledWith(expect.objectContaining({ id: note.id, body: 'edited body' }));
   });
 
@@ -409,10 +409,9 @@ describe('note page', () => {
     const onOpenSet = vi.fn();
     const onMakeSet = vi.fn();
     setup(note.id, { sets: [{ id: setId, title: 'Cells set' }], onOpenSet, onMakeSet });
-    expect(screen.queryByRole('button', { name: 'Make a study set' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Open study set' }));
+    pickMore('Cells', 'Open study set');
     expect(onOpenSet).toHaveBeenCalledWith(setId);
-    fireEvent.click(screen.getByRole('button', { name: 'Update study set' }));
+    pickMore('Cells', 'Update study set');
     expect(onMakeSet).toHaveBeenCalled();
   });
 
@@ -420,8 +419,9 @@ describe('note page', () => {
     const note = createNote({ title: 'Cells', body: 'x' });
     noteStore.change(note.id, (n) => ({ ...n, setId: 'abcdef12' }));
     setup(note.id, { sets: [] });
-    expect(screen.getByRole('button', { name: 'Make a study set' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Open study set' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More for Cells' }));
+    expect(screen.getByRole('menuitem', { name: 'Make a study set' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Open study set' })).toBeNull();
   });
 
   it('shows Ask AI ways to make more only when wired', () => {
@@ -480,7 +480,7 @@ describe('note page', () => {
     const onBack = vi.fn();
     setup('zzzzzzzz', { onBack });
     expect(screen.getByText('Note not found')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Back to library' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Notes' }));
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 });

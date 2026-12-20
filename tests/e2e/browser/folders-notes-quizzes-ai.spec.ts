@@ -11,51 +11,55 @@ import {
   MOCK_ORIGIN,
   SEED,
   connectMock,
-  createFolderInLibrary,
+  createFolderInNotes,
   expectNoHorizontalScroll,
-  libraryRegion,
+  notesRegion,
   moveRowToFolder,
   seedLibrary,
-  noteSource
+  noteSource,
+  setsRegion,
+  pickMore
 } from './helpers';
 
 test('make a folder, move a note, set and quiz into it, reload, then find them by search', async ({ page }) => {
   await seedLibrary(page);
-  await page.goto('/#/library');
-  const library = libraryRegion(page);
-  await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
-  for (const title of [SEED.noteTitle, SEED.setTitle, SEED.quizTitle]) {
-    await expect(library.getByText(title, { exact: true })).toBeVisible();
-  }
+  await page.goto('/#/notes');
+  const notes = notesRegion(page);
+  const sets = setsRegion(page);
+  await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
+  await expect(notes.getByText(SEED.noteTitle, { exact: true })).toBeVisible();
 
-  await createFolderInLibrary(page, SEED.folderName);
-  for (const title of [SEED.noteTitle, SEED.setTitle, SEED.quizTitle]) {
+  await createFolderInNotes(page, SEED.folderName);
+  await moveRowToFolder(page, SEED.noteTitle, SEED.folderName);
+  // A moved note leaves the top level.
+  await expect(notes.getByText(SEED.noteTitle, { exact: true })).toHaveCount(0);
+
+  // Sets and quizzes are listed together whatever their folder, and say which it is.
+  await page.goto('/#/sets');
+  for (const title of [SEED.setTitle, SEED.quizTitle]) {
     await moveRowToFolder(page, title, SEED.folderName);
-    // Moved rows leave the top level.
-    await expect(library.getByText(title, { exact: true })).toHaveCount(0);
+    await expect(sets.locator('li').filter({ hasText: title })).toContainText(SEED.folderName);
   }
 
-  await library.getByRole('button', { name: SEED.folderName, exact: true }).click();
-  await expect(page.getByRole('heading', { name: SEED.folderName, exact: true })).toBeVisible();
-  for (const title of [SEED.noteTitle, SEED.setTitle, SEED.quizTitle]) {
-    await expect(library.getByText(title, { exact: true })).toBeVisible();
-  }
-
+  await page.goto('/#/notes');
+  await notes.getByRole('button', { name: SEED.folderName, exact: true }).click();
   // A reload inside the folder keeps everything where it was put.
-  await page.reload();
-  await expect(page.getByRole('heading', { name: SEED.folderName, exact: true })).toBeVisible();
-  for (const title of [SEED.noteTitle, SEED.setTitle, SEED.quizTitle]) {
-    await expect(library.getByText(title, { exact: true })).toBeVisible();
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    await expect(page.getByRole('heading', { name: SEED.folderName, exact: true })).toBeVisible();
+    await expect(notes.getByText(SEED.noteTitle, { exact: true })).toBeVisible();
+    await expect(notes.getByRole('button', { name: '1 set and 1 quiz in Study' })).toBeVisible();
+  }
+  await notes.getByRole('button', { name: '1 set and 1 quiz in Study' }).click();
+  for (const title of [SEED.setTitle, SEED.quizTitle]) {
+    await expect(sets.getByText(title, { exact: true })).toBeVisible();
   }
 
-  // Search looks everywhere and names the folder each hit lives in.
-  await page.goto('/#/library');
-  await page.getByLabel('Search library').fill('Photosynthesis');
-  for (const title of [SEED.noteTitle, SEED.setTitle, SEED.quizTitle]) {
-    await expect(library.getByText(title, { exact: true })).toBeVisible();
-    await expect(library.locator('li').filter({ hasText: title })).toContainText(SEED.folderName);
-  }
-  await expect(library.getByText(SEED.extraNoteTitle, { exact: true })).toHaveCount(0);
+  // Search on Notes looks in every folder and names the one each hit lives in.
+  await page.goto('/#/notes');
+  await page.getByLabel('Search notes').fill('Photosynthesis');
+  await expect(notes.locator('li').filter({ hasText: SEED.noteTitle })).toContainText(SEED.folderName);
+  await expect(notes.getByText(SEED.extraNoteTitle, { exact: true })).toHaveCount(0);
 });
 
 test('a note reloaded mid-typing keeps its text, then makes a study set', async ({ page }) => {
@@ -75,24 +79,26 @@ test('a note reloaded mid-typing keeps its text, then makes a study set', async 
   const noteUrl = page.url();
 
   await body.pressSequentially('- **Nucleus**: holds DNA\n- **Membrane**: controls what enters the cell\n');
-  await page.getByRole('button', { name: 'Make a study set' }).click();
+  await pickMore(page, 'Cell parts', 'Make a study set');
 
   await expect(page.getByRole('heading', { name: 'Cell parts', exact: true })).toBeVisible();
 
-  // The note now knows its set, and the set is in the library.
+  // The note now knows its set, and the set is in Study.
   await page.goto(noteUrl);
-  await expect(page.getByRole('button', { name: 'Update study set' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open study set' })).toBeVisible();
-  await page.goto('/#/library');
-  // The note and the set made from it sit side by side in the library.
-  await expect(libraryRegion(page).getByText('Cell parts', { exact: true })).toHaveCount(2);
+  await page.getByRole('button', { name: 'More for Cell parts', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Update study set' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Open study set' })).toBeVisible();
+  await page.goto('/#/notes');
+  await expect(notesRegion(page).getByText('Cell parts', { exact: true })).toHaveCount(1);
+  await page.goto('/#/sets');
+  await expect(setsRegion(page).getByText('Cell parts', { exact: true })).toHaveCount(1);
 });
 
 test('Ask AI saves a whole pack; open its note, then undo just that save', async ({ page, request }) => {
   await connectMock(page, 'mock-pack');
 
   await page.goto('/#/ask');
-  await page.getByRole('button', { name: 'Make a full study pack' }).click();
+  await page.getByRole('button', { name: 'Study pack', exact: true }).click();
   await page.getByLabel('Message').fill('Make a full study pack on cells');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('Your pack is ready.')).toBeVisible();
@@ -118,13 +124,14 @@ test('Ask AI saves a whole pack; open its note, then undo just that save', async
   await noteCard.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('group', { name: /^Undone: Save note “Mock pack notes”/ })).toBeVisible();
 
-  await page.goto('/#/library');
-  const library = libraryRegion(page);
-  await library.getByRole('button', { name: 'Mock pack', exact: true }).click();
+  await page.goto('/#/notes');
+  const notes = notesRegion(page);
+  await notes.getByRole('button', { name: 'Mock pack', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Mock pack', exact: true })).toBeVisible();
-  await expect(library.getByText('Mock pack notes', { exact: true })).toHaveCount(0);
-  await expect(library.getByText('Mock pack cards', { exact: true })).toBeVisible();
-  await expect(library.getByText('Mock pack quiz', { exact: true })).toBeVisible();
+  await expect(notes.getByText('Mock pack notes', { exact: true })).toHaveCount(0);
+  await notes.getByRole('button', { name: '1 set and 1 quiz in Study' }).click();
+  await expect(setsRegion(page).getByText('Mock pack cards', { exact: true })).toBeVisible();
+  await expect(setsRegion(page).getByText('Mock pack quiz', { exact: true })).toBeVisible();
 
   // The browser called the local mock directly (never the app server), and
   // the tool results really went back to it. The mock's log holds no key.
@@ -146,7 +153,8 @@ test('no page scrolls sideways at 390px', async ({ page }) => {
 
   const pages: Array<[string, string, () => Locator]> = [
     ['home', '/#/', () => page.getByRole('heading', { name: 'Home', exact: true })],
-    ['library', '/#/library', () => page.getByRole('heading', { name: 'Library', exact: true })],
+    ['notes', '/#/notes', () => page.getByRole('heading', { name: 'Notes', exact: true })],
+    ['sets', '/#/sets', () => page.getByRole('heading', { name: 'Sets and quizzes', exact: true })],
     ['folder', `/#/folder/${SEED.folderId}`, () => page.getByRole('heading', { name: SEED.folderName, exact: true })],
     ['note', `/#/note/${SEED.noteId}`, () => page.getByLabel('Note title')],
     ['quiz', `/#/quiz/${SEED.quizId}`, () => page.getByRole('region', { name: SEED.quizTitle })],

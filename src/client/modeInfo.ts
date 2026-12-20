@@ -10,8 +10,7 @@ export const MODES: ReadonlyArray<{ id: StudyModeId; label: string; blurb: strin
   { id: 'learn', label: 'Learn', blurb: 'Short rounds until every card is mastered.', method: 'Mastery learning', why: 'Cards move from multiple choice to typed answers, and missed ones come back until you get them.', kind: 'study' },
   { id: 'test', label: 'Test', blurb: 'A practice test, graded at the end.', method: 'Retrieval practice', why: 'Mixed question types under test conditions show what you actually know.', kind: 'study' },
   { id: 'recall', label: 'Recall', blurb: 'Write all you remember, then see what you left out.', method: 'Free recall', why: 'Pulling everything from memory with no cues is the hardest and most durable kind of practice.', kind: 'study' },
-  { id: 'match', label: 'Match', blurb: 'Pair each term with its definition.', method: 'Speed drill', why: 'Fast pairing builds quick, automatic links between a term and its meaning.', kind: 'game' },
-  { id: 'memory', label: 'Memory', blurb: 'Flip face-down tiles to find each pair.', method: 'Concentration', why: 'Hunting for a pair you cannot see yet makes you hold term and meaning together in mind.', kind: 'game' },
+  { id: 'match', label: 'Match', blurb: 'Pair terms with definitions, tiles face up or face down.', method: 'Speed drill', why: 'Fast pairing builds quick links between a term and its meaning. Face down is harder: you hold both in mind while you hunt for the pair.', kind: 'game' },
   { id: 'truefalse', label: 'True or false', blurb: 'Is this the right match? Call it.', method: 'Rapid verification', why: 'Judging near-misses quickly sharpens the line between terms you tend to confuse.', kind: 'game' },
   { id: 'crossword', label: 'Crossword', blurb: 'Fill the grid from the definitions.', method: 'Cued recall', why: 'Spelling each term into crossing letters makes you produce it exactly, not just recognise it.', kind: 'game' },
   { id: 'assemble', label: 'Assemble', blurb: 'Rebuild the term from scrambled pieces.', method: 'Reconstruction', why: 'Putting a term, formula or phrase back together piece by piece makes you notice its exact parts.', kind: 'game' }
@@ -23,10 +22,9 @@ export const MODE_COLOR: Record<StudyModeId, string> = {
   learn: 'c-violet',
   test: 'c-mint',
   match: 'c-amber',
-  memory: 'c-sky',
   recall: 'c-coral',
   crossword: 'c-teal',
   truefalse: 'c-rose',
-  assemble: 'c-amber'
+  assemble: 'c-sky'
 };
 export const modeLabel = (mode: StudyModeId | 'overview'): string => (mode === 'overview' ? 'Overview' : MODES.find((m) => m.id === mode)?.label ?? 'Overview');

@@ -11,6 +11,7 @@ import { SAMPLE_MARKDOWN } from '../../src/client/sample';
 import { droppedEditCounts, extractCards, applyCardEdits } from '../../src/core/facts';
 import { learnRound } from '../../src/core/study';
 import { makeGenerateResponse } from './fixtures';
+import { goToMode } from './studyPage';
 
 const NOTES = `${SAMPLE_MARKDOWN}\n`;
 const SET_ID = recentIdFor(NOTES);
@@ -54,8 +55,7 @@ async function openSetIn(mode: string) {
   render(<App />);
   fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: NOTES } });
   fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
-  // A new set opens on its home.
-  fireEvent.click(within(await screen.findByRole('navigation', { name: 'Study modes' })).getByRole('button', { name: new RegExp(`^${mode}`) }));
+  await goToMode(mode);
 }
 
 beforeEach(() => {

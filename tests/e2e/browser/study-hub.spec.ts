@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { goStudy } from './helpers';
 import { NOTES, createSetViaHome, silence } from './study-helpers';
 
 test.beforeEach(async ({ page }) => {
@@ -58,13 +59,16 @@ async function studyThese(page: import('@playwright/test').Page, ...titles: RegE
 
 test('the empty hub offers a start and studies the sample', async ({ page }) => {
   await page.goto('/#/study');
-  await expect(page.getByText(/these open with the sample biology cards/)).toBeVisible();
-  await page.getByRole('button', { name: 'Paste notes' }).click();
-  await expect(page.getByLabel('Your notes')).toBeVisible();
-  await page.goto('/#/study');
+  await expect(page.getByText(/try it on a built-in biology sample/)).toBeVisible();
+  await page.getByRole('main').getByRole('button', { name: 'Add sources' }).click();
+  await expect(page.getByRole('dialog', { name: 'Add sources' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByRole('navigation', { name: 'Study modes' }).getByRole('button', { name: /^Learn/ }).click();
   await expect(page).toHaveURL(/#\/set\/sample000\/learn$/);
   await expect(page.getByText(/needs/)).toHaveCount(0);
+  // Trying the sample does not save it as a set of the learner's own.
+  await page.goto('/#/sets');
+  await expect(page.getByText('No sets or quizzes here yet')).toBeVisible();
 });
 
 test('every study mode opens from the hub for a set', async ({ page }) => {
@@ -80,10 +84,11 @@ test('every study mode opens from the hub for a set', async ({ page }) => {
 test('a tiny set shows why a game is unavailable', async ({ page }) => {
   const { setId } = await createSetViaHome(page, 'Water\n\nWater is H2O and covers'
     + ' most of the Earth.');
-  await page.goto(`/#/${`set/${setId}`}`);
-  const memory = page.getByRole('button', { name: /^Memory: Memory needs 3 pairs/ });
-  await expect(memory).toBeDisabled();
-  await expect(memory).toContainText('Needs 3 pairs');
+  await page.goto(`/#/set/${setId}`);
+  await goStudy(page);
+  const game = page.getByRole('button', { name: /^Assemble: Assemble needs 3/ });
+  await expect(game).toBeDisabled();
+  await expect(game).toContainText(/Needs 3/);
 });
 
 test('a note can be picked in the hub and studied from', async ({ page }) => {
@@ -101,7 +106,7 @@ test('a note can be picked in the hub and studied from', async ({ page }) => {
   await expect(page.locator('button.flash-card')).toBeVisible();
 });
 
-// A quiz reaches the library only from the AI maker or a share link, so this
+// A quiz is saved only from the AI maker or a share link, so this
 // test arrives the way a learner with a received link would: open it, save it.
 test('a quiz can be picked in the hub and studied from', async ({ page }) => {
   const { deflateSync } = await import('fflate');
@@ -132,8 +137,8 @@ test('a quiz can be picked in the hub and studied from', async ({ page }) => {
   const payload = `v1.${envelope.toString('base64url')}`;
 
   await page.goto(`/#/shared/${payload}`);
-  await page.getByRole('button', { name: 'Save to my library' }).click();
-  await expect(page.getByText('Saved to your library')).toBeVisible();
+  await page.getByRole('button', { name: 'Save a copy' }).click();
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
 
   await page.goto('/#/study');
   await studyThese(page, /^Respiration quiz/);

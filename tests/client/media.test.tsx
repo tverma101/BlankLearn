@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildFullBackup } from '../../src/client/backup';
 import MdBody from '../../src/client/components/MdBody';
-import { firstMediaReference, mediaAssetsForMarkdown, mediaDataUrl, mediaIdsIn, mediaKey, occlusionMarkdown, parseMediaReference, restoreMediaAssets, saveMedia } from '../../src/client/media';
+import { firstMediaReference, mediaAssetsForMarkdown, mediaDataUrl, mediaIdsIn, mediaKey, occlusionMarkdown, parseMediaReference, preparePicture, restoreMediaAssets, saveMedia } from '../../src/client/media';
 import { sweepOrphanMedia } from '../../src/client/mediaSweep';
 import { buildBackup, parseBackup } from '../../src/client/cardIO';
 import { applyCardEdits } from '../../src/core/facts';
@@ -68,6 +68,17 @@ describe('card media (#286)', () => {
     view.setUint32(20, 600);
     const saved = await saveMedia(new File([bytes], 'photo.png', { type: 'image/png' }), 'photo.png');
     expect(saved.markdown).toMatch(/^!\[photo\]\(media:/);
+  });
+
+  it('refuses to store a photo unredrawn when this browser cannot encode it', async () => {
+    const bytes = new Uint8Array(33);
+    bytes.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
+    bytes.set([0, 0, 0, 13], 8);
+    bytes.set([73, 72, 68, 82], 12);
+    const view = new DataView(bytes.buffer);
+    view.setUint32(16, 400);
+    view.setUint32(20, 300);
+    await expect(preparePicture(new File([bytes], 'photo.png', { type: 'image/png' }), 'photo.png')).rejects.toThrow(/prepare that picture|JPEG or PNG/);
   });
 
   it('stores an image as a local media asset and includes it in a full backup', async () => {

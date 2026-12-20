@@ -5,7 +5,7 @@
  * keep both edits. Silent browser: no audio, no speech.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { SEED, libraryRegion, noteSource, seedLibrary } from './helpers';
+import { SEED, noteSource, notesRegion, seedLibrary, setsRegion } from './helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
@@ -39,10 +39,13 @@ async function storedNoteTitles(page: Page): Promise<string[]> {
 
 test('a library seeded in localStorage opens unchanged and now lives in IndexedDB', async ({ page }) => {
   await seedLibrary(page);
-  await page.goto('/#/library');
-
-  for (const title of [SEED.noteTitle, SEED.extraNoteTitle, SEED.quizTitle, SEED.setTitle]) {
-    await expect(libraryRegion(page).getByText(title, { exact: true })).toBeVisible();
+  await page.goto('/#/notes');
+  for (const title of [SEED.noteTitle, SEED.extraNoteTitle]) {
+    await expect(notesRegion(page).getByText(title, { exact: true })).toBeVisible();
+  }
+  await page.goto('/#/sets');
+  for (const title of [SEED.quizTitle, SEED.setTitle]) {
+    await expect(setsRegion(page).getByText(title, { exact: true })).toBeVisible();
   }
 
   // The old localStorage copies were removed only after the IndexedDB copies
@@ -86,8 +89,8 @@ test('two pages editing different notes keep both edits', async ({ page }) => {
 
   await seedLibrary(page);
   const other = await page.context().newPage();
-  await other.goto('/#/library');
-  await expect(libraryRegion(other).getByText(SEED.noteTitle, { exact: true })).toBeVisible();
+  await other.goto('/#/notes');
+  await expect(notesRegion(other).getByText(SEED.noteTitle, { exact: true })).toBeVisible();
 
   // Each page makes its own new note, from the same starting library.
   await page.goto('/');
@@ -107,13 +110,13 @@ test('two pages editing different notes keep both edits', async ({ page }) => {
   await other.goto('/#/note/notee2e0002');
   await (await noteSource(other)).fill('Rivers flow downhill to the sea (edited in page two).');
 
-  // Both new notes reach the library in both pages, with no reload.
+  // Both new notes reach both pages, with no reload.
   for (const p of [page, other]) {
-    await p.goto('/#/library');
-    await expect(libraryRegion(p).getByText('Alpha note', { exact: true })).toBeVisible();
-    await expect(libraryRegion(p).getByText('Beta note', { exact: true })).toBeVisible();
-    await expect(libraryRegion(p).getByText(SEED.noteTitle, { exact: true })).toBeVisible();
-    await expect(libraryRegion(p).getByText(SEED.extraNoteTitle, { exact: true })).toBeVisible();
+    await p.goto('/#/notes');
+    await expect(notesRegion(p).getByText('Alpha note', { exact: true })).toBeVisible();
+    await expect(notesRegion(p).getByText('Beta note', { exact: true })).toBeVisible();
+    await expect(notesRegion(p).getByText(SEED.noteTitle, { exact: true })).toBeVisible();
+    await expect(notesRegion(p).getByText(SEED.extraNoteTitle, { exact: true })).toBeVisible();
   }
 
   // And the durable copy holds both new notes and both edits.

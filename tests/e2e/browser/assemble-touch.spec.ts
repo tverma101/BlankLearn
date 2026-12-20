@@ -11,6 +11,12 @@ for (const scenario of ['outside same', 'outside other', 'success', 'cancel'] as
     const bench=page.locator('.assemble-bench .assemble-tile');
     const rail=page.locator('.assemble-rail');
     const placed=rail.locator('button[data-slot]');
+    // Two placed pieces must not fill the board: a full board is checked and cleared.
+    await expect(bench.first()).toBeVisible();
+    while ((await bench.count()) < 3) {
+      await page.getByRole('button', { name: 'Show answer' }).tap();
+      await page.getByRole('button', { name: 'Next' }).tap();
+    }
     await bench.first().scrollIntoViewIfNeeded();
     const tile=await bench.first().boundingBox();
     const target=await rail.boundingBox();
@@ -30,5 +36,32 @@ for (const scenario of ['outside same', 'outside other', 'success', 'cancel'] as
     await placed.first().focus();
     await page.keyboard.press('Backspace');
     await expect(placed).toHaveCount(count);
+  });
+}
+
+for (const height of [844, 664]) {
+  test(`Assemble keeps the pieces and buttons in view on a ${height}px phone`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height });
+    await seedGamesLibrary(page);
+    await page.goto('/#/set/' + BIG_SET_ID + '/assemble');
+    await page.getByRole('button', { name: 'Start round' }).tap();
+    const layout = () =>
+      page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const rows = (selector: string) => new Set([...document.querySelectorAll<HTMLElement>(selector)].map((el) => el.offsetTop)).size;
+        const letters = [...document.querySelectorAll('.assemble-bench .assemble-tile')].reduce((sum, el) => sum + Math.max(2, (el.textContent ?? '').length), 0);
+        return { letters, railRows: rows('.assemble-rail > *'), benchRows: rows('.assemble-bench > *'), overlap: box('.assemble-actions').bottom - box('.rail-nav').top };
+      });
+    for (let card = 0; card < 5; card += 1) {
+      const seen = await layout();
+      expect(seen.overlap).toBeLessThanOrEqual(0);
+      expect(seen.railRows).toBe(1);
+      if (seen.letters <= 13) expect(seen.benchRows).toBe(1);
+      await page.getByRole('button', { name: 'Show answer' }).tap();
+      const next = page.getByRole('button', { name: 'Next' });
+      await expect(next).toBeVisible();
+      expect((await layout()).overlap).toBeLessThanOrEqual(0);
+      await next.tap();
+    }
   });
 }

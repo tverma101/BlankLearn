@@ -5,21 +5,19 @@ import { hasOverrides, removeBlank } from '../blankEdits';
 import { capTextByteGrowth } from '../capText';
 import type { ExamSettings } from '../exam';
 import type { Folder } from '../folders';
-import { MOD_KEY, NEXT_BLANK_LEVEL, PASTE_BYTE_CUT_NOTICE, wordCount } from '../appShared';
+import { MOD_KEY, NEXT_BLANK_LEVEL, PASTE_BYTE_CUT_NOTICE, SAMPLE_ID, wordCount } from '../appShared';
 import type { RecentQuiz } from '../recent';
 import type { Settings as SettingsValue } from '../settings';
 import type { AskContext } from '../ai/ask';
 import BlankLevel from './BlankLevel';
 import ChunkBoundary from './ChunkBoundary';
 import FolderPicker from './FolderPicker';
-import { formatTenths } from '../modes';
 import { MAX_SOURCE_BYTES } from '../readNotes';
-import { modeShortfall } from '../games';
-import { isCardOnlyNotes, PROSE_ONLY_MODES } from '../cardIO';
+import { isCardOnlyNotes } from '../cardIO';
 import ProgressRing from './ProgressRing';
 import ScorePanel from './ScorePanel';
 import { AskMenu } from './PopMenu';
-import { MODE_COLOR, ModeGrid, SetCardList, StudyMode, type Mode, type StudySetState } from './StudySet';
+import { MODE_COLOR, SetCardList, StudyMode, type Mode, type StudySetState } from './StudySet';
 
 // Lazy, as it was in App: the cloze renderer stays out of the first screen's download.
 const ClozeDocument = lazy(() => import('./ClozeDocument'));
@@ -102,7 +100,6 @@ interface SetPageProps {
   regenerateOpenSet: () => Promise<boolean>;
   openSaved: RecentQuiz | undefined;
   openExam: (ExamSettings & { inheritedFrom?: string }) | undefined;
-  changeOpenExam: (change: { examDate?: string | null; examCapacity?: number | null }) => void;
   moveSets: (ids: readonly string[], folderId: string | null) => void;
   hasAi: boolean;
   askAi: (text: string, setId: string | null, context?: AskContext) => void;
@@ -110,7 +107,8 @@ interface SetPageProps {
   openSetId: string | null;
   ai: SettingsValue['ai'];
   openMode: (mode: Mode) => void;
-  openReview: () => void;
+  /** The Study page, on this set: its modes, games, scores and plan. */
+  onStudy: () => void;
   editingBlanks: boolean;
   setEditingBlanks: Dispatch<SetStateAction<boolean>>;
   blankText: string;
@@ -132,9 +130,9 @@ interface SetPageProps {
   handleEnterNext: (current: HTMLInputElement) => void;
 }
 
-/** The open set's page: overview, blanks and the study modes, as App rendered them inline. */
+/** The open set: what it holds (its own page), or one study mode on it. */
 export default function SetPage(props: SetPageProps) {
-  const { mode, quizTitle, modeLabel, study, exercise, generationInput, blanks, answers, gradeByBlankId, grade, retryIds, answeredCount, isGenerating, isGrading, editingSource, setEditingSource, source, setSource, words, feedbackEdited, notice, setNotice, regenerateOpenSet, openSaved, openExam, changeOpenExam, moveSets, hasAi, askAi, onMakeMore, openSetId, ai, openMode, openReview, editingBlanks, setEditingBlanks, blankText, setBlankText, blankMessage, setBlankMessage, blankUndo, blankPhrase, applyOverrides, changeLevel, handleGrade, handleRetryIncorrect, handleRetryAll, handleCopyAnki, handleDownloadAnki, exportStatus, scoreRef, handleAnswerChange, handleEnterNext } = props;
+  const { mode, quizTitle, modeLabel, study, exercise, generationInput, blanks, answers, gradeByBlankId, grade, retryIds, answeredCount, isGenerating, isGrading, editingSource, setEditingSource, source, setSource, words, feedbackEdited, notice, setNotice, regenerateOpenSet, openSaved, openExam, moveSets, hasAi, askAi, onMakeMore, openSetId, ai, openMode, onStudy, editingBlanks, setEditingBlanks, blankText, setBlankText, blankMessage, setBlankMessage, blankUndo, blankPhrase, applyOverrides, changeLevel, handleGrade, handleRetryIncorrect, handleRetryAll, handleCopyAnki, handleDownloadAnki, exportStatus, scoreRef, handleAnswerChange, handleEnterNext } = props;
 
   // Blank edits are shown as blanks, and a block without blanks needs no note: both are noise
   // here. The rest are shown once each, however many blocks raised them.
@@ -149,13 +147,13 @@ export default function SetPage(props: SetPageProps) {
   const setWords = wordCount(generationInput?.sourceMarkdown ?? '');
   /** A set that is only a list of cards offers the card modes, and its notes are edited as cards. */
   const cardsOnly = isCardOnlyNotes(generationInput?.sourceMarkdown ?? '');
+  /** The built-in sample being tried out: nothing to file, schedule or keep until it is changed. */
+  const trial = !openSaved && openSetId === SAMPLE_ID;
   const setMeta = [
+    trial ? 'Built-in sample, not one of your sets' : null,
     cardsOnly ? null : `${setWords} ${setWords === 1 ? 'word' : 'words'}`,
     cardCount === null ? null : `${cardCount} ${cardCount === 1 ? 'card' : 'cards'}`,
-    masteredCount ? `${masteredCount} mastered` : null,
-    study.progress.testBest === null ? null : `test best ${study.progress.testBest}%`,
-    study.progress.matchBest === null ? null : `match best ${formatTenths(study.progress.matchBest)}`,
-    study.progress.memoryBest == null ? null : `memory best ${formatTenths(study.progress.memoryBest)}`
+    masteredCount ? `${masteredCount} mastered` : null
   ]
     .filter(Boolean)
     .join(' · ');
@@ -191,7 +189,7 @@ export default function SetPage(props: SetPageProps) {
               </header>
             ) : (
               <header className={`set-head mode-head ${MODE_COLOR[mode]}`}>
-                <button type="button" className="mode-back" aria-label={`Back to ${quizTitle}`} title={`Back to ${quizTitle}`} onClick={() => openMode('overview')}>
+                <button type="button" className="mode-back" aria-label="Back to Study" title="Back to Study" onClick={onStudy}>
                   <span aria-hidden="true">←</span>
                 </button>
                 <h2 id="exercise-heading" className="page-title mode-title">
@@ -203,6 +201,9 @@ export default function SetPage(props: SetPageProps) {
             {mode === 'overview' && (
               <>
                 <div className="page-tools set-tools">
+                  <button type="button" className="btn btn-primary" onClick={onStudy}>
+                    Study
+                  </button>
                   <button
                     type="button"
                     className="btn btn-outline"
@@ -250,20 +251,6 @@ export default function SetPage(props: SetPageProps) {
                 {editingSource && (
 <NotesEditor source={source} words={words} feedbackEdited={feedbackEdited} isGenerating={isGenerating} onRegenerate={regenerateOpenSet} onChangeText={handleEditorText} />
 )}
-                <ModeGrid
-                  study={study}
-                  blanks={{
-                    answered: answeredCount,
-                    total: blanks.length,
-                    score: grade ? `last check ${grade.score.correct} of ${grade.score.total}` : null
-                  }}
-                  onOpen={openMode}
-                  onReview={openReview}
-                  exam={openExam}
-                  onExamChange={openSaved ? changeOpenExam : undefined}
-                  shortfallOf={modeShortfall}
-                  hidden={cardsOnly ? PROSE_ONLY_MODES : undefined}
-                />
                 <SetCardList
                   key={study.setId}
                   title={quizTitle}
@@ -323,7 +310,7 @@ export default function SetPage(props: SetPageProps) {
                 onAsk={hasAi ? (text, context) => askAi(text, openSetId, context) : undefined}
                 ai={ai}
                 onOpenMode={openMode}
-                onExit={() => openMode('overview')}
+                onExit={onStudy}
               />
             )}
 

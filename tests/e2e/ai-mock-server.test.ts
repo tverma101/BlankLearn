@@ -52,6 +52,7 @@ describe('the local mock AI server', () => {
       'mock-text',
       'mock-tool',
       'mock-vision-create',
+      'mock-vision-library',
       'mock-visuals'
     ]);
     expect(mock.requests.at(-1)?.url).toBe('/v1/models');

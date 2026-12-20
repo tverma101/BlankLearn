@@ -1,5 +1,5 @@
 /*
- * Library, folders and the note page. Uses the vars from styles.css, so
+ * Notes, folders, the sets and quizzes in Study, and the note page. Uses the vars from styles.css, so
  * light and dark follow the theme; square corners throughout.
  */
 
@@ -49,6 +49,69 @@
 }
 .lib-new-button {
   min-height: 36px;
+}
+.lib-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+}
+/* The whole icon is the sort menu: the native picker opens over it. */
+.lib-sort-icon {
+  position: relative;
+}
+.lib-sort-icon select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font-size: 16px;
+  cursor: pointer;
+}
+.lib-sort-icon:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.lib-study .btn {
+  width: 100%;
+}
+/* On a phone the list is the page: name, search, sort and Add share one row. */
+@media (max-width: 640px) {
+  .lib-head {
+    align-items: center;
+    gap: 2px;
+  }
+  /* A long name wraps between words; if one word is too wide, the buttons move below it. */
+  .lib-head .page-title {
+    flex: 1 1 0;
+    min-width: auto;
+    max-width: calc(100% - 44px);
+    overflow-wrap: break-word;
+    font-size: 22px;
+  }
+  .lib-head .lib-tools {
+    flex: none;
+    flex-wrap: nowrap;
+    gap: 2px;
+    margin-left: auto;
+  }
+  .lib-head .lib-new-wrap {
+    margin-left: 6px;
+  }
+  .lib-back {
+    flex: none;
+    margin-left: -10px;
+  }
+  .lib-page .lib-meta {
+    margin-top: 2px;
+  }
+  .lib-page .lib-exam-plan,
+  .lib-page .lib-search,
+  .lib-page .lib-study,
+  .lib-page .item-list {
+    margin-top: 12px;
+  }
 }
 .lib-menu {
   position: absolute;
@@ -321,6 +384,126 @@
   min-width: 0;
 }
 
+/* ── Notes as cards ──────────────────────────────────────────────── */
+
+.note-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(216px, 1fr));
+  gap: 14px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+/* A page of paper with the notes colour along its top edge. */
+.note-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  min-width: 0;
+  min-height: 172px;
+  border: 1px solid var(--line-strong);
+  border-top: 4px solid var(--amber);
+  background: var(--stage);
+}
+.note-card:hover {
+  background: var(--card);
+}
+.note-card:has(.note-card-open:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.note-card-open {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 16px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+.note-card-open:focus-visible {
+  outline: none;
+}
+.note-card-title,
+.note-card-text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+}
+.note-card-title {
+  padding-right: 28px; /* clear of the ••• button */
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  -webkit-line-clamp: 2;
+}
+.note-card-text {
+  color: var(--fg-2);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-line-clamp: 4;
+}
+.note-card .photo-thumb {
+  height: 104px;
+}
+.note-card-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+  color: var(--fg-2);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.note-card-foot span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.note-card-cards {
+  flex: none;
+}
+.note-card > .row-more {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.note-card > .lib-move-pop {
+  flex: none;
+  padding: 0 16px 12px;
+}
+
+/* ── Section headings: Presentations, and the sets and quizzes in Study ─ */
+
+.lib-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 36px;
+}
+.lib-section-title {
+  margin: 0;
+  font: 600 20px/1.3 var(--font-sans);
+  letter-spacing: -0.02em;
+}
+.lib-section-title:focus {
+  outline: none;
+}
+.lib-section-head .btn-link {
+  margin-left: auto;
+}
+.lib-folder-filter {
+  max-width: 200px;
+}
+
 /* ── Item rows ───────────────────────────────────────────────────── */
 
 .lib-move-pop {
@@ -465,16 +648,35 @@
 .note-read .chat-md p { white-space: pre-line; }
 .note-read .chat-md p br { display: none; }
 .note-read .chat-md .katex { white-space: normal; }
+/* A photo or scan is the note itself: as large as the page allows, so writing in it can be read. */
+.note-read.is-photo .media-frame { display: block; }
+.note-read.is-photo .media-img { max-width: 100%; max-height: none; margin-inline: auto; border-radius: var(--radius); }
 .note-read-empty {
   padding: 24px 0;
 }
 .note-menus { margin-left: auto; }
-.note-page > .study-strip { margin: 12px 0 20px; }
 
 @media (max-width: 640px) {
   .lib-folders {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     gap: 10px;
+  }
+  .note-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .note-card {
+    min-height: 150px;
+  }
+  .note-card > .row-more {
+    top: 0;
+    right: 0;
+  }
+  .note-card-open {
+    padding: 10px 12px 12px;
+  }
+  .note-card > .lib-move-pop {
+    padding: 0 12px 10px;
   }
   .note-title {
     font-size: 26px;

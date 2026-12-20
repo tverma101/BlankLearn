@@ -9,7 +9,7 @@ const baseProps: ComponentProps<typeof StatusAlerts> = {
   retryFailed: false,
   exportUnsavedBackup: vi.fn(),
   retrySaving: vi.fn(),
-  onManageLibrary: vi.fn(),
+  onManageNotes: vi.fn(),
   saveStatusRef: createRef<HTMLDivElement>(),
   error: null,
   errorOperation: null,
@@ -22,9 +22,9 @@ const baseProps: ComponentProps<typeof StatusAlerts> = {
 };
 
 describe('status alerts (D2, D3)', () => {
-  it('shows the replaced-library notice with a Reload button', () => {
+  it('shows the replaced-work notice with a Reload button', () => {
     render(<StatusAlerts {...baseProps} libraryReplaced />);
-    expect(screen.getByText('Your library was replaced in another tab (deleted or restored). Reload to continue.')).toBeTruthy();
+    expect(screen.getByText('Your saved work was replaced in another tab (deleted or restored). Reload to continue.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
   });
 

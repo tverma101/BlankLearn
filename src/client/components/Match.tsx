@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { StudyCard } from '../../core/facts';
 import { formatTenths } from '../modes';
 import Md from './Md';
 import { useVisibleStopwatch } from './useVisibleInterval';
-import { GameStart, RulesButton } from './GameRules';
+import { GameStart } from './GameRules';
 import { TimerToggle } from './GameSettingsMenu';
+import { MatchBar, MatchDone } from './MatchParts';
 import { useGameSettings } from '../gameShared';
 
 export { formatTenths };
@@ -20,9 +21,12 @@ type Props = {
   cards: readonly StudyCard[];
   /** Best time for this set, in tenths of a second. */
   best: number | null;
+  /** Called with the time of a finished round, only when the timer is on. */
   onFinish: (tenths: number) => void;
-  /** Leave the game for the set's home. */
+  /** Leave the game for the Study page. */
   onExit?: () => void;
+  /** The "Face up / Face down" choice (MatchGame). */
+  tiles?: ReactNode;
   /** Injected for tests; defaults to Math.random. */
   random?: () => number;
 };
@@ -58,18 +62,18 @@ function deal(cards: readonly StudyCard[], random: () => number): Tile[] {
 }
 
 /**
- * Match: tap a term, then its definition. Right pairs disappear; a wrong pair
- * adds a second. Pairs are on the client by design (SEC-1: game mode).
+ * Match with the tiles face up: tap a term, then its definition. Right pairs
+ * disappear; a wrong pair adds a second to a timed round. Pairs are on the client by design (SEC-1: game mode).
  */
-export default function Match({ cards, best, onFinish, onExit, random = Math.random }: Props) {
+export default function Match({ cards, best, onFinish, onExit, tiles: tilesChoice, random = Math.random }: Props) {
   const [phase, setPhase] = useState<'ready' | 'playing' | 'done'>('ready');
   const [tiles, setTiles] = useState<Tile[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [cleared, setCleared] = useState<Set<string>>(new Set());
   const [wrong, setWrong] = useState<string[]>([]);
-  const [penalty, setPenalty] = useState(0);
+  const [misses, setMisses] = useState(0);
   const [cue, setCue] = useState('');
-  const [final, setFinal] = useState<{ tenths: number; record: boolean } | null>(null);
+  const [final, setFinal] = useState<{ tenths: number | null; record: boolean } | null>(null);
   const { elapsed, reset, tenths: elapsedTenths } = useVisibleStopwatch(phase === 'playing');
   const [settings, updateSettings] = useGameSettings();
   const grid = useRef<HTMLDivElement>(null);
@@ -80,7 +84,7 @@ export default function Match({ cards, best, onFinish, onExit, random = Math.ran
     setSelected(null);
     setCleared(new Set());
     setWrong([]);
-    setPenalty(0);
+    setMisses(0);
     setCue('');
     setFinal(null);
     reset();
@@ -116,11 +120,10 @@ export default function Match({ cards, best, onFinish, onExit, random = Math.ran
       setCleared(next);
       setCue(`Matched. ${pairs - next.size} left.`);
       if (next.size === pairs) {
-        const tenths = elapsedTenths() + penalty;
-        const record = best === null || tenths < best;
-        setFinal({ tenths, record });
+        const tenths = settings.timer ? elapsedTenths() + misses * PENALTY : null;
+        setFinal({ tenths, record: tenths !== null && (best === null || tenths < best) });
         setPhase('done');
-        onFinish(tenths);
+        if (tenths !== null) onFinish(tenths);
       } else {
         // Keep keyboard focus in the grid after the pair disappears.
         requestAnimationFrame(() => grid.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus());
@@ -128,8 +131,8 @@ export default function Match({ cards, best, onFinish, onExit, random = Math.ran
       return;
     }
     setWrong([selected, tile.key]);
-    setPenalty((p) => p + PENALTY);
-    setCue('Not a pair. Plus one second.');
+    setMisses((n) => n + 1);
+    setCue(settings.timer ? 'Not a pair. Plus one second.' : 'Not a pair.');
   };
 
   const onGridKey = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -153,49 +156,36 @@ export default function Match({ cards, best, onFinish, onExit, random = Math.ran
   }
 
   if (phase === 'ready') {
-    return <GameStart game="match" onStart={start} onExit={onExit} best={best === null ? null : formatTenths(best)} />;
+    return (
+      <GameStart game="match" onStart={start} onExit={onExit} best={!settings.timer || best === null ? null : formatTenths(best)}>
+        {tilesChoice}
+        <TimerToggle settings={settings} onChange={updateSettings} />
+      </GameStart>
+    );
   }
+
+  const missed = misses ? `${misses} ${misses === 1 ? 'miss' : 'misses'}` : null;
 
   if (phase === 'done' && final) {
     return (
-      <section className="match-intro card sheet" aria-label="Match">
-        <p className="display-num" role="status">
-          {formatTenths(final.tenths)}
-        </p>
-        <h3 className="card-title">{final.record ? 'New best time.' : `Best: ${formatTenths(best ?? final.tenths)}`}</h3>
-        <div className="card-foot">
-          <button type="button" className="btn btn-primary" onClick={start} autoFocus>
-            Play again
-          </button>
-          {onExit && (
-            <button type="button" className="btn btn-outline" onClick={onExit}>
-              Done
-            </button>
-          )}
-        </div>
-      </section>
+      <MatchDone {...final} best={best} note={`${pairs} pairs · ${missed ?? 'no misses'}`} onAgain={start} onExit={onExit}>
+        {tilesChoice}
+      </MatchDone>
     );
   }
 
   return (
     <section className="match-game" aria-label="Match">
-      <div className="match-bar">
-        <span className="display-num match-time" aria-hidden="true">
-          {settings.timer ? formatTenths(elapsed + penalty) : <>{cleared.size} / {pairs}</>}
-        </span>
-        <span className="meta">
-          {cleared.size} / {pairs} pairs{penalty > 0 && ` · +${penalty / 10}s`}
-        </span>
-        <span className="game-bar-actions">
-          <RulesButton game="match" />
-          <TimerToggle settings={settings} onChange={updateSettings} />
-          {onExit && (
-            <button type="button" className="btn btn-outline btn-sm" onClick={onExit}>
-              Exit
-            </button>
-          )}
-        </span>
-      </div>
+      <MatchBar
+        tenths={elapsed + misses * PENALTY}
+        found={cleared.size}
+        pairs={pairs}
+        note={missed && settings.timer ? `${missed} (+${(misses * PENALTY) / 10}s)` : missed}
+        settings={settings}
+        onSettings={updateSettings}
+        tiles={tilesChoice}
+        onExit={onExit}
+      />
       <p className="sr-only" aria-live="polite">
         {cue}
       </p>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { folderOptions, type Folder } from '../folders';
 import { noteTitle, type Note } from '../notes';
 import type { Quiz } from '../quizzes';
+import type { Deck } from '../decks';
 import type { RecentQuiz } from '../recent';
 import { folderAndBelow, loadMixes, type MixSource, type StudyPick } from '../studyMix';
 import type { StudyItemChoice } from './StudyStrip';
@@ -13,12 +14,13 @@ export type StudySource = { kind: 'item'; choice: StudyItemChoice } | MixSource;
 /** Rows drawn at once; search narrows a long library down to them. */
 const SHOWN = 80;
 
-type Row = { kind: 'note' | 'set' | 'quiz'; id: string; title: string; folderId: string | null; sample?: boolean };
+type Row = { kind: StudyItemChoice['kind']; id: string; title: string; folderId: string | null; sample?: boolean };
 
 type Props = {
   sets: readonly RecentQuiz[];
   notes: readonly Note[];
   quizzes: readonly Quiz[];
+  decks?: readonly Deck[];
   folders: readonly Folder[];
   sample: RecentQuiz | null;
   value: StudySource;
@@ -26,23 +28,26 @@ type Props = {
   onClose: () => void;
 };
 
-const KIND_LABEL: Record<Row['kind'], string> = { note: 'Note', set: 'Flashcards', quiz: 'Quiz' };
+const KIND_LABEL: Record<Row['kind'], string> = { note: 'Note', set: 'Flashcards', quiz: 'Quiz', deck: 'Presentation' };
+const NO_DECKS: readonly Deck[] = [];
+/** Quizzes and presentations become cards of their own, so each is studied alone. */
+const isAlone = (kind: Row['kind']): kind is 'quiz' | 'deck' => kind === 'quiz' || kind === 'deck';
 const itemCount = (n: number) => (n ? `${n} item${n === 1 ? '' : 's'}` : 'Empty');
 const fold = (text: string) => text.toLocaleLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
 
 /**
- * The Study page's source chooser: search every note, set and quiz, tick
- * one or several (a quiz or the built-in sample is studied on its own), or take a whole folder.
+ * The Study page's source chooser: search every note, set, quiz and presentation, tick
+ * one or several (a quiz, a presentation or the built-in sample is studied on its own), or take a whole folder.
  */
-export default function StudySourcePicker({ sets, notes, quizzes, folders, sample, value, onChange, onClose }: Props) {
+export default function StudySourcePicker({ sets, notes, quizzes, decks = NO_DECKS, folders, sample, value, onChange, onClose }: Props) {
   const [query, setQuery] = useState('');
   const [folderFilter, setFolderFilter] = useState<string>('');
-  const [picked, setPicked] = useState<StudyPick[] | { quiz: string }>(() =>
+  const [picked, setPicked] = useState<StudyPick[] | { kind: 'quiz' | 'deck'; id: string }>(() =>
     value.kind === 'picks'
       ? [...value.picks]
       : value.kind === 'item'
-        ? value.choice.kind === 'quiz'
-          ? { quiz: value.choice.id }
+        ? value.choice.kind === 'quiz' || value.choice.kind === 'deck'
+          ? { kind: value.choice.kind, id: value.choice.id }
           : [{ kind: value.choice.kind, id: value.choice.id }]
         : []
   );
@@ -63,9 +68,10 @@ export default function StudySourcePicker({ sets, notes, quizzes, folders, sampl
       ...notes.map((note) => ({ kind: 'note' as const, id: note.id, title: noteTitle(note), folderId: note.folderId ?? null })),
       ...sets.map((set) => ({ kind: 'set' as const, id: set.id, title: set.title, folderId: set.folderId ?? null })),
       ...quizzes.map((quiz) => ({ kind: 'quiz' as const, id: quiz.id, title: quiz.title, folderId: quiz.folderId ?? null })),
+      ...decks.map((deck) => ({ kind: 'deck' as const, id: deck.id, title: deck.title, folderId: deck.folderId ?? null })),
       ...(sample ? [{ kind: 'set' as const, id: sample.id, title: sample.title, folderId: null, sample: true }] : [])
     ],
-    [notes, sets, quizzes, sample]
+    [notes, sets, quizzes, decks, sample]
   );
   const inFolder = useMemo(() => (folderFilter ? folderAndBelow(folders, folderFilter) : null), [folders, folderFilter]);
   const words = fold(query).split(/\s+/).filter(Boolean);
@@ -76,7 +82,7 @@ export default function StudySourcePicker({ sets, notes, quizzes, folders, sampl
     const out = new Map<string, number>();
     for (const folder of folders) {
       const inside = folderAndBelow(folders, folder.id);
-      out.set(folder.id, rows.filter((row) => row.kind !== 'quiz' && !mixSets.has(row.id) && row.folderId && inside.has(row.folderId)).length);
+      out.set(folder.id, rows.filter((row) => !isAlone(row.kind) && !mixSets.has(row.id) && row.folderId && inside.has(row.folderId)).length);
     }
     return out;
   }, [folders, rows, mixSets]);
@@ -88,13 +94,13 @@ export default function StudySourcePicker({ sets, notes, quizzes, folders, sampl
       : paths.filter((f) => f.depth === 0);
 
   const isPicked = (row: Row) =>
-    Array.isArray(picked) ? picked.some((p) => p.kind === row.kind && p.id === row.id) : row.kind === 'quiz' && picked.quiz === row.id;
+    Array.isArray(picked) ? picked.some((p) => p.kind === row.kind && p.id === row.id) : picked.kind === row.kind && picked.id === row.id;
   const toggle = (row: Row) => {
-    if (row.kind === 'quiz') {
-      setPicked(!Array.isArray(picked) && picked.quiz === row.id ? [] : { quiz: row.id });
+    const kind = row.kind;
+    if (isAlone(kind)) {
+      setPicked(isPicked(row) ? [] : { kind, id: row.id });
       return;
     }
-    const kind = row.kind;
     if (row.sample) {
       setPicked(isPicked(row) ? [] : [{ kind, id: row.id }]);
       return;
@@ -104,7 +110,7 @@ export default function StudySourcePicker({ sets, notes, quizzes, folders, sampl
   };
   const count = Array.isArray(picked) ? picked.length : 1;
   const confirm = () => {
-    if (!Array.isArray(picked)) onChange({ kind: 'item', choice: { kind: 'quiz', id: picked.quiz } });
+    if (!Array.isArray(picked)) onChange({ kind: 'item', choice: picked });
     else if (picked.length === 1) onChange({ kind: 'item', choice: picked[0] });
     else if (picked.length > 1) onChange({ kind: 'picks', picks: picked });
     else return;
@@ -181,7 +187,7 @@ export default function StudySourcePicker({ sets, notes, quizzes, folders, sampl
             </ul>
           )}
           {shown.length ? (
-            <ul className="source-rows" aria-label="Notes, sets and quizzes">
+            <ul className="source-rows" aria-label="Notes, sets, quizzes and presentations">
               {shown.map((row) => (
                 <li key={`${row.kind}:${row.id}`}>
                   <label className="source-row">
@@ -204,7 +210,7 @@ export default function StudySourcePicker({ sets, notes, quizzes, folders, sampl
 
         <div className="source-picker-foot">
           <span className="meta" aria-live="polite">
-            {!Array.isArray(picked) ? 'A quiz is studied on its own.' : count === 0 ? 'Nothing ticked yet.' : `${count} ticked`}
+            {!Array.isArray(picked) ? `A ${KIND_LABEL[picked.kind].toLowerCase()} is studied on its own.` : count === 0 ? 'Nothing ticked yet.' : `${count} ticked`}
           </span>
           <button type="button" className="btn btn-outline" onClick={onClose}>
             Cancel

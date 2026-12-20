@@ -9,7 +9,6 @@ export const SET_MODE_IDS = [
   'test',
   'recall',
   'match',
-  'memory',
   'crossword',
   'truefalse',
   'assemble'
@@ -26,14 +25,14 @@ export const STUDY_MODE_IDS: readonly StudyModeId[] = ['blanks', 'flashcards', '
  * give; their old addresses open the set's home.)
  */
 export const GAME_GROUPS: ReadonlyArray<{ id: string; title: string; about: string; modes: readonly StudyModeId[] }> = [
-  { id: 'pairs', title: 'Match pairs', about: 'Put each term with its meaning.', modes: ['match', 'memory', 'truefalse'] },
+  { id: 'pairs', title: 'Match pairs', about: 'Put each term with its meaning.', modes: ['match', 'truefalse'] },
   { id: 'build', title: 'Spell it out', about: 'Produce the term yourself.', modes: ['crossword', 'assemble'] }
 ];
 export const GAME_MODE_IDS: readonly StudyModeId[] = GAME_GROUPS.flatMap((group) => group.modes);
 
 /**
  * Games whose best score is kept in SetProgress.gameBest, where a bigger
- * score wins. (Match and Memory keep fastest times.)
+ * score wins. (Match keeps fastest times.)
  */
 export const SCORED_GAMES = ['crossword', 'truefalse', 'assemble'] as const;
 export type ScoredGameId = (typeof SCORED_GAMES)[number];
@@ -43,7 +42,13 @@ export const isScoredGame = (id: string): id is ScoredGameId => (SCORED_GAMES as
 /** A game time kept in tenths of a second, as learners read it ("4.2s"). */
 export const formatTenths = (tenths: number) => `${(tenths / 10).toFixed(1)}s`;
 
-/** In-app addresses the AI may open (open_screen) or put on a choice button. */
+/** Match's best times, one for each way to play: "best 4.2s · face down 9.1s"; null when never timed. */
+export function matchBestLabel(faceUp: number | null | undefined, faceDown: number | null | undefined): string | null {
+  const times = [faceUp == null ? null : formatTenths(faceUp), faceDown == null ? null : `face down ${formatTenths(faceDown)}`].filter(Boolean);
+  return times.length ? `best ${times.join(' · ')}` : null;
+}
+
+/** In-app addresses the AI may open (open_screen) or put on a choice button. '/memory' is Match with its tiles face down. */
 export const IN_APP_HREF = new RegExp(
-  `^#\\/(?:library|study|games|notes|sets|quizzes|presentations|review|dashboard|ask|create|settings(?:\\/(?:general|study|data|ai|about))?|folder\\/[a-z0-9]{1,40}|note\\/[a-z0-9]{1,40}|quiz\\/[a-z0-9]{1,40}|deck\\/[a-z0-9]{1,40}|set\\/[0-9a-z]{1,40}(?:\\/(?:${SET_MODE_IDS.join('|')}))?)?$`
+  `^#\\/(?:library|study|games|notes|sets(?:\\/[a-z0-9]{1,40})?|quizzes|presentations|review|dashboard|ask|create|settings(?:\\/(?:general|study|data|ai|about))?|folder\\/[a-z0-9]{1,40}|note\\/[a-z0-9]{1,40}|quiz\\/[a-z0-9]{1,40}|deck\\/[a-z0-9]{1,40}|set\\/[0-9a-z]{1,40}(?:\\/(?:${SET_MODE_IDS.join('|')}|memory))?)?$`
 );

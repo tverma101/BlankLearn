@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { seedLibrary, SEED } from './helpers';
+import { goStudy, seedLibrary, SEED, studyTile } from './helpers';
 import { encodeShareItem } from '../../../src/client/share';
 
 /**
@@ -58,16 +58,16 @@ test('shares a set by link; a fresh context previews, saves a copy and studies i
   await expect(visitor.getByText(/Anyone with this link can see this set/)).toBeVisible();
   await expect(visitor.getByText('Chlorophyll').first()).toBeVisible();
 
-  await visitor.getByRole('button', { name: 'Save to my library' }).click();
-  await expect(visitor.getByRole('button', { name: 'Saved to your library' })).toBeVisible();
+  await visitor.getByRole('button', { name: 'Save a copy' }).click();
+  await expect(visitor.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
 
-  // Study now opens the saved copy under a new id (the library store may be
-  // IndexedDB, so the copy is checked through the app, not localStorage).
+  // Study now opens the Study page for the saved copy, which has a new id (the
+  // library store may be IndexedDB, so it is checked through the app).
   await visitor.getByRole('button', { name: 'Study now' }).click();
-  await visitor.waitForURL(new RegExp(`#/set/(?!${SEED.setId})[a-z0-9]{6,24}$`));
-  expect(visitor.url()).not.toContain(SEED.setId);
-  await expect(visitor.getByText(/3 cards/)).toBeVisible();
-  await visitor.getByRole('main').getByRole('button', { name: /^Flashcards/ }).click();
+  await visitor.waitForURL(/#\/study$/);
+  await expect(visitor.locator('.study-source-name')).toHaveText(SEED.setTitle);
+  await studyTile(visitor, 'Flashcards').click();
+  await visitor.waitForURL(new RegExp(`#/set/(?!${SEED.setId})[a-z0-9]{6,24}/flashcards$`));
   await expect(visitor.getByRole('region', { name: 'Flashcards' })).toBeVisible();
   await expect(visitor.getByText('Chlorophyll').first()).toBeVisible();
 
@@ -115,8 +115,8 @@ test('a fresh signed-out copy preserves added, corrected and removed cards after
     await expect(preview.getByText('Oxygen', { exact: true })).not.toBeVisible();
     await expect(preview.getByText('absorbs sunlight', { exact: true })).not.toBeVisible();
     await expect(preview.getByText('Showing 3 of 3 flashcards.', { exact: false })).toBeVisible();
-    await visitor.getByRole('button', { name: 'Save to my library' }).click();
-    await visitor.getByRole('button', { name: 'Study now' }).click();
+    await visitor.getByRole('button', { name: 'Save a copy' }).click();
+    await visitor.getByRole('button', { name: 'Open the saved copy' }).click();
     await visitor.waitForURL(new RegExp(`#/set/(?!${SEED.setId})[a-z0-9]{6,24}$`));
     await visitor.reload();
     const list = visitor.locator('.set-cards');
@@ -124,7 +124,8 @@ test('a fresh signed-out copy preserves added, corrected and removed cards after
     await expect(list.getByText('Thylakoid', { exact: true })).toBeVisible();
     await expect(list.getByText('Oxygen', { exact: true })).toHaveCount(0);
     await expect(list.getByRole('button', { name: 'Star Chlorophyll' })).toHaveAttribute('aria-pressed', 'false');
-    await visitor.getByRole('main').getByRole('button', { name: /^Flashcards/ }).click();
+    await goStudy(visitor);
+    await studyTile(visitor, 'Flashcards').click();
     await expect(visitor.getByRole('region', { name: 'Flashcards' })).toBeVisible();
     await expect(visitor.locator('.flash-count')).toHaveText('1 / 3');
   } finally {
@@ -147,7 +148,7 @@ for (const width of [390, 1280]) {
       clientWidth: document.documentElement.clientWidth
     }));
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
-    await page.getByRole('button', { name: 'Save to my library' }).click();
-    await expect(page.getByRole('button', { name: 'Saved to your library' })).toBeVisible();
+    await page.getByRole('button', { name: 'Save a copy' }).click();
+    await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
   });
 }

@@ -135,7 +135,7 @@ export function useSaveProblem(): SaveProblem | null {
 /** Plain-language kinds for the keys an oversize marker named (D3). */
 const OVERSIZE_KINDS: Record<string, string> = {
   v1: 'open set',
-  recent: 'library list',
+  recent: 'list of sets',
   set: 'set',
   media: 'card image',
   notes: 'note',

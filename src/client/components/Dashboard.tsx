@@ -7,7 +7,6 @@ import type { Quiz } from '../quizzes';
 import EmptyState from './EmptyState';
 import HoverCard, { SetPeek } from './HoverCard';
 import ProgressRing from './ProgressRing';
-import type { Mode } from './StudySet';
 
 export type DashboardSet = { id: string; title: string };
 
@@ -20,7 +19,7 @@ type Props = {
   /** Quizzes, so their finished sittings count as activity (#359). */
   quizzes?: readonly Quiz[];
   onOpenSet: (id: string) => void;
-  onOpenMode: (id: string, mode: Mode) => void;
+  onStudySet: (id: string) => void;
   onReview: () => void;
   onNewSet: () => void;
   onSettings: () => void;
@@ -45,7 +44,7 @@ function ago(at: number | null, now = Date.now()): string {
 }
 
 /** Study tracking across every set: today's goal, streak, a four-week calendar, what to do next and each set's standing. */
-export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes = [], onOpenSet, onOpenMode, onReview, onNewSet, onSettings }: Props) {
+export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes = [], onOpenSet, onStudySet, onReview, onNewSet, onSettings }: Props) {
   // Read once per render of this screen; storage is the source of truth.
   const progress = useMemo(() => sets.map((s) => [s, loadProgress(s.id)] as const), [sets]);
   // Finished quiz sittings count as activity too: a learner with only quizzes
@@ -86,11 +85,13 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
         <h2 id="dashboard-heading" className="page-title">
           Progress
         </h2>
-        <div className="page-tools">
-          <button type="button" className="btn btn-link" onClick={onNewSet}>
-            New set
-          </button>
-        </div>
+        {(sets.length > 0 || quizActivity.length > 0) && (
+          <div className="page-tools">
+            <button type="button" className="btn btn-link" onClick={onNewSet}>
+              New set
+            </button>
+          </div>
+        )}
       </div>
 
       {sets.length === 0 && quizActivity.length === 0 ? (
@@ -247,7 +248,7 @@ export default function Dashboard({ sets, day, dailyGoal, quizDue = 0, quizzes =
                                   r.testBest === null ? null : `test best ${r.testBest}%`,
                                   r.lastStudied === null ? null : `studied ${ago(r.lastStudied)}`
                                 ].filter((f): f is string => Boolean(f))}
-                                onMode={(mode) => onOpenMode(r.id, mode)}
+                                onStudy={() => onStudySet(r.id)}
                               />
                             }
                           >

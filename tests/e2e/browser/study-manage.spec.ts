@@ -77,8 +77,9 @@ test('moving a set into a new folder from the set page', async ({ page }) => {
   await page.getByRole('button', { name: 'Create folder' }).click();
   await expect(folderSelect).not.toHaveValue('');
 
-  await page.goto('/#/library');
-  await page.getByRole('button', { name: /Biology/ }).first().click();
+  await page.goto('/#/notes');
+  await page.getByRole('main').getByRole('button', { name: 'Biology', exact: true }).click();
+  await page.getByRole('button', { name: '1 set in Study' }).click();
   await expect(page.locator('main')).toContainText('Photosynthesis basics');
 });
 
@@ -101,9 +102,9 @@ test('Share link makes a link that opens the set fresh', async ({ page }) => {
   await fresh.close();
 });
 
-test('deleting a set from the library offers Undo, and Undo restores it', async ({ page }) => {
+test('deleting a set from Sets and quizzes offers Undo, and Undo restores it', async ({ page }) => {
   await createSetViaHome(page);
-  await page.goto('/#/library');
+  await page.goto('/#/sets');
   const row = page.locator('.library-row', { hasText: 'Photosynthesis basics' }).first();
   await row.scrollIntoViewIfNeeded();
   await row.hover();

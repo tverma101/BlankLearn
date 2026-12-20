@@ -1,6 +1,9 @@
 /** Starter notes: a short biology topic with clear key terms, a formula and LaTeX math. */
 export const SAMPLE_TITLE = 'Cellular respiration';
 
+/** The sample's reserved id. Its address works in every browser, saved or not. */
+export const SAMPLE_ID = 'sample000';
+
 export const SAMPLE_MARKDOWN = `# Cellular respiration
 
 Cellular respiration is how cells release the energy stored in glucose and save it as $\\text{ATP}$.
