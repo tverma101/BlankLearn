@@ -103,6 +103,11 @@ export function unsavedValue(key: string): string | null {
   return pending.get(key)?.value() ?? null;
 }
 
+/** Whether a refused write or unverified oversize marker remains for this key. */
+export function hasUnconfirmedSave(key: string): boolean {
+  return pending.has(key) || oversizeKeys.includes(key);
+}
+
 /** The refused writes' current values, so a backup export can include unsaved work. */
 export function unsavedEntries(): Record<string, string> {
   const entries: Record<string, string> = {};
