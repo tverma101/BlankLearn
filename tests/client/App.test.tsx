@@ -10,7 +10,8 @@ import { createFolder, folderStore } from '../../src/client/folders';
 import { createNote, noteMarkdown, noteStore } from '../../src/client/notes';
 import { loadProgress, updateStoredProgress } from '../../src/client/studyStore';
 import { SAMPLE_MARKDOWN } from '../../src/client/sample';
-import { resetSaveHealth } from '../../src/client/saveHealth';
+import * as storage from '../../src/client/clientStorage';
+import { persist, resetSaveHealth } from '../../src/client/saveHealth';
 import type { GenerateResponse } from '../../src/core/types';
 import { goToMode, goToSet, goToSets } from './studyPage';
 import { GENERATION_INPUT, makeGenerateResponse, makeGradeResponse } from './fixtures';
@@ -1435,10 +1436,82 @@ describe('storage write failures (#193)', () => {
 
     setItem.mockRestore();
     fireEvent.click(within(banner()!).getByRole('button', { name: 'Retry' }));
-    expect(banner()).toBeUndefined();
+    await waitFor(() => expect(banner()).toBeUndefined());
     expect(loadRecent().map((r) => r.title)).toEqual(['Cells']);
     expect(loadSession()?.generationInput?.sourceMarkdown).toBe(GENERATION_INPUT.sourceMarkdown);
     expect(screen.getByText('Saved.')).toBeTruthy();
+  });
+
+  it('waits for queued retry writes before claiming they were saved', async () => {
+    installFetch();
+    const store = { setItem: () => { throw new DOMException('full', 'QuotaExceededError'); }, removeItem: vi.fn() };
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const flush = vi.spyOn(storage, 'flushClientStorage').mockReturnValue(pending);
+    try {
+      persist('blanklearn:retry-test', () => 'learner work', undefined, store);
+      render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(screen.queryByText('Saved.')).toBeNull();
+      await act(async () => {
+        // IndexedDB reports an asynchronous rejection after retryUnsaved returned true.
+        persist('blanklearn:retry-test', () => 'learner work', undefined, store);
+        finish();
+      });
+      expect(await screen.findByText('Still not saved.')).toBeTruthy();
+      expect(screen.queryByText('Saved.')).toBeNull();
+    } finally {
+      finish();
+      flush.mockRestore();
+    }
+  });
+
+  it('waits for a newer write that superseded the retry', async () => {
+    installFetch();
+    const store = { setItem: () => { throw new DOMException('full', 'QuotaExceededError'); }, removeItem: vi.fn() };
+    let finishOld!: () => void;
+    let finishNew!: () => void;
+    const oldTail = new Promise<void>((resolve) => { finishOld = resolve; });
+    const newTail = new Promise<void>((resolve) => { finishNew = resolve; });
+    const flush = vi.spyOn(storage, 'flushClientStorage').mockReturnValue(oldTail);
+    try {
+      persist('blanklearn:retry-test', () => 'older work', undefined, store);
+      render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+      // IndexedDB may skip the older write when a newer edit queues for the same key.
+      flush.mockReturnValue(newTail);
+      await act(async () => { finishOld(); });
+      expect(screen.queryByText('Saved.')).toBeNull();
+      expect((screen.getByRole('button', { name: 'Saving…' }) as HTMLButtonElement).disabled).toBe(true);
+
+      await act(async () => {
+        persist('blanklearn:retry-test', () => 'newer work', undefined, store);
+        finishNew();
+      });
+      expect(await screen.findByText('Still not saved.')).toBeTruthy();
+      expect(screen.queryByText('Saved.')).toBeNull();
+    } finally {
+      finishOld();
+      finishNew();
+      flush.mockRestore();
+    }
+  });
+
+  it('does not keep following queued writes indefinitely or claim success', async () => {
+    installFetch();
+    const store = { setItem: () => { throw new DOMException('full', 'QuotaExceededError'); }, removeItem: vi.fn() };
+    const flush = vi.spyOn(storage, 'flushClientStorage').mockImplementation(() => Promise.resolve());
+    try {
+      persist('blanklearn:retry-test', () => 'learner work', undefined, store);
+      render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByText('Storage is still busy. Saving could not be confirmed.')).toBeTruthy();
+      expect(screen.queryByText('Saved.')).toBeNull();
+      expect(flush).toHaveBeenCalledTimes(8);
+    } finally {
+      flush.mockRestore();
+    }
   });
 
   it('names a blocked browser, and a later save that works clears the banner', async () => {

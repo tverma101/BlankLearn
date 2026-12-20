@@ -656,7 +656,7 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
 
     setItem.mockRestore();
     fireEvent.click(within(banner).getByRole('button', { name: 'Retry' }));
-    expect(screen.queryByText(/Not saved/)).toBeNull();
+    await waitFor(() => expect(screen.queryByText(/Not saved/)).toBeNull());
     expect(JSON.parse(localStorage.getItem(key)!).review[CARDS[0]!.id]).toMatchObject({ misses: 1 });
   });
 
