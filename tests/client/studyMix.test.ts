@@ -59,6 +59,14 @@ describe('study mixes', () => {
     expect(mixTitle({ kind: 'folder', folderId: 'bio' }, items, FOLDERS)).toBe('Biology (whole folder)');
   });
 
+  it('keeps a linked set when its empty note contributes nothing to the folder', () => {
+    const items = mixItems({ kind: 'folder', folderId: 'bio' },
+      [note('empty', 'Empty', '   ', 'bio', 's1'),
+        note('scan', 'Scan', '![Scan](media:abcdef123456)', 'bio', 's2')], SETS, FOLDERS);
+    expect(items.notes).toEqual([]);
+    expect(items.sets.map((set) => set.id)).toEqual(['s1', 's2']);
+  });
+
   it('leaves sets made by earlier mixes out of a folder, so a mix never studies itself', () => {
     rememberMix({ kind: 'folder', folderId: 'chem' }, 's3');
     expect(loadMixes()).toEqual({ 'folder:chem': 's3' });
