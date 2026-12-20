@@ -53,6 +53,14 @@ describe('quizToCards', () => {
     ]);
   });
 
+  it('keeps distinct cards when a line break belongs to different sides', () => {
+    const pairs = [
+      { term: 'Read this code\nA', definition: 'B' },
+      { term: 'Read this code', definition: 'A\nB' }
+    ];
+    expect(quizToCards(quiz(pairs.map(({ term, definition }) => question(term, definition))))).toEqual(pairs);
+  });
+
   it('skips questions with no usable prompt or answer and drops exact repeats', () => {
     const q = quiz([
       question('Capital of France?', 'Paris'),
@@ -75,6 +83,14 @@ describe('deckToCards', () => {
       { term: 'Cycle', definition: 'Evaporation; Rain' },
       { term: 'Store', definition: 'Oceans store it.' }
     ]);
+  });
+
+  it('keeps distinct slide cards with multiline titles or body text', () => {
+    const pairs = [
+      { term: 'Example\nA', definition: 'B' },
+      { term: 'Example', definition: 'A\nB' }
+    ];
+    expect(deckToCards(deck(pairs.map(({ term, definition }) => slide(term, [], definition))))).toEqual(pairs);
   });
 
   it('skips slides with no title or no text', () => {
