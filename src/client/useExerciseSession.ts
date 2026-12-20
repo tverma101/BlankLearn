@@ -7,7 +7,7 @@ import { DEFAULT_DIFFICULTY } from './components/BlankLevel';
 import { carryAnswers, hasOverrides } from './blankEdits';
 import { DROPPED_EDITS_NOTICE, useStudySet, type Mode } from './components/StudySet';
 import { focusBlankById, focusFirstRetry, idForSource, wordCount, type KeepAnswers, type View } from './appShared';
-import { byteLength, documentKind, MAX_SOURCE_BYTES, readNotesFile, withFileTitle } from './readNotes';
+import { byteLength, MAX_SOURCE_BYTES } from './readNotes';
 import { canonicalSetId, isSampleTrial, recordRecentScore, upsertRecent, type RecentQuiz } from './recent';
 import { saveSession, type StoredSetAnswers, type loadSession } from './storage';
 import type { Route } from './route';
@@ -383,29 +383,6 @@ export function useExerciseSession(deps: UseExerciseSessionDeps) {
     [generationInput, handleGenerate, source, difficulty]
   );
 
-  const handleNotesFile = useCallback(
-    async (file: File | undefined): Promise<'too-long' | undefined> => {
-      if (!file) return;
-      const slow = documentKind(file.name) !== null;
-      if (slow) setNotice(`Reading ${file.name}…`);
-      const result = await readNotesFile(file);
-      if (slow) setNotice(null);
-      if ('error' in result) {
-        // Longer than one set: the caller offers it in parts instead of an error.
-        if (result.tooLong) return 'too-long';
-        setErrorOperation('upload');
-        setError(result.error);
-        return;
-      }
-      const text = withFileTitle(result.text, file.name);
-      // Into the box, after whatever is there: what it becomes is the learner's call.
-      setError(null);
-      setDraft((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
-      document.getElementById('feedback-input')?.focus();
-    },
-    []
-  );
-
   const sessionApi: LibrarySessionApi = {
     snapshot: () => ({ source, difficulty, activeSetId, generationInput, exercise, answers, answersBySet, grade, retryIds, mode, editingBlanks, blankUndo, editingSource }),
     restore: (session, closesOpen) => {
@@ -510,7 +487,6 @@ export function useExerciseSession(deps: UseExerciseSessionDeps) {
     handleGenerate,
     startQuiz,
     regenerateOpenSet,
-    handleNotesFile,
     internals: { generateAbort, gradeAbort, requestEpoch, lastGenerate, prevGradeRef, justGraded, pendingRetryFocus, exerciseRef, generationInputRef, activeSetIdRef, answersRef, answersBySetRef, studyRef, latestOpenSource }
   };
 }

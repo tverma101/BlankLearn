@@ -93,7 +93,7 @@ sidebar, or pick System in Settings to follow your device.
 - Typed active recall with deterministic server-side grading.
 - Edit blanks: remove a blank or blank any word or phrase; answers you typed are kept.
 - **Add sources**: give it everything at once. Drop files, whole folders or a
-  zip anywhere in the Library, or pick them: .pdf, .docx, .pptx, .md, .txt,
+  zip on Home, Study or the Library, or pick them: .pdf, .docx, .pptx, .md, .txt,
   photos and screenshots, card lists (.csv, .tsv) and Anki decks. Folders are
   kept, a document too long for one set is split at its headings, and it is all
   read in the browser.

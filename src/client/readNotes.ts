@@ -29,11 +29,8 @@ export function decodeTextFile(bytes: Uint8Array): string {
   }
 }
 
-/**
- * `tooLong`: the text is fine but over what one set holds, so it can still be added in parts (sourceFiles.ts).
- * `scanned`: a PDF with no text layer, whose pages can still be used as pictures.
- */
-export type NotesFileResult = { text: string } | { error: string; tooLong?: true; scanned?: true };
+/** `scanned`: a PDF with no text layer, whose pages can still be used as pictures. */
+export type NotesFileResult = { text: string } | { error: string; scanned?: true };
 
 /** Read a dropped or picked notes file as text, or explain why it can't be used. */
 export async function readNotesFile(file: File): Promise<NotesFileResult> {
@@ -45,14 +42,14 @@ export async function readNotesFile(file: File): Promise<NotesFileResult> {
   // UTF-16 takes two bytes a character, so the raw size may be double the
   // text's; the limit below applies to the decoded text.
   if (file.size > MAX_SOURCE_BYTES * 2) {
-    return { error: `${file.name} is ${Math.ceil(file.size / 1024)} KB; the limit is 100 KB.`, tooLong: true };
+    return { error: `${file.name} is ${Math.ceil(file.size / 1024)} KB; the limit is 100 KB.` };
   }
   const raw = decodeTextFile(new Uint8Array(await file.arrayBuffer()));
   if (raw.includes('\u0000')) return { error: `${file.name} doesn't look like a text file.` };
   const text = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   if (!text.trim()) return { error: `${file.name} is empty.` };
   if (byteLength(text) > MAX_SOURCE_BYTES) {
-    return { error: `${file.name} has ${Math.ceil(byteLength(text) / 1024)} KB of text; the limit is 100 KB. Split it or paste a part.`, tooLong: true };
+    return { error: `${file.name} has ${Math.ceil(byteLength(text) / 1024)} KB of text; the limit is 100 KB. Split it or paste a part.` };
   }
   return { text };
 }
@@ -71,7 +68,7 @@ export async function readDocumentText(file: File, kind: DocumentKind, pdfLimits
     const bytes = new Uint8Array(await file.arrayBuffer());
     text = kind === 'pdf' ? await readPdfText(bytes, pdfLimits) : kind === 'pptx' ? await readPptxText(bytes) : await readDocxText(bytes);
   } catch (err) {
-    if (FileTextErrorCtor && err instanceof FileTextErrorCtor) return { error: `${file.name} ${err.message}.`, ...(err.tooLong ? { tooLong: true as const } : {}) };
+    if (FileTextErrorCtor && err instanceof FileTextErrorCtor) return { error: `${file.name} ${err.message}.` };
     return { error: `Couldn't read ${file.name}. Paste its text instead.` };
   }
   if (!text.trim()) {
@@ -92,36 +89,7 @@ async function readDocumentFile(file: File, kind: DocumentKind): Promise<NotesFi
   if ('error' in read) return read;
   const { text } = read;
   if (byteLength(text) > MAX_SOURCE_BYTES) {
-    return { error: `${file.name} has ${Math.ceil(byteLength(text) / 1024)} KB of text; the limit is 100 KB. Split it or paste a part.`, tooLong: true };
+    return { error: `${file.name} has ${Math.ceil(byteLength(text) / 1024)} KB of text; the limit is 100 KB. Split it or paste a part.` };
   }
   return { text };
-}
-
-/**
- * Notes from a file with no heading get the file name (without extension) as a top heading,
- * so the saved set is titled after the file (issue #20). Notes with a heading are unchanged.
- */
-export function withFileTitle(text: string, fileName: string): string {
-  // A heading-shaped line inside a code fence is code, not the notes' heading.
-  let fence: string | null = null;
-  for (const raw of text.split('\n')) {
-    const line = raw.trim();
-    const f = /^(`{3,}|~{3,})/.exec(line);
-    if (f) {
-      const run = f[1] as string;
-      if (fence === null) fence = run;
-      else if (run[0] === fence[0] && run.length >= fence.length) fence = null;
-      continue;
-    }
-    if (fence === null && /^#{1,6}\s+\S/.test(line)) return text;
-  }
-  // Drop Markdown and math markers so the name can't start emphasis, code or a $…$ span.
-  const name = fileName
-    .replace(/\.[^.]+$/, '')
-    .replace(/[\\`*_$<>[\]{}|#]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!name) return text;
-  const titled = `# ${name}\n\n${text}`;
-  return byteLength(titled) > MAX_SOURCE_BYTES ? text : titled;
 }

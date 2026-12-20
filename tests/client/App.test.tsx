@@ -1099,56 +1099,42 @@ describe('set backup restore', () => {
 
 describe('first screen: files and recent quizzes', () => {
   const file = (name: string, text: string) => new File([text], name, { type: 'text/plain' });
-  const chooseFile = (f: File) =>
-    fireEvent.drop(screen.getByRole('region', { name: 'Add notes' }), { dataTransfer: { files: [f], types: ['Files'] } });
 
-  const draftIs = (text: string) => waitFor(() => expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe(text));
-
-  it('reads a chosen .md file into the box, stripping a BOM and CRLF', async () => {
-    const { calls } = installFetch();
-    render(<App />);
-    chooseFile(file('cells.md', '\uFEFF# Cells\r\n\r\nThe mitochondria makes glucose energy.'));
-    await draftIs('# Cells\n\nThe mitochondria makes glucose energy.');
-    expect(calls.some((c) => c.url === '/api/generate')).toBe(false);
-    await startFromDraft();
-    expect(calls.find((c) => c.url === '/api/generate')?.body).toEqual({
-      sourceMarkdown: '# Cells\n\nThe mitochondria makes glucose energy.',
-      difficulty: 45
-    });
-  });
-
-  it('titles a heading-free file after its name (#227)', async () => {
-    const { calls } = installFetch();
-    render(<App />);
-    chooseFile(file('Unit 4 Exam Notes.txt', 'The mitochondria makes glucose energy.'));
-    await draftIs('# Unit 4 Exam Notes\n\nThe mitochondria makes glucose energy.');
-    await startFromDraft();
-    expect(calls.find((c) => c.url === '/api/generate')?.body).toEqual({
-      sourceMarkdown: '# Unit 4 Exam Notes\n\nThe mitochondria makes glucose energy.',
-      difficulty: 45
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
-    expect(within(screen.getByRole('region', { name: 'Recent' })).getByRole('button', { name: /Unit 4 Exam Notes/ })).toBeTruthy();
-  });
-
-  it('adds a dropped file after what is already typed', async () => {
+  it('sends a file dropped on Home to the Library, like every other page, and keeps what was typed', async () => {
     const { calls } = installFetch();
     render(<App />);
     fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: 'My typed draft stays.' } });
-    const zone = screen.getByRole('region', { name: 'Add notes' });
-    fireEvent.drop(zone, { dataTransfer: { files: [file('notes.txt', GENERATION_INPUT.sourceMarkdown)], types: ['Files'] } });
-    await draftIs(`My typed draft stays.\n\n${GENERATION_INPUT.sourceMarkdown}`);
+    fireEvent.drop(screen.getByRole('region', { name: 'Add notes' }), { dataTransfer: { files: [file('Unit 4 Exam Notes.txt', 'The mitochondria makes glucose energy.')], types: ['Files'] } });
+    const dialog = await screen.findByRole('dialog', { name: 'Add sources' });
+    const add = (await within(dialog).findByRole('button', { name: 'Add to library' })) as HTMLButtonElement;
+    await waitFor(() => expect(add.disabled).toBe(false));
+    fireEvent.click(add);
+
+    const library = await screen.findByRole('region', { name: 'Library' });
+    expect(await within(library).findByText('Unit 4 Exam Notes')).toBeTruthy();
+    expect(calls.some((c) => c.url === '/api/generate')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe('My typed draft stays.');
+  });
+
+  it('says why a file dropped on Home cannot be read, and splits one too long for a set', async () => {
+    const { calls } = installFetch();
+    render(<App />);
+    fireEvent.drop(screen.getByRole('region', { name: 'Add notes' }), { dataTransfer: { files: [file('lecture.pages', 'whatever'), file('huge.md', 'a '.repeat(60 * 1024))], types: ['Files'] } });
+    const dialog = await screen.findByRole('dialog', { name: 'Add sources' });
+    expect(await within(dialog).findByText(/lecture\.pages is in a format BlankLearn can't read/)).toBeTruthy();
+    expect(await within(dialog).findByText(/in 2 notes/)).toBeTruthy();
     expect(calls.some((c) => c.url === '/api/generate')).toBe(false);
   });
 
   it('keeps the text when making the set fails, and Try again opens the set (#200, #225)', async () => {
     const { calls } = installFetch({ failGenerateTimes: 1 });
     render(<App />);
-    chooseFile(file('cells.md', '# Cells\n\nThe mitochondria makes glucose energy.'));
-    await draftIs('# Cells\n\nThe mitochondria makes glucose energy.');
+    const text = '# Cells\n\nThe mitochondria makes glucose energy.';
+    fireEvent.change(screen.getByLabelText('Your notes'), { target: { value: text } });
     fireEvent.click(screen.getByRole('button', { name: 'Create set' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
-    await draftIs('# Cells\n\nThe mitochondria makes glucose energy.');
+    expect((screen.getByLabelText('Your notes') as HTMLTextAreaElement).value).toBe(text);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await openBlanks();
     expect(calls.filter((c) => c.url === '/api/generate')).toHaveLength(2);
@@ -1184,19 +1170,6 @@ describe('first screen: files and recent quizzes', () => {
     await waitFor(() => expect(window.location.hash).toMatch(/^#\/set\/[a-z0-9]{6,24}$/));
     expect(screen.queryByLabelText('Blank 1')).toBeNull();
     expect(screen.getByRole('button', { name: 'Edit notes' })).toBeTruthy();
-  });
-
-  it('refuses a file it cannot read, and offers one too long for a set in parts', async () => {
-    const { calls } = installFetch();
-    render(<App />);
-    chooseFile(file('lecture.pages', 'whatever'));
-    expect((await screen.findByRole('alert')).textContent).toContain("lecture.pages isn't a .md, .txt, .pdf, .docx or .pptx file");
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-
-    chooseFile(file('huge.md', 'a '.repeat(60 * 1024)));
-    const dialog = await screen.findByRole('dialog', { name: 'Add sources' });
-    expect(await within(dialog).findByText(/in 2 notes/)).toBeTruthy();
-    expect(calls.some((c) => c.url === '/api/generate')).toBe(false);
   });
 
   it('lists a quiz under pick up with its score, and reopens it at the saved difficulty', async () => {

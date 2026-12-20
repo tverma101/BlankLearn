@@ -189,7 +189,7 @@ export default function App() {
   const navRef = useRef<{ openRoute: (route: Route) => void; setView: (view: View) => void } | null>(null);
   const { recent, recentRef, updateRecent, pickUpHidden, setPickUpHidden, moveSets, saveSet, saveCards, importGroups, importSet, addCardsToSet, keepSample, restoreBackup, reviewSets, clearPickUp, deleteSets, deleteAllSets, mergeSets, exportSets, setsById } = useLibrary({ showToast, setError, setErrorOperation, setImportOpen, sessionRef, navRef });
   const session = useExerciseSession({ updateRecent, recentRef, initialOpen, initialRoute, initialRecentList, navRef, setError, setErrorOperation });
-  const { activeSetId, setActiveSetId, source, setSource, difficulty, setDifficulty, exercise, generationInput, answers, setAnswers, answersBySet, setAnswersBySet, setGrade, setRetryIds, grade, retryIds, busy, setBusy, editingSource, setEditingSource, notice, setNotice, exportStatus, setExportStatus, showRestored, draft, setDraft, mode, setMode, editingBlanks, setEditingBlanks, blankUndo, setBlankUndo, blankText, setBlankText, blankMessage, setBlankMessage, study, studyRef, internals, scoreRef, sessionApi, handleAnswerChange, handleEnterNext, invalidateInFlight, resetExercise, handleGenerate, startQuiz, regenerateOpenSet, handleNotesFile } = session;
+  const { activeSetId, setActiveSetId, source, setSource, difficulty, setDifficulty, exercise, generationInput, answers, setAnswers, answersBySet, setAnswersBySet, setGrade, setRetryIds, grade, retryIds, busy, setBusy, editingSource, setEditingSource, notice, setNotice, exportStatus, setExportStatus, showRestored, draft, setDraft, mode, setMode, editingBlanks, setEditingBlanks, blankUndo, setBlankUndo, blankText, setBlankText, blankMessage, setBlankMessage, study, studyRef, internals, scoreRef, sessionApi, handleAnswerChange, handleEnterNext, invalidateInFlight, resetExercise, handleGenerate, startQuiz, regenerateOpenSet } = session;
   const { gradeByBlankId, expectedByBlankId, blanks, answeredCount, words, feedbackEdited } = session.derived;
   const { handleGrade, retryFailedOperation, handleRetryIncorrect, handleRetryAll, handleCopyAnki, handleDownloadAnki, applyOverrides, blankPhrase, changeLevel } = useGrading({ exercise, generationInput, answers, grade, errorOperation, busy, expectedByBlankId, source, setBusy, setGrade, setAnswers, setRetryIds, setExportStatus, setNotice, setAnswersBySet, setSource, setDifficulty, setBlankText, setBlankMessage, setBlankUndo, setError, setErrorOperation, updateRecent, invalidateInFlight, handleGenerate, startQuiz, latestOpenSource: internals.latestOpenSource, refs: internals });
 
@@ -224,14 +224,8 @@ export default function App() {
   function addSources(drop?: FileDrop, folderId: string | null = view === 'folder' ? itemId : null) {
     setAdding({ folderId, drop });
   }
-  /** Home's box takes one notes file to read over first; anything more, or longer than a set, goes to Add sources. */
-  const takeHomeFiles = async (drop: FileDrop) => {
-    const only = drop.files.length === 1 && !drop.entries.some((entry) => entry.isDirectory) ? drop.files[0] : undefined;
-    if (only && !/\.(csv|tsv|apkg|zip)$/i.test(only.name) && (await handleNotesFile(only)) !== 'too-long') return;
-    addSources(drop);
-  };
-  const browsing = view === 'library' || view === 'folder' || view === 'notes' || view === 'sets' || view === 'quizzes' || view === 'presentations' || view === 'study' || view === 'games';
-  const fileDragging = useFileDrop(adding ? null : view === 'home' ? (drop) => void takeHomeFiles(drop) : browsing ? addSources : null);
+  const browsing = view === 'home' || view === 'library' || view === 'folder' || view === 'notes' || view === 'sets' || view === 'quizzes' || view === 'presentations' || view === 'study' || view === 'games';
+  const fileDragging = useFileDrop(!adding && browsing ? addSources : null);
 
   /** Save a shared set as a new copy under a fresh id; the link never overwrites a saved set. */
   const saveSharedSet = useCallback(
@@ -660,7 +654,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                   </p>
                 ) : null
               }
-              onFiles={(drop) => void takeHomeFiles(drop)}
+              onFiles={addSources}
               onMakeSet={async (folderId) => {
                 const text = draft;
                 const setId = idForSource(recentRef.current, text);

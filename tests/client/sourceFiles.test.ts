@@ -129,6 +129,11 @@ describe('reading sources', () => {
     expect(notes[0]!.pictures![0]!.type).toBe('image/jpeg');
   });
 
+  it('reads a text file saved on Windows: no byte order mark, plain line endings', async () => {
+    const { notes } = ok(await read('cells.md', '\uFEFF# Cells\r\n\r\nATP carries energy.\r\nNADH carries electrons.\r\n'));
+    expect(notes).toEqual([{ title: 'Cells', body: 'ATP carries energy.\nNADH carries electrons.', folderPath: [] }]);
+  });
+
   it('says what to do with a file it cannot read, and never throws', async () => {
     const said = async (name: string, content = 'x') => ((await read(name, content)) as { error: string }).error;
     expect(await said('diagram.svg')).toContain('Save it as PNG or JPEG first');

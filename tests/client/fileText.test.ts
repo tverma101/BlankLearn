@@ -25,7 +25,6 @@ vi.mock('pdfjs-dist', () => ({
 vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({ default: 'worker.js' }));
 import { docxXmlToMarkdown, FileTextError, pdfPagesToMarkdown, readDocxText, readPdfText, readZipEntry, type PdfItem } from '../../src/client/fileText';
 import { readNotesFile } from '../../src/client/App';
-import { withFileTitle } from '../../src/client/readNotes';
 
 const enc = new TextEncoder();
 
@@ -278,15 +277,5 @@ describe('notes file encoding', () => {
   it('reads a Windows-1252 text file without mojibake', async () => {
     const file = new File([new Uint8Array([0x43, 0x61, 0x66, 0xe9, 0x0a])], 'notes.txt');
     expect(await readNotesFile(file)).toEqual({ text: 'Café\n' });
-  });
-});
-
-describe('withFileTitle', () => {
-  it('adds the file name as a heading only when the notes have none', () => {
-    expect(withFileTitle('Plain text.', 'Unit 4 Exam Notes.txt')).toBe('# Unit 4 Exam Notes\n\nPlain text.');
-    expect(withFileTitle('Intro\n\n## Part\n\nText.', 'a.md')).toBe('Intro\n\n## Part\n\nText.');
-    expect(withFileTitle('Text.', 'cost_$5 *draft*.md')).toBe('# cost 5 draft\n\nText.');
-    expect(withFileTitle('Text.', '.md')).toBe('Text.');
-    expect(withFileTitle('```\n# comment\n```\n\nBody.', 'My Notes.md')).toBe('# My Notes\n\n```\n# comment\n```\n\nBody.');
   });
 });

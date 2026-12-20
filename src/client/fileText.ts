@@ -13,15 +13,7 @@ export const MAX_PDF_PAGES = 300;
 const MAX_PDF_TEXT_CHARS = 150_000;
 const MAX_XML_BYTES = 20 * 1024 * 1024;
 
-export class FileTextError extends Error {
-  constructor(
-    message: string,
-    /** Readable, but more than one set holds: the learner can still add it in parts. */
-    readonly tooLong = false
-  ) {
-    super(message);
-  }
-}
+export class FileTextError extends Error {}
 
 // ── PDF ───────────────────────────────────────────────────────────────────────
 
@@ -251,7 +243,7 @@ export async function readPdfText(bytes: Uint8Array, { maxPages = MAX_PDF_PAGES,
       if (err instanceof Error && err.name === 'PasswordException') throw new FileTextError('is password protected');
       throw new FileTextError("couldn't be opened as a PDF");
     }
-    if (doc.numPages > maxPages) throw new FileTextError(`has ${doc.numPages} pages; the limit is ${maxPages}`, true);
+    if (doc.numPages > maxPages) throw new FileTextError(`has ${doc.numPages} pages; the limit is ${maxPages}`);
     const pages: PdfItem[][] = [];
     let extractedChars = 0;
     for (let n = 1; n <= doc.numPages; n += 1) {
@@ -274,7 +266,7 @@ export async function readPdfText(bytes: Uint8Array, { maxPages = MAX_PDF_PAGES,
       extractedChars += items.reduce((sum, item) => sum + item.str.length, 0);
       page.cleanup();
       if (extractedChars > maxChars) {
-        throw new FileTextError('extracts to too much text. Split the PDF, or paste part of it instead.', true);
+        throw new FileTextError('extracts to too much text. Split the PDF, or paste part of it instead.');
       }
       pages.push(items);
     }
