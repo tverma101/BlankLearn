@@ -297,7 +297,12 @@ export default function Memory({ cards, best, onFinish, onExit, tiles: tilesChoi
               data-side={tile.side}
               data-index={i}
               onClick={() => flip(tile)}
-              onFocus={() => setActive(i)}
+              onFocus={() => {
+                // aria-disabled still allows pointer focus; completed tiles
+                // must never take the board's only keyboard stop.
+                if (isMatched) tileRefs.current[active]?.focus();
+                else setActive(i);
+              }}
             >
               <span className="memory-inner">
                 <span className="memory-face memory-back" aria-hidden="true">

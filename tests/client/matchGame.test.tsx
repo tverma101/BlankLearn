@@ -52,6 +52,15 @@ describe('Match, with the tiles face up or face down', () => {
     expect(screen.getByText('Meaning 1')).toBeTruthy();
   });
 
+  it('deals at least two pairs when the available cards overlap', () => {
+    const [a, b, duplicate] = cards(3);
+    duplicate.term = a.term;
+    duplicate.definition = b.definition;
+    render(<MatchGame {...props} cards={[a, b, duplicate]} random={() => 0.4} />);
+    start();
+    expect(document.querySelectorAll('.match-grid .match-tile')).toHaveLength(4);
+  });
+
   it('each way of playing keeps its own best time', () => {
     clientStorage.setItem('blanklearn:game-settings:v1', JSON.stringify({ timer: true }));
     render(<MatchGame {...props} cards={cards(3)} best={50} bestFaceDown={200} />);

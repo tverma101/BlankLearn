@@ -328,6 +328,19 @@ describe('Memory component', () => {
     expect(matchedTiles).not.toContain(document.activeElement as HTMLButtonElement);
   });
 
+  it('keeps the board keyboard stop if a completed tile gets pointer focus', () => {
+    render(<Memory cards={threeCards} best={null} onFinish={vi.fn()} random={mulberry32(13)} />);
+    startGame();
+    const tiles = tileEls();
+    fireEvent.click(tiles[0]);
+    fireEvent.click(mateOf(tiles[0]));
+    const stop = tiles.find((tile) => tile.tabIndex === 0)!;
+    // aria-disabled does not prevent native pointer focus on the button.
+    act(() => tiles[0]!.focus());
+    expect(tiles.filter((tile) => tile.tabIndex === 0)).toEqual([stop]);
+    expect(document.activeElement).toBe(stop);
+  });
+
   it('shows a flipped tile’s long text in full below the grid and in its title', () => {
     const longDefinition = 'a small ribonucleoprotein particle that translates messenger RNA into protein chains';
     const cards = [
