@@ -393,6 +393,7 @@ interface StatusAlertsProps {
   oversizeKind?: string | null;
   libraryReplaced?: boolean;
   retryFailed: boolean;
+  retrying?: boolean;
   exportUnsavedBackup: () => void;
   retrySaving: () => void;
   onManageNotes: () => void;
@@ -409,7 +410,7 @@ interface StatusAlertsProps {
 
 /** Storage, error and notice alerts shown above the page, as App rendered them inline. */
 export function StatusAlerts(props: StatusAlertsProps) {
-  const { saveProblem, oversizeKind, libraryReplaced, retryFailed, exportUnsavedBackup, retrySaving, onManageNotes, saveStatusRef, error, errorOperation, retryFailedOperation, onDismissError, busyActive, notice, showRestored, onDismissNotice } = props;
+  const { saveProblem, oversizeKind, libraryReplaced, retryFailed, retrying, exportUnsavedBackup, retrySaving, onManageNotes, saveStatusRef, error, errorOperation, retryFailedOperation, onDismissError, busyActive, notice, showRestored, onDismissNotice } = props;
 
   return (
     <>
@@ -442,8 +443,8 @@ export function StatusAlerts(props: StatusAlertsProps) {
                   <button type="button" className="btn btn-outline" onClick={onManageNotes}>
                     Manage notes
                   </button>
-                  <button type="button" className="btn btn-outline" onClick={retrySaving}>
-                    Retry
+                  <button type="button" className="btn btn-outline" onClick={retrySaving} disabled={retrying}>
+                    {retrying ? "Saving…" : "Retry"}
                   </button>
                 </div>
               </div>

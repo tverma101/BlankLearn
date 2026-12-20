@@ -39,7 +39,8 @@ import { GAME_MODE_IDS } from './modes';
 import { loadProgress, updateStoredProgress } from './studyStore';
 import { SAMPLE_MARKDOWN } from './sample';
 import { closeOpenSet, loadSession } from './storage';
-import { retryUnsaved, unsavedEntries, useLibraryReplaced, useOversizeKind, useSaveProblem } from './saveHealth';
+import { flushClientStorage, libraryEpochStale } from './clientStorage';
+import { currentSaveProblem, retryUnsaved, unsavedEntries, useLibraryReplaced, useOversizeKind, useSaveProblem } from './saveHealth';
 import { canonicalSetId, loadRecent, newSetId, titleFromMarkdown, type RecentQuiz } from './recent';
 import type { SharedSet } from './share';
 import './styles/app.css';
@@ -164,10 +165,12 @@ export default function App() {
   /** This tab's library was replaced in another tab (D2); writes are refused until reload. */
   const libraryReplaced = useLibraryReplaced();
   const [retryFailed, setRetryFailed] = useState(false);
+  const [retryingProblem, setRetryingProblem] = useState<typeof saveProblem>(null);
+  const retryInFlight = useRef(false);
   const saveStatusRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (!saveProblem) setRetryFailed(false);
-  }, [saveProblem]);
+    if (!saveProblem && !retryingProblem) setRetryFailed(false);
+  }, [saveProblem, retryingProblem]);
   const exportUnsavedBackup = () => {
     // Loaded on demand: the first screen should not carry the backup builder.
     void Promise.all([import('./backup'), import('./exportAnki')]).then(([{ buildFullBackup }, { downloadTextFile }]) => {
@@ -176,14 +179,39 @@ export default function App() {
       showToast({ text: ok ? 'Backup downloaded.' : 'The browser blocked the download.' });
     });
   };
-  const retrySaving = () => {
-    if (!retryUnsaved()) {
+  const retrySaving = async () => {
+    if (retryInFlight.current || !saveProblem) return;
+    retryInFlight.current = true;
+    setRetryingProblem(saveProblem);
+    setRetryFailed(false);
+    try {
+      if (!retryUnsaved()) {
+        setRetryFailed(true);
+        return;
+      }
+      // IndexedDB writes complete after retryUnsaved returns; its failure
+      // listener can put those writes back on the retry list.
+      // A newer write can supersede the retried write before its queue turn.
+      // Wait for the latest tail, but do not chase a continually growing queue.
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const tail = flushClientStorage();
+        await tail;
+        if (libraryEpochStale() || currentSaveProblem()) {
+          setRetryFailed(true);
+          return;
+        }
+        if (tail !== flushClientStorage()) continue;
+        saveStatusRef.current?.focus();
+        if (saveProblem !== 'oversize') showToast({ text: 'Saved.' });
+        return;
+      }
+      showToast({ text: 'Storage is still busy. Saving could not be confirmed.' });
+    } catch {
       setRetryFailed(true);
-      return;
+    } finally {
+      retryInFlight.current = false;
+      setRetryingProblem(null);
     }
-    // The banner goes; keep focus where it stood.
-    saveStatusRef.current?.focus();
-    showToast({ text: 'Saved.' });
   };
 
   const sessionRef = useRef<LibrarySessionApi | null>(null);
@@ -383,10 +411,11 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
           <CrumbRow crumbs={crumbs} railOpen={railOpen} openRailButtonRef={openRailButton} onOpenRail={() => setRailOpen(true)} />
 
           <StatusAlerts
-            saveProblem={saveProblem}
+            saveProblem={saveProblem ?? retryingProblem}
             oversizeKind={oversizeKind}
             libraryReplaced={libraryReplaced}
             retryFailed={retryFailed}
+            retrying={retryingProblem !== null}
             exportUnsavedBackup={exportUnsavedBackup}
             retrySaving={retrySaving}
             onManageNotes={() => goTo('notes')}
