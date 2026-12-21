@@ -125,6 +125,28 @@ describe('deck slide editor', () => {
     expect(points()).toEqual(['Nucleus holds DNA', 'Membrane controls entry.', 'Ribosomes', 'Golgi', 'More 1', 'More 2', 'More 3', 'More 4 More 5 More 6']);
   });
 
+  it('rejects a multi-line paste that would silently clip an existing point', async () => {
+    const deck = createDeck({ spec: specOf(CELLS) })!;
+    renderPage(deck.id);
+    await openEditor();
+    fireEvent.click(thumb('Slide 2: Parts'));
+    const target = field('Point 1 on slide 2');
+    target.setSelectionRange(0, 0);
+    const paste = (text: string) => fireEvent.paste(target, { clipboardData: { getData: () => text } });
+    paste('New point\n' + 'x'.repeat(240));
+    expect(screen.getAllByLabelText<HTMLTextAreaElement>(/^Point \d on slide 2$/).map((el) => el.value).join(' ')).toContain('Nucleus holds DNA');
+    expect(field('Point 1 on slide 2').value).toBe('Nucleus holds DNA');
+    expect(field('Point 2 on slide 2').value).toBe('Membrane controls entry');
+    expect(screen.getByRole('alert').textContent).toMatch(/Paste not added/);
+    // A smaller paste can be retried without losing the point or its suffix.
+    paste('New point\nShort ');
+    expect(field('Point 1 on slide 2').value).toBe('New point');
+    expect(field('Point 2 on slide 2').value).toBe('ShortNucleus holds DNA');
+    expect(screen.queryByRole('alert')).toBeNull();
+    press('Done');
+    expect(deckStore.get(deck.id)?.slides[1]?.points).toEqual(['New point', 'ShortNucleus holds DNA', 'Membrane controls entry']);
+  });
+
   it('keeps hidden text when the layout switches away and back', async () => {
     const deck = createDeck({ spec: specOf(CELLS) })!;
     renderPage(deck.id);
