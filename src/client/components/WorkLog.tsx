@@ -1,16 +1,12 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { RETRIED_MESSAGE, STATE_LABEL, failureText, toolLabel, type ActionRecord } from '../ai/actions';
+import { RETRIED_MESSAGE, STATE_LABEL, doingText, failureText, toolLabel, type ActionRecord } from '../ai/actions';
 import type { EditorSet } from './CardEditor';
 import ActionCard, { type Decision, type PendingWrite } from './ActionCard';
 import { useTickWhenVisible } from './useVisibleInterval';
+import { formatWorkMs } from './workTime';
 
-/** A duration as the work log shows it: "1s", "8s", "1m 4s". */
-export function formatWorkMs(ms: number): string {
-  const total = Number.isFinite(ms) ? Math.max(1, Math.round(ms / 1000)) : 1;
-  if (total < 60) return `${total}s`;
-  return `${Math.floor(total / 60)}m ${total % 60}s`;
-}
+export { formatWorkMs };
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
@@ -62,6 +58,35 @@ export function summarizeWork(input: {
   return parts.length ? `${lead} · ${parts.join(', ')}` : lead;
 }
 
+/** What a running reply is doing, for the pill in the chat and the status shown on other pages. */
+export type AskLiveStatus = { label: string; startedAt: number };
+
+/** The live pill's words: the step under way, most specific first. */
+export function liveLabel(input: {
+  compacting?: boolean;
+  waiting?: boolean;
+  actions: readonly ActionRecord[];
+  drafting?: string | null;
+  reply?: string;
+  thinking?: string;
+}): string {
+  if (input.compacting) return 'Summarizing earlier messages…';
+  if (input.waiting) return 'Waiting for your OK';
+  const running = [...input.actions].reverse().find((a) => a.state === 'running' && !a.undone);
+  if (running) return doingText(/^Use [a-z0-9_]+$/i.test(running.summary) ? toolLabel(running.tool) : running.summary);
+  if (input.drafting) return doingText(toolLabel(input.drafting));
+  if (input.reply) return 'Writing the reply…';
+  if (input.thinking) return 'Thinking…';
+  return 'Working…';
+}
+
+/** The latest line of the model's thinking, cut to fit one line under the pill. */
+export function thinkingTail(text: string, max = 140): string {
+  const lines = text.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const last = lines[lines.length - 1] ?? '';
+  return last.length > max ? `…${last.slice(last.length - max + 1).trimStart()}` : last;
+}
+
 type Props = {
   /** The turn is still running: the pill ticks and the sheet offers Stop. */
   live?: boolean;
@@ -71,6 +96,8 @@ type Props = {
   label?: string;
   /** Shown under the live pill once the turn has run 20 seconds. */
   hint?: string;
+  /** The latest line of thinking, shown faintly under the live pill. */
+  preview?: string;
   thinkingText?: string;
   thinkingMs?: number;
   /** Reasoning is still arriving. */
@@ -143,6 +170,7 @@ export default function WorkLog({
   startedAt,
   label,
   hint,
+  preview,
   thinkingText,
   thinkingMs,
   thinkingLive = false,
@@ -420,6 +448,11 @@ export default function WorkLog({
           {live ? '▴' : '›'}
         </span>
       </button>
+      {live && preview && (
+        <p className="worklog-preview" aria-hidden="true">
+          {preview}
+        </p>
+      )}
       {live && slow && <p className="meta worklog-hint">{hint}</p>}
       {open && typeof document !== 'undefined' && createPortal(sheet, document.body)}
     </section>

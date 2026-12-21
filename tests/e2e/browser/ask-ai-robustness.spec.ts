@@ -157,7 +157,7 @@ test('an invalid call gets a per-field shape message, resends the same 10, and r
   expect(bodies).toContain('never shrink or drop items');
 });
 
-test('opening a saved set mid-reply does not stop the reply; it finishes in the docked panel', async ({ page }) => {
+test('opening a saved set mid-reply does not stop the reply; a small status line follows it instead of the chat', async ({ page }) => {
   await resetMock(page);
   await page.setViewportSize({ width: 1400, height: 900 });
   await connectMock(page, 'mock-robust-slow');
@@ -175,25 +175,38 @@ test('opening a saved set mid-reply does not stop the reply; it finishes in the 
   await expect(page).toHaveURL(/#\/set\/[a-z0-9]+/);
   await expect(page.getByRole('heading', { name: 'Slow reply set' })).toBeVisible();
 
-  // The same conversation flipped to the dock beside the set page and the
-  // stream carried on into it, with Stop still offered.
-  const dock = page.locator('.assistant-dock');
-  await expect(dock).toBeVisible();
-  await expect(dock.getByRole('button', { name: 'Stop' })).toBeVisible();
-  await expect(dock.getByText(/Still writing/)).toBeVisible();
-  await page.screenshot({ path: 'test-results/ask-robustness/dock-beside-set-1400x900.png' });
+  // The chat keeps running out of sight: no panel over the set, just one
+  // line saying what it is doing, which stays once the reply is done.
+  const status = page.locator('.ask-status');
+  await expect(status).toBeVisible();
+  await expect(status.getByRole('button', { name: /^View Ask AI: / })).toBeVisible();
+  await expect(page.locator('.assistant-dock')).toBeHidden();
+  await page.screenshot({ path: 'test-results/ask-robustness/status-beside-set-1400x900.png' });
 
-  await expect(dock.getByText('All done now.')).toBeVisible();
-  await expect(dock.getByText(/\(stopped\)/)).toHaveCount(0);
+  await expect(status.getByRole('button', { name: 'View Ask AI reply' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.assistant-dock')).toBeHidden();
 
-  // Finished and never explicitly opened as a dock: the panel lets go, and
-  // the whole reply is still in the conversation when it is reopened.
-  await expect(page.locator('.assistant-dock')).toHaveCount(0);
-  await page.keyboard.press('Control+j');
-  const reopened = page.locator('.assistant-dock');
-  await expect(reopened).toBeVisible();
-  await expect(reopened.getByText('All done now.')).toBeVisible();
-  await expect(reopened.getByText(/\(stopped\)/)).toHaveCount(0);
+  // View goes back to the chat, with the whole reply there.
+  await status.getByRole('button', { name: 'View Ask AI reply' }).click();
+  await expect(page).toHaveURL(/#\/ask$/);
+  await expect(page.locator('.ask-status')).toHaveCount(0);
+  await expect(page.getByText('All done now.')).toBeVisible();
+  await expect(page.getByText(/\(stopped\)/)).toHaveCount(0);
+});
+
+test('the finished status line can be dismissed', async ({ page }) => {
+  await resetMock(page);
+  await connectMock(page, 'mock-robust-slow');
+
+  await page.goto('/#/ask');
+  await send(page, 'Save a set and explain it slowly');
+  await expect(page.getByText(/Still writing/)).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Notes' }).click();
+
+  const status = page.locator('.ask-status');
+  await expect(status.getByRole('button', { name: 'View Ask AI reply' })).toBeVisible({ timeout: 15_000 });
+  await status.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(page.locator('.ask-status')).toHaveCount(0);
 });
 
 test('Stop still stops a running reply on the Ask AI page', async ({ page }) => {

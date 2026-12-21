@@ -251,6 +251,7 @@
 .assistant.is-dock > .worklog.is-live { margin: 0 12px 8px; }
 .worklog.is-live .worklog-toggle { padding: 4px 12px; border-radius: var(--radius); background: var(--card); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--fg); }
 .worklog-hint { margin: 0; font-size: 12px; max-width: 36ch; }
+.worklog-preview { margin: 0; max-width: min(60ch, 100%); overflow: hidden; color: var(--fg-3); font-size: 12px; font-style: italic; white-space: nowrap; text-overflow: ellipsis; }
 
 /* The sheet: from the bottom on phones, a centred panel on wider screens. */
 .worklog-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, 0.35); animation: fade-in 120ms ease; }
@@ -498,3 +499,27 @@
 .ctx-meter-pop { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 30; display: flex; flex-direction: column; gap: 4px; width: 250px; padding: 10px 12px; border-radius: var(--radius); background: var(--card); box-shadow: inset 0 0 0 1px var(--line-strong), 0 10px 30px rgba(0, 0, 0, 0.35); font-size: 12px; }
 .ctx-meter-pop strong { font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { .ctx-meter-fill { transition: none; } }
+
+/* Ask AI running (or done) while the learner is on another page: one small
+   line at the bottom right instead of the whole chat; at the top on phones,
+   clear of the tab bar and toasts. */
+.assistant-dock.is-away { display: none; }
+.ask-status {
+  position: fixed; right: 16px; bottom: 16px; z-index: 45;
+  display: flex; align-items: center; gap: 8px; width: max-content; max-width: min(420px, calc(100vw - 24px));
+  padding: 6px 6px 6px 14px; border-radius: var(--radius);
+  background: var(--card-strong, var(--card)); color: var(--fg); font-size: 13px;
+  box-shadow: 0 0 0 1px var(--line-strong), 0 12px 28px rgba(0, 0, 0, 0.25);
+}
+.ask-status.is-done .worklog-glyph { width: 8px; height: 8px; border-radius: 50%; background: var(--accent, currentColor); }
+.ask-status-main { display: flex; align-items: baseline; gap: 6px; min-width: 0; min-height: 32px; padding: 0 6px 0 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ask-status-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ask-status-time { flex: none; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.ask-status-view { flex: none; margin-left: 4px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.ask-status-x { flex: none; width: 32px; height: 32px; border: 0; background: none; color: var(--fg-2); font-size: 18px; cursor: pointer; }
+.ask-status-main:focus-visible, .ask-status-x:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+@media (max-width: 640px) {
+  .ask-status { top: calc(8px + env(safe-area-inset-top)); bottom: auto; left: 12px; right: 12px; width: auto; max-width: none; }
+  .ask-status-main { flex: 1 1 auto; min-height: 44px; }
+  .ask-status-x { width: 44px; height: 44px; }
+}

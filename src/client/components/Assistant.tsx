@@ -72,7 +72,7 @@ import Markdown from './Markdown';
 import ModelPicker from './ModelPicker';
 import QuizPreview from './QuizPreview';
 import InlineQuiz from './InlineQuiz';
-import WorkLog, { PendingActions } from './WorkLog';
+import WorkLog, { PendingActions, liveLabel, thinkingTail, type AskLiveStatus } from './WorkLog';
 import Choices from './Choices';
 import AudioOverviewPlayer from './AudioOverviewPlayer';
 import RubricPanel from './RubricPanel';
@@ -100,6 +100,7 @@ import {
 import { audioIdsToSend, audioRoomProblem, isAudioFile, MAX_MESSAGE_AUDIO_SECONDS, prepareChatAudio, supportsAudio } from '../ai/chatAudio';
 import ChatAudioClip, { BarIcon, ChatRecorder, recorderSupported } from './ChatAudio';
 import { clipLength, MAX_AUDIO_PER_MESSAGE, MAX_IMAGES_PER_MESSAGE, type ChatAudioRef, type ChatImageRef } from '../ai/chat';
+import { tidyReplyIds, type ReplyItem } from '../ai/replyIds';
 import type { ChatImagePart } from '../ai/providers';
 import { referenceFromNotePictures } from '../ai/notePictures';
 import { hasTurnMedia, MEDIA_ASK_PROMPT, referenceSourceKinds, sourceRejection, turnMediaOf, withTurnMedia } from '../ai/sources';
@@ -164,6 +165,8 @@ type Props = {
   confirmSaves?: boolean;
   /** Told whenever a reply starts or stops running, so the app can keep this panel mounted across navigation while it runs. */
   onRunningChange?: (running: boolean) => void;
+  /** What a running reply is doing now ("Making study packs…"), or null when none runs: for the status shown away from the chat. */
+  onStatusChange?: (status: AskLiveStatus | null) => void;
   onClose: () => void;
   /** Dock only: open the same conversation as a page. */
   onExpand?: () => void;
@@ -306,13 +309,26 @@ type MessageRowProps = {
   hooks: { current: RowHooks };
 };
 
+/** Every saved thing a reply may name, by id, for tidyReplyIds. */
+function replyItems(sets: readonly EditorSet[]): Map<string, ReplyItem> {
+  const items = new Map<string, ReplyItem>();
+  for (const f of folderStore.all()) items.set(f.id, { title: f.name, href: `#/folder/${f.id}` });
+  for (const d of deckStore.all()) items.set(d.id, { title: d.title, href: `#/deck/${d.id}` });
+  for (const q of quizStore.all()) items.set(q.id, { title: q.title, href: `#/quiz/${q.id}` });
+  for (const n of noteStore.all()) items.set(n.id, { title: noteTitle(n), href: `#/note/${n.id}` });
+  for (const s of sets) items.set(s.id, { title: s.title, href: `#/set/${s.id}` });
+  return items;
+}
+
 /**
  * Reply text with its citations checked (#295): a [[cite: ...]] whose quote
  * really occurs in a saved note or set becomes a Source button to that
  * passage; one that occurs nowhere is shown as unverified, never as a link.
  * The check runs here, in code, against the library in this browser.
  */
-function CitedMarkdown({ text, sets, live = false }: { text: string; sets: readonly EditorSet[]; live?: boolean }) {
+function CitedMarkdown({ text: raw, sets, live = false }: { text: string; sets: readonly EditorSet[]; live?: boolean }) {
+  // Ids a model printed for the learner become links named for the item.
+  const text = useMemo(() => tidyReplyIds(raw, replyItems(sets)), [raw, sets]);
   const prepared = useMemo(() => {
     if (!hasCitations(text)) return [];
     const sources: CiteSource[] = [
@@ -582,6 +598,7 @@ export default function Assistant({
   tools,
   confirmSaves = false,
   onRunningChange,
+  onStatusChange,
   onClose,
   onExpand,
   request
@@ -674,6 +691,8 @@ export default function Assistant({
   const freshAtRef = useRef(new Set<number>());
   /** Thinking in the reply being written, and when that reply was asked for. */
   const [thinking, setThinking] = useState('');
+  /** The tool whose call is still arriving (its arguments stream before it runs). */
+  const [drafting, setDrafting] = useState<string | null>(null);
   const [since, setSince] = useState(0);
   const [answered, setAnswered] = useState(0);
   /** Older messages are being summarized before the question is sent. */
@@ -1462,6 +1481,7 @@ export default function Assistant({
     setError(null);
     setStreaming('');
     setThinking('');
+    setDrafting(null);
     setCarryLog(false);
     let started = Date.now();
     setSince(started);
@@ -1603,12 +1623,14 @@ export default function Assistant({
         controller.signal,
         {
           onText: (step) => show(joinText([...done, step])),
+          onCallStart: (_id, name) => setDrafting(name),
           onReasoning: (text) => {
             thought = text;
             queuedThink = text;
             queueStream();
           },
           onTurns: (turns: readonly AgentTurn[]) => {
+            setDrafting(null);
             done = turns.flatMap((t) => (t.role === 'assistant' && t.content ? [t.content] : []));
             show(joinText(done));
           }
@@ -1665,6 +1687,7 @@ export default function Assistant({
       replyRef.current = null;
       setStreaming(null);
       setThinking('');
+      setDrafting(null);
     }
   };
   const sendRef = useRef(send);
@@ -2318,11 +2341,22 @@ export default function Assistant({
   );
 
   /** The work log of the reply being written (finished rows render their own via MessageRow). */
+  const liveStatus: AskLiveStatus | null =
+    streaming === null ? null : { label: liveLabel({ compacting, waiting: Object.keys(pending).length > 0, actions: live, drafting, reply: streaming, thinking }), startedAt: since };
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
+  const statusKey = liveStatus ? `${liveStatus.label}|${liveStatus.startedAt}` : '';
+  useEffect(() => {
+    onStatusChangeRef.current?.(liveStatus);
+    // Reported when the words change, not on every streamed token.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusKey]);
   const liveWorkLog = streaming !== null && (
     <WorkLog
       live
       startedAt={since || undefined}
-      {...(compacting ? { label: 'Summarizing earlier messages…' } : {})}
+      label={liveStatus?.label}
+      {...(!streaming && thinking ? { preview: thinkingTail(thinking) } : {})}
       {...(!streaming && resolved && providerInfo(resolved.connection.type).access === 'keyless' ? { hint: 'Free models can take a minute or two. Another model may be quicker.' } : {})}
       thinkingText={thinking || undefined}
       thinkingLive={!streaming}
