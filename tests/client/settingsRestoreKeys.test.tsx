@@ -210,3 +210,40 @@ describe('delete everything media cleanup', () => {
     await waitFor(() => expect(deleteButton.disabled).toBe(false));
   });
 });
+
+describe('Create history backup preview', () => {
+  it('identifies a backup containing only saved Create work as restorable', async () => {
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    await screen.findByRole('button', { name: 'Download backup' }, { timeout: 10000 });
+    const creation = { id: 'creation1', title: 'Cells', createdAt: 1, updatedAt: 2,
+      state: { topic: 'Cells', turns: [{ role: 'user', content: 'Make notes about cells' }] } };
+    const backup = { format: 'blanklearn-backup-v1', entries: {
+      'blanklearn:create:v2': JSON.stringify([creation])
+    } };
+    fireEvent.change(screen.getByLabelText('Backup file'), { target: { files: [new File([JSON.stringify(backup)], 'create.json')] } });
+    const replace = await screen.findByRole('button', { name: 'Replace my data' }) as HTMLButtonElement;
+    expect(screen.queryByText(/1 creation/)).toBeTruthy();
+    expect(screen.queryByText(/Restoring it leaves nothing saved here/)).toBeNull();
+    expect(replace.disabled).toBe(false);
+    fireEvent.click(replace);
+    await waitFor(() => expect(localStorage.getItem('blanklearn:create:v2')).toContain('Make notes about cells'));
+  });
+});
+
+it('acknowledges partly unreadable saved creation history', async () => {
+  history.replaceState(null, '', '/#/settings/data');
+  render(<App />);
+  await screen.findByRole('button', { name: 'Download backup' }, { timeout: 10000 });
+  const creation = { id: 'creation1', title: 'Cells', createdAt: 1, updatedAt: 2, state: { topic: 'Cells' } };
+  const backup = { format: 'blanklearn-backup-v1', entries: { 'blanklearn:create:v2': JSON.stringify([creation, null]) } };
+  fireEvent.change(screen.getByLabelText('Backup file'), { target: { files: [new File([JSON.stringify(backup)], 'mixed-create.json')] } });
+  const replace = await screen.findByRole('button', { name: 'Replace my data' }) as HTMLButtonElement;
+  expect(screen.queryByText(/1 creation/)).toBeTruthy();
+  expect(replace.disabled).toBe(true);
+  expect(screen.queryByText(/Some items in this backup can’t be read.*saved Create work/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'I understand — restore the rest anyway' }));
+  expect(replace.disabled).toBe(false);
+  fireEvent.click(replace);
+  await waitFor(() => expect(localStorage.getItem('blanklearn:create:v2')).toContain('creation1'));
+});

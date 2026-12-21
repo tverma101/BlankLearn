@@ -401,7 +401,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                     {pendingContents ? ` (${pendingContents})` : ''}?
                   </p>
                   {!pendingContents && (
-                    <p>This backup has no restorable sets, notes, quizzes, presentations, folders or chats. Restoring it leaves nothing saved here.</p>
+                    <p>This backup has no restorable sets, notes, quizzes, presentations, folders, chats or saved Create work. Restoring it leaves nothing saved here.</p>
                   )}
                   {pendingContents && !!pending.chatImagesOmitted && (
                     <p>
