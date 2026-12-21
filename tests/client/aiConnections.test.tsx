@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newConnection, parseAiSettings, type AiSettings } from '../../src/client/ai/connections';
 import { listModels, streamChat, type ModelInfo } from '../../src/client/ai/providers';
+import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
 import AiConnections from '../../src/client/components/AiConnections';
 
 vi.mock('../../src/client/ai/providers', async (importOriginal) => ({
@@ -14,6 +15,7 @@ vi.mock('../../src/client/ai/providers', async (importOriginal) => ({
 
 afterEach(() => {
   cleanup();
+  forgetAllKeys();
   vi.resetAllMocks();
 });
 
@@ -155,4 +157,95 @@ it('cannot overwrite new settings from an unmounted probe', async () => {
   editServer(newUrl);
   await act(async () => finish([{ id: 'stale-model' }]));
   expect(view.read().connections[0]).toMatchObject({baseUrl: newUrl, models: []});
+});
+
+it('automatically loads the public live catalogue and keeps manual picks without advertising stale ones as free', async () => {
+  const router = { ...newConnection('openrouter', []), picked: ['old/free'], defaultModel: 'old/free',
+    models: [{ id: 'old/free', priceIn: 0, priceOut: 0 }], fetchedAt: 100 };
+  vi.mocked(listModels).mockResolvedValueOnce([
+    { id: 'live/free', priceIn: 0, priceOut: 0 },
+    { id: 'live/paid', priceIn: 0, priceOut: 0.1 },
+    { id: 'live/unknown' }
+  ]);
+  const view = mount({ connections: [router], active: { connectionId: router.id, model: 'old/free' } });
+  expect(await screen.findByText('live/free')).toBeTruthy();
+  expect(listModels).toHaveBeenCalledTimes(1);
+  expect(listModels).toHaveBeenCalledWith('openrouter', '', '', expect.any(AbortSignal));
+  expect(screen.getByText('Not in latest list')).toBeTruthy();
+  expect(view.read().active?.model).toBe('old/free');
+  expect(view.read().connections[0]?.picked).toEqual(['old/free']);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'zero token cost' }));
+  expect(screen.getByText('live/free')).toBeTruthy();
+  expect(screen.queryByText('old/free')).toBeNull();
+  expect(screen.queryByText('live/paid')).toBeNull();
+  expect(screen.queryByText('live/unknown')).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'live/free' }));
+  expect(view.read().connections[0]?.picked).toEqual(['old/free', 'live/free']);
+
+  vi.mocked(listModels).mockRejectedValueOnce(new Error('offline'));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh list' }));
+  expect(await screen.findByText('Refresh the list to verify zero token prices.')).toBeTruthy();
+  expect(view.read().connections[0]?.models.length).toBe(3);
+  expect(view.read().connections[0]?.fetchedAt).toBeNull();
+  expect(view.read().active?.model).toBe('old/free');
+});
+
+it('does not auto-fetch disabled or unconfigured private catalogues, and merges concurrent public results', async () => {
+  const router = newConnection('openrouter', []);
+  const kilo = newConnection('kilo', [router]);
+  const off = { ...newConnection('requesty', [router, kilo]), disabled: true };
+  const groq = newConnection('groq', [router, kilo, off]);
+  vi.mocked(listModels).mockImplementation(async (provider) => [{ id: provider + '/actual' }]);
+  const view = mount({ connections: [router, kilo, off, groq], active: null });
+  await screen.findByText('openrouter/actual');
+  await screen.findByText('kilo/actual');
+  expect(listModels).toHaveBeenCalledTimes(2);
+  expect(view.read().connections.map(c => c.models[0]?.id)).toEqual(['openrouter/actual', 'kilo/actual', undefined, undefined]);
+  // Supplying a key to this selected fixed preset begins the private listing.
+  await act(async () => setApiKey(groq.id, 'dummy-key'));
+  expect(await screen.findByText('groq/actual')).toBeTruthy();
+  expect(listModels).toHaveBeenCalledTimes(3);
+});
+
+it('rejects late private catalogue responses after key rotation or disabling', async () => {
+  const groq = newConnection('groq', []);
+  setApiKey(groq.id, 'old-dummy');
+  let finishOld!: (models: ModelInfo[]) => void;
+  let finishNew!: (models: ModelInfo[]) => void;
+  vi.mocked(listModels).mockReturnValueOnce(new Promise(resolve => { finishOld = resolve; }))
+    .mockReturnValueOnce(new Promise(resolve => { finishNew = resolve; }));
+  const view = mount({ connections: [groq], active: null });
+  await waitFor(() => expect(listModels).toHaveBeenCalledTimes(1));
+  await act(async () => setApiKey(groq.id, 'new-dummy'));
+  await waitFor(() => expect(listModels).toHaveBeenCalledTimes(2));
+  await act(async () => finishOld([{ id: 'old-key-only' }]));
+  expect(view.read().connections[0]?.models).toEqual([]);
+  fireEvent.click(screen.getByRole('switch', { name: 'Use Groq' }));
+  await act(async () => finishNew([{ id: 'disabled-key-only' }]));
+  expect(view.read().connections[0]?.models).toEqual([]);
+  expect(listModels).toHaveBeenCalledTimes(2);
+});
+
+it('refreshes an authenticated catalogue on remount after a key change outside Settings', async () => {
+  const groq = { ...newConnection('groq', []), models: [{ id: 'old-key-model' }], fetchedAt: Date.now() };
+  setApiKey(groq.id, 'old-key');
+  vi.mocked(listModels).mockResolvedValueOnce([{ id: 'old-key-model' }]);
+  const view = mount({ connections: [groq], active: null });
+  await waitFor(() => expect(view.read().connections[0]?.fetchedAt).not.toBeNull());
+  view.unmount();
+  setApiKey(groq.id, 'new-key');
+  vi.mocked(listModels).mockResolvedValueOnce([{ id: 'new-key-model' }]);
+  mount(view.read());
+  expect(await screen.findByText('new-key-model')).toBeTruthy();
+  expect(screen.queryByText('old-key-model')).toBeNull();
+});
+
+it('keeps visited endpoint picks but invalidates their old key catalogue and test', async () => {
+  const start = initial();
+  setApiKey('custom', 'old-key');
+  const view = mount(start);
+  editServer(newUrl);
+  await act(async () => setApiKey('custom', 'new-key'));
+  editServer(oldUrl);
+  expect(view.read().connections[0]).toMatchObject({ picked: ['llama3.2', 'old-model'], models: start.connections[0]?.models, fetchedAt: null, test: null });
 });

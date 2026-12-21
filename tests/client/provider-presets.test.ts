@@ -286,3 +286,84 @@ describe('Cloudflare Workers AI through the learner\'s own relay', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
+
+describe('live chat catalog and free pricing', () => {
+  it('keeps only the live anonymous Kilo models, never a paid or non-chat zero-token entry', () => {
+    const data = [
+      { id: 'actual-free', isFree: true, pricing: { prompt: '0', completion: '0', request: '0' } },
+      { id: 'paid:free', isFree: false, pricing: { prompt: '0', completion: '0' } },
+      { id: 'request-fee', pricing: { prompt: '0', completion: '0', request: '0.1' } },
+      { id: 'audio-only', architecture: { input_modalities: ['text'], output_modalities: ['audio'] }, pricing: { prompt: '0', completion: '0' } },
+      { id: 'unknown:free' },
+      { id: 'cheap', pricing: { prompt: '0.00000000001', completion: '0' } },
+    ];
+    expect(parseModelList('kilo', { data }).map(m => m.id)).toEqual(['actual-free']);
+    expect(parseModelList('openrouter', { data }).find(m => m.id === 'cheap')?.priceIn).toBeGreaterThan(0);
+    expect(parseModelList('openrouter', { data }).find(m => m.id === 'request-fee')?.priceIn).toBeUndefined();
+  });
+
+  it('does not manufacture zero price from missing or blank strings, nor free from paid tiers', () => {
+    const rows = parseModelList('requesty', { data: [
+      { id: 'blank', input_price: '  ', output_price: '' },
+      { id: 'tiered', input_price: 0, output_price: 0, pricing: [{ input_price: 0, output_price: 0 }, { input_price: 0.000001, output_price: 0 }] },
+      { id: 'not-chat', api: 'audio', input_price: 0, output_price: 0 },
+    ] });
+    expect(rows.map(m => m.id)).toEqual(['blank', 'tiered']);
+    expect(rows.every(m => m.priceIn === undefined && m.priceOut === undefined)).toBe(true);
+  });
+
+  it('discovers later Gemini and Claude pages without sending the key to a response-supplied URL', async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ name: 'models/a', supportedGenerationMethods: ['generateContent'] }], nextPageToken: 'next/?x' })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ name: 'models/b', supportedGenerationMethods: ['generateContent'] }] })));
+    expect((await listModels('gemini', KEY, '', undefined, fetchImpl)).map(m => m.id)).toEqual(['a', 'b']);
+    expect(new URL(fetchImpl.mock.calls[1]![0]).origin).toBe('https://generativelanguage.googleapis.com');
+    expect(new URL(fetchImpl.mock.calls[1]![0]).searchParams.get('pageToken')).toBe('next/?x');
+    expect(fetchImpl.mock.calls[1]![1].headers).toEqual({ 'x-goog-api-key': KEY });
+    const claude = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ id: 'claude-a' }], has_more: true, last_id: 'claude-a' })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ id: 'claude-b' }], has_more: false })));
+    expect((await listModels('anthropic', KEY, '', undefined, claude)).map(m => m.id)).toEqual(['claude-a','claude-b']);
+    expect(new URL(claude.mock.calls[1]![0]).searchParams.get('after_id')).toBe('claude-a');
+  });
+
+  it('reports malformed successful responses as failures rather than silently replacing the saved catalogue', async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ error: 'unavailable' })));
+    await expect(listModels('kilo', '', '', undefined, fetchImpl)).rejects.toThrow(/model list this app can't read/);
+  });
+});
+
+describe('catalog refresh representability', () => {
+  it('never labels an underflowing string or overflowing finite token rate free', () => {
+    const rows = parseModelList('openrouter', { data: [
+      { id: 'underflow', pricing: { prompt: '1e-9999', completion: '0' } },
+      { id: 'overflow', pricing: { prompt: '1e308', completion: '0' } },
+      { id: 'zero', pricing: { prompt: '0e-999', completion: '0' } },
+    ] });
+    expect(rows.find(m => m.id === 'underflow')?.priceIn).toBeUndefined();
+    expect(rows.find(m => m.id === 'overflow')?.priceIn).toBeUndefined();
+    expect(rows.find(m => m.id === 'zero')?.priceIn).toBe(0);
+  });
+
+  it('loads a public catalogue using no-store fetch without custom headers or a key', async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ id: 'live-model' }] })));
+    await expect(listModels('openrouter', KEY, '', undefined, fetchImpl)).resolves.toHaveLength(1);
+    expect(fetchImpl).toHaveBeenCalledWith('https://openrouter.ai/api/v1/models', { method: 'GET', headers: {}, signal: undefined, cache: 'no-store' });
+  });
+});
+
+describe('catalog entry validation', () => {
+  it('distinguishes all-invalid IDs from genuine empty or nonchat-only catalogues', async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [{}, { id: ' ' }, { id: 'a'.repeat(201) }] })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ id: 'image-only', architecture: { output_modalities: ['image'] } }] })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ name: 'models/', supportedGenerationMethods: ['generateContent'] }] })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ name: 'models/embedding', supportedGenerationMethods: ['embedContent'] }] })));
+    await expect(listModels('openrouter', KEY, '', undefined, fetchImpl)).rejects.toThrow(/model list this app can't read/);
+    await expect(listModels('openrouter', KEY, '', undefined, fetchImpl)).resolves.toEqual([]);
+    await expect(listModels('openrouter', KEY, '', undefined, fetchImpl)).resolves.toEqual([]);
+    await expect(listModels('gemini', KEY, '', undefined, fetchImpl)).rejects.toThrow(/model list this app can't read/);
+    await expect(listModels('gemini', KEY, '', undefined, fetchImpl)).resolves.toEqual([]);
+  });
+});

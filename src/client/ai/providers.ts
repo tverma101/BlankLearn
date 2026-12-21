@@ -1378,8 +1378,27 @@ const AUDIO_CHAT = /^(gpt-audio|gpt-4o(-mini)?-audio)(?!.*realtime)/i;
 const NOT_CHAT = /(embed|whisper|tts|dall-e|moderation|davinci|babbage|transcribe|image|realtime|audio|search-preview|sora|computer-use|video|imagine|voice)/i;
 
 const num = (v: unknown): number | undefined => {
-  const n = typeof v === 'string' ? Number(v) : v;
-  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined;
+  const n = typeof v === 'string' && /^\d+(?:\.\d*)?(?:e[+-]?\d+)?$/i.test(v.trim()) ? Number(v) : v;
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return undefined;
+  // A nonzero decimal string can underflow to zero in JavaScript. Do not
+  // turn that invalid price into a confirmed free token rate.
+  if (n === 0 && typeof v === 'string' && /[1-9]/.test(v.split(/e/i)[0]!)) return undefined;
+  return n;
+};
+
+/** Convert a provider's per-token rate to a representable per-million rate. */
+const perMillion = (v: number | undefined): number | undefined => {
+  const price = v === undefined ? NaN : Number((v * 1e6).toPrecision(12));
+  return Number.isFinite(price) ? price : undefined;
+};
+
+/** Accept real model identifiers, including valid entries filtered out of chat. */
+const modelId = (row: unknown, gemini: boolean): string | undefined => {
+  if (!isRecord(row)) return undefined;
+  const raw = gemini ? row.name : row.id;
+  if (typeof raw !== 'string') return undefined;
+  const id = gemini ? raw.replace(/^models\//, '') : raw;
+  return id.trim() && id.length <= 200 ? id : undefined;
 };
 
 /** The models in a provider's list response, chat models only, sorted by id. */
@@ -1389,17 +1408,27 @@ export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[]
   if (desc.wire === 'gemini') {
     const list = isRecord(body) && Array.isArray(body.models) ? body.models : [];
     for (const m of list) {
-      if (!isRecord(m) || typeof m.name !== 'string') continue;
+      if (!isRecord(m)) continue;
+      const id = modelId(m, true);
+      if (!id) continue;
       const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
       if (!methods.includes('generateContent')) continue;
-      out.push({ id: m.name.replace(/^models\//, ''), context: num(m.inputTokenLimit), tools: true });
+      out.push({ id, context: num(m.inputTokenLimit), tools: true });
     }
   } else {
     const list = isRecord(body) && Array.isArray(body.data) ? body.data : [];
     for (const m of list) {
-      if (!isRecord(m) || typeof m.id !== 'string' || !m.id.trim() || m.id.length > 200) continue;
-      if (desc.filterNonChat && NOT_CHAT.test(m.id) && !AUDIO_CHAT.test(m.id)) continue;
-      const info: ModelInfo = { id: m.id };
+      if (!isRecord(m)) continue;
+      const id = modelId(m, false);
+      if (!id) continue;
+      if (desc.filterNonChat && NOT_CHAT.test(id) && !AUDIO_CHAT.test(id)) continue;
+      // Router lists can include audio/image-only models (sometimes with zero token
+      // prices but a per-request charge). The chat route needs text output.
+      const architecture = isRecord(m.architecture) ? m.architecture : {};
+      if (Array.isArray(architecture.output_modalities) && !architecture.output_modalities.includes('text')) continue;
+      if (Array.isArray(architecture.input_modalities) && !architecture.input_modalities.includes('text')) continue;
+      if (provider === 'requesty' && typeof m.api === 'string' && m.api !== 'chat') continue;
+      const info: ModelInfo = { id };
       // Some OpenAI-compatible servers state whether a model accepts tools;
       // OpenAI's own list does not, so this stays optional.
       if (typeof m.tools === 'boolean') info.tools = m.tools;
@@ -1414,8 +1443,25 @@ export function parseModelList(provider: ProviderId, body: unknown): ModelInfo[]
         const pricing = isRecord(m.pricing) ? m.pricing : {};
         const pin = num(pricing.prompt) ?? num(m.input_price);
         const pout = num(pricing.completion) ?? num(m.output_price);
-        if (pin !== undefined) info.priceIn = Math.round(pin * 1e6 * 1000) / 1000;
-        if (pout !== undefined) info.priceOut = Math.round(pout * 1e6 * 1000) / 1000;
+        // Do not round a tiny charge to zero, or infer free from a blank string.
+        const priceIn = perMillion(pin);
+        const priceOut = perMillion(pout);
+        if (priceIn !== undefined) info.priceIn = priceIn;
+        if (priceOut !== undefined) info.priceOut = priceOut;
+        // A zero token rate alone does not establish free access if other
+        // costs are listed or the provider explicitly says a model is paid.
+        const otherCharges = Object.entries(pricing).some(([k, v]) => k !== 'prompt' && k !== 'completion' && num(v) !== undefined && num(v)! > 0);
+        const chargedTier = Array.isArray(m.pricing) && m.pricing.some((tier) =>
+          isRecord(tier) && ['input_price', 'output_price', 'cached_price', 'caching_price'].some((k) => (num(tier[k]) ?? 0) > 0));
+        const extraCharge = otherCharges || chargedTier || (num(m.cached_price) ?? 0) > 0 || (num(m.caching_price) ?? 0) > 0;
+        const zeroTokens = pin === 0 && pout === 0;
+        // Kilo's keyless connection can use only the live free catalogue.
+        // Prefer its explicit access flag, not names ending in :free.
+        if (provider === 'kilo' && (m.isFree === false || !zeroTokens || extraCharge)) continue;
+        if (zeroTokens && (extraCharge || m.isFree === false)) {
+          delete info.priceIn;
+          delete info.priceOut;
+        }
       } else {
         const context = num(m.context_length) ?? num(m.max_context_length);
         if (context !== undefined) info.context = context;
@@ -1456,25 +1502,55 @@ export function buildModelsRequest(provider: ProviderId, apiKey: string, baseUrl
   }
 }
 
-/** Ask the provider which models this key can use. Throws AiError with a readable message. */
+/** Ask for the provider's current model catalogue (public when supported, not account entitlement). */
 export async function listModels(provider: ProviderId, apiKey: string, baseUrl = '', signal?: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<ModelInfo[]> {
   const info = providerInfo(provider);
   if (info.keyRequired && !info.modelsPublic && !apiKey.trim()) throw new AiError(`Add your ${info.label} key first.`);
   if (info.ownEndpoint && !/^https?:\/\//.test(baseUrl)) throw new AiError(`${missingAddress(info)} first.`);
   const { url, headers } = buildModelsRequest(provider, apiKey, baseUrl);
-  let res: Response;
-  try {
-    res = await fetchImpl(url, { method: 'GET', headers, signal });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err;
-    throw new AiError(unreachableMessage(info, baseUrl));
+  const rows: unknown[] = [];
+  const field = info.wire === 'gemini' ? 'models' : 'data';
+  const seen = new Set<string>();
+  let nextUrl = url;
+  // Follow only documented cursor fields at the same pinned provider URL.
+  // Never follow a catalogue's arbitrary "next" URL with a user's key.
+  for (let page = 0; page < 8; page++) {
+    let res: Response;
+    try {
+      // Explicit loading must bypass the browser's previous HTTP cache.
+      // The provider can still serve a cached catalogue from its own CDN.
+      res = await fetchImpl(nextUrl, { method: 'GET', headers, signal, cache: 'no-store' });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      throw new AiError(unreachableMessage(info, baseUrl));
+    }
+    if (!res.ok) throw new AiError(await describeFailure(res, { provider, apiKey }), res.status);
+    let body: unknown;
+    try {
+      body = JSON.parse(await res.text());
+    } catch {
+      throw new AiError(`${info.label} sent a model list this app can't read. Type the model name instead.`);
+    }
+    if (!isRecord(body) || !Array.isArray(body[field])) {
+      throw new AiError(`${info.label} sent a model list this app can't read. Type the model name instead.`);
+    }
+    for (const row of body[field]) rows.push(row);
+    const cursor = provider === 'gemini' ? body.nextPageToken :
+      provider === 'anthropic' && body.has_more === true ? body.last_id : undefined;
+    if (cursor === undefined || cursor === null || cursor === '') {
+      if (provider === 'anthropic' && body.has_more === true) break;
+      // A genuine empty list (or valid models which are not chat/free)
+      // is different from a successful response containing only garbage.
+      if (rows.length && !rows.some((row) => modelId(row, field === 'models'))) {
+        throw new AiError(`${info.label} sent a model list this app can't read. Type the model name instead.`);
+      }
+      return parseModelList(provider, { [field]: rows });
+    }
+    if (typeof cursor !== 'string' || seen.has(cursor) || cursor.length > 2000) break;
+    seen.add(cursor);
+    const next = new URL(url);
+    next.searchParams.set(provider === 'gemini' ? 'pageToken' : 'after_id', cursor);
+    nextUrl = next.toString();
   }
-  if (!res.ok) throw new AiError(await describeFailure(res, { provider, apiKey }), res.status);
-  let body: unknown;
-  try {
-    body = JSON.parse(await res.text());
-  } catch {
-    throw new AiError(`${info.label} sent a model list this app can't read. Type the model name instead.`);
-  }
-  return parseModelList(provider, body);
+  throw new AiError(`${info.label} did not finish its model list. Try loading again, or type a model name.`);
 }

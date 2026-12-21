@@ -1,4 +1,4 @@
-import { enabledConnections, SHORT_NAMES, toolSupport, type AiChoice, type AiSettings } from '../ai/connections';
+import { enabledConnections, modelInfo, modelListFresh, SHORT_NAMES, toolSupport, zeroTokenPrice, type AiChoice, type AiSettings } from '../ai/connections';
 import { getApiKey, useKeys } from '../ai/keyStore';
 import { isReady } from './AiConnections';
 import Combobox, { type ComboOption } from './Combobox';
@@ -41,7 +41,8 @@ type Props = {
 /**
  * Every registered model, grouped by connection and searchable, plus a way
  * to add more. Only what changes how the chat behaves is shown: whether the
- * model can use tools. No token counts or prices.
+ * model can use tools. A recent catalogue can also identify zero token cost;
+ * cached/unlisted models remain selectable but are not verified.
  */
 export default function ModelPicker({ ai, value, onChange, onManage, up }: Props) {
   useKeys();
@@ -53,11 +54,13 @@ export default function ModelPicker({ ai, value, onChange, onManage, up }: Props
     const picked = c.picked.includes(value?.model ?? '') || value?.connectionId !== c.id ? c.picked : [...c.picked, value.model];
     // The connection's default first, then the rest in the order they were picked.
     const models = [...new Set([c.defaultModel, ...picked])].filter((m) => picked.includes(m));
+    const fresh = modelListFresh(c);
     return models.map((m) => ({
       value: `${c.id}${SEP}${m}`,
       label: m,
       group,
-      badges: toolSupport(c, m) ? ['tools'] : [],
+      badges: [...(toolSupport(c, m) ? ['tools'] : []), ...(fresh && zeroTokenPrice(modelInfo(c, m)) ? ['zero token cost'] : [])],
+      hint: !modelInfo(c, m) ? (fresh ? 'Not in latest list' : 'Unverified model') : !fresh ? 'Cached model' : undefined,
       display: modelDisplayName(m),
       detail: `${c.name} › ${m}`,
       icon: <ProviderLogo id={c.type} size={16} />
