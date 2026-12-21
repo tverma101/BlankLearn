@@ -720,20 +720,20 @@ export async function parseAnkiPackage(
         continue;
       }
       for (const number of numbers) {
-        let answer = '';
+        const answers: string[] = [];
         const blanked = clozeText.replace(clozePattern(), (_whole, at: string, body: string) => {
           const split = body.indexOf('::');
           const text = split >= 0 ? body.slice(0, split) : body;
           const hint = split >= 0 ? body.slice(split + 2) : '';
           if (Number(at) === number) {
-            answer = text;
+            answers.push(ankiHtmlToText(text));
             return `______${hint ? ` (${hint})` : ''}`;
           }
           return text;
         });
         const term = ankiHtmlToText(blanked);
-        const definition = cleanCardField([ankiHtmlToText(answer), extra].filter(Boolean).join(' · '));
-        if (!term || !definition || !ankiHtmlToText(answer)) {
+        const definition = cleanCardField([...answers, extra].filter(Boolean).join(' · '));
+        if (!term || !definition || !answers.length || answers.some((answer) => !answer)) {
           skipped.push({ name: snippet(note.fields), reason: `cloze ${number} has an empty answer` });
           continue;
         }
