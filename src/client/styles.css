@@ -1876,7 +1876,7 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .chat-msg { max-width: 100%; }
 .chat-msg.is-user { align-self: flex-end; max-width: 85%; padding: 8px 12px; background: var(--card-strong); border-radius: var(--radius); }
 .chat-user-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.chat-msg.is-assistant { padding: 2px 0 2px 12px; box-shadow: inset 2px 0 0 var(--accent); }
+.chat-msg.is-assistant { padding: 2px 0; }
 .chat-md { line-height: 1.6; overflow-wrap: anywhere; }
 .chat-md > :first-child { margin-top: 0; }
 .chat-md > :last-child { margin-bottom: 0; }

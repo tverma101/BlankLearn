@@ -105,8 +105,10 @@ describe('thinking', () => {
     open();
     await ask('What is ATP?');
     await reply.send(delta({ reasoning: 'The learner asks about energy.' }));
-    // The work log starts open while streaming; the reasoning itself is
-    // folded behind its own one-line toggle until tapped.
+    // While it streams the chat shows one pill; its sheet holds the
+    // reasoning, folded behind its own one-line toggle until tapped.
+    expect(screen.queryByRole('button', { name: /^Thinking…/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Working…/ }));
     const thinkingToggle = screen.getByRole('button', { name: /^Thinking…/ });
     expect(thinkingToggle.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByText('The learner asks about energy.')).toBeNull();
@@ -115,9 +117,14 @@ describe('thinking', () => {
     await reply.send(delta({ content: 'Energy currency.' }));
     await reply.end();
 
-    // Finished, the whole turn folds to one work-log summary line.
+    // Finished, the sheet the learner was reading stays open on the reply,
+    // with the reasoning folded again; closing it leaves one summary line.
+    const line = await screen.findByRole('button', { name: /^Worked for/ });
+    expect(screen.getByRole('dialog', { name: 'Activity' })).toBeTruthy();
     expect(screen.queryByText('The learner asks about energy.')).toBeNull();
-    fireEvent.click(await screen.findByRole('button', { name: /^Worked for/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close activity' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(line);
     fireEvent.click(screen.getByRole('button', { name: /^Thought$/ }));
     expect(screen.getByText('The learner asks about energy.')).toBeTruthy();
     // The model's name isn't repeated under every reply.
