@@ -1294,10 +1294,16 @@ export default function Assistant({
         return done;
       },
       setDifficulty: (setId, level) => {
-        if (!app.applyRecent) return false;
+        const applyRecent = app.applyRecent;
+        if (!applyRecent) return false;
         const before = app.sets().find((s) => s.id === setId)?.difficulty;
-        app.applyRecent((list) => list.map((row) => (row.id === setId ? { ...row, difficulty: level } : row)));
-        if (before !== undefined) addUndo(() => (app.applyRecent?.((list) => list.map((row) => (row.id === setId ? { ...row, difficulty: before } : row))), true));
+        if (before === undefined) return false;
+        applyRecent((list) => list.map((row) => (row.id === setId ? { ...row, difficulty: level } : row)));
+        if (before !== level) addUndo(() => {
+          if (app.sets().find((s) => s.id === setId)?.difficulty !== level) return false;
+          applyRecent((list) => list.map((row) => (row.id === setId ? { ...row, difficulty: before } : row)));
+          return true;
+        });
         return true;
       },
       appendQuizQuestions: (quizId, questions) => {
