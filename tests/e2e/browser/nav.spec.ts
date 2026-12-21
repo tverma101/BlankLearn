@@ -100,7 +100,8 @@ test('the phone bar has Home, Study, Notes and Ask AI tabs plus a More sheet', a
   await expect(moreSheet).toBeVisible();
   await expect(moreSheet.getByRole('button', { name: 'Progress' })).toBeVisible();
   await expect(moreSheet.getByRole('button', { name: 'Settings' })).toBeVisible();
-  await expect(moreSheet.getByRole('button', { name: 'Go to…' })).toBeVisible();
+  await expect(moreSheet.getByRole('button', { name: /^(Dark|Light) theme$/ })).toBeVisible();
+  await expect(moreSheet.getByRole('button', { name: /^Focus 25m/ })).toBeVisible();
   await expect(moreSheet.getByRole('button', { name: 'Review' })).toHaveCount(0);
   await expect(moreTab).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');

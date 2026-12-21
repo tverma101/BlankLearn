@@ -110,13 +110,15 @@ describe('the phone bottom bar', () => {
     expect(within(nav).queryByRole('button', { name: 'Progress' })).toBeNull();
     expect(within(nav).queryByRole('button', { name: 'Make with AI' })).toBeNull();
 
-    // The More sheet carries the rest: Progress, Settings and Go to…. Review and the sets
-    // and quizzes are on Study, and presentations on Notes, so none has a button of its own.
+    // The More sheet carries the rest: Progress, Settings, the theme and the focus timer.
+    // Review and the sets and quizzes are on Study, and presentations on Notes, so none
+    // has a button of its own; Search has its own button beside the tabs.
     const moreTab = within(nav).getByRole('button', { name: 'More' });
     fireEvent.click(moreTab);
     const moreSheet = screen.getByRole('dialog', { name: 'More' });
     expect(moreTab.getAttribute('aria-expanded')).toBe('true');
-    expect([...moreSheet.querySelectorAll('[data-sheet-item]')].map((b) => b.textContent)).toEqual(['Progress', 'Settings', 'Go to…']);
+    expect([...moreSheet.querySelectorAll('[data-sheet-item]')].map((b) => b.textContent)).toEqual(['Progress', 'Settings', 'Dark theme']);
+    expect(within(moreSheet).getByRole('button', { name: /^Focus 25m/ })).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(within(moreSheet).getByRole('button', { name: 'Progress' })));
     // Tab wraps inside the sheet instead of leaving it.
     (within(moreSheet).getByRole('button', { name: 'Close' }) as HTMLElement).focus();
@@ -131,6 +133,83 @@ describe('the phone bottom bar', () => {
     fireEvent.click(within(screen.getByRole('dialog', { name: 'More' })).getByRole('button', { name: 'Progress' }));
     expect(props.goTo).toHaveBeenCalledWith('dashboard');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('has no top bar: Search sits beside the tabs, and New floats only on Home and Study', () => {
+    const props = sidebarProps({ phoneBar: true, view: 'notes', homeActive: false });
+    const { rerender } = render(<Sidebar {...props} />);
+    // Nothing of the old top bar is left outside the More sheet.
+    for (const name of ['Go to…', 'Settings', 'Switch to dark theme', 'New']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Focus timer' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(props.setPaletteOpen).toHaveBeenCalledWith(true);
+
+    rerender(<Sidebar {...props} view="home" homeActive />);
+    expect(screen.getByRole('button', { name: 'New' })).toBeTruthy();
+    rerender(<Sidebar {...props} view="study" />);
+    expect(screen.getByRole('button', { name: 'New' })).toBeTruthy();
+    // Not over a study mode, where the study controls float in its place.
+    rerender(<Sidebar {...props} view="study" studying />);
+    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+  });
+
+  it('closes More when the already active phone tab is tapped', () => {
+    const props = sidebarProps({ phoneBar: true });
+    render(<Sidebar {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    expect(screen.getByRole('dialog', { name: 'More' })).toBeTruthy();
+    const home = screen.getByRole('button', { name: 'Home' });
+    home.focus();
+    fireEvent.click(home);
+    expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull();
+    expect(props.goTo).toHaveBeenCalledWith('home');
+    expect(document.activeElement).toBe(home);
+  });
+
+  it('switches from More to Search with just one modal and restores Search focus', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 640px)' || query === '(max-width: 900px)', addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    try {
+      render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'More' }));
+      const more = screen.getByRole('dialog', { name: 'More' });
+      await waitFor(() => expect(document.activeElement).toBe(within(more).getByRole('button', { name: 'Progress' })));
+      const search = screen.getByRole('button', { name: 'Search' });
+      search.focus();
+      fireEvent.click(search);
+      const palette = await screen.findByRole('dialog', { name: 'Go to' });
+      expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull();
+      expect(screen.getAllByRole('dialog')).toEqual([palette]);
+      const input = within(palette).getByRole('combobox');
+      await waitFor(() => expect(document.activeElement).toBe(input));
+      fireEvent.keyDown(input, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(document.activeElement).toBe(search);
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('switches the theme from More without closing it, and shows a running focus timer on the More tab', () => {
+    sessionStorage.clear();
+    const props = sidebarProps({ phoneBar: true });
+    render(<Sidebar {...props} />);
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    fireEvent.click(within(nav).getByRole('button', { name: 'More' }));
+    const moreSheet = screen.getByRole('dialog', { name: 'More' });
+    fireEvent.click(within(moreSheet).getByRole('button', { name: 'Dark theme' }));
+    expect(props.toggleTheme).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog', { name: 'More' })).toBeTruthy();
+
+    fireEvent.click(within(moreSheet).getByRole('button', { name: /^Focus 25m/ }));
+    expect(within(moreSheet).getByRole('button', { name: 'Stop' })).toBeTruthy();
+    // The tab keeps its name for screen readers and shows the time left.
+    const moreTab = within(nav).getByRole('button', { name: 'More' });
+    expect(moreTab.querySelector('.phone-timer')?.textContent).toBe('25:00');
+    fireEvent.click(within(moreSheet).getByRole('button', { name: 'Stop' }));
+    expect(moreTab.querySelector('.phone-timer')).toBeNull();
+    sessionStorage.clear();
   });
 });
 

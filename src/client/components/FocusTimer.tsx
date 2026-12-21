@@ -29,8 +29,24 @@ const clock = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
-/** A configurable focus timer: study in short, timed blocks with breaks between. Lives in the sidebar so it keeps running on every screen. */
-export default function FocusTimer({ now = systemNow, preferences = DEFAULT_FOCUS_TIMER }: { now?: () => number; preferences?: FocusTimerSettings }) {
+export type FocusTimerState = {
+  /** The running or finished phase, if any. */
+  timer: Timer;
+  /** When the running phase ends; null when none runs. */
+  endsAt: number | null;
+  /** The phase that just ran out, until the learner moves on. */
+  finished: Kind | null | undefined;
+  /** Time left as m:ss, while a phase runs. */
+  left: string | null;
+  focusMinutes: number;
+  breakMinutes: number;
+  visible: boolean;
+  start: (kind: Kind) => void;
+  stop: () => void;
+};
+
+/** The timer's state, apart from where it shows: the sidebar foot, or the phone's More sheet and tab. */
+export function useFocusTimer({ now = systemNow, preferences = DEFAULT_FOCUS_TIMER }: { now?: () => number; preferences?: FocusTimerSettings } = {}): FocusTimerState {
   const { focusMinutes, breakMinutes, visible } = preferences;
   const [timer, setTimer] = useState<Timer>(() => restoreTimer(now()));
   const [, tick] = useState(0);
@@ -54,8 +70,22 @@ export default function FocusTimer({ now = systemNow, preferences = DEFAULT_FOCU
     else tick((n) => n + 1);
   });
 
-  const start = (kind: Kind) => changeTimer({ kind, endsAt: now() + (kind === 'focus' ? focusMinutes : breakMinutes) * 60_000 });
+  return {
+    timer,
+    endsAt,
+    finished,
+    left: endsAt === null ? null : clock(endsAt - now()),
+    focusMinutes,
+    breakMinutes,
+    visible,
+    start: (kind: Kind) => changeTimer({ kind, endsAt: now() + (kind === 'focus' ? focusMinutes : breakMinutes) * 60_000 }),
+    stop: () => changeTimer(null)
+  };
+}
 
+/** The timer's controls for a state from useFocusTimer. */
+export function FocusTimerControls({ state }: { state: FocusTimerState }) {
+  const { timer, endsAt, finished, left, focusMinutes, breakMinutes, visible, start, stop } = state;
   if (!visible) return null;
 
   return (
@@ -64,9 +94,9 @@ export default function FocusTimer({ now = systemNow, preferences = DEFAULT_FOCU
         <>
           <span className="focus-time" aria-live="off">
             <span className="timer-kind">{timer.kind} </span>
-            {clock(endsAt - now())}
+            {left}
           </span>
-          <button type="button" className="btn btn-link" onClick={() => changeTimer(null)}>
+          <button type="button" className="btn btn-link" onClick={stop}>
             Stop
           </button>
         </>
@@ -78,7 +108,7 @@ export default function FocusTimer({ now = systemNow, preferences = DEFAULT_FOCU
           <button type="button" className="btn btn-link" onClick={() => start('break')}>
             {breakMinutes}m break
           </button>
-          <button type="button" className="btn btn-link" onClick={() => changeTimer(null)}>
+          <button type="button" className="btn btn-link" onClick={stop}>
             Skip
           </button>
         </>
@@ -97,4 +127,9 @@ export default function FocusTimer({ now = systemNow, preferences = DEFAULT_FOCU
       )}
     </div>
   );
+}
+
+/** A configurable focus timer: study in short, timed blocks with breaks between. Lives in the sidebar so it keeps running on every screen. */
+export default function FocusTimer(props: { now?: () => number; preferences?: FocusTimerSettings }) {
+  return <FocusTimerControls state={useFocusTimer(props)} />;
 }

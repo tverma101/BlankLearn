@@ -1,9 +1,9 @@
 import { useEffect, useState, type RefObject } from 'react';
-import type { NewMenuActions } from './NewMenu';
+import type { MenuAt, NewMenuActions } from './NewMenu';
 import NavIcon, { type IconName } from './NavIcon';
 
 type Props = NewMenuActions & {
-  at: { top: number; left: number };
+  at: MenuAt;
   id: string;
   panel: RefObject<HTMLDivElement | null>;
   close: (refocus?: boolean) => void;

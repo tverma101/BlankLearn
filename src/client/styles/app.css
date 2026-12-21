@@ -71,7 +71,8 @@
 .main.is-chat > :has(.assistant.is-page) { display: flex; flex-direction: column; }
 .main.is-chat > .crumb-row { margin: 0; }
 @media (max-width: 900px) { .main.is-chat { height: calc(100dvh - 64px); } }
-@media (max-width: 640px) { .main.is-chat { height: calc(100dvh - 64px - 64px - env(safe-area-inset-bottom)); padding: 0; } }
+/* Phones: no top bar; the chat ends above the floating tabs. */
+@media (max-width: 640px) { .main.is-chat { height: calc(100dvh - 78px - env(safe-area-inset-bottom)); padding: 0; } }
 
 /* Files dragged over the page: a frame, so folder cards and drop boxes under it still show and still take the drop. */
 .drop-veil { position: fixed; inset: 0; z-index: 70; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 28px; border: 3px solid var(--amber); pointer-events: none; }

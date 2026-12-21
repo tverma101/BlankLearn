@@ -312,7 +312,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
               <Row label="Daily goal" hint="Checked answers per day. Enter 0 to turn the goal off." hintId="daily-goal-hint" htmlFor="daily-goal">
                 {goalForm}
               </Row>
-              <Row label="Show focus timer" htmlFor="show-focus-timer" hint="Show the timer in the sidebar. Hiding it does not stop a running countdown.">
+              <Row label="Show focus timer" htmlFor="show-focus-timer" hint="Show the timer in the sidebar, or under More on a phone. Hiding it does not stop a running countdown.">
                 <input id="show-focus-timer" type="checkbox" checked={focusTimer.visible} onChange={(event) => onChange({ ...settings, focusTimer: { ...focusTimer, visible: event.target.checked } })} />
               </Row>
               <Row label="Focus duration" htmlFor="focus-duration" hint="Applies the next time you start a focus session.">
