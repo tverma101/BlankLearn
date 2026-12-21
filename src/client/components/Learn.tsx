@@ -39,6 +39,7 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const roundRequest = useRef<AbortController | null>(null);
+  const answerRequest = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
   const promptRef = useRef<HTMLParagraphElement>(null);
@@ -95,7 +96,11 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
 
   useEffect(() => {
     void nextRound();
-    return () => roundRequest.current?.abort();
+    return () => {
+      roundRequest.current?.abort();
+      answerRequest.current?.abort();
+      answerRequest.current = null;
+    };
   }, [nextRound]);
 
   const [retrying, setRetrying] = useState(false);
@@ -142,12 +147,16 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
   }, [question, check]);
 
   const answer = async (response: string, override = false) => {
-    if (!question || busy) return;
+    if (!question || busy || answerRequest.current) return;
+    const controller = new AbortController();
+    answerRequest.current = controller;
     const before = override && check ? check.before : masteryRef.current;
     setBusy(true);
     setError(null);
     try {
-      const result = await checkLearnAnswer({ ...source, mastery: before, cardId: question.cardId, type: question.type, response, override });
+      const result = await checkLearnAnswer({ ...source, mastery: before, cardId: question.cardId, type: question.type, response, override }, controller.signal);
+      // Even if a transport ignores abort, a departed visit must not overwrite newer mastery or review.
+      if (controller.signal.aborted || answerRequest.current !== controller) return;
       // Without a `review` prop there is no snapshot to replace from, so
       // `before` stays undefined and the caller records on top as before.
       const reviewBefore = !review ? undefined : override && check ? check.reviewBefore : (reviewRef.current?.[question.cardId] ?? null);
@@ -156,9 +165,12 @@ export default function Learn({ source, cards, mastery, review, onMastery, onAns
       setCheck({ ...result, before, reviewBefore, response, overridden: override });
       setMissed((m) => (result.correct ? m.filter((id) => id !== question.cardId) : [...m, question.cardId]));
     } catch (err) {
-      fail(err);
+      if (!controller.signal.aborted) fail(err);
     } finally {
-      setBusy(false);
+      if (answerRequest.current === controller) {
+        answerRequest.current = null;
+        setBusy(false);
+      }
     }
   };
 

@@ -47,7 +47,7 @@ const plainTerm = (term: string) => term.replace(/\*\*/g, '');
 let gradeFor: (body: any) => unknown = () => makeGradeResponse();
 
 /** A fetch that answers the study endpoints with the real core functions. */
-function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boolean; holdLearnOverride?: boolean; holdTestGrade?: boolean; holdTestBuild?: boolean } = {}) {
+function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boolean; holdLearnOverride?: boolean; holdTestGrade?: boolean; holdTestBuild?: boolean; holdFirstLearnAnswer?: boolean } = {}) {
   const calls: Array<{ url: string; body: any }> = [];
   let releaseCards = () => {};
   const cardsGate = options.holdCards
@@ -61,9 +61,13 @@ function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boole
   const buildGate = options.holdTestBuild ? new Promise<void>((resolve) => { releaseBuild = resolve; }) : null;
   let releaseGrade = () => {};
   const gradeGate = options.holdTestGrade ? new Promise<void>((resolve) => { releaseGrade = resolve; }) : null;
+  let releaseFirstAnswer = () => {};
+  let firstAnswerSignal: AbortSignal | undefined;
+  let firstAnswerHeld = false;
+  const firstAnswerGate = options.holdFirstLearnAnswer ? new Promise<void>((resolve) => { releaseFirstAnswer = resolve; }) : null;
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: unknown, init?: { body?: string }) => {
+    vi.fn(async (input: unknown, init?: { body?: string; signal?: AbortSignal }) => {
       const url = String(input);
       const body = init?.body ? JSON.parse(init.body) : undefined;
       calls.push({ url, body });
@@ -102,6 +106,11 @@ function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boole
         case '/api/learn/round':
           return fakeResponse(learnRound(cardsFor(), { mastery: body.mastery }, body.seed));
         case '/api/learn/answer':
+          if (firstAnswerGate && !firstAnswerHeld) {
+            firstAnswerHeld = true;
+            firstAnswerSignal = init?.signal;
+            await firstAnswerGate;
+          }
           if (body.override && overrideGate) await overrideGate;
           return fakeResponse(checkLearnAnswer(cardsFor(), { mastery: body.mastery }, body.cardId, body.type, body.response, body.override));
         default:
@@ -109,7 +118,7 @@ function installStudyFetch(options: { holdCards?: boolean; emptyGenerate?: boole
       }
     })
   );
-  return Object.assign(calls, { releaseCards: () => releaseCards(), releaseOverride: () => releaseOverride(), releaseGrade: () => releaseGrade(), releaseBuild: () => releaseBuild() });
+  return Object.assign(calls, { releaseCards: () => releaseCards(), releaseOverride: () => releaseOverride(), releaseGrade: () => releaseGrade(), releaseBuild: () => releaseBuild(), releaseFirstAnswer: () => releaseFirstAnswer(), firstAnswerSignal: () => firstAnswerSignal });
 }
 
 async function openSet() {
@@ -670,6 +679,35 @@ describe('spaced review and progress (PRD-3, PRD-4)', () => {
     expect(document.querySelector('.learn-prompt')!.textContent).not.toBe(prompt);
     expect(screen.queryByText('Marked right.')).toBeNull();
     expect(screen.getByRole('button', { name: 'Answer' })).toBeTruthy();
+  });
+
+  it('does not overwrite a reopened Learn visit with a delayed answer from the previous visit', async () => {
+    const calls = installStudyFetch({ holdFirstLearnAnswer: true });
+    updateStoredProgress(saveNotesSet(), (p) => ({
+      ...p,
+      mastery: Object.fromEntries(CARDS.map((c) => [c.id, 1]))
+    }));
+    await openSet();
+    await goToMode('Learn');
+    await screen.findByText(/Type the term/);
+    fireEvent.change(screen.getByLabelText(/./, { selector: 'input.learn-input' }), { target: { value: 'definitely wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    expect(calls.filter(({ url }) => url === '/api/learn/answer')).toHaveLength(1);
+    await goToMode('Flashcards');
+    await screen.findByRole('button', { name: 'Flip card' });
+    await goToMode('Learn');
+    await screen.findByText(/Type the term/);
+    const prompt = document.querySelector('.learn-prompt')!.textContent ?? '';
+    const card = CARDS.find((c) => prompt.includes(c.definition.replace(/\\_\\_\\_\\_/g, '').replace(/\*\*/g, '').trim().slice(0, 12)))!;
+    fireEvent.change(screen.getByLabelText(/./, { selector: 'input.learn-input' }), { target: { value: plainTerm(card.term) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    await screen.findByText('Right.');
+    const before = loadProgress(currentSetId());
+    expect(before.mastery[card.id]).toBe(2);
+    await act(async () => calls.releaseFirstAnswer());
+    expect(loadProgress(currentSetId()).mastery).toEqual(before.mastery);
+    expect(loadProgress(currentSetId()).review).toEqual(before.review);
+    expect(calls.firstAnswerSignal()?.aborted).toBe(true);
   });
 
   it('keeps progress the browser refused to store, says so, and saves it on Retry (#193)', async () => {
