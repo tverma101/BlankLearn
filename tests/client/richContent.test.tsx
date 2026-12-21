@@ -205,7 +205,7 @@ describe('taking a quiz', () => {
     if (!quiz) throw new Error('fixture quiz must be valid');
     quizStore.put(quiz);
     const view = render(<QuizPage quizId={quiz.id} onBack={vi.fn()} onDeleted={vi.fn()} showToast={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start quiz' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     return view;
   };
   const choices = (container: HTMLElement) => [...container.querySelectorAll('.quiz-choice-text')].map((c) => c.textContent);

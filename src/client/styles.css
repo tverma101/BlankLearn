@@ -89,7 +89,8 @@
     radial-gradient(circle at 1px 1px, var(--dot) 0.5px, transparent 0.85px) 5px 5px / 10px 10px;
 }
 
-:root[data-theme='light'] {
+/* .on-paper: a white sheet in either theme, so what sits on it takes the light theme's colours. */
+:root[data-theme='light'], .on-paper {
   color-scheme: light;
   --lime-soft: #f7fce4;
   --cobalt-soft: #eef4ff;
@@ -1426,8 +1427,6 @@ kbd + kbd { margin-left: 2px; }
   :root .lib-more { width: 44px; height: 44px; margin: -6px; }
   :root .card-edit-btn { min-width: 44px; min-height: 44px; justify-content: flex-end; }
   :root .conn-switch { min-width: 44px; min-height: 44px; }
-  :root .quiz-check { min-height: 44px; }
-  :root .quiz-check input { width: 24px; height: 24px; }
   :root .row-check { width: 44px; height: 44px; }
   /* Shell controls the generic rules above miss: the toast's Undo/Dismiss are
      sized by their own later rules, the theme toggle and sidebar toggle are

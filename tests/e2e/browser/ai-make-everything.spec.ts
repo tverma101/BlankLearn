@@ -151,7 +151,7 @@ test('Study pack makes all types in one job, and every mode works on the set', a
 
   // The saved quiz plays, and the right choice says so.
   await page.goto(`/#/${quizPath}`);
-  await page.getByRole('button', { name: 'Start quiz' }).click();
+  await page.getByRole('button', { name: 'Ready', exact: true }).click();
   const rightA = page.locator('.quiz-choice', { hasText: 'Mass and speed' });
   const rightB = page.locator('.quiz-choice', { hasText: 'Stored energy from position' });
   await expect(rightA.or(rightB).first()).toBeVisible({ timeout: 15_000 });

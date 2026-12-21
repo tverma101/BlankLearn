@@ -84,7 +84,7 @@ async function expectSavedQuiz(page: Page, title: string): Promise<void> {
   await card.getByRole('link', { name: 'Open' }).click();
   await expect(page).toHaveURL(/#\/quiz\/[a-z0-9]+$/);
   await expect(page.getByText('10 questions', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Start quiz' }).click();
+  await page.getByRole('button', { name: 'Ready', exact: true }).click();
   await expect(page.getByText('Question 1 of 10')).toBeVisible();
 }
 

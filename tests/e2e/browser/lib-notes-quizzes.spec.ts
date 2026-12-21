@@ -7,7 +7,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { noteSource, notesRegion, pickMore, setsRegion } from './helpers';
+import { noteSource, notesRegion, openQuizSettings, pickMore, setsRegion } from './helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
@@ -291,8 +291,8 @@ test('quiz: taken in order with shuffle off, wrong then right feedback, results 
   await expect(page.getByLabel('Quiz title')).toHaveValue('Cell quiz');
   await expect(page.getByText('3 questions', { exact: true })).toBeVisible();
   // Unshuffled: the first question shown is the first one authored.
-  await page.getByLabel(/Shuffle questions/).uncheck();
-  await page.getByRole('button', { name: 'Start quiz' }).click();
+  await (await openQuizSettings(page)).getByRole('radio', { name: 'In order' }).check();
+  await page.getByRole('button', { name: 'Ready', exact: true }).click();
   await expect(page.getByText('Question 1 of 3')).toBeVisible();
   await expect(page.locator('.quiz-prompt')).toContainText('What does chlorophyll absorb?');
 
@@ -328,14 +328,16 @@ test('quiz: taken in order with shuffle off, wrong then right feedback, results 
 test('quiz: reload and leaving preserve the unfinished sitting, choices and options', async ({ page }) => {
   await seedRich(page);
   await page.goto('/#/quiz/quizlib0001');
-  await page.getByLabel(/Shuffle questions/).uncheck();
-  await page.getByLabel(/Check at the end/).check();
-  await page.getByRole('button', { name: 'Start quiz' }).click();
+  await (await openQuizSettings(page)).getByRole('radio', { name: 'In order' }).check();
+  await (await openQuizSettings(page)).getByRole('radio', { name: 'At the end' }).check();
+  await page.getByRole('button', { name: 'Ready', exact: true }).click();
   await page.locator('.quiz-choice', { hasText: 'Sunlight' }).click();
   await page.getByRole('button', { name: 'Next' }).click();
   await expect(page.getByText('Question 2 of 3')).toBeVisible();
 
   await page.reload();
+  await expect(page.getByText('Question 2 where you stopped')).toBeVisible();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByText('Question 2 of 3')).toBeVisible();
   await expect(page.getByText('Checked at the end')).toBeVisible();
   await page.getByRole('button', { name: 'Previous' }).click();
@@ -344,7 +346,9 @@ test('quiz: reload and leaving preserve the unfinished sitting, choices and opti
 
   await page.locator('.quiz-back').click();
   await expect(page).not.toHaveURL(/quizlib0001/);
+  await expect(setsRegion(page)).toBeVisible();
   await page.goto('/#/quiz/quizlib0001');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('button', { name: /Sunlight.*Selected/ })).toBeVisible();
   await page.getByRole('button', { name: 'Next' }).click();
   await page.locator('.quiz-choice', { hasText: 'Mitochondria' }).click();
@@ -353,17 +357,16 @@ test('quiz: reload and leaving preserve the unfinished sitting, choices and opti
   await page.getByRole('button', { name: 'See results' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'You got 3 of 3' })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Start quiz' })).toBeVisible();
-  await expect(page.getByText(/Best: 3\/3/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ready', exact: true })).toBeVisible();
+  await expect(page.getByText('3/3 your best')).toBeVisible();
 });
 
 test('quiz: check-at-end hides feedback until the results, and allows going back', async ({ page }) => {
   await seedRich(page);
   await page.goto('/#/quiz/quizlib0001');
-  await page.getByLabel(/Check at the end/).check();
-  await page.getByRole('button', { name: 'Start quiz' }).click();
+  await (await openQuizSettings(page)).getByRole('radio', { name: 'At the end' }).check();
+  await page.getByRole('button', { name: 'Ready', exact: true }).click();
   await expect(page.getByText('Checked at the end')).toBeVisible();
-  await expect(page.getByText('You will see how you did at the end.')).toBeVisible();
 
   // Pick (wrong, after shuffle the text is what matters) and move on: no verdict yet.
   await page.locator('.quiz-choice').first().click();
@@ -385,7 +388,7 @@ test('quiz: check-at-end hides feedback until the results, and allows going back
 test('quiz: edit questions — fix a prompt, change the right answer, add a choice and a question, remove one', async ({ page }) => {
   await seedRich(page);
   await page.goto('/#/quiz/quizlib0001');
-  await page.getByRole('button', { name: 'Edit questions' }).click();
+  await (await openQuizSettings(page, true)).getByRole('button', { name: 'Edit questions' }).click();
   await expect(page.getByRole('heading', { name: 'Edit questions' })).toBeVisible();
 
   const q1 = page.getByRole('region', { name: 'Question 1' });
@@ -416,17 +419,18 @@ test('quiz: edit questions — fix a prompt, change the right answer, add a choi
 
   await expect(page.getByText('4 questions', { exact: true })).toBeVisible();
   // The edited right answer is what the quiz now grades against (shuffle off).
-  await page.getByLabel(/Shuffle questions/).uncheck();
-  await page.getByRole('button', { name: 'Start quiz' }).click();
+  await (await openQuizSettings(page)).getByRole('radio', { name: 'In order' }).check();
+  await page.getByRole('button', { name: 'Ready', exact: true }).click();
   await expect(page.locator('.quiz-prompt')).toContainText('absorb from sunlight?');
   await page.locator('.quiz-choice', { hasText: 'Moonlight' }).click();
   await expect(page.locator('.quiz-feedback')).toContainText('Right.');
 
   // An unfinished sitting can be deliberately discarded before editing.
-  await page.getByRole('button', { name: 'Discard attempt' }).click();
-  await page.getByRole('button', { name: 'Discard answers' }).click();
+  await (await openQuizSettings(page)).getByRole('button', { name: 'Start over' }).click();
+  await page.getByRole('group', { name: 'Start over?' }).getByRole('button', { name: 'Start over' }).click();
+  await expect(page.locator('.quiz-feedback')).toHaveCount(0);
   // Removing a question persists too.
-  await page.getByRole('button', { name: 'Edit questions' }).click();
+  await (await openQuizSettings(page, true)).getByRole('button', { name: 'Edit questions' }).click();
   await page.getByRole('region', { name: 'Question 4' }).getByRole('button', { name: 'Remove question' }).click();
   await page.getByRole('button', { name: 'Save questions' }).click();
   await expect(page.getByText('3 questions', { exact: true })).toBeVisible();
@@ -436,7 +440,7 @@ test('quiz: print sheet carries the questions, CSV download carries prompts and 
   await seedRich(page);
   await page.goto('/#/quiz/quizlib0001');
 
-  await pickMore(page, 'Cell quiz', 'Print test');
+  await (await openQuizSettings(page, true)).getByRole('button', { name: 'Print test' }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { __printCalled?: boolean }).__printCalled)).toBe(true);
   const printed = await page.evaluate(() => (window as unknown as { __printText?: string }).__printText ?? '');
   expect(printed).toContain('What does chlorophyll absorb?');
@@ -444,7 +448,7 @@ test('quiz: print sheet carries the questions, CSV download carries prompts and 
 
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    pickMore(page, 'Cell quiz', 'Download .csv')
+    openQuizSettings(page, true).then((panel) => panel.getByRole('button', { name: 'Download .csv' }).click())
   ]);
   expect(download.suggestedFilename()).toBe('cell-quiz.csv');
   const csv = readFileSync(await download.path(), 'utf8');
@@ -454,7 +458,7 @@ test('quiz: print sheet carries the questions, CSV download carries prompts and 
 
   // Share link: the learner is warned it carries the answers, and the link
   // opens the quiz from a clean page with no library of its own.
-  await pickMore(page, 'Cell quiz', 'Share link');
+  await (await openQuizSettings(page, true)).getByRole('button', { name: 'Share link' }).click();
   const linkBox = page.getByRole('region', { name: 'Share link' }).getByLabel('Share link');
   const link = await linkBox.inputValue();
   expect(link).toContain('#/shared/v1.');
@@ -469,12 +473,12 @@ test('quiz: print sheet carries the questions, CSV download carries prompts and 
 test('quiz: delete asks first, then Undo brings it back', async ({ page }) => {
   await seedRich(page);
   await page.goto('/#/quiz/quizlib0001');
-  await pickMore(page, 'Cell quiz', 'Delete quiz');
+  await (await openQuizSettings(page, true)).getByRole('button', { name: 'Delete quiz' }).click();
   await expect(page.getByText('Delete this quiz?')).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByLabel('Quiz title')).toHaveValue('Cell quiz');
 
-  await pickMore(page, 'Cell quiz', 'Delete quiz');
+  await (await openQuizSettings(page, true)).getByRole('button', { name: 'Delete quiz' }).click();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.goto('/#/sets');
   const sets = setsRegion(page);
@@ -530,7 +534,7 @@ test('titles, quiz questions and flashcards get sentence capitals as they are ty
   await page.getByRole('button', { name: 'Save questions' }).click();
   await expect(page.getByText('Quiz saved.')).toBeVisible();
   await expect(title).toHaveValue('Plants');
-  await page.getByRole('button', { name: 'Edit questions' }).first().click();
+  await (await openQuizSettings(page, true)).getByRole('button', { name: 'Edit questions' }).click();
   await expect(page.getByLabel('Prompt for question 1')).toHaveValue('Which gas do plants take in?');
   await expect(page.getByLabel('Choice 1 for question 1')).toHaveValue('Oxygen');
   await expect(page.getByLabel('Choice 2 for question 1')).toHaveValue('pH');

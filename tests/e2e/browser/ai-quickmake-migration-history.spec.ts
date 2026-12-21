@@ -8,7 +8,7 @@
  * Browsers run headless and silent: --mute-audio plus stubs below.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { connectMock, MOCK_BASE_URL, notesRegion, openActivity, pickAsk, pickMore, setsRegion } from './helpers';
+import { connectMock, MOCK_BASE_URL, notesRegion, openActivity, pickAsk, setsRegion } from './helpers';
 
 /** The last chat-completions body the mock server received, as text. */
 async function mockLatestRequestBody(page: Page): Promise<string> {
@@ -245,7 +245,7 @@ test('study pack: note, set, quiz and presentation land in their homes; Undo rem
   await expect(page.getByText('Energy basics notes', { exact: true })).toHaveCount(0);
 });
 
-test('make-from-this: note, set, quiz and presentation open Ask AI with the item attached', async ({ page }) => {
+test('make-from-this: note, set and presentation open Ask AI with the item attached', async ({ page }) => {
   await seedItems(page);
   await connectMock(page, QUICKMAKE);
   const panel = page.getByRole('complementary', { name: 'Ask AI' });
@@ -262,13 +262,6 @@ test('make-from-this: note, set, quiz and presentation open Ask AI with the item
   await pickAsk(page, 'Make something from it');
   await expect(panel).toBeVisible();
   await expect(panel.getByText(/Photosynthesis set/).first()).toBeVisible();
-  await panel.getByRole('button', { name: 'Close Ask AI' }).click();
-
-  // From a quiz.
-  await page.goto('/#/quiz/quizlib0001');
-  await pickMore(page, 'Cell quiz', 'Make more with Ask AI');
-  await expect(panel).toBeVisible();
-  await expect(panel.getByText('Quiz: Cell quiz')).toBeVisible();
   await panel.getByRole('button', { name: 'Close Ask AI' }).click();
 
   // From a presentation.

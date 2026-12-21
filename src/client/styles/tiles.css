@@ -28,6 +28,7 @@
 .mp-ink { fill: var(--on-mode); }
 .mp-tint { fill: color-mix(in srgb, var(--c) 30%, #fff); }
 .mp-cursor { fill: var(--amber); }
+.mp-right { fill: var(--mint); }
 .mp-edge { stroke: var(--on-mode); stroke-width: 1.5; }
 .mp-slot { fill: none; stroke: var(--on-mode); stroke-width: 1.6; stroke-dasharray: 4 3; }
 .mp-mark, .mp-mark-on { fill: none; stroke: var(--on-mode); stroke-width: 2.2; stroke-linecap: square; }
