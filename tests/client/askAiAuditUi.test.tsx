@@ -8,6 +8,7 @@ import { CONVERSATIONS_KEY } from '../../src/client/ai/conversations';
 import { newConnection, type AiSettings } from '../../src/client/ai/connections';
 import { forgetAllKeys, setApiKey } from '../../src/client/ai/keyStore';
 import type { AppTools } from '../../src/client/ai/actions';
+import { libraryTools } from '../../src/client/ai/libraryTools';
 
 const KEY = 'sk-audit-key-123456';
 const SET = { id: 'set1', title: 'Cell biology', sourceMarkdown: '# Cells\n\n- **Mitochondria**: makes ATP\n' };
@@ -293,14 +294,102 @@ describe('audit probes: undo honesty', () => {
     expect(tools.undoItem).not.toHaveBeenCalled();
   });
 
+  it('does not undo an AI move over a learner’s later folder choice', async () => {
+    const initial = libraryTools.createFolder('Undo origin', null)!;
+    const destination = libraryTools.createFolder('Undo AI destination', null)!;
+    const learner = libraryTools.createFolder('Undo learner destination', null)!;
+    const note = libraryTools.createNote({ title: 'Undo note', markdown: 'Original note body', folderId: initial.id });
+    const tools = fakeTools({ ...libraryTools });
+    let i = 0;
+    const replies = [call('move-note', 'move_to_folder', { kind: 'note', id: note.id, folderId: destination.id }), say('Move complete.')];
+    vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
+    renderAssistant({ layout: 'page', tools });
+    await ask('Move my note');
+    await screen.findByText('Move complete.');
+    expect(libraryTools.notes().find(n => n.id === note.id)?.folderId).toBe(destination.id);
+    // The learner reorganizes the note through the same store used by Library.
+    expect(libraryTools.moveItem('note', note.id, learner.id)).toBe(true);
+    const done = screen.getByRole('group', { name: /^Done: Move/ });
+    fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
+    expect(libraryTools.notes().find(n => n.id === note.id)?.folderId).toBe(learner.id);
+    expect(await screen.findByText(/Couldn't undo/)).toBeTruthy();
+  });
+
+  it('can undo an unchanged move without discarding a later note edit', async () => {
+    const initial = libraryTools.createFolder('Keep origin', null)!;
+    const destination = libraryTools.createFolder('Keep destination', null)!;
+    const note = libraryTools.createNote({ title: 'Keep note', markdown: 'Original note body', folderId: initial.id });
+    const tools = fakeTools({ ...libraryTools });
+    let i = 0;
+    const replies = [call('keep-note', 'move_to_folder', { kind: 'note', id: note.id, folderId: destination.id }), say('Move complete.')];
+    vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
+    renderAssistant({ layout: 'page', tools });
+    await ask('Move my note');
+    await screen.findByText('Move complete.');
+    expect(libraryTools.notes().find(n => n.id === note.id)?.folderId).toBe(destination.id);
+    const { noteStore } = await import('../../src/client/notes');
+    noteStore.change(note.id, n => ({ ...n, body: 'Learner edit', updatedAt: n.updatedAt + 1 }));
+    const done = screen.getByRole('group', { name: /^Done: Move/ });
+    fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
+    expect(libraryTools.notes().find(n => n.id === note.id)).toMatchObject({ folderId: initial.id, body: 'Learner edit' });
+    expect(await screen.findByRole('group', { name: /^Undone: Move/ })).toBeTruthy();
+  });
+
+  it('does not undo a set move over a later folder choice', async () => {
+    const initial = { id: 'folder001', name: 'Initial', parentId: null, createdAt: 1, updatedAt: 1, color: 'cobalt' as const };
+    const destination = { ...initial, id: 'folder002', name: 'Destination' };
+    const learner = { ...initial, id: 'folder003', name: 'Learner' };
+    let folderId: string | null = initial.id;
+    const moveSet = vi.fn(async (_id: string, target: string | null) => { folderId = target; return true; });
+    const tools = fakeTools({
+      moveSet, folders: () => [initial, destination, learner],
+      sets: () => [{ ...SET, difficulty: 50, blankCount: 1, updatedAt: 1, score: null, ...(folderId ? { folderId } : {}) }]
+    });
+    let i = 0;
+    const replies = [call('move-set', 'move_to_folder', { kind: 'set', id: SET.id, folderId: destination.id }), say('Move complete.')];
+    vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
+    renderAssistant({ layout: 'page', tools });
+    await ask('Move my set');
+    await screen.findByText('Move complete.');
+    expect(folderId).toBe(destination.id);
+    folderId = learner.id;
+    const done = screen.getByRole('group', { name: /^Done: Move/ });
+    fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
+    expect(folderId).toBe(learner.id);
+    expect(moveSet).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Couldn't undo/)).toBeTruthy();
+  });
+
+  it('does not undo a note into a deleted original folder', async () => {
+    const initial = libraryTools.createFolder('Deleted origin', null)!;
+    const destination = libraryTools.createFolder('Retained destination', null)!;
+    const note = libraryTools.createNote({ title: 'Retained note', markdown: 'Original note body', folderId: initial.id });
+    const tools = fakeTools({ ...libraryTools });
+    let i = 0;
+    const replies = [call('deleted-note', 'move_to_folder', { kind: 'note', id: note.id, folderId: destination.id }), say('Move complete.')];
+    vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
+    renderAssistant({ layout: 'page', tools });
+    await ask('Move my note');
+    await screen.findByText('Move complete.');
+    const { folderStore } = await import('../../src/client/folders');
+    folderStore.remove(initial.id);
+    const done = screen.getByRole('group', { name: /^Done: Move/ });
+    fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
+    expect(libraryTools.notes().find(n => n.id === note.id)?.folderId).toBe(destination.id);
+    expect(await screen.findByText(/Couldn't undo/)).toBeTruthy();
+  });
+
   it('says it could not undo a move that failed', async () => {
     const moveSet = vi.fn(async () => true);
     let moves = 0;
+    let folderId: string | null = null;
     moveSet.mockImplementation(async () => {
       moves += 1;
-      return moves === 1;
+      if (moves !== 1) return false;
+      folderId = 'folder001';
+      return true;
     });
-    const tools = fakeTools({ moveSet });
+    const tools = fakeTools({ moveSet, sets: () => [{ ...SET, difficulty: 50, blankCount: 1, updatedAt: 1, score: null, ...(folderId ? { folderId } : {}) }] });
     let i = 0;
     const replies = [call('c1', 'move_to_folder', { kind: 'set', id: 'set1', folderId: 'folder001' }), say('Move complete.')];
     vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
@@ -310,6 +399,7 @@ describe('audit probes: undo honesty', () => {
     const done = screen.getByRole('group', { name: /^Done: Move/ });
     fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText(/Couldn't undo/)).toBeTruthy();
+    expect(moveSet).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('group', { name: /^Undone: Move/ })).toBeNull();
   });
 });
