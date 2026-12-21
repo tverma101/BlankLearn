@@ -136,19 +136,33 @@ export function ChatRecorder({
     rec.ondataavailable = (event) => {
       if (event.data.size) chunks.push(event.data);
     };
-    rec.onstop = () => {
+    let finished = false;
+    const finish = (failed = false) => {
+      // Error can precede final dataavailable/stop events. Finalize only once
+      // and never attach a partial clip as if recording had succeeded.
+      if (finished) return;
+      finished = true;
       for (const track of stream.getTracks()) track.stop();
+      if (mine !== attempt.current) return;
       if (timer.current) clearInterval(timer.current);
       timer.current = null;
       recorder.current = null;
       setState('idle');
       setElapsed(0);
       const seconds = Math.min(MAX_AUDIO_SECONDS, (Date.now() - started.current) / 1000);
-      if (keep.current && chunks.length) onClip(new Blob(chunks, { type: (rec.mimeType || mime || 'audio/webm').split(';')[0] }), seconds);
+      if (failed) onError('Recording stopped unexpectedly. Try recording again or attach an audio file instead.');
+      else if (keep.current && chunks.length) onClip(new Blob(chunks, { type: (rec.mimeType || mime || 'audio/webm').split(';')[0] }), seconds);
     };
+    rec.onstop = () => finish();
+    rec.onerror = () => finish(true);
     recorder.current = rec;
     started.current = Date.now();
-    rec.start(1000);
+    try {
+      rec.start(1000);
+    } catch {
+      finish(true);
+      return;
+    }
     setState('recording');
     timer.current = setInterval(() => {
       const s = (Date.now() - started.current) / 1000;
