@@ -331,11 +331,11 @@ export default function StudyHub(props: Props) {
           </h1>
           {!(empty && !choseSample) && (
             <>
-              <span className="page-title study-title-sep" aria-hidden="true">
+              <span className="study-title-sep" aria-hidden="true">
                 ›
               </span>
               <span className="sr-only">Studying</span>
-              <strong className="page-title study-source-name">{label.name}</strong>
+              <strong className="study-source-name">{label.name}</strong>
             </>
           )}
         </div>
