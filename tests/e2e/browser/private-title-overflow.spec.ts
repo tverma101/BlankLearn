@@ -6,7 +6,7 @@ const cases = [
   { route: 'set', id: 'longset001', title: 'W'.repeat(60), action: 'Study' },
   { route: 'folder', id: 'longfolder1', title: 'F'.repeat(60), action: /^Add$/ },
   { route: 'note', id: 'longnote01', title: 'N'.repeat(120), action: 'Write' },
-  { route: 'quiz', id: 'longquiz01', title: 'Q'.repeat(120), action: 'Start quiz' },
+  { route: 'quiz', id: 'longquiz01', title: 'Q'.repeat(120), action: /^Ready$/ },
   { route: 'deck', id: 'longdeck01', title: 'D'.repeat(120), action: /^Edit/ },
 ] as const;
 
@@ -43,6 +43,8 @@ for (const width of [320, 390, 1280]) {
         await expect(page).toHaveURL(inStudy ? /#\/sets$/ : /#\/notes$/);
         if (route === 'folder') return;
         await page.goto(`/#/${route}/${id}`);
+        // A quiz is taken on its own page; the Study page opens on it from the picker.
+        if (route === 'quiz') return;
         await goStudy(page);
         await expect(page.locator('.study-source-name')).toHaveText(title);
         await expectNoHorizontalScroll(page, `${route} on the Study page`);

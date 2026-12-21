@@ -3,7 +3,7 @@
 :root {
   --art-0: #5b8cff; --art-1: var(--coral); --art-2: var(--mint); --art-3: #b57bff; --art-4: var(--amber); --art-5: var(--lime);
 }
-:root[data-theme='light'] {
+:root[data-theme='light'], .on-paper {
   --art-0: #2f6fff; --art-1: #d9482a; --art-2: #0a8f68; --art-3: #8a3ff0; --art-4: #b07c00; --art-5: #6b8a00;
 }
 .vis.is-artifact { font-family: var(--font-sans); font-size: 14px; }

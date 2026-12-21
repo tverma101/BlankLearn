@@ -157,10 +157,30 @@ export function studyTile(page: Page, mode: string): Locator {
   return page.getByRole('main').getByRole('navigation', { name: /^(Study modes|Games)$/ }).getByRole('button', { name: new RegExp(`^${mode}\\b`) });
 }
 
+/** On the Study page: open "Change", tick exactly these rows, and confirm. */
+export async function studyThese(page: Page, ...titles: RegExp[]): Promise<void> {
+  await page.getByRole('main').getByRole('button', { name: 'Change' }).click();
+  const picker = page.getByRole('dialog', { name: 'What do you want to study?' });
+  const ticked = picker.getByRole('checkbox', { checked: true });
+  while ((await ticked.count()) > 0) await ticked.first().uncheck();
+  for (const title of titles) await picker.getByRole('checkbox', { name: title }).check();
+  await picker.getByRole('button', { name: /^Study (this|\d+ together)$/ }).click();
+  await expect(picker).toBeHidden();
+}
+
 /** Open an item page's "Ask AI" menu and pick one entry. */
 export async function pickAsk(page: Page, item: string): Promise<void> {
   await page.getByRole('main').getByRole('button', { name: /^Ask AI about this/ }).click();
   await page.getByRole('menuitem', { name: item }).click();
+}
+
+/** Open a quiz's Settings, and with `more` the tools under More. */
+export async function openQuizSettings(page: Page, more = false): Promise<Locator> {
+  const panel = page.getByRole('region', { name: 'Quiz settings' });
+  if (!(await panel.isVisible())) await page.getByRole('main').getByRole('button', { name: 'Settings', exact: true }).click();
+  const toggle = panel.getByRole('button', { name: 'More', exact: true });
+  if (more && (await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  return panel;
 }
 
 /** Move one saved item into a folder from its ⋯ menu, on Notes or on Sets and quizzes, and see the toast. */

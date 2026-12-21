@@ -1,5 +1,5 @@
 /* Code: in AI replies, notes, quizzes and cards. */
-:root {
+:root, .on-paper {
   --tok-key: color-mix(in srgb, var(--violet) 72%, var(--fg));
   --tok-str: color-mix(in srgb, var(--mint) 62%, var(--fg));
   --tok-num: color-mix(in srgb, var(--coral) 75%, var(--fg));

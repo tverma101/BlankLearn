@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { goStudy } from './helpers';
+import { goStudy, studyThese } from './helpers';
 import { NOTES, createSetViaHome, silence } from './study-helpers';
 
 test.beforeEach(async ({ page }) => {
@@ -45,17 +45,6 @@ const MODES: Array<{ name: RegExp; route: string; marker: (page: import('@playwr
     }
   }
 ];
-
-/** Opens the Study page's picker, clears it, and studies the items named. */
-async function studyThese(page: import('@playwright/test').Page, ...titles: RegExp[]): Promise<void> {
-  await page.getByRole('main').getByRole('button', { name: 'Change' }).click();
-  const picker = page.getByRole('dialog', { name: 'What do you want to study?' });
-  const ticked = picker.getByRole('checkbox', { checked: true });
-  while ((await ticked.count()) > 0) await ticked.first().uncheck();
-  for (const title of titles) await picker.getByRole('checkbox', { name: title }).check();
-  await picker.getByRole('button', { name: /^Study (this|\d+ together)$/ }).click();
-  await expect(picker).toBeHidden();
-}
 
 test('the empty hub offers a start and studies the sample', async ({ page }) => {
   await page.goto('/#/study');

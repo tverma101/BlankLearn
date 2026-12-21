@@ -335,7 +335,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
   const setsCrumb = { label: 'Sets and quizzes', onClick: () => openSets(null) };
   /** In a mode, or on the sample: both are part of Study. */
   const studying = showSet && (mode !== 'overview' || (openSetId === SAMPLE_ID && !openSaved));
-  const studyItem = (kind: 'set' | 'note' | 'quiz' | 'deck', id: string) => openStudy({ kind: 'item', choice: { kind, id } });
+  const studyItem = (kind: 'set' | 'note' | 'deck', id: string) => openStudy({ kind: 'item', choice: { kind, id } });
   /** The built-in sample, or the learner's own saved copy of it. */
   const studySample = () => studyItem('set', recent.find((set) => set.id === SAMPLE_ID || set.sourceMarkdown === SAMPLE_MARKDOWN)?.id ?? SAMPLE_ID);
   /** Notes, and the sets and quizzes in Study, are one component with the same wiring. */
@@ -666,8 +666,6 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                   showToast({ text: `Deleted ${quiz.title}.`, undo: () => quizStore.put(quiz) });
                 }}
                 onAsk={hasAi ? (text, context) => askAi(text, null, context) : undefined}
-                onStudy={(quiz) => studyItem('quiz', quiz.id)}
-                onAskMake={(quiz) => askAi('', null, undefined, { make: true, quizId: quiz.id, folderId: quiz.folderId ?? undefined })}
                 showToast={showToast}
                 startEditing={startEditingQuizId === itemId}
               />

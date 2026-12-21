@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectNoHorizontalScroll, pickMode } from './helpers';
+import { expectNoHorizontalScroll, pickMode, studyThese } from './helpers';
 import { BIG_SET_ID, playMatch, seedGamesLibrary, startRound, stubAudio } from './games-helpers';
 
 test.use({ launchOptions: { args: ['--mute-audio'] } });
@@ -10,17 +10,6 @@ const gameCard = (page: Page, name: string) =>
 /** A study-mode card on the Study page. */
 const modeCard = (page: Page, name: string) =>
   page.getByRole('main').getByRole('navigation', { name: 'Study modes' }).getByRole('button', { name: new RegExp(`^${name}\\b`) });
-
-/** Open "Change", tick exactly these rows, and confirm. */
-async function studyThese(page: Page, ...titles: RegExp[]): Promise<void> {
-  await page.getByRole('main').getByRole('button', { name: 'Change' }).click();
-  const picker = page.getByRole('dialog', { name: 'What do you want to study?' });
-  const ticked = picker.getByRole('checkbox', { checked: true });
-  while ((await ticked.count()) > 0) await ticked.first().uncheck();
-  for (const title of titles) await picker.getByRole('checkbox', { name: title }).check();
-  await picker.getByRole('button', { name: /^Study (this|\d+ together)$/ }).click();
-  await expect(picker).toBeHidden();
-}
 
 test('Study page: changing what is studied switches the item, and disabled reasons follow it', async ({ page }) => {
   await seedGamesLibrary(page);

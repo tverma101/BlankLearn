@@ -5,7 +5,6 @@ import QuizPage from '../../src/client/components/QuizPage';
 import { today } from '../../src/client/progress';
 import { createBlankQuiz, createQuiz, dueQuizQuestions, quizStore, recordQuiz, recordQuizOutcomes, type QuizQuestion } from '../../src/client/quizzes';
 import { WHY_WRONG, type AskContext } from '../../src/client/ai/ask';
-import { pickMore } from './moreMenu';
 
 vi.mock('../../src/client/components/FolderPicker', async () => {
   const React = await import('react');
@@ -47,9 +46,33 @@ function renderPage(quizId: string, extra: { onAsk?: (question: string, context?
   return { onBack, onDeleted, showToast };
 }
 
+/** Opens Settings if it is closed. */
+function settings() {
+  if (!screen.queryByRole('region', { name: 'Quiz settings' })) fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+}
+
+function closeSettings() {
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+}
+
+/** Picks an option in Settings, then goes back to the quiz. */
+function choose(option: string) {
+  settings();
+  fireEvent.click(screen.getByRole('radio', { name: option }));
+  closeSettings();
+}
+
+/** Opens Settings → More and presses one of its tools. */
+function pickTool(name: string | RegExp) {
+  settings();
+  const more = screen.getByRole('button', { name: 'More' });
+  if (more.getAttribute('aria-expanded') === 'false') fireEvent.click(more);
+  fireEvent.click(screen.getByRole('button', { name }));
+}
+
 function startQuiz(shuffleOff = true) {
-  if (shuffleOff) fireEvent.click(screen.getByRole('checkbox', { name: 'Shuffle questions' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Start quiz' }));
+  if (shuffleOff) choose('In order');
+  fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
 }
 
 function clickChoice(text: string) {
@@ -80,13 +103,14 @@ describe('QuizPage start view', () => {
     recordQuiz(quiz.id, { correct: 2, total: 3 });
     renderPage(quiz.id);
     expect(screen.getByText('3 questions')).toBeTruthy();
-    expect(screen.getByText(/Best: 2\/3 \(67%\)/)).toBeTruthy();
+    expect(screen.getByText('Your best: 2 of 3')).toBeTruthy();
     const title = screen.getByLabelText('Quiz title') as HTMLInputElement;
     expect(title.value).toBe('Cells');
     fireEvent.change(title, { target: { value: 'Cell biology' } });
     fireEvent.blur(title);
     expect(is(quiz.id)?.title).toBe('Cell biology');
-    fireEvent.change(screen.getByLabelText('Folder'), { target: { value: 'folder1' } });
+    pickTool('Folder: none');
+    fireEvent.change(screen.getByLabelText('Keep in'), { target: { value: 'folder1' } });
     expect(is(quiz.id)?.folderId).toBe('folder1');
   });
 });
@@ -137,24 +161,28 @@ describe('QuizPage playing with instant feedback', () => {
     act(() => quizStore.change(quiz.id, (old) => ({ ...old, questions: old.questions.slice(1) })));
     expect(screen.queryByText(/Everything right/)).toBeNull();
     expect(screen.queryByText(/You got 0 of 3/)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Start quiz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ready' })).toBeTruthy();
     expect(showToast).toHaveBeenCalledWith({ text: 'The saved quiz changed. Start again with its current questions.' });
     expect(is(quiz.id)?.last).toMatchObject({ correct: 2, total: 3 });
   });
 
-  it('explicitly discards a sitting without recording a score or resurrecting it', () => {
+  it('starts over only when told to, without recording a score or resurrecting it', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
     startQuiz();
     clickChoice('Nucleus');
-    fireEvent.click(screen.getByRole('button', { name: 'Discard attempt' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Keep playing' }));
+    settings();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep going' }));
+    closeSettings();
     expect(screen.getByText(/Not quite/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Discard attempt' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Discard answers' }));
+    settings();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    expect(screen.queryByText(/Not quite/)).toBeNull();
     cleanup();
     renderPage(quiz.id);
-    expect(screen.getByRole('button', { name: 'Start quiz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ready' })).toBeTruthy();
     expect(is(quiz.id)?.last).toBeNull();
   });
 
@@ -166,7 +194,7 @@ describe('QuizPage playing with instant feedback', () => {
     cleanup();
     quizStore.change(quiz.id, (old) => ({ ...old, questions: old.questions.slice(1) }));
     renderPage(quiz.id);
-    expect(screen.getByRole('button', { name: 'Start quiz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ready' })).toBeTruthy();
     expect(screen.queryByText(/Not quite/)).toBeNull();
   });
 
@@ -222,12 +250,12 @@ describe('QuizPage exam style', () => {
   it('gives no feedback until the end and lets answers change', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Shuffle questions' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Check at the end' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Start quiz' }));
+    choose('In order');
+    choose('At the end');
+    fireEvent.click(screen.getByRole('button', { name: 'Ready' }));
     clickChoice('Nucleus');
     expect(screen.queryByText(/Not quite\.|Right\./)).toBeNull();
-    expect(screen.getByText(/You will see how you did at the end/)).toBeTruthy();
+    expect(screen.getByText('Checked at the end')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Selected/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByText(/Question 2 of 3/)).toBeTruthy();
@@ -324,7 +352,7 @@ describe('QuizPage spaced review (#281)', () => {
     const quiz = seedQuiz();
     recordQuizOutcomes(quiz.id, [{ question: 0, correct: false }], today() - 1, 100);
     renderPage(quiz.id);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    pickTool('Edit questions');
     fireEvent.change(screen.getByLabelText('Prompt for question 1'), { target: { value: 'What makes ATP?' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save questions' }));
     const after = is(quiz.id)!;
@@ -343,8 +371,7 @@ describe('QuizPage spaced review (#281)', () => {
     const quiz = seedQuiz();
     recordQuizOutcomes(quiz.id, [{ question: 1, correct: false }], today() - 1, 100);
     const { showToast } = renderPage(quiz.id);
-    expect(screen.getByText('1 due in review')).toBeTruthy();
-    pickMore(is(quiz.id)!.title, 'Delete quiz');
+    pickTool('Delete quiz');
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(dueQuizQuestions(quizStore.all(), today())).toEqual([]);
     const toast = (showToast.mock.calls[0]?.[0] ?? {}) as { undo?: () => void };
@@ -364,13 +391,13 @@ describe('QuizPage editing and deleting', () => {
   it('saves edited questions and blocks invalid ones', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    pickTool('Edit questions');
     fireEvent.change(screen.getByLabelText('Prompt for question 1'), { target: { value: 'What makes ATP?' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save questions' }));
     expect(is(quiz.id)?.questions[0]?.prompt).toBe('What makes ATP?');
     expect(screen.getByLabelText('Quiz title')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    pickTool('Edit questions');
     fireEvent.change(screen.getByLabelText('Prompt for question 1'), { target: { value: '  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save questions' }));
     expect(screen.getByRole('alert').textContent).toMatch(/One question needs/);
@@ -380,7 +407,7 @@ describe('QuizPage editing and deleting', () => {
   it('requires a new right answer when the correct choice is removed, even after reload', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    pickTool('Edit questions');
     fireEvent.click(screen.getByRole('button', { name: 'Remove choice 2 from question 1' }));
     expect(screen.getByLabelText('Right answer: choice 1 of question 1')).toHaveProperty('checked', false);
     expect(screen.getByLabelText('Right answer: choice 2 of question 1')).toHaveProperty('checked', false);
@@ -399,7 +426,7 @@ describe('QuizPage editing and deleting', () => {
   it('recovers unfinished questions after leaving and clears the draft on Save', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    pickTool('Edit questions');
     fireEvent.change(screen.getByLabelText('Prompt for question 1'), { target: { value: 'An unfinished prompt' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add question' }));
     fireEvent.change(screen.getByLabelText('Prompt for question 4'), { target: { value: 'New question' } });
@@ -416,7 +443,7 @@ describe('QuizPage editing and deleting', () => {
     cleanup();
 
     renderPage(quiz.id);
-    expect(screen.getByRole('button', { name: 'Start quiz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ready' })).toBeTruthy();
     expect(is(quiz.id)?.questions).toHaveLength(4);
     expect(is(quiz.id)?.questions[3]?.prompt).toBe('New question');
   });
@@ -425,26 +452,26 @@ describe('QuizPage editing and deleting', () => {
     const first = seedQuiz();
     const second = seedQuiz();
     renderPage(first.id);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    pickTool('Edit questions');
     fireEvent.change(screen.getByLabelText('Prompt for question 1'), { target: { value: 'Only in the first quiz' } });
     cleanup();
 
     renderPage(second.id);
-    expect(screen.getByRole('button', { name: 'Start quiz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ready' })).toBeTruthy();
     cleanup();
     renderPage(first.id);
     expect(screen.getByLabelText('Prompt for question 1')).toHaveProperty('value', 'Only in the first quiz');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     cleanup();
     renderPage(first.id);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    pickTool('Edit questions');
     expect(screen.getByLabelText('Prompt for question 1')).toHaveProperty('value', QUESTIONS[0]!.prompt);
   });
 
   it('warns when browser storage is denied and keeps the draft through app navigation', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    pickTool('Edit questions');
     const original = Storage.prototype.setItem;
     const mock = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
       if (this === sessionStorage) throw new DOMException('No space', 'QuotaExceededError');
@@ -466,7 +493,7 @@ describe('QuizPage editing and deleting', () => {
   it('preserves a draft for copying without overwriting questions changed elsewhere', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    pickTool('Edit questions');
     fireEvent.change(screen.getByLabelText('Prompt for question 1'), { target: { value: 'Old local draft' } });
     cleanup();
     quizStore.change(quiz.id, (q) => ({ ...q, questions: [{ ...QUESTIONS[0]!, prompt: 'Newer saved prompt' }, ...QUESTIONS.slice(1)] }));
@@ -477,7 +504,7 @@ describe('QuizPage editing and deleting', () => {
     expect((screen.getByRole('button', { name: 'Save questions' }) as HTMLButtonElement).disabled).toBe(true);
     expect(is(quiz.id)?.questions[0]?.prompt).toBe('Newer saved prompt');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    pickTool('Edit questions');
     expect(screen.getByLabelText('Prompt for question 1')).toHaveProperty('value', 'Newer saved prompt');
   });
 
@@ -485,7 +512,8 @@ describe('QuizPage editing and deleting', () => {
     const quiz = seedQuiz();
     quizStore.put({ ...quiz, updatedAt: 1000 });
     renderPage(quiz.id);
-    fireEvent.change(screen.getByLabelText('Folder'), { target: { value: 'folder1' } });
+    pickTool('Folder: none');
+    fireEvent.change(screen.getByLabelText('Keep in'), { target: { value: 'folder1' } });
     expect(is(quiz.id)?.folderId).toBe('folder1');
     expect(is(quiz.id)?.updatedAt).toBe(1000);
   });
@@ -518,7 +546,7 @@ describe('QuizPage editing and deleting', () => {
   it('refuses to save after removing every question, keeping the quiz', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    pickTool('Edit questions');
     for (let i = 0; i < 3; i += 1) fireEvent.click(screen.getAllByRole('button', { name: 'Remove question' })[0]!);
     fireEvent.click(screen.getByRole('button', { name: 'Save questions' }));
     expect(screen.getByRole('alert').textContent).toMatch(/at least one question/);
@@ -528,7 +556,7 @@ describe('QuizPage editing and deleting', () => {
   it('deletes in two steps, reports it and can undo', () => {
     const quiz = seedQuiz();
     const { onDeleted, showToast } = renderPage(quiz.id);
-    pickMore(is(quiz.id)!.title, 'Delete quiz');
+    pickTool('Delete quiz');
     expect(screen.getByText('Delete this quiz?')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(is(quiz.id)).toBeUndefined();
@@ -567,13 +595,141 @@ describe('a quiz started by hand (no AI)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save questions' }));
     expect(showToast).toHaveBeenCalledWith({ text: 'Quiz saved.' });
     expect(is(quiz.id)!.questions).toEqual([{ prompt: 'Which gas do plants take in?', choices: ['Carbon dioxide', 'Helium'], answer: 0, why: '' }]);
-    expect(screen.getByRole('button', { name: 'Start quiz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ready' })).toBeTruthy();
   });
 
   it('an existing quiz still opens on its start screen', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
-    expect(screen.getByRole('button', { name: 'Start quiz' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ready' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Edit questions' })).toBeNull();
+  });
+});
+
+describe('QuizPage settings', () => {
+  const picked = (name: string) => (screen.getByRole('radio', { name }) as HTMLInputElement).checked;
+
+  it('opens on Ready with settings closed, then on the two choices with More closed', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    expect(screen.queryByRole('radio')).toBeNull();
+    settings();
+    expect([picked('After each question'), picked('At the end'), picked('Shuffled'), picked('In order')]).toEqual([true, false, true, false]);
+    expect(screen.queryByRole('button', { name: 'Edit questions' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    for (const name of ['Edit questions', 'Folder: none', 'Share link', 'Print test', 'Download .csv', 'Delete quiz']) expect(screen.getByRole('button', { name })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('region', { name: 'Quiz settings' }), { key: 'Escape' });
+    expect(screen.queryByRole('region', { name: 'Quiz settings' })).toBeNull();
+  });
+
+  it('covers the question while open: keys do not answer it, and Done goes back to it', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    startQuiz();
+    settings();
+    expect(screen.queryByRole('heading', { name: /ATP/ })).toBeNull();
+    fireEvent.keyDown(document.body, { key: '1' });
+    closeSettings();
+    expect(screen.queryByText(/Not quite|Right\./)).toBeNull();
+    expect(document.activeElement?.textContent).toContain('Which organelle makes ATP?');
+  });
+
+  it('carries the choices over to the next quiz', () => {
+    const first = seedQuiz();
+    const second = seedQuiz();
+    renderPage(first.id);
+    choose('At the end');
+    choose('In order');
+    cleanup();
+    renderPage(second.id);
+    settings();
+    expect([picked('At the end'), picked('In order')]).toEqual([true, true]);
+  });
+
+  it('an unfinished quiz opens on Continue, where it stopped, and can be started over there', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    startQuiz();
+    clickChoice('Nucleus');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    cleanup();
+    renderPage(quiz.id);
+    expect(screen.getByText('You’re on question 2 of 3')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByText(/Question 2 of 3/)).toBeTruthy();
+    cleanup();
+    renderPage(quiz.id);
+    settings();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    expect(screen.getByRole('button', { name: 'Ready' })).toBeTruthy();
+  });
+
+  it('asks before a new order clears answers, and changes it at once when there are none', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    startQuiz();
+    settings();
+    fireEvent.click(screen.getByRole('radio', { name: 'Shuffled' }));
+    expect(picked('Shuffled')).toBe(true);
+    choose('In order');
+    clickChoice('Nucleus');
+    choose('Shuffled');
+    expect(screen.getByText(/Not quite/)).toBeTruthy();
+    settings();
+    expect(picked('In order')).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: 'Shuffled' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    expect(screen.queryByText(/Not quite/)).toBeNull();
+    expect(screen.getByText(/Question 1 of 3/)).toBeTruthy();
+    settings();
+    expect(picked('Shuffled')).toBe(true);
+  });
+
+  it('starting a missed-only retry over keeps to the missed questions', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    startQuiz();
+    for (const wrong of ['Nucleus', 'Golgi', 'Ribosome']) {
+      clickChoice(wrong);
+      fireEvent.click(screen.getByRole('button', { name: /Next|See results/ }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Retry missed' }));
+    clickChoice('Mitochondria');
+    settings();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    expect(screen.getByText(/Question 1 of 2/)).toBeTruthy();
+  });
+
+  it('keeps an answer marked, and unchangeable, when checking moves to the end midway', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    startQuiz();
+    clickChoice('Nucleus');
+    choose('At the end');
+    expect(screen.getByText(/Not quite/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: /Mitochondria/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    clickChoice('Golgi');
+    expect(screen.queryByText(/Not quite/)).toBeNull();
+    // The same after leaving and coming back.
+    cleanup();
+    renderPage(quiz.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(screen.getByText(/Not quite/)).toBeTruthy();
+  });
+
+  it('a skipped question can still be reached after checking moves to every question', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    choose('At the end');
+    startQuiz();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    choose('After each question');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    clickChoice('Mitochondria');
+    expect(screen.getByText(/Right\./)).toBeTruthy();
   });
 });
