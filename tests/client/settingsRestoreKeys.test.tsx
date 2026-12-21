@@ -12,6 +12,7 @@ vi.mock('../../src/client/ai/keyStore', async (importOriginal) => {
 });
 
 import App from '../../src/client/App';
+import { loadConversations } from '../../src/client/ai/conversations';
 import { forgetAllKeys, getApiKey, setApiKey } from '../../src/client/ai/keyStore';
 
 const KEY = '[REDACTED]';
@@ -157,5 +158,25 @@ describe('destructive data operation ordering', () => {
     expect(blockedRestore).toBe(true);
     expect(blockedAfterReopen).toBe(true);
     await waitFor(() => expect(reopenedDelete.disabled).toBe(false));
+  });
+});
+
+describe('partial chat backup damage', () => {
+  it('warns before restoring a chat that loses an unreadable message', async () => {
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    await screen.findByRole('button', { name: 'Download backup' }, { timeout: 10000 });
+    const backup = JSON.parse(backupText);
+    const good = { id: 'chatgood', title: 'Cells', createdAt: 1, updatedAt: 2,
+      messages: [{ role: 'user', content: 'keep this', at: 1 }, { role: 'assistant', at: 2 }] };
+    backup.entries['blanklearn:chat:v2'] = JSON.stringify([good]);
+    fireEvent.change(screen.getByLabelText('Backup file'), { target: { files: [new File([JSON.stringify(backup)], 'chat.json')] } });
+    const replace = await screen.findByRole('button', { name: 'Replace my data' }) as HTMLButtonElement;
+    expect(screen.queryByText(/Some items in this backup can’t be read.*chat history/)).toBeTruthy();
+    expect(replace.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'I understand — restore the rest anyway' }));
+    expect(replace.disabled).toBe(false);
+    fireEvent.click(replace);
+    await waitFor(() => expect(loadConversations().find((chat) => chat.id === good.id)?.messages.map((m) => m.content)).toEqual(['keep this']));
   });
 });
