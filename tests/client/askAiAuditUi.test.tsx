@@ -408,6 +408,43 @@ describe('audit probes: undo honesty', () => {
     expect(await screen.findByRole('group', { name: /^Undone: Move/ })).toBeTruthy();
   });
 
+  it('does not undo an AI daily goal over a later learner preference', async () => {
+    let goal = 20;
+    const setDailyGoal = vi.fn((value: number) => { goal = value; return true; });
+    const tools = fakeTools({ dailyGoal: () => goal, setDailyGoal });
+    let i = 0;
+    const replies = [call('goal', 'set_daily_goal', { goal: 50 }), say('Goal changed.')];
+    vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
+    renderAssistant({ layout: 'page', tools });
+    await ask('Set my daily goal to 50');
+    await screen.findByText('Goal changed.');
+    expect(goal).toBe(50);
+    // The learner turns their goal off through Settings before using the chat's Undo.
+    goal = 0;
+    const done = screen.getByRole('group', { name: /^Done: Set your daily goal/ });
+    fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
+    expect(goal).toBe(0);
+    expect(setDailyGoal).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Couldn't undo/)).toBeTruthy();
+  });
+
+  it('restores a previous disabled daily goal when the AI choice has not changed', async () => {
+    let goal = 0;
+    const setDailyGoal = vi.fn((value: number) => { goal = value; return true; });
+    const tools = fakeTools({ dailyGoal: () => goal, setDailyGoal });
+    let i = 0;
+    const replies = [call('restore-goal', 'set_daily_goal', { goal: 50 }), say('Goal changed.')];
+    vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
+    renderAssistant({ layout: 'page', tools });
+    await ask('Set my daily goal to 50');
+    await screen.findByText('Goal changed.');
+    expect(goal).toBe(50);
+    const done = screen.getByRole('group', { name: /^Done: Set your daily goal/ });
+    fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
+    expect(goal).toBe(0);
+    expect(await screen.findByRole('group', { name: /^Undone: Set your daily goal/ })).toBeTruthy();
+  });
+
   it('does not undo a set move over a later folder choice', async () => {
     const initial = { id: 'folder001', name: 'Initial', parentId: null, createdAt: 1, updatedAt: 1, color: 'cobalt' as const };
     const destination = { ...initial, id: 'folder002', name: 'Destination' };
