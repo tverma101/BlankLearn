@@ -461,6 +461,25 @@ describe('Crossword accents', () => {
     card('tea', 'tea', 'A hot drink made from dried leaves')
   ];
 
+  it('accepts a supplementary-plane letter in a supported crossword term through grid keys', () => {
+    const cards = [
+      card('yoshino', '𠮷野山', 'Mountain in Nara'),
+      card('noda', '野田市', 'City in Chiba'),
+      card('tanaka', '田中町', 'Town name'),
+      card('nakayama', '中山駅', 'Station name'),
+      card('yamakawa', '山川町', 'Town name in Kyushu'),
+      card('kawada', '川田駅', 'Station in Tokushima')
+    ];
+    const puzzle = expectedPuzzle(cards);
+    const { onAnswered } = renderGame(cards);
+    startGame();
+    const entry = puzzle.entries.find((e) => e.cardId === 'yoshino')!;
+    typeWord(puzzle, entry);
+    for (const pos of entry.cells) expect(letterOf(pos)).not.toBe('');
+    fireEvent.click(screen.getByRole('button', { name: /done/ }));
+    expect(onAnswered).toHaveBeenCalledWith('yoshino', 'correct');
+  });
+
   it('accepts unaccented typing for accented answers and shows accents when done', () => {
     const puzzle = expectedPuzzle(ACCENT_CARDS);
     const { onAnswered, onRoundDone } = renderGame(ACCENT_CARDS);
