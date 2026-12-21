@@ -4,7 +4,7 @@ import { childFolders, effectiveParentOf, type Folder } from '../folders';
 import type { SettingsSection } from '../route';
 import type { SaveProblem } from '../saveHealth';
 import { requestChat, useChatIndex } from '../ai/chatIndex';
-import FocusTimer from './FocusTimer';
+import { FocusTimerControls, useFocusTimer } from './FocusTimer';
 import type { FocusTimerSettings } from '../settings';
 import NavIcon, { type IconName } from './NavIcon';
 import NewMenu from './NewMenu';
@@ -20,7 +20,7 @@ export interface SidebarProps {
   view: View;
   homeActive: boolean;
   iconRail: boolean;
-  /** Phone width (640px and under): the rail nav is the bottom bar, with five tabs and AI/More sheets. */
+  /** Phone width (640px and under): no top bar. Five tabs float at the bottom beside Search; New floats above them on Home and Study; the rest is in More. */
   phoneBar?: boolean;
   folders: readonly Folder[];
   itemId: string | null;
@@ -53,6 +53,9 @@ const RAIL_CHATS = 5;
 /** The rail: brand, search and five destinations, then recent chats and top-level folders. Items themselves live in Notes and Study. */
 export default function Sidebar(props: SidebarProps) {
   const { railOpen, setRailOpen, closeRailButtonRef, view, homeActive, iconRail, phoneBar = false, folders, itemId, totalDue, reviewOpen, showSet, studying = false, apiOnline, theme, toggleTheme, onAddSources, newNote, newDeck, newQuiz, newSet, newFolder, openSettings, setPaletteOpen, goTo, openFolder } = props;
+
+  // One timer for both places it shows: the rail foot, or on a phone the More sheet (and the More tab while it runs).
+  const focus = useFocusTimer({ preferences: props.focusTimer });
 
   // Recent chats, as in most chat apps. The icon rail and phone bar have no room; Ask AI → History has them all.
   const chatIndex = useChatIndex(!iconRail);
@@ -179,8 +182,8 @@ export default function Sidebar(props: SidebarProps) {
                 <span aria-hidden="true">«</span>
               </button>
             </div>
-            <NewMenu onSources={onAddSources} onNote={() => newNote(view === 'folder' ? itemId : null)} onSet={newSet} onFolder={(name) => newFolder(name, view === 'folder' ? itemId : null)} onPresentation={newDeck ? () => newDeck(view === 'folder' ? itemId : null) : undefined} onQuiz={newQuiz ? () => newQuiz(view === 'folder' ? itemId : null) : undefined} />
-            <button
+            {!phoneBar && <NewMenu onSources={onAddSources} onNote={() => newNote(view === 'folder' ? itemId : null)} onSet={newSet} onFolder={(name) => newFolder(name, view === 'folder' ? itemId : null)} onPresentation={newDeck ? () => newDeck(view === 'folder' ? itemId : null) : undefined} onQuiz={newQuiz ? () => newQuiz(view === 'folder' ? itemId : null) : undefined} />}
+            {!phoneBar && <button
               type="button"
               className="rail-search"
               onClick={() => setPaletteOpen(true)}
@@ -192,7 +195,7 @@ export default function Sidebar(props: SidebarProps) {
               <span className="meta nav-kbd" aria-hidden="true">
                 {MOD_KEY}K
               </span>
-            </button>
+            </button>}
           </div>
 
           <nav className="rail-nav" aria-label="Main">
@@ -233,7 +236,15 @@ export default function Sidebar(props: SidebarProps) {
                 onClick={() => setSheet(sheet === 'more' ? null : 'more')}
               >
                 <NavIcon name="more" />
-                <span className="nav-label">More</span>
+                {/* A running timer shows here, as the minimized tab bar shows a playing track. */}
+                {focus.visible && focus.left ? (
+                  <>
+                    <span className="nav-label phone-timer" aria-hidden="true">{focus.left}</span>
+                    <span className="sr-only">More</span>
+                  </>
+                ) : (
+                  <span className="nav-label">More</span>
+                )}
               </button>
             )}
             {!iconRail && !phoneBar && chatIndex.chats.length > 0 && (
@@ -297,16 +308,33 @@ export default function Sidebar(props: SidebarProps) {
                       <NavIcon name="settings" />
                       <span>Settings</span>
                     </button>
-                    <button type="button" data-sheet-item className="phone-sheet-item" onClick={sheetItem(() => setPaletteOpen(true))}>
-                      <NavIcon name="search" />
-                      <span>Go to…</span>
+                    <button type="button" data-sheet-item className="phone-sheet-item" onClick={toggleTheme}>
+                      <NavIcon name={theme === 'dark' ? 'sun' : 'moon'} />
+                      <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
                     </button>
+                    <FocusTimerControls state={focus} />
                   </>
                 <button type="button" className="phone-sheet-close" aria-label="Close" onClick={() => closeSheet()}>
                   ×
                 </button>
               </div>
             </>
+          )}
+          {phoneBar && (
+            <button type="button" className="phone-search" aria-label="Search" aria-haspopup="dialog" onClick={() => setPaletteOpen(true)}>
+              <NavIcon name="search" />
+            </button>
+          )}
+          {phoneBar && !sheet && (view === 'home' || (view === 'study' && !studying && !reviewOpen)) && (
+            <div className="phone-new">
+              <NewMenu up onSources={onAddSources} onNote={() => newNote(null)} onSet={newSet} onFolder={(name) => newFolder(name, null)} onPresentation={newDeck ? () => newDeck(null) : undefined} onQuiz={newQuiz ? () => newQuiz(null) : undefined} />
+            </div>
+          )}
+          {/* The timer's own status speaks while the More sheet shows it; this one speaks the rest of the time. */}
+          {phoneBar && (
+            <p className="sr-only" role="status">
+              {sheet === 'more' ? '' : focus.visible && focus.finished === 'focus' ? 'Focus done' : focus.visible && focus.finished === 'break' ? 'Break over' : ''}
+            </p>
           )}
           {tip && (
             <div className="rail-tip" aria-hidden="true" style={{ top: tip.top, left: tip.left }}>
@@ -321,8 +349,8 @@ export default function Sidebar(props: SidebarProps) {
                 <span className="api-text">Offline: studying still works locally; AI features need a connection</span>
               </p>
             )}
-            <FocusTimer preferences={props.focusTimer} />
-            <div className="rail-foot-row">
+            {!phoneBar && <FocusTimerControls state={focus} />}
+            {!phoneBar && <div className="rail-foot-row">
             <button
               type="button"
               className={`nav-item nav-item-foot${view === 'settings' ? ' is-active' : ''}`}
@@ -343,7 +371,7 @@ export default function Sidebar(props: SidebarProps) {
             >
               <NavIcon name={theme === 'dark' ? 'sun' : 'moon'} />
             </button>
-            </div>
+            </div>}
           </div>
         </aside>
   );

@@ -224,6 +224,37 @@ test.describe('phone chrome', () => {
     await expect(page).toHaveURL(/#\/dashboard$/);
   });
 
+  test('there is no top bar: Search opens Go to, New floats on Home, and nothing hides under the tabs', async ({ page }) => {
+    await seedGamesLibrary(page);
+    await page.goto('/#/');
+    // The page's own title is the first thing on screen.
+    const title = page.getByRole('heading', { name: 'Home', exact: true });
+    expect((await title.boundingBox())!.y).toBeLessThan(40);
+    await expect(page.getByRole('button', { name: 'Go to…' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: /Go to/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    const newButton = page.getByRole('button', { name: 'New', exact: true });
+    const nav = await page.getByRole('navigation', { name: 'Main' }).boundingBox();
+    const box = await newButton.boundingBox();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(nav!.y);
+    await newButton.click();
+    const menu = page.getByRole('menu', { name: 'New' });
+    await expect(menu).toBeVisible();
+    // The menu opens upward, fully on screen.
+    const menuBox = await menu.boundingBox();
+    expect(menuBox!.y).toBeGreaterThanOrEqual(0);
+    expect(menuBox!.y + menuBox!.height).toBeLessThanOrEqual(box!.y);
+    await page.keyboard.press('Escape');
+
+    // Notes has its own Add, so no New floats there.
+    await page.goto('/#/notes');
+    await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeVisible();
+    await expect(newButton).toHaveCount(0);
+  });
+
   test('primary actions stay tappable above the bottom bar', async ({ page }) => {
     const centerHits = async (button: ReturnType<typeof page.getByRole>) =>
       button.evaluate((el) => {

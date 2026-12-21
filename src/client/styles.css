@@ -2395,12 +2395,20 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
 }
 @media (max-width: 900px) { .rail-tip { display: none; } }
 
-/* Phones: destinations move to a bottom bar; study controls float above it as a pill. */
+/* Phones: no top bar. The five tabs float at the bottom with Search beside
+   them; New floats above them on Home and Study; the rest is in More. Each
+   page starts with its own title. Study controls float above the tabs too. */
 @media (max-width: 640px) {
+  .stage.is-icon-rail .rail { gap: 0; min-height: 0; padding: 0; border-bottom: 0; }
+  /* The wordmark stays as the page's heading for screen readers. */
+  .stage .rail-top { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .main { padding-top: calc(16px + env(safe-area-inset-top)); }
+  /* Only the offline note is left in the foot: it floats above the tabs. */
+  .stage .rail-foot { position: fixed; left: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 30; margin: 0; }
   /* The AI and More sheets float just above the bottom bar. */
   .phone-sheet-backdrop { position: fixed; inset: 0; z-index: 29; background: rgb(0 0 0 / 0.45); }
   .phone-sheet {
-    position: fixed; left: 8px; right: 8px; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 31;
+    position: fixed; left: 8px; right: 8px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 31;
     display: flex; flex-direction: column; gap: 2px; padding: 8px;
     background: var(--card); box-shadow: 0 0 0 1px var(--line-strong), 0 16px 40px rgb(0 0 0 / 0.4);
   }
@@ -2415,10 +2423,29 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
     border: 0; background: transparent; color: var(--fg-2); font-size: 18px; cursor: pointer;
   }
   .phone-sheet-close:hover, .phone-sheet-close:focus-visible { color: var(--fg); background: var(--card-strong); }
-  .stage .rail-nav {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-    gap: 0; padding: 2px 4px calc(2px + env(safe-area-inset-bottom)); overflow: visible; background: var(--stage); border-top: 1px solid var(--line);
+  /* The focus timer, as a row of the More sheet. */
+  .stage.is-icon-rail .phone-sheet .focus-timer { flex-direction: row; gap: 14px; min-height: 48px; padding: 0 12px; font-size: 15px; text-align: left; }
+  .stage.is-icon-rail .phone-sheet :is(.timer-text, .timer-kind) { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
+  .stage.is-icon-rail .phone-sheet .focus-timer .btn-link { font-size: 15px; }
+  .stage.is-icon-rail .phone-sheet .timer-start {
+    display: flex; align-items: center; gap: 12px; width: auto; height: auto; min-height: 48px; padding: 0;
+    color: var(--fg); font: 600 15px/1.2 var(--font-sans); text-decoration: none;
   }
+  .stage.is-icon-rail .phone-sheet .timer-start .nav-icon { color: inherit; }
+  .stage .rail-nav {
+    position: fixed; left: 10px; right: 78px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 30; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+    gap: 0; padding: 2px; overflow: visible; background: var(--stage); box-shadow: 0 0 0 1px var(--line-strong), 0 12px 28px rgb(0 0 0 / 0.3);
+  }
+  .phone-search {
+    position: fixed; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 30; display: grid; place-items: center; width: 58px; height: 58px;
+    border: 0; background: var(--stage); color: var(--fg); box-shadow: 0 0 0 1px var(--line-strong), 0 12px 28px rgb(0 0 0 / 0.3); cursor: pointer;
+  }
+  .phone-search:hover { background: var(--card-strong); }
+  .phone-search:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .phone-new { position: fixed; right: 10px; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 30; }
+  .stage.is-icon-rail .phone-new .new-button { width: auto; min-height: 52px; padding: 0 20px; box-shadow: 0 12px 28px rgb(0 0 0 / 0.3); }
+  .stage.is-icon-rail .phone-new .nav-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
+  .phone-timer { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
   .stage.is-icon-rail .rail-nav .nav-item { flex-direction: column; justify-content: center; gap: 3px; width: auto; min-height: 54px; padding: 4px 0; font-size: 10px; }
   .stage.is-icon-rail .rail-nav .nav-label {
     position: static; width: auto; height: auto; margin: 0; overflow: hidden; clip: auto; max-width: 100%; text-overflow: ellipsis;
@@ -2426,18 +2453,20 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
   .stage.is-icon-rail .rail-nav .nav-item.is-active { background: transparent; color: var(--fg); box-shadow: inset 0 2px 0 var(--blue); }
   .stage.is-icon-rail .rail-nav .nav-due { top: 4px; right: calc(50% - 22px); }
   .nav-extra { display: none; }
-  .main { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
-  .main:has(.flash-sort, .learn-actions) { padding-bottom: calc(156px + env(safe-area-inset-bottom)); }
+  .main { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .stage:has(.phone-new) .main { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
+  .main:has(.flash-sort, .learn-actions) { padding-bottom: calc(164px + env(safe-area-inset-bottom)); }
   .cta-bar {
     position: sticky;
-    bottom: calc(68px + env(safe-area-inset-bottom));
+    bottom: calc(76px + env(safe-area-inset-bottom));
     z-index: 25;
   }
-  .toast-region { bottom: calc(72px + env(safe-area-inset-bottom)); }
-  .bulk-bar { bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .toast-region { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .stage:has(.phone-new) .toast-region { bottom: calc(142px + env(safe-area-inset-bottom)); }
+  .bulk-bar { bottom: calc(80px + env(safe-area-inset-bottom)); }
   .assistant-dock { z-index: 50; }
   .flash-sort, .learn-actions {
-    position: fixed; left: 12px; right: 12px; bottom: calc(68px + env(safe-area-inset-bottom)); z-index: 25; padding: 6px; border-radius: 0;
+    position: fixed; left: 12px; right: 12px; bottom: calc(78px + env(safe-area-inset-bottom)); z-index: 25; padding: 6px; border-radius: 0;
     background: var(--card-strong); box-shadow: 0 0 0 1px var(--line-strong), 0 12px 28px rgba(0, 0, 0, 0.4);
   }
   .flash-sort .btn, .learn-actions .btn { min-height: 44px; border-radius: 0; }

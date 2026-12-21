@@ -16,9 +16,12 @@ export type NewMenuActions = {
   onQuiz?: () => void;
 };
 
-/** The sidebar's "New" button: everything the learner can start, none of it assumed. */
-export default function NewMenu(actions: NewMenuActions) {
-  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+/** Where the menu sits: below the button, or above it for a button at the bottom of the screen. */
+export type MenuAt = { top: number; left: number } | { bottom: number; right: number };
+
+/** The sidebar's "New" button: everything the learner can start, none of it assumed. `up` opens it above the button. */
+export default function NewMenu({ up = false, ...actions }: NewMenuActions & { up?: boolean }) {
+  const [at, setAt] = useState<MenuAt | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -32,7 +35,8 @@ export default function NewMenu(actions: NewMenuActions) {
     if (open) return close();
     // Fixed, because the sidebar scrolls and would clip it.
     const box = button.current?.getBoundingClientRect();
-    setAt({ top: (box?.bottom ?? 0) + 4, left: Math.max(8, box?.left ?? 8) });
+    if (up) setAt({ bottom: window.innerHeight - (box?.top ?? window.innerHeight) + 8, right: Math.max(8, window.innerWidth - (box?.right ?? window.innerWidth)) });
+    else setAt({ top: (box?.bottom ?? 0) + 4, left: Math.max(8, box?.left ?? 8) });
   };
 
   useEffect(() => {
