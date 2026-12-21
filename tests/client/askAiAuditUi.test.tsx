@@ -281,6 +281,44 @@ describe('audit probes: assistant chrome', () => {
 });
 
 describe('audit probes: undo honesty', () => {
+  it('will not undo an AI difficulty change over a later learner choice', async () => {
+    let rows: import('../../src/client/recent').RecentQuiz[] = [{ ...SET, difficulty: 35, blankCount: 1, updatedAt: 1, score: null }];
+    const tools = fakeTools({
+      sets: () => rows,
+      applyRecent: (change) => { rows = change(rows); }
+    });
+    let i = 0;
+    const replies = [call('difficulty-stale', 'set_difficulty', { setId: SET.id, level: 'expert' }), say('Difficulty updated.')];
+    vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
+    renderAssistant({ layout: 'page', tools });
+    await ask('Increase difficulty');
+    await screen.findByText('Difficulty updated.');
+    expect(rows[0].difficulty).toBe(90);
+    rows = rows.map(row => ({ ...row, difficulty: 60 }));
+    fireEvent.click(within(screen.getByRole('group', { name: /^Done: Set .*difficulty/ })).getByRole('button', { name: 'Undo' }));
+    expect(rows[0].difficulty).toBe(60);
+    expect(await screen.findByText(/Couldn't undo/)).toBeTruthy();
+  });
+
+  it('undoes unchanged AI difficulty while preserving other learner edits', async () => {
+    let rows: import('../../src/client/recent').RecentQuiz[] = [{ ...SET, difficulty: 35, blankCount: 1, updatedAt: 1, score: null }];
+    const tools = fakeTools({
+      sets: () => rows,
+      applyRecent: (change) => { rows = change(rows); }
+    });
+    let i = 0;
+    const replies = [call('difficulty-keep', 'set_difficulty', { setId: SET.id, level: 'expert' }), say('Difficulty updated.')];
+    vi.stubGlobal('fetch', vi.fn(async () => replies[i++] ?? say('extra')));
+    renderAssistant({ layout: 'page', tools });
+    await ask('Increase difficulty');
+    await screen.findByText('Difficulty updated.');
+    expect(rows[0].difficulty).toBe(90);
+    rows = rows.map(row => ({ ...row, examCapacity: 40 }));
+    fireEvent.click(within(screen.getByRole('group', { name: /^Done: Set .*difficulty/ })).getByRole('button', { name: 'Undo' }));
+    expect(rows[0]).toMatchObject({ difficulty: 35, examCapacity: 40 });
+    expect(await screen.findByRole('group', { name: /^Undone: Set .*difficulty/ })).toBeTruthy();
+  });
+
   it('undoes only the exam plan field AI changed, preserving a later capacity edit', async () => {
     const { folderStore } = await import('../../src/client/folders');
     const folder = libraryTools.createFolder('Exam plan', null)!;
