@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_AI, type AiSettings } from '../../src/client/ai/connections';
 import { loadMemoryState, saveMemoryState } from '../../src/client/ai/memory';
@@ -41,6 +41,27 @@ describe('Memory settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save entry' }));
     expect(loadMemoryState().user).toEqual(['Call me Sam, please', 'Exam on 12 June']);
     expect(screen.getByText('Entry updated.')).toBeTruthy();
+  });
+
+  it('does not overwrite another memory entry when a live update shifts the edited row', () => {
+    renderSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit About you entry: Call me Sam' }));
+    fireEvent.change(screen.getByLabelText('Edit entry'), { target: { value: 'Call me Alex' } });
+    // Another tab or an AI memory write can change the live shared store.
+    act(() => saveMemoryState({ ...loadMemoryState(), user: ['Exam on 12 June'] }));
+    const save = screen.queryByRole('button', { name: 'Save entry' });
+    if (save) fireEvent.click(save);
+    expect(loadMemoryState().user).toEqual(['Exam on 12 June']);
+    expect(screen.getByText(/entry changed or was removed/i)).toBeTruthy();
+  });
+
+  it('keeps an edit attached to its original entry when a preceding entry is deleted', () => {
+    renderSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit About you entry: Exam on 12 June' }));
+    fireEvent.change(screen.getByLabelText('Edit entry'), { target: { value: 'Exam on 13 June' } });
+    act(() => saveMemoryState({ ...loadMemoryState(), user: ['Exam on 12 June'] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save entry' }));
+    expect(loadMemoryState().user).toEqual(['Exam on 13 June']);
   });
 
   it('adds an entry to the chosen store', () => {
