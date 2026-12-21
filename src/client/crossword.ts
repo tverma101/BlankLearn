@@ -200,7 +200,8 @@ const IRREGULAR_PLURALS: Readonly<Record<string, readonly string[]>> = {
 
 /** Regular-but-not-+s plurals and listed irregular ones of a folded word (city→cities, analysis→analyses). */
 function plurals(base: string): string[] {
-  const out = [...(IRREGULAR_PLURALS[base] ?? [])];
+  // Own keys only: a term like "constructor" or "toString" must not reach Object.prototype.
+  const out = Object.hasOwn(IRREGULAR_PLURALS, base) ? [...IRREGULAR_PLURALS[base]!] : [];
   if (/[^aeiou]y$/.test(base)) out.push(`${base.slice(0, -1)}ies`);
   if (base.endsWith('is') && base.length > 3) out.push(`${base.slice(0, -2)}es`);
   return out;
