@@ -21,26 +21,6 @@
 .new-folder { display: flex; gap: 8px; padding: 8px; }
 .new-folder .text-input { flex: 1 1 auto; min-width: 0; }
 
-.home-box { gap: 8px; padding: 14px 16px 12px; border-style: solid; border-color: var(--line); background: var(--inset); }
-.home-box.is-dragging { border-style: dashed; }
-.home-input { display: block; width: 100%; min-height: 96px; padding: 2px; border: 0; background: transparent; color: var(--fg); font: 400 16px/1.6 var(--font-sans); resize: vertical; }
-.home-input:focus { outline: none; }
-.home-box:has(.home-input:focus-visible) { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
-.home-input::placeholder { color: var(--fg-3); }
-.home-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.home-count { margin-left: auto; font-size: 12px; }
-
-.home-starts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
-.home-start { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px; border: 1px solid var(--line); background: var(--stage); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
-.home-start .nav-icon { margin-bottom: 8px; color: var(--c, var(--fg-2)); }
-.home-start:hover { border-color: var(--c, var(--line-strong)); background: var(--card); }
-.home-start:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.home-start-label { font-size: 14px; font-weight: 600; }
-.home-start-hint { font-size: 12px; color: var(--fg-2); }
-
-.home-recent { margin-top: 8px; border-top: 1px solid var(--line); }
-.home-recent .lead { align-items: center; }
-
 .blank-level { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .set-folder { display: inline-flex; align-items: center; }
 
@@ -49,15 +29,8 @@
   .stage.is-icon-rail .new-button { width: 36px; min-height: 36px; }
 }
 @media (max-width: 640px) {
-  .home-starts { grid-template-columns: 1fr 1fr; }
-  /* An odd last tile spans the row rather than sitting alone in half of it. */
-  .home-start:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .blank-level-hint { display: none; }
-  .home-count { margin-left: 0; width: 100%; }
 }
-
-.home .page-title { margin-bottom: 12px; }
-.home .hero-sub { margin: -4px 0 16px; }
 
 /* Ask AI uses the whole main area and scrolls inside itself. */
 .main.is-chat { height: calc(100dvh - 10px); padding: 0; gap: 0; overflow: hidden; }

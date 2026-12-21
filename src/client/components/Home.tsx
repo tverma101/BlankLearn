@@ -1,22 +1,31 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useRef, useState, type ReactNode } from 'react';
 import { autoCapitals } from '../autoCapitals';
 import { childFolders, folderStore } from '../folders';
-import { notePicture, noteStore, noteTitle, type Note } from '../notes';
+import { notePicture, notePreview, noteStore, noteTitle, type Note } from '../notes';
 import { quizStore, type Quiz } from '../quizzes';
 import { deckStore, type Deck } from '../decks';
-import { STUDY_MODE_IDS, type StudyModeId } from '../modes';
-import { isCardOnlyNotes, PROSE_ONLY_MODES } from '../cardIO';
-import ModeChips from './ModeChips';
+import type { StudyModeId } from '../modes';
+import { modeLabel } from '../modeInfo';
+import { isCardOnlyNotes } from '../cardIO';
+import { useSetPeeks } from '../setPeek';
 import StudyMenu from './StudyMenu';
 import type { RecentQuiz } from '../recent';
-import type { IconName } from './NavIcon';
 import NavIcon from './NavIcon';
-import FolderArt, { itemsText } from './FolderArt';
-import FolderPicker from './FolderPicker';
 import type { FileDrop } from '../sourceFiles';
 import { takeDrop } from '../useFileDrop';
+import '../styles/home.css';
 
-const ROWS = 6;
+// Only needed once there is a draft, or with the sidebar folded, so they stay out of the first load.
+const FolderPicker = lazy(() => import('./FolderPicker'));
+const NewFolderTile = lazy(() => import('./NewFolderTile'));
+
+/** One row of pictures: the item on the Continue sheet is not repeated in it. */
+const TILES = 4;
+/** One square per card up to this many; past it each square stands for a share. */
+const SQUARES = 20;
+
+/** Today's numbers for a learner who has something to study. */
+export type Today = { due: number; /** Quiz questions are among what is due. */ questions: boolean; streak: number; answered: number; goal: number; onReview: () => void };
 
 type Props = {
   sets: readonly RecentQuiz[];
@@ -28,8 +37,7 @@ type Props = {
   busy: boolean;
   modKey: string;
   touch: boolean;
-  /** Due cards, streak and today's goal. */
-  status: ReactNode;
+  today: Today | null;
   welcome: ReactNode;
   /** Files dropped here, one or many. */
   onFiles: (drop: FileDrop) => void;
@@ -40,7 +48,7 @@ type Props = {
   /** Open Add sources: many files, a folder or pasted text at once. */
   onAddSources: () => void;
   onOpenSet: (id: string) => void;
-  /** One-tap modes for the Continue card; absent leaves the card opening the item home. */
+  /** One-tap modes for the Continue sheet; absent leaves them opening the item itself. */
   onOpenSetMode?: (id: string, mode: StudyModeId) => void;
   onOpenNoteMode?: (note: Note, mode: StudyModeId) => void;
   onOpenQuizMode?: (quiz: Quiz, mode: StudyModeId) => void;
@@ -50,6 +58,9 @@ type Props = {
   onOpenQuiz: (id: string) => void;
   onOpenDeck: (id: string) => void;
   onOpenFolder: (id: string) => void;
+  /** Whether to list the folders here: the open sidebar already does. */
+  showFolders?: boolean;
+  onNewFolder?: (name: string) => void;
   onNotes: () => void;
   onSets: () => void;
   onClearRecent: (ids: string[]) => void;
@@ -73,9 +84,35 @@ export function when(at: number, now = Date.now()): string {
 
 const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
 
-/** The first screen: a box for anything, the things you can start, and what you were doing. */
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const percent = ({ correct, total }: { correct: number; total: number }) => `${Math.round((correct / total) * 100)}%`;
+const titleSize = (title: string) => (title.length > 44 ? ' is-long' : title.length > 22 ? ' is-mid' : '');
+
+/** Progress as squares, like the Study page's bars. */
+function Squares({ done, total }: { done: number; total: number }) {
+  const n = Math.min(total, SQUARES);
+  // Never all or nothing by rounding alone.
+  const lit = done === 0 || done === total ? (done ? n : 0) : Math.min(n - 1, Math.max(1, Math.round((done / total) * n)));
+  return (
+    <span className="home-squares" aria-hidden="true">
+      {Array.from({ length: n }, (_, i) => (
+        <i key={i} className={i < lit ? 'is-lit' : undefined} />
+      ))}
+    </span>
+  );
+}
+
+type Item = {
+  id: string;
+  title: string;
+  at: number;
+  kind: { set: RecentQuiz } | { note: Note } | { quiz: Quiz } | { deck: Deck };
+  open: () => void;
+};
+
+/** The first screen: carry on where you were, what is due today, a line to add anything, and what you used last. */
 export default function Home(props: Props) {
-  const { sets, draft, hidden } = props;
+  const { sets, draft, hidden, today } = props;
   const folders = folderStore.useAll();
   const notes = noteStore.useAll();
   const quizzes = quizStore.useAll();
@@ -97,265 +134,366 @@ export default function Home(props: Props) {
   const n = words(draft);
   const itemsIn = (id: string) => [...sets, ...notes, ...quizzes, ...decks].filter((item) => item.folderId === id).length + childFolders(folders, id).length;
 
-  const all = [
-    ...sets.map((s) => ({
-      id: s.id,
-      icon: 'flashcards' as IconName,
-      title: s.title,
-      at: s.updatedAt,
-      meta: 'Study set',
-      badge: s.score && s.score.total > 0 ? Math.round((s.score.correct / s.score.total) * 100) : null,
-      open: () => props.onOpenSet(s.id)
-    })),
-    ...notes.map((note) => ({ id: note.id, icon: 'note' as IconName, title: noteTitle(note), at: note.updatedAt, meta: notePicture(note) ? 'Photo' : 'Note', badge: null, open: () => props.onOpenNote(note.id) })),
-    ...quizzes.map((q) => ({
-      id: q.id,
-      icon: 'test' as IconName,
-      title: q.title,
-      at: q.updatedAt,
-      meta: `Quiz, ${q.questions.length} ${q.questions.length === 1 ? 'question' : 'questions'}`,
-      badge: q.last ? Math.round((q.last.correct / q.last.total) * 100) : null,
-      open: () => props.onOpenQuiz(q.id)
-    })),
-    ...decks.map((d) => ({
-      id: d.id,
-      icon: 'slides' as IconName,
-      title: d.title,
-      at: d.updatedAt,
-      meta: `Presentation, ${d.slides.length} ${d.slides.length === 1 ? 'slide' : 'slides'}`,
-      badge: null,
-      open: () => props.onOpenDeck(d.id)
-    }))
+  const all: Item[] = [
+    ...sets.map((set) => ({ id: set.id, title: set.title, at: set.updatedAt, kind: { set }, open: () => props.onOpenSet(set.id) })),
+    ...notes.map((note) => ({ id: note.id, title: noteTitle(note), at: note.updatedAt, kind: { note }, open: () => props.onOpenNote(note.id) })),
+    ...quizzes.map((quiz) => ({ id: quiz.id, title: quiz.title, at: quiz.updatedAt, kind: { quiz }, open: () => props.onOpenQuiz(quiz.id) })),
+    ...decks.map((deck) => ({ id: deck.id, title: deck.title, at: deck.updatedAt, kind: { deck }, open: () => props.onOpenDeck(deck.id) }))
   ].sort((a, b) => b.at - a.at);
   const recent = all.filter((item) => !hidden.includes(item.id));
+  const top = recent[0];
+  const tiles = recent.slice(1, 1 + TILES);
+  const peeks = useSetPeeks(recent.slice(0, 1 + TILES).flatMap(({ kind }) => ('set' in kind ? [kind.set] : [])));
 
-  const starts: Array<{ icon: IconName; color: string; label: string; hint: string; run: () => void }> = [
-    { icon: 'note', color: 'c-cobalt', label: 'New note', hint: 'Write it down, keep it', run: props.onNewNote },
-    { icon: 'ask', color: 'c-mint', label: 'Ask AI', hint: 'Chat about anything', run: props.onAsk }
+  /** A tile's colour, picture and small line; the Continue sheet shows the same facts in its own words. */
+  const look = ({ kind, at }: Item): { color: string; art: ReactNode; meta: string } => {
+    if ('set' in kind) {
+      const peek = peeks.get(kind.set.id);
+      // No plain term to print (none read yet, or all math): the set's own first words.
+      const text = peek?.term ? '' : notePreview({ body: kind.set.sourceMarkdown.replace(/^\s*# .*/, '') }, 160);
+      return {
+        color: 'c-cobalt',
+        art: <span className={`home-paper ${text ? 'is-text' : 'is-term'}`}>{text || peek?.term}</span>,
+        meta: peek?.known
+          ? `Set · ${peek.known} of ${peek.total} known`
+          : kind.set.score?.total
+            ? `Set · ${percent(kind.set.score)}`
+            : peek?.total
+              ? `Set · ${count(peek.total, 'card')}`
+              : 'Study set'
+      };
+    }
+    if ('note' in kind) {
+      const text = notePreview(kind.note, 160);
+      const photo = Boolean(notePicture(kind.note));
+      return {
+        color: 'c-coral',
+        art: <span className={`home-paper ${text ? 'is-text' : 'is-term'}`}>{text || (photo ? 'Photo' : '')}</span>,
+        meta: `${photo ? 'Photo' : 'Note'} · ${when(at)}`
+      };
+    }
+    if ('quiz' in kind) {
+      const { last, questions } = kind.quiz;
+      return {
+        color: 'c-mint',
+        art: ['A', 'B', 'C'].map((letter) => (
+          <span key={letter} className="home-paper is-letter">
+            {letter}
+          </span>
+        )),
+        meta: `Quiz · ${last?.total ? percent(last) : count(questions.length, 'question')}`
+      };
+    }
+    return {
+      color: 'c-amber',
+      art: <span className="home-paper is-slide">{kind.deck.slides[0]?.title || kind.deck.title}</span>,
+      meta: `Presentation · ${count(kind.deck.slides.length, 'slide')}`
+    };
+  };
+
+  const openMode = (item: Item, mode: StudyModeId) => {
+    const { kind } = item;
+    if ('set' in kind && props.onOpenSetMode) props.onOpenSetMode(kind.set.id, mode);
+    else if ('note' in kind && props.onOpenNoteMode) props.onOpenNoteMode(kind.note, mode);
+    else if ('quiz' in kind && props.onOpenQuizMode) props.onOpenQuizMode(kind.quiz, mode);
+    else if ('deck' in kind && props.onOpenDeckMode) props.onOpenDeckMode(kind.deck, mode);
+    else item.open();
+  };
+
+  const continueSheet = (item: Item) => {
+    const { kind } = item;
+    const peek = 'set' in kind ? peeks.get(kind.set.id) : undefined;
+    // The last quiz sitting, or a set's last check of its blanks when no card is marked known.
+    const last = 'quiz' in kind ? kind.quiz.last : 'set' in kind && !peek?.known ? kind.set.score : null;
+    // A note, quiz or presentation is opened first; a set goes straight to its cards.
+    const first = 'set' in kind ? null : 'note' in kind ? 'Open note' : 'quiz' in kind ? 'Take quiz' : 'Open slides';
+    const modes: StudyModeId[] = ['flashcards', 'learn', 'test'];
+    if ('note' in kind || ('set' in kind && !isCardOnlyNotes(kind.set.sourceMarkdown))) modes.push('blanks');
+    if ('set' in kind && !isCardOnlyNotes(kind.set.sourceMarkdown)) modes.push('recall');
+    const cells = modes.length + (first ? 1 : 0) + 1;
+    const paper =
+      'set' in kind ? peek?.term : 'note' in kind ? notePreview(kind.note, 150) : 'quiz' in kind ? null : kind.deck.slides[0]?.title;
+    return (
+      <section className="home-go" aria-labelledby="home-continue-heading">
+        <div className="home-go-text">
+          <h2 id="home-continue-heading" className="home-go-heading" aria-label={`Continue: ${item.title}`}>
+            <span className="home-small">Continue</span>
+            <button type="button" className={`home-go-title${titleSize(item.title)}`} onClick={item.open}>
+              {item.title}
+            </button>
+          </h2>
+          <p className="home-go-meta">
+            {last?.total
+              ? `${last.correct} of ${last.total} right last time`
+              : peek?.known
+                ? `${peek.known} of ${count(peek.total, 'card')} known`
+                : peek?.total
+                  ? `${count(peek.total, 'card')} to learn`
+                  : 'set' in kind
+                    ? `Study set · ${when(item.at)}`
+                    : look(item).meta}
+          </p>
+          {last?.total ? <Squares done={last.correct} total={last.total} /> : peek?.total ? <Squares done={peek.known} total={peek.total} /> : null}
+        </div>
+        {paper && (
+          <span className={`home-go-card${'note' in kind ? ' is-text' : paper.length > 14 ? ' is-long' : ''}`} aria-hidden="true">
+            <span>{paper}</span>
+          </span>
+        )}
+        <div className={`home-acts${cells > 5 ? ' is-many' : ''}`} role="group" aria-label={`Study ${item.title}`}>
+          {first && (
+            <button type="button" className="is-main" onClick={item.open}>
+              {first}
+            </button>
+          )}
+          {modes.map((mode, i) => (
+            <button key={mode} type="button" className={!first && i === 0 ? 'is-main' : undefined} onClick={() => openMode(item, mode)}>
+              {modeLabel(mode)}
+            </button>
+          ))}
+          <StudyMenu gamesOnly label={`Play ${item.title}`} onOpen={(mode) => openMode(item, mode)} className="home-games" />
+        </div>
+      </section>
+    );
+  };
+
+  const todayPanel = ({ due, questions, streak, answered, goal, onReview }: Today) => (
+    <section className="home-today" aria-labelledby="home-today-heading">
+      <div>
+        <h2 id="home-today-heading" className="home-small">
+          Today
+        </h2>
+        <p>
+          <b>{due || answered}</b>
+          {due ? `${questions ? 'due to review' : due === 1 ? 'card due' : 'cards due'}` : `${goal > 0 ? `of ${count(goal, 'answer')}` : answered === 1 ? 'answer' : 'answers'} today`}
+          {due ? (streak ? ` · ${streak}-day streak` : '') : <span className="home-calm"> Nothing due</span>}
+        </p>
+      </div>
+      {due > 0 ? (
+        <button type="button" onClick={onReview}>
+          Review
+        </button>
+      ) : top ? (
+        <button type="button" onClick={() => openMode(top, 'learn')}>
+          Keep learning
+        </button>
+      ) : null}
+    </section>
+  );
+
+  const starts = [
+    { icon: 'upload' as const, color: 'c-lime', label: 'Add sources', short: 'Add', run: props.onAddSources },
+    { icon: 'note' as const, color: 'c-cobalt', label: 'New note', short: 'Note', run: props.onNewNote },
+    { icon: 'ask' as const, color: 'c-sky', label: 'Ask AI', short: 'Ask AI', run: props.onAsk }
   ];
+  const hasDraft = Boolean(draft.trim());
+  /** The box for typing, pasting and dropping: one line that grows once there is something in it. */
+  const composer = (
+    <section
+      className={`home-add${started ? '' : ' is-first'}${draft ? ' has-draft' : ''}${dragging ? ' is-dragging' : ''}`}
+      aria-label="Add notes"
+      onDragOver={(event) => {
+        if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return;
+        event.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(event) => {
+        if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return;
+        event.preventDefault();
+        setDragging(false);
+        props.onFiles(takeDrop(event.dataTransfer));
+      }}
+    >
+      <label className="sr-only" htmlFor="feedback-input">
+        Your notes
+      </label>
+      <textarea
+        id="feedback-input"
+        className="home-input"
+        {...autoCapitals}
+        dir="auto"
+        value={draft}
+        onChange={(event) => props.onDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || !draft.trim()) return;
+          event.preventDefault();
+          void makeSet();
+        }}
+        placeholder={props.touch ? 'Write or paste notes' : 'Write or paste notes, or drop files'}
+        rows={1}
+        aria-describedby="feedback-hint"
+        spellCheck={false}
+      />
+      {hasDraft ? (
+        <div className={`home-foot${started ? '' : ' on-paper'}`}>
+          <button type="button" className="btn btn-primary" onClick={() => void makeSet()} disabled={props.busy}>
+            Create set
+          </button>
+          <button type="button" className="btn btn-outline" onClick={() => props.onSaveNote(folderId)}>
+            Save as note
+          </button>
+          <Suspense fallback={null}>
+            <FolderPicker value={folderId} onChange={setFolderId} label="Folder" />
+          </Suspense>
+          <button type="button" className="btn btn-link" onClick={() => props.onDraft('')}>
+            Clear
+          </button>
+          <span id="feedback-hint" className="meta home-count">
+            {n} {n === 1 ? 'word' : 'words'}
+            <span className="kbd-hint">
+              {' '}
+              · <kbd>{props.modKey}</kbd>
+              <kbd>Enter</kbd> makes a set
+            </span>
+          </span>
+        </div>
+      ) : (
+        <div className="home-starts">
+          <span id="feedback-hint" className="sr-only">
+            PDFs, slides, photos, Word files or a whole folder
+          </span>
+          {starts.map((start) => (
+            <button key={start.label} type="button" aria-label={start.label} onClick={start.run}>
+              {started && (
+                <span className={`home-square ${start.color}`}>
+                  <NavIcon name={start.icon} />
+                </span>
+              )}
+              <span className="home-wide">{start.label}</span>
+              <span className="home-narrow">{start.short}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
 
+  if (!started)
+    return (
+      <div className="home">
+        <div className="home-first">
+          <h2 id="empty-heading" className="home-first-title">
+            What are you studying?
+          </h2>
+          {composer}
+        </div>
+        <div className="home-sample">
+          <p>
+            <b>Just looking?</b> Cellular respiration, 12 cards. Nothing is saved.
+          </p>
+          <button type="button" onClick={props.onSample}>
+            Try the sample
+          </button>
+        </div>
+        {props.welcome}
+      </div>
+    );
+
+  const topFolders = childFolders(folders, null);
+  const more = all.length > 1 + tiles.length;
   return (
     <div className="home">
       <h2 id="empty-heading" className="page-title">
-        {started ? 'Home' : 'What are you studying?'}
+        Home
       </h2>
-      {!started && <p className="hero-sub">Keep notes, make flashcards and quizzes, sort it all into folders.</p>}
-      {props.welcome}
-      {props.status}
-
-      <section
-        className={`dropzone home-box${dragging ? ' is-dragging' : ''}`}
-        aria-label="Add notes"
-        onDragOver={(event) => {
-          if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return;
-          event.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(event) => {
-          if (!Array.from(event.dataTransfer?.types ?? []).includes('Files')) return;
-          event.preventDefault();
-          setDragging(false);
-          props.onFiles(takeDrop(event.dataTransfer));
-        }}
-      >
-        <label className="sr-only" htmlFor="feedback-input">
-          Your notes
-        </label>
-        <textarea
-          id="feedback-input"
-          className="home-input"
-          {...autoCapitals}
-          dir="auto"
-          value={draft}
-          onChange={(event) => props.onDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || !draft.trim()) return;
-            event.preventDefault();
-            void makeSet();
-          }}
-          placeholder={props.touch ? 'Write or paste notes…' : 'Write or paste notes, or drop your files…'}
-          rows={draft ? 8 : 4}
-          aria-describedby="feedback-hint"
-          spellCheck={false}
-        />
-        <div className="home-foot">
-          {draft.trim() ? (
-            <>
-              <button type="button" className="btn btn-primary" onClick={() => void makeSet()} disabled={props.busy}>
-                Create set
-              </button>
-              <button type="button" className="btn btn-outline" onClick={() => props.onSaveNote(folderId)}>
-                Save as note
-              </button>
-              <FolderPicker value={folderId} onChange={setFolderId} label="Folder" />
-              <button type="button" className="btn btn-link" onClick={() => props.onDraft('')}>
-                Clear
-              </button>
-              <span id="feedback-hint" className="meta home-count">
-                {n} {n === 1 ? 'word' : 'words'}
-                <span className="kbd-hint">
-                  {' '}
-                  · <kbd>{props.modKey}</kbd>
-                  <kbd>Enter</kbd> makes a set
-                </span>
-              </span>
-            </>
-          ) : (
-            <>
-              <button type="button" className="btn btn-primary home-add" onClick={props.onAddSources}>
-                <NavIcon name="new" />
-                Add sources
-              </button>
-              <span id="feedback-hint" className="meta home-count">
-                PDFs, slides, photos, Word files or a whole folder
-              </span>
-            </>
-          )}
-        </div>
-      </section>
-
-      <div className="home-starts">
-        {starts.map((s) => (
-          <button key={s.label} type="button" className={`home-start ${s.color}`} onClick={s.run}>
-            <NavIcon name={s.icon} />
-            <span className="home-start-label">{s.label}</span>
-            <span className="home-start-hint">{s.hint}</span>
-          </button>
-        ))}
-      </div>
-
-      {started &&
-        (() => {
-          const top = recent[0];
-          // History cleared: still one way from here to studying.
-          if (!top)
-            return props.onGoStudy ? (
-              <button type="button" className="btn btn-outline home-study-link" onClick={props.onGoStudy}>
-                Choose something to study
-              </button>
-            ) : null;
-          const set = sets.find((s) => s.id === top.id);
-          const note = !set ? notes.find((n) => n.id === top.id) : undefined;
-          const quiz = !set && !note ? quizzes.find((q) => q.id === top.id) : undefined;
-          const deck = !set && !note && !quiz ? decks.find((d) => d.id === top.id) : undefined;
-          const openMode = (mode: StudyModeId) => {
-            if (set && props.onOpenSetMode) props.onOpenSetMode(set.id, mode);
-            else if (note && props.onOpenNoteMode) props.onOpenNoteMode(note, mode);
-            else if (quiz && props.onOpenQuizMode) props.onOpenQuizMode(quiz, mode);
-            else if (deck && props.onOpenDeckMode) props.onOpenDeckMode(deck, mode);
-            else top.open();
-          };
-          return (
-              <section className="home-continue" aria-labelledby="home-continue-heading">
-                <div className="home-continue-head">
-                  <div className="home-continue-text">
-                    <h2 id="home-continue-heading" className="home-continue-title">
-                      Continue: {top.title}
-                    </h2>
-                    <p className="meta">
-                      {top.meta} · {when(top.at)}
-                    </p>
-                  </div>
-                  <button type="button" className="btn btn-primary" onClick={top.open}>
-                    Open
+      <div className={`home-top${today ? '' : ' is-alone'}`}>
+        {top
+          ? continueSheet(top)
+          : props.onGoStudy && (
+              // History cleared: still one way from here to studying.
+              <section className="home-go" aria-labelledby="home-continue-heading">
+                <div className="home-go-text">
+                  <h2 id="home-continue-heading" className="home-go-heading">
+                    <span className="home-go-title">Ready to study?</span>
+                  </h2>
+                </div>
+                <div className="home-acts">
+                  <button type="button" className="is-main" onClick={props.onGoStudy}>
+                    Choose something to study
                   </button>
                 </div>
-                <div className="study-strip-row">
-                  <ModeChips
-                    modes={set && isCardOnlyNotes(set.sourceMarkdown) ? STUDY_MODE_IDS.filter((mode) => !(PROSE_ONLY_MODES as readonly string[]).includes(mode)) : STUDY_MODE_IDS}
-                    label={`Study ${top.title}`}
-                    onOpen={openMode}
-                  />
-                  <StudyMenu gamesOnly label={`Play ${top.title}`} onOpen={openMode} className="study-chip" />
-                </div>
-                {props.onGoStudy && (
-                  <button type="button" className="btn btn-link home-study-link" onClick={props.onGoStudy}>
-                    Study something else, or a whole folder
-                  </button>
-                )}
               </section>
-          );
-        })()}
+            )}
+        {today && todayPanel(today)}
+      </div>
+      {composer}
 
-      {folders.length > 0 && (
-        <section className="pickup" aria-labelledby="home-folders">
-          <h2 id="home-folders" className="pickup-head">
+      {props.showFolders && topFolders.length > 0 && (
+        <section aria-labelledby="home-folders">
+          <h2 id="home-folders" className="home-heading">
             Folders
           </h2>
-          <ul className="lib-folders">
-            {childFolders(folders, null).map((f) => {
-              const inside = itemsIn(f.id);
+          <ul className="home-grid">
+            {topFolders.map((folder) => {
+              const inside = itemsIn(folder.id);
               return (
-                <li key={f.id} className="lib-folder-li">
-                  <div className={`lib-folder c-${f.color}`}>
-                    <FolderArt items={inside} />
-                    <span className="lib-folder-text">
-                      <button type="button" className="lib-folder-name" onClick={() => props.onOpenFolder(f.id)}>
-                        {f.name}
-                      </button>
-                      <span className="meta lib-folder-count">{itemsText(inside)}</span>
+                <li key={folder.id}>
+                  <button type="button" className={`home-folder c-${folder.color}`} onClick={() => props.onOpenFolder(folder.id)}>
+                    <NavIcon name="folder" />
+                    <span className="home-folder-name">{folder.name}</span>
+                    <span className="home-folder-count">
+                      <span aria-hidden="true">{inside}</span>
+                      <span className="sr-only">, {count(inside, 'item')}</span>
                     </span>
-                  </div>
+                  </button>
                 </li>
               );
             })}
-          </ul>
-        </section>
-      )}
-
-      {recent.length > 0 && (
-        <section className="pickup" aria-labelledby="pickup-heading">
-          <div className="pickup-headrow">
-            <h2 id="pickup-heading" className="pickup-head">
-              Recent
-            </h2>
-            <button type="button" className="btn btn-link pickup-clear" onClick={() => props.onClearRecent(all.map((item) => item.id))}>
-              Clear history
-            </button>
-          </div>
-          <ul className="lead-list home-recent">
-            {recent.slice(0, ROWS).map((item) => (
-              <li key={item.id}>
-                <button type="button" className="lead" onClick={item.open}>
-                  <NavIcon name={item.icon} />
-                  <span className="lead-title">{item.title}</span>
-                  <span className="lead-dots" aria-hidden="true" />
-                  <span className="lead-meta">
-                    {item.meta} · {when(item.at)}
-                  </span>
-                  {item.badge !== null && <span className={`lead-badge ${item.badge >= 80 ? 'is-ok' : 'is-mid'}`}>{item.badge}%</span>}
-                </button>
+            {props.onNewFolder && (
+              <li>
+                <Suspense fallback={null}>
+                  <NewFolderTile onCreate={props.onNewFolder} />
+                </Suspense>
               </li>
-            ))}
+            )}
           </ul>
         </section>
       )}
-      {all.length > Math.min(recent.length, ROWS) && (
-        <div className="pickup-more-row">
-          {notes.length + decks.length > 0 && (
-            <button type="button" className="btn btn-link pickup-more" onClick={props.onNotes}>
-              All notes
-            </button>
-          )}
-          {sets.length + quizzes.length > 0 && (
-            <button type="button" className="btn btn-link pickup-more" onClick={props.onSets}>
-              All sets and quizzes
-            </button>
-          )}
-        </div>
-      )}
 
-      {!started && (
-        <div className="cta-bar">
-          <p className="cta-text">
-            New here? Try the sample <span className="cta-detail">(biology)</span>
-          </p>
-          <button type="button" className="btn cta-btn" onClick={props.onSample}>
-            Start sample
-          </button>
-        </div>
+      {all.length > 0 && (
+        <section aria-labelledby={tiles.length ? 'home-recent' : undefined}>
+          <div className="home-heading">
+            {tiles.length > 0 && <h2 id="home-recent">Recent</h2>}
+            <span className="home-links">
+              {more && notes.length + decks.length > 0 && (
+                <button type="button" className="btn btn-link" onClick={props.onNotes}>
+                  All notes
+                </button>
+              )}
+              {more && sets.length + quizzes.length > 0 && (
+                <button type="button" className="btn btn-link" aria-label="All sets and quizzes" onClick={props.onSets}>
+                  All sets
+                </button>
+              )}
+              {top && (
+                <button type="button" className="btn btn-link" onClick={() => props.onClearRecent(all.map((item) => item.id))}>
+                  Clear history
+                </button>
+              )}
+            </span>
+          </div>
+          {tiles.length > 0 && (
+            <ul className="home-grid">
+              {tiles.map((item) => {
+                const { color, art, meta } = look(item);
+                return (
+                  <li key={item.id}>
+                    <button type="button" className={`home-tile ${color}`} onClick={item.open}>
+                      <span className="home-art" aria-hidden="true">
+                        {art}
+                      </span>
+                      <span className="home-tile-title">{item.title}</span>
+                      <span className="home-tile-meta">{meta}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
       )}
+      {props.welcome}
     </div>
   );
 }

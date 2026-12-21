@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { MODES, MODE_COLOR } from '../modeInfo';
+import { MODE_METHOD } from '../modeMethods';
 import { GAME_MODE_IDS, STUDY_MODE_IDS, type StudyModeId } from '../modes';
 import type { ModeStat } from '../modeStat';
 import ModeArt from './ModeArt';
@@ -58,7 +59,7 @@ export default function ModeTiles({ kind, stateOf, onOpen, hidden = [], columns 
         className={`mode-card ${MODE_COLOR[id]}${shortfall ? ' is-disabled' : ''}`}
         disabled={shortfall !== null}
         aria-label={shortfall ? `${mode.label}: ${shortfall}` : undefined}
-        title={`${mode.method}. ${mode.why}`}
+        title={MODE_METHOD[mode.id]}
         onClick={() => onOpen(id)}
       >
         <span className="mode-art" aria-hidden="true">

@@ -186,39 +186,71 @@ for (const [kind, id, title] of STUDIED) {
   });
 }
 
-test('Home: Continue shows the most recent item, its Games menu opens one, and a link opens Study', async ({ page }) => {
+test('Home: Continue shows the most recent item, opens it, and its Games menu opens a game', async ({ page }) => {
   await seedGamesLibrary(page);
   await page.goto('/#/');
-  await expect(page.getByRole('heading', { name: /Continue: Botany cards/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Study something else, or a whole folder' }).click();
-  await expect(page).toHaveURL(/#\/study$/);
-  await page.goto('/#/');
+  await expect(page.getByRole('heading', { name: 'Continue: Botany cards' })).toBeVisible();
+  // The count comes from the set's own cards.
+  await expect(page.locator('.home-go-meta')).toHaveText(/^\d+ cards to learn$/);
   await pickMode(page, 'Play Botany cards', 'Crossword');
+  await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/crossword$`));
+  await page.goto('/#/');
+  await page.getByRole('main').getByRole('button', { name: 'Botany cards', exact: true }).click();
+  // Continue picks the open set up in the mode it was left in.
   await expect(page).toHaveURL(new RegExp(`#/set/${BIG_SET_ID}/crossword$`));
 });
 
-test('Home: start tiles, Recent opening and Clear history', async ({ page }) => {
+test('Home: start buttons, Recent opening and Clear history', async ({ page }) => {
   await seedGamesLibrary(page);
+  const main = page.getByRole('main');
   await page.goto('/#/');
-  await page.getByRole('button', { name: /Chat about anything/ }).click();
+  await main.getByRole('button', { name: 'Ask AI' }).click();
   await expect(page).toHaveURL(/#\/ask$/);
 
   await page.goto('/#/');
-  await page.locator('.home-recent .lead', { hasText: 'Botany quiz' }).click();
+  await main.getByRole('region', { name: 'Recent' }).getByRole('button', { name: /Botany quiz/ }).click();
   await expect(page).toHaveURL(new RegExp(`#/quiz/${QUIZ_ID}$`));
 
   await page.goto('/#/');
-  await page.getByRole('button', { name: /Write it down, keep it/ }).click();
+  await main.getByRole('button', { name: 'New note' }).click();
   await expect(page).toHaveURL(/#\/note\/[a-z0-9]+$/);
 
   await page.goto('/#/');
-  await page.getByRole('main').getByRole('button', { name: 'Add sources' }).click();
+  await main.getByRole('button', { name: 'Add sources' }).click();
   await expect(page.getByRole('dialog', { name: 'Add sources' })).toBeVisible();
   await page.keyboard.press('Escape');
 
   await page.goto('/#/');
   await page.getByRole('button', { name: 'Clear history' }).click();
-  await expect(page.getByRole('heading', { name: 'Recent' })).toHaveCount(0);
+  await expect(main.getByRole('heading', { name: 'Recent' })).toHaveCount(0);
+  await main.getByRole('button', { name: 'Choose something to study' }).click();
+  await expect(page).toHaveURL(/#\/study$/);
+});
+
+test('Home: folders are listed only while the sidebar is folded, and a new one is named in place', async ({ page }) => {
+  await seedGamesLibrary(page, 'folder001');
+  await page.goto('/#/');
+  const folders = page.getByRole('main').getByRole('region', { name: 'Folders' });
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  await expect(folders).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close sidebar' }).click();
+  await expect(folders.getByRole('button', { name: /^Botany folder/ })).toBeVisible();
+  await folders.getByRole('button', { name: 'New folder' }).click();
+  await page.keyboard.type('Chemistry');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/folder\/[a-z0-9]+$/);
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Chemistry' })).toBeVisible();
+});
+
+test('Ask AI beside the page leaves the whole page in view', async ({ page }) => {
+  await seedGamesLibrary(page);
+  await page.goto('/#/');
+  await expect(page.getByRole('region', { name: 'Today' })).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+j');
+  const dock = page.locator('.assistant-dock');
+  await expect(dock).toBeVisible();
+  const right = await page.locator('.home').evaluate((el) => el.getBoundingClientRect().right);
+  expect(right).toBeLessThanOrEqual((await dock.boundingBox())!.x);
 });
 
 test('Home: pasting notes makes a set through the UI, and Save as note keeps a note', async ({ page }) => {

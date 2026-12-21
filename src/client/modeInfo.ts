@@ -1,19 +1,20 @@
 import type { StudyModeId } from './modes';
 
 /**
- * The study modes, each named with the learning method it uses. Spaced review
- * (the Review screen) schedules what every mode records.
+ * The study modes. Spaced review (the Review screen) schedules what every mode
+ * records. The learning method behind each is in modeMethods.ts: every page
+ * loads this file, and only the Study page needs those.
  */
-export const MODES: ReadonlyArray<{ id: StudyModeId; label: string; blurb: string; method: string; why: string; kind: 'study' | 'game' }> = [
-  { id: 'blanks', label: 'Fill in blanks', blurb: 'Type the missing words in your own notes.', method: 'Cloze deletion', why: 'Recalling a word in its own sentence ties it to the context you will need it in.', kind: 'study' },
-  { id: 'flashcards', label: 'Flashcards', blurb: 'Flip cards and sort what you know.', method: 'Active recall', why: 'Answering before you flip is what makes a memory stick, more than rereading.', kind: 'study' },
-  { id: 'learn', label: 'Learn', blurb: 'Short rounds until every card is mastered.', method: 'Mastery learning', why: 'Cards move from multiple choice to typed answers, and missed ones come back until you get them.', kind: 'study' },
-  { id: 'test', label: 'Test', blurb: 'A practice test, graded at the end.', method: 'Retrieval practice', why: 'Mixed question types under test conditions show what you actually know.', kind: 'study' },
-  { id: 'recall', label: 'Recall', blurb: 'Write all you remember, then see what you left out.', method: 'Free recall', why: 'Pulling everything from memory with no cues is the hardest and most durable kind of practice.', kind: 'study' },
-  { id: 'match', label: 'Match', blurb: 'Pair each term with its definition.', method: 'Speed drill', why: 'Fast pairing builds quick links between a term and its meaning. Face down is harder: you hold both in mind while you hunt for the pair.', kind: 'game' },
-  { id: 'truefalse', label: 'True or false', blurb: 'Is this the right match? Call it.', method: 'Rapid verification', why: 'Judging near-misses quickly sharpens the line between terms you tend to confuse.', kind: 'game' },
-  { id: 'crossword', label: 'Crossword', blurb: 'Fill the grid from the definitions.', method: 'Cued recall', why: 'Spelling each term into crossing letters makes you produce it exactly, not just recognise it.', kind: 'game' },
-  { id: 'assemble', label: 'Assemble', blurb: 'Rebuild the term from scrambled pieces.', method: 'Reconstruction', why: 'Putting a term, formula or phrase back together piece by piece makes you notice its exact parts.', kind: 'game' }
+export const MODES: ReadonlyArray<{ id: StudyModeId; label: string; blurb: string; kind: 'study' | 'game' }> = [
+  { id: 'blanks', label: 'Fill in blanks', blurb: 'Type the missing words in your own notes.', kind: 'study' },
+  { id: 'flashcards', label: 'Flashcards', blurb: 'Flip cards and sort what you know.', kind: 'study' },
+  { id: 'learn', label: 'Learn', blurb: 'Short rounds until every card is mastered.', kind: 'study' },
+  { id: 'test', label: 'Test', blurb: 'A practice test, graded at the end.', kind: 'study' },
+  { id: 'recall', label: 'Recall', blurb: 'Write all you remember, then see what you left out.', kind: 'study' },
+  { id: 'match', label: 'Match', blurb: 'Pair each term with its definition.', kind: 'game' },
+  { id: 'truefalse', label: 'True or false', blurb: 'Is this the right match? Call it.', kind: 'game' },
+  { id: 'crossword', label: 'Crossword', blurb: 'Fill the grid from the definitions.', kind: 'game' },
+  { id: 'assemble', label: 'Assemble', blurb: 'Rebuild the term from scrambled pieces.', kind: 'game' }
 ];
 /** One colour per mode, the same as on the project page (styles.css .c-*). */
 export const MODE_COLOR: Record<StudyModeId, string> = {

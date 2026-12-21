@@ -62,16 +62,10 @@ describe('appearance storage', () => {
     expect(html).toContain("a === 'dark' ? '#0a0e0c' : '#ffffff'");
   });
 
-  it('keeps the scored lead badge (is-ok) at AA contrast in both themes', () => {
-    // White text on the dark theme's bright --ok green is ~1.9:1; the badge
-    // ink must follow the theme the way .btn-danger-fill already does.
-    const { css, rootText, lightText, token, at, ratio } = themeTokens();
-    const resolve = (value: string, text: string) => (value.startsWith('var(') ? token(text, value.slice(4, -1)) ?? value : value);
-    const darkInk = resolve(/\.lead-badge\.is-ok \{[^}]*color:\s*([^;]+);/.exec(css)![1]!, rootText);
-    const lightOverride = /\[data-theme='light'\] \.lead-badge\.is-ok \{[^}]*color:\s*([^;]+);/.exec(css)?.[1];
-    const lightInk = lightOverride ? resolve(lightOverride, lightText) : darkInk;
-    expect(ratio(darkInk, at('dark', '--ok')!)).toBeGreaterThanOrEqual(4.5);
-    expect(ratio(lightInk, at('light', '--ok')!)).toBeGreaterThanOrEqual(4.5);
+  it('keeps ink text at AA on every colour Home prints it on', () => {
+    // Continue, Today and the squares keep one flat colour and one ink in both themes.
+    const { at, ratio } = themeTokens();
+    for (const colour of ['--lime', '--violet', '--sky']) expect(ratio(at('dark', '--on-mode')!, at('dark', colour)!), colour).toBeGreaterThanOrEqual(4.5);
   });
 
   it('keeps the blue text tokens (--blue links, --accent meters) at AA in both themes', () => {

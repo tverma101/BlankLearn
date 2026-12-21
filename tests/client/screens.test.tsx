@@ -210,7 +210,7 @@ describe('dashboard', () => {
 });
 
 describe('home and sets', () => {
-  it('keeps the first-visit note until dismissed, and shows returning learners a one-line summary', () => {
+  it('keeps the first-visit note until dismissed, and shows returning learners what is due today', () => {
     installFetch();
     render(<App />);
     expect(screen.getByRole('note').textContent).toMatch(/saves in this browser, not on a server/);
@@ -220,7 +220,7 @@ describe('home and sets', () => {
     saveSet(NOTES);
     render(<App />);
     expect(screen.queryByRole('note')).toBeNull();
-    expect(screen.getByText(/0 due · 0-day streak · 0\/20 today/)).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Today' }).textContent).toContain('0of 20 answers today Nothing due');
   });
 
   it('filters sets by title or notes', async () => {

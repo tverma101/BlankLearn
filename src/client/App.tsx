@@ -721,19 +721,10 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
                   </p>
                 ) : null
               }
-              status={
-                recent.length > 0 ? (
-                  <p className="today-strip">
-                    <span>
-                      {totalDue} due · {activity?.streak ?? 0}-day streak · {activity?.todayAnswers ?? 0}{settings.dailyGoal > 0 ? `/${settings.dailyGoal}` : ' checked'} today
-                    </span>
-                    {totalDue > 0 && (
-                      <button type="button" className="btn btn-link is-strong" onClick={openReview}>
-                        Review now
-                      </button>
-                    )}
-                  </p>
-                ) : null
+              today={
+                recent.length > 0
+                  ? { due: totalDue, questions: quizDue > 0, streak: activity?.streak ?? 0, answered: activity?.todayAnswers ?? 0, goal: settings.dailyGoal, onReview: openReview }
+                  : null
               }
               onFiles={addSources}
               onMakeSet={async (folderId) => {
@@ -760,6 +751,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               onOpenQuiz={(id) => goTo('quiz', id)}
               onOpenDeck={(id) => goTo('deck', id)}
               onOpenFolder={openFolder}
+              showFolders={iconRail || phoneBar}
+              onNewFolder={newFolder}
               onNotes={() => goTo('notes')}
               onSets={() => openSets(null)}
               onClearRecent={clearPickUp}
