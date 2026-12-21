@@ -507,22 +507,39 @@
    line at the bottom right instead of the whole chat; at the top on phones,
    clear of the tab bar and toasts. */
 .assistant-dock.is-away { display: none; }
+/* Ask AI on other pages: a small card with the step and the newest words
+   from the chat; a blue dashed ring turns while it works. */
 .ask-status {
   position: fixed; right: 16px; bottom: 16px; z-index: 45;
-  display: flex; align-items: center; gap: 8px; width: max-content; max-width: min(420px, calc(100vw - 24px));
-  padding: 6px 6px 6px 14px; border-radius: var(--radius);
-  background: var(--card-strong, var(--card)); color: var(--fg); font-size: 13px;
-  box-shadow: 0 0 0 1px var(--line-strong), 0 12px 28px rgba(0, 0, 0, 0.25);
+  width: 300px; max-width: calc(100vw - 24px);
+  padding: 10px 12px; border: 1px solid var(--line-strong); border-left: 3px solid var(--lime);
+  border-radius: var(--radius); background: var(--stage); color: var(--fg);
+  font-size: 13px; line-height: 1.35; box-shadow: 0 12px 30px rgba(10, 14, 12, 0.16);
 }
-.ask-status.is-done .worklog-glyph { width: 8px; height: 8px; border-radius: 50%; background: var(--accent, currentColor); }
-.ask-status-main { display: flex; align-items: baseline; gap: 6px; min-width: 0; min-height: 32px; padding: 0 6px 0 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.ask-status-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ask-status-time { flex: none; color: var(--fg-3); font-variant-numeric: tabular-nums; }
-.ask-status-view { flex: none; margin-left: 4px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
-.ask-status-x { flex: none; width: 32px; height: 32px; border: 0; background: none; color: var(--fg-2); font-size: 18px; cursor: pointer; }
+.ask-status:hover { border-top-color: var(--fg-3); border-right-color: var(--fg-3); border-bottom-color: var(--fg-3); }
+.ask-status-row { display: flex; align-items: center; gap: 8px; }
+.ask-status-mark { flex: none; align-self: center; width: 14px; height: 14px; border: 2px dashed var(--accent); border-radius: 50%; animation: worklog-spin 2.4s linear infinite; }
+.ask-status.is-done .ask-status-mark { width: 8px; height: 8px; margin: 0 3px 0 3px; border: 0; background: var(--ok); animation: none; }
+.ask-status.is-waiting { border-left-color: var(--amber); }
+.ask-status.is-waiting .ask-status-mark { border-color: var(--amber); border-style: solid; animation: none; }
+.ask-status.is-problem { border-left-color: var(--bad); }
+.ask-status.is-problem .ask-status-mark { background: var(--bad); }
+.ask-status-time { flex: none; margin-left: auto; color: var(--fg-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+/* The whole card opens the chat: the button's hit area covers it. */
+.ask-status-main { display: block; flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; font-weight: 600; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+.ask-status.is-done .ask-status-row { align-items: flex-start; }
+.ask-status.is-done .ask-status-mark { align-self: flex-start; margin-top: 6px; }
+.ask-status.is-done .ask-status-time { margin-top: 1px; }
+.ask-status.is-done .ask-status-main { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; }
+.ask-status-main::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.ask-status-detail { margin: 3px 0 0 22px; color: var(--fg-2); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.ask-status-acts { display: flex; align-items: center; gap: 14px; margin: 6px 0 0 22px; }
+.ask-status-view { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.ask-status-x { position: relative; z-index: 1; min-height: 28px; padding: 0 4px; border: 0; background: none; color: var(--fg-2); font: inherit; cursor: pointer; }
+.ask-status-x:hover { color: var(--fg); }
 .ask-status-main:focus-visible, .ask-status-x:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 @media (max-width: 640px) {
   .ask-status { top: calc(8px + env(safe-area-inset-top)); bottom: auto; left: 12px; right: 12px; width: auto; max-width: none; }
-  .ask-status-main { flex: 1 1 auto; min-height: 44px; }
-  .ask-status-x { width: 44px; height: 44px; }
+  .ask-status-x { min-height: 44px; }
 }
+@media (prefers-reduced-motion: reduce) { .ask-status-mark { animation: none; } }

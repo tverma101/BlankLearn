@@ -59,7 +59,17 @@ export function summarizeWork(input: {
 }
 
 /** What a running reply is doing, for the pill in the chat and the status shown on other pages. */
-export type AskLiveStatus = { label: string; startedAt: number };
+export type AskLiveStatus = {
+  label: string;
+  startedAt: number;
+  /** The newest words from the chat: the latest thought, or the reply as it is written; once done, its first line. */
+  detail?: string;
+  /** The reply has finished; tookMs is how long it took. */
+  done?: boolean;
+  /** Needs the learner (an action waits for OK), or ended in a problem: shown in its own colour. */
+  tone?: 'waiting' | 'problem';
+  tookMs?: number;
+};
 
 /** The live pill's words: the step under way, most specific first. */
 export function liveLabel(input: {
@@ -80,9 +90,32 @@ export function liveLabel(input: {
   return 'Working…';
 }
 
+/** One line of Markdown as plain words: no links, emphasis, code ticks, headings or list marks. */
+export function plainLine(line: string): string {
+  return line
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '')
+    .replace(/[*_`~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** The newest finished step, as a result rather than a verb: "Saved: Create set “Cells”". */
+export function lastResult(actions: readonly ActionRecord[]): string {
+  const last = [...actions].reverse().find((a) => !a.undone && (a.state === 'done' || a.state === 'failed'));
+  if (!last) return '';
+  return `${last.state === 'failed' ? 'Failed' : 'Done'}: ${last.detail || last.summary}`;
+}
+
+/** The first line of a finished reply, for the status shown on other pages. */
+export function replyLead(text: string, max = 120): string {
+  const first = text.split('\n').map(plainLine).find((l) => l && !/^\(?(stopped|reply incomplete\.?)\)?$/i.test(l)) ?? '';
+  return first.length > max ? `${first.slice(0, max - 1).trimEnd()}…` : first;
+}
+
 /** The latest line of the model's thinking, cut to fit one line under the pill. */
 export function thinkingTail(text: string, max = 140): string {
-  const lines = text.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const lines = text.split('\n').map(plainLine).filter(Boolean);
   const last = lines[lines.length - 1] ?? '';
   return last.length > max ? `…${last.slice(last.length - max + 1).trimStart()}` : last;
 }

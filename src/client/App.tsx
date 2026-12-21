@@ -878,8 +878,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
               </Suspense>
             </ChunkBoundary>
           )}
-          {askAway && ((askRunning && askStatus) || askReady) && (
-            <AskStatus status={askRunning ? askStatus : null} onView={() => goTo('ask')} onDismiss={() => setAskReady(false)} />
+          {askAway && askStatus && (askRunning ? !askStatus.done : askReady && askStatus.done) && (
+            <AskStatus status={askStatus} onView={() => goTo('ask')} onDismiss={() => setAskReady(false)} />
           )}
         </main>
         {fileDragging && (

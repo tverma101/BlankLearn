@@ -72,7 +72,7 @@ import Markdown from './Markdown';
 import ModelPicker from './ModelPicker';
 import QuizPreview from './QuizPreview';
 import InlineQuiz from './InlineQuiz';
-import WorkLog, { PendingActions, liveLabel, thinkingTail, type AskLiveStatus } from './WorkLog';
+import WorkLog, { PendingActions, lastResult, liveLabel, replyLead, thinkingTail, type AskLiveStatus } from './WorkLog';
 import Choices from './Choices';
 import AudioOverviewPlayer from './AudioOverviewPlayer';
 import RubricPanel from './RubricPanel';
@@ -2341,16 +2341,57 @@ export default function Assistant({
   );
 
   /** The work log of the reply being written (finished rows render their own via MessageRow). */
+  const liveLabelText = streaming === null ? '' : liveLabel({ compacting, waiting: Object.keys(pending).length > 0, actions: live, drafting, reply: streaming, thinking });
+  const liveWaiting = Object.keys(pending).length > 0;
   const liveStatus: AskLiveStatus | null =
-    streaming === null ? null : { label: liveLabel({ compacting, waiting: Object.keys(pending).length > 0, actions: live, drafting, reply: streaming, thinking }), startedAt: since };
+    streaming === null ? null : { label: liveLabelText, startedAt: since, ...(liveWaiting ? { tone: 'waiting' as const } : {}) };
+  // For other pages: the step plus the newest words from the chat (the reply as
+  // it is written, else the latest thought, else what the last step did), sent
+  // at most every 400 ms so a fast stream does not redraw the app on every token.
+  const liveDetail = streaming === null ? '' : thinkingTail(streaming || thinking, 96) || lastResult(live);
   const onStatusChangeRef = useRef(onStatusChange);
   onStatusChangeRef.current = onStatusChange;
-  const statusKey = liveStatus ? `${liveStatus.label}|${liveStatus.startedAt}` : '';
+  const statusRef = useRef<AskLiveStatus | null>(null);
+  statusRef.current = liveStatus && { ...liveStatus, ...(liveDetail ? { detail: liveDetail } : {}) };
+  const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statusSentAt = useRef(0);
+  const statusRunning = useRef(false);
+  const statusKey = liveStatus ? `${liveStatus.label}|${liveStatus.startedAt}|${liveWaiting}|${liveDetail}` : '';
   useEffect(() => {
-    onStatusChangeRef.current?.(liveStatus);
+    const sendNow = () => {
+      statusTimer.current = null;
+      statusSentAt.current = Date.now();
+      onStatusChangeRef.current?.(statusRef.current);
+    };
+    if (statusRef.current) {
+      statusRunning.current = true;
+      const wait = 400 - (Date.now() - statusSentAt.current);
+      if (wait <= 0) sendNow();
+      else statusTimer.current ??= setTimeout(sendNow, wait);
+      return;
+    }
+    if (statusTimer.current) clearTimeout(statusTimer.current);
+    statusTimer.current = null;
+    if (!statusRunning.current) return;
+    statusRunning.current = false;
+    // Done: say so, with the reply's first line and how long it took.
+    const last = messages[messages.length - 1];
+    const lead = last?.role === 'assistant' ? replyLead(tidyReplyIds(last.content, replyItems(sets))) : '';
+    statusSentAt.current = Date.now();
+    onStatusChangeRef.current?.({
+      label: error ? 'Ask AI hit a problem' : 'Ask AI replied',
+      startedAt: since,
+      done: true,
+      ...(error ? { tone: 'problem' as const } : {}),
+      ...(since ? { tookMs: Date.now() - since } : {}),
+      ...(lead ? { detail: lead } : {}),
+    });
     // Reported when the words change, not on every streamed token.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusKey]);
+  useEffect(() => () => {
+    if (statusTimer.current) clearTimeout(statusTimer.current);
+  }, []);
   const liveWorkLog = streaming !== null && (
     <WorkLog
       live
