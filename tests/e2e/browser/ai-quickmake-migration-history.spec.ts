@@ -23,6 +23,12 @@ function chip(page: Page, name: string) {
   return page.getByRole('list', { name: 'Start with' }).or(page.getByRole('group', { name: 'Make something' })).getByRole('button', { name, exact: true });
 }
 
+/** The empty chat shows a few starts first; More adds the rest. */
+async function showAllStarts(page: Page): Promise<void> {
+  const more = page.getByRole('list', { name: 'Start with' }).getByRole('button', { name: 'More…' });
+  if (await more.count()) await more.click();
+}
+
 test.use({ launchOptions: { args: ['--mute-audio'] } });
 
 async function silence(page: Page): Promise<void> {
@@ -140,6 +146,7 @@ test('tiles: a new chat offers every start, and Flashcards saves a set', async (
   await silence(page);
   await connectMock(page, QUICKMAKE);
   await askPage(page);
+  await showAllStarts(page);
   for (const label of ['Study pack', 'Flashcards', 'Quiz', 'Notes', 'Presentation', 'Explain', 'Tutor me', 'Study plan']) {
     await expect(chip(page, label)).toBeVisible();
   }
@@ -147,7 +154,9 @@ test('tiles: a new chat offers every start, and Flashcards saves a set', async (
   await chip(page, 'Flashcards').click();
   await expect((await openActivity(page)).getByRole('group', { name: /Quickmake cards/ })).toBeVisible();
 
-  // The set is on the Flashcards home.
+  // The set is on the Flashcards home. (Move the pointer off the chip first, or the
+  // new row lands under it and its hover card repeats the title.)
+  await page.mouse.move(0, 0);
   await page.goto('/#/sets');
   await expect(page.getByText('Quickmake cards', { exact: true })).toBeVisible();
 
@@ -182,6 +191,7 @@ test('tiles: Quiz saves a quiz to Quizzes, Notes saves a note, Presentation save
   await askPage(page);
   await newChat(page);
   await fillTopic(page, 'cell energy');
+  await showAllStarts(page);
   await chip(page, 'Presentation').click();
   await expect((await openActivity(page)).getByRole('group', { name: /Quickmake slides/ })).toBeVisible();
   await page.goto('/#/presentations');

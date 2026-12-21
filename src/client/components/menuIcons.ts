@@ -1,7 +1,7 @@
 import type { ChatActionId } from '../ai/chat';
 
 /** Line icons (24 × 24) and colours for Ask AI's + and / menus. */
-export type MenuIconId = ChatActionId | 'memory' | 'set' | 'note';
+export type MenuIconId = ChatActionId | 'memory' | 'set' | 'note' | 'attach';
 
 const CARDS = 'M8 8h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM4 15V6a1 1 0 0 1 1-1h11M11 13.5h5';
 const PAGE = 'M6 3h8.5L19 7.5V21H6zM14 3v5h5M9 12.5h7M9 16.5h5';
@@ -24,5 +24,6 @@ export const MENU_ICONS: Record<MenuIconId, { d: string; color: string }> = {
   tutor: { d: 'M3 4h12v8.5H9L6 15.5v-3H3zM18 9h3v8.5h-2v3l-3-3h-5V15', color: 'c-rose' },
   memory: { d: 'M7 4h10v16.5L12 17l-5 3.5zM9.5 8.5h5M9.5 12h5', color: 'c-lime' },
   set: { d: CARDS, color: 'c-cobalt' },
-  note: { d: PAGE, color: 'c-violet' }
+  note: { d: PAGE, color: 'c-violet' },
+  attach: { d: 'M12 15V4M7.5 8.5L12 4l4.5 4.5M4 14v6h16v-6', color: 'c-sky' }
 };

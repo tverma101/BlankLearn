@@ -15,6 +15,8 @@ type Props = {
   estimate: ContextEstimate | null;
   /** Extra lines for the details (memory, summaries), shown only when opened. */
   notes?: readonly string[];
+  /** Stay hidden until the window is at least this full (0–1); an unknown window size stays hidden too. */
+  minFraction?: number;
 };
 
 /**
@@ -22,7 +24,7 @@ type Props = {
  * numbers and anything else sent with each message (memory, a summary of
  * older messages) wait behind a click instead of crowding the chat.
  */
-export default function ContextMeter({ estimate, notes = [] }: Props) {
+export default function ContextMeter({ estimate, notes = [], minFraction = 0 }: Props) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const box = useRef<HTMLSpanElement>(null);
@@ -38,6 +40,7 @@ export default function ContextMeter({ estimate, notes = [] }: Props) {
   const used = estimate.inputTokens;
   const windowSize = estimate.contextWindow;
   const fraction = windowSize ? Math.min(1, used / windowSize) : 0;
+  if (minFraction > 0 && (!windowSize || fraction < minFraction)) return null;
   const percent = Math.round(fraction * 100);
   const level = fraction >= 0.9 ? 'is-full' : fraction >= 0.7 ? 'is-high' : '';
   const r = 7;

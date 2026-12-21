@@ -121,7 +121,8 @@ describe('AI references', () => {
         request={null}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Attach materials' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Study actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Attach files/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Cells/ }));
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Explain this' } });
     await act(async () => {
@@ -317,7 +318,8 @@ describe('AI references', () => {
     // The dock keeps references between mounts; start from none.
     const inherited = screen.queryByRole('button', { name: 'Remove reference Cells' });
     if (inherited) fireEvent.click(inherited);
-    fireEvent.click(screen.getByRole('button', { name: /Attach materials/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Study actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Attach files/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Cells/ }));
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Explain this' } });
     await act(async () => {

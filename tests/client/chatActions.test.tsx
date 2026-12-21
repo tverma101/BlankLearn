@@ -83,7 +83,7 @@ describe('chat study actions', () => {
     expect(items.map((i) => i.querySelector('.as-menu-label')?.textContent)).toEqual([
       'Study pack', 'Flashcards', 'Quiz', 'Notes', 'Presentation', 'Memory tricks', 'Audio overview',
       'Quiz me', 'Explain simply', 'Teach it back', 'Ask me why', 'Mark my answer', 'Study plan',
-      'Attach notes', 'Tutor mode', 'Use memory'
+      'Attach files', 'Attach notes', 'Tutor mode', 'Use memory'
     ]);
     // Each choice is listed once, with a picture.
     for (const item of items) expect(item.querySelector('.as-menu-icon svg')).toBeTruthy();
@@ -207,9 +207,15 @@ describe('chat study actions', () => {
     const hints = document.querySelectorAll('.as-empty p');
     expect(hints).toHaveLength(1);
     expect(hints[0]!.textContent).toBe('Ask about what you study, or start with:');
+    // A few labelled chips, each with its symbol, then More for the rest of the + menu.
     const tiles = within(screen.getByRole('list', { name: 'Start with' })).getAllByRole('button');
-    expect(tiles).toHaveLength(8);
-    for (const tile of tiles) expect(tile.querySelector('svg')).toBeTruthy();
+    expect(tiles.map((t) => t.textContent)).toEqual(['Study pack', 'Flashcards', 'Quiz', 'Notes', 'Explain', 'More…']);
+    for (const tile of tiles.slice(0, -1)) expect(tile.querySelector('svg')).toBeTruthy();
+    // More adds the rest in place, and goes away.
+    fireEvent.click(tiles[tiles.length - 1]!);
+    expect(within(screen.getByRole('list', { name: 'Start with' })).getAllByRole('button').map((t) => t.textContent)).toEqual([
+      'Study pack', 'Flashcards', 'Quiz', 'Notes', 'Presentation', 'Explain', 'Tutor me', 'Study plan'
+    ]);
     // One set of choices, not two.
     expect(screen.queryByRole('group', { name: 'Make something' })).toBeNull();
     expect(document.querySelector('.as-suggest')).toBeNull();

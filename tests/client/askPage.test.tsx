@@ -119,9 +119,10 @@ describe('the Ask AI page', () => {
     // One side panel: the conversation list stays hidden until History opens it.
     expect(screen.queryByRole('region', { name: 'Conversations' })).toBeNull();
     expect(screen.getByRole('button', { name: 'New chat' })).toBeTruthy();
-    for (const label of ['Study pack', 'Flashcards', 'Quiz', 'Notes', 'Presentation', 'Explain', 'Tutor me', 'Study plan']) {
-      expect(screen.getByRole('button', { name: label })).toBeTruthy();
-    }
+    // The starters are chips under the box; More adds the rest.
+    const chips = within(screen.getByRole('list', { name: 'Start with' })).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual(['Study pack', 'Flashcards', 'Quiz', 'Notes', 'Explain', 'More…']);
+    expect(screen.getByRole('list', { name: 'Start with' }).compareDocumentPosition(box()) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
     await act(async () => {});
     expect(box().value).toBe('Write notes about ');
@@ -147,7 +148,8 @@ describe('the Ask AI page', () => {
     noteStore.put({ id: 'note00001', title: 'Water cycle', body: 'Evaporation marker', folderId: null, createdAt: 1, updatedAt: 1, setId: null });
     const state = props({ layout: 'page' });
     const view = render(<Assistant {...state} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Attach materials' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Study actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Attach files/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Cell biology/ }));
     view.rerender(<Assistant {...state} request={{ id: 9, text: 'Quiz me on this note', setId: null, auto: true, noteId: 'note00001' }} />);
     await waitFor(() => expect(calls).toHaveLength(1));
@@ -391,5 +393,60 @@ describe('saving from the chat', () => {
     expect(last.role).toBe('assistant');
     expect(last.content).toContain('Opening Review for you.');
     expect(last.actions?.map((a) => a.tool)).toEqual(['open_screen']);
+  });
+});
+
+describe('the one-line composer', () => {
+  function stubRecorder() {
+    class FakeRecorder {}
+    vi.stubGlobal('MediaRecorder', FakeRecorder);
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia: vi.fn(() => new Promise(() => {})) } });
+  }
+
+  it('shows the mic while the box is empty and Send once there is something to send; Stop while a reply runs', async () => {
+    stubRecorder();
+    let finish: (r: Response) => void = () => {};
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => (finish = resolve))));
+    render(<Assistant {...props({ layout: 'page' })} />);
+    expect(screen.getByRole('button', { name: 'Record audio' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    // The paperclip lives in + now.
+    expect(screen.queryByRole('button', { name: /Attach materials/ })).toBeNull();
+
+    fireEvent.change(box(), { target: { value: 'Explain osmosis' } });
+    expect(screen.queryByRole('button', { name: 'Record audio' })).toBeNull();
+    const send = screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+
+    await act(async () => {
+      fireEvent.click(send);
+    });
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    await act(async () => finish(say('Water moves across a membrane.')));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Record audio' })).toBeTruthy());
+  });
+
+  it('keeps the recording controls while recording, even after typing', async () => {
+    stubRecorder();
+    render(<Assistant {...props({ layout: 'page' })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Record audio' }));
+    expect(screen.getByText('Waiting for the microphone…')).toBeTruthy();
+    fireEvent.change(box(), { target: { value: 'and this' } });
+    expect(screen.getByText('Waiting for the microphone…')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+  });
+
+  it('hides the context meter until the chat is half full', async () => {
+    const { default: ContextMeter } = await import('../../src/client/components/ContextMeter');
+    const at = (inputTokens: number, contextWindow?: number) => ({ inputTokens, outputTokens: 0, totalTokens: inputTokens, contextWindow, over: false, overBy: 0 });
+    const { rerender } = render(<ContextMeter estimate={at(4_000, 10_000)} minFraction={0.5} />);
+    expect(screen.queryByRole('button', { name: /Context window/ })).toBeNull();
+    rerender(<ContextMeter estimate={at(6_200, 10_000)} minFraction={0.5} />);
+    expect(screen.getByRole('button', { name: /Context window: 6.2k of 10k tokens used \(62%\)/ })).toBeTruthy();
+    rerender(<ContextMeter estimate={at(6_200)} minFraction={0.5} />);
+    expect(screen.queryByRole('button', { name: /Context/ })).toBeNull();
+    rerender(<ContextMeter estimate={at(1_000, 10_000)} />);
+    expect(screen.getByRole('button', { name: /Context window/ })).toBeTruthy();
   });
 });

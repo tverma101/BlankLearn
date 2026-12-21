@@ -52,7 +52,8 @@ async function setup(page: Page, modelId: string): Promise<void> {
 }
 
 async function openAttach(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Attach materials' }).click();
+  await page.getByRole('button', { name: 'Study actions' }).click();
+  await page.getByRole('menuitem', { name: /Attach files/ }).click();
   await expect(page.getByText('Drop files here')).toBeVisible();
 }
 

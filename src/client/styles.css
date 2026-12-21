@@ -2446,6 +2446,24 @@ button.seg-item:focus-visible { outline: 2px solid var(--focus); outline-offset:
   .stage.is-icon-rail .phone-new .new-button { width: auto; min-height: 52px; padding: 0 20px; box-shadow: 0 12px 28px rgb(0 0 0 / 0.3); }
   .stage.is-icon-rail .phone-new .nav-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
   .phone-timer { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+  /* Ask AI: no tab bar. The composer owns the bottom; a menu button at the top left opens a side drawer. */
+  .stage .rail.is-phone-chat .rail-nav { display: none; }
+  .phone-menu-btn {
+    position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 6px; z-index: 30; display: grid; place-items: center; width: 44px; height: 44px;
+    border: 0; background: transparent; color: var(--fg); cursor: pointer;
+  }
+  .phone-menu-btn:hover, .phone-menu-btn[aria-expanded='true'] { background: var(--card-strong); }
+  .phone-menu-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .phone-menu-timer { position: absolute; top: 9px; right: 8px; width: 7px; height: 7px; background: var(--blue); }
+  .main.is-chat .assistant.is-page .as-head { padding-left: 52px; }
+  .phone-sheet.is-drawer {
+    top: 0; bottom: 0; left: 0; right: auto; width: min(300px, 82vw); overflow-y: auto;
+    padding: calc(48px + env(safe-area-inset-top)) 8px calc(12px + env(safe-area-inset-bottom));
+  }
+  .phone-sheet.is-drawer .phone-sheet-close { top: calc(6px + env(safe-area-inset-top)); }
+  .phone-sheet-rule { height: 1px; margin: 6px 4px; background: var(--line); }
+  .phone-sheet-due { margin-left: auto; color: var(--warn-ink); font-size: 13px; font-weight: 500; }
+  .phone-sheet-item[aria-current='page'] { box-shadow: inset 2px 0 0 var(--blue); }
   .stage.is-icon-rail .rail-nav .nav-item { flex-direction: column; justify-content: center; gap: 3px; width: auto; min-height: 54px; padding: 4px 0; font-size: 10px; }
   .stage.is-icon-rail .rail-nav .nav-label {
     position: static; width: auto; height: auto; margin: 0; overflow: hidden; clip: auto; max-width: 100%; text-overflow: ellipsis;

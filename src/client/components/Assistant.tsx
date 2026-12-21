@@ -98,7 +98,7 @@ import {
   putChatAudio
 } from '../ai/chatImages';
 import { audioIdsToSend, audioRoomProblem, isAudioFile, MAX_MESSAGE_AUDIO_SECONDS, prepareChatAudio, supportsAudio } from '../ai/chatAudio';
-import ChatAudioClip, { BarIcon, ChatRecorder } from './ChatAudio';
+import ChatAudioClip, { BarIcon, ChatRecorder, recorderSupported } from './ChatAudio';
 import { clipLength, MAX_AUDIO_PER_MESSAGE, MAX_IMAGES_PER_MESSAGE, type ChatAudioRef, type ChatImageRef } from '../ai/chat';
 import type { ChatImagePart } from '../ai/providers';
 import { referenceFromNotePictures } from '../ai/notePictures';
@@ -645,6 +645,7 @@ export default function Assistant({
   const [context, setContext] = useState<AskContext | null>(kept.context);
   const [suggestion, setSuggestion] = useState<{ label: string; text: string } | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
+  const [recBusy, setRecBusy] = useState(false);
   /**
    * What a send carries: the suggested prompt, the typed words and any
    * context go to the model as one message, while the chat shows only the
@@ -1693,12 +1694,15 @@ export default function Assistant({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request, sets]);
 
-  const canSend =
-    ready &&
-    streaming === null &&
-    !readingAudio &&
-    (draft.trim() !== '' || context !== null || suggestion !== null || pendingImages.length > 0 || pendingAudio.length > 0 || hasTurnMedia(turnMediaOf(sentReferences))) &&
-    !estimate?.over;
+  /** Something to send: words, a picked action or suggestion, or media. */
+  const hasDraft =
+    draft.trim() !== '' || context !== null || suggestion !== null || pendingImages.length > 0 || pendingAudio.length > 0 || hasTurnMedia(turnMediaOf(sentReferences));
+  const canSend = ready && streaming === null && !readingAudio && hasDraft && !estimate?.over;
+  // One slot at the end of the box: the mic while it is empty, Send once there is something to send.
+  // A recording in progress keeps its controls, whatever else happens.
+  const micOk = recorderSupported();
+  const showRecorder = micOk && (recBusy || (streaming === null && !hasDraft));
+  const showSend = hasDraft || !micOk;
   /** Drop not-yet-sent pictures and/or clips and free their stored bytes. */
   const detachAllPending = (kinds: { images: boolean; audio: boolean } = { images: true, audio: true }) => {
     const refs = [...(kinds.images ? pendingImagesRef.current : []), ...(kinds.audio ? pendingAudioRef.current : [])];
@@ -1948,7 +1952,12 @@ export default function Assistant({
   };
 
   /** An action fills the box with an editable request; nothing is sent until the learner sends. */
-  const runAction = (id: ChatActionId | '__memory' | '__tutor') => {
+  const runAction = (id: ChatActionId | '__memory' | '__tutor' | '__attach') => {
+    if (id === '__attach') {
+      setPlus('closed');
+      setAttachOpen(true);
+      return;
+    }
     if (id === '__memory') {
       setPlus('closed');
       setThreads((list) => list.map((c) => (c.id === activeId ? { ...c, memoryOff: c.memoryOff === true ? false : true, updatedAt: Date.now() } : c)));
@@ -1990,6 +1999,8 @@ export default function Assistant({
       {
         title: 'This chat',
         items: [
+          // The paperclip lives here now: one + for adding anything.
+          { key: '__attach', label: `Attach files${references.length ? ` (${references.length})` : ''}`, hint: 'Pictures, audio, text or a YouTube link', icon: 'attach' },
           ...actions('This chat'),
           { key: '__tutor', label: 'Tutor mode', hint: 'Questions instead of answers', icon: 'tutor', on: tutorOn },
           { key: '__memory', label: 'Use memory', hint: 'What you asked it to remember', icon: 'memory', on: !active.memoryOff }
@@ -2449,7 +2460,6 @@ export default function Assistant({
         {resolved && messages.length === 0 && streaming === null && page && (
           <div className="as-starters">
             <h2>What are you studying?</h2>
-            <AskStart onPick={pickTile} />
           </div>
         )}
         {windowing && win.topSpacer > 0 && <div className="chat-win-spacer" style={{ height: win.topSpacer }} aria-hidden="true" />}
@@ -2704,61 +2714,6 @@ export default function Assistant({
           </div>
         </div>
       )}
-      <label className="sr-only" htmlFor="as-input">
-        Message
-      </label>
-      <textarea
-        id="as-input"
-        ref={inputRef}
-        className="as-input"
-        rows={2}
-        value={draft}
-        disabled={!ready}
-        placeholder={ready ? (COARSE_POINTER ? 'Ask anything, or type / for actions' : 'Ask anything, or type / for actions (Shift+Enter for a new line)') : 'Finish connecting above to start'}
-        role={slashOpen ? 'combobox' : undefined}
-        aria-autocomplete={slashOpen ? 'list' : undefined}
-        aria-expanded={slashOpen ? true : undefined}
-        aria-controls={slashOpen ? slashId : undefined}
-        aria-activedescendant={slashOpen && slashItems.length ? `${slashId}-${slashAt}` : undefined}
-        onPaste={(event) => {
-          const files = [...event.clipboardData.files];
-          if (files.some((f) => f.type.startsWith('image/') || isAudioFile(f))) {
-            event.preventDefault();
-            void attachFiles(files);
-          }
-        }}
-        onChange={(event) => {
-          setDraft(capTextGrowth(event.target.value, draft, MAX_DRAFT_CHARS));
-          setSlashActive(0);
-        }}
-        onKeyDown={(event) => {
-          if (slashOpen) {
-            const n = slashItems.length;
-            if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && n) {
-              event.preventDefault();
-              setSlashActive((slashAt + (event.key === 'ArrowDown' ? 1 : -1) + n) % n);
-              return;
-            }
-            // Enter that confirms IME composition belongs to the input
-            // method, not to the action list (the send check below agrees).
-            if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && n && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              runAction(slashItems[slashAt].id);
-              return;
-            }
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              event.stopPropagation();
-              setSlashDismissed(draft);
-              return;
-            }
-          }
-          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            submit();
-          }
-        }}
-      />
       {slashOpen && (
         <SlashList
           id={slashId}
@@ -2777,6 +2732,22 @@ export default function Assistant({
           </button>
         </div>
       )}
+      {/* The model, and the meter once the chat is half full, on a quiet line above the box. */}
+      <div className="as-meta-line">
+        <ModelPicker
+          ai={ai}
+          value={{ connectionId: resolved.connection.id, model: resolved.model }}
+          onChange={(next) => {
+            setChoice(next);
+            inputRef.current?.focus();
+          }}
+          onManage={onManage}
+          up
+        />
+        <span className="grow" />
+        <ContextMeter estimate={meterEstimate} notes={meterNotes} minFraction={0.5} />
+      </div>
+      {/* One line: +, the message, then the mic until there is something to send (Stop while a reply runs). */}
       <div className="as-bar">
         {ready && (
           <PlusMenu
@@ -2796,24 +2767,82 @@ export default function Assistant({
             }}
           />
         )}
-        <button
-          type="button"
-          className="as-plus-btn as-icon-btn icon-btn"
+        <label className="sr-only" htmlFor="as-input">
+          Message
+        </label>
+        <textarea
+          id="as-input"
+          ref={inputRef}
+          className="as-input"
+          rows={1}
+          value={draft}
           disabled={!ready}
-          aria-label={`Attach materials${references.length ? ` (${references.length})` : ''}`}
-          title="Attach files, pictures, audio, text or a YouTube link"
-          aria-expanded={attachOpen}
-          onClick={() => setAttachOpen((o) => !o)}
-        >
-          <BarIcon d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />
-        </button>
-        <ChatRecorder
-          disabled={!ready || readingAudio || pendingAudio.length >= MAX_AUDIO_PER_MESSAGE}
-          onClip={(blob, seconds) =>
-            void attachAudio([{ blob, name: `Recording ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`, seconds }])
-          }
-          onError={setImageError}
+          placeholder={ready ? (COARSE_POINTER ? 'Ask anything' : 'Ask anything, or type / for actions') : 'Finish connecting above to start'}
+          role={slashOpen ? 'combobox' : undefined}
+          aria-autocomplete={slashOpen ? 'list' : undefined}
+          aria-expanded={slashOpen ? true : undefined}
+          aria-controls={slashOpen ? slashId : undefined}
+          aria-activedescendant={slashOpen && slashItems.length ? `${slashId}-${slashAt}` : undefined}
+          onPaste={(event) => {
+            const files = [...event.clipboardData.files];
+            if (files.some((f) => f.type.startsWith('image/') || isAudioFile(f))) {
+              event.preventDefault();
+              void attachFiles(files);
+            }
+          }}
+          onChange={(event) => {
+            setDraft(capTextGrowth(event.target.value, draft, MAX_DRAFT_CHARS));
+            setSlashActive(0);
+          }}
+          onKeyDown={(event) => {
+            if (slashOpen) {
+              const n = slashItems.length;
+              if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && n) {
+                event.preventDefault();
+                setSlashActive((slashAt + (event.key === 'ArrowDown' ? 1 : -1) + n) % n);
+                return;
+              }
+              // Enter that confirms IME composition belongs to the input
+              // method, not to the action list (the send check below agrees).
+              if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && n && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                runAction(slashItems[slashAt].id);
+                return;
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                setSlashDismissed(draft);
+                return;
+              }
+            }
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              submit();
+            }
+          }}
         />
+        {showRecorder && (
+          <ChatRecorder
+            onBusy={setRecBusy}
+            disabled={!ready || readingAudio || pendingAudio.length >= MAX_AUDIO_PER_MESSAGE}
+            onClip={(blob, seconds) =>
+              void attachAudio([{ blob, name: `Recording ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`, seconds }])
+            }
+            onError={setImageError}
+          />
+        )}
+        {streaming !== null ? (
+          <button type="button" className="as-send as-stop" aria-label="Stop" title="Stop" onClick={() => abort.current?.abort()}>
+            <span className="as-stop-square" aria-hidden="true" />
+          </button>
+        ) : (
+          showSend && (
+            <button type="submit" className="as-send" aria-label="Send" title="Send (Enter)" disabled={!canSend}>
+              <BarIcon d="M12 19V5M6 11l6-6l6 6" />
+            </button>
+          )
+        )}
         <input
           ref={imageInputRef}
           type="file"
@@ -2827,27 +2856,6 @@ export default function Assistant({
             event.target.value = '';
           }}
         />
-        <ModelPicker
-          ai={ai}
-          value={{ connectionId: resolved.connection.id, model: resolved.model }}
-          onChange={(next) => {
-            setChoice(next);
-            inputRef.current?.focus();
-          }}
-          onManage={onManage}
-          up
-        />
-        <span className="grow" />
-        <ContextMeter estimate={meterEstimate} notes={meterNotes} />
-        {streaming !== null ? (
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => abort.current?.abort()}>
-            Stop
-          </button>
-        ) : (
-          <button type="submit" className="btn btn-primary btn-sm" disabled={!canSend}>
-            Send
-          </button>
-        )}
       </div>
     </form>
   );
@@ -2889,6 +2897,10 @@ export default function Assistant({
         )}
         <div className={`as-page-main${resolved && messages.length === 0 && streaming === null ? ' is-start' : ''}`}>
           <header className="as-head">
+            <h2 id="ask-heading" className="as-title page-title">
+              Ask AI
+            </h2>
+            <span className="grow" />
             <button
               type="button"
               ref={historyButtonRef}
@@ -2903,10 +2915,6 @@ export default function Assistant({
             >
               <BarIcon d="M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7v5l3 2" />
             </button>
-            <h2 id="ask-heading" className="as-title">
-              Ask AI
-            </h2>
-            <span className="grow" />
             <button type="button" className="as-icon-btn icon-btn as-head-icon" aria-label="New chat" title="New chat" onClick={startNew}>
               <BarIcon d="M11 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M17.6 3.4a2 2 0 0 1 2.9 2.9L12 14.8l-3.8.9.9-3.8z" />
             </button>
@@ -2919,6 +2927,12 @@ export default function Assistant({
             <div className="as-composer-wrap">
               {liveWorkLog}
               {composer}
+              {/* An empty chat: the box first, then a few labelled shortcuts under it. */}
+              {messages.length === 0 && streaming === null && (
+                <div className="as-start-chips">
+                  <AskStart onPick={pickTile} />
+                </div>
+              )}
             </div>
           )}
         </div>
