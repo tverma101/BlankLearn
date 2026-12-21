@@ -22,7 +22,7 @@ function isDraftQuestion(value: unknown): value is DraftQuestion {
   return typeof q.prompt === 'string' && typeof q.why === 'string' &&
     Array.isArray(q.choices) && q.choices.length >= 2 && q.choices.length <= 6 &&
     q.choices.every((choice) => typeof choice === 'string') &&
-    Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.choices.length &&
+    Number.isInteger(q.answer) && q.answer >= -1 && q.answer < q.choices.length &&
     (q.origin === null || (Number.isInteger(q.origin) && q.origin >= 0 && q.origin < MAX_QUESTIONS));
 }
 

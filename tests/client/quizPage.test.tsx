@@ -355,6 +355,25 @@ describe('QuizPage editing and deleting', () => {
     expect(is(quiz.id)?.questions[0]?.prompt).toBe('What makes ATP?');
   });
 
+  it('requires a new right answer when the correct choice is removed, even after reload', () => {
+    const quiz = seedQuiz();
+    renderPage(quiz.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit questions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove choice 2 from question 1' }));
+    expect(screen.getByLabelText('Right answer: choice 1 of question 1')).toHaveProperty('checked', false);
+    expect(screen.getByLabelText('Right answer: choice 2 of question 1')).toHaveProperty('checked', false);
+    fireEvent.click(screen.getByRole('button', { name: 'Save questions' }));
+    expect(screen.getByRole('alert').textContent).toContain('a right answer');
+    expect(is(quiz.id)?.questions).toEqual(QUESTIONS);
+    cleanup();
+    renderPage(quiz.id);
+    expect(screen.getByLabelText('Choice 2 for question 1')).toHaveProperty('value', 'Ribosome');
+    expect(screen.getByLabelText('Right answer: choice 1 of question 1')).toHaveProperty('checked', false);
+    fireEvent.click(screen.getByLabelText('Right answer: choice 2 of question 1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save questions' }));
+    expect(is(quiz.id)?.questions[0]).toMatchObject({ choices: ['Nucleus', 'Ribosome'], answer: 1 });
+  });
+
   it('recovers unfinished questions after leaving and clears the draft on Save', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);

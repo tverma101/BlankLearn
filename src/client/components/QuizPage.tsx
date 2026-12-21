@@ -780,7 +780,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
                         list.map((q, k) => {
                           if (k !== i) return q;
                           const choices = q.choices.filter((_, m) => m !== j);
-                          const answer = q.answer === j ? 0 : q.answer > j ? q.answer - 1 : q.answer;
+                          const answer = q.answer === j ? -1 : q.answer > j ? q.answer - 1 : q.answer;
                           return { ...q, choices, answer };
                         })
                       )
