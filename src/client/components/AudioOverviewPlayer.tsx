@@ -3,6 +3,10 @@ import { speakScript, type AudioScript } from '../ai/audioOverview';
 import { cancelSpeech, defaultSynth, defaultUtterance, showSpeechControls, useSpeechVoices } from '../speech';
 import '../styles/audio.css';
 
+// Speech synthesis is one browser-wide channel. Keep only its owning
+// overview active so another message's controls cannot stop its playback.
+let activeOverview: { owner: object; reset: () => void } | null = null;
+
 /**
  * An audio overview played in the browser: the script's lines, read aloud
  * by two voices. Hidden altogether where the browser has no speech voices
@@ -13,12 +17,16 @@ export default function AudioOverviewPlayer({ script }: { script: AudioScript })
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(-1);
   const stopRef = useRef(false);
+  const owner = useRef({});
 
   useEffect(() => {
     stopRef.current = false;
     return () => {
       stopRef.current = true;
-      cancelSpeech();
+      if (activeOverview?.owner === owner.current) {
+        activeOverview = null;
+        cancelSpeech();
+      }
     };
   }, []);
 
@@ -26,7 +34,10 @@ export default function AudioOverviewPlayer({ script }: { script: AudioScript })
   useEffect(() => {
     if (!visible && playing) {
       stopRef.current = true;
-      cancelSpeech();
+      if (activeOverview?.owner === owner.current) {
+        activeOverview = null;
+        cancelSpeech();
+      }
       setPlaying(false);
       setCurrent(-1);
     }
@@ -34,14 +45,26 @@ export default function AudioOverviewPlayer({ script }: { script: AudioScript })
 
   if (!visible) return null;
 
-  const stop = () => {
+  const reset = () => {
     stopRef.current = true;
-    cancelSpeech();
     setPlaying(false);
     setCurrent(-1);
   };
 
+  const stop = () => {
+    if (activeOverview?.owner === owner.current) {
+      activeOverview = null;
+      cancelSpeech();
+    }
+    reset();
+  };
+
   const play = () => {
+    if (activeOverview) {
+      activeOverview.reset();
+      cancelSpeech();
+    }
+    activeOverview = { owner: owner.current, reset };
     stopRef.current = false;
     setCurrent(-1);
     const started = speakScript(
@@ -53,13 +76,16 @@ export default function AudioOverviewPlayer({ script }: { script: AudioScript })
       },
       () => {
         if (!stopRef.current) {
-          setPlaying(false);
-          setCurrent(-1);
+          if (activeOverview?.owner === owner.current) activeOverview = null;
+          reset();
         }
       }
     );
     setPlaying(started);
-    if (!started) setCurrent(-1);
+    if (!started) {
+      if (activeOverview?.owner === owner.current) activeOverview = null;
+      reset();
+    }
   };
 
   return (
