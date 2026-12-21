@@ -118,7 +118,19 @@ async function ask(text: string) {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   });
 }
-const card = (name: RegExp) => screen.getByRole('group', { name });
+/** Open the newest turn's activity sheet, where finished saves and failures are listed. */
+function openActivity() {
+  if (screen.queryByRole('dialog', { name: 'Activity' })) return;
+  const lines = screen.getAllByRole('button', { name: /^(Worked|Working|Thought)/ });
+  fireEvent.click(lines[lines.length - 1]!);
+}
+/** A save's card: in the chat while it waits for an OK, otherwise in the activity sheet. */
+const card = (name: RegExp) => {
+  const inChat = screen.queryByRole('group', { name });
+  if (inChat) return inChat;
+  openActivity();
+  return screen.getByRole('group', { name });
+};
 /** What the model was sent back for its call. */
 const toolResult = (body: any) => JSON.parse(body.messages.find((m: any) => m.role === 'tool').content);
 
@@ -203,6 +215,7 @@ describe('assistant action cards (AI-6)', () => {
     render(<Assistant {...props(tools, false)} />);
     await ask('Add to my cell set');
     await screen.findByText('Added.');
+    openActivity();
     expect(screen.getByText('Look at your sets').closest('.worklog-step')?.className).toContain('is-done');
     expect(tools.addCards).toHaveBeenCalledTimes(1);
     const done = card(/^Done: Add 2 cards/);
@@ -323,6 +336,7 @@ describe('assistant action cards (AI-6)', () => {
     render(<Assistant {...props(tools, false)} />);
     await ask('Make the pack');
     await screen.findByText('Done.');
+    openActivity();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(vi.mocked(tools.undoItem).mock.calls.map((args) => args[0])).not.toContain('folder');
   });
@@ -407,6 +421,7 @@ describe('assistant action cards (AI-6)', () => {
     await ask('Do things');
     await screen.findByText('That failed.');
     expect(tools.addCards).not.toHaveBeenCalled();
+    openActivity();
     expect(screen.getByText('Delete set').closest('.worklog-step')?.className).toContain('is-failed');
     expect(screen.getByText('Add cards').closest('.worklog-step')?.className).toContain('is-failed');
     expect(screen.queryByText(/Use delete_set|Use add_cards/)).toBeNull();
@@ -416,12 +431,26 @@ describe('assistant action cards (AI-6)', () => {
     expect(within(failed).getByText('Those cards make more than 100 KB of notes.')).toBeTruthy();
   });
 
+  it('Esc closes the activity sheet without closing Ask AI behind it', async () => {
+    const tools = fakeTools();
+    installAi([() => call('c1', 'add_cards', { setId: SET.id, cards: CARDS }), () => say('Added.')]);
+    const onClose = vi.fn();
+    render(<Assistant {...props(tools, false)} onClose={onClose} />);
+    await ask('Add');
+    await screen.findByText('Added.');
+    openActivity();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Close activity' }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Activity' })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('says so when Undo would touch later changes', async () => {
     const tools = fakeTools({ undoAdd: vi.fn(() => false) });
     installAi([() => call('c1', 'add_cards', { setId: SET.id, cards: CARDS }), () => say('Added.')]);
     render(<Assistant {...props(tools, false)} />);
     await ask('Add');
     await screen.findByText('Added.');
+    openActivity();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(within(card(/^Done: Add 2 cards/)).getByText("Couldn't undo: it has changed since.")).toBeTruthy();
   });
@@ -455,6 +484,7 @@ describe('assistant action cards (AI-6)', () => {
     render(<Assistant {...props(tools, false)} />);
     await ask('Add a question to my cells quiz');
     await screen.findByText('Added the question.');
+    openActivity();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(within(card(/^Done: Add 1 question/)).getByText("Couldn't undo: it has changed since.")).toBeTruthy();
   });

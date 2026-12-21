@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { connectMock, MOCK_BASE_URL } from './helpers';
+import { connectMock, MOCK_BASE_URL, openActivity } from './helpers';
 
 /**
  * Ask AI's Study pack tile makes every study type in one job
@@ -32,8 +32,10 @@ test('Study pack makes all types in one job, and every mode works on the set', a
 
   // The agent saves the pack with tools, then the presentation, then reports.
   await expect(page.getByText(/Made everything about energy basics/)).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole('group', { name: /^Done: Create 1 study pack/ })).toBeVisible();
-  const deckGroup = page.getByRole('group', { name: /^Done: Save presentation/ });
+  // What it saved is in the turn's activity sheet.
+  const sheet = await openActivity(page);
+  await expect(sheet.getByRole('group', { name: /^Done: Create 1 study pack/ })).toBeVisible();
+  const deckGroup = sheet.getByRole('group', { name: /^Done: Save presentation/ });
   await expect(deckGroup).toBeVisible();
   const deckHref = await deckGroup.getByRole('link', { name: 'Open' }).getAttribute('href');
   expect(deckHref).toBeTruthy();

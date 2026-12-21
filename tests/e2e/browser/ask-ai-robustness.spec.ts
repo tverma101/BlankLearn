@@ -24,7 +24,7 @@
  * AudioContext below.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { MOCK_ORIGIN, connectMock, expectNoHorizontalScroll } from './helpers';
+import { MOCK_ORIGIN, connectMock, expectNoHorizontalScroll, openActivity } from './helpers';
 
 /** Silence every audible path before any app code runs in this page. */
 async function silence(page: Page): Promise<void> {
@@ -70,13 +70,10 @@ async function send(page: Page, text: string): Promise<void> {
 /** The finished turn's one-line work-log summary button. */
 const workSummary = (page: Page) => page.getByRole('button', { name: /Worked for/ });
 
-/** Expand the finished work log if it folded, so its step rows can be read. */
+/** Open the finished turn's activity sheet, so its step rows can be read. */
 async function expandWorkLog(page: Page): Promise<void> {
-  const firstStep = page.locator('.worklog-step').first();
-  if (!(await firstStep.isVisible().catch(() => false))) {
-    await workSummary(page).click();
-  }
-  await expect(firstStep).toBeVisible();
+  await openActivity(page);
+  await expect(page.locator('.worklog-step').first()).toBeVisible();
 }
 
 /** Open the saved quiz a card made and check it really holds 10 questions. */
@@ -168,9 +165,10 @@ test('opening a saved set mid-reply does not stop the reply; it finishes in the 
   await page.goto('/#/ask');
   await send(page, 'Save a set and explain it slowly');
 
-  const card = page.getByRole('group', { name: /^Done: Create set “Slow reply set”/ });
-  await expect(card).toBeVisible();
+  // Stop is in the box while it runs; the save is in the activity sheet.
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  const card = (await openActivity(page)).getByRole('group', { name: /^Done: Create set “Slow reply set”/ });
+  await expect(card).toBeVisible();
 
   // Open the saved set while the explanation is still streaming.
   await card.getByRole('link', { name: 'Open' }).click();

@@ -17,6 +17,7 @@ import {
   moveRowToFolder,
   seedLibrary,
   noteSource,
+  openActivity,
   setsRegion,
   pickMore
 } from './helpers';
@@ -102,6 +103,7 @@ test('Ask AI saves a whole pack; open its note, then undo just that save', async
   await page.getByLabel('Message').fill('Make a full study pack on cells');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('Your pack is ready.')).toBeVisible();
+  await openActivity(page);
 
   for (const summary of [
     /^Done: Create folder “Mock pack”/,
@@ -121,6 +123,7 @@ test('Ask AI saves a whole pack; open its note, then undo just that save', async
   // Back in the chat, Undo removes that note save (and only that save).
   await page.goto('/#/ask');
   await expect(page.getByText('Your pack is ready.')).toBeVisible();
+  await openActivity(page);
   await noteCard.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('group', { name: /^Undone: Save note “Mock pack notes”/ })).toBeVisible();
 

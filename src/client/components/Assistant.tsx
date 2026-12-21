@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from '
 import MessageJump, { type JumpEntry } from './MessageJump';
 import { clearRequestedChat, onChatRequest, publishChats, requestedChat } from '../ai/chatIndex';
 import { capTextGrowth } from '../capText';
+import { COARSE_POINTER } from '../appShared';
 import { CANCELLED_RESULT, createdItems, jobKey, resultDetail, resultHref, toolLabel, type ActionRecord, type AppTools } from '../ai/actions';
 import { runAgent, stopNote, type ToolRunner } from '../ai/agent';
 import { withContext, type AskContext } from '../ai/ask';
@@ -71,14 +72,13 @@ import Markdown from './Markdown';
 import ModelPicker from './ModelPicker';
 import QuizPreview from './QuizPreview';
 import InlineQuiz from './InlineQuiz';
-import WorkLog from './WorkLog';
+import WorkLog, { PendingActions } from './WorkLog';
 import Choices from './Choices';
 import AudioOverviewPlayer from './AudioOverviewPlayer';
 import RubricPanel from './RubricPanel';
 import '../styles/ask.css';
 import { useScrollFade } from './useScrollFade';
 import PrivacyNote from './PrivacyNote';
-import { Waiting } from './Thinking';
 import ReferencePicker from './ReferencePicker';
 import ContextMeter from './ContextMeter';
 import { VisualHostContext, type VisualHost } from './visuals/context';
@@ -274,6 +274,8 @@ type RowHooks = {
   addCardsTo: (setId: string, pairs: CardPair[]) => void;
   decideAction: (actionId: string, decision: Decision) => void;
   undoAction: (id: string) => void;
+  /** The finished reply's activity sheet opened or closed. */
+  logOpenChange: (open: boolean) => void;
   toggleCopied: (key: string) => void;
   sendChoice: (text: string) => void;
   setQuizPlay: (at: number, play: QuizPlay) => void;
@@ -291,8 +293,10 @@ type MessageRowProps = {
   showSaveQuiz: boolean;
   /** A later learner message exists, so this reply's choices are spent. */
   choicesDone: boolean;
-  /** Finished this session (its work log stays open when it wrote things). */
+  /** Finished this session (its saves are still news on the work line). */
   fresh: boolean;
+  /** Open its activity sheet on mount: the learner was watching the live one when the turn ended. */
+  openLog: boolean;
   dimmed: boolean;
   editorSetId: string | null;
   editorTitle: string;
@@ -418,10 +422,17 @@ const MessageRow = memo(
           thinkingMs={m.thinking?.ms}
           workMs={m.workMs}
           fresh={props.fresh}
+          defaultOpen={props.openLog}
+          onOpenChange={(open) => h.logOpenChange(open)}
           actions={m.actions ?? []}
           pending={new Map(Object.entries(props.pending))}
           undos={props.undos}
           onUndo={(id) => h.undoAction(id)}
+          sets={props.sets}
+        />
+        <PendingActions
+          actions={m.actions ?? []}
+          pending={new Map(Object.entries(props.pending))}
           onDecide={(id, d) => h.decideAction(id, d)}
           sets={props.sets}
         />
@@ -512,6 +523,7 @@ const MessageRow = memo(
     prev.showSaveQuiz === next.showSaveQuiz &&
     prev.choicesDone === next.choicesDone &&
     prev.fresh === next.fresh &&
+    prev.openLog === next.openLog &&
     prev.dimmed === next.dimmed &&
     prev.editorSetId === next.editorSetId &&
     prev.editorTitle === next.editorTitle &&
@@ -622,6 +634,8 @@ export default function Assistant({
   const [choice, setChoice] = useState<AiChoice | null>(() => chatChoice(active));
   const [references, setReferences] = useState<AiReference[]>(kept.references);
   const [historyOpen, setHistoryOpen] = useState(false);
+  /** The learner has the live activity sheet open: it reopens on the finished reply instead of vanishing. */
+  const [carryLog, setCarryLog] = useState(false);
   const [query, setQuery] = useState('');
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
@@ -1409,6 +1423,7 @@ export default function Assistant({
     setError(null);
     setStreaming('');
     setThinking('');
+    setCarryLog(false);
     let started = Date.now();
     setSince(started);
     following.current = true;
@@ -2220,17 +2235,20 @@ export default function Assistant({
   );
 
   /** The work log of the reply being written (finished rows render their own via MessageRow). */
-  const liveWorkLog = (
+  const liveWorkLog = streaming !== null && (
     <WorkLog
       live
       startedAt={since || undefined}
+      {...(compacting ? { label: 'Summarizing earlier messages…' } : {})}
+      {...(!streaming && resolved && providerInfo(resolved.connection.type).access === 'keyless' ? { hint: 'Free models can take a minute or two. Another model may be quicker.' } : {})}
       thinkingText={thinking || undefined}
       thinkingLive={!streaming}
+      onOpenChange={setCarryLog}
+      onStop={() => abort.current?.abort()}
       actions={live}
       pending={new Map(Object.entries(pending))}
       undos={undos}
       onUndo={(id) => undoAction(id)}
-      onDecide={(id, d) => decide.current.get(id)?.(d)}
       sets={sets}
     />
   );
@@ -2253,6 +2271,9 @@ export default function Assistant({
     addCardsTo: (setId, pairs) => onAddCards(setId, pairs),
     decideAction: (id, decision) => decide.current.get(id)?.(decision),
     undoAction: (id) => undoAction(id),
+    logOpenChange: (open) => {
+      if (!open) setCarryLog(false);
+    },
     toggleCopied: (key) => {
       setCopied(key);
       setTimeout(() => setCopied((cur) => (cur === key ? null : cur)), 1500);
@@ -2321,6 +2342,7 @@ export default function Assistant({
           showSaveQuiz={!!onSaveQuiz}
           choicesDone={messages.slice(i + 1).some((m) => m.role === 'user')}
           fresh={freshAtRef.current.has(m.at)}
+          openLog={carryLog && isLast && m.role === 'assistant' && streaming === null}
           dimmed={rewording !== null && i >= rewording}
           editorSetId={attached?.id ?? null}
           editorTitle={attached ? `${attached.title} (AI cards)` : 'AI cards'}
@@ -2441,21 +2463,8 @@ export default function Assistant({
             const split = sofar.length >= 2 ? splitAtCards(qs.before) : { before: qs.before, after: '' };
             return (
               <article className="chat-msg is-assistant" aria-label="AI">
-                {liveWorkLog}
-                {split.before ? (
-                  <CitedMarkdown text={split.before} sets={sets} live />
-                ) : (
-                  sofar.length < 2 &&
-                  !quiz &&
-                  !Object.keys(pending).length &&
-                  (!thinking || live.some((a) => a.state === 'running')) && (
-                    <Waiting
-                      label={compacting ? 'Summarizing earlier messages…' : live.some((a) => a.state === 'running') ? 'Working…' : 'Thinking…'}
-                      since={since}
-                      {...(resolved && providerInfo(resolved.connection.type).access === 'keyless' ? { hint: 'Free models can take a minute or two. Another model may be quicker.' } : {})}
-                    />
-                  )
-                )}
+                <PendingActions actions={live} pending={new Map(Object.entries(pending))} onDecide={(id, d) => decide.current.get(id)?.(d)} sets={sets} />
+                {split.before && <CitedMarkdown text={split.before} sets={sets} live />}
                 {sofar.length >= 2 && <CardsPreview cards={sofar} streaming />}
                 {split.after && <CitedMarkdown text={split.after} sets={sets} live />}
                 {quiz && <QuizPreview quiz={quiz} streaming />}
@@ -2705,7 +2714,7 @@ export default function Assistant({
         rows={2}
         value={draft}
         disabled={!ready}
-        placeholder={ready ? 'Ask, or type / for actions (Shift+Enter for a new line)' : 'Finish connecting above to start'}
+        placeholder={ready ? (COARSE_POINTER ? 'Ask anything, or type / for actions' : 'Ask anything, or type / for actions (Shift+Enter for a new line)') : 'Finish connecting above to start'}
         role={slashOpen ? 'combobox' : undefined}
         aria-autocomplete={slashOpen ? 'list' : undefined}
         aria-expanded={slashOpen ? true : undefined}
@@ -2883,28 +2892,35 @@ export default function Assistant({
             <button
               type="button"
               ref={historyButtonRef}
-              className="btn btn-outline btn-sm as-page-history-btn"
+              className="as-icon-btn icon-btn as-head-icon as-page-history-btn"
+              aria-label="History"
+              title="Conversations"
               aria-expanded={historyOpen}
               onClick={() => {
                 setHistoryOpen(!historyOpen);
                 if (!historyOpen) requestAnimationFrame(() => pageSideRef.current?.querySelector<HTMLElement>('button, input')?.focus());
               }}
             >
-              History
+              <BarIcon d="M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7v5l3 2" />
             </button>
             <h2 id="ask-heading" className="as-title">
               Ask AI
             </h2>
             <span className="grow" />
-            <button type="button" className="btn btn-primary btn-sm" onClick={startNew}>
-              New chat
+            <button type="button" className="as-icon-btn icon-btn as-head-icon" aria-label="New chat" title="New chat" onClick={startNew}>
+              <BarIcon d="M11 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M17.6 3.4a2 2 0 0 1 2.9 2.9L12 14.8l-3.8.9.9-3.8z" />
             </button>
           </header>
           {storageAlert}
           {windowNote}
           {log}
           {resolved && <MessageJump entries={jumpEntries} logRef={logBoxRef} offsetsRef={offsetsByKeyRef} onJump={jumpTo} />}
-          {resolved && <div className="as-composer-wrap">{composer}</div>}
+          {resolved && (
+            <div className="as-composer-wrap">
+              {liveWorkLog}
+              {composer}
+            </div>
+          )}
         </div>
       </aside>
     );
@@ -2935,11 +2951,18 @@ export default function Assistant({
             Open full page
           </button>
         )}
-        <button type="button" className="btn btn-link" aria-expanded={historyOpen} onClick={() => setHistoryOpen((open) => !open)}>
-          History
+        <button
+          type="button"
+          className="as-icon-btn icon-btn as-head-icon"
+          aria-label="History"
+          title="Conversations"
+          aria-expanded={historyOpen}
+          onClick={() => setHistoryOpen((open) => !open)}
+        >
+          <BarIcon d="M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7v5l3 2" />
         </button>
-        <button type="button" className="btn btn-link" onClick={startNew}>
-          New chat
+        <button type="button" className="as-icon-btn icon-btn as-head-icon" aria-label="New chat" title="New chat" onClick={startNew}>
+          <BarIcon d="M11 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6M17.6 3.4a2 2 0 0 1 2.9 2.9L12 14.8l-3.8.9.9-3.8z" />
         </button>
         <button type="button" className="btn btn-link rail-toggle" onClick={onClose} aria-label="Close Ask AI" title="Close (Esc)">
           <span aria-hidden="true">×</span>
@@ -2950,6 +2973,7 @@ export default function Assistant({
       {historyOpen && historyList}
       {windowNote}
       {log}
+      {liveWorkLog}
       {composer}
     </aside>
   );

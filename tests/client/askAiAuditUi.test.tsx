@@ -288,6 +288,7 @@ describe('audit probes: undo honesty', () => {
     renderAssistant({ layout: 'page', tools });
     await ask('Make a Biology folder');
     await screen.findByText('Folder ready.');
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     const done = screen.getByRole('group', { name: /^Done: Create folder/ });
     expect(within(done).queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(tools.undoItem).not.toHaveBeenCalled();
@@ -307,6 +308,7 @@ describe('audit probes: undo honesty', () => {
     renderAssistant({ layout: 'page', tools });
     await ask('Move the set into Biology');
     await screen.findByText('Move complete.');
+    fireEvent.click(screen.getByRole('button', { name: /^Worked/ }));
     const done = screen.getByRole('group', { name: /^Done: Move/ });
     fireEvent.click(within(done).getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText(/Couldn't undo/)).toBeTruthy();

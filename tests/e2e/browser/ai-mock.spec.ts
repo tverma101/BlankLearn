@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { connectMock, MOCK_BASE_URL, expectNoHorizontalScroll } from './helpers';
+import { closeActivity, connectMock, MOCK_BASE_URL, expectNoHorizontalScroll, openActivity } from './helpers';
 
 const MOCK = MOCK_BASE_URL;
 /** The mock server's own origin, for its /__requests log. */
@@ -182,17 +182,19 @@ test('Ask AI memory: a save shows its card with Undo, the next chat sends the sn
   // The model saves a memory: the card shows the entry with Undo.
   await page.getByLabel('Message').fill('____memory_add____ Please remember my exam');
   await page.getByRole('button', { name: 'Send' }).click();
-  // Scoped to the card: the work log's screen-reader status briefly says the same words.
-  await expect(page.getByRole('group', { name: /^Done: Remembered:/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Undo' }).first()).toBeVisible();
+  // The save and its Undo are in the turn's activity sheet.
+  const sheet = await openActivity(page);
+  await expect(sheet.getByRole('group', { name: /^Done: Remembered:/ })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Undo' }).first()).toBeVisible();
   await expect(page.getByText('Saved to memory.', { exact: true }).first()).toBeVisible();
   const firstChat = chats(await requests());
   const firstBody = JSON.stringify(firstChat[firstChat.length - 2]?.body ?? {});
   expect(firstBody).not.toContain('Learner is studying cell biology'); // frozen snapshot predates the save
 
   // Undo really removes the entry, and asking again saves it again.
-  await page.getByRole('button', { name: 'Undo' }).first().click();
-  await expect(page.getByText('Undone.', { exact: true }).first()).toBeVisible();
+  await sheet.getByRole('button', { name: 'Undo' }).first().click();
+  await expect(sheet.getByText('Undone.', { exact: true }).first()).toBeVisible();
+  await closeActivity(page);
   await page.getByLabel('Message').fill('____memory_add____ Once more');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('Saved to memory.', { exact: true }).last()).toBeVisible();
@@ -233,12 +235,13 @@ test('chat work log, a tapped choice and an inline quiz play through one convers
   await page.getByLabel('Message').fill('Teach me cells, then quiz me');
   await page.getByRole('button', { name: 'Send' }).click();
 
-  // The finished turn folds to one work-log line; expanding shows the tool row.
+  // The finished turn is one line in the chat; it opens the steps in a sheet.
   const workLog = page.getByRole('button', { name: /Worked for/ });
   await expect(workLog).toBeVisible();
   await expect(workLog).toContainText('thought, used 1 tool');
   await workLog.click();
-  await expect(page.getByText('Look at your sets')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Activity' }).getByText('Look at your sets')).toBeVisible();
+  await closeActivity(page);
 
   // The inline quiz plays in the chat: pick, check, next, score.
   await page.getByRole('radio', { name: 'Mitochondria' }).click();
