@@ -52,4 +52,29 @@ describe('chunk boundary', () => {
     expect(reload).not.toHaveBeenCalled();
     expect(screen.getByRole('heading', { name: 'This page could not be loaded' })).toBeTruthy();
   });
+
+  it('clears the fallback when the page changes, so one broken page does not break the rest', () => {
+    const reload = vi.fn();
+    const { rerender } = render(
+      <ChunkBoundary reload={reload} resetKey="study/">
+        <Bomb message="(c[e] ?? []) is not iterable" />
+      </ChunkBoundary>
+    );
+    expect(screen.getByRole('heading', { name: 'This page could not be loaded' })).toBeTruthy();
+    // Same page: the fallback stays.
+    rerender(
+      <ChunkBoundary reload={reload} resetKey="study/">
+        <p>Notes page</p>
+      </ChunkBoundary>
+    );
+    expect(screen.queryByText('Notes page')).toBeNull();
+    // Another page: it renders.
+    rerender(
+      <ChunkBoundary reload={reload} resetKey="notes/">
+        <p>Notes page</p>
+      </ChunkBoundary>
+    );
+    expect(screen.getByText('Notes page')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'This page could not be loaded' })).toBeNull();
+  });
 });

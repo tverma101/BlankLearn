@@ -433,7 +433,8 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
             onDismissNotice={() => setNotice(null)}
           />
 
-          <ChunkBoundary>
+          {/* Keyed to the page: moving to another page clears a failure here. */}
+          <ChunkBoundary resetKey={`${view}/${itemId ?? ''}`}>
             <Suspense
               fallback={
                 <section className="page-skeleton is-loading" aria-busy="true" aria-label="Loading">
@@ -756,7 +757,7 @@ const showHome = view === 'home' || (view === 'set' && !hasExercise && !isGenera
 
           {showSet && exercise && generationInput && (
             // Not compact: this is the whole screen, so a failed load must say so and offer Reload.
-            <ChunkBoundary>
+            <ChunkBoundary resetKey={`${openSetId ?? ''}/${mode}`}>
               <Suspense
                 fallback={
                   <section className="card sheet is-loading" aria-busy="true" aria-labelledby="loading-set-heading">
