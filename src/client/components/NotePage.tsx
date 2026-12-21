@@ -319,7 +319,7 @@ export default function NotePage(props: NotePageProps) {
     const el = area.current;
     const start = el?.selectionStart ?? 0;
     const end = el?.selectionEnd ?? start;
-    const lineStart = body.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+    const lineStart = start === 0 ? 0 : body.lastIndexOf('\n', start - 1) + 1;
     const picked = body.slice(lineStart, end);
     // A selection ending at a line start covers whole lines only: marking the
     // empty segment after its last newline would mark the next line too.

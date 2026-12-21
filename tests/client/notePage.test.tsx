@@ -350,6 +350,16 @@ describe('note page', () => {
     expect(noteStore.get(note.id)?.body).toContain('[plain](https://example.com)');
   });
 
+  it('formats the first empty line without duplicating the leading newline', () => {
+    const note = createNote({ body: '\nThe next line.' });
+    setup(note.id);
+    const area = screen.getByLabelText('Note body') as HTMLTextAreaElement;
+    area.focus();
+    area.setSelectionRange(0, 0);
+    fireEvent.click(screen.getByRole('button', { name: 'Heading' }));
+    expect(noteStore.get(note.id)?.body).toBe('# \nThe next line.');
+  });
+
   it('does not mark the next line when the selection ends at its start', () => {
     const note = createNote({ body: 'alpha\nbeta\ngamma' });
     setup(note.id);
