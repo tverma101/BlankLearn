@@ -208,6 +208,12 @@ describe('maskClue', () => {
     expect(maskClue('**cell** wall', cell)).toBe('**___** wall');
   });
 
+  it('handles terms named like Object.prototype members (a Java set crashed Study)', () => {
+    expect(maskClue('A constructor builds the object', candidateOf('constructor'))).toBe('A ___ builds the object');
+    expect(maskClue('toString returns text', candidateOf('toString'))).toBe('___ returns text');
+    expect(maskClue('Every hasOwnProperty call', candidateOf('hasOwnProperty'))).toBe('Every ___ call');
+  });
+
   it('masks -ies, -is→-es and irregular plurals, whole word only', () => {
     expect(maskClue('Analyses compare samples', candidateOf('analysis'))).toBe('___ compare samples');
     expect(maskClue('Children grow', candidateOf('child'))).toBe('___ grow');
