@@ -548,7 +548,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
                         setConfirm(null);
                         void (async () => {
                           try {
-                            deleteAllData();
+                            await deleteAllData();
                             await flushClientStorage();
                             await forgetAllKeys();
                             onDataReplaced();
