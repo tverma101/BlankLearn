@@ -193,10 +193,14 @@ export function QuizSettings({
   const toggle = (next: 'folder' | 'share' | 'delete') => setTool((now) => (now === next ? null : next));
   const folder = folderStore.useAll().find((f) => f.id === quiz.folderId);
   const slotRef = useRef<HTMLDivElement>(null);
-  // What a button opened can land below the fold.
+  // What a button opened can land below the fold, so the page follows it down as it grows.
   useEffect(() => {
-    if (more) slotRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [more, tool]);
+    const slot = slotRef.current;
+    if (!more || !slot || typeof ResizeObserver === 'undefined') return;
+    const follow = new ResizeObserver(() => slot.scrollIntoView({ block: 'nearest' }));
+    follow.observe(slot);
+    return () => follow.disconnect();
+  }, [more]);
 
   return (
     <section className="quiz-paper on-paper is-settings" aria-label="Quiz settings" tabIndex={-1} ref={panelRef}>
@@ -244,40 +248,39 @@ export function QuizSettings({
           <path d="M6 9l6 6 6-6" />
         </svg>
       </button>
-      <div id={moreId} className="quiz-more" hidden={!more} ref={slotRef}>
-        {more && (
-          <>
-            <div className="quiz-tools">
-              <Tool icon="blanks" label="Edit" name="Edit questions" onClick={onEdit} />
-              <Tool icon="folder" label={folder?.name ?? 'Folder'} name={folder ? `Folder: ${folder.name}` : 'Folder: none'} open={tool === 'folder'} onClick={() => toggle('folder')} />
-              <Tool icon="link" label="Share" name="Share link" open={tool === 'share'} onClick={() => toggle('share')} />
-              <Tool icon="print" label="Print" name="Print test" onClick={onPrint} />
-              <Tool icon="download" label="Download" name="Download .csv" onClick={onDownload} />
-              <Tool icon="trash" label="Delete" name="Delete quiz" danger open={tool === 'delete'} onClick={() => toggle('delete')} />
+      {/* Always there, so it can slide shut as well as open; out of reach while shut. */}
+      <div id={moreId} className={`quiz-more${more ? ' is-open' : ''}`} inert={!more} aria-hidden={!more} ref={slotRef}>
+        <div className="quiz-more-body">
+          <div className="quiz-tools">
+            <Tool icon="blanks" label="Edit" name="Edit questions" onClick={onEdit} />
+            <Tool icon="folder" label={folder?.name ?? 'Folder'} name={folder ? `Folder: ${folder.name}` : 'Folder: none'} open={tool === 'folder'} onClick={() => toggle('folder')} />
+            <Tool icon="link" label="Share" name="Share link" open={tool === 'share'} onClick={() => toggle('share')} />
+            <Tool icon="print" label="Print" name="Print test" onClick={onPrint} />
+            <Tool icon="download" label="Download" name="Download .csv" onClick={onDownload} />
+            <Tool icon="trash" label="Delete" name="Delete quiz" danger open={tool === 'delete'} onClick={() => toggle('delete')} />
+          </div>
+          {tool === 'folder' && (
+            <div className="quiz-panel-ask">
+              <FolderPicker label="Keep in" value={quiz.folderId} onChange={(id) => quizStore.change(quiz.id, (q) => ({ ...q, folderId: id }))} />
             </div>
-            {tool === 'folder' && (
-              <div className="quiz-panel-ask">
-                <FolderPicker label="Keep in" value={quiz.folderId} onChange={(id) => quizStore.change(quiz.id, (q) => ({ ...q, folderId: id }))} />
-              </div>
-            )}
-            {tool === 'share' && (
-              <Suspense fallback={null}>
-                <ShareLinkDialog item={{ kind: 'quiz', title: quiz.title, questions: quiz.questions }} onClose={() => setTool(null)} />
-              </Suspense>
-            )}
-            {tool === 'delete' && (
-              <div className="quiz-panel-ask">
-                <span>Delete this quiz?</span>
-                <button type="button" className="btn btn-outline btn-danger btn-sm" onClick={onDelete}>
-                  Delete
-                </button>
-                <button type="button" className="btn btn-link" autoFocus onClick={() => setTool(null)}>
-                  Cancel
-                </button>
-              </div>
-            )}
-          </>
-        )}
+          )}
+          {tool === 'share' && (
+            <Suspense fallback={null}>
+              <ShareLinkDialog item={{ kind: 'quiz', title: quiz.title, questions: quiz.questions }} onClose={() => setTool(null)} />
+            </Suspense>
+          )}
+          {tool === 'delete' && (
+            <div className="quiz-panel-ask">
+              <span>Delete this quiz?</span>
+              <button type="button" className="btn btn-outline btn-danger btn-sm" onClick={onDelete}>
+                Delete
+              </button>
+              <button type="button" className="btn btn-link" autoFocus onClick={() => setTool(null)}>
+                Cancel
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );
