@@ -156,6 +156,23 @@ describe('Crossword play', () => {
     for (const label of labels) expect(label).not.toContain('planet');
   });
 
+  it('makes typed and revealed letters readable without exposing unfilled answers', () => {
+    const puzzle = expectedPuzzle(WORD_CARDS);
+    renderGame();
+    startGame();
+    const pos = puzzle.entries[0]!.start;
+    const cell = puzzle.cells.find((c) => c.x === pos.x && c.y === pos.y)!;
+    expect(cellButton(pos).getAttribute('aria-label')).toMatch(/, empty$/);
+    const wrong = cell.folded === 'q' ? 'z' : 'q';
+    fireEvent.keyDown(activeCellButton(), { key: wrong });
+    expect(cellButton(pos).getAttribute('aria-label')).toContain(`filled, ${wrong}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(cellButton(pos).getAttribute('aria-label')).toContain(`filled, ${wrong}, marked wrong`);
+    fireEvent.click(cellButton(pos));
+    fireEvent.click(screen.getByRole('button', { name: 'Hint' }));
+    expect(cellButton(pos).getAttribute('aria-label')).toContain(`filled, ${cell.letter}, revealed`);
+  });
+
   it('solves a typed word, announces it and reports correct exactly once when finished', () => {
     const puzzle = expectedPuzzle(WORD_CARDS);
     const { onAnswered } = renderGame();
