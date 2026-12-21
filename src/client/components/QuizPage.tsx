@@ -136,13 +136,14 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
       sittingQuizId.current = quizId;
       return;
     }
-    if (screen !== 'play' || !sitting) return;
+    if ((screen !== 'play' && screen !== 'results') || !sitting) return;
     if (sitting.base !== liveSittingBase || sitting.epoch !== storedEpochNumber()) {
       clearQuizSitting(quizId);
       resetSitting();
       showToast({ text: 'The saved quiz changed. Start again with its current questions.' });
       return;
     }
+    if (screen !== 'play') return;
     setSittingRetained(keepQuizSitting(quizId, { sitting, pos, picks, shuffle, exam }));
   }, [quizId, screen, sitting, liveSittingBase, pos, picks, shuffle, exam, showToast]);
 
@@ -647,7 +648,7 @@ export default function QuizPage({ quizId, onBack, onDeleted, onAsk, onAskMake, 
         </div>
       )}
 
-      {screen === 'results' && sitting && (
+      {screen === 'results' && sitting && sitting.base === liveSittingBase && sitting.epoch === storedEpochNumber() && (
         <div className="quiz-results">
           <h3 className="quiz-score" tabIndex={-1} ref={resultsRef} role="status">
             You got {resultCorrect} of {sitting.order.length} ({pct(resultCorrect, sitting.order.length)}%)

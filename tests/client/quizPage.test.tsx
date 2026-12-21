@@ -120,6 +120,28 @@ describe('QuizPage playing with instant feedback', () => {
     expect(is(quiz.id)?.last).toMatchObject({ correct: 1, total: 3 });
   });
 
+  it('does not show a false perfect-result message after saved questions change', () => {
+    const quiz = seedQuiz();
+    const { showToast } = renderPage(quiz.id);
+    startQuiz();
+    clickChoice('Nucleus');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    clickChoice('Nucleus');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    clickChoice('Ribosome');
+    fireEvent.click(screen.getByRole('button', { name: 'See results' }));
+    expect(screen.getByText(/You got 2 of 3/)).toBeTruthy();
+    expect(screen.getByText('What you missed')).toBeTruthy();
+
+    // A restore or another tab can replace the saved questions while results are open.
+    act(() => quizStore.change(quiz.id, (old) => ({ ...old, questions: old.questions.slice(1) })));
+    expect(screen.queryByText(/Everything right/)).toBeNull();
+    expect(screen.queryByText(/You got 0 of 3/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start quiz' })).toBeTruthy();
+    expect(showToast).toHaveBeenCalledWith({ text: 'The saved quiz changed. Start again with its current questions.' });
+    expect(is(quiz.id)?.last).toMatchObject({ correct: 2, total: 3 });
+  });
+
   it('explicitly discards a sitting without recording a score or resurrecting it', () => {
     const quiz = seedQuiz();
     renderPage(quiz.id);
