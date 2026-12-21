@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The restore flow must not dead-end if forgetting the keys fails: the
@@ -88,5 +88,41 @@ describe('restore when forgetting keys fails', () => {
     fireEvent.click(replace);
     await waitFor(() => expect(localStorage.getItem('blanklearn:notes:v1')).toContain('Restored'));
     expect(screen.queryByText(/keys were forgotten/)).toBeNull();
+  });
+});
+
+describe('backup selection ordering', () => {
+  it('does not replace the selected backup with an older file whose read finishes last', async () => {
+    history.replaceState(null, '', '/#/settings/data');
+    render(<App />);
+    await screen.findByRole('button', { name: 'Download backup' });
+    const input = screen.getByLabelText('Backup file');
+    let finishFirst!: (text: string) => void;
+    const first = new File([], 'old.json');
+    vi.spyOn(first, 'text').mockImplementation(() => new Promise((resolve) => { finishFirst = resolve; }));
+    const newer = JSON.parse(backupText);
+    const rows = JSON.parse(newer.entries['blanklearn:notes:v1']);
+    rows.push({ ...rows[0], id: 'notebb1234', title: 'Second' });
+    newer.entries['blanklearn:notes:v1'] = JSON.stringify(rows);
+    fireEvent.change(input, { target: { files: [first] } });
+    fireEvent.change(input, { target: { files: [new File([JSON.stringify(newer)], 'new.json')] } });
+    expect(await screen.findByText(/2 notes/)).toBeTruthy();
+    await act(async () => finishFirst(backupText));
+    expect(screen.queryByText(/2 notes/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace my data' }));
+    await waitFor(() => expect(localStorage.getItem('blanklearn:notes:v1')).toContain('Second'));
+  });
+
+  it('removes an old replacement confirmation as soon as a different backup is selected', async () => {
+    await pickBackupAndFindReplace();
+    const input = screen.getByLabelText('Backup file');
+    let finish!: (text: string) => void;
+    const next = new File([], 'invalid.json');
+    vi.spyOn(next, 'text').mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    fireEvent.change(input, { target: { files: [next] } });
+    expect(screen.queryByRole('button', { name: 'Replace my data' })).toBeNull();
+    await act(async () => finish('invalid'));
+    expect(await screen.findByText(/invalid.json isn't a BlankLearn backup/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Replace my data' })).toBeNull();
   });
 });

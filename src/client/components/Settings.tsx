@@ -138,6 +138,7 @@ export default function Settings({ section, onSection, settings, onChange, setCo
     if (document.activeElement !== goalRef.current) setGoalText(String(settings.dailyGoal));
   }, [settings.dailyGoal]);
   const fileInput = useRef<HTMLInputElement>(null);
+  const backupSelection = useRef(0);
   const bytes = usedBytes();
 
   useEffect(() => {
@@ -152,9 +153,23 @@ export default function Settings({ section, onSection, settings, onChange, setCo
 
   const pickBackup = async (file: File | undefined) => {
     if (!file) return;
-    // A full library can legitimately be tens of megabytes (#275); the entry
-    // caps in parseFullBackup remain the real per-key guard.
-    const backup = file.size > 150 * 1024 * 1024 ? null : parseFullBackup(await file.text());
+    // A different file supersedes the previous destructive confirmation immediately,
+    // even while the browser is still reading the new file.
+    const selection = ++backupSelection.current;
+    setPending(null);
+    setConfirm(null);
+    setRestoreAck(false);
+    setStatus(null);
+    let backup: ReturnType<typeof parseFullBackup>;
+    try {
+      // A full library can legitimately be tens of megabytes (#275); the entry
+      // caps in parseFullBackup remain the real per-key guard.
+      backup = file.size > 150 * 1024 * 1024 ? null : parseFullBackup(await file.text());
+    } catch {
+      if (selection === backupSelection.current) setStatus({ ok: false, text: `Couldn’t read ${file.name}. Choose the backup again.` });
+      return;
+    }
+    if (selection !== backupSelection.current) return;
     if (!backup) {
       setStatus({ ok: false, text: `${file.name} isn't a BlankLearn backup. (A single set's backup goes in Study → Sets and quizzes → Import cards.)` });
       return;
